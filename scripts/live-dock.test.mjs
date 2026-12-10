@@ -204,3 +204,16 @@ test('K7: a path a source writes is never offered', () => {
   assert.deepEqual(deadlinePaths([g], { Break: { f3: 'sheet.s1.a' } }, ['s1']), []);
   assert.deepEqual(deadlinePaths([g], { Break: { f3: 'feed.s1.deadline' } }, ['s2']), [{ path: 'feed.s1.deadline', graphics: ['Break'] }]);
 });
+
+test('obs-scene-operations AC-7: a shared collection is its own block, first, always shown and never folded, with its mark', () => {
+  const scenes = [{ id: 'a' }, { id: 's', shared: true }, { id: 'b' }];
+  // No report yet: the ordinary scenes fold, the shared one does not.
+  assert.deepEqual(dockBlocks(scenes, []).blocks, [B('s', null, false), B('a'), B('b')]);
+  // A cut that puts b on Program and the shared collection on Program too: it stays first.
+  assert.deepEqual(dockBlocks(scenes, [{ id: 'b', obs: 'program' }, { id: 's', obs: 'program' }]).blocks, [B('s', 'program'), B('b', 'program'), B('a')]);
+  // Hidden (its OBS scenes are all off air): still shown, still first.
+  assert.deepEqual(dockBlocks(scenes, [{ id: 'a', obs: 'program' }, { id: 's', obs: 'hidden' }]).blocks, [B('s', null, false), B('a', 'program'), B('b')]);
+  // Held still while the operator is at the dock (#3365): nothing moves or folds.
+  const drawn = dockBlocks(scenes, [{ id: 'a', obs: 'program' }]);
+  assert.deepEqual(holdBlocks(dockBlocks(scenes, [{ id: 'b', obs: 'program' }]), drawn).blocks.map((b) => [b.id, b.folded]), [['s', false], ['a', false], ['b', true]]);
+});

@@ -6,7 +6,8 @@
 // visible, at least 24 px high, and focusable when enabled, before and after blocks reorder. Then
 // AC-3's real dock (#3365): Program open, the rest folded; a cut under a resting pointer, through a
 // held press and under keyboard focus moves and folds nothing, and the latest positions show once
-// the pointer and the focus have left. The owner judges the look.
+// the pointer and the focus have left; a control focused by a click and then used from the keyboard
+// holds them too (#3369). The owner judges the look.
 // covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
 
 import { test, expect, type Page } from '@playwright/test';
@@ -203,4 +204,181 @@ test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focu
   await keyed.evaluate((el) => (el as HTMLElement).blur());
   await expect.poll(top).toBe('s2');
   await expect(dock.locator('[data-scene="s9"] [data-testid="dock-cue"]')).toHaveCount(0);
+
+  // #3369: a control focused by a click, the pointer gone, then used from the keyboard. The click
+  // alone holds nothing once the pointer leaves; the key makes it keyboard focus, so a cut away
+  // from its scene moves and folds nothing and the focus stays on it. The head of the scene on
+  // Program does not fold (aria-disabled), so the click only focuses it: `force` past that check.
+  const head = dock.locator('[data-scene="s2"]').getByTestId('dock-scene-head');
+  await expect(head).toHaveAttribute('aria-disabled', 'true');
+  await head.click({ force: true });
+  await page.mouse.move(WIDTH + 40, 10);
+  expect(await head.evaluate((el) => document.activeElement === el && !el.matches(':focus-visible'))).toBe(true);
+  // Space, which a header answers itself: an arrow key would also smooth-scroll the page, and the
+  // header would be measured while it still moves.
+  await page.keyboard.press('Space');
+  expect(await head.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  const headAt = (await head.boundingBox())!.y;
+  await cut(page, hiddenBut({ s7: 'program' }));
+  await expect(dock.locator('[data-scene="s7"]')).toHaveAttribute('data-mark', 'program');
+  await expect(dock.locator('[data-scene="s2"]')).toHaveAttribute('data-mark', 'none');
+  expect(await head.evaluate((el) => el.isConnected && document.activeElement === el)).toBe(true);
+  expect((await head.boundingBox())!.y, 'the focused block did not move').toBe(headAt);
+  await expect(dock.locator('[data-scene="s2"] [data-testid="dock-cue"]')).toHaveCount(2);
+  await head.evaluate((el) => (el as HTMLElement).blur());
+  await expect.poll(top).toBe('s7');
+});
+
+/** A small production: a shared collection (Clock), Desk (Score base, Promo on demand) and Game (Bug). */
+async function mountReady(page: Page) {
+  await page.setViewportSize({ width: WIDTH, height: 800 });
+  await page.goto('/app#/home');
+  await page.waitForFunction(() => !!document.querySelector('#root')?.children.length);
+  await page.evaluate(async () => {
+    const { mountLiveDock } = await __noacgImport('/src/components/home/liveDockHarness.tsx');
+    const scenes = [
+      { id: 'desk', name: 'Desk' },
+      { id: 'sh', name: 'Scores everywhere', shared: true as const },
+      { id: 'game', name: 'Game' },
+    ];
+    const g = (id: string, name: string, extra = {}) => ({ id, name, template: { js: '' }, ...extra });
+    const show = {
+      id: 'p2',
+      name: 'Ready show',
+      obsScenes: true,
+      folders: [
+        { id: 'desk', name: 'Desk', mode: 'manual', obsScene: true },
+        { id: 'sh', name: 'Scores everywhere', mode: 'manual', obsScene: true, obsShared: true },
+        { id: 'game', name: 'Game', mode: 'manual', obsScene: true },
+      ],
+      graphics: [g('g-score', 'Score'), g('g-promo', 'Promo', { sceneRole: 'on-demand' }), g('g-clock', 'Clock'), g('g-bug', 'Bug')],
+      cues: [
+        { id: 'c-score', sourceId: 'g-score', label: 'Score', values: {}, folderId: 'desk' },
+        { id: 'c-promo', sourceId: 'g-promo', label: 'Promo', values: {}, folderId: 'desk' },
+        { id: 'c-clock', sourceId: 'g-clock', label: 'Clock', values: {}, folderId: 'sh' },
+        { id: 'c-bug', sourceId: 'g-bug', label: 'Bug', values: {}, folderId: 'game' },
+      ],
+      bindings: {},
+      sources: [],
+    };
+    document.getElementById('root')!.style.display = 'none';
+    const el = document.body.appendChild(document.createElement('div'));
+    (window as unknown as { __dock: unknown }).__dock = mountLiveDock(el, show as never, scenes);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(page.getByTestId('live-dock')).toBeVisible();
+}
+
+type ReadyDock = { sent: () => string[]; air: (cue: string, on: boolean) => void; failNext: () => void; report: (r: Record<string, { loaded: number; seen: string[] }>) => void };
+const dockCall = <T,>(page: Page, run: (dock: ReadyDock) => T) => page.evaluate(`(${run.toString()})(window.__dock)`) as Promise<T>;
+
+test('AC-7, AC-8: a shared collection is its own block, first and always shown, with its history; Ready states its list, confirms on Program and an unknown position, is voided by any change, and sends each command once', async ({ page }) => {
+  await mountReady(page);
+  const dock = page.getByTestId('live-dock');
+  const block = (id: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${id}"]`);
+  const ready = (id: string) => block(id).getByTestId('dock-ready');
+  const press = (id: string) => block(id).getByTestId('dock-ready-press');
+  const sent = () => dockCall(page, (d) => d.sent());
+  const top = () => dock.getByTestId('dock-scene').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-scene'), y: el.getBoundingClientRect().top })).sort((a, b) => a.y - b.y).map((b) => b.id));
+  const away = () => page.mouse.move(WIDTH + 40, 10);
+
+  // Every scene hidden: the shared collection first and open, the others folded; each says what its
+  // Ready would do. Promo is on demand and off, so Desk's list is the Take of Score alone.
+  await cut(page, { desk: 'hidden', sh: 'hidden', game: 'hidden' });
+  expect(await top()).toEqual(['sh', 'desk', 'game']);
+  await expect(block('sh').getByTestId('dock-cue')).toHaveCount(1);
+  await expect(block('desk').getByTestId('dock-cue')).toHaveCount(0);
+  await expect(block('sh').getByTestId('dock-shared')).toHaveText('Shared collection');
+  await expect(ready('desk')).toHaveAttribute('data-ready', 'false');
+  await expect(block('desk').getByTestId('dock-not-ready')).toHaveText('Not ready');
+  await expect(press('desk')).toHaveText('Ready: Take 1');
+
+  // Two instances of the shared link report, with their history: said, and labelled as history.
+  await dockCall(page, (d) => d.report({ sh: { loaded: 2, seen: ['Desk', 'Gameplay'] } }));
+  await expect(block('sh').getByTestId('dock-shared')).toContainText('Shared collection · 2 instances reporting');
+  await expect(block('sh').getByTestId('dock-shared-seen')).toHaveText('Seen on Program in: Desk, Gameplay (history)');
+
+  // Another screen takes Promo: Desk's list grows by its Out.
+  await dockCall(page, (d) => d.air('c-promo', true));
+  await expect(press('desk')).toHaveText('Ready: Take 1, Out 1');
+  // ALREADY READY: the shared collection's Clock is taken by hand; it reads Ready, offers no button,
+  // and nothing is sent.
+  await dockCall(page, (d) => d.air('c-clock', true));
+  await expect(ready('sh')).toHaveAttribute('data-ready', 'true');
+  await expect(press('sh')).toHaveCount(0);
+
+  // A HIDDEN SCENE: one press sends exactly its list, each command once.
+  await press('desk').click();
+  await expect(ready('desk')).toHaveAttribute('data-ready', 'true');
+  expect(await sent()).toEqual(['take Score', 'out Promo']);
+
+  // PROGRAM: the first press asks for the confirm of exactly that list; the second sends it.
+  await away();
+  await cut(page, { desk: 'hidden', sh: 'program', game: 'program' });
+  await expect(press('game')).toHaveText('Ready: Take 1');
+  await press('game').click();
+  await expect(press('game')).toHaveText('Confirm Take 1');
+  await expect(ready('game')).toHaveAttribute('data-armed', 'true');
+  expect(await sent()).toHaveLength(2);
+  await press('game').click();
+  await expect(ready('game')).toHaveAttribute('data-ready', 'true');
+  expect(await sent()).toEqual(['take Score', 'out Promo', 'take Bug']);
+
+  // A CUT DURING THE CONFIRM: Desk is armed on Program, then OBS cuts it away. The confirm is void
+  // and nothing is sent; the new list shows, and on Preview one press sends it.
+  await dockCall(page, (d) => d.air('c-score', false));
+  await away();
+  await cut(page, { desk: 'program', sh: 'program', game: 'hidden' });
+  await press('desk').click();
+  await expect(press('desk')).toHaveText('Confirm Take 1');
+  await cut(page, { desk: 'preview', sh: 'program', game: 'hidden' });
+  await expect(ready('desk')).toHaveAttribute('data-armed', 'false');
+  await expect(press('desk')).toHaveText('Ready: Take 1');
+  expect(await sent()).toHaveLength(3);
+  // Back on Program with the same list: the voided confirm stays void, so one press only asks.
+  // AN AIR CHANGE voids it too: armed on Program, another screen takes Promo.
+  await cut(page, { desk: 'program', sh: 'program', game: 'hidden' });
+  await expect(ready('desk')).toHaveAttribute('data-confirm', 'true');
+  await expect(ready('desk')).toHaveAttribute('data-armed', 'false');
+  await expect(press('desk')).toHaveText('Ready: Take 1');
+  await press('desk').click();
+  await expect(press('desk')).toHaveText('Confirm Take 1');
+  await dockCall(page, (d) => d.air('c-promo', true));
+  await expect(press('desk')).toHaveText('Ready: Take 1, Out 1');
+  await expect(ready('desk')).toHaveAttribute('data-armed', 'false');
+  expect(await sent()).toHaveLength(3);
+
+  // AN UNKNOWN POSITION asks for the confirm as Program does.
+  await away();
+  await cut(page, { desk: null, sh: 'program', game: 'hidden' });
+  await press('desk').click();
+  await expect(press('desk')).toHaveText('Confirm Take 1, Out 1');
+  expect(await sent()).toHaveLength(3);
+
+  // A FAILED COMMAND: the Take is refused, the Out still goes, nothing is retried, and the scene
+  // reads Not ready with what remains.
+  await dockCall(page, (d) => d.failNext());
+  await press('desk').click();
+  await expect(press('desk')).toHaveText('Ready: Take 1');
+  expect(await sent()).toEqual(['take Score', 'out Promo', 'take Bug', 'take Score', 'out Promo']);
+  await page.waitForTimeout(500);
+  expect(await sent(), 'nothing is sent again by itself').toHaveLength(5);
+
+  // AC-4 with the new lines: every control inside the column, visible, focusable and 24 px high.
+  expect(await misplaced(page)).toEqual([]);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  // #3365's rule holds for the new blocks: the pointer rests on Desk's Ready while OBS cuts away from
+  // Desk; nothing moves or folds under it, and the shared collection stays first.
+  await away();
+  await cut(page, { desk: 'program', sh: 'program', game: 'hidden' });
+  await expect.poll(top).toEqual(['sh', 'desk', 'game']);
+  const box = (await press('desk').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await cut(page, { desk: 'hidden', sh: 'program', game: 'program' });
+  await expect(block('game')).toHaveAttribute('data-mark', 'program');
+  expect((await press('desk').boundingBox())!.y, 'the Ready under the pointer did not move').toBe(box.y);
+  await expect(block('desk').getByTestId('dock-cue')).toHaveCount(2);
+  await away();
+  await expect.poll(top).toEqual(['sh', 'game', 'desk']);
 });

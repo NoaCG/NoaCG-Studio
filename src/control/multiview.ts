@@ -52,6 +52,14 @@ export interface MultiviewCard {
   /** The link's load state in the panel's words, and its tone (scene cards; null without a row). */
   state: string | null;
   tone: ReadyTone | null;
+  /** A shared collection (AC-7). */
+  shared: boolean;
+  /** The OBS scenes its link has been on Program in: history, never used to decide anything. */
+  seen: string[];
+  /** Instances of its link reporting now. */
+  instances: number;
+  /** What its Ready would do while its scene differs from its ready look (AC-8), else null. */
+  notReady: string | null;
 }
 
 export interface MultiviewInput {
@@ -67,7 +75,9 @@ export interface MultiviewInput {
   /** What is on air, by graphic name (the `air` part's `liveCue`). */
   onAir: Readonly<Record<string, string | null | undefined>>;
   /** The OBS scene rows (control/obsSceneRows.ts `sceneRows`), by scene id. */
-  rows: readonly { id: string; obs: ObsPosition | null; state: string; tone: ReadyTone }[];
+  rows: readonly { id: string; obs: ObsPosition | null; state: string; tone: ReadyTone; seen?: readonly string[]; loaded?: number }[];
+  /** Each scene that is not ready, with what its Ready would do (./sceneReady.ts `readyWords`). */
+  notReady?: ReadonlyMap<string, string>;
   /** Server cues are up, or the production has server cues or a clip: they belong to the Program card. */
   server: boolean;
 }
@@ -110,6 +120,10 @@ export function multiviewCards(input: MultiviewInput): MultiviewCard[] {
       obs: row?.obs ?? null,
       state: row?.state ?? null,
       tone: row?.tone ?? null,
+      shared: !!scene.shared,
+      seen: [...(row?.seen ?? [])],
+      instances: row?.loaded ?? 0,
+      notReady: input.notReady?.get(scene.id) ?? null,
     };
   });
   const owned = new Set(input.scenes.flatMap((s) => s.graphics));
@@ -129,6 +143,10 @@ export function multiviewCards(input: MultiviewInput): MultiviewCard[] {
       obs: null,
       state: null,
       tone: null,
+      shared: false,
+      seen: [],
+      instances: 0,
+      notReady: null,
     });
   }
   return cards;
@@ -141,11 +159,21 @@ export function cardWords(card: MultiviewCard): string | null {
   if (!card.productionPublished) return 'Not published';
   if (!card.known) return 'Reading the published production';
   const parts: string[] = [];
+  if (card.notReady) parts.push(`Not ready (${card.notReady})`);
   if (!card.published) parts.push('Not in the published production yet');
   if (card.waiting > 0) parts.push(`${card.waiting} graphic${card.waiting === 1 ? '' : 's'} waiting for publish`);
   if (card.leaving > 0) parts.push(`${card.leaving} leaving at the next publish`);
   return parts.length ? parts.join(' · ') : null;
 }
+
+/** A shared collection's history line (AC-7): where its link has been on Program, labelled as
+ *  history, never a claim about now. Null for a scene that is not shared or was never seen. */
+export function seenWords(card: { shared: boolean; seen: readonly string[] }): string | null {
+  if (!card.shared || card.seen.length === 0) return null;
+  return `Seen on Program in: ${card.seen.join(', ')} (history)`;
+}
+
+export { instanceWords } from './obsSceneRows';
 
 /** "2 of 5 on", or "Nothing on" / "Nothing to show". */
 export function onWords(card: MultiviewCard): string {

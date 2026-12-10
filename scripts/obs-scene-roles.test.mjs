@@ -1,0 +1,156 @@
+// guards: src/model/obsScenes.ts, src/model/shows.ts, src/model/teamShowMerge.ts
+//
+// SHARED COLLECTIONS AND ROLES ON THE RECORD (docs/work-specs/obs-scene-operations/spec.md AC-7, AC-8
+// "The role", and "Compatibility"): the Shared mark on a scene folder and the role on a scene-owned
+// pool graphic are additive optional fields. Marking moves no graphic and touches no copy, a team
+// merge keeps both sides' marks and roles, a record from before reads as unshared and all base, and
+// the published scene entry carries both while an old reader still reads id, name and graphics.
+// Pure, in Node, with the record's own writers over a stand-in localStorage.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { obsScenesOf, sceneRoleOf, sceneSnapshot, separateSceneGraphics, sceneCopyId } = await import('../src/model/obsScenes.ts');
+const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow } = await import('../src/model/shows.ts');
+const { readObsScenes } = await import('../src/model/obsScenes.ts');
+const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+
+const pool = (id, name, extra = {}) => ({ id, name, type: 'lowerThird', savedAt: 't0', template: { name, fields: [] }, layer: 20, ...extra });
+const cue = (id, sourceId, folderId) => ({ id, sourceId, label: id, values: { f0: id }, ...(folderId ? { folderId } : {}) });
+
+/** Desk and Score are scenes; the lower third is in Desk and, as its own copy, in Score (an old copy
+ *  made before this phase). The production's own picture graphic is in both, never copied. Plain is
+ *  no scene. */
+function production(over = {}) {
+  return {
+    id: 'p1',
+    name: 'Finals',
+    version: 2,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    obsScenes: true,
+    graphics: [pool('lt', 'Lower third'), pool(sceneCopyId('lt', 'score', 0), 'Lower third · Score', { sceneCopyOf: 'lt' }), pool('clock', 'Clock'), pool('own', 'Pictures', { type: 'picture' })],
+    folders: [
+      { id: 'desk', name: 'Desk', mode: 'manual', obsScene: true },
+      { id: 'score', name: 'Score', mode: 'manual', obsScene: true },
+      { id: 'plain', name: 'Plain', mode: 'manual' },
+    ],
+    cues: [cue('d1', 'lt', 'desk'), cue('dp', 'own', 'desk'), cue('s1', sceneCopyId('lt', 'score', 0), 'score'), cue('s2', 'clock', 'score'), cue('sp', 'own', 'score'), cue('p1', 'lt', 'plain')],
+    ...over,
+  };
+}
+
+function withStore(records, run) {
+  const old = globalThis.localStorage;
+  const stored = new Map([['spx-gfx-shows', JSON.stringify(records)]]);
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k) };
+  try {
+    return run(stored);
+  } finally {
+    globalThis.localStorage = old;
+  }
+}
+
+const read = () => loadShows().find((s) => s.id === 'p1');
+
+test('AC-7: the Shared mark is one optional field on a scene folder; nothing else of the record moves, and unmarking is the reverse', () =>
+  withStore([production()], () => {
+    const before = read();
+    assert.equal(setFolderObsShared('p1', 'score', true).error, null);
+    const marked = read();
+    assert.equal(marked.folders.find((f) => f.id === 'score').obsShared, true);
+    // Same graphics (the old copy included), same cues and ids, same other folders.
+    assert.deepEqual(marked.graphics, before.graphics);
+    assert.deepEqual(marked.cues, before.cues);
+    assert.deepEqual(marked.folders.filter((f) => f.id !== 'score'), before.folders.filter((f) => f.id !== 'score'));
+    assert.deepEqual(obsScenesOf(marked).map((s) => ({ id: s.id, graphics: s.graphics, shared: s.shared })), [
+      { id: 'desk', graphics: ['Lower third', 'Pictures'], shared: undefined },
+      { id: 'score', graphics: ['Lower third · Score', 'Clock', 'Pictures'], shared: true },
+    ]);
+    // Separation reads the marked record as it read the unmarked one: no copy is made or undone.
+    const again = structuredClone(marked);
+    assert.equal(separateSceneGraphics(again, sceneSnapshot(before), { freeLayer: () => 30 }), false);
+    // Only a scene can be shared; marking twice writes nothing.
+    assert.equal(setFolderObsShared('p1', 'plain', true).error, null);
+    assert.equal(read().folders.find((f) => f.id === 'plain').obsShared, undefined);
+    setFolderObsShared('p1', 'score', false);
+    assert.deepEqual(read().folders, before.folders);
+  }));
+
+test('AC-8: a missing role is base; on demand is stored on the pool graphic and base is stored as nothing', () =>
+  withStore([production()], () => {
+    assert.equal(sceneRoleOf(read().graphics[2]), 'base');
+    assert.equal(sceneRoleOf({ sceneRole: 'sometimes' }), 'base', 'a value this build does not know is base');
+    setGraphicSceneRole('p1', 'clock', 'on-demand');
+    assert.equal(read().graphics[2].sceneRole, 'on-demand');
+    assert.deepEqual(obsScenesOf(read()).find((s) => s.id === 'score').onDemand, ['Clock']);
+    setGraphicSceneRole('p1', 'clock', 'base');
+    assert.equal('sceneRole' in read().graphics[2], false);
+    const unstamped = (record) => {
+      const copy = { ...record };
+      delete copy.updatedAt;
+      return copy;
+    };
+    assert.deepEqual(unstamped(read()), unstamped(production()), 'back to the record as it was');
+  }));
+
+test('Compatibility: a record from before reads unshared and all base, and its scenes publish exactly as before', () => {
+  const old = production();
+  assert.deepEqual(obsScenesOf(old), [
+    { id: 'desk', name: 'Desk', graphics: ['Lower third', 'Pictures'] },
+    { id: 'score', name: 'Score', graphics: ['Lower third · Score', 'Clock', 'Pictures'] },
+  ]);
+  assert.equal(JSON.stringify(obsScenesOf(old)), '[{"id":"desk","name":"Desk","graphics":["Lower third","Pictures"]},{"id":"score","name":"Score","graphics":["Lower third · Score","Clock","Pictures"]}]');
+});
+
+test('Compatibility: the published scene entry carries the mark and the roles; an old reader still reads id, name and graphics', () => {
+  const show = production();
+  show.folders[1].obsShared = true;
+  show.graphics[2].sceneRole = 'on-demand';
+  const published = JSON.parse(JSON.stringify(obsScenesOf(show)));
+  assert.deepEqual(readObsScenes(published), [
+    { id: 'desk', name: 'Desk', graphics: ['Lower third', 'Pictures'] },
+    { id: 'score', name: 'Score', graphics: ['Lower third · Score', 'Clock', 'Pictures'], shared: true, onDemand: ['Clock'] },
+  ]);
+  // The reader before this phase, word for word (hostedControl.ts at main before phase 3).
+  const oldReader = (value) => value.map((s) => ({ id: s.id, name: s.name, graphics: [...s.graphics] }));
+  assert.deepEqual(oldReader(published), obsScenesOf(production()));
+  // Malformed optional fields are dropped, never the scene.
+  assert.deepEqual(readObsScenes([{ id: 'x', name: 'X', graphics: ['A'], shared: 'yes', onDemand: ['A', 'Nope', 3] }]), [{ id: 'x', name: 'X', graphics: ['A'], onDemand: ['A'] }]);
+});
+
+test('a team merge keeps one side\'s Shared mark and the other side\'s role', () => {
+  const base = production();
+  const mine = structuredClone(base);
+  mine.folders[1].obsShared = true;
+  const theirs = structuredClone(base);
+  theirs.graphics[2].sceneRole = 'on-demand';
+  const merged = mergeTeamShow(base, mine, theirs, '2026-12-10T00:00:00.000Z');
+  assert.deepEqual(merged.lost, []);
+  assert.equal(merged.doc.folders.find((f) => f.id === 'score').obsShared, true);
+  assert.equal(merged.doc.graphics.find((g) => g.id === 'clock').sceneRole, 'on-demand');
+  assert.deepEqual(obsScenesOf(merged.doc).find((s) => s.id === 'score'), { id: 'score', name: 'Score', graphics: ['Lower third · Score', 'Clock', 'Pictures'], shared: true, onDemand: ['Clock'] });
+});
+
+test('old copies: a scene copy keeps its own role, and marking a scene with copies leaves them and the own picture graphic as they are', () => {
+  const show = production();
+  // The original is on demand in Desk; Score's old copy stays base until someone says otherwise.
+  show.graphics[0].sceneRole = 'on-demand';
+  assert.deepEqual(obsScenesOf(show).map((s) => s.onDemand ?? []), [['Lower third'], []]);
+  const before = structuredClone(show);
+  show.folders[0].obsShared = true;
+  show.folders[1].obsShared = true;
+  assert.equal(separateSceneGraphics(show, sceneSnapshot(before), { freeLayer: () => 30 }), false);
+  assert.deepEqual(show.graphics, before.graphics);
+  assert.deepEqual(show.cues, before.cues);
+});
+
+test('AC-8: adding an on-demand graphic to its production again keeps its role, as it keeps its id and layer', () =>
+  withStore([production()], () => {
+    setGraphicSceneRole('p1', 'clock', 'on-demand');
+    const result = addGraphicToShow('p1', { name: 'Clock', type: 'lowerThird', fields: [], html: '<div>new</div>' });
+    assert.equal(result.error, null);
+    const clock = read().graphics.find((g) => g.name === 'Clock');
+    assert.equal(clock.template.html, '<div>new</div>', 'the new design is in');
+    assert.deepEqual([clock.id, clock.sceneRole], ['clock', 'on-demand']);
+  }));

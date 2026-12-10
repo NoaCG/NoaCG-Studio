@@ -166,3 +166,24 @@ test('AC-5: only a command no card\'s stage took drops a pose; an Update a drawn
   poses.missed(deliverItems(cards, items, stageOf));
   assert.deepEqual(poses.fresh(states), { Hand: states.Hand, Both: states.Both });
 });
+
+test('obs-scene-operations AC-7, AC-8: a shared card says its history and its instances; a card says Not ready with what Ready would do', async () => {
+  const { seenWords, instanceWords } = await import('../src/control/multiview.ts');
+  const cards = multiviewCards({
+    ...base,
+    scenes: [{ ...scene('a', ['A1', 'A2'], 'Desk'), shared: true }, scene('b', ['B1'], 'Game')],
+    rows: [{ id: 'a', obs: 'program', state: 'Ready, connected · 2 instances reporting', tone: 'ok', seen: ['Desk', 'Game'], loaded: 2 }],
+    notReady: new Map([['b', 'Take 1']]),
+  });
+  const a = card(cards, 'a');
+  assert.deepEqual([a.shared, a.seen, a.instances, a.notReady], [true, ['Desk', 'Game'], 2, null]);
+  assert.equal(seenWords(a), 'Seen on Program in: Desk, Game (history)');
+  assert.equal(cardWords(a), null);
+  const b = card(cards, 'b');
+  assert.equal(seenWords(b), null, 'only a shared collection shows its history');
+  assert.equal(cardWords(b), 'Not ready (Take 1)');
+  assert.equal(instanceWords(1), null);
+  assert.equal(instanceWords(2), '2 instances reporting');
+  // The Program card is never "not ready": it has no ready look.
+  assert.equal(card(cards, PROGRAM_CARD).notReady, null);
+});

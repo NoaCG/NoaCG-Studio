@@ -20,6 +20,7 @@
 import type { TypedValues } from '../model/ografTyped.ts';
 import type { AppliedOnce } from './commandRoads';
 import type { CueArms } from './cueAuto';
+import type { HeldJoin } from './sceneJoin';
 import type { LogEntry } from './eventLog';
 import type { LiveReportMap } from './hostedControl';
 import type { LiveCueMap } from './liveCue';
@@ -189,6 +190,9 @@ export interface PlayoutSession {
   /** What this page measured of each cue for place and size (./adjustGeometry.ts): written only by
    *  its folds, outside `apply` since no other fold reads it. */
   geometry: StorePart<GeometryPart>;
+  /** The joins a scene on Program held (./sceneJoin.ts `HeldJoin`), which its Ready takes again:
+   *  written only by the join, outside `apply` since no other fold reads them. */
+  held: StorePart<readonly HeldJoin[]>;
   /** The commands applied here, by the id their press minted, on whichever road came first. */
   readonly applied: AppliedOnce;
   /** Move the session's parts with one fold, in a fixed order. A no-op once disposed. */
@@ -222,6 +226,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
   const draft = storePart<DraftPart | null>(null);
   const selections = storePart<SelectionAir>({});
   const geometry = storePart<GeometryPart>(NO_GEOMETRY);
+  const held = storePart<readonly HeldJoin[]>([]);
   return {
     key: productionId,
     alive: () => alive,
@@ -234,6 +239,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
     draft,
     selections,
     geometry,
+    held,
     applied: createAppliedOnce(),
     apply: (fold) => {
       if (!alive) return;

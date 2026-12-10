@@ -4,13 +4,15 @@
 // it in Node against an oracle written from the Rules.
 
 import { SCENE_SEEN_MAX, sceneLinkName, type LiveEntry, type LivePresenceStatus } from './livePath';
-import { NOT_ANSWERING_MS, ageWords, oneEntryPerOutput, presentLine, type ExpectedOutput, type HeldVersion, type ReadyTone } from './readiness';
+import { NOT_ANSWERING_MS, TONE_RANK, ageWords, oneEntryPerOutput, presentLine, type ExpectedOutput, type HeldVersion, type ReadyTone } from './readiness';
 
 /** A scene as the rows need it (model/obsScenes.ts `ObsScene`). */
 export interface RowScene {
   id: string;
   name: string;
   graphics: string[];
+  /** A shared collection (obs-scene-operations AC-7): one browser source in several OBS scenes. */
+  shared?: true;
 }
 
 /** What this page has heard of scene links since it opened (M3, M5, M6). Nothing persists it. */
@@ -100,6 +102,11 @@ export interface SceneRow {
 
 const RANK: Record<ObsPosition, number> = { program: 3, preview: 2, hidden: 1, unknown: 0 };
 
+/** How many instances of a link report, said only when more than one does (AC-7). */
+export function instanceWords(instances: number): string | null {
+  return instances > 1 ? `${instances} instances reporting` : null;
+}
+
 export function obsWords(obs: ObsPosition): string {
   return obs === 'program' ? 'Program' : obs === 'preview' ? 'Preview' : obs === 'hidden' ? 'Hidden' : 'OBS: unknown';
 }
@@ -165,6 +172,27 @@ export function sceneRows(input: {
     const obs = here
       .map((p): ObsPosition => p.scene?.obs ?? 'unknown')
       .reduce((best, o) => (RANK[o] > RANK[best] ? o : best), 'unknown' as ObsPosition);
+    /** One loaded link's line: its READY words, or Publish to load. */
+    const linkLine = (link: LiveEntry): { tone: ReadyTone; state: string; detail: string[] } => {
+      if (!link.scene?.known) return { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] };
+      const line = presentLine(link, scene.name, input.published);
+      return { tone: line.tone, state: line.state === 'Ready for playout' ? 'Ready, connected' : line.state, detail: line.detail };
+    };
+    if (here.length > 1 && scene.shared) {
+      // A shared collection may be loaded by several OBS instances on purpose (obs-scene-operations
+      // AC-7): the row says how many report, and reads as the least ready of them.
+      const worst = here.map(linkLine).reduce((w, l) => (TONE_RANK[l.tone] > TONE_RANK[w.tone] ? l : w));
+      return {
+        ...base,
+        tone: worst.tone,
+        state: `${worst.state} · ${instanceWords(here.length)}`,
+        obs,
+        detail: [
+          `${here.length} browser sources load this shared link. Add Existing in OBS gives one per OBS; separate loads stay in step only through the shared air state.`,
+          ...worst.detail,
+        ],
+      };
+    }
     if (here.length > 1) {
       return {
         ...base,
@@ -174,12 +202,7 @@ export function sceneRows(input: {
         detail: ['Several browser sources load this link. Keep one, and add it to other OBS scenes with Add Existing. Just after OBS restarts, an old entry can show here for a short while.'],
       };
     }
-    const link = here[0];
-    if (!link.scene?.known) {
-      return { ...base, tone: 'warn', state: 'Publish to load', obs, detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] };
-    }
-    const line = presentLine(link, scene.name, input.published);
-    return { ...base, tone: line.tone, state: line.state === 'Ready for playout' ? 'Ready, connected' : line.state, obs, detail: line.detail };
+    return { ...base, ...linkLine(here[0]), obs };
   });
   return { rows, claimed };
 }

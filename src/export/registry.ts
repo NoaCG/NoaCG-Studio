@@ -26,8 +26,10 @@ export interface ExportContext {
    *  also applies what the controller's rows carry. Absent: the package is what it always was. */
   appearance?: AppliedAppearance;
   /** The HTML overlay only: drawn at rest from load, no entrance, no automatic Out, deaf to OBS's
-   *  show and hide (docs/work-specs/obs-scenes/spec.md OS3 M11). Absent: the file is today's. */
-  settled?: boolean;
+   *  show and hide (docs/work-specs/obs-scenes/spec.md OS3 M11). `'off'`: settled the same way, but
+   *  off from load until a play (an on-demand scene graphic, obs-scene-operations AC-8). Absent: the
+   *  file is today's. */
+  settled?: boolean | 'off';
   /** Called with one short line the user should read beside the success message, such as a font
    *  licence that could not be fetched (export/googleFontLicences.ts). The export still completes. */
   onNotice?: (line: string) => void;

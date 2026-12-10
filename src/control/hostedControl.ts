@@ -41,7 +41,7 @@ import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
-import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
+import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
 import { readPublishedKeys } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
@@ -472,7 +472,7 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
   const o = output as OutputPayload;
   if ((o.v !== 1 && o.v !== 2) || !Array.isArray(o.graphics)) return null;
   const ver = readPayloadVersion(o.ver);
-  const scenes = readScenes(o.scenes);
+  const scenes = readObsScenes(o.scenes);
   return {
     v: o.v,
     ...(readOutputSetup(o.outputSetup) ? { outputSetup: readOutputSetup(o.outputSetup)! } : {}),
@@ -487,17 +487,6 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
     // The version stamp, when the publish wrote one (READY's guarantee 2).
     ...(ver ? { ver } : {}),
   };
-}
-
-/** A payload's scenes off the wire, or null when it carries none: each kept only when it is one. */
-export function readScenes(value: unknown): ObsScene[] | null {
-  if (!Array.isArray(value)) return null;
-  const scenes = value.filter(
-    (s): s is ObsScene =>
-      !!s && typeof s === 'object' && typeof s.id === 'string' && SCENE_ID.test(s.id) && typeof s.name === 'string' &&
-      Array.isArray(s.graphics) && s.graphics.every((g: unknown) => typeof g === 'string'),
-  );
-  return scenes.length ? scenes.map((s) => ({ id: s.id, name: s.name, graphics: [...s.graphics] })) : null;
 }
 
 /** Serialize one template's assets for the JSON payload (Blob bytes become data URLs). */
@@ -728,7 +717,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
       : await readPublishedWhole(sb, show.id);
   const held = readPayloadVersion(prev?.ver);
   const heldPanel = readPanel(prev?.panel);
-  const scenes = { before: readScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
+  const scenes = { before: readObsScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
   const edited = Object.fromEntries(show.graphics.map((g) => [g.name, designEditedAt(g, library)]));
   const stamped = await stampPayload(built, held, undefined, edited);
   // THE SAVED REVISION (live-publishing designs/G3.md section 2): a publish built from a record this

@@ -395,9 +395,8 @@ system.
 ## Amended rules of `obs-scenes`
 
 - The join (its "a scene's graphics are taken when they join"): on-demand graphics are not
-  joined, a graphic already on is not re-taken, and a join into a scene on Program is held.
-  Phase 3 reads the join's own tests first; a recorded reason for the re-take goes in Phase
-  notes and this line is reopened.
+  joined, and a join into a scene on Program is held. "A graphic already on is not re-taken" is
+  REOPENED: the join records a reason for the re-take (Phase 3 notes), so it is unchanged.
 - "The dock has no scene-wide Take" becomes: the dock has Ready (AC-8) and no scene-wide Out.
 - "The dock follows only Program" becomes AC-3.
 - The dock's toggle press becomes a bound press (AC-2).
@@ -644,3 +643,98 @@ For phase 3:
   place to start. A null answer was one way to get there and now shows "This production has no
   published output yet." instead; if that text is what a recurrence shows, the resolve ran before
   the publish was readable.
+
+### Phase 3: Shared collections and Ready (built)
+
+Where each part lives:
+
+- **The fields.** `ShowFolder.obsShared` (the Shared mark) and `SavedGraphic.sceneRole`, stored
+  only as `'on-demand'` (missing is base), both optional and additive, so no version moves. The
+  writers are `setFolderObsShared` (refused on a folder that is not a scene) and
+  `setGraphicSceneRole` in `src/model/shows.ts`; the role is read only through `sceneRoleOf`.
+  The published scene entry (`ObsScene`) gains `shared` and `onDemand` (graphic names), written by
+  `obsScenesOf` only when present; `readObsScenes` (moved from `hostedControl.ts` to
+  `src/model/obsScenes.ts`, so Node can test it) keeps them and still reads an entry without them.
+  Packs carry neither field. Test: `scripts/obs-scene-roles.test.mjs` (the mark, the role, an old
+  record, an old reader of a new entry, a team merge, and old per-scene copies untouched).
+- **The join.** `src/control/sceneJoin.ts`: an on-demand graphic is skipped; a scene whose link
+  reports Program at send time (`sceneOnProgram`) is held with `HELD_ON_PROGRAM` and left to Ready.
+  Both are read at send time. Test: three cases added to `scripts/scene-join.test.mjs`. A held join
+  is kept (`HeldJoin`, in the session's `held` part, written only by the join) with its graphic's
+  air mark, and that scene's Ready offers a re-Take of it (`ReadyStep.retake`) while the mark
+  holds: a graphic already on air elsewhere is not in the scene link yet, and Ready would otherwise
+  read the scene as ready. Any Take or Out of it moves the mark and ends the hold. The held joins
+  live on this page only: the multiview tab and a reloaded page do not know them.
+- **Ready's rules.** `src/control/sceneReady.ts`: the difference (`readyDiff`, Takes first),
+  its words, when a confirm is needed (`readyNeedsConfirm`: published and not Preview or Hidden),
+  the confirm's key (scene, list, position and each graphic's air mark `airMark`, so a Take or Out
+  by anyone voids it), the press (`readyPress`), which graphics Ready acts on (`readyGraphics`:
+  those the scene's published entry carries, since a link draws only those), and the send
+  (`sendReady`: one command after another, each reporting, none retried). Every scene's view is
+  built in one place (`sceneReadyViews`, used by the page, the dock harness and the multiview tab),
+  and the press is `sendSceneReady`: it builds the view again from the air part as it is now, sends
+  nothing if the key moved, and presses the join's cue for a Take (`sceneCuesOf`) and the cue on air
+  for an Out. Test: `scripts/scene-ready.test.mjs`. The session's `air` part stays the one owner of
+  live state. The page only wires it: each step goes through `pressDockCue`, the same dock press
+  (`dockPresses` and `verbs.press`) as the dock's own Take and Out, so it takes the same refusals.
+- **Rows, dock and multiview.** `obsSceneRows.ts`: a shared scene loaded by more than one source
+  reads "<least ready state> · N instances reporting" instead of Loaded twice. `liveDock.ts`
+  `dockBlocks`: shared blocks first, in rundown order, never folded. `LiveDock.tsx`: the Ready line
+  (`dock-ready`, with `data-ready`, `data-confirm`, `data-armed`) and the shared lines.
+  `multiview.ts`: `MultiviewCard` gains `shared`, `seen`, `instances` and `notReady`, and
+  `cardWords` leads with "Not ready (Take 1, Out 1)"; the tab (`MultiviewPage.tsx`) works the same
+  difference out from the published scenes.
+- **The rundown.** The folder's ⋯ menu has "Shared collection" (`FolderRow.tsx`); a graphic cue in
+  a scene has "On demand in its scene" (`CueRundown.tsx`).
+- **The export.** `showExport.ts` passes `settled: 'off'` for an on-demand graphic, and
+  `htmlOverlay.ts` `settledAutoplayScript(…, startOff)` fills its fields without playing it; its
+  control panel's Take brings it on settled. The README marks those files.
+- **#3369.** `useOperatorHere.ts` listens for `keydown` in the capture phase and re-reads after
+  the key, as it does after `focusout`: a click leaves a control focused but not `:focus-visible`,
+  and a key press then makes it so, so the hold must start there.
+
+Checks, and where they depart from the spec's wording:
+
+- Node: the tests above. Each new rule was broken on purpose and its test failed: the on-demand
+  skip, the held join, the confirm on Program, the key's position and its air marks, the on-demand
+  Outs, a retried or stopped `sendReady`, the shared row, shared blocks first, the Not ready words,
+  and the published `shared` flag.
+- Offline browser: `e2e/live-dock-layout.spec.ts` gains the #3369 tail of the AC-3 test (click,
+  pointer leaves, key, cut: the focused block stays) and a test of shared and Ready blocks in the
+  harness (`liveDockHarness.tsx`): the shared block first and open, one press on a hidden scene,
+  a confirm on Program and at an unknown position, the confirm voided by a cut and by an air
+  change, a failed command not retried, and the hold rule with the pointer on Ready.
+  `e2e/exports.spec.ts`'s settled case gains an on-demand file that stays off under OBS's events
+  and comes on settled at `play()`, and the show export's files and README.
+- Configured: `e2e/configured/live-ready.spec.ts` gains two tests. The shared one drives one and
+  two instances of a shared link with OBS events. The Ready one counts `data-plays` and the new
+  `data-stops` (`src/output/main.ts`) on both scene links and the whole-production link. Two
+  departures: a failed command is a refused send (a 400 from the send RPC), and the network drop
+  (every send aborted for 6 s) asserts that the press airs at most once and that the scene then
+  reads what is left, since the sender's own resend of the same command may land it once the
+  network is back; that resend is the transport's, with one command id, not a Ready retry. All out
+  is counted on a graphic in no scene, since it leaves scene graphics alone.
+- Not covered by a spec: the multiview tab's Not ready (the same `readyDiff`, fed the published
+  scenes); a held join's note on a real first publish into a scene on Program.
+
+The reopened rule: "a graphic already on is left as it is" is not built. `sceneJoin.ts` re-takes a
+graphic that is up, for a recorded reason (its header and `scripts/scene-join.test.mjs`): the
+graphic may be up in another link only (moved from another scene, or taken by hand outside any
+scene), and a scene link draws a re-Take settled, so the join is what brings it into the new
+scene's link. Skipping it would leave that scene without the graphic. Decide whether the rule should
+instead read "already on in this scene's link", which needs the link's own report per graphic.
+
+For phase 4:
+
+- The dock's Ready and shared lines are inside each block; the permanent link's production switch
+  must reset `arm` and `readying` in `LiveDock.tsx` with the rest of the dock's state.
+- The page's published scenes are still read at the resolve and at its own publish only. Ready
+  therefore acts on the scenes as this page last read them: after a teammate's publish it can miss
+  a graphic that publish added until the page reloads; it never sends to a graphic the link does
+  not carry. Reading the published scenes again when a link reports a newer version would close it.
+- The page reads roles from the saved record, so a role change counts in its Ready at once; the
+  multiview tab has no saved record and reads the published roles, so the two differ until the next
+  publish.
+- Real OBS, unverified here: Add Existing with a shared link (one source in several OBS scenes,
+  and two OBS instances), Ready on a hidden scene and on Program, a cut during the confirm, and the
+  #3369 keyboard case.

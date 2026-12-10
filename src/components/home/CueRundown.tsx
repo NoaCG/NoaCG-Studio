@@ -63,6 +63,7 @@ import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { commitDurableWrites } from '../../model/durableStore';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
+import { sceneFolderIds, sceneRoleOf } from '../../model/obsScenes';
 import { httpControlOf } from '../../control/httpSend';
 import { controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
@@ -325,7 +326,15 @@ export default function CueRundown({
   removeFolder: (folderId: string) => Promise<unknown>;
   /** The OBS scenes switch is on (obs-scenes OS1a R1): a folder can be made a scene and its link
    *  copied. Null while it is off, and no folder offers either. */
-  obsScenes: { setScene: (folderId: string, on: boolean) => void; copyLink: ((folderId: string) => void) | null; copied: string | null } | null;
+  obsScenes: {
+    setScene: (folderId: string, on: boolean) => void;
+    /** A scene folder's Shared mark (obs-scene-operations AC-7). */
+    setShared: (folderId: string, on: boolean) => void;
+    /** A scene graphic's role (AC-8): base or on demand. */
+    setRole: (graphicId: string, role: 'base' | 'on-demand') => void;
+    copyLink: ((folderId: string) => void) | null;
+    copied: string | null;
+  } | null;
   moveRundown: (what: Movable, place: Place) => Promise<unknown>;
   toggleFolder: (folderId: string) => void;
   setRundownNote: (note: string | null) => void;
@@ -347,6 +356,8 @@ export default function CueRundown({
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
+  /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
+  const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
   const serverPick = useRef<HTMLButtonElement>(null);
   const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
@@ -762,6 +773,11 @@ export default function CueRundown({
                           obsScenes.setScene(folder.id, folder.obsScene !== true);
                         },
                         onCopy: obsScenes.copyLink ? () => obsScenes.copyLink!(folder.id) : null,
+                        shared: folder.obsShared === true,
+                        onShared: () => {
+                          setMenuRowId(null);
+                          obsScenes.setShared(folder.id, folder.obsShared !== true);
+                        },
                       }
                     : null
                 }
@@ -1155,6 +1171,27 @@ export default function CueRundown({
                     return (
                       <button role="menuitem" data-testid="cue-pin-live" onClick={() => { setMenuRowId(null); onPin(graphic, !isPinned); }}>
                         {isPinned ? 'Unpin live controls' : 'Pin live controls'}
+                      </button>
+                    );
+                  })()}
+                  {(() => {
+                    // A graphic in an OBS scene is base (its scene's ready look has it on) or on
+                    // demand (obs-scene-operations AC-8). The role is the graphic's, in every cue of it.
+                    const inScene = !!obsScenes && !!poolEntry && isGraphicCue(cue) && !!cue.folderId && sceneIds.has(cue.folderId);
+                    if (!inScene) return null;
+                    const onDemand = sceneRoleOf(poolEntry) === 'on-demand';
+                    return (
+                      <button
+                        role="menuitemcheckbox"
+                        aria-checked={onDemand}
+                        title="Off in its OBS scene's ready look, and never taken when it joins a scene. Unticked, it is a base graphic: on in the ready look."
+                        data-testid="cue-scene-role"
+                        onClick={() => {
+                          setMenuRowId(null);
+                          obsScenes!.setRole(poolEntry!.id, onDemand ? 'base' : 'on-demand');
+                        }}
+                      >
+                        {onDemand ? '✓ ' : ''}On demand in its scene
                       </button>
                     );
                   })()}

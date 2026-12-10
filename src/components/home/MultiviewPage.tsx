@@ -17,6 +17,7 @@ import {
   type OutputPayload,
 } from '../../control/hostedControl';
 import { multiviewCards, poseClock } from '../../control/multiview';
+import { notReadyWords, sceneReadyViews } from '../../control/sceneReady';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -238,6 +239,8 @@ export default function MultiviewPage({ id }: { id: string }) {
     onAir: air.liveCue,
     rows,
     server: (output?.playoutCues ?? []).length > 0,
+    // Not ready from the published roles (obs-scene-operations AC-8): the tab reads no saved record.
+    notReady: notReadyWords(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air })),
   });
 
   if (needsSignIn) {

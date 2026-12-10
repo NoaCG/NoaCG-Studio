@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, deliverItems, onWords, type MultiviewCard } from '../../control/multiview';
+import { cardWords, deliverItems, instanceWords, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
 import type { Resolution } from '../../model/types';
@@ -76,6 +76,7 @@ function Card({
   }, [payload, scopeKey]);
   const faceOf = useMemo(() => (src: string) => scoped?.faces.get(src) ?? faceAsset?.(src) ?? null, [scoped, faceAsset]);
   const words = cardWords(card);
+  const history = seenWords(card);
   const drawable = !!scoped && (card.kind === 'program' || card.published);
   const mark = card.obs === 'program' || card.obs === 'preview' ? card.obs : null;
   return (
@@ -86,6 +87,8 @@ function Card({
       data-kind={card.kind}
       data-obs={card.obs ?? undefined}
       data-on={card.on}
+      data-shared={card.shared ? 'true' : undefined}
+      data-ready={card.kind === 'scene' ? (card.notReady ? 'false' : 'true') : undefined}
     >
       <div className="pd-mv-head">
         {onSelect ? (
@@ -95,6 +98,11 @@ function Card({
         ) : (
           <span className="pd-mv-name" title={card.name}>
             {card.name}
+          </span>
+        )}
+        {card.shared && (
+          <span className="hint pd-mv-shared" data-testid="mv-shared">
+            {['Shared', instanceWords(card.instances)].filter(Boolean).join(' · ')}
           </span>
         )}
         {card.kind === 'scene' && card.obs !== null && (
@@ -152,6 +160,11 @@ function Card({
       {words && (
         <p className="pd-mv-words" data-testid="mv-words">
           {words}
+        </p>
+      )}
+      {history && (
+        <p className="pd-mv-words" data-testid="mv-seen">
+          {history}
         </p>
       )}
     </div>

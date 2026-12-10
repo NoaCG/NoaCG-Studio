@@ -24,11 +24,11 @@ import type { Show } from '../model/shows';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { publishAudio } from '../backend/productionAudio';
 import { profileForPublish } from '../model/profile';
-import { buildOutputPayload, buildPanelSpec, copyDigest, publishedPanelEntries, pruneControlEvents, readPanel, readScenes, sendJoinBrand, type CuePublished, type OutputPayload, type PanelGraphicSpec } from './hostedControl';
+import { buildOutputPayload, buildPanelSpec, copyDigest, publishedPanelEntries, pruneControlEvents, readPanel, sendJoinBrand, type CuePublished, type OutputPayload, type PanelGraphicSpec } from './hostedControl';
 import { digestText, readPayloadVersion, stampFromDigests, type PayloadVersion } from './payloadVersion';
 import { designEditedAt } from '../model/library';
 import { classifyFailure, DENIED, type PublishOutcome } from './autoPublish';
-import type { ObsScene } from '../model/obsScenes';
+import { readObsScenes, type ObsScene } from '../model/obsScenes';
 import { sendsIdle } from './sendsInFlight';
 import type { AudienceBrand } from '../audience/audienceBrand';
 import { partialWritesOn } from '../backend/partialWrites';
@@ -86,7 +86,7 @@ export async function readStamp(sb: Sb, id: string): Promise<StoredStamp> {
   const { data, error } = await readPublishedKeys(sb, id, ['scenes'], { columns: 'published_rev' });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   if (!data) return { exists: false, ver: null, rev: null, scenes: [] };
-  return { exists: true, ver: readPayloadVersion(data.ver), rev: typeof data.published_rev === 'number' ? data.published_rev : null, scenes: readScenes(data.scenes) ?? [] };
+  return { exists: true, ver: readPayloadVersion(data.ver), rev: typeof data.published_rev === 'number' ? data.published_rev : null, scenes: readObsScenes(data.scenes) ?? [] };
 }
 
 /** The panel entries as published, read only when this publisher's library lacks a graphic's record

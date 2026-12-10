@@ -298,3 +298,18 @@ test('M3 random walk: every row reads what the Rules say, in the scenes order, n
     }
   }
 });
+
+test('obs-scene-operations AC-7: a shared collection loaded by two instances says how many report, as the least ready of them; an ordinary scene still reads Loaded twice', () => {
+  const shared = SCENES.map((s) => (s.id === 'scA' ? { ...s, shared: true } : s));
+  const two = [link('o1', 'scA', { scene: { id: 'scA', known: true, obs: 'hidden', seen: ['Desk'] } }), link('o2', 'scA', { scene: { id: 'scA', known: true, obs: 'program', seen: ['Gameplay'] } })];
+  let row = rowsOf({ scenes: shared, peers: two }).rows[0];
+  assert.deepEqual([row.state, row.tone, row.obs, row.loaded], ['Ready, connected · 2 instances reporting', 'ok', 'program', 2]);
+  assert.deepEqual(row.seen, ['Desk', 'Gameplay'], 'the history of both instances');
+  assert.match(row.detail[0], /Add Existing/);
+  // One of them is not on the live channel: the row reads its words.
+  row = rowsOf({ scenes: shared, peers: [two[0], { ...two[1], log: false }] }).rows[0];
+  assert.deepEqual([row.state, row.tone], ['Commands may arrive up to 30 s late · 2 instances reporting', 'warn']);
+  // One instance is just the scene's row.
+  assert.equal(rowsOf({ scenes: shared, peers: [two[0]] }).rows[0].state, 'Ready, connected');
+  assert.equal(rowsOf({ peers: two }).rows[0].state, 'Loaded twice');
+});

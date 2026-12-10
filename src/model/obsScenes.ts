@@ -11,11 +11,22 @@ import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
 
-/** One scene as a publish carries it: the graphics are pool graphic names (the wire key). */
+/** One scene as a publish carries it: the graphics are pool graphic names (the wire key). The two
+ *  optional fields are additive (obs-scene-operations "Compatibility"): a reader that predates them
+ *  reads id, name and graphics and works as before, and a scene without them is written as before. */
 export interface ObsScene {
   id: string;
   name: string;
   graphics: string[];
+  /** A shared collection (AC-7, the folder's `obsShared`). */
+  shared?: true;
+  /** Its graphics whose role is on demand (AC-8), in its order; the others are base. */
+  onDemand?: string[];
+}
+
+/** A scene graphic's role (AC-8, D4): on demand only when it says so; anything else is base. */
+export function sceneRoleOf(graphic: { sceneRole?: unknown } | undefined): 'base' | 'on-demand' {
+  return graphic?.sceneRole === 'on-demand' ? 'on-demand' : 'base';
 }
 
 /** What a scene id may look like on a link: a folder id, never anything a URL could smuggle. */
@@ -27,15 +38,43 @@ export const SCENE_ID = /^[A-Za-z0-9_-]{1,80}$/;
  * order its cues name them. A folder no cue is in is not a scene (a folder is never empty).
  */
 export function obsScenesOf(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>): ObsScene[] {
-  const names = new Map(show.graphics.map((g) => [g.id, g.name] as const));
-  const folders = new Map((show.folders ?? []).map((f) => [f.id, f.name] as const));
-  return sceneMembers(show).map(([id, cues]) => ({ id, name: folders.get(id) ?? '', graphics: [...new Set(cues.map((c) => names.get(c.sourceId)!))] }));
+  const byId = new Map(show.graphics.map((g) => [g.id, g] as const));
+  const folders = new Map((show.folders ?? []).map((f) => [f.id, f] as const));
+  return sceneMembers(show).map(([id, cues]) => {
+    const graphics = [...new Set(cues.map((c) => byId.get(c.sourceId)!.name))];
+    const onDemand = [...new Set(cues.filter((c) => sceneRoleOf(byId.get(c.sourceId)) === 'on-demand').map((c) => byId.get(c.sourceId)!.name))];
+    return {
+      id,
+      name: folders.get(id)?.name ?? '',
+      graphics,
+      ...(folders.get(id)?.obsShared ? { shared: true as const } : {}),
+      ...(onDemand.length ? { onDemand } : {}),
+    };
+  });
 }
 
 /** Each scene's graphic and picture cues, by scene id, in rundown order: C1's reading, for the Live
  *  dock's Take and Out (OS6 K4). Empty while the switch is off. */
 export function sceneCueMap(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>): Map<string, NonNullable<Show['cues']>> {
   return new Map(sceneMembers(show));
+}
+
+/** A payload's scenes off the wire, or null when it carries none: each kept only when it is one. */
+export function readObsScenes(value: unknown): ObsScene[] | null {
+  if (!Array.isArray(value)) return null;
+  const scenes = value.filter(
+    (s): s is ObsScene =>
+      !!s && typeof s === 'object' && typeof s.id === 'string' && SCENE_ID.test(s.id) && typeof s.name === 'string' &&
+      Array.isArray(s.graphics) && s.graphics.every((g: unknown) => typeof g === 'string'),
+  );
+  // The optional fields (obs-scene-operations "Compatibility") are kept only when they are well formed:
+  // an on-demand name must be one of the scene's graphics.
+  return scenes.length
+    ? scenes.map((s) => {
+        const onDemand = Array.isArray(s.onDemand) ? s.onDemand.filter((g: unknown) => typeof g === 'string' && s.graphics.includes(g)) : [];
+        return { id: s.id, name: s.name, graphics: [...s.graphics], ...(s.shared === true ? { shared: true as const } : {}), ...(onDemand.length ? { onDemand } : {}) };
+      })
+    : null;
 }
 
 /** A scene's own output link: the production's output link with `&scene=<id>` (OS1a R5). */

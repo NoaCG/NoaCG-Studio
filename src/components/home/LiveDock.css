@@ -116,3 +116,11 @@
    opacity, as the playout page's own disabled verb (`.pd-verb:disabled`) drops to its plain face. */
 .live-dock-cue button:disabled,
 .live-dock-cue button:disabled:hover { background: var(--bg-3); border-color: var(--border); color: var(--text); box-shadow: none; }
+/* A scene's Ready (obs-scene-operations AC-8): its state and one button stating its list, under the
+   scene's name, also while the scene is folded. A confirm waiting is amber, as a warning is. */
+.live-dock-ready { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding-left: 4px; font-size: 12px; }
+.live-dock-ready button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-dock-ready .live-dock-ready-confirm { border-color: #f59e0b; color: #f59e0b; font-weight: 700; }
+.live-dock-not-ready { font-weight: 600; }
+/* A shared collection's lines (AC-7): history in words, wrapped, since OBS docks show no tooltips. */
+.live-dock-shared { display: flex; flex-direction: column; gap: 2px; padding-left: 4px; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
