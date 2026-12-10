@@ -668,6 +668,52 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await expect(page.getByTestId('settings-obs-dock-link')).toHaveText(/\/app#\/dock$/);
 });
 
+test('OBS scenes: an open Live dock follows a rundown edit made in another page of the same production, and draws its own Out (#3377)', async ({ page, context }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  const dockPage = await context.newPage();
+  await dockPage.setViewportSize({ width: 300, height: 800 });
+  await dockPage.goto(`/app#/dock/${id}`);
+  const dock = dockPage.getByTestId('live-dock');
+  await expect(dock).toBeVisible();
+  const desk = dock.getByTestId('dock-scene').filter({ hasText: 'Desk' });
+  await expect(desk.getByTestId('dock-shared')).toHaveCount(0);
+
+  // The production page marks Desk a shared collection: the open dock draws it, no reload.
+  await page.bringToFront();
+  await folder(page, 'Desk').getByTestId('folder-menu').click();
+  await page.getByTestId('folder-obs-shared-toggle').click();
+  await settleDurableWrites(page);
+  await expect(desk.getByTestId('dock-shared')).toBeVisible({ timeout: 5_000 });
+  // And unmarked again.
+  await folder(page, 'Desk').getByTestId('folder-menu').click();
+  await page.getByTestId('folder-obs-shared-toggle').click();
+  await settleDurableWrites(page);
+  await expect(desk.getByTestId('dock-shared')).toHaveCount(0, { timeout: 5_000 });
+
+  // The dock's own Take then Out, with a rundown edit in the other page between them: the cue is
+  // drawn Out after the Out, and stays so.
+  await dockPage.bringToFront();
+  await desk.getByTestId('dock-scene-head').click();
+  const score = desk.getByTestId('dock-cue');
+  await score.getByTestId('dock-take').click();
+  await expect(score).toHaveAttribute('data-on', 'true');
+  await page.bringToFront();
+  await folder(page, 'Gameplay').getByTestId('folder-menu').click();
+  await page.getByTestId('folder-obs-shared-toggle').click();
+  await dockPage.bringToFront();
+  await score.getByTestId('dock-out').click();
+  await expect(score).toHaveAttribute('data-on', 'false');
+  await settleDurableWrites(page);
+  await expect(dock.getByTestId('dock-scene').filter({ hasText: 'Gameplay' }).getByTestId('dock-shared')).toBeVisible({ timeout: 5_000 });
+  await dockPage.waitForTimeout(1_500);
+  await expect(score).toHaveAttribute('data-on', 'false');
+  await expect(score.getByTestId('dock-cue-state')).toHaveText('');
+});
+
 test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene, one card per scene and a Program card for the rest (obs-scene-operations AC-5)', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Score' }, { name: 'Hand' }],
