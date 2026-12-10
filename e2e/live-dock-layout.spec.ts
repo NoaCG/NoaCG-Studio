@@ -214,7 +214,9 @@ test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focu
   await head.click({ force: true });
   await page.mouse.move(WIDTH + 40, 10);
   expect(await head.evaluate((el) => document.activeElement === el && !el.matches(':focus-visible'))).toBe(true);
-  await page.keyboard.press('ArrowDown');
+  // Space, which a header answers itself: an arrow key would also smooth-scroll the page, and the
+  // header would be measured while it still moves.
+  await page.keyboard.press('Space');
   expect(await head.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
   const headAt = (await head.boundingBox())!.y;
   await cut(page, hiddenBut({ s7: 'program' }));
