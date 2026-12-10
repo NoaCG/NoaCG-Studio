@@ -18,6 +18,7 @@ import { refreshTeams, teamConfirmedToken, teamEditOwed } from './teamProduction
 import { syncNow } from './syncController';
 import type { Show } from '../model/shows';
 import { partialWritesOn, writtenRevision } from './partialWrites';
+import { catchUpDue } from './recordFollow';
 
 /** Whether this tab's record is a stored revision, and which; null when it cannot be known. */
 export type ConfirmedRevision = { rev: number } | { wait: 'local' | 'server' } | null;
@@ -63,6 +64,47 @@ export async function confirmedRevision(show: Show): Promise<ConfirmedRevision> 
   if (show.teamId) return { wait: 'server' };
   // A personal record: the newer client time says which side is ahead (the sync engine's own rule).
   return Date.parse(show.updatedAt) > Date.parse(stored.identity ?? '') ? { wait: 'local' } : { wait: 'server' };
+}
+
+/** How often an open Live dock asks whether its production moved on the server: the team poll's
+ *  interval (teamProductions.ts `POLL_MS`). */
+export const FOLLOW_EVERY_MS = 15_000;
+
+/**
+ * THE DOCK FOLLOWS ITS RECORD (#3377). A Live dock in OBS's browser shares no storage with the
+ * operator's, and a personal sync pass runs only on a local edit, a sign-in, coming online or a
+ * window focus, so a Shared mark saved in Chrome stayed off the dock until it was reloaded. This
+ * reads the record's stored identity (two small columns, no body) every `everyMs` and, when the
+ * server moved past this page's copy (`catchUpDue`), brings the record up as a publish does: a sync
+ * pass, or the team read, whose library write the page re-reads. Not gated on the page being
+ * visible: what OBS's dock browser reports for that is not known. Returns the stop.
+ */
+export function followRecord(read: () => Pick<Show, 'id' | 'teamId' | 'updatedAt'> | null, everyMs = FOLLOW_EVERY_MS): () => void {
+  let seen: string | null | undefined;
+  let busy = false;
+  let stopped = false;
+  const look = async () => {
+    const show = read();
+    if (!show || busy) return;
+    busy = true;
+    try {
+      const stored = await storedRevision(show);
+      const now = read();
+      if (stopped || !stored || !now) return;
+      const due = catchUpDue(seen, stored.identity, now.teamId ? teamConfirmedToken(now.id) : now.updatedAt, !!now.teamId);
+      seen = stored.identity;
+      if (due) await catchUpRecord(now.teamId, false);
+    } catch {
+      // A read that failed says nothing: the next one asks again.
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void look(), everyMs);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }
 
 /** A team token compares as an instant (the server may spell it differently); a body time as text. */

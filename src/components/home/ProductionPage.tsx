@@ -290,6 +290,7 @@ import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useSignInCarry } from './useSignInCarry';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
+import { followRecord } from '../../backend/savedRevision';
 import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
@@ -813,6 +814,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const show: Show | null = shows.find((s) => s.id === id) ?? null;
 
   const backendConfigured = isBackendConfigured();
+  // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
+  // from the server, so it follows its record there (#3377). The re-read above draws what arrives.
+  useEffect(() => (dock && backendConfigured ? followRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [dock, backendConfigured, id]);
   const { needsSignIn, status: authStatus, user } = useAuthState();
   /**
    * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
