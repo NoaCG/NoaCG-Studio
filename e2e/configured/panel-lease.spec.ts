@@ -516,14 +516,16 @@ const slugsOf = (op: Page, id: string) =>
     return { hosted: s?.hostedSlug ?? '', output: s?.outputSlug ?? '' };
   }, id);
 
-/** Sign out through the account menu: the page reloads onto the signed-out workspace. */
+/** Sign this browser profile out, and only it: the app's Sign out ends the account's session on
+ *  every device (Supabase's default scope), which would sign the operator's own page out too. */
 async function signOutHere(page: Page): Promise<void> {
   await page.goto('/app#/home');
-  const reloaded = page.waitForEvent('load');
-  await page.getByTestId('account-button').click();
-  await page.getByTestId('account-menu').getByRole('menuitem', { name: 'Sign out' }).click();
-  await reloaded;
-  await expect(page.getByTestId('auth-state')).toHaveText('Not signed in');
+  await page.evaluate(async () => {
+    const sb = await (await __noacgImport('/src/backend/supabase.ts')).getSupabase();
+    await sb!.auth.signOut({ scope: 'local' });
+  });
+  await page.reload();
+  await expect(page.getByTestId('auth-state')).toHaveText('Not signed in', { timeout: 30_000 });
 }
 
 /** A scene link in a browser of its own, signed out as in a studio, once it is on the topic. */
@@ -765,7 +767,9 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     }, team.code);
     await dock.goto('/app#/dock');
     await dock.reload();
-    await expect(choice(b.id)).toContainText(teamName, { timeout: 30_000 });
+    // Polled on the dock's whole text, so a miss says what the dock showed instead.
+    await expect.poll(() => dock.getByTestId('dock-home').innerText().catch(() => ''), { timeout: 30_000, message: 'the teammate\'s list holds B' }).toContain(titleB);
+    await expect(choice(b.id)).toContainText(teamName);
     await expect(choice(a.id)).toHaveCount(0);
     await expect(dock.getByTestId('live-dock')).toHaveCount(0);
     await choice(b.id).click();
