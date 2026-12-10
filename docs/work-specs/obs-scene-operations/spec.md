@@ -3,7 +3,7 @@
 Status: agreed with the owner on 2026-12-09 after the owner's own test of OBS scenes in OBS.
 Revised the same day after an independent review against `main` at `ca11ec746`; every code
 claim below was rechecked at that commit. The owner then ruled on R1, R2 and R3. Plan name
-`obs-scene-operations`. Not built. Child of `docs/work-specs/obs-scenes/spec.md`; the rules it
+`obs-scene-operations`. Built in four phases (Phase notes). Child of `docs/work-specs/obs-scenes/spec.md`; the rules it
 amends are named under "Amended rules".
 
 ## Why
@@ -738,3 +738,77 @@ For phase 4:
 - Real OBS, unverified here: Add Existing with a shared link (one source in several OBS scenes,
   and two OBS instances), Ready on a hidden scene and on Program, a cut during the confirm, and the
   #3369 keyboard case.
+
+### Phase 4: Permanent dock link (built)
+
+Where each part lives:
+
+- **Rules (AC-9, R2).** `src/control/dockPick.ts`: the pick's storage key and its text
+  (`DOCK_PICK_KEY`, named per account with `model/accountScope.ts` `accountKey`, so it is
+  `spx-gfx-dock-pick@<account>`; `readDockPick` also refuses a record naming another account), what a
+  pick resolves to (`resolveDockPick`: open, reading, or gone as deleted, unpublished, revoked or
+  unavailable), the line naming it (`goneWords`), the links reporting (`reportingLinks`: a scene link
+  at its reported position, any other link at an unknown one), the refusal (`switchRefusal`), the
+  question (`switchQuestion`) and whether a dock press is still unsettled (`pressesUnsettled`). Test:
+  `scripts/dock-pick.test.mjs`. The session's `air` part stays the one owner of live state: nothing
+  here reads or writes air, and the pick holds only a production id, its name and its team.
+- **Bare `#/dock`.** `src/app/router.ts` gives `{ view: 'dock', id: null }`; `src/App.tsx` mounts
+  `src/components/home/DockHome.tsx` with a backend, and keeps the productions list in an offline
+  build, which has no account. `DockHome` shows `SignInPrompt` signed out (in place of the dock, no
+  app gate) and is keyed by account, so another account starts from its own pick and the page of the
+  account before ends with its session. Its list is `hostedControl.ts` `publishedProductions` (the
+  `control_shows` rows the account may read: own and team, no migration). A team pick reads
+  revoked access and "held" from the team fetch (`useTeamState`: teams and heads); a personal pick
+  asks `productionWhenSynced`. It is the only writer of the pick.
+- **The switch.** `LiveDock.tsx` `SwitchRow` (shown only with a `switcher`, so `#/dock/<id>` has
+  none): Switch production, then the refusal or the list, one question, and Switch. The page builds
+  the switcher in its `dock` branch (`ProductionPage.tsx`): the facts are this page's sends (the
+  still-sending count, sends and owed sends, unsent presses, folders sending, All out clearing, dock
+  marks), air read (`liveRecovered`, the log's channel subscribed, online, no resolve waiting) and
+  Presence joined, with the links from its Presence peers; they are read again at the confirm, the
+  live stores directly. The host then unmounts the page (React state `leaving`), waits one task for
+  the session's deferred dispose and for `panelRelay.ts` `panelReleasesSettled` (every lease release
+  this document sent, answered, at most 3 s), stores the new pick and mounts the next page. A new
+  page is a new `LiveDock`, so `arm`, `readying`, the open blocks and the session's `held` joins all
+  belong to the old production and go with it (the phase 3 note).
+- **No links reporting.** `LiveDock` `noLinks` (published, Presence joined, no output entry): the
+  line replaces the health line and the "OBS position unknown" line.
+- **The copied link.** The Playout panel's Live dock row and Playout settings now copy the permanent
+  link (`ObsScenesSettings.tsx` `dockLink()`), since that is the one OBS should keep. A departure
+  from the spec's wording, which does not say which link the row copies: D7 keeps `#/dock/<id>`
+  working, and O3 asks for one link. Revert: give `dockLink` the production id again.
+
+Readings, departures and limits:
+
+- R2's "a link reports an unknown position" covers every output link with no scene report: the whole
+  production's link, CasparCG, vMix. Only a scene link reports where OBS has it, so with any other
+  link loaded the switch is refused until it is closed. A link that is not reporting at all does not
+  block. Lost Presence refuses too: the links cannot be read.
+- The resolution runs when the dock opens and when its list is read again (Switch production reads
+  it). A pick unpublished or revoked while its dock is open shows on the next open or switch; until
+  then the page reads it as the production page does.
+- Ready still reads published scenes only at the resolve and at this page's own publish (phase 3
+  note). A switch mounts a fresh page, so the next production's scenes are read at its resolve; the
+  reading was not widened.
+- The reopened join rule ("already on in this scene's link") is not decided here.
+
+Checks:
+
+- Node: `scripts/dock-pick.test.mjs` (the pick per account, another account, deleted, unpublished,
+  revoked, unreadable teams, the links, every refusal and its order, the question). Each rule was
+  broken on purpose (14 mutations) and the test failed every time.
+- Offline browser: `e2e/live-dock-layout.spec.ts` "AC-9" over the harness: refused with the reason,
+  the list without this production, the question with what stays on, a refusal read again at the
+  confirm, the switch, every control inside the 300 px column, and "No links reporting" in place of
+  the health and position lines. `e2e/publish-output-setup.spec.ts` and `e2e/playout-folders.spec.ts`
+  assert the copied permanent link.
+- Configured: `e2e/configured/panel-lease.spec.ts`, the fifth test, in a browser profile of its own:
+  signed out, the list (own and team, not the unpublished one), a profile restart, "No links
+  reporting", refusals for a pending send, lost Presence, a scene link at an unknown position and on
+  Program; the switch with its question, no command in either production's log, nothing sent by the
+  dock, A's lease release answered before B's page asks anything, and Companion taken back by the
+  production page; an account change (the teammate's own list); revoked team access; back to the
+  first account's pick; an unpublish.
+- Owner checks in real OBS, unverified here: the pick kept over an OBS restart in OBS's own browser
+  profile, an account change in the dock, a switch between two productions with the dock open, and a
+  Companion handover on that switch.

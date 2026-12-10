@@ -2,6 +2,7 @@
 // covers: src/model/{outputSetup,shows,cueClipboard}.ts, src/backend/auth.ts
 // covers: src/components/{DefaultOutputPreference,SettingsDialog,PlayoutSettingsDialog}.tsx, src/components/control/PrepareForLive.tsx
 // covers: src/components/home/{RundownColors,ProductionPage,ProductionShell,ProductionLinks,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu,ServerCueEditor,CueRundown,sections/ProductionsSection}.tsx
+// covers: src/components/home/DockHome.tsx, src/control/dockPick.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/control/{playoutStatus,livePath,hostedControl,prepareBridge,prepareLive}.ts, src/output/main.ts, src/packs/graphicsPack.ts
 // covers: e2e/_publish.ts
@@ -56,6 +57,8 @@ async function account(page:Page,state:Backend) {
       }
       if(method==='GET') {
         const row=state.published[id]; const select=url.searchParams.get('select')??'';
+        // The permanent dock's list (obs-scene-operations AC-9): every published production of the account.
+        if(!id && select.replace(/\s/g,'')==='id,title,team_id')return answer(Object.values(state.published).map(p=>({id:p.id,title:(p as {title?:string}).title??'',team_id:null})));
         if(select.startsWith('ver:'))return answer(row?[{ver:row.output?.ver}]:[]);
         const result=row??null;
         return answer(req.headers().accept?.includes('vnd.pgrst.object')?result:result?[result]:[]);
@@ -649,13 +652,22 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 
-  // The permanent dock link has no account to pick for in this build (no backend), so it lands on
-  // the productions list; with an account it opens the profile's pick (e2e/configured/panel-lease.spec.ts).
-  // A link naming this production still opens its dock.
+  // The permanent dock link (obs-scene-operations AC-9): signed in with no pick, the account's
+  // published productions; the pick opens the dock, and a reload opens it again with no list. The
+  // configured walk is e2e/configured/panel-lease.spec.ts. A link naming the production still opens it.
   await page.goto(dock);
-  await expect(page.getByTestId('home-page')).toBeVisible();
-  await expect(page.getByTestId('live-dock')).toHaveCount(0);
+  const choice=page.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`);
+  await expect(choice).toContainText('Output proof');
+  await expect(choice).toContainText('Personal');
+  await expect(page.getByTestId('dock-home-why')).toHaveText(/^Only published productions are listed/);
+  await choice.click();
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-switch')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-home-list')).toHaveCount(0);
   await page.goto(`${dock}/${id}`);
   await expect(page.getByTestId('live-dock')).toBeVisible();
   await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-switch')).toHaveCount(0);
 });
