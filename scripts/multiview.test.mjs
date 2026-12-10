@@ -187,3 +187,34 @@ test('obs-scene-operations AC-7, AC-8: a shared card says its history and its in
   // The Program card is never "not ready": it has no ready look.
   assert.equal(card(cards, PROGRAM_CARD).notReady, null);
 });
+
+test('#3379: the cards take the space there is, sized by how many there are', async () => {
+  const { fitGrid } = await import('../src/control/multiview.ts');
+  // The tab at 1920x1080: a 16:9 stage, a name line and a foot, 12 px gaps, 220 px the narrowest.
+  const tab = { width: 1888, height: 960, aspect: 16 / 9, chrome: 40, gap: 12, min: 220 };
+  const at = (count, space = tab) => fitGrid({ ...space, count });
+  // One scene fills the height (its width is what the height allows), two sit side by side, large.
+  assert.equal(at(1).columns, 1);
+  assert.equal(at(1).width, Math.floor((960 - 40) * (16 / 9)));
+  assert.equal(at(2).columns, 2);
+  assert.ok(at(2).width > 900, `two scenes are large: ${at(2).width}`);
+  // More scenes, smaller cards, never a fixed size; every count still fits the window.
+  const widths = [1, 2, 4, 12].map((n) => at(n).width);
+  assert.deepEqual([...widths].sort((a, b) => b - a), widths);
+  assert.equal(new Set(widths).size, widths.length, 'a different count gives a different size');
+  for (const n of [1, 2, 4, 12]) {
+    const { columns, width } = at(n);
+    const rows = Math.ceil(n / columns);
+    assert.ok(columns * width + (columns - 1) * tab.gap <= tab.width, `${n} cards fit the width`);
+    assert.ok(rows * (width / tab.aspect + tab.chrome) + (rows - 1) * tab.gap <= tab.height + 1, `${n} cards fit the height`);
+  }
+  // Twelve at 1280x720 still read: at least the narrowest readable card.
+  assert.ok(at(12, { ...tab, width: 1248, height: 600 }).width >= 220);
+  // Too many for the space: cards of at least the readable width, as many columns as hold them,
+  // and the grid scrolls.
+  const narrow = at(12, { ...tab, width: 868, height: 700 });
+  assert.equal(narrow.columns, 3);
+  assert.ok(narrow.width >= 220);
+  // One column when even one readable card is wider than the space.
+  assert.equal(at(3, { ...tab, width: 200, height: 100 }).columns, 1);
+});

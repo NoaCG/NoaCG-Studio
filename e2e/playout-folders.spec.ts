@@ -47,7 +47,7 @@ import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 interface Seed {
   graphics?: { name: string; layer?: number }[];
   playback?: Record<string, Record<string, unknown>>;
-  folders?: { labels: string[]; name?: string; mode?: 'manual' | 'through' | 'together'; end?: 'loop'; layer?: number; collapsed?: boolean; scene?: true }[];
+  folders?: { labels: string[]; name?: string; mode?: 'manual' | 'through' | 'together'; end?: 'loop'; layer?: number; collapsed?: boolean; scene?: true; shared?: true }[];
   /** The production's OBS scenes switch on (obs-scenes OS1a R2). */
   obsScenes?: true;
 }
@@ -88,6 +88,7 @@ async function production(page: Page, media: Record<string, unknown>[] = [], see
         if (f.end || f.layer) m.setFolderPlayback(id, folderId, { ...(f.end ? { end: f.end } : {}), ...(f.layer ? { layer: f.layer } : {}) });
         if (f.collapsed) m.setFolderCollapsed(id, folderId, true);
         if (f.scene) m.setFolderObsScene(id, folderId, true);
+        if (f.shared) m.setFolderObsShared(id, folderId, true);
       }
       if (seed.obsScenes) m.setShowObsScenes(id, true);
       // The new graphic's autosave is still on its debounce; it lands now, not during the test,
@@ -762,6 +763,57 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   await expect(page.getByTestId('program-monitor')).toBeVisible();
   await expect(page.getByTestId('multiview')).toHaveCount(0);
   await expect(page.getByTestId('mv-no-scene')).toHaveCount(0);
+});
+
+/** Two boxes share pixels. */
+function overlap(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+test('a multiview card names its scene on one line that nothing covers, and the cards grow when there are fewer (#3379)', async ({ page }) => {
+  const long = 'Post-match interview with the head coach and the team captain';
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await production(page, [], {
+    graphics: [{ name: 'Score' }],
+    folders: [
+      { labels: ['Hairline'], name: long, scene: true, shared: true },
+      { labels: ['Score'], name: 'Desk', scene: true },
+    ],
+    obsScenes: true,
+  });
+  const grid = page.getByTestId('multiview');
+  const cards = grid.getByTestId('mv-card');
+  await expect(cards).toHaveCount(2);
+  const names = cards.getByTestId('mv-select');
+  await expect(names).toHaveText([long, 'Desk']);
+  // The long name is shortened on its one line, never wrapped: no taller than the short name's line,
+  // and its text runs past its box.
+  const longBox = (await names.nth(0).boundingBox())!;
+  const deskBox = (await names.nth(1).boundingBox())!;
+  expect(longBox.height, 'the long name stays on one line').toBeLessThanOrEqual(deskBox.height + 1);
+  expect(await names.nth(0).evaluate((el) => el.scrollWidth > el.clientWidth), 'and is shortened').toBe(true);
+  expect(await names.nth(0).evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  // Nothing else in the card covers it: not its Shared words, its counts or any control.
+  await expect(cards.nth(0).getByTestId('mv-shared')).toBeVisible();
+  const others = cards.nth(0).locator('.pd-mv-head > :not([data-testid="mv-select"]):visible, .pd-mv-foot > :visible');
+  expect(await others.count()).toBeGreaterThan(1);
+  for (const other of await others.all()) {
+    expect(overlap(longBox, (await other.boundingBox())!), `${await other.getAttribute('data-testid')} covers the name`).toBe(false);
+  }
+  // Its whole name on hover, since an OBS dock shows no tooltip (#3367).
+  const full = cards.nth(0).getByTestId('mv-fullname');
+  await expect(full).toBeHidden();
+  await names.nth(0).hover();
+  await expect(full).toBeVisible();
+  await expect(full).toHaveText(long);
+  await expect(cards.nth(1).getByTestId('mv-fullname')).toHaveCount(0);
+
+  // The cards take the space there is (`fitGrid`): two cards fill the grid's width or its height,
+  // where a fixed card size left most of it empty, and they fit without scrolling.
+  const space = await grid.getByTestId('mv-grid').evaluate((el) => ({ width: el.clientWidth, height: parseFloat(getComputedStyle(el).maxHeight), scrolls: el.scrollHeight > el.clientHeight + 1 }));
+  const box = (await cards.nth(1).boundingBox())!;
+  expect(2 * box.width >= 0.85 * space.width || box.height >= 0.85 * space.height, `two cards fill the grid: ${JSON.stringify({ box, space })}`).toBe(true);
+  expect(space.scrolls, 'and fit it').toBe(false);
 });
 
 test('a drag lands by the third of a row: into a folder, out of it, a folder as a whole - one write each', async ({ page }) => {
