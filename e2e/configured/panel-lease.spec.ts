@@ -516,15 +516,22 @@ const slugsOf = (op: Page, id: string) =>
     return { hosted: s?.hostedSlug ?? '', output: s?.outputSlug ?? '' };
   }, id);
 
-/** Sign this browser profile out, and only it: the app's Sign out ends the account's session on
- *  every device (Supabase's default scope), which would sign the operator's own page out too. */
+/** Sign this browser profile out, and only it: the app's own Sign out, with Supabase's scope made
+ *  local, since its default ends the account's session on every device and would sign the
+ *  operator's own page out too. The page reloads onto the signed-out workspace, as from the menu. */
 async function signOutHere(page: Page): Promise<void> {
   await page.goto('/app#/home');
-  await page.evaluate(async () => {
-    const sb = await (await __noacgImport('/src/backend/supabase.ts')).getSupabase();
-    await sb!.auth.signOut({ scope: 'local' });
-  });
-  await page.reload();
+  await expect(page.getByTestId('auth-state')).not.toHaveText('Not signed in', { timeout: 30_000 });
+  const reloaded = page.waitForEvent('load');
+  await page
+    .evaluate(async () => {
+      const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+      const signOut = sb.auth.signOut.bind(sb.auth);
+      sb.auth.signOut = (options) => signOut({ ...options, scope: 'local' });
+      await (await __noacgImport('/src/backend/auth.ts')).signOut();
+    })
+    .catch(() => {}); // the reload can end the evaluation first
+  await reloaded;
   await expect(page.getByTestId('auth-state')).toHaveText('Not signed in', { timeout: 30_000 });
 }
 
