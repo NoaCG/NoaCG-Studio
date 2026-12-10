@@ -442,10 +442,16 @@ Each phase ships only controls whose targets exist, and leaves the product compl
 - Real OBS behaviour for Studio Mode events and a browser profile restart. Add Existing, Ready and a
   cut during the confirm passed on real OBS on 2026-12-10 (Phase 3 notes).
 - The #3369 keyboard case on real OBS: the cut has to come from outside OBS's own hotkeys (#3383).
-- Phase 3's offline checks on this machine: `e2e/live-dock-layout.spec.ts` passed (3 of 3,
-  2026-12-10); `e2e/exports.spec.ts -g settled` and the two browser mutation tests (the capture-phase
-  keydown listener in `useOperatorHere.ts`, the effect in `LiveDock.tsx` that drops a void Ready
-  arm) have not run here yet.
+- Phase 3's offline checks on this machine are done (main at `1ee8de3d4`, job queue, 2026-12-11).
+  `e2e/live-dock-layout.spec.ts` passed (3 of 3, 2026-12-10). `e2e/exports.spec.ts -g settled`
+  passed (j-5563, 1 of 1). Both browser mutations were caught, each reverted after its run:
+  - Without the capture-phase `keydown` listener in `useOperatorHere.ts` (j-5568), the AC-3 test
+    fails at `e2e/live-dock-layout.spec.ts:228`: after the key, the dock's `data-here` stays
+    `false` where `true` is expected, so the focused block would not be held through the cut.
+  - Without the effect in `LiveDock.tsx` that drops a void Ready arm (j-5569), the AC-7, AC-8 test
+    fails at `e2e/live-dock-layout.spec.ts:350`: back on Program with the same list, Desk's Ready
+    reads `data-armed="true"` where `false` is expected, so the voided confirm would send on one
+    press.
 - The multiview's cost on a real operator machine: the measurement is a CI runner's (Phase 2 notes).
 
 ## Phase notes
