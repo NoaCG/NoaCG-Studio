@@ -1255,7 +1255,9 @@ Filled in by each phase's pull request.
     last section, so only it changes length.
   - K6. The scene health line, while the switch is on with scenes: the OS3 rows folded into one
     line, toned as the worst row: "All n scenes ready" when every row is green, else
-    "k of n ready" and the first worst row's name and words. Its tooltip lists every row.
+    "k of n ready" and the first worst row's name and words. Its tooltip lists every row. A scene
+    whose block reads Not ready (obs-scene-operations AC-8) is never counted ready and reads at
+    least amber, "Not ready" after any link words, so the line agrees with the blocks (#3378).
   - K7. The break deadline: written to the data paths bound to a countdown's start-time field (a
     field the design's clock reads as its start time, `clockTargetSeconds`). "In 2 min" and
     "In 5 min" write now plus that time, to the whole second; "Set" writes the next time the
