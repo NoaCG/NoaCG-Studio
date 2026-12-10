@@ -378,6 +378,9 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
+  // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage fallback
+  // shows the scene's ready look and not every on-demand graphic. Base is every other scene graphic.
+  const onDemand = new Set(scenes.flatMap((s) => s.onDemand ?? []));
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.
@@ -388,7 +391,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       sampleData: activeEntryValues(graphic, library),
       graphicUsage: 'live',
       appearance: opts?.appearances?.graphics[graphic.id],
-      settled: sceneGraphics.has(graphic.name),
+      settled: !sceneGraphics.has(graphic.name) ? false : onDemand.has(graphic.name) ? 'off' : true,
     });
     for (const [path, file] of Object.entries(sub.files)) {
       if (file.dir) continue;
@@ -517,11 +520,14 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
 function settledScenesMd(scenes: readonly ObsScene[], show: Show, templates: readonly SpxTemplate[]): string {
   if (scenes.length === 0) return '';
   const fileOf = new Map(show.graphics.map((g, i) => [g.name, templates[i] ? `${slug(templates[i].name)}/${slug(templates[i].name)}.html` : '']));
-  const lines = scenes.map((scene) => `- ${scene.name}: ${scene.graphics.map((name) => fileOf.get(name)).filter(Boolean).join(', ') || '(no graphics)'}`);
+  const onDemand = new Set(scenes.flatMap((s) => s.onDemand ?? []));
+  const fileNote = (name: string) => (fileOf.get(name) ? `${fileOf.get(name)}${onDemand.has(name) ? ' (on demand: starts off)' : ''}` : '');
+  const lines = scenes.map((scene) => `- ${scene.name}: ${scene.graphics.map(fileNote).filter(Boolean).join(', ') || '(no graphics)'}`);
   return (
     `**OBS scenes, settled.** These files are drawn at rest from load, with no entrance, no automatic\n` +
     `Out, and OBS showing or hiding them changes nothing. Put each scene's files in a hidden group in\n` +
-    `that OBS scene, and show the group when the network is gone:\n\n${lines.join('\n')}\n\n`
+    `that OBS scene, and show the group when the network is gone. A file marked on demand starts off\n` +
+    `and comes on only when the control panel plays it:\n\n${lines.join('\n')}\n\n`
   );
 }
 

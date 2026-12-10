@@ -153,14 +153,16 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
  *  Out, and deaf to OBS showing or hiding it. The settle is the output's own (src/preview/
  *  composeDocument.ts `settleOnAir`, which a scene link runs on every Take), restated here because
  *  this file has no output stage around it. */
-function settledAutoplayScript(baked: Record<string, string>): string {
+function settledAutoplayScript(baked: Record<string, string>, startOff = false): string {
   return `// ── Settled autoplay for an OBS scene fallback ──────────────────────────────
 // This file is drawn AT REST from the moment it loads: its fields are filled with
 // the values below (baked in at export time; a field missing there falls back to
 // its default in the SPX definition), then it plays and is settled at once, so no
 // frame of an entrance is ever drawn. There is no automatic Out, and OBS showing or
 // hiding the source changes nothing: OBS's own cut, fade or stinger carries it.
-// A play from controlpanel.html or the relay is settled the same way.
+// A play from controlpanel.html or the relay is settled the same way.${startOff ? `
+// ON DEMAND: this graphic's fields are filled at load, but it stays OFF until a play
+// from controlpanel.html or the relay; it is not part of its scene's ready look.` : ''}
 (function () {
   // A stream-addressed instance (…?stream=program) is managed: it waits for commands, and its plays
   // are settled like any other.
@@ -236,7 +238,7 @@ function settledAutoplayScript(baked: Record<string, string>): string {
     if (managed) return;
     function ready() {
       if (typeof window.update === 'function') window.update(JSON.stringify(startData()));
-      if (typeof window.play === 'function') window.play();
+      ${startOff ? '// On demand: filled, and left off until a play.' : "if (typeof window.play === 'function') window.play();"}
     }
     // Fonts first, so the settled pose is measured in the faces it airs in; sounds as the plain
     // file waits for them.
@@ -335,7 +337,7 @@ export const htmlOverlayTarget: ExportTarget = {
       await composeSelfContainedHtml(withReceiver, [
         ...bakeAppearance(ctx?.appearance),
         { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
-        { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked) : autoplayScript(baked, outMs) },
+        { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },
         // After the autoplay, so a command held through start-up lands on its baked values.
         { id: 'noacg-obs-event', js: obsEventReceiverJs(template.name) },
       ]),

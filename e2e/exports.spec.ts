@@ -537,6 +537,57 @@ window.frames_ = [];
   await view.waitForTimeout(500);
   expect(await entranceFrames(view)).toBe(0);
   await view.close();
+
+  // ON DEMAND (obs-scene-operations AC-8, "Compatibility"): settled the same way, but off from load,
+  // so an outage fallback shows the scene's ready look. A play from the panel brings it on settled.
+  const offFile = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const zip = await htmlOverlayTarget.build(variantById('lt01')!.create({}), { settled: 'off', sampleData: { f0: 'ON DEMAND NAME' } });
+    return zip.file('hairline/hairline.html')!.async('string');
+  });
+  const off = await page.context().newPage();
+  await off.setContent(harness(offFile), { waitUntil: 'load' });
+  await off.waitForTimeout(800);
+  expect(await opacity(off), 'an on-demand file stays off from load').not.toBe('1');
+  await obs(off, 'obsSourceActiveChanged', { active: true });
+  await off.waitForTimeout(500);
+  expect(await opacity(off), 'and OBS showing it does not bring it on').not.toBe('1');
+  await off.evaluate(() => (window as unknown as { play(): void }).play());
+  await expect.poll(() => opacity(off)).toBe('1');
+  await expect(off.locator('body')).toContainText('ON DEMAND NAME');
+  await off.waitForTimeout(500);
+  expect(await entranceFrames(off)).toBe(0);
+  await off.close();
+
+  // The production export: a scene's base graphic starts settled, its on-demand one off, and the
+  // README says which.
+  const show = await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const made = shows.createShowNamed('Fallback Show');
+    for (const name of ['Base Strap', 'Promo Strap']) {
+      const tpl = variantsFor('lower-third')[0].create({});
+      const { doc } = createGraphic(tpl, { name });
+      shows.addGraphicToShow(made.id, tpl, { graphicId: doc!.id });
+    }
+    const record = shows.loadShows().find((s) => s.id === made.id)!;
+    const folder = shows.addFolderFromSelection(made.id, record.cues!.map((c) => c.id), 'Desk').folderId!;
+    shows.setFolderObsScene(made.id, folder, true);
+    shows.setShowObsScenes(made.id, true);
+    shows.setGraphicSceneRole(made.id, record.graphics[1].id, 'on-demand');
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === made.id)!, 'html-overlay', { settledScenes: true });
+    const manifest = JSON.parse(await zip.file('fallback_show/payload.json')!.async('string')) as { graphics: { file: string; name: string }[] };
+    const fileOf = (name: string) => zip.file(`fallback_show/${manifest.graphics.find((g) => g.name === name)!.file}`)!.async('string');
+    return { base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
+  });
+  expect(show.base).toContain('Settled autoplay for an OBS scene fallback');
+  expect(show.base).not.toContain('ON DEMAND');
+  expect(show.promo).toContain('Settled autoplay for an OBS scene fallback');
+  expect(show.promo).toContain('ON DEMAND');
+  expect(show.readme).toMatch(/- Desk: \S+\.html, \S+\.html \(on demand: starts off\)/);
 });
 
 test('casparcg: one self-contained html that speaks JSON and CasparCG XML', async ({ page }) => {
