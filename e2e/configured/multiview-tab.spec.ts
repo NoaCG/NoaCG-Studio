@@ -118,6 +118,12 @@ test('the multiview draws the published scene, and its tab follows air and sends
   const origin = new URL(page.url()).origin;
   await card.getByTestId('mv-copy').click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/output?production=${encodeURIComponent(outputSlug!)}&scene=${encodeURIComponent(desk)}`);
+  // It sits under the picture, never over the scene's name (#3379).
+  const nameBox = (await card.getByTestId('mv-select').boundingBox())!;
+  const copyBox = (await card.getByTestId('mv-copy').boundingBox())!;
+  const frameBox = (await card.getByTestId('mv-frame').boundingBox())!;
+  expect(copyBox.y, 'Copy link is under the picture').toBeGreaterThanOrEqual(frameBox.y + frameBox.height - 1);
+  expect(nameBox.y + nameBox.height, 'the name is above the picture').toBeLessThanOrEqual(frameBox.y + 1);
   // The positive controls: the operator page announces itself on the topic.
   await expect.poll(() => opTracks.length, { message: 'the operator page tracks a Presence entry' }).toBeGreaterThan(0);
 
@@ -140,6 +146,15 @@ test('the multiview draws the published scene, and its tab follows air and sends
   const tabCard = view.locator(`[data-testid="mv-card"][data-card="${desk}"]`);
   await expect(view.getByTestId('mv-card')).toHaveCount(1);
   await expect(tabCard.getByTestId('mv-stage')).toBeVisible();
+  // One scene takes the window (#3379): its card fills the grid's width or the height left under it,
+  // where a fixed card size left most of the window empty.
+  const viewport = tab.viewportSize()!;
+  await expect
+    .poll(async () => {
+      const box = (await tabCard.boundingBox())!;
+      return box.width >= 0.6 * viewport.width || box.y + box.height >= 0.85 * viewport.height;
+    }, { message: 'the one card fills the tab' })
+    .toBe(true);
   // It read what is on air as it opened.
   await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
   // Nothing to select and nothing to copy on a watcher's card.

@@ -1,6 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, deliverItems, instanceWords, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
+import { cardWords, deliverItems, fitGrid, instanceWords, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
 import type { Resolution } from '../../model/types';
@@ -75,6 +75,18 @@ function Card({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload, scopeKey]);
   const faceOf = useMemo(() => (src: string) => scoped?.faces.get(src) ?? faceAsset?.(src) ?? null, [scoped, faceAsset]);
+  const nameRef = useRef<HTMLElement & HTMLButtonElement & HTMLSpanElement>(null);
+  const [short, setShort] = useState(false);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el) return;
+    const check = () => setShort(el.scrollWidth > el.clientWidth);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [card.name]);
   const words = cardWords(card);
   const history = seenWords(card);
   const drawable = !!scoped && (card.kind === 'program' || card.published);
@@ -90,37 +102,29 @@ function Card({
       data-shared={card.shared ? 'true' : undefined}
       data-ready={card.kind === 'scene' ? (card.notReady ? 'false' : 'true') : undefined}
     >
+      {/* The name on one line, shortened when long (#3379); nothing else shares its line but the
+          short OBS tag. OBS's browser docks show no `title` tooltip (#3367), so a shortened name is
+          focusable and its whole text is drawn over the card on hover and focus, as the Live
+          dock's title is. */}
       <div className="pd-mv-head">
         {onSelect ? (
-          <button type="button" className="pd-mv-name" title={card.name} onClick={onSelect} data-testid="mv-select">
+          <button ref={nameRef} type="button" className="pd-mv-name" title={card.name} onClick={onSelect} data-short={short || undefined} data-testid="mv-select">
             {card.name}
           </button>
         ) : (
-          <span className="pd-mv-name" title={card.name}>
+          <span ref={nameRef} className="pd-mv-name" title={card.name} tabIndex={short ? 0 : undefined} data-short={short || undefined}>
             {card.name}
           </span>
         )}
-        {card.shared && (
-          <span className="hint pd-mv-shared" data-testid="mv-shared">
-            {['Shared', instanceWords(card.instances)].filter(Boolean).join(' · ')}
+        {short && (
+          <span className="pd-mv-fullname" aria-hidden="true" data-testid="mv-fullname">
+            {card.name}
           </span>
         )}
         {card.kind === 'scene' && card.obs !== null && (
           <span className={`pd-mv-obs pd-mv-obs--${card.obs}`} data-testid="mv-obs">
             {obsWords(card.obs)}
           </span>
-        )}
-        {onCopy && card.kind === 'scene' && (
-          <button
-            type="button"
-            className="pd-mv-copy"
-            onClick={onCopy}
-            disabled={!card.published}
-            title={card.published ? 'Copy this scene’s browser source link' : 'Its link works once the scene is published'}
-            data-testid="mv-copy"
-          >
-            Copy link
-          </button>
         )}
       </div>
       <div
@@ -151,10 +155,27 @@ function Card({
       </div>
       <div className="pd-mv-foot">
         <span data-testid="mv-on">{onWords(card)}</span>
+        {card.shared && (
+          <span className="pd-mv-shared" data-testid="mv-shared">
+            {['Shared', instanceWords(card.instances)].filter(Boolean).join(' · ')}
+          </span>
+        )}
         {card.state && (
           <span className="pd-mv-state" data-tone={card.tone ?? undefined} data-testid="mv-state">
             {card.state}
           </span>
+        )}
+        {onCopy && card.kind === 'scene' && (
+          <button
+            type="button"
+            className="pd-mv-copy"
+            onClick={onCopy}
+            disabled={!card.published}
+            title={card.published ? 'Copy this scene’s browser source link' : 'Its link works once the scene is published'}
+            data-testid="mv-copy"
+          >
+            Copy link
+          </button>
         )}
       </div>
       {words && (
@@ -213,6 +234,49 @@ const Multiview = forwardRef<
     }),
     [],
   );
+  // The cards as large as the space and their number allow (#3379, `fitGrid`). Measured before the
+  // first paint, from the CSS auto-fill layout at the narrowest readable card, and again only when
+  // the number of cards, the grid's width or the window's height changes: what a card needs besides
+  // its picture (its tallest name line, foot and words) is read as drawn then, and a fit that makes
+  // words wrap differently is never measured again by its own result.
+  const grid = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ columns: number; width: number } | null>(null);
+  const aspect = stage.width / stage.height;
+  const count = cards.length;
+  useLayoutEffect(() => {
+    const el = grid.current;
+    if (!el) return;
+    let seen = '';
+    const measure = () => {
+      const size = `${el.clientWidth}x${window.innerHeight}`;
+      if (size === seen) return;
+      seen = size;
+      const css = getComputedStyle(el);
+      const gap = parseFloat(css.columnGap) || 0;
+      const min = parseFloat(css.getPropertyValue('--mv-min')) || 132;
+      const cap = parseFloat(css.maxHeight);
+      // No cap (the tab): what the window leaves under the grid's top in the page (wherever it is
+      // scrolled to), less the page's own padding.
+      const body = el.closest('main');
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const height = Number.isFinite(cap) ? cap : window.innerHeight - top - (body ? parseFloat(getComputedStyle(body).paddingBottom) || 0 : 0);
+      const chrome = Math.max(
+        0,
+        ...[...el.querySelectorAll<HTMLElement>('.pd-mv-card')].map((card) => card.offsetHeight - (card.querySelector<HTMLElement>('.pd-mv-frame')?.offsetHeight ?? 0)),
+      );
+      const next = fitGrid({ count, width: el.clientWidth, height, aspect, chrome, gap, min });
+      setFit((was) => (was && was.columns === next.columns && was.width === next.width ? was : next));
+    };
+    measure();
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    watch?.observe(el);
+    // A window that only grows taller resizes no box the observer watches.
+    window.addEventListener('resize', measure);
+    return () => {
+      watch?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [count, aspect]);
   return (
     <div className={`pd-monitor pd-pgm pd-mv${live ? '' : ' pd-pgm--not-live'}${stale ? ' pd-mv--stale' : ''}`} data-testid="multiview" data-live={live ? 'true' : 'false'}>
       <h2>
@@ -223,7 +287,13 @@ const Multiview = forwardRef<
         {head}
       </h2>
       {error && <p className="status-bad">Could not build the graphics: {error}</p>}
-      <div className="pd-mv-grid" data-testid="mv-grid">
+      <div
+        ref={grid}
+        className="pd-mv-grid"
+        style={fit ? { gridTemplateColumns: `repeat(${fit.columns}, ${fit.width}px)` } : undefined}
+        data-testid="mv-grid"
+        data-columns={fit?.columns}
+      >
         {cards.map((card) => (
           <Card
             key={card.id}

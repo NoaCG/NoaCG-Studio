@@ -650,7 +650,14 @@ For phase 3:
   rule from #3365 (`holdOrder` / `holdBlocks` and `useOperatorHere`, above), and test a resting
   pointer and keyboard focus on a real reorder and fold.
 - Nothing a reader must see on the tab is in a `title` alone: OBS's browser docks show no tooltips
-  (#3367), so on the tab a card's whole name wraps.
+  (#3367). A card's name stays on one line, shortened when long, and a shortened name draws its
+  whole text over the card on hover and keyboard focus, as the Live dock's title does (#3379: a
+  wrapped name, with Copy link and the Shared words beside it, pushed the name off the card).
+- The cards take the space there is (#3379, `fitGrid` in `src/control/multiview.ts`): the column
+  count that gives the widest card whose rows all fit the height, measured in `Multiview.tsx`. On
+  the playout page the space is PROGRAM's place, so twelve scenes there scroll at the readable
+  minimum; the tab has the window. Copy link, the Shared words and the load state sit under the
+  picture.
 - A new hook on `SessionWirePage` must be added to `MultiviewPage` too, as a no-op unless the tab
   needs it, and must not write.
 - A first publish takes every scene graphic (the join above, `sceneJoin.ts`): 60 graphics took

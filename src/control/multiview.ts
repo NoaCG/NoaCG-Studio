@@ -181,6 +181,44 @@ export function onWords(card: MultiviewCard): string {
   return card.on === 0 ? 'Nothing on' : `${card.on} of ${card.drawn.length} on`;
 }
 
+/** The space the cards have and what each card needs besides its picture. */
+export interface GridSpace {
+  count: number;
+  /** The grid's width and the height its cards may fill, in px. */
+  width: number;
+  height: number;
+  /** The stage's width over its height. */
+  aspect: number;
+  /** A card's height besides its picture: its name line, its foot and the gaps between them. */
+  chrome: number;
+  gap: number;
+  /** The narrowest card that still reads. */
+  min: number;
+}
+
+/**
+ * HOW BIG THE CARDS ARE (#3379): as large as the space allows for the number of cards. Every column
+ * count is tried, and the one giving the widest card whose rows all fit the height wins. When even
+ * that card is narrower than `min`, the grid keeps cards of at least `min` and scrolls.
+ */
+export function fitGrid(space: GridSpace): { columns: number; width: number } {
+  const { count, width, height, aspect, chrome, gap, min } = space;
+  const n = Math.max(1, count);
+  let best = { columns: 1, width: 0 };
+  for (let columns = 1; columns <= n; columns++) {
+    const rows = Math.ceil(n / columns);
+    const byWidth = (width - (columns - 1) * gap) / columns;
+    const byHeight = ((height - (rows - 1) * gap) / rows - chrome) * aspect;
+    const w = Math.min(byWidth, byHeight);
+    if (w > best.width) best = { columns, width: w };
+  }
+  if (best.width < min) {
+    const columns = Math.max(1, Math.min(n, Math.floor((width + gap) / (min + gap))));
+    best = { columns, width: (width - (columns - 1) * gap) / columns };
+  }
+  return { columns: best.columns, width: Math.max(0, Math.floor(best.width)) };
+}
+
 /** Each graphic the commands name, sent to every card that draws it: a card's stage holds only its
  *  own graphics, so a command for another card's graphic never reaches it. */
 export function routeItems<T extends { graphic: string }>(cards: readonly { id: string; drawn: readonly string[] }[], items: readonly T[]): Map<string, T[]> {
