@@ -13,6 +13,10 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
   alike. OBS's own cut, fade or stinger carries it on and off air. A clock or a rotation inside a
   graphic keeps running.
 - Take and Out work as usual. All out leaves scene graphics as they are.
+- Each scene graphic is **base** or **on demand**. A base graphic belongs in the scene's ready look
+  (a scorebug, a logo); an on-demand one goes up only when you take it (a lower third, a poll).
+  Graphics are base until you tick **On demand in its scene** in the cue's ⋯ menu. Changing it sends
+  nothing.
 - A graphic used in two scenes gets one copy per scene ("Lower third · Desk"), with the same data and
   its own placement.
 - A Take sends an Out to a graphic on its layer when one of the two is an imported OGraf package. A
@@ -42,6 +46,8 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
    the last picture of a source whose scene is off air and shows it for a frame or two when the
    scene comes back, so a graphic that changed off air in a source of its own can flash its old
    value on a direct Cut. Taking a scene through Studio Mode preview never shows an old frame.
+   Mark that folder **Shared collection** (in its ⋯ menu): the dock and the multiview then keep it
+   in view whichever OBS scene is on air. Marking or unmarking sends nothing and changes no link.
 
 A link opened before the production is published stays transparent and checks again by itself, so
 you can build the OBS scenes first and publish afterwards.
@@ -70,6 +76,19 @@ with the address from the panel's Live dock row.
   line. **Not confirmed** means no answer came: the cue offers nothing until the command is heard in
   the log or 30 seconds pass, and then says to check the output before you press again.
 - Unpublished, a press completes on this computer at once.
+- A scene whose graphics are not in their ready look says **Not ready** and has a **Ready** button
+  that says what it will do, for example "Ready: Take 2, Out 1": a Take for each base graphic that
+  is off, an Out for each on-demand graphic that is on. A scene already in its ready look says
+  Ready, with no button.
+- On a scene OBS has on Program, or whose position is unknown, the first press asks: the button
+  reads "Confirm Take 2, Out 1", and a second press sends exactly that. A cut, a Take or Out of one
+  of its graphics by anyone, or a change of the list cancels the confirm, and the button shows the
+  new list. On a hidden or Preview scene one press sends.
+- Each command of a Ready reports on its own. One that fails is named in the note line, and the
+  scene stays Not ready with what is left. Nothing is sent again by itself: press Ready again.
+- A shared collection is a block of its own, first and always open. It says "Shared collection",
+  "Seen on Program in: …" for the OBS scenes its link has been on Program in (history, not where it
+  is now), and how many browser sources report when more than one does.
 
 ## The multiview
 
@@ -83,6 +102,8 @@ and a line under it says to mark a folder.
   waiting for publish". Before the first publish a scene card says "Not published".
 - A card's header says where OBS has its link (Program, Preview, Hidden) and has **Copy link** once
   the scene is published. Its foot says how many of its graphics are on, and the link's load state.
+- A card says **Not ready** with the list its scene's Ready would send. A shared collection's card
+  says Shared and, like its dock block, where its link has been on Program.
 - Click a card to select its folder in the rundown. The cards never move when you cut.
 - A card scrolled out of view draws nothing, and is rebuilt from what is on air when it comes back.
 - The **Multiview** row's **Open** gives the same cards in a tab of their own, for a director or a
@@ -112,6 +133,7 @@ The ticks last while the production page and the links stay open.
 | Not loaded | No browser source has this link open | Add the source, or check its URL |
 | Not answering (time) | The source was loaded and went away | Check that OBS is running and the source is still there; refresh the source |
 | Loaded twice | Two browser sources load this link | Keep one, and add it to the other OBS scene with Add Existing |
+| (state) · N instances reporting | A shared collection loaded by N browser sources. Add Existing gives one per OBS; separate sources stay in step only through what is on air | Nothing, if each is a separate OBS; otherwise keep one and use Add Existing |
 | Publish to load | The source loaded before this scene was published | Publish |
 | Not ready: (graphic) | A graphic of this scene cannot play | Open the row's tooltip for the reason |
 | Commands slow | The source is not on the live channel | Check the playout PC's network, or refresh the source |
@@ -132,7 +154,9 @@ copy of each scene's graphics in OBS, hidden, ready to show.
 1. In the production, **Export**, pick **HTML overlay (OBS / vMix)** and keep **Settled** ticked.
    Settled files draw each graphic at rest from load, with no entrance, no automatic Out and no
    reaction to OBS showing or hiding them. Without it a file plays its entrance each time it goes on
-   program and may take itself off again.
+   program and may take itself off again. An on-demand graphic's settled file starts off, so the
+   fallback does not show every on-demand graphic at once; its control panel's Take brings it on,
+   settled. (A package exported before on-demand graphics existed starts every graphic.)
 2. Unzip the package on the show PC. The README lists each scene's files.
 3. In each OBS scene, add a **Group** named "<scene> fallback", hidden (the eye off). In it, add one
    Browser source per graphic of that scene, with **Local file** ticked and the graphic's .html
