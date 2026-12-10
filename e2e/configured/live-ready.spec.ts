@@ -501,8 +501,9 @@ test('a shared collection: its own dock block and card, one row for two instance
   // A second instance of the same link (another OBS, or Add Existing's twin): one row that counts
   // them, never "Loaded twice", and the dock says it too.
   const second = await openLink(browser, link(ids.Bug));
-  await expect(row.getByTestId('obs-scene-state')).toHaveText(/· 2 instances reporting$/, { timeout: 60_000 });
-  if (fontsOk) await expect(row.getByTestId('obs-scene-state')).toHaveText('Ready, connected · 2 instances reporting');
+  // The row reads the least ready instance: the second one is Preparing until its own READY entry
+  // arrives, at most once per 10 s (the Presence budget).
+  await expect(row.getByTestId('obs-scene-state')).toHaveText(fontsOk ? 'Ready, connected · 2 instances reporting' : /· 2 instances reporting$/, { timeout: 60_000 });
   await expect(row).not.toContainText('Loaded twice');
   await expect(block(ids.Bug).getByTestId('dock-shared')).toContainText('Shared collection · 2 instances reporting', { timeout: 30_000 });
   // The second is on Program in another OBS scene: both names are history, neither is "now".
