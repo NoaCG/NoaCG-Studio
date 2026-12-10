@@ -45,14 +45,19 @@ export function nextFolderName(folders: readonly Pick<ShowFolder, 'name'>[] | un
 /** The ids of the folders a record really has: each one named by a folder entry AND by a cue, or
  *  marked empty, waiting for its first cue. */
 export function liveFolderIds(cues: readonly FolderMember[], folders: readonly Pick<ShowFolder, 'id' | 'empty'>[] | undefined): Set<string> {
-  const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
+  const named = namedFolderIds(cues);
   return new Set((folders ?? []).filter((f) => named.has(f.id) || f.empty === true).map((f) => f.id));
 }
 
 /** The folders that read as present and hold no cue: the ones made empty, drawn after every cue. */
 export function emptyFolderIds(cues: readonly FolderMember[], folders: readonly Pick<ShowFolder, 'id' | 'empty'>[] | undefined): Set<string> {
-  const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
+  const named = namedFolderIds(cues);
   return new Set((folders ?? []).filter((f) => f.empty === true && !named.has(f.id)).map((f) => f.id));
+}
+
+/** Every folder id some cue names. */
+function namedFolderIds(cues: readonly FolderMember[]): Set<string> {
+  return new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
 }
 
 /** The folder a cue reads as being in: the one it names when that folder exists, else none. */
@@ -134,7 +139,7 @@ export function pruneFolders<T extends FolderMember, F extends Pick<ShowFolder, 
 ): { cues: readonly T[]; folders: readonly F[]; changed: boolean } {
   const all = folders ?? [];
   const live = liveFolderIds(cues, all);
-  const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
+  const named = namedFolderIds(cues);
   const seen = new Set<string>();
   const unique = all.filter((f) => !seen.has(f.id) && !!seen.add(f.id));
   const filled = all.some((f) => f.empty === true && named.has(f.id));
