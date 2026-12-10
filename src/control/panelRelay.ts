@@ -224,6 +224,19 @@ function handedOn(slug: string): HandedOn | null {
  * each through `run` - the page's own dispatcher - after the page-side checks, and publishes what
  * the keys draw from. Held by another live page and not moved, it takes nothing and says who.
  */
+/** Releases sent and not yet answered, from every page of this document. */
+const releasing = new Set<Promise<void>>();
+
+/**
+ * Resolves once every lease release this document has sent has been answered, or after `maxMs`.
+ * The permanent dock waits for it before the next production's page starts, so the old production's
+ * lease is let go first (obs-scene-operations AC-9).
+ */
+export function panelReleasesSettled(maxMs: number): Promise<void> {
+  if (releasing.size === 0) return Promise.resolve();
+  return Promise.race([Promise.all([...releasing]).then(() => {}), new Promise<void>((done) => setTimeout(done, maxMs))]);
+}
+
 export function answerPanel(opts: {
   slug: string;
   where: 'production' | 'control';
@@ -569,12 +582,17 @@ export function answerPanel(opts: {
   const releaseNow = (which: number) => {
     const { url, anonKey } = loadBackendConfig();
     if (!url || !anonKey || !which) return;
-    void fetch(`${url}/rest/v1/rpc/panel_release`, {
+    const released: Promise<void> = fetch(`${url}/rest/v1/rpc/panel_release`, {
       method: 'POST',
       keepalive: true,
       headers: { apikey: anonKey, authorization: `Bearer ${anonKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ p_slug: opts.slug, p_claim: which }),
-    }).catch(() => {});
+    }).then(
+      () => {},
+      () => {},
+    );
+    releasing.add(released);
+    void released.finally(() => releasing.delete(released));
   };
 
   /** `release`: let go of the lease. A page going away (`pagehide`) keeps it, since that is also a

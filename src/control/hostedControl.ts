@@ -1332,6 +1332,17 @@ export async function controlOutputSeenAt(showId: string): Promise<string | null
   return (data as { output_seen_at: string | null }).output_seen_at ?? null;
 }
 
+/** The account's published productions, own and team (the permanent dock's list,
+ *  obs-scene-operations AC-9): the rows its policy lets this account read, by id, title and team.
+ *  Null signed out or when the read failed. */
+export async function publishedProductions(): Promise<{ id: string; title: string; teamId: string | null }[] | null> {
+  const sb = await getSignedInSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.from('control_shows').select('id, title, team_id').order('title').limit(500);
+  if (error || !Array.isArray(data)) return null;
+  return (data as { id: string; title: string | null; team_id: string | null }[]).map((r) => ({ id: r.id, title: r.title ?? '', teamId: r.team_id ?? null }));
+}
+
 export async function unpublishControlShow(id: string): Promise<void> {
   const sb = await getSupabase();
   if (!sb) return;

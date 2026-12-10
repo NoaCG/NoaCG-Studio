@@ -8,6 +8,11 @@
 // held press and under keyboard focus moves and folds nothing, and the latest positions show once
 // the pointer and the focus have left; a control focused by a click and then used from the keyboard
 // holds them too (#3369). The owner judges the look.
+//
+// AC-9's switch row, the last test: refused with its reason and nothing asked; the list, one question
+// naming both productions and what stays on, and a confirm that reads the conditions again; every
+// control of it inside the column. The rules are scripts/dock-pick.test.mjs; the real switch over a
+// backend is e2e/configured/panel-lease.spec.ts.
 // covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
 
 import { test, expect, type Page } from '@playwright/test';
@@ -381,4 +386,60 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await expect(block('desk').getByTestId('dock-cue')).toHaveCount(2);
   await away();
   await expect.poll(top).toEqual(['sh', 'game', 'desk']);
+});
+
+test('AC-9: Switch production is refused with its reason, or lists, asks once naming both, and reads the conditions again at the confirm; no links reporting says only that', async ({ page }) => {
+  await mount(page);
+  const dock = page.getByTestId('live-dock');
+  const call = (method: string, arg?: unknown) =>
+    page.evaluate(([m, a]) => (window as unknown as { __dock: Record<string, (x?: unknown) => unknown> }).__dock[m as string](a), [method, arg] as const);
+  const row = dock.getByTestId('dock-switch');
+  await expect(row).toHaveAttribute('data-step', 'closed');
+
+  // Refused (R2): the reason, no list, no question, and nothing switched.
+  await call('refuseSwitch', 'Desk is on Program in OBS.');
+  await row.getByTestId('dock-switch-open').click();
+  await expect(row).toHaveAttribute('data-step', 'refused');
+  await expect(row.getByTestId('dock-switch-refused')).toHaveText('Cannot switch now. Desk is on Program in OBS.');
+  await expect(row.getByTestId('dock-switch-choice')).toHaveCount(0);
+  expect(await misplaced(page)).toEqual([]);
+  await row.getByTestId('dock-switch-open').click();
+  await expect(row).toHaveAttribute('data-step', 'closed');
+
+  // Allowed: the other published production, never this one, then the one question.
+  await call('refuseSwitch', null);
+  await row.getByTestId('dock-switch-open').click();
+  await expect(row.getByTestId('dock-switch-choice')).toHaveCount(1);
+  await expect(row.getByTestId('dock-switch-choice')).toContainText('Morning Show');
+  await expect(row.getByTestId('dock-switch-choice')).toContainText('Studio team');
+  expect(await misplaced(page)).toEqual([]);
+  // One graphic on air in the production being left.
+  await dock.getByTestId('dock-scene-head').first().click();
+  await dock.getByTestId('dock-take').first().click();
+  await row.getByTestId('dock-switch-choice').click();
+  await expect(row.getByTestId('dock-switch-question')).toHaveText(
+    `Leave ${name40('Evening News production')} and open Morning Show? 1 graphic stays on in it. Nothing is sent to either.`,
+  );
+  expect(await misplaced(page)).toEqual([]);
+
+  // The conditions change before the confirm: it is refused with the new reason, and nothing switches.
+  await call('refuseSwitch', 'A command is still being sent or is not confirmed.');
+  await row.getByTestId('dock-switch-confirm').click();
+  await expect(row.getByTestId('dock-switch-refused')).toContainText('still being sent');
+  expect(await call('switchedTo')).toEqual([]);
+
+  // Allowed again: the confirm switches, to the production it named.
+  await call('refuseSwitch', null);
+  await row.getByTestId('dock-switch-open').click();
+  await row.getByTestId('dock-switch-open').click();
+  await row.getByTestId('dock-switch-choice').click();
+  await row.getByTestId('dock-switch-confirm').click();
+  expect(await call('switchedTo')).toEqual(['p2']);
+
+  // No link reporting: that line, in place of the health line, and no word about OBS's position.
+  await expect(dock.getByTestId('dock-obs-unknown')).toBeVisible();
+  await call('noLinks', true);
+  await expect(dock.getByTestId('dock-no-links')).toHaveText('No links reporting for this production');
+  await expect(dock.getByTestId('dock-obs-unknown')).toHaveCount(0);
+  await expect(dock.getByTestId('dock-health')).toHaveCount(0);
 });

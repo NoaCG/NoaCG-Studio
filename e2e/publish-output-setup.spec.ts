@@ -598,7 +598,8 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect.poll(clipboard).toBe(`${base}&scene=${desk}`);
   await expect(row.getByTestId('obs-scene-copy')).toHaveText('Copied');
   await panel.getByTestId('obs-dock-copy').click();
-  const dock=`${origin}/app#/dock/${id}`;
+  // The permanent dock link (obs-scene-operations AC-9): one for every production.
+  const dock=`${origin}/app#/dock`;
   await expect.poll(clipboard).toBe(dock);
   // The multiview's row copies its address and opens it in a tab of its own.
   const multiview=`${origin}/app#/multiview/${id}`;

@@ -17,10 +17,11 @@ export function allSceneLinks(scenes: readonly { id: string; name: string }[], o
   return scenes.map((scene) => `${scene.name}: ${sceneLink(outputUrl, scene.id)}`).join('\n');
 }
 
-/** The Live dock's address (obs-scenes OS6 K1): this app's page with the dock route, for an OBS
- *  Custom Browser Dock. */
-export function dockLink(showId: string, location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
-  return `${location.origin}${location.pathname}${routeHash({ view: 'dock', id: showId })}`;
+/** The Live dock's address for an OBS Custom Browser Dock: the PERMANENT link, bare `#/dock`
+ *  (obs-scene-operations AC-9), which opens the production the OBS profile picked. One link serves
+ *  every production; `#/dock/<id>` still opens one production. */
+export function dockLink(location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  return `${location.origin}${location.pathname}${routeHash({ view: 'dock', id: null })}`;
 }
 
 /** The multiview tab's address (obs-scene-operations AC-6): view only, for anyone who can open the
@@ -92,8 +93,8 @@ export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, o
         <strong>Live dock</strong>
         <span className="hint"> OBS: Docks, Custom Browser Docks</span>
         <div className="pd-pp-url-row">
-          <code className="pd-pp-url" data-testid="settings-obs-dock-link">{dockLink(show.id)}</code>
-          <button type="button" onClick={() => onCopy('dock', dockLink(show.id))} data-testid="settings-obs-dock-copy">
+          <code className="pd-pp-url" data-testid="settings-obs-dock-link">{dockLink()}</code>
+          <button type="button" onClick={() => onCopy('dock', dockLink())} data-testid="settings-obs-dock-copy">
             {copied === 'dock' ? 'Link copied' : 'Copy'}
           </button>
         </div>

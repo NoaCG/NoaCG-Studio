@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { goneWords, LIST_LINE, readDockPick, resolveDockPick, writeDockPick, DOCK_PICK_KEY, type DockChoice, type DockPick } from '../../control/dockPick';
+import { publishedProductions } from '../../control/hostedControl';
+import { panelReleasesSettled } from '../../control/panelRelay';
+import { productionWhenSynced } from '../../backend/graphicWhenSynced';
+import { accountKey } from '../../model/accountScope';
+import { loadShows } from '../../model/shows';
+import SignInPrompt from '../auth/SignInPrompt';
+import { useAuthState } from '../auth/useAuthState';
+import { useTeamState } from '../teams/useTeamState';
+import ProductionPage from './ProductionPage';
+import type { DockSwitchHost } from './LiveDock';
+import './LiveDock.css';
+
+/** How long a switch waits for the old production's lease release to be answered. */
+const RELEASE_WAIT_MS = 3000;
+
+/**
+ * THE PERMANENT DOCK LINK, bare `#/dock` (docs/work-specs/obs-scene-operations/spec.md AC-9): the
+ * one link an OBS Custom Browser Dock keeps. Signed out it shows the sign-in prompt in place of the
+ * dock. Signed in it opens the production this browser profile picked for the account, or lists the
+ * account's published productions to pick from. The rules are control/dockPick.ts; this page holds
+ * the pick, reads the list and performs a switch the production page has judged.
+ */
+export default function DockHome() {
+  const { needsSignIn, status, user } = useAuthState();
+  if (needsSignIn) {
+    return (
+      <Frame>
+        <SignInPrompt feature="Sign in to open the Live dock" reason="The dock opens a production published in your account. Sign in and pick one." />
+      </Frame>
+    );
+  }
+  if (status !== 'signed-in' || !user?.id) {
+    return (
+      <Frame>
+        <p className="hint" data-testid="dock-home-opening">Opening…</p>
+      </Frame>
+    );
+  }
+  // One per account: another account on this profile starts from its own pick, and the page of the
+  // account before ends with its session.
+  return <AccountDock key={user.id} account={user.id} />;
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="live-dock" data-testid="dock-home">
+      {children}
+    </div>
+  );
+}
+
+function readStored(account: string): DockPick | null {
+  try {
+    return readDockPick(localStorage.getItem(accountKey(DOCK_PICK_KEY, account)), account);
+  } catch {
+    return null;
+  }
+}
+
+/** The only writer of the pick: this page, for this account, on a pick or a switch. */
+function storePick(pick: DockPick): void {
+  try {
+    localStorage.setItem(accountKey(DOCK_PICK_KEY, pick.account), writeDockPick(pick));
+  } catch {
+    // A profile that refuses storage keeps the pick for this load only.
+  }
+}
+
+function AccountDock({ account }: { account: string }) {
+  const [pick, setPick] = useState<DockPick | null>(() => readStored(account));
+  const [listed, setListed] = useState<DockChoice[] | null>(null);
+  const [listFailed, setListFailed] = useState(false);
+  const team = useTeamState();
+  const reads = useRef(0);
+  const refresh = useCallback(() => {
+    const read = ++reads.current;
+    void publishedProductions().then((rows) => {
+      if (read !== reads.current) return;
+      if (!rows) {
+        setListFailed(true);
+        return;
+      }
+      setListFailed(false);
+      // The name this library holds, else the one it was published under.
+      const names = new Map(loadShows().map((s) => [s.id, s.name] as const));
+      setListed(rows.map((r) => ({ id: r.id, name: names.get(r.id) || r.title || 'Untitled production', teamId: r.teamId })));
+    });
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  const teams = team.loaded ? new Set(team.teams.map((t) => t.id)) : team.loadError ? 'unread' : null;
+  /** Whether this account holds the picked production's record, asked once the list says it is not
+   *  published: null until the cloud has answered. */
+  const [held, setHeld] = useState<{ id: string; held: boolean } | null>(null);
+  const pickedListed = !!pick && !!listed?.some((c) => c.id === pick.id);
+  useEffect(() => {
+    if (!pick || !listed || pickedListed || held?.id === pick.id) return;
+    let live = true;
+    void productionWhenSynced(pick.id).then((found) => {
+      if (live) setHeld({ id: pick.id, held: found.status === 'found' });
+    });
+    return () => {
+      live = false;
+    };
+  }, [pick, listed, pickedListed, held]);
+  const heldKnown = !pick || pickedListed || held?.id === pick.id;
+  const resolution = resolveDockPick({
+    pick,
+    listed: heldKnown ? listed : null,
+    teams,
+    held: (id) => held?.id === id && held.held,
+  });
+
+  /** A switch under way: the old page is gone, and the next starts once its lease is let go. */
+  const [leaving, setLeaving] = useState<DockChoice | null>(null);
+  useEffect(() => {
+    if (!leaving) return;
+    let live = true;
+    // The old page unmounted in the commit that set `leaving`; its session ends one task later
+    // (ProductionPage's deferred dispose), so wait past that task, then for its release.
+    const timer = setTimeout(() => {
+      void panelReleasesSettled(RELEASE_WAIT_MS).then(() => {
+        if (!live) return;
+        const next = { account, id: leaving.id, name: leaving.name, teamId: leaving.teamId };
+        storePick(next);
+        setPick(next);
+        setLeaving(null);
+      });
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [leaving, account]);
+
+  const ownerOf = useCallback((teamId: string | null) => (teamId ? (team.teams.find((t) => t.id === teamId)?.name ?? 'Team') : 'Personal'), [team.teams]);
+  const choices = useMemo(() => listed?.map((c) => ({ ...c, owner: ownerOf(c.teamId) })) ?? null, [listed, ownerOf]);
+  const host: DockSwitchHost = useMemo(() => ({ choices, refresh, go: (to) => setLeaving(to) }), [choices, refresh]);
+
+  if (leaving) {
+    return (
+      <Frame>
+        <p className="hint" data-testid="dock-home-switching">Opening {leaving.name}…</p>
+      </Frame>
+    );
+  }
+  if (resolution.kind === 'open') {
+    return <ProductionPage key={`dock:${resolution.id}`} id={resolution.id} dock dockSwitch={host} />;
+  }
+  if (!listed && !listFailed) {
+    return (
+      <Frame>
+        <p className="hint" data-testid="dock-home-opening">Opening…</p>
+      </Frame>
+    );
+  }
+  if (resolution.kind === 'reading' && listed) {
+    return (
+      <Frame>
+        <p className="hint" data-testid="dock-home-opening">Opening…</p>
+      </Frame>
+    );
+  }
+  // No pick, or one that cannot be opened: the list. A pick of it is stored and opens at once; no
+  // production was open, so there is nothing to leave.
+  return (
+    <Frame>
+      <header className="live-dock-head">
+        <div className="live-dock-id">
+          <strong className="live-dock-title">Live dock</strong>
+          <span className="live-dock-owner">Pick the production this dock controls</span>
+        </div>
+      </header>
+      {resolution.kind === 'gone' && (
+        <p className="live-dock-note status-warn" data-testid="dock-home-gone" data-why={resolution.why}>
+          {goneWords(resolution)}
+        </p>
+      )}
+      {listFailed && !listed ? (
+        <p className="live-dock-note status-bad" data-testid="dock-home-list-failed">
+          Your productions could not be read.{' '}
+          <button type="button" onClick={refresh}>
+            Try again
+          </button>
+        </p>
+      ) : (
+        <section className="live-dock-switch-list" data-testid="dock-home-list">
+          {(choices ?? []).map((c) => (
+            <button
+              type="button"
+              key={c.id}
+              onClick={() => {
+                const next = { account, id: c.id, name: c.name, teamId: c.teamId };
+                storePick(next);
+                setPick(next);
+              }}
+              data-testid="dock-home-choice"
+              data-id={c.id}
+            >
+              <span className="live-dock-switch-name">{c.name}</span>
+              <span className="live-dock-owner">{c.owner}</span>
+            </button>
+          ))}
+          {choices?.length === 0 && <p className="live-dock-note hint" data-testid="dock-home-empty">No published production yet.</p>}
+        </section>
+      )}
+      <p className="live-dock-note hint" data-testid="dock-home-why">
+        {LIST_LINE}
+      </p>
+    </Frame>
+  );
+}

@@ -317,7 +317,8 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
-import LiveDock from './LiveDock';
+import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
+import { pressesUnsettled, reportingLinks, switchQuestion, switchRefusal, type SwitchFacts } from '../../control/dockPick';
 import ServerCueEditor from './ServerCueEditor';
 import FolderEditor from './FolderEditor';
 import { isImageAsset } from '../../assets/assetUtils';
@@ -758,9 +759,11 @@ type ReaderPlan = [
 /**
  * `dock`: the same page drawn as the LIVE DOCK, a 300 px column for an OBS Custom Browser Dock
  * (docs/work-specs/obs-scenes/spec.md OS6 K1). Every hook, session and wire runs as on the full
- * page; only the render at the end differs.
+ * page; only the render at the end differs. `dockSwitch`: opened from the permanent link (bare
+ * `#/dock`, obs-scene-operations AC-9), the dock can switch production; the page judges the switch
+ * (control/dockPick.ts) and the host performs it.
  */
-export default function ProductionPage({ id, sub, dock = false }: { id: string; sub?: ProductionSub | null; dock?: boolean }) {
+export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; dockSwitch?: DockSwitchHost }) {
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
   // The mutators return the fresh list — holding it in state (the ControlPanel pattern) keeps
@@ -5108,6 +5111,33 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const withTeamEdits = (page: ReactNode) => <TeamProductionEdits.Provider value={!!show.teamId}>{page}</TeamProductionEdits.Provider>;
 
   if (dock) {
+    // THE PERMANENT LINK'S SWITCH (obs-scene-operations AC-9, R2): the links as Presence reports them
+    // now, and what a switch is judged on, read again at the confirm (the live stores directly).
+    const dockLinks = hostedSlug ? reportingLinks(livePresence.peers, (sceneId) => obsSceneList.find((sc) => sc.id === sceneId)?.name) : [];
+    const switchFacts = (): SwitchFacts => ({
+      sending:
+        stillSendingCount() > 0 ||
+        sendingNow > 0 ||
+        sendOwed ||
+        pressesUnsent > 0 ||
+        sendingFolders.size > 0 ||
+        clearing ||
+        pressesUnsettled(dockPresses.get().values()),
+      airRead: !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting),
+      linksRead: !hostedSlug || livePresence.status === 'joined',
+      links: dockLinks,
+    });
+    const switcher: DockSwitcher | undefined = dockSwitch && {
+      choices: dockSwitch.choices,
+      refresh: dockSwitch.refresh,
+      refusal: () => switchRefusal(switchFacts()),
+      question: (to) => switchQuestion(show.name, to.name, Object.values(liveCueOf(session.air.get())).filter(Boolean).length),
+      confirm: (to) => {
+        const why = switchRefusal(switchFacts());
+        if (!why) dockSwitch.go(to);
+        return why;
+      },
+    };
     return withTeamEdits(
       <LiveDock
         show={show}
@@ -5143,6 +5173,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         // K7: read from the tree, written through the current match's road.
         deadlineValue={(path) => getPath(liveData, path)}
         writeDeadline={(path, value) => writeTree(path, value, 'The break deadline was not set')}
+        noLinks={!!hostedSlug && livePresence.status === 'joined' && dockLinks.length === 0}
+        switcher={switcher}
       />,
     );
   }
@@ -5209,7 +5241,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                   rows={scenePanel.rows}
                   copied={copied}
                   onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
-                  onCopyDock={() => copy('dock', dockLink(show.id))}
+                  onCopyDock={() => copy('dock', dockLink())}
                   multiview={multiviewLink(show.id)}
                   onCopyMultiview={() => copy('multiview', multiviewLink(show.id))}
                   onDismiss={(row) => {

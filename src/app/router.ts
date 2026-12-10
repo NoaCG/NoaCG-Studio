@@ -25,7 +25,9 @@
 //                          link) degrades to the page that always exists.
 //   #/dock/<id>            the same production page drawn as the LIVE DOCK, a 300 px column for
 //                          an OBS Custom Browser Dock (docs/work-specs/obs-scenes/spec.md OS6 K1).
-//                          No id lands on the productions list, as #/production does
+//   #/dock                 the PERMANENT dock link: the production this browser profile picked
+//                          for the signed-in account, or the list to pick from
+//                          (docs/work-specs/obs-scene-operations/spec.md AC-9)
 //   #/multiview/<id>       the production's scene cards on a tab of their own, VIEW ONLY
 //                          (docs/work-specs/obs-scene-operations/spec.md AC-6). No id lands on the
 //                          productions list
@@ -66,7 +68,8 @@ export type Route =
   | { view: 'graphic'; id: string }
   | { view: 'control'; id: string }
   | { view: 'production'; id: string; sub?: ProductionSub }
-  | { view: 'dock'; id: string }
+  /** `id` null: the permanent link, whose production is the profile's pick (AC-9). */
+  | { view: 'dock'; id: string | null }
   | { view: 'multiview'; id: string }
   | { view: 'join-team'; code: string }
   | { view: 'video' }
@@ -95,7 +98,7 @@ export function parseRoute(hash: string): Route {
         ? { view: 'production', id: parts[1], sub: parts[2] }
         : { view: 'production', id: parts[1] };
     case 'dock':
-      return parts[1] ? { view: 'dock', id: parts[1] } : { view: 'home', section: 'productions' };
+      return { view: 'dock', id: parts[1] ?? null };
     case 'multiview':
       return parts[1] ? { view: 'multiview', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'join-team':
@@ -135,7 +138,7 @@ export function routeHash(route: Route): string {
         ? `#/production/${encodeURIComponent(route.id)}/${route.sub}`
         : `#/production/${encodeURIComponent(route.id)}`;
     case 'dock':
-      return `#/dock/${encodeURIComponent(route.id)}`;
+      return route.id ? `#/dock/${encodeURIComponent(route.id)}` : '#/dock';
     case 'multiview':
       return `#/multiview/${encodeURIComponent(route.id)}`;
     case 'join-team':
