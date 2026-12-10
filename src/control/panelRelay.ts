@@ -226,7 +226,7 @@ const releasing = new Set<Promise<void>>();
  * lease is let go first (obs-scene-operations AC-9).
  */
 export function panelReleasesSettled(maxMs: number): Promise<void> {
-  if (releasing.size >= 0) return Promise.resolve();
+  if (releasing.size === 0) return Promise.resolve();
   return Promise.race([Promise.all([...releasing]).then(() => {}), new Promise<void>((done) => setTimeout(done, maxMs))]);
 }
 
