@@ -69,6 +69,7 @@ function CompanionFrame({ frame, library }: { frame: PreviewCompanionFrame; libr
       data-testid="preview-companion"
       data-graphic={frame.graphic}
       data-z={frame.z}
+      data-appearance={frame.look && !isIdentity(frame.look) ? JSON.stringify(frame.look) : undefined}
       style={{
         position: 'absolute',
         left: 0,
@@ -504,8 +505,10 @@ export default function PlayoutMonitors({
         <div className="pd-screen">
           {previewTemplate && isForeignGraphic(previewTemplate) ? (
             // A stranger's package runs only behind the outputs' isolation boundary; this page
-            // composes no document of it, so PREVIEW says so rather than showing a blank frame.
-            <div className="pd-frame pd-frame-empty" style={{ aspectRatio: stageAspect }} data-testid="preview-ograf">
+            // composes no document of it, so PREVIEW says so rather than showing a blank frame. The
+            // native graphics its folder's Take puts up beside it are still drawn.
+            <div className="pd-frame pd-frame-empty" ref={setStageEl} style={{ aspectRatio: stageAspect }} data-testid="preview-ograf">
+              {companionStage}
               <p className="hint pd-frame-note">Plays on the outputs; no preview here.</p>
             </div>
           ) : previewDoc && previewTemplate ? (

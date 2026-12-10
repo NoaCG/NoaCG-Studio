@@ -2434,8 +2434,18 @@ test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by 
   await selectCue(page, 'Strap');
   await expect(page.getByTestId('preview-companion')).toHaveCount(2);
   expect(await previewStack(page)).toEqual(['Score', 'cue', 'Ticker']);
-  // A cue whose own graphic is up replaces itself: it is drawn once.
+  // A graphic that is up is drawn where air holds it: a place set since and not sent is not on air,
+  // and the Take of Strap does not send it.
+  await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    m.setGraphicAdjust(show.id, show.graphics.find((g) => g.name === 'Score')!.id, { y: -200 });
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(page.locator('[data-testid="preview-companion"][data-graphic="Score"]')).not.toHaveAttribute('data-appearance', /.+/);
   await selectCue(page, 'Score');
+  await expect(page.getByTestId('production-preview').locator('iframe[title="Cue preview"]')).toHaveAttribute('data-appearance', /-200|"y"/);
+  // A cue whose own graphic is up replaces itself: it is drawn once.
   await expect(page.getByTestId('preview-companion')).toHaveCount(1);
   expect(await previewStack(page)).toEqual(['cue', 'Ticker']);
   // Outside every scene a Take adds one graphic to the whole output: PREVIEW shows it alone.

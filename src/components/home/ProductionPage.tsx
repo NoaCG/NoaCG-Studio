@@ -3786,7 +3786,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cueById: (cueId) => cues.find((c) => c.id === cueId),
   }).map(({ graphic, cue, live }): PreviewCompanionFrame => {
     const g = graphicByPoolId.get(cue.sourceId)!;
-    const state = adjustStateOf(cue);
+    // Up already: the place, size and style air holds (the `air` part's looks), never adjustments
+    // made since and not sent, which the previewed cue's Take does not send either.
+    const applied = live ? appliedLooks[graphic] : undefined;
+    const state = live ? null : adjustStateOf(cue);
     const groups = live ? machineStates[graphic]?.groups : undefined;
     return {
       key: `${g.id}:${g.savedAt}`,
@@ -3795,8 +3798,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       settle: live && airedData[graphic] ? JSON.stringify(airedData[graphic]) : settleOf(cue, cue.values),
       snap: groups && Object.keys(groups).length ? groups : null,
       z: previewZ(graphic),
-      look: state?.look ?? null,
-      style: previewStyleOf(state),
+      look: live ? (applied ?? null) : (state?.look ?? null),
+      style: live
+        ? applied?.vars || applied?.fonts
+          ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
+          : null
+        : previewStyleOf(state),
     };
   });
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
