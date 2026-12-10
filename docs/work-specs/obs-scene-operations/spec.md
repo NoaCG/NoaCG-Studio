@@ -726,6 +726,9 @@ For phase 4:
   therefore acts on the scenes as this page last read them: after a teammate's publish it can miss
   a graphic that publish added until the page reloads; it never sends to a graphic the link does
   not carry. Reading the published scenes again when a link reports a newer version would close it.
+- The page reads roles from the saved record, so a role change counts in its Ready at once; the
+  multiview tab has no saved record and reads the published roles, so the two differ until the next
+  publish.
 - Real OBS, unverified here: Add Existing with a shared link (one source in several OBS scenes,
   and two OBS instances), Ready on a hidden scene and on Program, a cut during the confirm, and the
   #3369 keyboard case.
