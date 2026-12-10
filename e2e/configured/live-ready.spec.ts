@@ -570,6 +570,11 @@ test('a Live dock in its own browser follows a rundown edit saved on the product
   await dock.bringToFront();
   const cue = block(ids.Desk).locator(`[data-testid="dock-cue"][data-cue="${cueOf.Hairline}"]`);
   if (!(await cue.isVisible())) await block(ids.Desk).getByTestId('dock-scene-head').click();
+  // Making them scenes took both graphics on air (obs-scenes #2489): Hairline goes out first.
+  await expect(cue).toHaveAttribute('data-on', 'true', { timeout: 60_000 });
+  await cue.getByTestId('dock-out').click();
+  await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(false);
+  await expect(cue).toHaveAttribute('data-on', 'false');
   await cue.getByTestId('dock-take').click();
   await expect(cue).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
   await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(true);
