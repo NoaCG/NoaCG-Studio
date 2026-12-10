@@ -161,6 +161,8 @@ test("what a panel's Take key is told it does (`space`) is what a press of it do
   assert.deepEqual(told(ptt(folder({ staged: true }))), ['take', true, { do: 'folder-take', folderId: 'F' }]);
   assert.deepEqual(told(ptt(folder({ step: { kind: 'take', cueId: 'c2', off: [] } }))), ['preview', true, { do: 'stage-folder', folderId: 'F' }]);
   assert.deepEqual(told(ptt(folder({ staged: true, step: { kind: 'take', cueId: 'c2', off: [] } }))), ['take', true, { do: 'folder-step', folderId: 'F' }]);
+  // Part of it up, and its next cue never shown: still PREVIEW first.
+  assert.deepEqual(told(ptt(folder({ up: true, stepped: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } }))), ['preview', true, { do: 'stage-folder', folderId: 'F' }]);
   // Taking it off and back to the top never waits for a preview.
   assert.deepEqual(told(ptt(folder({ up: true }))), ['take-off', true, { do: 'folder-out-and-stage', folderId: 'F' }]);
   assert.deepEqual(told(ptt(folder({ up: true, step: { kind: 'top', off: ['c2'] } }))), ['take-off', true, { do: 'folder-step', folderId: 'F' }]);

@@ -159,8 +159,9 @@ export function verbView(input: VerbInputs): VerbView {
   let take: TakeButton;
   if (folder && step) {
     const next = step.kind === 'take' ? { cue: step.cueId, label: folder.labelOf(step.cueId) } : null;
-    if (step.kind === 'take' && folderSpace === 'preview') {
-      // Not on PREVIEW yet in 'preview-then-take' mode: the press shows the step's cue there first.
+    if (step.kind === 'take' && input.spaceMode === 'preview-then-take' && !folder.staged) {
+      // Not on PREVIEW yet in 'preview-then-take' mode: the press shows the step's cue there first,
+      // even while part of the folder is up, since the step airs a cue nobody has seen.
       take = { space: 'preview', disabled: !folderCanTake, title: SPACE_FACES.preview.title, step: { text: SPACE_FACES.preview.text, title: SPACE_FACES.preview.title, tone: 'take', next } };
     } else {
       const words = stepFace(step, folder.name, folder.labelOf, folder.stepped || folder.up);

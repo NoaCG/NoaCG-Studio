@@ -39,10 +39,12 @@ export interface PreviewCompanionFrame {
 
 /** One companion: its own document, told its style, settled with its values and parked in its state.
  *  Never measured or asked about overflow: only the cue being typed is. */
-function CompanionFrame({ frame }: { frame: PreviewCompanionFrame }) {
+function CompanionFrame({ frame, library }: { frame: PreviewCompanionFrame; library: GraphicDoc[] }) {
   const ref = useRef<HTMLIFrameElement>(null);
+  // Composed once per graphic version and library, as PREVIEW's own document is: the template is a
+  // fresh lookup each render, and recomposing it would reload the frame on every one.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true }), [frame.key]);
+  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true }), [frame.key, library]);
   const latest = useRef(frame);
   latest.current = frame;
   const draw = useCallback(() => {
@@ -409,6 +411,15 @@ export default function PlayoutMonitors({
   const lookCss = frameCss(look);
   const inset = safeInsets(stage);
 
+  /** The graphics drawn beside the previewed cue (issue #3381), and their stage for a PREVIEW with
+   *  no document of its own to draw them in (a server cue's still, a control cue). */
+  const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} />);
+  const companionStage = previewCompanions.length > 0 && (
+    <div className="pd-pvw-stage" style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
+      {companionFrames}
+    </div>
+  );
+
   /** What is known of the last command (C6), the same chip PROGRAM's frame carries. */
   const airChip = air && air.text && air.state !== 'local' && (
     <span className={`pd-air-state pd-air-${air.state}`} title={air.title} data-state={air.state} data-testid="program-air">
@@ -532,9 +543,7 @@ export default function PlayoutMonitors({
                     transformOrigin: lookCss.origin || undefined,
                   }}
                 />
-                {previewCompanions.map((frame) => (
-                  <CompanionFrame key={frame.key} frame={frame} />
-                ))}
+                {companionFrames}
                 {guides && (
                   <div
                     className="pd-pvw-guides"
@@ -548,14 +557,20 @@ export default function PlayoutMonitors({
           ) : previewServer ? (
             // A cue over the playout server's own library: its still and length, since the page
             // has no way to render the server's template or video itself.
-            <div className="pd-frame pd-frame-empty" style={{ aspectRatio: stageAspect }} data-testid="preview-server">
+            <div className="pd-frame pd-frame-empty" ref={setStageEl} style={{ aspectRatio: stageAspect }} data-testid="preview-server">
               <ServerStill thumb={previewThumb} testId="preview" />
+              {companionStage}
               <p className="hint pd-frame-server-name">{previewServer.name}</p>
               {previewServer.kind === 'media' && lengthText(previewSeconds) && (
                 <span className="pd-frame-length" data-testid="preview-length">
                   {lengthText(previewSeconds)}
                 </span>
               )}
+            </div>
+          ) : companionStage ? (
+            // A folder whose first cue draws nothing here (a control cue) still shows what its Take puts up.
+            <div className="pd-frame" ref={setStageEl} style={{ aspectRatio: stageAspect }} data-testid="production-preview">
+              {companionStage}
             </div>
           ) : (
             <div className="pd-frame pd-frame-empty" style={{ aspectRatio: stageAspect }}>

@@ -151,7 +151,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (key === 'take') {
       // 'preview-then-take' mode: a folder not on PREVIEW goes there first, as a cue does; a One-by-one
       // folder's step back to the top airs nothing new, so it is never held for a preview.
-      if (view.folderSpace === 'preview' && (!view.step || view.step.kind === 'take')) return view.take.disabled ? NONE : { do: 'stage-folder', folderId: view.folderId };
+      if (view.take.space === 'preview' && (!view.step || view.step.kind === 'take')) return view.take.disabled ? NONE : { do: 'stage-folder', folderId: view.folderId };
       // One by one steps: each press takes the next cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).
       if (view.step) return { do: 'folder-step', folderId: view.folderId };
       if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out-and-stage', folderId: view.folderId };

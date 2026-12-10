@@ -3792,7 +3792,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       key: `${g.id}:${g.savedAt}`,
       graphic,
       template: templateForSavedGraphic(g, library),
-      settle: live ? JSON.stringify(session.air.get().aired[graphic] ?? cue.values) : settleOf(cue, cue.values),
+      settle: live && airedData[graphic] ? JSON.stringify(airedData[graphic]) : settleOf(cue, cue.values),
       snap: groups && Object.keys(groups).length ? groups : null,
       z: previewZ(graphic),
       look: state?.look ?? null,
@@ -5481,7 +5481,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           previewDoc={previewDoc}
           previewTemplate={previewTemplate}
           previewCue={previewCue}
-          previewZ={previewCue && previewGraphicName(previewCue) ? previewZ(previewGraphicName(previewCue)!) : 0}
+          previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
           previewCompanions={previewCompanionList}
           draft={cueDraft}
           previewLabel={(label) =>

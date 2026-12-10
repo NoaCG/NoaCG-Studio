@@ -46,15 +46,16 @@ export interface PreviewSceneInput<C extends CueLike> {
 export function previewCompanions<C extends CueLike>(input: PreviewSceneInput<C>): PreviewCompanion<C>[] {
   const { cue, folder, graphicOf } = input;
   const main = cue ? graphicOf(cue) : null;
-  if (!main) return [];
+  const together = folder?.mode === 'together' && !folder.blocked;
+  if (!main && !together) return [];
   const out: PreviewCompanion<C>[] = [];
-  const has = new Set([main]);
+  const has = new Set(main ? [main] : []);
   const add = (graphic: string, c: C, live: boolean) => {
     if (has.has(graphic)) return;
     has.add(graphic);
     out.push({ graphic, cue: c, live });
   };
-  if (folder?.mode === 'together' && !folder.blocked) {
+  if (together) {
     for (const m of folder.members) {
       const g = graphicOf(m);
       if (g) add(g, m, false);
@@ -62,7 +63,9 @@ export function previewCompanions<C extends CueLike>(input: PreviewSceneInput<C>
   }
   // A One-by-one step takes these off before its cue goes up.
   const off = new Set(folder?.step?.kind === 'take' ? folder.step.off : []);
-  const scene = input.sceneOf(main);
+  // One picture is one output: the previewed cue's scene. A folder spread over several scenes airs
+  // on several links, which no single picture shows.
+  const scene = main ? input.sceneOf(main) : null;
   if (scene) {
     for (const g of input.sceneGraphics(scene)) {
       const id = input.liveCue[g];

@@ -48,6 +48,8 @@ test('an All-together folder draws its other graphics with their own values, unl
   const noScene = { sceneOf: () => null };
   assert.deepEqual(drawn(previewCompanions(input({ ...noScene, folder: together() }))), ['Bug:o:takes']);
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ blocked: true }) })), []);
+  // Its first cue a clip: PREVIEW still draws the graphics its Take puts up, and no scene's.
+  assert.deepEqual(drawn(previewCompanions(input({ cue: clip, folder: together({ members: [clip, b, out] }), liveCue: { Ticker: 'c' } }))), ['Strap:b:takes', 'Bug:o:takes']);
   // Play through and One by one put one cue up.
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ mode: 'through' }) })), []);
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ mode: 'manual' }) })), []);
