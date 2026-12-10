@@ -11,6 +11,8 @@ export interface RowScene {
   id: string;
   name: string;
   graphics: string[];
+  /** A shared collection (obs-scene-operations AC-7): one browser source in several OBS scenes. */
+  shared?: true;
 }
 
 /** What this page has heard of scene links since it opened (M3, M5, M6). Nothing persists it. */
@@ -99,6 +101,7 @@ export interface SceneRow {
 }
 
 const RANK: Record<ObsPosition, number> = { program: 3, preview: 2, hidden: 1, unknown: 0 };
+const TONE_RANK: Record<ReadyTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
 
 export function obsWords(obs: ObsPosition): string {
   return obs === 'program' ? 'Program' : obs === 'preview' ? 'Preview' : obs === 'hidden' ? 'Hidden' : 'OBS: unknown';
@@ -165,6 +168,23 @@ export function sceneRows(input: {
     const obs = here
       .map((p): ObsPosition => p.scene?.obs ?? 'unknown')
       .reduce((best, o) => (RANK[o] > RANK[best] ? o : best), 'unknown' as ObsPosition);
+    if (here.length > 1 && scene.shared) {
+      // A shared collection may be loaded by several OBS instances on purpose (obs-scene-operations
+      // AC-7): the row says how many report, and reads as the least ready of them.
+      const lines = here.map((p) => (p.scene?.known ? presentLine(p, scene.name, input.published) : { tone: 'warn' as ReadyTone, state: 'Publish to load', detail: [] as string[] }));
+      const worst = lines.reduce((w, l) => (TONE_RANK[l.tone] > TONE_RANK[w.tone] ? l : w));
+      const state = worst.tone === 'ok' ? 'Ready, connected' : worst.state;
+      return {
+        ...base,
+        tone: worst.tone,
+        state: `${state} · ${here.length} instances reporting`,
+        obs,
+        detail: [
+          `${here.length} browser sources load this shared link. Add Existing in OBS gives one per OBS; separate loads stay in step only through the shared air state.`,
+          ...worst.detail,
+        ],
+      };
+    }
     if (here.length > 1) {
       return {
         ...base,

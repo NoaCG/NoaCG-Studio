@@ -8,6 +8,8 @@ import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
 import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
 import { useOperatorHere } from './useOperatorHere';
+import { liveArm, readyPress, type ReadyArm, type ReadyView } from '../../control/sceneReady';
+import { instanceWords, seenWords } from '../../control/multiview';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { clockText } from '../../control/serverState';
@@ -40,6 +42,8 @@ export default function LiveDock({
   takeRefusal,
   presses,
   onPress,
+  ready,
+  onReady,
   deadlineValue,
   writeDeadline,
 }: {
@@ -65,8 +69,12 @@ export default function LiveDock({
   now: number;
   /** The OS3 scene rows, while the switch is on; null otherwise. */
   rows: readonly SceneRow[] | null;
-  scenes: readonly { id: string; name: string }[];
-  /** Whether a cue is on air, and why its Take would be refused (or null). */
+  /** The scenes in rundown order; a shared collection (AC-7) says so. */
+  scenes: readonly { id: string; name: string; shared?: true }[];
+  /** Each scene's Ready (obs-scene-operations AC-8), by scene id; a scene without one shows none. */
+  ready?: ReadonlyMap<string, ReadyView>;
+  /** Send a scene's Ready as it was drawn (`key`): the page sends nothing if it has changed since. */
+  onReady?: (sceneId: string, key: string) => Promise<void>;
   /** Whether a cue is on air. */
   cueOnAir: (cue: ShowCue) => boolean;
   /** Why a cue's Take would be refused, or null: asked only for the cues on show. */
@@ -91,6 +99,28 @@ export default function LiveDock({
     watch.observe(el);
     return () => watch.disconnect();
   }, [show.name]);
+  /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
+  const [arm, setArm] = useState<ReadyArm | null>(null);
+  /** The scenes whose Ready is being sent. */
+  const [readying, setReadying] = useState<ReadonlySet<string>>(() => new Set());
+  const pressReady = (sceneId: string, view: ReadyView) => {
+    const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
+    if (step === 'none' || !onReady) return;
+    if (step === 'arm') {
+      setArm({ scene: sceneId, key: view.key });
+      return;
+    }
+    setArm(null);
+    setReadying((was) => new Set(was).add(sceneId));
+    void onReady(sceneId, view.key).finally(() =>
+      setReadying((was) => {
+        const next = new Set(was);
+        next.delete(sceneId);
+        return next;
+      }),
+    );
+  };
+  const rowOf = new Map(rows?.map((r) => [r.id, r] as const) ?? []);
   /** The unmarked scenes the operator opened (AC-3): this dock's session only. */
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   // Each scene's cues (K4) and the deadline paths (K7), read again only when what they read changes.
@@ -253,6 +283,15 @@ export default function LiveDock({
                     </span>
                     {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
                   </button>
+                  {ready?.get(scene.id) && (
+                    <ReadyLine
+                      view={ready.get(scene.id)!}
+                      armed={!!liveArm(arm, scene.id, ready.get(scene.id)!.key)}
+                      sending={readying.has(scene.id)}
+                      onPress={() => pressReady(scene.id, ready.get(scene.id)!)}
+                    />
+                  )}
+                  {scene.shared && <SharedLines seen={rowOf.get(scene.id)?.seen ?? []} instances={rowOf.get(scene.id)?.loaded ?? 0} />}
                   {!block.folded &&
                     cues.map((cue) => {
                       const onAir = airs.get(cue.id) ?? false;
@@ -278,6 +317,44 @@ export default function LiveDock({
           {note}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * A scene's Ready (obs-scene-operations AC-8): "Ready" with no difference and no button; otherwise
+ * "Not ready" and one button that states its list. A scene on Program or at an unknown position asks
+ * for a second press, which confirms exactly that list; any change voids it and the new list shows.
+ */
+function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: boolean; sending: boolean; onPress: () => void }) {
+  if (view.steps.length === 0 && !sending) {
+    return (
+      <div className="live-dock-ready live-dock-dim" data-testid="dock-ready" data-ready="true">
+        Ready
+      </div>
+    );
+  }
+  return (
+    <div className="live-dock-ready" data-testid="dock-ready" data-ready="false" data-confirm={view.confirm ? 'true' : 'false'} data-armed={armed ? 'true' : 'false'}>
+      <span className="live-dock-not-ready status-warn" data-testid="dock-not-ready">
+        Not ready
+      </span>
+      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending} data-testid="dock-ready-press">
+        {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
+      </button>
+    </div>
+  );
+}
+
+/** A shared collection's lines (AC-7): its link's history, labelled as such, and how many instances
+ *  report when more than one does. */
+function SharedLines({ seen, instances }: { seen: readonly string[]; instances: number }) {
+  const history = seenWords({ shared: true, seen });
+  const count = instanceWords(instances);
+  return (
+    <div className="live-dock-shared live-dock-dim" data-testid="dock-shared">
+      <span>Shared collection{count ? ` · ${count}` : ''}</span>
+      {history && <span data-testid="dock-shared-seen">{history}</span>}
     </div>
   );
 }

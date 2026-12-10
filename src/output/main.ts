@@ -823,6 +823,11 @@ async function boot(): Promise<void> {
   let plays = 0;
   document.body.setAttribute('data-plays', '0');
   const countPlay = () => document.body.setAttribute('data-plays', String((plays += 1)));
+  /** The exits it has applied, as `data-stops`, for the same reason: a scene's Ready is counted in
+   *  plays AND stops (docs/work-specs/obs-scene-operations/spec.md AC-8). */
+  let stops = 0;
+  document.body.setAttribute('data-stops', '0');
+  const countStop = () => document.body.setAttribute('data-stops', String((stops += 1)));
 
   // ── Recovery baselines (0033): each live entry records the log row the renderer had applied
   // when it wrote that report, so the boot follows from the OLDEST baseline and skips, per
@@ -1202,6 +1207,7 @@ async function boot(): Promise<void> {
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
       if (msg.t === 'play') countPlay();
+      if (msg.t === 'stop') countStop();
     }
     // Cleared: a newer body waiting for it takes over once the exit has finished.
     if (msg.t === 'stop') swapper.afterStop(row.graphic);

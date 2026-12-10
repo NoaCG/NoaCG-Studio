@@ -69,7 +69,7 @@ export default function FolderRow({
   onRemove: () => void;
   /** With OBS scenes on (obs-scenes OS1a R1): whether this folder is a scene, and its menu items.
    *  `onCopy` is null until the production is published (it has no link yet). */
-  scene: { on: boolean; copied: boolean; onToggle: () => void; onCopy: (() => void) | null } | null;
+  scene: { on: boolean; copied: boolean; onToggle: () => void; onCopy: (() => void) | null; shared: boolean; onShared: () => void } | null;
   onDragStart: (e: DragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
 }) {
@@ -185,6 +185,17 @@ export default function FolderRow({
           {scene && (
             <button role="menuitemcheckbox" aria-checked={scene.on} onClick={scene.onToggle} data-testid="folder-obs-scene-toggle">
               {scene.on ? '✓ ' : ''}OBS scene
+            </button>
+          )}
+          {scene?.on && (
+            <button
+              role="menuitemcheckbox"
+              aria-checked={scene.shared}
+              onClick={scene.onShared}
+              title="One browser source added to several OBS scenes with Add Existing. Nothing else about the scene changes."
+              data-testid="folder-obs-shared-toggle"
+            >
+              {scene.shared ? '✓ ' : ''}Shared collection
             </button>
           )}
           {scene?.on && scene.onCopy && (

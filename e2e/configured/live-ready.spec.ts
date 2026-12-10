@@ -19,9 +19,16 @@
 // pointer is down on a Take, and both links read after each press. The layout under 12 scenes is
 // e2e/live-dock-layout.spec.ts.
 // covers: src/control/liveDock.ts, src/components/home/LiveDock.tsx
+//
+// SHARED COLLECTIONS AND READY (docs/work-specs/obs-scene-operations/spec.md AC-7, AC-8), the fourth
+// and fifth tests: a shared link loaded once and twice (one row that counts instances, its dock
+// block and multiview card, where it was seen as history), and Ready counted in plays and stops on
+// each scene link and the whole-production link: already ready, a hidden scene, Program with its
+// confirm, a cut during the confirm, a refused command, a network drop, and All out on its own.
+// covers: src/control/sceneReady.ts, src/control/sceneJoin.ts, src/control/obsSceneRows.ts, src/control/multiview.ts, src/components/home/Multiview.tsx, src/model/obsScenes.ts
 
 import { publishProduction } from '../_publish';
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { SERVICE_ROLE_KEY, SUPABASE_URL, clearPublishedShows, haveCreds, readyOf, signIn, wipeMyGraphics, type ReadyWindow, unpublishForCleanup } from './_helpers';
@@ -407,5 +414,288 @@ test('the Live dock lists Program, then Preview, then the rest as OBS reports th
   await dock.close();
   await gameplay.context().close();
   await desk.context().close();
+  await unpublishForCleanup(page);
+});
+
+/** A production's scenes, made by the record's own writers: each scene a folder of the cues over the
+ *  graphics named, then the switch on. Returns the scene ids and each graphic's cue, by name. */
+async function makeScenes(page: Page, showId: string, scenes: { name: string; graphics: string[]; shared?: boolean }[], onDemand: string[] = []) {
+  const made = await page.evaluate(
+    async ({ id, scenes, onDemand }) => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      const show = m.loadShows().find((s) => s.id === id)!;
+      const graphicOf = (name: string) => show.graphics.find((g) => g.name === name)!;
+      const cueOf = Object.fromEntries(show.graphics.map((g) => [g.name, show.cues!.find((c) => c.sourceId === g.id)!.id]));
+      const ids: Record<string, string> = {};
+      for (const scene of scenes) {
+        const folder = m.addFolderFromSelection(id, scene.graphics.map((g) => cueOf[g]), scene.name).folderId!;
+        m.setFolderObsScene(id, folder, true);
+        if (scene.shared) m.setFolderObsShared(id, folder, true);
+        ids[scene.name] = folder;
+      }
+      for (const name of onDemand) m.setGraphicSceneRole(id, graphicOf(name).id, 'on-demand');
+      m.setShowObsScenes(id, true);
+      const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+      if (failure) throw new Error(failure);
+      return { ids, cueOf };
+    },
+    { id: showId, scenes, onDemand },
+  );
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await publishProduction(page);
+  const outputSlug = await page.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.outputSlug ?? '', showId);
+  expect(outputSlug).toBeTruthy();
+  return { ...made, outputSlug };
+}
+
+/** The Live dock, 300 px wide, beside the production page. */
+async function openDock(page: Page, showId: string): Promise<Page> {
+  const dock = await page.context().newPage();
+  await dock.setViewportSize({ width: 300, height: 800 });
+  await dock.goto(`/app#/dock/${encodeURIComponent(showId)}`);
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  return dock;
+}
+
+test('a shared collection: its own dock block and card, one row for two instances, and where it was seen as history (obs-scene-operations AC-7)', async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const showId = await openProductionWithCurrent(page, `Shared ${Date.now()}`);
+  await addCatalogGraphic(page, showId, 'Hairline');
+  // Desk holds House Scorebug; Bug, the shared collection, holds Hairline.
+  const { ids, cueOf, outputSlug } = await makeScenes(page, showId, [
+    { name: 'Desk', graphics: ['House Scorebug'] },
+    { name: 'Bug', graphics: ['Hairline'], shared: true },
+  ]);
+  const link = (scene: string) => `/output?production=${encodeURIComponent(outputSlug)}&scene=${encodeURIComponent(scene)}`;
+
+  // The dock: the shared block first and open, though no link has said anything yet.
+  const dock = await openDock(page, showId);
+  const block = (scene: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${scene}"]`);
+  await expect(block(ids.Bug)).toHaveAttribute('data-order', '0');
+  await expect(block(ids.Bug).locator(`[data-testid="dock-cue"][data-cue="${cueOf.Hairline}"]`)).toBeVisible();
+  await expect(block(ids.Desk).getByTestId('dock-cue')).toHaveCount(0);
+  await expect(block(ids.Bug).getByTestId('dock-shared')).toHaveText('Shared collection');
+
+  // One instance: its row reads as any scene's, and it is on Program in the OBS scene "Gameplay".
+  const panel = page.getByTestId('production-status-panel');
+  if (!(await panel.isVisible())) await page.getByTestId('production-status').click();
+  const row = panel.locator(`[data-testid="obs-scene-row"][data-scene="${ids.Bug}"]`);
+  const first = await openLink(browser, link(ids.Bug));
+  const fontsOk = ((await readyOf(first))?.is ?? []).every((i) => i.k !== 'font');
+  await expect(row.getByTestId('obs-scene-state')).toHaveText(fontsOk ? 'Ready, connected' : /^Using a fallback font/, { timeout: 45_000 });
+  await obs(first, 'obsSourceVisibleChanged', { visible: true });
+  await obs(first, 'obsSourceActiveChanged', { active: true });
+  await obs(first, 'obsSceneChanged', { name: 'Gameplay' });
+  const seen = block(ids.Bug).getByTestId('dock-shared-seen');
+  await expect(seen).toHaveText('Seen on Program in: Gameplay (history)', { timeout: 60_000 });
+  const card = page.getByTestId('multiview').locator(`[data-testid="mv-card"][data-card="${ids.Bug}"]`);
+  await expect(card).toHaveAttribute('data-shared', 'true');
+  await expect(card.getByTestId('mv-shared')).toBeVisible();
+  await expect(card.getByTestId('mv-seen')).toHaveText('Seen on Program in: Gameplay (history)', { timeout: 30_000 });
+
+  // A second instance of the same link (another OBS, or Add Existing's twin): one row that counts
+  // them, never "Loaded twice", and the dock says it too.
+  const second = await openLink(browser, link(ids.Bug));
+  await expect(row.getByTestId('obs-scene-state')).toHaveText(/· 2 instances reporting$/, { timeout: 60_000 });
+  if (fontsOk) await expect(row.getByTestId('obs-scene-state')).toHaveText('Ready, connected · 2 instances reporting');
+  await expect(row).not.toContainText('Loaded twice');
+  await expect(block(ids.Bug).getByTestId('dock-shared')).toContainText('Shared collection · 2 instances reporting', { timeout: 30_000 });
+  // The second is on Program in another OBS scene: both names are history, neither is "now".
+  await obs(second, 'obsSourceVisibleChanged', { visible: true });
+  await obs(second, 'obsSourceActiveChanged', { active: true });
+  await obs(second, 'obsSceneChanged', { name: 'Studio' });
+  await expect(seen).toHaveText('Seen on Program in: Gameplay, Studio (history)', { timeout: 60_000 });
+  await expect(card.getByTestId('mv-seen')).toHaveText('Seen on Program in: Gameplay, Studio (history)', { timeout: 30_000 });
+
+  // Back to one: the count goes, the history stays.
+  await second.context().close();
+  await expect(block(ids.Bug).getByTestId('dock-shared')).toContainText(/^Shared collection(?! ·)/, { timeout: 60_000 });
+  await expect(seen).toHaveText('Seen on Program in: Gameplay, Studio (history)');
+
+  await dock.close();
+  await first.context().close();
+  await page.keyboard.press('Escape');
+  await unpublishForCleanup(page);
+});
+
+const SEND = '**/rest/v1/rpc/control_send_*';
+const carries = (route: Route, t: string) =>
+  ((route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null)?.p_items ?? []).some((item) => item.msg?.t === t);
+
+/** Entrances and exits a link has applied (src/output/main.ts `data-plays`, `data-stops`). */
+const countsOf = (air: Page) =>
+  air.evaluate(() => [Number(document.body.getAttribute('data-plays')), Number(document.body.getAttribute('data-stops'))] as [number, number]);
+
+test('Ready: one press puts a scene in its ready look, Program asks for a confirm that any change voids, nothing is retried, and All out leaves scenes alone, counted on every link (obs-scene-operations AC-8)', async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const showId = await openProductionWithCurrent(page, `Ready scenes ${Date.now()}`);
+  await addCatalogGraphic(page, showId, 'Hairline');
+  await addCatalogGraphic(page, showId, 'Underline');
+  await addCatalogGraphic(page, showId, 'Index Strip');
+  // Desk: House Scorebug (base) and Hairline (on demand). Game: Underline (base). Index Strip is in
+  // no scene, so All out has something of its own to clear.
+  const { ids, cueOf, outputSlug } = await makeScenes(
+    page,
+    showId,
+    [
+      { name: 'Desk', graphics: ['House Scorebug', 'Hairline'] },
+      { name: 'Game', graphics: ['Underline'] },
+    ],
+    ['Hairline'],
+  );
+  const link = (scene: string) => `/output?production=${encodeURIComponent(outputSlug)}&scene=${encodeURIComponent(scene)}`;
+  const desk = await openLink(browser, link(ids.Desk));
+  const game = await openLink(browser, link(ids.Game));
+  const whole = await openLink(browser, `/output?production=${encodeURIComponent(outputSlug)}`);
+  const dock = await openDock(page, showId);
+  const block = (scene: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${scene}"]`);
+  const cue = (scene: string, name: string) => block(scene).locator(`[data-testid="dock-cue"][data-cue="${cueOf[name]}"]`);
+  const ready = (scene: string) => block(scene).getByTestId('dock-ready');
+  const press = (scene: string) => block(scene).getByTestId('dock-ready-press');
+
+  // The first publish joined the base graphics only; the on-demand one stayed off.
+  const onAir = async (air: Page, key: string) => {
+    const state = await stateOn(air, key);
+    return state !== null && state !== 'off';
+  };
+  await expect.poll(() => onAir(desk, 'House Scorebug'), { timeout: 90_000 }).toBe(true);
+  await expect.poll(() => onAir(game, 'Underline'), { timeout: 60_000 }).toBe(true);
+  expect(await onAir(desk, 'Hairline'), 'an on-demand graphic is never joined').toBe(false);
+
+  // OBS: Game on Program, Desk hidden. Desk is unmarked and folded; open it.
+  await obs(game, 'obsSourceVisibleChanged', { visible: true });
+  await obs(game, 'obsSourceActiveChanged', { active: true });
+  await obs(game, 'obsSceneChanged', { name: 'Game' });
+  await obs(desk, 'obsSourceVisibleChanged', { visible: false });
+  await expect(block(ids.Game)).toHaveAttribute('data-mark', 'program', { timeout: 60_000 });
+  await block(ids.Desk).getByTestId('dock-scene-head').click();
+  await expect(cue(ids.Desk, 'Hairline')).toBeVisible();
+
+  // Every count from here is a difference from this one.
+  const counts = async () => ({ desk: await countsOf(desk), game: await countsOf(game), whole: await countsOf(whole) });
+  let base = await counts();
+  /** Waits until the links have applied what was sent, then holds a moment: nothing more arrives. */
+  const expectCounts = async (what: string, delta: { desk?: [number, number]; game?: [number, number]; whole?: [number, number] }) => {
+    const add = (k: 'desk' | 'game' | 'whole') => [base[k][0] + (delta[k]?.[0] ?? 0), base[k][1] + (delta[k]?.[1] ?? 0)];
+    const want = { desk: add('desk'), game: add('game'), whole: add('whole') };
+    await expect.poll(counts, { timeout: 45_000, message: what }).toEqual(want);
+    await dock.waitForTimeout(3_000);
+    expect(await counts(), `${what}: nothing more arrived`).toEqual(want);
+    base = await counts();
+  };
+
+  // ── Already ready: no button, and nothing is sent. ──
+  await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  await expect(ready(ids.Game)).toHaveAttribute('data-ready', 'true');
+  await expect(block(ids.Desk).getByTestId('dock-ready-press')).toHaveCount(0);
+  await expectCounts('already ready', {});
+
+  // ── A hidden scene: one press. The operator puts the on-demand graphic up and the base one out. ──
+  await cue(ids.Desk, 'Hairline').getByTestId('dock-take').click();
+  await expectCounts('Take Hairline', { desk: [1, 0], whole: [1, 0] });
+  await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+  await expectCounts('Out House Scorebug', { desk: [0, 1], whole: [0, 1] });
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1');
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'false', { timeout: 60_000 });
+  // The multiview card says it too.
+  const card = page.getByTestId('multiview').locator(`[data-testid="mv-card"][data-card="${ids.Desk}"]`);
+  await expect(card).toHaveAttribute('data-ready', 'false', { timeout: 30_000 });
+  await expect(card.getByTestId('mv-words')).toContainText('Not ready (Take 1, Out 1)');
+  await press(ids.Desk).click();
+  await expectCounts('Ready in a hidden scene', { desk: [1, 1], whole: [1, 1] });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  await expect(card).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+
+  // ── Program: the first press asks, the second sends. ──
+  await obs(desk, 'obsSourceVisibleChanged', { visible: true });
+  await obs(desk, 'obsSourceActiveChanged', { active: true });
+  await obs(desk, 'obsSceneChanged', { name: 'Desk' });
+  await obs(game, 'obsSourceActiveChanged', { active: false });
+  await obs(game, 'obsSourceVisibleChanged', { visible: false });
+  await expect(block(ids.Desk)).toHaveAttribute('data-mark', 'program', { timeout: 60_000 });
+  await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+  await expectCounts('Out House Scorebug on Program', { desk: [0, 1], whole: [0, 1] });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'true');
+  await press(ids.Desk).click();
+  await expect(ready(ids.Desk)).toHaveAttribute('data-armed', 'true');
+  await expect(press(ids.Desk)).toHaveText('Confirm Take 1');
+  await expectCounts('the first press on Program sends nothing', {});
+  await press(ids.Desk).click();
+  await expectCounts('the confirm sends the list once', { desk: [1, 0], whole: [1, 0] });
+
+  // ── A cut during the confirm voids it; the new list is pressed afresh. ──
+  await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+  await expectCounts('Out House Scorebug again', { desk: [0, 1], whole: [0, 1] });
+  await press(ids.Desk).click();
+  await expect(ready(ids.Desk)).toHaveAttribute('data-armed', 'true');
+  await obs(desk, 'obsSourceActiveChanged', { active: false });
+  await obs(desk, 'obsSourceVisibleChanged', { visible: false });
+  await obs(game, 'obsSourceVisibleChanged', { visible: true });
+  await obs(game, 'obsSourceActiveChanged', { active: true });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'false', { timeout: 60_000 });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-armed', 'false');
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1');
+  await expectCounts('a cut during the confirm sends nothing', {});
+  await press(ids.Desk).click();
+  await expectCounts('Ready after the cut', { desk: [1, 0], whole: [1, 0] });
+
+  // ── A failed command: refused once, reported, never sent again by itself. ──
+  await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+  await expectCounts('Out House Scorebug before the failure', { desk: [0, 1], whole: [0, 1] });
+  let refused = 0;
+  await dock.route(SEND, async (route) => {
+    if (!carries(route, 'play')) return route.continue();
+    refused += 1;
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'refused by live-ready.spec.ts', details: null, hint: null }) });
+  });
+  await press(ids.Desk).click();
+  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug', { timeout: 30_000 });
+  const sentOnce = refused;
+  expect(sentOnce, 'the Take was sent').toBeGreaterThan(0);
+  await expectCounts('a refused Take airs nothing', {});
+  await dock.waitForTimeout(5_000);
+  expect(refused, 'nothing is sent again by itself').toBe(sentOnce);
+  await dock.unrouteAll({ behavior: 'ignoreErrors' });
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1', { timeout: 30_000 });
+
+  // ── A network drop longer than 5 s: the press goes out once. Whatever lands airs once, and the
+  //    scene reads what is left. ──
+  let dropping = true;
+  await dock.route(SEND, (route) => (dropping ? route.abort() : route.continue()));
+  await press(ids.Desk).click();
+  await dock.waitForTimeout(6_000);
+  dropping = false;
+  await dock.waitForTimeout(15_000);
+  const after = await counts();
+  const landed = after.desk[0] - base.desk[0];
+  expect(landed, 'a dropped press airs at most once').toBeLessThanOrEqual(1);
+  expect(after.whole[0] - base.whole[0], 'the whole-production link agrees').toBe(landed);
+  expect(after.game, 'Game is untouched').toEqual(base.game);
+  if (landed === 1) await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  else await expect(press(ids.Desk)).toHaveText('Ready: Take 1', { timeout: 30_000 });
+  test.info().annotations.push({ type: 'network drop', description: landed ? 'the Take landed after the drop' : 'the Take did not land; the scene reads Not ready' });
+  await dock.unrouteAll({ behavior: 'ignoreErrors' });
+  base = await counts();
+
+  // ── All out on its own: it clears the graphic in no scene, on the whole-production link only,
+  //    and leaves every scene graphic as it is. ──
+  await page.getByTestId('cue-list').locator('.pd-cue:not(.in-folder)').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expectCounts('Take Index Strip', { whole: [1, 0] });
+  await page.getByTestId('verb-out-all').click();
+  await expectCounts('All out', { whole: [0, 1] });
+  expect(await onAir(game, 'Underline'), 'All out leaves scene graphics on').toBe(true);
+
+  await dock.close();
+  for (const air of [desk, game, whole]) await air.context().close();
   await unpublishForCleanup(page);
 });

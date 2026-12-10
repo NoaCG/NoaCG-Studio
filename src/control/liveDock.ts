@@ -35,9 +35,13 @@ export interface DockBlocks {
  * obs-scenes OS3 M4). With Studio Mode off nothing reports Preview, so there is no Preview block. A
  * row with no position (null: Presence lost or nothing loaded) carries no mark, so marks are dropped
  * with Presence, never kept. A scene with no row is listed unmarked. Null without scenes.
+ *
+ * A shared collection (AC-7) is its own block and is always shown: shared blocks come first, in
+ * rundown order, never folded, with their marks. Its source is in several OBS scenes, so it is on
+ * Program most of the show; first and fixed, a cut never moves it.
  */
 export function dockBlocks(
-  scenes: readonly { id: string }[],
+  scenes: readonly { id: string; shared?: true }[],
   rows: readonly { id: string; obs: ObsPosition | null }[],
   open: ReadonlySet<string> = new Set(),
 ): DockBlocks | null {
@@ -47,12 +51,13 @@ export function dockBlocks(
     const at = obs.get(id);
     return at === 'program' ? 'program' : at === 'preview' ? 'preview' : null;
   };
-  const block = (id: string): DockBlock => {
+  const block = (id: string, shared: boolean): DockBlock => {
     const mark = markOf(id);
-    return { id, mark, folded: mark === null && !open.has(id) };
+    return { id, mark, folded: !shared && mark === null && !open.has(id) };
   };
-  const all = scenes.map((s) => block(s.id));
-  const blocks = [...all.filter((b) => b.mark === 'program'), ...all.filter((b) => b.mark === 'preview'), ...all.filter((b) => b.mark === null)];
+  const shared = scenes.filter((s) => s.shared).map((s) => block(s.id, true));
+  const all = scenes.filter((s) => !s.shared).map((s) => block(s.id, false));
+  const blocks = [...shared, ...all.filter((b) => b.mark === 'program'), ...all.filter((b) => b.mark === 'preview'), ...all.filter((b) => b.mark === null)];
   const reported = scenes.some((s) => {
     const at = obs.get(s.id);
     return at === 'program' || at === 'preview' || at === 'hidden';
