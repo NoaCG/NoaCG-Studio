@@ -625,8 +625,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await signIn(home);
     await dock.goto('/app#/dock');
     await dock.reload();
-    const list = dock.getByTestId('dock-home-list');
-    const choice = (id: string) => list.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`);
+    // Read from `dock` at each call: the profile restart below replaces the page.
+    const choice = (id: string) => dock.getByTestId('dock-home-list').locator(`[data-testid="dock-home-choice"][data-id="${id}"]`);
     await expect(choice(a.id)).toContainText(titleA, { timeout: 30_000 });
     await expect(choice(a.id)).toContainText('Personal');
     await expect(choice(b.id)).toContainText(teamName);
