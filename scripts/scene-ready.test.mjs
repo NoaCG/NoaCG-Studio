@@ -141,7 +141,7 @@ test('sending a scene\'s Ready: refused whole when the scene changed, the join\'
     view: () => view,
     record: () => (reads++, record),
     cueOnAir: (graphic) => record.cues.find((c) => c.id === { Promo: 'c-promo' }[graphic]) ?? null,
-    press: async (cue, action) => (pressed.push(`${action} ${cue.id}`), action === 'out' ? { ok: false, note: 'refused' } : { ok: true, note: null }),
+    press: async (cue, action, retake) => (pressed.push(`${action} ${cue.id}${retake ? ' again' : ''}`), action === 'out' ? { ok: false, note: 'refused' } : { ok: true, note: null }),
     live: () => true,
     ...over,
   });
@@ -154,4 +154,39 @@ test('sending a scene\'s Ready: refused whole when the scene changed, the join\'
   pressed.length = 0;
   assert.equal(await sendSceneReady(io({ record: () => undefined }), scene, view.key), 'Ready in Desk: Take Score (its cue is no longer in the scene), Out Promo (refused)');
   assert.deepEqual(pressed, ['out c-promo']);
+});
+
+test('a join its scene held on Program: Ready takes the graphic again though it is on air, until anyone moves its air', async () => {
+  const { sceneReadyViews, sendSceneReady } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['Score', 'Clock'] }, { id: 'game', graphics: ['Score'] }];
+  const air = { liveCue: { Score: 'c-score', Clock: 'c-clock' }, tookAt: { Score: 4, Clock: 2 } };
+  const held = [{ scene: 'desk', graphic: 'Score', mark: airMark(air, 'Score') }];
+  const views = (a) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map([['desk', 'program']]), air: a, held });
+  const desk = views(air).get('desk');
+  assert.deepEqual(desk.steps, [{ action: 'take', graphic: 'Score', retake: true }]);
+  assert.deepEqual([desk.words, desk.confirm], ['Take 1', true], 'on Program: a confirm first');
+  assert.equal(views(air).get('game').words, '', 'only the scene that held it');
+  // The operator, or anyone, takes it again: the scene is ready.
+  assert.equal(views({ ...air, tookAt: { ...air.tookAt, Score: 5 } }).get('desk').words, '');
+  // Sent as a meant re-Take of the scene's own cue.
+  const record = {
+    obsScenes: true,
+    folders: [{ id: 'desk', name: 'Desk', mode: 'manual', obsScene: true }],
+    graphics: [{ id: 'g1', name: 'Score' }],
+    cues: [{ id: 'c-score', sourceId: 'g1', label: 'Score', values: {}, folderId: 'desk' }],
+  };
+  const pressed = [];
+  const note = await sendSceneReady(
+    {
+      view: () => desk,
+      record: () => record,
+      cueOnAir: () => null,
+      press: async (cue, action, retake) => (pressed.push(`${action} ${cue.id}${retake ? ' again' : ''}`), { ok: true, note: null }),
+      live: () => true,
+    },
+    { id: 'desk', name: 'Desk' },
+    desk.key,
+  );
+  assert.equal(note, null);
+  assert.deepEqual(pressed, ['take c-score again']);
 });

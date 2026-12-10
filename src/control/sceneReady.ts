@@ -9,22 +9,33 @@ import { sceneCuesOf } from '../model/obsScenes';
 import type { Show, ShowCue } from '../model/shows';
 import type { ObsPosition } from './obsSceneRows';
 import type { AirPart } from './playoutSession';
-import { airMark } from './sceneJoin';
+import { airMark, type HeldJoin } from './sceneJoin';
 
 /** One command of a Ready: a Take of a base graphic that is off, or an Out of an on-demand one that is on. */
 export interface ReadyStep {
   action: 'take' | 'out';
   graphic: string;
+  /** A Take of a graphic already on air, for a join its scene held (./sceneJoin.ts `HeldJoin`):
+   *  that scene's link has not played it yet. */
+  retake?: true;
 }
 
 /**
  * The difference between a scene's state and its ready look, in the scene's order, Takes first.
  * `graphics` are the scene's graphics as its link carries them; `onDemand` those whose role is on
  * demand (a missing role is base); `onAir` the `air` part's `liveCue`. Server and control cues are
- * never scene graphics, so they are never part of it.
+ * never scene graphics, so they are never part of it. `retake`: base graphics on air whose join the
+ * scene held, taken again so its link plays them.
  */
-export function readyDiff(graphics: readonly string[], onDemand: ReadonlySet<string>, onAir: Readonly<Record<string, string | null | undefined>>): ReadyStep[] {
-  const takes = graphics.filter((g) => !onDemand.has(g) && !onAir[g]).map((graphic): ReadyStep => ({ action: 'take', graphic }));
+export function readyDiff(
+  graphics: readonly string[],
+  onDemand: ReadonlySet<string>,
+  onAir: Readonly<Record<string, string | null | undefined>>,
+  retake: ReadonlySet<string> = new Set(),
+): ReadyStep[] {
+  const takes = graphics
+    .filter((g) => !onDemand.has(g) && (!onAir[g] || retake.has(g)))
+    .map((graphic): ReadyStep => (onAir[graphic] ? { action: 'take', graphic, retake: true } : { action: 'take', graphic }));
   const outs = graphics.filter((g) => onDemand.has(g) && !!onAir[g]).map((graphic): ReadyStep => ({ action: 'out', graphic }));
   return [...takes, ...outs];
 }
@@ -93,8 +104,9 @@ export function readyView(
   obs: ObsPosition | null,
   published: boolean,
   marks: readonly string[],
+  retake: ReadonlySet<string> = new Set(),
 ): ReadyView {
-  const steps = readyDiff(graphics, onDemand, onAir);
+  const steps = readyDiff(graphics, onDemand, onAir, retake);
   return { steps, words: readyWords(steps), key: readyKey(scene, steps, obs, marks), confirm: readyNeedsConfirm(obs, published) };
 }
 
@@ -143,6 +155,7 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
  * Every scene's Ready, by scene id, from the air part (the one owner of what is on air) and each
  * scene's reported position. A scene whose published graphics are not known has none
  * (`readyGraphics`). The production page, the dock and the multiview tab all read Ready from here.
+ * `held`: the joins a scene on Program held, each taken again while its graphic's air is as it was.
  */
 export function sceneReadyViews(input: {
   scenes: readonly { id: string; graphics: readonly string[]; onDemand?: readonly string[] }[];
@@ -150,13 +163,15 @@ export function sceneReadyViews(input: {
   productionPublished: boolean;
   positions: ReadonlyMap<string, ObsPosition | null>;
   air: Pick<AirPart, 'liveCue' | 'tookAt'>;
+  held?: readonly HeldJoin[];
 }): Map<string, ReadyView> {
   return new Map(
     input.scenes.flatMap((scene) => {
       const graphics = readyGraphics(scene, input.published, input.productionPublished);
       if (!graphics) return [];
       const marks = graphics.map((g) => airMark(input.air, g));
-      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks);
+      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark).map((h) => h.graphic));
+      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake);
       return [[scene.id, view] as const];
     }),
   );
@@ -174,8 +189,9 @@ export interface SceneReadyIo {
   record: () => Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'> | undefined;
   /** The cue on air for a graphic now, or null. */
   cueOnAir: (graphic: string) => ShowCue | null;
-  /** The dock's bound press of a cue (control/dockPress.ts): whether it landed, and why not. */
-  press: (cue: ShowCue, action: 'take' | 'out') => Promise<{ ok: boolean; note: string | null }>;
+  /** The dock's bound press of a cue (control/dockPress.ts): whether it landed, and why not.
+   *  `retake`: a Take of a graphic already on air, meant (`ReadyStep.retake`). */
+  press: (cue: ShowCue, action: 'take' | 'out', retake: boolean) => Promise<{ ok: boolean; note: string | null }>;
   live: () => boolean;
 }
 
@@ -195,7 +211,7 @@ export async function sendSceneReady(io: SceneReadyIo, scene: { id: string; name
         const record = step.action === 'take' ? io.record() : undefined;
         const cue = step.action === 'take' ? (record ? sceneCuesOf(record, [{ scene: scene.id, graphic: step.graphic }])[0] : null) : io.cueOnAir(step.graphic);
         if (!cue) return { ok: false, note: 'its cue is no longer in the scene' };
-        return io.press(cue, step.action);
+        return io.press(cue, step.action, !!step.retake);
       },
     },
     now.steps,

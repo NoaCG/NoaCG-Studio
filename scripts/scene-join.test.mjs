@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { joinedScenes, sceneCuesOf, obsScenesOf } = await import('../src/model/obsScenes.ts');
-const { takeJoined, sceneLinksHold, airMark, sceneOnProgram, HELD_ON_PROGRAM, JOIN_WAIT_MS } = await import('../src/control/sceneJoin.ts');
+const { takeJoined, sceneLinksHold, airMark, sceneOnProgram, holdJoin, HELD_ON_PROGRAM, JOIN_WAIT_MS } = await import('../src/control/sceneJoin.ts');
 
 const pool = (id, name) => ({ id, name, template: {} });
 const cue = (id, sourceId, folderId) => ({ id, sourceId, label: id, values: {}, ...(folderId ? { folderId } : {}) });
@@ -78,6 +78,7 @@ function clockIo(entries, initial = production()) {
   let t = 0;
   const taken = [];
   const failures = [];
+  const held = [];
   const io = {
     published: () => true,
     entries: () => entries(t),
@@ -99,13 +100,14 @@ function clockIo(entries, initial = production()) {
       air[g] = cue;
     },
     failed: (list) => failures.push(list.map((f) => `${f.join.graphic}: ${f.error.message}`).join('; ')),
+    hold: (h) => held.push(h),
     live: () => true,
     now: () => t,
     wait: async (ms) => {
       t += ms;
     },
   };
-  return { io, taken, failures };
+  return { io, taken, failures, held };
 }
 
 test('the Take waits for the scene link to read the publish, then takes each joined graphic, up or not', async () => {
@@ -231,6 +233,8 @@ test('D10: a join into a scene whose link reports Program when it would go is he
   await takeJoined(run.io, [{ scene: 'scA', graphic: 'A1' }, { scene: 'scB', graphic: 'B1' }], 7);
   assert.deepEqual(run.taken, [{ cue: 'a1', at: 2000 }]);
   assert.deepEqual(run.failures, [`B1: ${HELD_ON_PROGRAM}`]);
+  run.io.setAir('B1', 'x');
+  assert.deepEqual(run.held, [{ scene: 'scB', graphic: 'B1', mark: '' }], 'held with its air then, for the scene Ready');
   // Preview or hidden, or no link at all, holds nothing.
   const quiet = clockIo(() => [at('scB', 'preview')]);
   await takeJoined(quiet.io, [{ scene: 'scB', graphic: 'B1' }], 7);
@@ -250,4 +254,16 @@ test('D10: Program is read at each Take: a cut to the scene between two joins ho
   assert.deepEqual(run.taken, [{ cue: 'a1', at: 0 }]);
   assert.deepEqual(run.failures, [`A2: ${HELD_ON_PROGRAM}`]);
   assert.equal(sceneOnProgram([at('scA', 'program'), { kind: 'operator' }], 'scB'), false, 'another scene on Program holds nothing');
+});
+
+test('the held joins: one per scene and graphic, the newest kept, and those whose graphic air moved since dropped', () => {
+  const air = { A1: 'c1@3', A2: 'c2@4' };
+  const airOf = (g) => air[g] ?? '';
+  let held = holdJoin([], { scene: 'scA', graphic: 'A1', mark: 'c1@3' }, airOf);
+  held = holdJoin(held, { scene: 'scA', graphic: 'A2', mark: 'c2@4' }, airOf);
+  held = holdJoin(held, { scene: 'scA', graphic: 'A1', mark: 'c1@3' }, airOf);
+  assert.deepEqual(held.map((h) => h.graphic), ['A2', 'A1'], 'one entry per scene and graphic');
+  air.A2 = 'c2@5';
+  held = holdJoin(held, { scene: 'scB', graphic: 'A1', mark: 'c1@3' }, airOf);
+  assert.deepEqual(held.map((h) => `${h.scene}/${h.graphic}`), ['scA/A1', 'scB/A1'], 'A2 was taken again by someone: nothing left to hold');
 });

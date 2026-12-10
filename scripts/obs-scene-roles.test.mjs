@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneRoleOf, sceneSnapshot, separateSceneGraphics, sceneCopyId } = await import('../src/model/obsScenes.ts');
-const { loadShows, setFolderObsShared, setGraphicSceneRole } = await import('../src/model/shows.ts');
+const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow } = await import('../src/model/shows.ts');
 const { readObsScenes } = await import('../src/model/obsScenes.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
@@ -144,3 +144,13 @@ test('old copies: a scene copy keeps its own role, and marking a scene with copi
   assert.deepEqual(show.graphics, before.graphics);
   assert.deepEqual(show.cues, before.cues);
 });
+
+test('AC-8: adding an on-demand graphic to its production again keeps its role, as it keeps its id and layer', () =>
+  withStore([production()], () => {
+    setGraphicSceneRole('p1', 'clock', 'on-demand');
+    const result = addGraphicToShow('p1', { name: 'Clock', type: 'lowerThird', fields: [], html: '<div>new</div>' });
+    assert.equal(result.error, null);
+    const clock = read().graphics.find((g) => g.name === 'Clock');
+    assert.equal(clock.template.html, '<div>new</div>', 'the new design is in');
+    assert.deepEqual([clock.id, clock.sceneRole], ['clock', 'on-demand']);
+  }));

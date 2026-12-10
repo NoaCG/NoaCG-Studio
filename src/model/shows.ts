@@ -944,6 +944,9 @@ export function addGraphicToShow(
     ...(existing >= 0 && show.graphics[existing].soundConfig ? { soundConfig: show.graphics[existing].soundConfig } : {}),
     // Its place and size in this production stay with it, as its layer does (playout adjustments).
     ...(existing >= 0 && show.graphics[existing].adjust ? { adjust: show.graphics[existing].adjust } : {}),
+    // So does its role in its OBS scene (obs-scene-operations AC-8): adding it again is a new
+    // design, not a new place in the scene's ready look.
+    ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
     // Which LIBRARY record this copy came from, when the document was a saved graphic - the
     // link the hosted control page follows to publish that graphic's entries.
     ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),

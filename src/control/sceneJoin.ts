@@ -65,6 +65,20 @@ export function airMark(air: Pick<AirPart, 'liveCue' | 'tookAt'>, graphic: strin
   return `${air.liveCue[graphic] ?? ''}@${air.tookAt?.[graphic] ?? 0}`;
 }
 
+/** A join a scene on Program held (D10): its scene, its graphic, and the graphic's `airMark` then.
+ *  The scene's Ready takes it again until anyone takes or puts out that graphic (./sceneReady.ts). */
+export interface HeldJoin {
+  scene: string;
+  graphic: string;
+  mark: string;
+}
+
+/** The held joins with `next` in place of any held before for the same scene and graphic, and
+ *  without those whose graphic's air has moved since (`airOf`): nothing is left to take again. */
+export function holdJoin(held: readonly HeldJoin[], next: HeldJoin, airOf: (graphic: string) => string): HeldJoin[] {
+  return [...held.filter((h) => !(h.scene === next.scene && h.graphic === next.graphic) && airOf(h.graphic) === h.mark), next];
+}
+
 export interface SceneJoinIo {
   /** The page's sender writes to the published log now. A first publish lands before the page
    *  renders its slug, and a Take sent before that would reach this page's PROGRAM only. */
@@ -80,6 +94,8 @@ export interface SceneJoinIo {
   take: (cue: SceneCue) => Promise<string | null>;
   /** The joins that did not go, each with why, said once on the note line. */
   failed: (failures: { join: SceneJoin; error: unknown }[]) => void;
+  /** A join a scene on Program held: its Ready offers it (`HeldJoin`). */
+  hold: (held: HeldJoin) => void;
   /** False once the page has gone. */
   live: () => boolean;
   now?: () => number;
@@ -118,6 +134,7 @@ export async function takeJoined(io: SceneJoinIo, joins: readonly SceneJoin[], n
     // On demand is never joined; a scene on Program holds its join (AC-8, D10).
     if (sceneRoleOf(record!.graphics.find((g) => g.id === cue.sourceId)) === 'on-demand') continue;
     if (sceneOnProgram(io.entries(), j.scene)) {
+      io.hold({ scene: j.scene, graphic: j.graphic, mark: io.airOf(j.graphic) });
       failures.push({ join: j, error: new Error(HELD_ON_PROGRAM) });
       continue;
     }

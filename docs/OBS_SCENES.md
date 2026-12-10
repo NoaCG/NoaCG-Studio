@@ -80,6 +80,9 @@ with the address from the panel's Live dock row.
   that says what it will do, for example "Ready: Take 2, Out 1": a Take for each base graphic that
   is off, an Out for each on-demand graphic that is on. A scene already in its ready look says
   Ready, with no button.
+- A graphic published into a scene that OBS has on Program is not taken there by itself: the note
+  line says so, and that scene's Ready takes it, even when it is already on air elsewhere, until
+  anyone takes it or puts it out.
 - On a scene OBS has on Program, or whose position is unknown, the first press asks: the button
   reads "Confirm Take 2, Out 1", and a second press sends exactly that. A cut, a Take or Out of one
   of its graphics by anyone, or a change of the list cancels the confirm, and the button shows the

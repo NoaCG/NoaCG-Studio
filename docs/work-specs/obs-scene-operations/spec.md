@@ -659,7 +659,12 @@ Where each part lives:
   record, an old reader of a new entry, a team merge, and old per-scene copies untouched).
 - **The join.** `src/control/sceneJoin.ts`: an on-demand graphic is skipped; a scene whose link
   reports Program at send time (`sceneOnProgram`) is held with `HELD_ON_PROGRAM` and left to Ready.
-  Both are read at send time. Test: three cases added to `scripts/scene-join.test.mjs`.
+  Both are read at send time. Test: three cases added to `scripts/scene-join.test.mjs`. A held join
+  is kept (`HeldJoin`, in the session's `held` part, written only by the join) with its graphic's
+  air mark, and that scene's Ready offers a re-Take of it (`ReadyStep.retake`) while the mark
+  holds: a graphic already on air elsewhere is not in the scene link yet, and Ready would otherwise
+  read the scene as ready. Any Take or Out of it moves the mark and ends the hold. The held joins
+  live on this page only: the multiview tab and a reloaded page do not know them.
 - **Ready's rules.** `src/control/sceneReady.ts`: the difference (`readyDiff`, Takes first),
   its words, when a confirm is needed (`readyNeedsConfirm`: published and not Preview or Hidden),
   the confirm's key (scene, list, position and each graphic's air mark `airMark`, so a Take or Out
