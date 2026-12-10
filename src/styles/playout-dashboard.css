@@ -306,7 +306,8 @@
 .pd-pp-dot--ok { color: #4ade80; }
 .pd-pp-dot--warn { color: #f59e0b; }
 .pd-pp-dot--bad { color: #ef4444; }
-.pd-pp-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long name shortens on its row rather than pushing the row's controls onto a line of their own. */
+.pd-pp-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-pp-state { flex: none; font-size: 12px; color: var(--text-dim); }
 .pd-pp-row--ok .pd-pp-state { color: #4ade80; }
 .pd-pp-row--warn .pd-pp-state { color: #f59e0b; }
@@ -1027,6 +1028,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow-y: auto;
   /* A scrollbar that came and went would change the width the fit is measured from. */
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
   align-content: start;
   min-width: 0;
 }

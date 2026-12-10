@@ -235,9 +235,10 @@ const Multiview = forwardRef<
     [],
   );
   // The cards as large as the space and their number allow (#3379, `fitGrid`). Measured before the
-  // first paint and again when the grid or the window changes size; until then the CSS auto-fill
-  // rule draws them. The chrome is the name line and the foot, one line each: words that wrap under
-  // a card are left to scroll, so the fit never chases its own result.
+  // first paint, from the CSS auto-fill layout at the narrowest readable card, and again only when
+  // the number of cards, the grid's width or the window's height changes: what a card needs besides
+  // its picture (its tallest name line, foot and words) is read as drawn then, and a fit that makes
+  // words wrap differently is never measured again by its own result.
   const grid = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ columns: number; width: number } | null>(null);
   const aspect = stage.width / stage.height;
@@ -245,7 +246,11 @@ const Multiview = forwardRef<
   useLayoutEffect(() => {
     const el = grid.current;
     if (!el) return;
+    let seen = '';
     const measure = () => {
+      const size = `${el.clientWidth}x${window.innerHeight}`;
+      if (size === seen) return;
+      seen = size;
       const css = getComputedStyle(el);
       const gap = parseFloat(css.columnGap) || 0;
       const min = parseFloat(css.getPropertyValue('--mv-min')) || 132;
@@ -255,10 +260,10 @@ const Multiview = forwardRef<
       const body = el.closest('main');
       const top = el.getBoundingClientRect().top + window.scrollY;
       const height = Number.isFinite(cap) ? cap : window.innerHeight - top - (body ? parseFloat(getComputedStyle(body).paddingBottom) || 0 : 0);
-      const head = el.querySelector<HTMLElement>('.pd-mv-head');
-      const card = head?.parentElement;
-      const line = head?.offsetHeight ?? 16;
-      const chrome = 2 * line + 2 * (card ? parseFloat(getComputedStyle(card).rowGap) || 0 : 0);
+      const chrome = Math.max(
+        0,
+        ...[...el.querySelectorAll<HTMLElement>('.pd-mv-card')].map((card) => card.offsetHeight - (card.querySelector<HTMLElement>('.pd-mv-frame')?.offsetHeight ?? 0)),
+      );
       const next = fitGrid({ count, width: el.clientWidth, height, aspect, chrome, gap, min });
       setFit((was) => (was && was.columns === next.columns && was.width === next.width ? was : next));
     };
