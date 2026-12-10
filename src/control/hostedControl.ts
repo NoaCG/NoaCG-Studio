@@ -472,7 +472,7 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
   const o = output as OutputPayload;
   if ((o.v !== 1 && o.v !== 2) || !Array.isArray(o.graphics)) return null;
   const ver = readPayloadVersion(o.ver);
-  const scenes = readScenes(o.scenes);
+  const scenes = readObsScenes(o.scenes);
   return {
     v: o.v,
     ...(readOutputSetup(o.outputSetup) ? { outputSetup: readOutputSetup(o.outputSetup)! } : {}),
@@ -488,9 +488,6 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
     ...(ver ? { ver } : {}),
   };
 }
-
-/** A payload's scenes off the wire (model/obsScenes.ts `readObsScenes`). */
-export const readScenes = readObsScenes;
 
 /** Serialize one template's assets for the JSON payload (Blob bytes become data URLs). */
 async function serializeAssets(template: SpxTemplate): Promise<OutputGraphicSpec['assets']> {
@@ -720,7 +717,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
       : await readPublishedWhole(sb, show.id);
   const held = readPayloadVersion(prev?.ver);
   const heldPanel = readPanel(prev?.panel);
-  const scenes = { before: readScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
+  const scenes = { before: readObsScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
   const edited = Object.fromEntries(show.graphics.map((g) => [g.name, designEditedAt(g, library)]));
   const stamped = await stampPayload(built, held, undefined, edited);
   // THE SAVED REVISION (live-publishing designs/G3.md section 2): a publish built from a record this

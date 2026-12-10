@@ -173,10 +173,7 @@ export function seenWords(card: { shared: boolean; seen: readonly string[] }): s
   return `Seen on Program in: ${card.seen.join(', ')} (history)`;
 }
 
-/** How many instances of a link report, said only when more than one does (AC-7). */
-export function instanceWords(instances: number): string | null {
-  return instances > 1 ? `${instances} instances reporting` : null;
-}
+export { instanceWords } from './obsSceneRows';
 
 /** "2 of 5 on", or "Nothing on" / "Nothing to show". */
 export function onWords(card: MultiviewCard): string {

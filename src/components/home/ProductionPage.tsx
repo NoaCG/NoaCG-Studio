@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
-import { joinedScenes, obsScenesOf, sceneCuesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
+import { joinedScenes, obsScenesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
 import { EMPTY_WATCH, forgetScene, loadedScenes, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { airMark, takeJoined } from '../../control/sceneJoin';
-import { readyGraphics, readyView, sendReady, type ReadyView } from '../../control/sceneReady';
+import { notReadyWords, sceneReadyViews, sendSceneReady } from '../../control/sceneReady';
 import { useTemplateStore } from '../../store/templateStore';
 import {
   deleteShowProfile,
@@ -124,7 +124,7 @@ import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
-import { createDockPresses } from '../../control/dockPress';
+import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
@@ -4997,52 +4997,45 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, now })
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
-  /** Each scene's Ready (obs-scene-operations AC-8): the difference between what its link carries
-   *  and its ready look, as the air part draws it, with its confirm's key (control/sceneReady.ts). */
-  const readyOf = (air: { liveCue: Record<string, string | null | undefined>; tookAt?: Readonly<Record<string, number>> }): Map<string, ReadyView> =>
-    new Map(
-      obsSceneList.flatMap((scene) => {
-        // Not known yet (or not published yet): no Ready line, rather than a Ready on a guess.
-        const graphics = readyGraphics(scene, hostedSlug ? publishedScenes : null, !!hostedSlug);
-        if (!graphics) return [];
-        const obs = scenePanel?.rows.find((r) => r.id === scene.id)?.obs ?? null;
-        const marks = graphics.map((g) => airMark({ liveCue: air.liveCue as AirPart['liveCue'], tookAt: air.tookAt }, g));
-        return [[scene.id, readyView(scene.id, graphics, new Set(scene.onDemand ?? []), air.liveCue, obs, !!hostedSlug, marks)] as const];
-      }),
-    );
-  const readyViews = show.obsScenes ? readyOf({ liveCue, tookAt }) : null;
-  /** Send a scene's Ready (AC-8): only the list the dock drew, judged again against the air part as it
-   *  is now; each command is the dock's own bound press, reporting on its row, none retried. */
-  const sendSceneReady = async (sceneId: string, key: string) => {
-    const now = readyOf(session.air.get()).get(sceneId);
+  /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
+   *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
+  const pressDockCue = async (cue: ShowCue, action: DockAction) => {
+    let outcome: DockOutcome | null = null;
+    const judged = await dockPresses.press(cue.id, action, { onAir: cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) }, async () => (outcome = await verbs.press(cue, action)));
+    return { judged, outcome: outcome as DockOutcome | null };
+  };
+  /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
+   *  dock and the multiview. */
+  const readyOf = (air: Pick<AirPart, 'liveCue' | 'tookAt'>) =>
+    sceneReadyViews({
+      scenes: obsSceneList,
+      published: hostedSlug ? publishedScenes : null,
+      productionPublished: !!hostedSlug,
+      positions: new Map((scenePanel?.rows ?? []).map((r) => [r.id, r.obs] as const)),
+      air,
+    });
+  const readyViews = show.obsScenes && (dock || gridShown) ? readyOf({ liveCue, tookAt }) : null;
+  /** Send a scene's Ready as the dock drew it: judged again against the air part as it is now. */
+  const sendSceneReadyNow = async (sceneId: string, key: string) => {
     const scene = obsSceneList.find((sc) => sc.id === sceneId);
-    if (!now || !scene) return;
-    if (now.key !== key) {
-      setNote(`Ready in ${scene.name} was not sent: the scene changed. Check the new list and press again.`);
-      return;
-    }
-    const failed = await sendReady(
+    if (!scene) return;
+    const note = await sendSceneReady(
       {
-        live: () => pageLiveRef.current,
-        send: async (step) => {
-          const record = loadShows().find((x) => x.id === show.id);
-          const onAirCue = step.action === 'out' ? session.air.get().liveCue[step.graphic] : null;
-          const cue = step.action === 'take' ? (record ? sceneCuesOf(record, [{ scene: sceneId, graphic: step.graphic }])[0] : null) : (cues.find((c) => c.id === onAirCue) ?? null);
-          if (!cue) return { ok: false, note: 'its cue is no longer in the scene' };
-          let outcome: { ok: boolean; note: string } | null = null;
-          const judged = await dockPresses.press(cue.id, step.action, { onAir: cueOnAirNow(cue), takeRefusal: step.action === 'take' ? ownTakeRefusal(cue) : null }, async () => {
-            outcome = await verbs.press(cue, step.action);
-            return outcome;
-          });
+        view: () => readyOf(session.air.get()).get(sceneId),
+        record: () => loadShows().find((x) => x.id === show.id),
+        cueOnAir: (graphic) => cues.find((c) => c.id === session.air.get().liveCue[graphic]) ?? null,
+        press: async (cue, action) => {
+          const { judged, outcome } = await pressDockCue(cue, action);
           if ('refused' in judged) return { ok: false, note: judged.refused };
           if ('ignored' in judged) return { ok: false, note: 'a press of it is still being sent' };
-          const done = outcome as { ok: boolean; note: string } | null;
-          return { ok: !!done?.ok, note: done?.note ?? null };
+          return { ok: !!outcome?.ok, note: outcome?.note ?? null };
         },
+        live: () => pageLiveRef.current,
       },
-      now.steps,
+      scene,
+      key,
     );
-    if (failed.length) setNote(`Ready in ${scene.name}: ${failed.map((f) => `${f.step.action === 'take' ? 'Take' : 'Out'} ${f.step.graphic} (${f.note})`).join(', ')}`);
+    if (note) setNote(note);
   };
   /** The multiview's cards (obs-scene-operations AC-5): each scene as published, and Program. */
   const multiview = gridShown
@@ -5056,7 +5049,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           onAir: liveCue,
           rows: scenePanel?.rows ?? [],
           server: livePlayoutLayers.length > 0 || cues.some((c) => !!playoutItemFor(c)),
-          notReady: new Map([...(readyViews ?? [])].flatMap(([sceneId, view]) => (view.words ? [[sceneId, view.words] as const] : []))),
+          notReady: readyViews ? notReadyWords(readyViews) : undefined,
         }),
         payload: gridPayload.payload,
         error: gridPayload.error,
@@ -5133,16 +5126,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         takeRefusal={ownTakeRefusal}
         presses={dockPresses}
         ready={readyViews ?? undefined}
-        onReady={sendSceneReady}
+        onReady={sendSceneReadyNow}
         // AC-2: a bound press, the Take or the Out its button showed, never a toggle; judged against
         // the air the page holds at the press, and refused in words when it no longer matches.
         onPress={(cueId, action) => {
           const cue = cues.find((c) => c.id === cueId);
           if (!cue) return;
-          void dockPresses
-            .press(cueId, action, { onAir: cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) }, () => verbs.press(cue, action))
-            // A refusal before sending says why in the note line, as a refused send already does.
-            .then((judged) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
+          // A refusal before sending says why in the note line, as a refused send already does.
+          void pressDockCue(cue, action).then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
         }}
         // K7: read from the tree, written through the current match's road.
         deadlineValue={(path) => getPath(liveData, path)}

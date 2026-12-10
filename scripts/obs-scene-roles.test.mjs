@@ -13,7 +13,7 @@ import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneRoleOf, sceneSnapshot, separateSceneGraphics, sceneCopyId } = await import('../src/model/obsScenes.ts');
 const { loadShows, setFolderObsShared, setGraphicSceneRole } = await import('../src/model/shows.ts');
-const { readObsScenes: readScenes } = await import('../src/model/obsScenes.ts');
+const { readObsScenes } = await import('../src/model/obsScenes.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
 const pool = (id, name, extra = {}) => ({ id, name, type: 'lowerThird', savedAt: 't0', template: { name, fields: [] }, layer: 20, ...extra });
@@ -86,9 +86,12 @@ test('AC-8: a missing role is base; on demand is stored on the pool graphic and 
     assert.deepEqual(obsScenesOf(read()).find((s) => s.id === 'score').onDemand, ['Clock']);
     setGraphicSceneRole('p1', 'clock', 'base');
     assert.equal('sceneRole' in read().graphics[2], false);
-    const { updatedAt: _a, ...now } = read();
-    const { updatedAt: _b, ...was } = production();
-    assert.deepEqual(now, was, 'back to the record as it was');
+    const unstamped = (record) => {
+      const copy = { ...record };
+      delete copy.updatedAt;
+      return copy;
+    };
+    assert.deepEqual(unstamped(read()), unstamped(production()), 'back to the record as it was');
   }));
 
 test('Compatibility: a record from before reads unshared and all base, and its scenes publish exactly as before', () => {
@@ -105,7 +108,7 @@ test('Compatibility: the published scene entry carries the mark and the roles; a
   show.folders[1].obsShared = true;
   show.graphics[2].sceneRole = 'on-demand';
   const published = JSON.parse(JSON.stringify(obsScenesOf(show)));
-  assert.deepEqual(readScenes(published), [
+  assert.deepEqual(readObsScenes(published), [
     { id: 'desk', name: 'Desk', graphics: ['Lower third', 'Pictures'] },
     { id: 'score', name: 'Score', graphics: ['Lower third · Score', 'Clock', 'Pictures'], shared: true, onDemand: ['Clock'] },
   ]);
@@ -113,7 +116,7 @@ test('Compatibility: the published scene entry carries the mark and the roles; a
   const oldReader = (value) => value.map((s) => ({ id: s.id, name: s.name, graphics: [...s.graphics] }));
   assert.deepEqual(oldReader(published), obsScenesOf(production()));
   // Malformed optional fields are dropped, never the scene.
-  assert.deepEqual(readScenes([{ id: 'x', name: 'X', graphics: ['A'], shared: 'yes', onDemand: ['A', 'Nope', 3] }]), [{ id: 'x', name: 'X', graphics: ['A'], onDemand: ['A'] }]);
+  assert.deepEqual(readObsScenes([{ id: 'x', name: 'X', graphics: ['A'], shared: 'yes', onDemand: ['A', 'Nope', 3] }]), [{ id: 'x', name: 'X', graphics: ['A'], onDemand: ['A'] }]);
 });
 
 test('a team merge keeps one side\'s Shared mark and the other side\'s role', () => {

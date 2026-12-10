@@ -63,7 +63,7 @@ import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { commitDurableWrites } from '../../model/durableStore';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
-import { sceneRoleOf } from '../../model/obsScenes';
+import { sceneFolderIds, sceneRoleOf } from '../../model/obsScenes';
 import { httpControlOf } from '../../control/httpSend';
 import { controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
@@ -356,6 +356,8 @@ export default function CueRundown({
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
+  /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
+  const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
   const serverPick = useRef<HTMLButtonElement>(null);
   const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
@@ -1175,7 +1177,7 @@ export default function CueRundown({
                   {(() => {
                     // A graphic in an OBS scene is base (its scene's ready look has it on) or on
                     // demand (obs-scene-operations AC-8). The role is the graphic's, in every cue of it.
-                    const inScene = !!obsScenes && !!poolEntry && isGraphicCue(cue) && !!show.folders?.find((f) => f.id === cue.folderId)?.obsScene;
+                    const inScene = !!obsScenes && !!poolEntry && isGraphicCue(cue) && !!cue.folderId && sceneIds.has(cue.folderId);
                     if (!inScene) return null;
                     const onDemand = sceneRoleOf(poolEntry) === 'on-demand';
                     return (

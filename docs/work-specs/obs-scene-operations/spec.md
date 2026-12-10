@@ -665,12 +665,13 @@ Where each part lives:
   the confirm's key (scene, list, position and each graphic's air mark `airMark`, so a Take or Out
   by anyone voids it), the press (`readyPress`), which graphics Ready acts on (`readyGraphics`:
   those the scene's published entry carries, since a link draws only those), and the send
-  (`sendReady`: one command after another, each reporting, none retried). Test:
-  `scripts/scene-ready.test.mjs`. The session's `air` part stays the one owner of live state: the
-  page builds the views from it (`readyOf` in `ProductionPage.tsx`) and, at the press, builds them
-  again from `session.air.get()`; a key that moved sends nothing and says so. Each step is a dock
-  press of the cue the join would use (`sceneCuesOf`) through `dockPresses` and `verbs.press`, so it
-  takes the same refusals as a hand press.
+  (`sendReady`: one command after another, each reporting, none retried). Every scene's view is
+  built in one place (`sceneReadyViews`, used by the page, the dock harness and the multiview tab),
+  and the press is `sendSceneReady`: it builds the view again from the air part as it is now, sends
+  nothing if the key moved, and presses the join's cue for a Take (`sceneCuesOf`) and the cue on air
+  for an Out. Test: `scripts/scene-ready.test.mjs`. The session's `air` part stays the one owner of
+  live state. The page only wires it: each step goes through `pressDockCue`, the same dock press
+  (`dockPresses` and `verbs.press`) as the dock's own Take and Out, so it takes the same refusals.
 - **Rows, dock and multiview.** `obsSceneRows.ts`: a shared scene loaded by more than one source
   reads "<least ready state> · N instances reporting" instead of Loaded twice. `liveDock.ts`
   `dockBlocks`: shared blocks first, in rundown order, never folded. `LiveDock.tsx`: the Ready line

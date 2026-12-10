@@ -103,3 +103,55 @@ test('Ready acts on what the link carries: the published scene\'s graphics still
   assert.deepEqual([view.words, view.confirm, view.steps.length], ['Take 1', false, 1]);
   assert.equal(readyView('desk', ['Score'], new Set(), { Score: 'c1' }, 'program', true, ['c1@1']).words, '', 'ready: nothing to offer');
 });
+
+test('every scene\'s Ready from the air part: positions, air marks, unknown scenes left out, and the multiview\'s words', async () => {
+  const { sceneReadyViews, notReadyWords } = await import('../src/control/sceneReady.ts');
+  const scenes = [
+    { id: 'desk', graphics: ['Score', 'Promo'], onDemand: ['Promo'] },
+    { id: 'game', graphics: ['Bug'] },
+    { id: 'new', graphics: ['Fresh'] },
+  ];
+  const published = [{ id: 'desk', graphics: ['Score', 'Promo'] }, { id: 'game', graphics: ['Bug'] }];
+  const air = { liveCue: { Promo: 'c2', Bug: 'c3' }, tookAt: { Promo: 7, Bug: 9 } };
+  const views = sceneReadyViews({ scenes, published, productionPublished: true, positions: new Map([['desk', 'program'], ['game', 'hidden']]), air });
+  assert.deepEqual([...views.keys()], ['desk', 'game'], 'a scene not published yet has no Ready');
+  const desk = views.get('desk');
+  assert.deepEqual([desk.words, desk.confirm], ['Take 1, Out 1', true]);
+  assert.equal(desk.key, readyKey('desk', desk.steps, 'program', [airMark(air, 'Score'), airMark(air, 'Promo')]));
+  assert.equal(views.get('game').words, '');
+  assert.deepEqual([...notReadyWords(views)], [['desk', 'Take 1, Out 1']]);
+});
+
+test('sending a scene\'s Ready: refused whole when the scene changed, the join\'s cue for a Take and the cue on air for an Out, and one note naming what failed', async () => {
+  const { sendSceneReady, readyView } = await import('../src/control/sceneReady.ts');
+  const record = {
+    obsScenes: true,
+    folders: [{ id: 'desk', name: 'Desk', mode: 'manual', obsScene: true }],
+    graphics: [{ id: 'g1', name: 'Score' }, { id: 'g2', name: 'Promo', sceneRole: 'on-demand' }],
+    cues: [
+      { id: 'c-out', sourceId: 'g1', label: 'Score outside', values: {} },
+      { id: 'c-score', sourceId: 'g1', label: 'Score', values: {}, folderId: 'desk' },
+      { id: 'c-promo', sourceId: 'g2', label: 'Promo', values: {}, folderId: 'desk' },
+    ],
+  };
+  const view = readyView('desk', ['Score', 'Promo'], new Set(['Promo']), { Promo: 'c-promo' }, 'hidden', true, []);
+  const pressed = [];
+  let reads = 0;
+  const io = (over = {}) => ({
+    view: () => view,
+    record: () => (reads++, record),
+    cueOnAir: (graphic) => record.cues.find((c) => c.id === { Promo: 'c-promo' }[graphic]) ?? null,
+    press: async (cue, action) => (pressed.push(`${action} ${cue.id}`), action === 'out' ? { ok: false, note: 'refused' } : { ok: true, note: null }),
+    live: () => true,
+    ...over,
+  });
+  const scene = { id: 'desk', name: 'Desk' };
+  assert.equal(await sendSceneReady(io(), scene, 'an older key'), 'Ready in Desk was not sent: the scene changed. Check the new list and press again.');
+  assert.deepEqual(pressed, [], 'nothing is sent when the scene changed');
+  assert.equal(await sendSceneReady(io(), scene, view.key), 'Ready in Desk: Out Promo (refused)');
+  assert.deepEqual(pressed, ['take c-score', 'out c-promo'], 'the Take is the scene\'s own cue, the Out the cue on air');
+  assert.equal(reads, 1, 'the record is read for the Take only');
+  pressed.length = 0;
+  assert.equal(await sendSceneReady(io({ record: () => undefined }), scene, view.key), 'Ready in Desk: Take Score (its cue is no longer in the scene), Out Promo (refused)');
+  assert.deepEqual(pressed, ['out c-promo']);
+});

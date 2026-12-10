@@ -104,7 +104,7 @@ export default function LiveDock({
   // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
   // back to the same list, position and air (cut away and back) asks again rather than sending.
   useEffect(() => {
-    if (arm && !liveArm(arm, arm.scene, ready?.get(arm.scene)?.key ?? '')) setArm(null);
+    if (arm && ready?.get(arm.scene)?.key !== arm.key) setArm(null);
   }, [arm, ready]);
   /** The scenes whose Ready is being sent. */
   const [readying, setReadying] = useState<ReadonlySet<string>>(() => new Set());
@@ -258,6 +258,8 @@ export default function LiveDock({
               const cues = sceneCues.get(scene.id) ?? [];
               const airs = new Map(cues.map((c) => [c.id, cueOnAir(c)] as const));
               const on = cues.filter((c) => airs.get(c.id)).length;
+              const view = ready?.get(scene.id);
+              const row = rowOf.get(scene.id);
               return (
                 <div
                   key={scene.id}
@@ -288,15 +290,8 @@ export default function LiveDock({
                     </span>
                     {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
                   </button>
-                  {ready?.get(scene.id) && (
-                    <ReadyLine
-                      view={ready.get(scene.id)!}
-                      armed={!!liveArm(arm, scene.id, ready.get(scene.id)!.key)}
-                      sending={readying.has(scene.id)}
-                      onPress={() => pressReady(scene.id, ready.get(scene.id)!)}
-                    />
-                  )}
-                  {scene.shared && <SharedLines seen={rowOf.get(scene.id)?.seen ?? []} instances={rowOf.get(scene.id)?.loaded ?? 0} />}
+                  {view && <ReadyLine view={view} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
+                  {scene.shared && <SharedLines seen={row?.seen ?? []} instances={row?.loaded ?? 0} />}
                   {!block.folded &&
                     cues.map((cue) => {
                       const onAir = airs.get(cue.id) ?? false;

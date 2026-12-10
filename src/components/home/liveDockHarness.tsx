@@ -15,7 +15,7 @@ import { createDockPresses } from '../../control/dockPress';
 import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
-import { readyView, sendReady } from '../../control/sceneReady';
+import { sceneReadyViews, sendSceneReady } from '../../control/sceneReady';
 import '../../styles/index.css';
 
 const PANEL: PanelAnswerState = {
@@ -43,21 +43,19 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
     scenes.map((s) => ({ id: s.id, name: s.name, tone: 'ok', state: 'Ready', obs: positions[s.id] ?? null, seen: instances[s.id]?.seen ?? [], loaded: instances[s.id]?.loaded ?? 1, gone: [] }) as unknown as SceneRow);
   /** Each scene's graphics, its shared mark and its on-demand graphics, as a publish carries them. */
   const published = obsScenesOf(show);
-  const cueOf = (graphic: string) => show.cues?.find((c) => show.graphics.find((g) => g.id === c.sourceId)?.name === graphic) ?? null;
-  const liveCue = (): Record<string, string> => Object.fromEntries([...onAir].map((id) => [show.graphics.find((g) => g.id === show.cues?.find((c) => c.id === id)?.sourceId)?.name ?? id, id]));
-  /** How often each graphic was taken or put out: its air mark, as sceneJoin.ts `airMark` moves. */
+  const nameOf = (cueId: string) => show.graphics.find((g) => g.id === show.cues?.find((c) => c.id === cueId)?.sourceId)?.name ?? cueId;
+  const liveCue = (): Record<string, string> => Object.fromEntries([...onAir].map((id) => [nameOf(id), id]));
+  /** How often each graphic was taken or put out: its `tookAt`, so sceneJoin.ts `airMark` moves. */
   const moves = new Map<string, number>();
-  const move = (cueId: string) => {
-    const graphic = show.graphics.find((g) => g.id === show.cues?.find((c) => c.id === cueId)?.sourceId)?.name ?? cueId;
-    moves.set(graphic, (moves.get(graphic) ?? 0) + 1);
-  };
+  const move = (cueId: string) => moves.set(nameOf(cueId), (moves.get(nameOf(cueId)) ?? 0) + 1);
   const views = () =>
-    new Map(
-      published.map((s) => [
-        s.id,
-        readyView(s.id, s.graphics, new Set(s.onDemand ?? []), liveCue(), positions[s.id] ?? null, true, s.graphics.map((g) => `${liveCue()[g] ?? ''}@${moves.get(g) ?? 0}`)),
-      ]),
-    );
+    sceneReadyViews({
+      scenes: published,
+      published,
+      productionPublished: true,
+      positions: new Map(Object.entries(positions)),
+      air: { liveCue: liveCue(), tookAt: Object.fromEntries(moves) },
+    });
   const sent: string[] = [];
   let failNext = false;
   const render = () =>
@@ -91,26 +89,28 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           }}
           ready={views()}
           onReady={async (sceneId, key) => {
-            const view = views().get(sceneId);
-            if (!view || view.key !== key) return;
-            await sendReady(
+            const scene = scenes.find((s) => s.id === sceneId)!;
+            await sendSceneReady(
               {
-                live: () => true,
-                send: async (step) => {
-                  const cue = step.action === 'take' ? cueOf(step.graphic) : (show.cues?.find((c) => c.id === liveCue()[step.graphic]) ?? null);
-                  sent.push(`${step.action} ${step.graphic}`);
-                  if (!cue || failNext) {
+                view: () => views().get(sceneId),
+                record: () => show,
+                cueOnAir: (graphic) => show.cues?.find((c) => c.id === liveCue()[graphic]) ?? null,
+                press: async (cue, action) => {
+                  sent.push(`${action} ${nameOf(cue.id)}`);
+                  if (failNext) {
                     failNext = false;
                     return { ok: false, note: 'refused' };
                   }
-                  if (step.action === 'take') onAir.add(cue.id);
+                  if (action === 'take') onAir.add(cue.id);
                   else onAir.delete(cue.id);
                   move(cue.id);
                   render();
                   return { ok: true, note: null };
                 },
+                live: () => true,
               },
-              view.steps,
+              scene,
+              key,
             );
             render();
           }}

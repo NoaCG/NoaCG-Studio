@@ -5,7 +5,11 @@
 // right. This module only reads and judges: what is on air stays the session's `air` part (one owner),
 // and each command is the dock's bound press. Pure: scripts/scene-ready.test.mjs runs it in Node.
 
+import { sceneCuesOf } from '../model/obsScenes';
+import type { Show, ShowCue } from '../model/shows';
 import type { ObsPosition } from './obsSceneRows';
+import type { AirPart } from './playoutSession';
+import { airMark } from './sceneJoin';
 
 /** One command of a Ready: a Take of a base graphic that is off, or an Out of an on-demand one that is on. */
 export interface ReadyStep {
@@ -133,4 +137,69 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
     }
   }
   return failed;
+}
+
+/**
+ * Every scene's Ready, by scene id, from the air part (the one owner of what is on air) and each
+ * scene's reported position. A scene whose published graphics are not known has none
+ * (`readyGraphics`). The production page, the dock and the multiview tab all read Ready from here.
+ */
+export function sceneReadyViews(input: {
+  scenes: readonly { id: string; graphics: readonly string[]; onDemand?: readonly string[] }[];
+  published: readonly { id: string; graphics: readonly string[] }[] | null;
+  productionPublished: boolean;
+  positions: ReadonlyMap<string, ObsPosition | null>;
+  air: Pick<AirPart, 'liveCue' | 'tookAt'>;
+}): Map<string, ReadyView> {
+  return new Map(
+    input.scenes.flatMap((scene) => {
+      const graphics = readyGraphics(scene, input.published, input.productionPublished);
+      if (!graphics) return [];
+      const marks = graphics.map((g) => airMark(input.air, g));
+      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks);
+      return [[scene.id, view] as const];
+    }),
+  );
+}
+
+/** The scenes that are not ready, with what their Ready would do: the multiview's "Not ready (...)". */
+export function notReadyWords(views: ReadonlyMap<string, ReadyView>): Map<string, string> {
+  return new Map([...views].flatMap(([id, view]) => (view.words ? [[id, view.words] as const] : [])));
+}
+
+export interface SceneReadyIo {
+  /** The scene's Ready as the air part holds it now (`sceneReadyViews`). */
+  view: () => ReadyView | undefined;
+  /** The saved record, read again before each Take. */
+  record: () => Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'> | undefined;
+  /** The cue on air for a graphic now, or null. */
+  cueOnAir: (graphic: string) => ShowCue | null;
+  /** The dock's bound press of a cue (control/dockPress.ts): whether it landed, and why not. */
+  press: (cue: ShowCue, action: 'take' | 'out') => Promise<{ ok: boolean; note: string | null }>;
+  live: () => boolean;
+}
+
+/**
+ * Send a scene's Ready as the dock drew it (`key`): nothing if the scene has changed since, else
+ * each step as a dock press of the cue the join would use (a Take: the scene's first cue of that
+ * graphic) or of the cue on air (an Out). Answers the note line's words, or null when all landed.
+ */
+export async function sendSceneReady(io: SceneReadyIo, scene: { id: string; name: string }, key: string): Promise<string | null> {
+  const now = io.view();
+  if (!now) return null;
+  if (now.key !== key) return `Ready in ${scene.name} was not sent: the scene changed. Check the new list and press again.`;
+  const failed = await sendReady(
+    {
+      live: io.live,
+      send: async (step) => {
+        const record = step.action === 'take' ? io.record() : undefined;
+        const cue = step.action === 'take' ? (record ? sceneCuesOf(record, [{ scene: scene.id, graphic: step.graphic }])[0] : null) : io.cueOnAir(step.graphic);
+        if (!cue) return { ok: false, note: 'its cue is no longer in the scene' };
+        return io.press(cue, step.action);
+      },
+    },
+    now.steps,
+  );
+  if (failed.length === 0) return null;
+  return `Ready in ${scene.name}: ${failed.map((f) => `${f.step.action === 'take' ? 'Take' : 'Out'} ${f.step.graphic} (${f.note})`).join(', ')}`;
 }

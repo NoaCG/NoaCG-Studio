@@ -7,7 +7,7 @@
 import { isSourcePath } from '../model/productionData';
 import { localTimeZone, resolveClockTarget } from './clockTarget';
 import type { ObsPosition } from './obsSceneRows';
-import type { ReadyTone } from './readiness';
+import { TONE_RANK, type ReadyTone } from './readiness';
 
 // ── Program and Preview together (obs-scene-operations AC-3, replacing K3's pick) ─────────────────
 
@@ -99,8 +99,6 @@ export function holdBlocks(fresh: DockBlocks, held: DockBlocks | null): DockBloc
 }
 
 // ── K6: the health line ────────────────────────────────────────────────────────────────────────
-
-const TONE_RANK: Record<ReadyTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
 
 /** The OS3 rows folded into one line, toned as the worst row. Null without rows. */
 export function sceneHealth(rows: readonly { name: string; tone: ReadyTone; state: string }[]): { tone: ReadyTone; words: string; title: string } | null {

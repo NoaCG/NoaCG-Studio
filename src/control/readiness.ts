@@ -384,6 +384,9 @@ export interface ReadyStamp {
 
 export type ReadyTone = 'ok' | 'warn' | 'bad' | 'idle';
 
+/** How bad a tone is, for picking the worst of several lines. */
+export const TONE_RANK: Record<ReadyTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
+
 /** The glyph each tone wears beside its words, on every READY and playout status surface. */
 export const TONE_DOT: Record<ReadyTone, string> = { ok: '●', warn: '▲', bad: '✕', idle: '○' };
 

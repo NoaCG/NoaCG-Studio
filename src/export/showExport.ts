@@ -74,7 +74,7 @@ import {
 import type { AssetFile, SpxTemplate } from '../model/types';
 import type { SavedGraphic } from '../model/packets';
 import { graphicLayer, type Show } from '../model/shows';
-import { obsScenesOf, sceneGraphicNames, type ObsScene } from '../model/obsScenes';
+import { obsScenesOf, sceneGraphicNames, sceneRoleOf, type ObsScene } from '../model/obsScenes';
 import { preparedCue } from '../model/productionData';
 import { readAuto } from '../control/cueAuto';
 import { isGraphicCue, isServerCue } from '../model/controlCue.ts';
@@ -378,9 +378,6 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
-  // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage fallback
-  // shows the scene's ready look and not every on-demand graphic. Base is every other scene graphic.
-  const onDemand = new Set(scenes.flatMap((s) => s.onDemand ?? []));
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.
@@ -391,7 +388,9 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       sampleData: activeEntryValues(graphic, library),
       graphicUsage: 'live',
       appearance: opts?.appearances?.graphics[graphic.id],
-      settled: !sceneGraphics.has(graphic.name) ? false : onDemand.has(graphic.name) ? 'off' : true,
+      // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage
+      // fallback shows the scene's ready look and not every on-demand graphic.
+      settled: !sceneGraphics.has(graphic.name) ? false : sceneRoleOf(graphic) === 'on-demand' ? 'off' : true,
     });
     for (const [path, file] of Object.entries(sub.files)) {
       if (file.dir) continue;
@@ -521,7 +520,10 @@ function settledScenesMd(scenes: readonly ObsScene[], show: Show, templates: rea
   if (scenes.length === 0) return '';
   const fileOf = new Map(show.graphics.map((g, i) => [g.name, templates[i] ? `${slug(templates[i].name)}/${slug(templates[i].name)}.html` : '']));
   const onDemand = new Set(scenes.flatMap((s) => s.onDemand ?? []));
-  const fileNote = (name: string) => (fileOf.get(name) ? `${fileOf.get(name)}${onDemand.has(name) ? ' (on demand: starts off)' : ''}` : '');
+  const fileNote = (name: string) => {
+    const file = fileOf.get(name);
+    return file ? `${file}${onDemand.has(name) ? ' (on demand: starts off)' : ''}` : '';
+  };
   const lines = scenes.map((scene) => `- ${scene.name}: ${scene.graphics.map(fileNote).filter(Boolean).join(', ') || '(no graphics)'}`);
   return (
     `**OBS scenes, settled.** These files are drawn at rest from load, with no entrance, no automatic\n` +
