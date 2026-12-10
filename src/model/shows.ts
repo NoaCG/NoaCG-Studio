@@ -36,7 +36,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, sceneCopyRefusal, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
@@ -201,6 +201,10 @@ export interface ShowFolder {
    *  scene, with its own output link `&scene=<folder id>`. Kept while the production's OBS scenes
    *  switch (`Show.obsScenes`) is off, and read only while it is on. Absent = not a scene. */
   obsScene?: true;
+  /** ADDITIVE OPTIONAL (docs/work-specs/obs-scene-operations/spec.md AC-7, D5): this OBS scene is a
+   *  shared collection, one browser source added to several OBS scenes with Add Existing. Nothing
+   *  else about it changes: same link, cues and air. Read only while `obsScene` is on. */
+  obsShared?: true;
 }
 
 /** A fade's length as the operator picks it. Short is half a second and Long one second
@@ -3574,6 +3578,30 @@ export function setFolderObsScene(showId: string, folderId: string, on: boolean)
     if (!folder || !!folder.obsScene === on) return false;
     if (on) folder.obsScene = true;
     else delete folder.obsScene;
+    return true;
+  });
+}
+
+/** Mark an OBS scene as a shared collection, or not (obs-scene-operations AC-7): nothing else of
+ *  the folder changes, and no command is sent. Refused on a folder that is not a scene. */
+export function setFolderObsShared(showId: string, folderId: string, on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const folder = folderOf(show, folderId);
+    if (!folder || (on && !folder.obsScene) || !!folder.obsShared === on) return false;
+    if (on) folder.obsShared = true;
+    else delete folder.obsShared;
+    return true;
+  });
+}
+
+/** A scene graphic's role (obs-scene-operations AC-8): base, which its scene's ready look has on,
+ *  or on demand. Base is stored as no role at all, which is what every graphic had before. */
+export function setGraphicSceneRole(showId: string, graphicId: string, role: 'base' | 'on-demand'): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const graphic = show.graphics.find((g) => g.id === graphicId);
+    if (!graphic || sceneRoleOf(graphic) === role) return false;
+    if (role === 'on-demand') graphic.sceneRole = 'on-demand';
+    else delete graphic.sceneRole;
     return true;
   });
 }

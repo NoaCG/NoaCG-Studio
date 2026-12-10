@@ -41,7 +41,7 @@ import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
-import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
+import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
 import { readPublishedKeys } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
@@ -489,16 +489,8 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
   };
 }
 
-/** A payload's scenes off the wire, or null when it carries none: each kept only when it is one. */
-export function readScenes(value: unknown): ObsScene[] | null {
-  if (!Array.isArray(value)) return null;
-  const scenes = value.filter(
-    (s): s is ObsScene =>
-      !!s && typeof s === 'object' && typeof s.id === 'string' && SCENE_ID.test(s.id) && typeof s.name === 'string' &&
-      Array.isArray(s.graphics) && s.graphics.every((g: unknown) => typeof g === 'string'),
-  );
-  return scenes.length ? scenes.map((s) => ({ id: s.id, name: s.name, graphics: [...s.graphics] })) : null;
-}
+/** A payload's scenes off the wire (model/obsScenes.ts `readObsScenes`). */
+export const readScenes = readObsScenes;
 
 /** Serialize one template's assets for the JSON payload (Blob bytes become data URLs). */
 async function serializeAssets(template: SpxTemplate): Promise<OutputGraphicSpec['assets']> {
