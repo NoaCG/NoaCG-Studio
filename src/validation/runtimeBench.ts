@@ -1248,7 +1248,8 @@ export async function benchTemplateRuntime(
         .some((el) => intersection(el.getBoundingClientRect(), canvasRect) > 0);
     // A graphic that collapses to nothing when its fields are empty has nothing a viewer could
     // see at its defaults: say so, rather than send the author to the animation code.
-    const emptyDefaults = drawingsOnly && template.fields.some((f) => !f.value?.toString().trim())
+    const emptyDefaults = drawingsOnly
+      && template.fields.some((f) => (f.ftype === 'textfield' || f.ftype === 'textarea') && !f.value.trim())
       ? ' Its default field values are empty and the design shows nothing without them: give a field a '
         + 'sample default, or keep a panel or drawing visible when the fields are empty.'
       : '';
