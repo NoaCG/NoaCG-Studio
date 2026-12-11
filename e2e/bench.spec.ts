@@ -453,6 +453,31 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules(words.errors), 'a drawing does not stand in for words that never reveal').toContain('bench-entrance');
   });
 
+  test('a graphic whose fields default empty is on air as its panel', async ({ page }) => {
+    // The skill lets a default be empty. A lower third scaffolded with empty Name and Title shows
+    // only its panel: that is on air, it comes off on stop, and it replays. A design that shows
+    // nothing at all without its fields is told why, not sent to its animation code.
+    await toApp(page);
+    const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }];
+    const panel = '<div class="fx"><div style="position:absolute;left:120px;top:800px;padding:20px;background:#123"><span id="f0" style="font-size:48px;color:#fff"></span></div></div>';
+    const bare = panel.replace('background:#123', 'background:transparent');
+    const [shown, stuck, empty] = (await page.evaluate(`(async () => { ${HELPERS}
+      const stay = FIXTURE_JS.replace("window.stop = function () { document.querySelector('.fx').style.visibility = 'hidden'; };", 'window.stop = function () {};');
+      const fields = ${JSON.stringify(fields)};
+      return [
+        await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: FIXTURE_JS, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: stay, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(${JSON.stringify(bare)}), js: FIXTURE_JS, fields }), { houseContract: false }),
+      ];
+    })()`)) as { errors: { rule: string; message: string }[] }[];
+    expect(rules(shown.errors)).not.toContain('bench-entrance');
+    expect(rules(shown.errors)).not.toContain('bench-replay');
+    expect(rules(shown.errors)).not.toContain('bench-preplay');
+    expect(rules(stuck.errors), 'a panel that never hides is still on air').toContain('bench-hidden');
+    expect(empty.errors.find((e) => e.rule === 'bench-entrance')?.message, 'nothing to see names the empty defaults')
+      .toContain('default field values are empty');
+  });
+
   test('update() that ignores a field trips bench-binding', async ({ page }) => {
     await toApp(page);
     const res = await page.evaluate(`(async () => { ${HELPERS}

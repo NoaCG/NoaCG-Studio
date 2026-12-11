@@ -371,6 +371,25 @@ function visibleDrawings(win: Window): Element[] {
  * words is still judged by its words, so a decorative icon can never stand in for text that
  * failed to reveal.
  */
+/**
+ * The visible painted SURFACES: an element that paints something of its own (a background, a
+ * border, a shadow). With every field's default empty, a lower third is on air as its panel
+ * alone - the published skill allows an empty default - so for a graphic with no text or image
+ * at its defaults, a viewer sees its surfaces as well as its drawings.
+ */
+function visibleSurfaces(win: Window): Element[] {
+  const paints = (color: string) => !/^(transparent|rgba\(.*,\s*0\)|rgb\(.*\/\s*0\))$/.test(color.trim());
+  return [...win.document.body.querySelectorAll('*')].filter((el) => {
+    if (el.closest('svg') || !isVisible(el, win)) return false;
+    const cs = win.getComputedStyle(el);
+    const border = ['Top', 'Right', 'Bottom', 'Left'].some((side) => {
+      const s = side as 'Top' | 'Right' | 'Bottom' | 'Left';
+      return cs[`border${s}Style`] !== 'none' && parseFloat(cs[`border${s}Width`]) > 0 && paints(cs[`border${s}Color`]);
+    });
+    return paints(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none' || border;
+  });
+}
+
 function drawsNoTextOrImage(win: Window): boolean {
   const laidOut = (el: Element) => {
     for (let node: Element | null = el; node && node !== win.document.body; node = node.parentElement) {
@@ -1225,7 +1244,14 @@ export async function benchTemplateRuntime(
     const canvasRect = new DOMRect(0, 0, width, height);
     const drawingsOnly = drawsNoTextOrImage(win);
     const onAir = () =>
-      [...collectLeaves(win), ...(drawingsOnly ? visibleDrawings(win) : [])].some((el) => intersection(el.getBoundingClientRect(), canvasRect) > 0);
+      [...collectLeaves(win), ...(drawingsOnly ? [...visibleDrawings(win), ...visibleSurfaces(win)] : [])]
+        .some((el) => intersection(el.getBoundingClientRect(), canvasRect) > 0);
+    // A graphic that collapses to nothing when its fields are empty has nothing a viewer could
+    // see at its defaults: say so, rather than send the author to the animation code.
+    const emptyDefaults = drawingsOnly && template.fields.some((f) => !f.value?.toString().trim())
+      ? ' Its default field values are empty and the design shows nothing without them: give a field a '
+        + 'sample default, or keep a panel or drawing visible when the fields are empty.'
+      : '';
 
     // ── Cleared before the cue ───────────────────────────────────────────────────────
     // A keyed graphic must render NOTHING until it is cued: the template loads in
@@ -1263,7 +1289,7 @@ export async function benchTemplateRuntime(
         issue(
           'bench-entrance',
           'After play() the graphic is not visible on the canvas - the entrance must reveal the root ' +
-            '(the root starts CSS-hidden and play() shows it).',
+            '(the root starts CSS-hidden and play() shows it).' + emptyDefaults,
         ),
       );
     }
@@ -1457,7 +1483,7 @@ export async function benchTemplateRuntime(
         issue(
           'bench-replay',
           'play() after stop() does not bring the graphic back - reset transient state at the top of ' +
-            'the entrance so the graphic replays cleanly (a leaked exit end-state is the usual cause).',
+            'the entrance so the graphic replays cleanly (a leaked exit end-state is the usual cause).' + emptyDefaults,
         ),
       );
     } else if (presses > 0) {
