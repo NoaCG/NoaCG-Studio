@@ -1211,3 +1211,60 @@ navigator.serviceWorker.register('/js/template.js').then(function () { window.tr
     await new Promise((resolve) => elsewhere.close(resolve));
   }
 });
+
+test('in a browser: a slider dragged with the mouse shows each position at once and writes only the one it is let go on', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const css = () => fs.readFile(cssFile, 'utf8');
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  try {
+    await page.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const inGraphic = (name) => graphic.locator('html').evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
+    await page.locator('[data-tab="tune"]').click();
+    const gap = page.locator('[data-key="gap:range"]');
+    await gap.waitFor();
+    await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+    const box = await gap.boundingBox();
+    const y = box.y + box.height / 2;
+    /** Where along the slider a share of its length is, as the pointer sees it. */
+    const at = (share) => box.x + box.width * share;
+
+    // Pressed on the track and held: the graphic follows the pointer, the file waits.
+    await page.mouse.move(at(0.3), y);
+    await page.mouse.down();
+    const seen = new Set();
+    for (const share of [0.4, 0.55, 0.7, 0.62]) {
+      await page.mouse.move(at(share), y, { steps: 4 });
+      const held = await gap.inputValue();
+      await until(async () => (await inGraphic('--gap')) === `${held}px`, `the graphic did not follow the drag to ${held}`);
+      assert.equal(await page.locator('[data-key="gap:box"]').inputValue(), held, 'the number beside the slider follows too');
+      assert.equal(await css(), CSS, 'nothing is written while the button is down');
+      seen.add(held);
+    }
+    assert.ok(seen.size >= 3, `the drag passed through several values (${[...seen].join(', ')})`);
+
+    // Let go: one write, of the value the slider rests on, and the graphic was not reloaded.
+    const rest = await gap.inputValue();
+    await page.mouse.up();
+    await until(async () => (await css()) === CSS.replace('--gap: 12px;', `--gap: ${rest}px;`), 'the value it was let go on did not reach the file');
+    assert.notEqual(rest, '12');
+    assert.equal(await graphic.locator('html').evaluate(() => window.noacgTestMark === true), true, 'the graphic kept playing');
+    const status = await previewStatus(running.record);
+    assert.deepEqual(status.tuned.map((c) => [c.name, c.from, c.to]), [['--gap', '12px', `${rest}px`]], 'one change, not one per position');
+
+    // One Undo is the whole drag.
+    await page.locator('#undo:not(:disabled)').click();
+    await until(async () => (await css()) === CSS, 'undo did not put the value back');
+    await page.locator('#undo:disabled').waitFor();
+  } finally {
+    await page.close();
+  }
+});
