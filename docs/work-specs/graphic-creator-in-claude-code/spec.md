@@ -283,6 +283,11 @@ What phase 2 must allow for:
   from the page arrives the same way as an edit from outside, so the page needs no second path.
 - "Edited since last check" compares source times with the manifest's. A slider write sets it,
   and only `validate` clears it, which is what AC-3 asks for.
+- The mark allows two seconds between the manifest and a source, because scaffold writes them
+  together. A slider write that soon after a `validate` would not set the mark. Phase 2 has to
+  close that, for example by having the page set the mark itself when it writes.
+- A preview that fails to start says only "run it with --foreground to see why". If phase 2
+  adds ways to fail at startup, the child should hand its reason to the command that started it.
 - The panel is generated at the last `validate`. A field the agent adds shows in the graphic at
   once and in the panel after the next check. The mark says so; nothing else does yet.
 

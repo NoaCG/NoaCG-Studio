@@ -262,6 +262,9 @@ test('a foreign Host or Origin is refused on both ports, and stopping needs the 
   assert.equal((await fetch(`${running.url}stop`, { method: 'POST' })).status, 403);
   assert.equal((await fetch(`${running.url}stop`, { method: 'POST', headers: { 'x-noacg-preview-token': 'x'.repeat(48) } })).status, 403);
   assert.equal((await fetch(`${running.url}hello`)).status, 200, 'still serving after the refusals');
+  // `localhost` is this machine too, but the frames answer to one address: the page moves there.
+  const named = await raw(running.record.port, '/', { host: `localhost:${running.record.port}` });
+  assert.deepEqual([named.status, named.headers.location], [302, running.url]);
 });
 
 test('an edit is announced once, as a graphic or a panel change, and frames written by validate are not', async () => {
@@ -282,6 +285,9 @@ test('an edit is announced once, as a graphic or a panel change, and frames writ
   await wait.listening;
   await fs.writeFile(path.join(dir, 'shots', 'onair.png'), 'not a real png');
   await fs.writeFile(path.join(dir, '.DS_Store'), 'x');
+  await fs.mkdir(path.join(dir, 'shots', 'deep'));
+  await fs.writeFile(path.join(dir, 'shots', 'deep', 'frame.png'), 'x');
+  await fs.writeFile(path.join(dir, 'css', 'template.css~'), 'x');
   assert.equal(await wait.change, null, 'frames and hidden files are not the graphic');
 });
 
@@ -297,6 +303,7 @@ test('sources newer than the manifest read as edited since the last check, and a
   await fs.utimes(path.join(dir, 'js', 'template.js'), past, past);
   await fs.utimes(path.join(dir, 'mini.html'), past, past);
   await fs.writeFile(path.join(dir, 'shots', 'onair.png'), 'new frame');
+  await fs.writeFile(path.join(dir, 'css', 'template.css.tmp'), 'an editor is saving');
   assert.equal(await editedSinceCheck(pkg), false);
 
   const running = await preview(dir);
@@ -344,6 +351,15 @@ test('the command answers at once, a second run finds the same server, and stop 
   }
   await assert.rejects(fetch(`${first.url}hello`, { signal: AbortSignal.timeout(1000) }));
   assert.equal((await noacg('preview', 'stop', dir)).stopped, false, 'stopping twice says nothing was running');
+
+  // A preview is stopped by its folder, also after the graphic in it is gone; and --port on a
+  // running one says it was not used.
+  const again = await noacg('preview', dir, '--port', '0');
+  const moved = await run(process.execPath, [CLI, 'preview', dir, '--port', '5999'], { env });
+  assert.match(moved.stdout, /--port 5999 was not used/);
+  assert.ok(moved.stdout.includes(again.url));
+  await fs.rm(path.join(dir, 'mini.html'));
+  assert.equal((await noacg('preview', 'stop', dir)).stopped, true);
 
   // A folder that is not a package is refused by the command itself, not by a server nobody sees.
   const refused = await run(process.execPath, [CLI, 'preview', config, '--json'], { env }).catch((e) => e);

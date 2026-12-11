@@ -18,17 +18,19 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { cliVersion, configDir } from '../config.js';
 import { UsageError } from '../output.js';
-import { isLoopbackHost } from '../playout/loopback.js';
+import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
-import { previewPage } from './page.js';
+import { FRAME_FEATURES, previewPage } from './page.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
-export const DEFAULT_PREVIEW_PORT = 4310;
+const DEFAULT_PREVIEW_PORT = 4310;
 /** With no page open and no request for this long, the server stops by itself. */
 export const DEFAULT_IDLE_MS = 30 * 60_000;
 const PANEL = 'controlpanel.html';
+const MANIFEST = /\.ograf\.json$/i;
+const BASE_HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 /** Scaffold writes sources and manifest together; a source this much newer was edited after. */
 const EDIT_TOLERANCE_MS = 2_000;
 
@@ -48,11 +50,17 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
 };
 
 export interface PreviewPackage {
@@ -77,8 +85,8 @@ export async function readPreviewPackage(dir: string): Promise<PreviewPackage> {
   const names = (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
   const pages = names.filter((n) => /\.html?$/i.test(n) && n !== PANEL && !n.startsWith('.'));
   // A package is named by its manifest; a folder with a stray second page still has one graphic.
-  const manifest = names.find((n) => /\.ograf\.json$/i.test(n));
-  const named = manifest && pages.find((p) => p.replace(/\.html?$/i, '') === manifest.replace(/\.ograf\.json$/i, ''));
+  const manifest = names.find((n) => MANIFEST.test(n));
+  const named = manifest && pages.find((p) => p.replace(/\.html?$/i, '') === manifest.replace(MANIFEST, ''));
   const entry = named ?? (pages.length === 1 ? pages[0] : undefined);
   if (!entry) {
     throw new UsageError(
@@ -99,22 +107,29 @@ export async function readPreviewPackage(dir: string): Promise<PreviewPackage> {
   };
 }
 
-/** Folders the watcher and the edit check never look into: hidden ones, dependencies, and frames
- *  this tool wrote into the package (workspace.ts FRAMES_MARKER). */
-function skippedDir(full: string, name: string): boolean {
-  return name.startsWith('.') || name === 'node_modules' || existsSync(path.join(full, FRAMES_MARKER));
+/**
+ * Is this file part of the graphic as a person edits it? The one rule the watcher and the edit
+ * check share. Not: hidden files and folders, dependencies, an editor's temp files, and anything
+ * under a folder of frames this tool wrote into the package (workspace.ts FRAMES_MARKER).
+ * `rel` is relative to the root, with forward slashes. Generated files are the caller's question.
+ */
+function watched(root: string, rel: string): boolean {
+  const parts = rel.split('/');
+  if (parts.some((p) => p.startsWith('.') || p === 'node_modules') || /~$|\.tmp$|\.swp$/.test(rel)) return false;
+  for (let depth = 1; depth < parts.length; depth++) {
+    if (existsSync(path.join(root, ...parts.slice(0, depth), FRAMES_MARKER))) return false;
+  }
+  return true;
 }
 
-async function newestSource(dir: string, root: string): Promise<number> {
+async function newestSource(root: string, under = ''): Promise<number> {
   let newest = 0;
-  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (!skippedDir(full, entry.name)) newest = Math.max(newest, await newestSource(full, root));
-    } else if (entry.isFile() && !entry.name.startsWith('.')) {
-      if (isGeneratedFile(path.relative(root, full).split(path.sep).join('/'))) continue;
-      newest = Math.max(newest, (await fs.stat(full)).mtimeMs);
-    }
+  for (const entry of await fs.readdir(path.join(root, under), { withFileTypes: true })) {
+    const rel = under ? `${under}/${entry.name}` : entry.name;
+    // Asked of a folder as if it were a file in it, so a skipped folder is never walked.
+    if (!watched(root, entry.isDirectory() ? `${rel}/x` : rel)) continue;
+    if (entry.isDirectory()) newest = Math.max(newest, await newestSource(root, rel));
+    else if (entry.isFile() && !isGeneratedFile(rel)) newest = Math.max(newest, (await fs.stat(path.join(root, rel))).mtimeMs);
   }
   return newest;
 }
@@ -129,10 +144,10 @@ async function newestSource(dir: string, root: string): Promise<number> {
 export async function editedSinceCheck(pkg: PreviewPackage): Promise<boolean> {
   try {
     const names = await fs.readdir(pkg.root);
-    const manifest = names.find((n) => /\.ograf\.json$/i.test(n));
+    const manifest = names.find((n) => MANIFEST.test(n));
     if (!manifest) return true;
     const checked = (await fs.stat(path.join(pkg.root, manifest))).mtimeMs;
-    return (await newestSource(pkg.root, pkg.root)) > checked + EDIT_TOLERANCE_MS;
+    return (await newestSource(pkg.root)) > checked + EDIT_TOLERANCE_MS;
   } catch {
     return false;
   }
@@ -171,6 +186,15 @@ async function hello(port: number): Promise<{ dir?: string } | null> {
   }
 }
 
+/** A folder as the registry names it: symlinks resolved. Null when it is not there. */
+export async function previewRoot(dir: string): Promise<string | null> {
+  try {
+    return await fs.realpath(path.resolve(dir));
+  } catch {
+    return null;
+  }
+}
+
 /** The preview already serving this folder, or null. A record nothing answers for is removed. */
 export async function findRunningPreview(root: string, stateDir = previewStateDir()): Promise<PreviewRecord | null> {
   const file = recordFile(root, stateDir);
@@ -202,13 +226,6 @@ export async function stopPreview(record: PreviewRecord): Promise<boolean> {
 
 // ── The servers ────────────────────────────────────────────────────────────────
 
-function hostOk(req: IncomingMessage): boolean {
-  const header = req.headers.host;
-  if (!header) return false;
-  const host = header.startsWith('[') ? header.slice(0, header.indexOf(']') + 1) : header.split(':')[0];
-  return isLoopbackHost(host);
-}
-
 /** A browser names the page a cross-origin request came from; only this server's own page may ask. */
 function originOk(req: IncomingMessage, own: string): boolean {
   const origin = req.headers.origin;
@@ -216,7 +233,7 @@ function originOk(req: IncomingMessage, own: string): boolean {
 }
 
 function send(res: ServerResponse, status: number, body: string, type = 'text/plain; charset=utf-8', extra: Record<string, string> = {}): void {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra });
+  res.writeHead(status, { 'content-type': type, ...BASE_HEADERS, ...extra });
   res.end(body);
 }
 
@@ -297,7 +314,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const content = http.createServer((req, res) => {
     void (async () => {
       lastActive = Date.now();
-      if (!hostOk(req) || !originOk(req, contentOrigin)) return send(res, 403, 'Refused.');
+      if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, contentOrigin)) return send(res, 403, 'Refused.');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Read-only.');
       const { pathname } = new URL(req.url ?? '/', contentOrigin);
       // The generated panel asks whether the exported package's relay is serving it. Answering
@@ -307,10 +324,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       if (!file) return send(res, 404, 'Not in this package.');
       res.writeHead(200, {
         'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-        // The other half of the frame's `allow` (page.ts FRAME_ALLOW): the document agrees to it.
-        'permissions-policy': 'unload=(self)',
+        ...BASE_HEADERS,
+        // The other half of the frame's `allow` (page.ts FRAME_FEATURES): the document agrees to it.
+        'permissions-policy': FRAME_FEATURES.map((f) => `${f}=(self)`).join(', '),
         'content-security-policy': [
           "default-src 'self' data: blob:",
           "script-src 'self' 'unsafe-inline'",
@@ -333,16 +349,19 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const page = http.createServer((req, res) => {
     void (async () => {
       lastActive = Date.now();
-      if (!hostOk(req) || !originOk(req, pageOrigin)) return send(res, 403, 'Refused.');
+      if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, pageOrigin)) return send(res, 403, 'Refused.');
       const { pathname } = new URL(req.url ?? '/', pageOrigin);
       if (req.method === 'POST' && pathname === '/stop') {
         const presented = req.headers['x-noacg-preview-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
-        send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
-        return void close();
+        // Closing drops every connection, this one included: let the answer leave first.
+        res.once('finish', () => void close());
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
       }
       if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
       if (pathname === '/') {
+        // The frames may be framed by this address only, so `localhost` has to become it.
+        if (req.headers.host !== new URL(pageOrigin).host) return send(res, 302, '', 'text/plain; charset=utf-8', { location: `${pageOrigin}/` });
         const html = previewPage({
           name: pkg.name,
           width: pkg.width,
@@ -353,8 +372,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         });
         // The page frames the second origin and nothing else, and loads nothing from anywhere.
         return send(res, 200, html, 'text/html; charset=utf-8', {
-          // A page hands a frame only what it holds itself (page.ts FRAME_ALLOW).
-          'permissions-policy': `unload=(self "${contentOrigin}")`,
+          // A page hands a frame only what it holds itself (page.ts FRAME_FEATURES).
+          'permissions-policy': FRAME_FEATURES.map((f) => `${f}=(self "${contentOrigin}")`).join(', '),
           'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src ${contentOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
         });
       }
@@ -377,7 +396,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
 
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
   // Next to the page's port when that is free, so the pair reads as one thing in a browser's history.
-  const contentPort = await listen(content, port + 1);
+  const contentPort = await listen(content, port < 65535 ? port + 1 : undefined);
   pageOrigin = `http://127.0.0.1:${port}`;
   contentOrigin = `http://127.0.0.1:${contentPort}`;
 
@@ -389,6 +408,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     pending = null;
     const change = { graphic: graphicChanged, panel: panelChanged };
     graphicChanged = panelChanged = false;
+    if (streams.size === 0) return;
     void editedSinceCheck(pkg).then((edited) => {
       const line = `data: ${JSON.stringify({ ...change, edited })}\n\n`;
       for (const stream of streams) stream.write(line);
@@ -415,16 +435,13 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     watcher = watch(pkg.root, { recursive: true }, (_event, file) => {
       if (!file) return;
       const rel = file.toString().split(path.sep).join('/');
-      const parts = rel.split('/');
-      // Hidden files, an editor's temp files, and frames a `validate --screenshots` wrote inside
-      // the package are not the graphic.
-      if (parts.some((p) => p.startsWith('.') || p === 'node_modules') || /~$|\.tmp$|\.swp$/.test(rel)) return;
-      if (parts.length > 1 && existsSync(path.join(pkg.root, ...parts.slice(0, -1), FRAMES_MARKER))) return;
+      // Of the generated half only the panel and the manifest matter here: the panel is a frame,
+      // and the manifest's time is the time of the last check. The docs change nothing shown.
+      const generated = isGeneratedFile(rel);
+      if (generated ? rel !== PANEL && !MANIFEST.test(rel) : !watched(pkg.root, rel)) return;
       if (!changed(rel)) return;
       if (rel === PANEL) panelChanged = true;
-      // Any other generated file (the manifest, the docs) changes nothing a frame shows.
-      else if (!isGeneratedFile(rel)) graphicChanged = true;
-      else if (!/\.ograf\.json$/i.test(rel)) return;
+      else if (!generated) graphicChanged = true;
       // An agent's edit and a validate both write several files in a burst: one reload for it.
       if (pending) clearTimeout(pending);
       pending = setTimeout(announce, 120);
@@ -444,7 +461,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const record: PreviewRecord = { url: `${pageOrigin}/`, port, contentPort, pid: process.pid, dir: pkg.root, token };
   const file = recordFile(pkg.root, stateDir);
   await fs.mkdir(stateDir, { recursive: true });
-  await fs.writeFile(file, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  // Written whole or not at all: the command that started this is already polling for it.
+  await fs.writeFile(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  await fs.rename(`${file}.tmp`, file);
 
   function close(): Promise<void> {
     closing ??= (async () => {

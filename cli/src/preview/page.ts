@@ -33,7 +33,8 @@ const GROUNDS: Array<{ id: string; label: string; css: string }> = [
  *  NoaCG runtime releases its sound on `unload`, and a graphic with sound plays it on the Take: on
  *  air it is the top document and has both. Without this the console fills with refusals that read
  *  like faults in the graphic. */
-const FRAME_ALLOW = 'allow="unload; autoplay"';
+export const FRAME_FEATURES = ['unload', 'autoplay'] as const;
+const FRAME_ALLOW = `allow="${FRAME_FEATURES.join('; ')}"`;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -41,7 +42,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
  * Runs in the page. It is written here as a function and sent as its own source text, so it is
  * type-checked with the rest of the CLI; it therefore uses nothing from outside its own body.
  */
-function previewClient(config: PreviewPageConfig & { grounds: Record<string, string> }): void {
+function previewClient(config: { width: number; height: number; grounds: Record<string, string> }): void {
   const byId = (id: string) => document.getElementById(id) as HTMLElement;
   const stage = byId('stage');
   const holder = byId('holder');
@@ -120,7 +121,7 @@ function previewClient(config: PreviewPageConfig & { grounds: Record<string, str
 
 export function previewPage(config: PreviewPageConfig): string {
   const grounds = Object.fromEntries(GROUNDS.map((g) => [g.id, g.css]));
-  const data = JSON.stringify({ ...config, grounds }).replace(/</g, '\\u003c');
+  const data = JSON.stringify({ width: config.width, height: config.height, grounds }).replace(/</g, '\\u003c');
   const name = escapeHtml(config.name);
   const side = config.panelUrl
     ? `<iframe id="panel" title="Controls" ${FRAME_ALLOW} src="${escapeHtml(config.panelUrl)}"></iframe>`

@@ -56,7 +56,7 @@ import { AudioJobs } from './audio/jobs.js';
 import { checkMediaFolder, MediaFileError, resolveMediaFile } from './audio/mediaFiles.js';
 import { audioTools, type AudioTools } from './audio/tools.js';
 import { MediaCopies } from './mediaCopy.js';
-import { isLoopbackHost } from './loopback.js';
+import { isLoopbackHost, isLoopbackHostHeader } from './loopback.js';
 import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
@@ -72,12 +72,6 @@ export const DEFAULT_AMCP_PORT = 5250;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
 export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http'];
-
-function hostHeaderOk(header: string | undefined): boolean {
-  if (!header) return false;
-  const host = header.startsWith('[') ? header.slice(0, header.indexOf(']') + 1) : header.split(':')[0];
-  return isLoopbackHost(host);
-}
 
 /** Scan once: a rejected Origin may contain a long slash run before a non-slash. */
 function withoutTrailingSlashes(value: string): string {
@@ -564,7 +558,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
     const refuse = (status: number, code: AgentError['code'], detail: string, cors: boolean) =>
       send(status, { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code, detail } satisfies AgentError }, cors);
 
-    if (!hostHeaderOk(req.headers.host)) {
+    if (!isLoopbackHostHeader(req.headers.host)) {
       const denied = () => refuse(403, 'refused', 'This Bridge answers on 127.0.0.1 only.', false);
       const { localPort, remoteAddress } = req.socket;
       // A saved vMix Browser may navigate through one exact local URL. Its Host never
