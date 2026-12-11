@@ -220,7 +220,7 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 4);
 });
 
-test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a tuned value and a validate', { skip }, async (t) => {
+test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a selection, a tuned value and a validate', { skip }, async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
   const pkg = path.join(dir, 'football-scoreboard');
@@ -255,8 +255,20 @@ test('preview: a real scaffold plays from its own generated panel and keeps its 
   // The panel found the graphic, as it does on air: same origin, one BroadcastChannel.
   await panel.getByText(/^connected: spx-control-/).waitFor();
   assert.equal(await onAir(), false, 'off air until Play');
+  // What an agent reads: the real runtime's own state, off air and then on.
+  const status = async () => JSON.parse((await run(['preview', 'status', pkg, '--json'], env)).stdout);
+  await until(async () => (await status()).onAir === false, 'status did not say the graphic is off air');
   await panel.getByRole('button', { name: /Play/ }).click();
   await until(onAir, 'Play did not put the graphic on air');
+  await until(async () => (await status()).onAir === true, 'status did not say the graphic is on air');
+  // A click on a field's element is that field, by the name the operator knows it by.
+  const fieldId = Object.keys((await status()).fields)[0];
+  await graphic.locator(`#${fieldId}`).click({ force: true });
+  await until(async () => (await status()).selected?.field?.id === fieldId, 'the clicked field did not reach status');
+  const picked = (await status()).selected;
+  assert.ok(picked.field.title.length > 0 && picked.selector === `#${fieldId}`, JSON.stringify(picked));
+  await page.locator('#selected').click();
+  await until(async () => (await status()).selected === null, 'the selection was not cleared');
 
   // A button the type's own machine declares moves the graphic.
   const before = await graphic.locator('body').innerText();
@@ -285,6 +297,8 @@ test('preview: a real scaffold plays from its own generated panel and keeps its 
   await until(async () => new RegExp(`--scale:\\s*${tunedTo.replace('.', '\\.')};`).test(await fs.readFile(cssPath, 'utf8')), 'the tuned size did not reach css/template.css');
   await until(onAir, 'tuning took the graphic off air');
   await page.locator('[data-tab="controls"]').click();
+  const tuned = (await status()).tuned;
+  assert.deepEqual(tuned.map((change) => [change.name, change.file, change.to]), [['--scale', 'css/template.css', tunedTo]], 'status names what was tuned');
 
   // A validate rewrites the panel: it reloads, the mark clears, and the graphic is still where it was.
   const v = await run(['validate', pkg, '--json']);

@@ -6,6 +6,9 @@
 // the server is a child of its own, found again through a small record in the config folder.
 // It stops when asked (`noacg preview stop <dir>`), when the folder is gone, or after half an
 // hour with no page open. `--foreground` keeps it in this terminal instead.
+//
+// `noacg preview status <dir>` is how an agent learns what the person did on the page: the
+// element they clicked, the values they tuned, what the fields hold and whether it is on air.
 
 import { spawn } from 'node:child_process';
 import os from 'node:os';
@@ -13,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchUrl } from '../openUrl.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagNumber, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { DEFAULT_IDLE_MS, findRunningPreview, previewRoot, readPreviewPackage, startPreview, stopPreview, type PreviewRecord } from '../preview/server.js';
+import { DEFAULT_IDLE_MS, findRunningPreview, previewRoot, previewStatus, readPreviewPackage, startPreview, stopPreview, type PreviewRecord, type PreviewStatus } from '../preview/server.js';
 
 const EXAMPLE = 'noacg preview "./my graphic"';
 
@@ -34,12 +37,26 @@ function report(out: Out, record: PreviewRecord, shown: string, reused: boolean)
   out.say(`It stops after ${DEFAULT_IDLE_MS / 60_000} minutes with no page open, or with: noacg preview stop ${shown}`);
 }
 
+/** The status as a person reads it. Everything quoted is the graphic's own content. */
+function sayStatus(out: Out, status: PreviewStatus): void {
+  out.say(`Preview: ${status.url} (${status.open === 0 ? 'no page open' : status.open === 1 ? '1 page open' : `${status.open} pages open`})`);
+  const s = status.selected;
+  out.say(s ? `Selected: ${s.selector}${s.field ? ` (field ${s.field.id}, "${s.field.title}")` : ''}${s.text ? ` showing "${s.text}"` : ''}` : 'Selected: nothing');
+  out.say(status.tuned.length ? `Tuned since the last status: ${status.tuned.map((t) => `${t.name} ${t.from} -> ${t.to}`).join('; ')}` : 'Tuned since the last status: nothing');
+  if (status.open) {
+    out.say(`On air: ${status.onAir === null ? 'unknown' : status.onAir ? 'yes' : 'no'}${status.state ? ` (${Object.entries(status.state).map(([group, state]) => `${group}: ${state}`).join(', ')})` : ''}`);
+    for (const [id, value] of Object.entries(status.fields ?? {})) out.say(`  ${id} = ${value === null ? '(no element)' : JSON.stringify(value)}`);
+  }
+  if (status.edited) out.say('Edited since the last validate: run noacg validate before saving.');
+}
+
 export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
   refuseBareFlags(args, ['port']);
-  const stop = args._[1] === 'stop';
-  const dir = args._[stop ? 2 : 1];
-  refuseStray(stop ? 'preview stop' : 'preview', args._.slice(stop ? 3 : 2), 'one package folder', EXAMPLE);
-  if (!dir) throw new UsageError(`Usage: noacg preview <dir> [--open] [--port N] [--foreground]   or   noacg preview stop <dir>`);
+  const sub = args._[1] === 'stop' || args._[1] === 'status' ? args._[1] : null;
+  const stop = sub === 'stop';
+  const dir = args._[sub ? 2 : 1];
+  refuseStray(sub ? `preview ${sub}` : 'preview', args._.slice(sub ? 3 : 2), 'one package folder', EXAMPLE);
+  if (!dir) throw new UsageError(`Usage: noacg preview <dir> [--open] [--port N] [--foreground]   or   noacg preview status <dir>   or   noacg preview stop <dir>`);
   const port = flagNumber(args, 'port');
   // 0 asks for any free port, as it does everywhere else.
   if (port !== undefined && (!Number.isInteger(port) || (port !== 0 && port < 1024) || port > 65534)) throw new UsageError(`--port expects a port from 1024 to 65534 (or 0 for any free one), got "${port}".`);
@@ -51,6 +68,21 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
     const stopped = record ? await stopPreview(record) : false;
     out.result({ ok: true, stopped, dir: root ?? path.resolve(dir) });
     out.say(stopped ? `Stopped the preview of ${dir}.` : `No preview of ${dir} was running.`);
+    return EXIT_OK;
+  }
+
+  if (sub === 'status') {
+    const root = await previewRoot(dir);
+    const record = root ? await findRunningPreview(root) : null;
+    const status = record ? await previewStatus(record) : null;
+    if (!status) {
+      const message = `No preview of ${dir} is running. Start it with: noacg preview ${dir}`;
+      out.result({ ok: false, running: false, error: message });
+      out.log(`noacg: ${message}`);
+      return EXIT_FINDINGS;
+    }
+    out.result(status);
+    sayStatus(out, status);
     return EXIT_OK;
   }
 

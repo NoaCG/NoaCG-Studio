@@ -21,7 +21,7 @@ import { UsageError } from '../output.js';
 import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
-import { withFrameClient } from './frame.js';
+import { withFrameClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
 import { controlFor, readRootVars, readSpeed, SPEED_RANGE, writeRootVar, writeSpeed } from './tune.js';
 
@@ -229,6 +229,70 @@ export async function stopPreview(record: PreviewRecord): Promise<boolean> {
   }
 }
 
+/** What `noacg preview status` prints: what the person did on the page since the agent last looked. */
+export interface PreviewStatus {
+  ok: true;
+  url: string;
+  dir: string;
+  name: string;
+  /** Pages showing this preview right now. With none, nothing below the line is known. */
+  open: number;
+  /** A source changed after the last `noacg validate`. */
+  edited: boolean;
+  /** The element the person clicked, or null. */
+  selected: Selected | null;
+  /** Values changed on the Tune tab since the last status read, one entry per value. */
+  tuned: Array<{ name: string; file: string; from: string; to: string }>;
+  onAir: boolean | null;
+  state: Record<string, string> | null;
+  /** Field id to the value the graphic shows. */
+  fields: Record<string, string | null> | null;
+}
+
+/** Ask a running preview what its page has seen. Null when it does not answer. */
+export async function previewStatus(record: PreviewRecord): Promise<PreviewStatus | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${record.port}/status`, { headers: { 'x-noacg-preview-token': record.token }, signal: AbortSignal.timeout(2_000) });
+    return res.ok ? ((await res.json()) as PreviewStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Text from a page, held to a length. What a graphic's frame reports is its own content. */
+const short = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
+const whole = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0);
+const entries = (value: unknown, max: number): Array<[string, unknown]> | null => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).slice(0, max) : null);
+
+/** What a page says it saw, kept to the shape and sizes status promises and nothing more. */
+function readSeen(body: Record<string, unknown>): { selected: Selected | null; live: Live } {
+  const s = body.selected as Record<string, unknown> | null | undefined;
+  const field = s && (s.field as Record<string, unknown> | null | undefined);
+  const box = (s && (s.box as Record<string, unknown> | null | undefined)) || {};
+  const selected: Selected | null =
+    s && typeof s === 'object' && short(s.selector, 400)
+      ? {
+          selector: short(s.selector, 400),
+          tag: short(s.tag, 40),
+          text: short(s.text, 200),
+          field: field && typeof field === 'object' && short(field.id, 80) ? { id: short(field.id, 80), title: short(field.title, 160) } : null,
+          html: short(s.html, 300),
+          box: { x: whole(box.x), y: whole(box.y), width: whole(box.width), height: whole(box.height) },
+        }
+      : null;
+  const l = (body.live as Record<string, unknown> | null | undefined) ?? {};
+  const state = entries(l.state, 24)?.map(([k, v]) => [k.slice(0, 80), short(v, 80)]);
+  const fields = entries(l.fields, 80)?.map(([k, v]) => [k.slice(0, 80), typeof v === 'string' ? v.slice(0, 300) : null]);
+  return {
+    selected,
+    live: {
+      onAir: typeof l.onAir === 'boolean' ? l.onAir : null,
+      state: state ? Object.fromEntries(state) : null,
+      fields: fields ? Object.fromEntries(fields) : null,
+    },
+  };
+}
+
 // ── The servers ────────────────────────────────────────────────────────────────
 
 /** A browser names the page a cross-origin request came from; only this server's own page may ask. */
@@ -402,7 +466,36 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         const done = await inTurn(() => (pathname === '/tune' ? tune(body) : undoTune()));
         return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
       }
+      if (req.method === 'POST' && pathname === '/seen') {
+        const presented = req.headers['x-noacg-tune-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
+        const body = await jsonBody(req, 16_384);
+        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        shown = readSeen(body);
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
+      }
       if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
+      if (pathname === '/status') {
+        // The command's secret, from the registry: field values are what a person typed.
+        const presented = req.headers['x-noacg-preview-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
+        const open = streams.size;
+        const status: PreviewStatus = {
+          ok: true,
+          url: `${pageOrigin}/`,
+          dir: pkg.root,
+          name: pkg.name,
+          open,
+          edited: await edited(),
+          selected: shown.selected,
+          tuned: takeTuned(),
+          // With no page open nobody is looking at the graphic: what was last seen is not now.
+          onAir: open ? shown.live.onAir : null,
+          state: open ? shown.live.state : null,
+          fields: open ? shown.live.fields : null,
+        };
+        return send(res, 200, JSON.stringify(status), 'application/json; charset=utf-8');
+      }
       if (pathname === '/tune') return send(res, 200, JSON.stringify(await tuneState()), 'application/json; charset=utf-8');
       if (pathname === '/') {
         await reread();
@@ -417,6 +510,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
           edited: await edited(),
           contentOrigin,
           tuneToken,
+          selected: shown.selected?.selector ?? null,
         });
         // The page frames the second origin and nothing else, and loads nothing from anywhere.
         return send(res, 200, html, 'text/html; charset=utf-8', {
@@ -449,6 +543,21 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   // grammar). It never creates a file: both targets are read first, through the same check that
   // refuses a symlink or a path out of the package.
   const writing = new Set<string>();
+  /** What the open page last said it saw (./frame.ts): the selection and the graphic's state. */
+  let shown: { selected: Selected | null; live: Live } = { selected: null, live: { onAir: null, state: null, fields: null } };
+  /** Every tuned change since the last status read. Undo has its own list: a read empties this. */
+  let tunedLog: Array<{ name: string; file: string; from: string; to: string }> = [];
+  /** One line per value: where it started and where it is now, dropped when those are the same. */
+  const takeTuned = () => {
+    const byValue = new Map<string, { name: string; file: string; from: string; to: string }>();
+    for (const change of tunedLog) {
+      const key = `${change.file}:${change.name}`;
+      const first = byValue.get(key);
+      byValue.set(key, first ? { ...first, to: change.to } : { ...change });
+    }
+    tunedLog = [];
+    return [...byValue.values()].filter((change) => change.from !== change.to);
+  };
   /** One write at a time: each reads the file, changes a value and writes it back whole. */
   let turn: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -495,6 +604,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       writing.delete(rel);
     }
     tunedSinceCheck = true;
+    tunedLog.push({ name: speed ? 'speed' : `--${name}`, file: rel, from: done.from, to: done.to });
     say({ graphic: false, panel: false, edited: true, page: false, tuned: true });
     return done;
   };

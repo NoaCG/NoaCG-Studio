@@ -27,6 +27,8 @@ export interface PreviewPageConfig {
   contentOrigin: string;
   /** What a write from this page has to present (./server.ts). */
   tuneToken: string;
+  /** The selector of the element selected before this load, or null. */
+  selected: string | null;
 }
 
 /** The grounds a graphic is looked at over, the same ones `noacg screenshot --background` paints. */
@@ -52,6 +54,7 @@ interface ClientConfig {
   grounds: Record<string, string>;
   contentOrigin: string;
   tuneToken: string;
+  selected: string | null;
 }
 
 /** What `GET /tune` answers (./server.ts tuneState). Declared here because the page reads it. */
@@ -84,11 +87,18 @@ function previewClient(config: ClientConfig): void {
     return null;
   };
 
+  /** To the graphic's frame (./frame.ts): a value ahead of the file while a control is held, the
+   *  size the frame is shown at, the selection to draw. */
+  const toGraphic = (message: { vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null }) =>
+    graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
+
   // The graphic keeps its authored pixel size and is scaled as one picture, so a 1920 frame in a
   // narrow pane is the same layout an output shows, only smaller.
+  let scale = 1;
   const fit = () => {
     const pad = 16;
-    const scale = Math.max(0.05, Math.min((stage.clientWidth - pad * 2) / config.width, (stage.clientHeight - pad * 2) / config.height));
+    scale = Math.max(0.05, Math.min((stage.clientWidth - pad * 2) / config.width, (stage.clientHeight - pad * 2) / config.height));
+    toGraphic({ scale });
     canvas.style.transform = `scale(${scale})`;
     holder.style.width = `${Math.round(config.width * scale)}px`;
     holder.style.height = `${Math.round(config.height * scale)}px`;
@@ -125,9 +135,6 @@ function previewClient(config: ClientConfig): void {
   // ── Tune ──
   const rows = byId('tune-rows');
   const undo = byId('undo') as HTMLButtonElement;
-  /** A value to the playing graphic, ahead of the file: what a drag shows while it is held. */
-  const toGraphic = (message: { vars?: Record<string, string>; speed?: number }) =>
-    graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
   const send = async (path: string, body: unknown): Promise<boolean> => {
     const res = await fetch(path, {
       method: 'POST',
@@ -256,6 +263,29 @@ function previewClient(config: ClientConfig): void {
   undo.addEventListener('click', () => void send('/tune/undo', {}));
   void refresh(false);
 
+  // ── What the person clicked in the graphic, and what the graphic shows ──
+  // The frame says; this page shows the selection by name and passes all of it to the server,
+  // where `noacg preview status` reads it.
+  const chip = byId('selected') as HTMLButtonElement;
+  let selected = config.selected;
+  const showSelected = (s: { tag: string; text: string; field: { title: string } | null } | null) => {
+    chip.hidden = !s;
+    if (s) byId('selected-name').textContent = s.field?.title || s.text.slice(0, 40) || s.tag;
+  };
+  window.addEventListener('message', (event) => {
+    if (event.origin !== config.contentOrigin || event.source !== graphic.contentWindow) return;
+    const message = event.data as { noacgPreview?: number; ready?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
+    if (!message || message.noacgPreview !== 1) return;
+    // A graphic that just loaded: hand it the size it is shown at and the selection to draw.
+    if (message.ready) toGraphic({ scale, select: selected });
+    if (message.seen) {
+      selected = message.seen.selected?.selector ?? null;
+      showSelected(message.seen.selected);
+      void fetch('/seen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken }, body: JSON.stringify(message.seen) }).catch(() => null);
+    }
+  });
+  chip.addEventListener('click', () => toGraphic({ select: null }));
+
   const edited = byId('edited');
   const lost = byId('lost');
   // Setting a frame's address to itself loads it again; the server sends nothing cacheable.
@@ -294,7 +324,7 @@ function previewClient(config: ClientConfig): void {
 
 export function previewPage(config: PreviewPageConfig): string {
   const grounds = Object.fromEntries(GROUNDS.map((g) => [g.id, g.css]));
-  const client: ClientConfig = { width: config.width, height: config.height, grounds, contentOrigin: config.contentOrigin, tuneToken: config.tuneToken };
+  const client: ClientConfig = { width: config.width, height: config.height, grounds, contentOrigin: config.contentOrigin, tuneToken: config.tuneToken, selected: config.selected };
   const data = JSON.stringify(client).replace(/</g, '\\u003c');
   const name = escapeHtml(config.name);
   const controls = config.panelUrl
@@ -315,8 +345,11 @@ export function previewPage(config: PreviewPageConfig): string {
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; }
   header { flex: none; height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
-  h1 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  h1 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   #edited { flex: none; font-size: 12px; color: #e8b34a; white-space: nowrap; }
+  #selected { flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 13px; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #selected b { font-weight: 600; }
+  #selected:hover { background: var(--raised); }
   .grounds { margin-left: auto; flex: none; display: flex; gap: 6px; }
   .grounds button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; background-size: cover; }
   .grounds button[data-ground="checker"] { background-size: 11px 11px !important; }
@@ -366,6 +399,7 @@ export function previewPage(config: PreviewPageConfig): string {
 <header>
   <h1>${name}</h1>
   <span id="edited"${config.edited ? '' : ' hidden'}>Edited since last check</span>
+  <button type="button" id="selected" title="Clear the selection" hidden>Selected: <b id="selected-name"></b> <span aria-hidden="true">×</span></button>
   <div class="grounds" role="group" aria-label="Background">
     ${GROUNDS.map((g) => `<button type="button" data-ground="${g.id}" title="${g.label}" aria-label="${g.label}" aria-pressed="false"></button>`).join('\n    ')}
   </div>

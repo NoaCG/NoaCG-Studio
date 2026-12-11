@@ -22,7 +22,7 @@ import { promisify } from 'node:util';
 import { after, test } from 'node:test';
 
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
-import { editedSinceCheck, findRunningPreview, readPreviewPackage, startPreview } from '../dist/preview/server.js';
+import { editedSinceCheck, findRunningPreview, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
 import { controlFor, readRootVars, readSpeed, replaceable, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
 
 const run = promisify(execFile);
@@ -636,6 +636,95 @@ test('the graphic is served with the preview\'s own lines, and the file on disk 
   assert.equal(await (await fetch(`${running.contentUrl}controlpanel.html`)).text(), PANEL, 'the panel is served as it is');
 });
 
+// ── Status (AC-4) ─────────────────────────────────────────────────────────────
+
+test('status tells what the page saw and what was tuned since the last read, to the command alone', async () => {
+  const dir = await writePackage();
+  const running = await preview(dir);
+  const { token, post } = await tuneAccess(running);
+  const status = () => previewStatus(running.record);
+
+  // Nobody has looked yet.
+  assert.deepEqual(await status(), { ok: true, url: running.url, dir: running.record.dir, name: 'Mini strap', open: 0, edited: false, selected: null, tuned: [], onAir: null, state: null, fields: null });
+
+  // Only the command's secret reads it: field values are what a person typed.
+  const get = (headers) => fetch(`${running.url}status`, { headers });
+  assert.equal((await get({})).status, 403);
+  assert.equal((await get({ 'x-noacg-preview-token': token })).status, 403, 'the page\'s secret is not the command\'s');
+  assert.equal((await raw(running.record.port, '/status', { host: `127.0.0.1:${running.record.port}`, origin: 'https://evil.example', 'x-noacg-preview-token': running.record.token })).status, 403);
+
+  // A page is open and says what its graphic shows.
+  const page = new AbortController();
+  await fetch(`${running.url}events`, { signal: page.signal });
+  const seen = {
+    selected: { selector: '#f0', tag: 'span', text: 'Ada Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96.4, y: 880, width: 420, height: 64 }, extra: 'dropped' },
+    live: { onAir: true, state: { main: 'in' }, fields: { f0: 'Ada Lovelace', f9: null, big: 'x'.repeat(5000) } },
+  };
+  assert.equal((await post('seen', seen)).status, 200);
+  await post('tune', { name: 'gap', value: '20px' });
+  await post('tune', { name: 'gap', value: '24px' });
+  await post('tune', { name: 'scale', value: '2' });
+  await post('tune', { speed: 1.5 });
+  await post('tune', { name: 'accent', value: '#000000' });
+  await post('tune/undo', {});
+  const first = await status();
+  assert.equal(first.open, 1);
+  assert.equal(first.edited, true);
+  assert.deepEqual(first.selected, { selector: '#f0', tag: 'span', text: 'Ada Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96, y: 880, width: 420, height: 64 } });
+  assert.deepEqual([first.onAir, first.state], [true, { main: 'in' }]);
+  assert.deepEqual([first.fields.f0, first.fields.f9, first.fields.big.length], ['Ada Lovelace', null, 300]);
+  // One line per value, from where it started to where it is; the undone colour is not a change.
+  assert.deepEqual(first.tuned, [
+    { name: '--gap', file: 'css/template.css', from: '12px', to: '24px' },
+    { name: '--scale', file: 'css/template.css', from: '1', to: '2' },
+    { name: 'speed', file: 'js/template.js', from: '1', to: '1.5' },
+  ]);
+  // Read once. Undo still has its own list.
+  const second = await status();
+  assert.deepEqual(second.tuned, []);
+  assert.deepEqual(second.selected, first.selected);
+  assert.equal((await (await fetch(`${running.url}tune`)).json()).undo, 4);
+
+  // What a page may say is held to the shape status promises.
+  assert.equal((await post('seen', { selected: { selector: 7 }, live: { onAir: 'yes', state: 'x', fields: [1] } })).status, 200);
+  const odd = await status();
+  assert.deepEqual([odd.selected, odd.onAir, odd.state, odd.fields], [null, null, null, null]);
+  assert.equal((await fetch(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
+  assert.equal((await post('seen', JSON.stringify({ selected: null, live: {}, pad: 'x'.repeat(20000) }))).status, 400);
+
+  // The selection is drawn again by a page that loads later.
+  await post('seen', seen);
+  assert.match(await (await fetch(running.url)).text(), /"selected":"#f0"/);
+
+  // The page closed: the selection is kept for the next one, what the graphic showed is not now.
+  page.abort();
+  await until(async () => (await status()).open === 0, 'the closed page still counts as open');
+  const closed = await status();
+  assert.deepEqual([closed.selected.selector, closed.onAir, closed.state, closed.fields], ['#f0', null, null, null]);
+});
+
+test('preview status: the command prints what the page saw, and says so when nothing is running', async () => {
+  const dir = await writePackage();
+  const config = await tempDir('noacg-preview-config-');
+  const env = { ...process.env, APPDATA: config, XDG_CONFIG_HOME: config, HOME: config, USERPROFILE: config };
+  const cli = (args) => new Promise((resolve) => execFile(process.execPath, [CLI, ...args], { env }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr })));
+  try {
+    const none = await cli(['preview', 'status', dir, '--json']);
+    assert.equal(none.code, 1);
+    assert.deepEqual([JSON.parse(none.stdout).ok, JSON.parse(none.stdout).running], [false, false]);
+    const started = JSON.parse((await cli(['preview', dir, '--port', '0', '--json'])).stdout);
+    assert.equal(started.ok, true);
+    const json = await cli(['preview', 'status', dir, '--json']);
+    assert.equal(json.code, 0, json.stderr);
+    assert.deepEqual(JSON.parse(json.stdout), { ok: true, url: started.url, dir: started.dir, name: 'Mini strap', open: 0, edited: false, selected: null, tuned: [], onAir: null, state: null, fields: null });
+    const text = await cli(['preview', 'status', dir]);
+    assert.match(text.stdout, /Preview: http:\/\/127\.0\.0\.1:\d+\/ \(no page open\)\nSelected: nothing\nTuned since the last status: nothing\n/);
+    assert.equal((await cli(['preview', 'status', dir, 'extra'])).code, 2);
+  } finally {
+    await cli(['preview', 'stop', dir]);
+  }
+});
+
 test('in a browser: the panel plays the graphic, and an edit shows without losing where it was', async (t) => {
   let browser;
   try {
@@ -806,6 +895,97 @@ test('in a browser: a control changes the playing graphic at once, the file when
     }
     await page.locator('#undo:disabled').waitFor();
     assert.equal(await css(), CSS.replace('--gap: 12px;', '--gap: 12px;\n  --radius: 8px;  /* corner radius */'), 'every tuned byte is back, and the agent\'s line is kept');
+    assert.deepEqual(errors, [], 'nothing failed in the console');
+  } finally {
+    await page.close();
+  }
+});
+
+test('in a browser: a click selects an element with an outline that stays on it, and status says what it is', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  // A graphic that declares its field, as a real one does, and has an element with no id.
+  const declared = GRAPHIC.replace('<span id="f0">Name</span>', '<span id="f0">Ada Lovelace</span><p><em class="plain">live</em></p>').replace(
+    '</head>',
+    '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", title: "Name", value: "Ada Lovelace" }] };</script></head>',
+  );
+  await fs.writeFile(path.join(dir, 'mini.html'), declared);
+  const running = await preview(dir);
+  const status = () => previewStatus(running.record);
+  const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  try {
+    await page.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const name = graphic.locator('#f0');
+    await name.waitFor();
+    // The two boxes are the preview's own; the first is the selection.
+    const outline = graphic.locator('[data-noacg-preview]').first();
+    /** How far the outline is from the element it should sit on, as the person sees both. */
+    const off = async () => {
+      const [a, b] = await Promise.all([name.boundingBox(), outline.boundingBox()]);
+      return a && b ? Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) : Infinity;
+    };
+
+    // What the graphic shows is known before anything is clicked.
+    // (The little panel of this test sends its own value as soon as it finds the graphic.)
+    await until(async () => { const shown = await name.textContent(); return shown !== '' && (await status()).fields?.f0 === shown; }, 'the field value did not reach status');
+    assert.equal((await status()).selected, null);
+    assert.equal(await page.locator('#selected').isHidden(), true);
+
+    await name.click();
+    await until(async () => (await status()).selected?.selector === '#f0', 'the click did not reach status');
+    const selected = (await status()).selected;
+    assert.deepEqual([selected.tag, selected.text, selected.field], ['span', await name.textContent(), { id: 'f0', title: 'Name' }]);
+    assert.match(selected.html, /^<span id="f0"/);
+    assert.ok(selected.box.width > 0 && selected.box.height > 0, 'where it is, in the graphic\'s own pixels');
+    assert.equal(await page.locator('#selected-name').textContent(), 'Name', 'the page names what is selected');
+    await until(async () => (await off()) < 1.5, 'the outline is not on the element');
+
+    // Through a resize of the pane, both ways.
+    for (const size of [{ width: 520, height: 700 }, { width: 1500, height: 900 }]) {
+      await page.setViewportSize(size);
+      await until(async () => (await off()) < 1.5, `the outline left the element at ${size.width} wide`);
+      assert.ok((await outline.boundingBox()).width > 20, 'and it is still drawn');
+    }
+
+    // Through an edit that reloads the graphic: the same element, found again.
+    await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+    await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n#f0 { letter-spacing: 6px; }\n`);
+    await until(async () => !(await graphic.locator('html').evaluate(() => window.noacgTestMark === true)), 'the edit did not reload the graphic');
+    await until(async () => (await off()) < 1.5, 'the outline was lost in the reload');
+    assert.equal((await status()).selected.selector, '#f0');
+
+    // An element with no id is found by where it is; the field it belongs to is still named.
+    await graphic.locator('.plain').click();
+    await until(async () => (await status()).selected?.tag === 'em', 'the second click did not replace the first');
+    const plain = (await status()).selected;
+    assert.equal(plain.field, null);
+    assert.equal(await graphic.locator(plain.selector).count(), 1, `"${plain.selector}" finds one element`);
+    assert.equal(await graphic.locator(plain.selector).textContent(), 'live');
+
+    // Cleared from the page, and by a click on the same element.
+    await page.locator('#selected').click();
+    await until(async () => (await status()).selected === null, 'the page did not clear the selection');
+    assert.equal(await outline.isVisible(), false);
+    await name.click();
+    await until(async () => (await status()).selected?.selector === '#f0', 'selecting again failed');
+    await name.click();
+    await until(async () => (await status()).selected === null, 'a second click did not clear it');
+    assert.equal(await page.locator('#selected').isHidden(), true);
+
+    // An edit that removes the selected element leaves nothing selected.
+    await graphic.locator('.plain').click();
+    await until(async () => (await status()).selected?.tag === 'em', 'selecting again failed');
+    await fs.writeFile(path.join(dir, 'mini.html'), declared.replace('<p><em class="plain">live</em></p>', ''));
+    await until(async () => (await status()).selected === null, 'a selection of an element that is gone was kept');
     assert.deepEqual(errors, [], 'nothing failed in the console');
   } finally {
     await page.close();

@@ -67,7 +67,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
                                  --open also opens it in your browser. It needs no account and no
-                                 network. Stop it with: preview stop <dir>
+                                 network. Its Tune tab writes colours, sizes and speed to the files.
+  preview status <dir>           What the person did on that page: the element they clicked, the
+                                 values they tuned since the last status, field values, on air or not.
+  preview stop <dir>             Stop it. It also stops by itself after 30 minutes with no page open.
   coverage <dir|zip> --out <dir> [--stress <brief.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
@@ -86,7 +89,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  unless every frame of the current coverage has its verdict.
   pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
-  docs [skill|contract|package|validator|control|setup|critique|hand-in|share|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.

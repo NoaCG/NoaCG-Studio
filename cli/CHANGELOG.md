@@ -30,6 +30,13 @@ changes. To get a control for something that has none, ask the agent to make it 
 `:root`; it appears without a restart. Run `noacg validate` again before saving a graphic
 you tuned: the page shows "Edited since last check" until you do.
 
+You can also point. Click any part of the graphic in the preview and it gets an outline; then
+tell your agent "make this bolder" or "move this up". `noacg preview status <dir>` is the
+command the agent runs to learn what you mean: the element you selected, the values you changed
+on the Tune tab since it last looked, what each field shows and whether the graphic is on air.
+The skill now tells the agent to start the preview while it builds, to read that status before
+acting on "this", and to give you sliders for the values worth nudging.
+
 `noacg save --production` now ends with the steps to take the production to air: open the link,
 press Publish, add the output for your player, press Take on a cue. Name the player with
 `--player obs`, `vmix`, `browser` or `casparcg` to get the steps for it; without it, and in the

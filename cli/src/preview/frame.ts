@@ -2,21 +2,215 @@
 // touched, and nothing here reaches a saved or exported graphic.
 //
 // The preview page and the graphic are two origins on purpose (./server.ts), so the page cannot
-// reach into the frame. While a person drags a control, the page sends the value here and this
-// applies it to the playing graphic; the file is written when the control is let go.
+// reach into the frame. These lines are the graphic's side of the conversation:
+//
+//   - a value arrives while a person drags a control, and is applied to the playing graphic
+//     (the file is written when the control is let go);
+//   - a click selects the element under it, drawn with an outline, so the person can say
+//     "make this bolder" and the agent can read what "this" is (`noacg preview status`);
+//   - what the graphic shows is reported: the selection, each field's value, on air or not.
+//
+// It reads the graphic and never changes it: the outline is two boxes of its own laid over the
+// page, and no function of the graphic is wrapped or replaced.
+
+/** What a click selected, as the agent reads it. */
+export interface Selected {
+  /** A CSS selector that finds the element in the graphic's page. */
+  selector: string;
+  tag: string;
+  /** The text it shows, shortened. */
+  text: string;
+  /** The operator field it shows, when it is one (the element whose id is the field's). */
+  field: { id: string; title: string } | null;
+  /** Its opening tag as the page holds it, to find it in the source. */
+  html: string;
+  /** Where it is, in the graphic's own pixels. */
+  box: { x: number; y: number; width: number; height: number };
+}
+
+/** What the graphic shows right now. */
+export interface Live {
+  /** Null when the graphic has no NoaCG state machine to ask. */
+  onAir: boolean | null;
+  /** State group to the state it is in. */
+  state: Record<string, string> | null;
+  /** Field id to the value its element shows; null for a field with no element. */
+  fields: Record<string, string | null> | null;
+}
+
+export interface Seen {
+  selected: Selected | null;
+  live: Live;
+}
 
 /** Runs in the graphic's frame. Sent as its own source text, so it uses nothing from outside. */
 function frameClient(pageOrigin: string): void {
+  interface Runtime {
+    NOACG_ANIM?: { speed?: number };
+    SPXGCTemplateDefinition?: { DataFields?: Array<{ field?: string; title?: string }> };
+    noacgMachineState?: () => { groups?: Record<string, string> };
+    noacgMachine?: { groups?: Array<{ id: string; initial: string }> };
+  }
+  const runtime = window as unknown as Runtime;
+  const root = document.documentElement;
+  const toPage = (message: object) => window.parent.postMessage({ noacgPreview: 1, ...message }, pageOrigin);
+
+  // ── The outline: two boxes of the preview's own, over the page and out of its way ──
+  const overlay = (): HTMLElement => {
+    const box = document.createElement('div');
+    box.setAttribute('data-noacg-preview', '');
+    box.style.cssText = 'position:fixed;display:none;pointer-events:none;box-sizing:border-box;margin:0;padding:0;border:0;background:none;z-index:2147483647';
+    root.appendChild(box);
+    return box;
+  };
+  const selectedBox = overlay();
+  const hoverBox = overlay();
+  let selected: Element | null = null;
+  let hovered: Element | null = null;
+  /** How much smaller than its own pixels the page shows the graphic: a line stays a line. */
+  let scale = 1;
+  const place = (box: HTMLElement, el: Element | null, style: (px: number) => string) => {
+    if (!el || !el.isConnected) return void (box.style.display = 'none');
+    const r = el.getBoundingClientRect();
+    const px = Math.max(2, Math.round(2 / scale));
+    box.style.display = 'block';
+    box.style.left = `${r.left}px`;
+    box.style.top = `${r.top}px`;
+    box.style.width = `${r.width}px`;
+    box.style.height = `${r.height}px`;
+    box.style.outline = style(px);
+    return px;
+  };
+  const draw = () => {
+    // A dark ring outside the line, so it reads over a bright ground as over a dark one.
+    const px = place(selectedBox, selected, (n) => `${n}px solid #3aa0ff`);
+    selectedBox.style.boxShadow = px ? `0 0 0 ${px * 2}px rgba(0,0,0,.5)` : 'none';
+    place(hoverBox, hovered === selected ? null : hovered, (n) => `${n}px dashed rgba(58,160,255,.85)`);
+  };
+
+  // ── What an element is, in words an agent can find it by ──
+  const fieldTitles = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const f of runtime.SPXGCTemplateDefinition?.DataFields ?? []) if (f && typeof f.field === 'string') out[f.field] = String(f.title ?? f.field);
+    return out;
+  };
+  const selectorOf = (el: Element): string => {
+    const parts: string[] = [];
+    for (let node: Element | null = el; node && node !== root; node = node.parentElement) {
+      const here: Element = node;
+      if (here.id && document.querySelectorAll(`#${CSS.escape(here.id)}`).length === 1) {
+        parts.unshift(`#${CSS.escape(here.id)}`);
+        break;
+      }
+      if (here === document.body) {
+        parts.unshift('body');
+        break;
+      }
+      const tag = here.tagName.toLowerCase();
+      const classes = Array.from(here.classList).slice(0, 2).map((c) => `.${CSS.escape(c)}`).join('');
+      const alike = Array.from(here.parentElement?.children ?? []).filter((c) => c.tagName === here.tagName);
+      parts.unshift(`${tag}${classes}${alike.length > 1 ? `:nth-of-type(${alike.indexOf(here) + 1})` : ''}`);
+    }
+    return parts.join(' > ');
+  };
+  const describe = (el: Element) => {
+    const titles = fieldTitles();
+    let field: { id: string; title: string } | null = null;
+    for (let node: Element | null = el; node && !field; node = node.parentElement) if (node.id && titles[node.id] !== undefined) field = { id: node.id, title: titles[node.id] };
+    const r = el.getBoundingClientRect();
+    const outer = el.outerHTML;
+    return {
+      selector: selectorOf(el),
+      tag: el.tagName.toLowerCase(),
+      text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      field,
+      html: outer.slice(0, outer.indexOf('>') + 1).slice(0, 240),
+      box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+    };
+  };
+  const live = () => {
+    let state: Record<string, string> | null = null;
+    let onAir: boolean | null = null;
+    try {
+      state = typeof runtime.noacgMachineState === 'function' ? (runtime.noacgMachineState().groups ?? null) : null;
+      // The first group is the graphic's lifecycle; off air is the state it starts in.
+      const main = runtime.noacgMachine?.groups?.[0];
+      if (state && main) onAir = state[main.id] !== main.initial;
+    } catch {
+      // A graphic with no machine, or one that threw: nothing is known.
+    }
+    const fields: Record<string, string | null> = {};
+    for (const id of Object.keys(fieldTitles())) {
+      const el = document.getElementById(id);
+      fields[id] = !el ? null : (el instanceof HTMLImageElement ? (el.getAttribute('src') ?? '') : (el.textContent ?? '')).trim().slice(0, 300);
+    }
+    return { onAir, state, fields };
+  };
+
+  // ── Telling the page: at once on a click, and whenever what is shown changes ──
+  // Nothing is said until the page has answered the first hello: it holds the selection made
+  // before this reload, and saying "nothing selected" first would lose it.
+  let paired = false;
+  let last = '';
+  const report = () => {
+    if (!paired) return;
+    if (selected && !selected.isConnected) selected = null;
+    const seen = { selected: selected ? describe(selected) : null, live: live() };
+    const key = JSON.stringify(seen);
+    if (key === last) return;
+    last = key;
+    toPage({ seen });
+  };
+
+  document.addEventListener(
+    'click',
+    (event) => {
+      const el = event.target instanceof Element ? event.target : null;
+      // Empty ground, or the same element again, clears it.
+      selected = !el || el === root || el === document.body || el === selected ? null : el;
+      draw();
+      report();
+    },
+    true,
+  );
+  document.addEventListener('mousemove', (event) => {
+    const el = event.target instanceof Element && event.target !== root && event.target !== document.body ? event.target : null;
+    if (el === hovered) return;
+    hovered = el;
+    draw();
+  });
+  root.addEventListener('mouseleave', () => {
+    hovered = null;
+    draw();
+  });
+  // A timer, not animation frames: an element moves through its entrance, and a pane that is
+  // not in front may be given no frames at all.
+  setInterval(() => {
+    draw();
+    report();
+  }, 250);
+
   window.addEventListener('message', (event) => {
     // Only the page that frames this, never another window or the graphic's own scripts.
     if (event.origin !== pageOrigin || event.source !== window.parent) return;
-    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; speed?: number } | null;
+    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null } | null;
     if (!message || message.noacgPreview !== 1) return;
-    for (const [name, value] of Object.entries(message.vars ?? {})) document.documentElement.style.setProperty(`--${name}`, String(value));
+    for (const [name, value] of Object.entries(message.vars ?? {})) root.style.setProperty(`--${name}`, String(value));
     // The runtime reads the speed each time it builds a timeline, so the next Take uses it.
-    const anim = (window as unknown as { NOACG_ANIM?: { speed?: number } }).NOACG_ANIM;
-    if (typeof message.speed === 'number' && anim) anim.speed = message.speed;
+    if (typeof message.speed === 'number' && runtime.NOACG_ANIM) runtime.NOACG_ANIM.speed = message.speed;
+    if (typeof message.scale === 'number' && message.scale > 0) scale = message.scale;
+    if ('select' in message) {
+      try {
+        selected = message.select ? document.querySelector(message.select) : null;
+      } catch {
+        selected = null; // Not a selector this page can read.
+      }
+      paired = true;
+    }
+    draw();
+    report();
   });
+  toPage({ ready: true });
 }
 
 /** The graphic's HTML with the preview's script added at its end. */

@@ -77,6 +77,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
    interpreter untouched (edit its DATA for different motion).
+   **With a person at the session, let them watch**: `noacg preview ./my-graphic` plays the
+   package on a local page they can press, tune with sliders and click to point at; start it
+   once the folder exists and follow `references/preview.md`.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
@@ -280,6 +283,8 @@ does not apply to a fixed broadcast frame.
   authors resolve it.
 - `references/control.md` - how NoaCG derives the operator surface; the two markup conventions
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
+- `references/preview.md` - the live preview: showing it to the user, reading what they clicked
+  or tuned (`noacg preview status`), and which values to give them as sliders.
 - `references/hand-in.md` - handing in a record when the host saves, not you: the coverage, a
   verdict for every frame, `noacg record --review`.
 - `references/critique.md`, `references/design-notes.md` and `references/share.md` - the three
