@@ -480,7 +480,8 @@ export default function CueRundown({
     draggingRow.current = row.id;
     // A row in the selection carries the whole selection, in its order (docs/CLIP_PLAYBACK_PLAN.md
     // §20.2); any other row moves alone.
-    const carries = range.size > 1 && rowCueIds(rundown, row).every((id) => range.has(id));
+    const rowIds = rowCueIds(rundown, row);
+    const carries = range.size > 1 && rowIds.length > 0 && rowIds.every((id) => range.has(id));
     dragWhat.current = carries ? { cueIds: [...range] } : row.kind === 'cue' ? { cueId: row.cue.id } : { folderId: row.folder.id };
     e.dataTransfer.setData(row.kind === 'cue' ? 'text/noacg-cue' : 'text/noacg-folder', row.kind === 'cue' ? row.cue.id : row.folder.id);
   };
@@ -548,6 +549,9 @@ export default function CueRundown({
   /** The folders a cue could be moved into from its menu: every other folder there is. */
   const otherFolders = (folderId: string | null) => [...rundown.folders.values()].filter((f) => f.id !== folderId);
 
+  /** The held folder, which an add puts its cue in (#3394). */
+  const heldRow = heldFolderRowId === null ? undefined : rundown.rows.find((r) => r.id === heldFolderRowId);
+  const heldFolderId = heldRow?.kind === 'folder' ? heldRow.folder.id : undefined;
   const rangeCount = range.size;
   const selectedCue = cues.find((c) => c.id === selectedCueId);
   const folderCueIds = rangeCount ? [...range] : selectedCue && !selectedCue.folderId ? [selectedCue.id] : [];
@@ -578,7 +582,7 @@ export default function CueRundown({
         // Armed from the + Add menu too, so the question is brought into view where it is asked.
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
-        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
@@ -594,13 +598,13 @@ export default function CueRundown({
       { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id);
+      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId);
       setShows(result.shows);
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
     { id: 'add-http', label: 'HTTP cue', help: 'Sends one web request to a device or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addHttpCue(show.id, selectedCue?.id);
+      const result = addHttpCue(show.id, selectedCue?.id, heldFolderId);
       setShows(result.shows);
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);

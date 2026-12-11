@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneRoleOf, sceneSnapshot, separateSceneGraphics, sceneCopyId } = await import('../src/model/obsScenes.ts');
-const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow } = await import('../src/model/shows.ts');
+const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow, addOscCue, addHttpCue } = await import('../src/model/shows.ts');
 const { readObsScenes } = await import('../src/model/obsScenes.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
@@ -153,4 +153,40 @@ test('AC-8: adding an on-demand graphic to its production again keeps its role, 
     const clock = read().graphics.find((g) => g.name === 'Clock');
     assert.equal(clock.template.html, '<div>new</div>', 'the new design is in');
     assert.deepEqual([clock.id, clock.sceneRole], ['clock', 'on-demand']);
+  }));
+
+test('#3394: an add with a folder held lands its cue last in that folder, in the same write, and is refused where a drop is', () =>
+  withStore([production({
+    folders: [
+      ...production().folders,
+      { id: 'reel', name: 'Reel', mode: 'through', empty: true },
+      { id: 'later', name: 'Later', mode: 'manual', obsScene: true, empty: true },
+    ],
+  })], (stored) => {
+    // A new graphic into a scene: in it, its only user, so no copy; the published scene names it.
+    assert.equal(addGraphicToShow('p1', { name: 'Strap', type: 'lowerThird', fields: [] }, { into: 'score' }).error, null);
+    const strap = read().graphics.find((g) => g.name === 'Strap');
+    assert.deepEqual(read().cues.filter((c) => c.folderId === 'score').map((c) => c.sourceId), [sceneCopyId('lt', 'score', 0), 'clock', 'own', strap.id]);
+    assert.equal(read().graphics.some((g) => g.sceneCopyOf === strap.id), false);
+    assert.ok(obsScenesOf(read()).find((s) => s.id === 'score').graphics.includes('Strap'));
+    // Into a folder made empty: it takes its first cue and loses the mark.
+    const osc = addOscCue('p1', '', undefined, 'later');
+    assert.equal(osc.error, null);
+    assert.equal(read().cues.find((c) => c.id === osc.cueId).folderId, 'later');
+    assert.equal(read().folders.find((f) => f.id === 'later').empty, undefined);
+    // A Play-through folder refuses a graphic, an OSC and an HTTP cue, as a drop does, and nothing is written.
+    const before = stored.get('spx-gfx-shows');
+    assert.match(addGraphicToShow('p1', { name: 'Bug', type: 'lowerThird', fields: [] }, { into: 'reel' }).error, /plays clips and audio files only/);
+    const refused = addHttpCue('p1', undefined, 'reel');
+    assert.match(refused.error, /plays clips and audio files only/);
+    // What the page draws from a refused add is the record as it was.
+    assert.equal(refused.shows.find((s) => s.id === 'p1').cues.length, read().cues.length);
+    assert.match(addOscCue('p1', '', undefined, 'reel').error, /plays clips and audio files only/);
+    // A folder gone meanwhile is said as such.
+    assert.equal(addHttpCue('p1', undefined, 'gone').error, 'That folder is no longer in the rundown.');
+    assert.equal(stored.get('spx-gfx-shows'), before);
+    // With no folder held an add appends at the end, in none, as before.
+    const http = addHttpCue('p1');
+    assert.equal(read().cues.at(-1).id, http.cueId);
+    assert.equal(read().cues.at(-1).folderId, undefined);
   }));
