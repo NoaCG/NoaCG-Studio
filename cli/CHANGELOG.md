@@ -10,6 +10,12 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- `noacg preview`: on the Tune tab, a small value (a grain of `0.035`, a letter-spacing of
+  `-0.02em`) gets a slider of its own size. It used to get the same slider as a value near 1,
+  which passed it in two steps and could not hold its third decimal.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your

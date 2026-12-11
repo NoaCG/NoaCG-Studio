@@ -180,6 +180,13 @@ export function parseNumber(value: string): NumberValue | null {
 export function sliderRange(n: NumberValue): { min: number; max: number; step: number } {
   const v = Math.abs(n.value);
   const up = (floor: number, factor: number) => Math.max(floor, Math.ceil(v * factor));
+  // A small fraction (a letter-spacing of -0.02em, a grain of 0.035) gets a slider of its own
+  // size. The usual one would pass it in two steps and could not hold its third decimal.
+  const fraction = (usual: { max: number; step: number }): { max: number; step: number } => {
+    if (v === 0 || v >= 0.1) return usual;
+    const size = Math.max(0.001, 10 ** Math.floor(Math.log10(v)));
+    return { max: +(size * 20).toPrecision(1), step: +(size / 10).toPrecision(1) };
+  };
   const range = ((): { max: number; step: number } => {
     switch (n.unit) {
       case 'px': return { max: up(100, 3), step: 1 };
@@ -188,10 +195,10 @@ export function sliderRange(n: NumberValue): { min: number; max: number; step: n
       case 'vw': return { max: up(100, 2), step: 0.5 };
       case 'deg': return { max: up(180, 2), step: 1 };
       case 'ms': return { max: up(2000, 3), step: 10 };
-      case 's': return { max: up(2, 3), step: 0.01 };
+      case 's': return fraction({ max: up(2, 3), step: 0.01 });
       case 'em':
-      case 'rem': return { max: up(4, 3), step: 0.01 };
-      default: return Number.isInteger(n.value) && v > 10 ? { max: up(100, 2), step: 1 } : { max: up(2, 2), step: 0.01 };
+      case 'rem': return fraction({ max: up(4, 3), step: 0.01 });
+      default: return Number.isInteger(n.value) && v > 10 ? { max: up(100, 2), step: 1 } : fraction({ max: up(2, 2), step: 0.01 });
     }
   })();
   // A value below zero, or an angle, may go either way; everything else starts at nothing.

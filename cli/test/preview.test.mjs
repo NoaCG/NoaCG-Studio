@@ -433,7 +433,11 @@ test('the style contract is read as its values, their labels and the control eac
   assert.deepEqual(controlFor('#fff8'), { kind: 'color', hex: '#ffffff', alpha: 0x88 / 255, form: 'hex' });
   assert.deepEqual(controlFor('12px'), { kind: 'number', value: 12, unit: 'px', min: 0, max: 100, step: 1 });
   assert.deepEqual(controlFor('1.4'), { kind: 'number', value: 1.4, unit: '', min: 0, max: 3, step: 0.01 });
-  assert.deepEqual(controlFor('-0.02em'), { kind: 'number', value: -0.02, unit: 'em', min: -4, max: 4, step: 0.01 });
+  // A small fraction gets a slider of its own size, so it can be nudged and keeps its decimals.
+  assert.deepEqual(controlFor('-0.02em'), { kind: 'number', value: -0.02, unit: 'em', min: -0.2, max: 0.2, step: 0.001 });
+  assert.deepEqual(controlFor('0.035'), { kind: 'number', value: 0.035, unit: '', min: 0, max: 0.2, step: 0.001 });
+  assert.deepEqual(controlFor('0.15'), { kind: 'number', value: 0.15, unit: '', min: 0, max: 2, step: 0.01 });
+  assert.deepEqual(controlFor('0'), { kind: 'number', value: 0, unit: '', min: 0, max: 2, step: 0.01 });
   assert.deepEqual(controlFor('350ms'), { kind: 'number', value: 350, unit: 'ms', min: 0, max: 2000, step: 10 });
   // Not one number or one colour: text, which only the agent changes.
   for (const text of ['"Inter", Arial, sans-serif', 'calc(16px * var(--scale))', '0 4px 12px rgba(0,0,0,.4)', 'none', 'var(--accent)', 'hsl(20 80% 50%)']) {
