@@ -302,3 +302,41 @@ Decisions made while building:
 
 Not checked: Safari and Firefox (the browser pane and the tests are Chromium); a symlink refusal
 on Windows, where making one needs a privilege (the test runs on Linux and macOS).
+
+### After phase 2 (Tune)
+
+Built: the Tune tab (`cli/src/preview/page.ts`), the reader and writer (`cli/src/preview/tune.ts`),
+the write route and Undo (`cli/src/preview/server.ts`), and the lines the preview adds to the
+graphic's page as it serves it (`cli/src/preview/frame.ts`). Tests: `cli/test/preview.test.mjs`,
+`scripts/preview-tune-parity.test.mjs`, and a tuned value followed by `validate` in the bridge
+walk of `cli/test/smoke.test.mjs`.
+
+How it differs from the decisions above, and why:
+
+- A value written from the page does not reload the graphic. The frame already shows it (the
+  page sent it while the control moved), and a reload would replay the entrance on every nudge.
+  An edit from outside still reloads, and the reloaded graphic reads the tuned file.
+- Undo is kept by the server, not the page, so it survives a page reload and works from a
+  second window. It steps back only while the file still holds what the preview wrote.
+- Controls and Tune are two tabs in one place. The graphic stays in view above both. A narrow
+  pane has no room for both at once, and one layout is one thing to verify.
+- The parity test compares the two readers on the `:root` block every catalog design is built
+  with (`rootVarsCss`), for each style family's tokens, and on hand-written shapes: 30
+  stylesheets and over 300 declarations. It does not assemble all 500 catalog designs, which
+  needs a browser and belongs to the factory tier.
+- A tuned value sets "Edited since last check" at once, which closes the two-second gap noted
+  after phase 1.
+
+What phase 3 must allow for:
+
+- `frame.ts` is where the graphic's side of the preview lives: the click mark and the outline
+  belong there, reporting to the page with `postMessage` to the page's origin only. The page
+  then tells the server, with the same secret a tune write presents.
+- The server already holds what `preview status` has to return for tuned values: `history` has
+  name, from and to. Status must not empty it, since Undo reads it. Keep a separate mark of how
+  far the agent has read.
+- Field values and the on air state live in the graphic's frame and in the panel's storage,
+  neither of which the server can read. The frame has to report them.
+
+Not checked: a stylesheet other than `css/template.css` (a package that keeps its contract
+elsewhere gets an empty Tune tab); touch input on the sliders.

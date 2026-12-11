@@ -1,0 +1,104 @@
+// gate: build
+// guards: cli/src/preview/tune.ts, src/model/cssVars.ts, src/templates/shared/base.ts, src/model/themeTokens.ts
+//
+// THE PREVIEW'S TUNE CONTROLS READ THE STYLE CONTRACT AS THE STUDIO DOES
+// (docs/work-specs/graphic-creator-in-claude-code/spec.md, decision 7 and AC-3).
+//
+// `noacg preview` offers a control for each custom property of a stylesheet's first `:root`
+// block. The CLI cannot import the studio's reader (`listCssVariables`): `cli/` imports nothing
+// from `src/`, and its licence depends on that split. So the CLI has a reader of its own, and
+// this test is what keeps the two from drifting: the same names and the same values, in the same
+// order, on the `:root` block every catalog design is built with (`rootVarsCss`), for every
+// style family's tokens, and on the shapes a hand or an agent writes. It also holds the write:
+// a value the CLI writes back is the value the studio then reads, and its colour helper formats
+// as the studio's does.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+async function load(entry) {
+  const bundle = await rolldown({ input: entry, platform: 'neutral', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  return import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
+}
+
+const { listCssVariables, getCssVariable, parseCssColor, formatCssColor } = await load(path.join(projectRoot, 'src/model/cssVars.ts'));
+const { rootVarsCss } = await load(path.join(projectRoot, 'src/templates/shared/base.ts'));
+const { FAMILY_TOKENS, TOKEN_VARS } = await load(path.join(projectRoot, 'src/model/themeTokens.ts'));
+const { fontStack, fontById } = await load(path.join(projectRoot, 'src/model/fonts.ts'));
+const { readRootVars, writeRootVar, parseColor, formatColor, controlFor } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
+
+/** A stylesheet that reads every theme token, so the block declares all of them. */
+const readsEveryToken = `.x { ${Object.values(TOKEN_VARS).map((name, i) => `--r${i}: var(${name});`).join(' ')} }`;
+
+const palettes = [
+  { accent: '#f6a623', text: '#ffffff', textDim: 'rgba(183,188,196,0.95)', panel: 'rgba(12, 60, 110, 0.94)' },
+  { accent: '#0cf', text: 'rgb(255, 255, 255)', textDim: '#b7bcc4f2', panel: '#101820' },
+];
+const sheets = [];
+for (const [family, tokens] of Object.entries(FAMILY_TOKENS)) {
+  for (const palette of palettes) {
+    for (const fontId of ['inter', 'anton', 'oswald']) {
+      const o = { palette, typeScale: 1, fontId };
+      sheets.push([`${family}/${fontId}`, `${rootVarsCss(o, fontStack(fontById(fontId)), 1.4, { tokens, consumerCss: readsEveryToken })}\n\n${readsEveryToken}\n`]);
+    }
+  }
+  sheets.push([`${family}/no type scale`, rootVarsCss({ palette: palettes[0], typeScale: 1, fontId: 'inter' }, '"Inter", Arial, sans-serif', 1, { typeScale: false })]);
+}
+// What a hand or an agent writes: one line, no last semicolon, a value on its own line, rules
+// before the block, a second block, and none at all.
+sheets.push(
+  ['one line', ':root{--accent:#f00;--scale:1}'],
+  ['no last semicolon', '.a { color: red; }\n:root {\n  --accent: #f00;\n  --gap: 12px\n}\n'],
+  ['value on its own line', ':root {\n  --panel-shadow:\n    0 14px 40px rgba(0, 0, 0, 0.30);\n  --scale: 1;\n}'],
+  ['two blocks', ':root { --a: 1; }\n.x { --b: 2; }\n:root { --c: 3; }'],
+  ['no block', '.graphic { --a: 1; }'],
+  ['empty', ''],
+);
+
+test('the preview reads the same names and values from :root as the studio, in the same order', () => {
+  assert.ok(sheets.length >= 20, `${sheets.length} stylesheets`);
+  let declared = 0;
+  for (const [label, css] of sheets) {
+    const studio = listCssVariables(css);
+    declared += studio.length;
+    assert.deepEqual(readRootVars(css).map(({ name, value }) => ({ name, value })), studio, label);
+  }
+  assert.ok(declared > 300, `${declared} declarations compared`);
+});
+
+test('a value the preview writes is the value the studio then reads, and nothing else moves', () => {
+  let written = 0;
+  for (const [label, css] of sheets) {
+    for (const { name, value } of listCssVariables(css)) {
+      const control = controlFor(value);
+      if (control.kind === 'text') {
+        assert.equal(writeRootVar(css, name, 'anything'), null, `${label} --${name}: text is not written from the page`);
+        continue;
+      }
+      const next = control.kind === 'color' ? 'rgba(1, 2, 3, 0.5)' : `${control.value + 1}${control.unit}`;
+      const done = writeRootVar(css, name, next);
+      assert.ok(done, `${label} --${name}`);
+      assert.equal(getCssVariable(done.css, name), next, `${label} --${name}`);
+      assert.deepEqual(listCssVariables(done.css).filter((v) => v.name !== name), listCssVariables(css).filter((v) => v.name !== name), `${label} --${name}: the others`);
+      assert.equal(done.css.length - css.length, next.length - value.length, `${label} --${name}: only the value's own bytes`);
+      written++;
+    }
+  }
+  assert.ok(written > 100, `${written} writes checked`);
+});
+
+test('a colour is read and written back as the studio reads and writes it', () => {
+  for (const value of ['#f6a623', '#0cf', '#b7bcc4f2', '#0cf8', 'rgb(255, 255, 255)', 'rgba(12, 60, 110, 0.94)', 'rgba(183,188,196,0.95)', 'rgb(12 60 110 / 50%)', 'rgb(100%, 0%, 50%)']) {
+    const studio = parseCssColor(value);
+    assert.deepEqual(parseColor(value), studio, value);
+    assert.equal(formatColor(parseColor(value)), formatCssColor(studio), value);
+  }
+  for (const value of ['red', 'hsl(20 80% 50%)', '0 4px 12px rgba(0,0,0,.4)', 'var(--accent)', '#12345']) assert.equal(parseColor(value), null, value);
+});

@@ -21,7 +21,9 @@ import { UsageError } from '../output.js';
 import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
-import { FRAME_FEATURES, previewPage } from './page.js';
+import { withFrameClient } from './frame.js';
+import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
+import { controlFor, readRootVars, readSpeed, SPEED_RANGE, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -30,6 +32,9 @@ const DEFAULT_PREVIEW_PORT = 4310;
 export const DEFAULT_IDLE_MS = 30 * 60_000;
 const PANEL = 'controlpanel.html';
 const MANIFEST = /\.ograf\.json$/i;
+/** Where the values a person tunes live: the style contract and the animation data. */
+const STYLE = 'css/template.css';
+const SCRIPT = 'js/template.js';
 const BASE_HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 /** Scaffold writes sources and manifest together; a source this much newer was edited after. */
 const EDIT_TOLERANCE_MS = 2_000;
@@ -237,6 +242,22 @@ function send(res: ServerResponse, status: number, body: string, type = 'text/pl
   res.end(body);
 }
 
+/** A small JSON object from a request body, or null: too big, not JSON, or not an object. */
+async function jsonBody(req: IncomingMessage, cap = 2048): Promise<Record<string, unknown> | null> {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return null;
+  let text = '';
+  for await (const chunk of req) {
+    text += String(chunk);
+    if (text.length > cap) return null;
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The file a request path names inside the package, or null when it must not be served: a path
  * that climbs out, a hidden file or folder, or anything reached through a symlink. The last is
@@ -314,6 +335,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const stateDir = options.stateDir ?? previewStateDir();
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
   const token = randomBytes(24).toString('hex');
+  // A second secret, for the page alone: it is in the page's own HTML, which the graphic's
+  // origin cannot read. The registry's token stops the server; this one writes a tuned value.
+  const tuneToken = randomBytes(24).toString('hex');
   const streams = new Set<ServerResponse>();
   let lastActive = Date.now();
   let pageOrigin = '';
@@ -348,6 +372,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         ].join('; '),
       });
       if (req.method === 'HEAD') return void res.end();
+      // The graphic's own page carries the preview's few lines (./frame.ts); the file does not.
+      if (path.relative(pkg.root, file) === pkg.entry) return void res.end(withFrameClient(await fs.readFile(file, 'utf8'), pageOrigin));
       createReadStream(file).on('error', () => res.destroy()).pipe(res);
     })().catch(() => res.destroy());
   });
@@ -368,7 +394,16 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         res.once('finish', () => void close());
         return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
       }
+      if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
+        const presented = req.headers['x-noacg-tune-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
+        const body = await jsonBody(req);
+        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        const done = await inTurn(() => (pathname === '/tune' ? tune(body) : undoTune()));
+        return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
+      }
       if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
+      if (pathname === '/tune') return send(res, 200, JSON.stringify(await tuneState()), 'application/json; charset=utf-8');
       if (pathname === '/') {
         await reread();
         // The frames may be framed by this address only, so `localhost` has to become it.
@@ -379,7 +414,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
           height: pkg.height,
           graphicUrl: `${contentOrigin}/${encodeURIComponent(pkg.entry)}`,
           panelUrl: existsSync(path.join(pkg.root, PANEL)) ? `${contentOrigin}/${PANEL}` : null,
-          edited: await editedSinceCheck(pkg),
+          edited: await edited(),
+          contentOrigin,
+          tuneToken,
         });
         // The page frames the second origin and nothing else, and loads nothing from anywhere.
         return send(res, 200, html, 'text/html; charset=utf-8', {
@@ -405,6 +442,84 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     })().catch(() => res.destroy());
   });
 
+  // ── Tune: a value written from the page into the package's own files ──
+  //
+  // The one place this server writes into the package, and all it can write is the value of a
+  // `:root` variable that is already declared, or the animation data's speed (./tune.ts holds the
+  // grammar). It never creates a file: both targets are read first, through the same check that
+  // refuses a symlink or a path out of the package.
+  const writing = new Set<string>();
+  /** One write at a time: each reads the file, changes a value and writes it back whole. */
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const mine = turn.then(work, work);
+    turn = mine.catch(() => undefined);
+    return mine;
+  };
+  /** A value was written from a page after the last check; the manifest's time cannot say so. */
+  let tunedSinceCheck = false;
+  /** Changes Undo can step back through, oldest first. */
+  const history: Array<{ rel: string; name: string; from: string; to: string }> = [];
+  const edited = async () => tunedSinceCheck || (await editedSinceCheck(pkg));
+  const source = async (rel: string): Promise<{ file: string; text: string } | null> => {
+    const file = await packageFile(pkg.root, `/${rel}`);
+    return file ? { file, text: await fs.readFile(file, 'utf8') } : null;
+  };
+  const tuneState = async (): Promise<TuneState> => {
+    const [style, script] = await Promise.all([source(STYLE), source(SCRIPT)]);
+    const speed = script ? readSpeed(script.text) : null;
+    return {
+      vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlFor(v.value) })) : [],
+      speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
+      undo: history.length,
+    };
+  };
+  /** Replace one value in one file. The watcher is told to look away for the length of the write. */
+  const put = async (rel: string, name: string, value: string): Promise<{ ok: true; name: string; from: string; to: string } | { ok: false; error: string }> => {
+    const found = await source(rel);
+    if (!found) return { ok: false, error: `This package has no ${rel}.` };
+    // By the file, not the name: a stylesheet may well declare a `--speed` of its own.
+    const speed = rel === SCRIPT;
+    const next = speed ? writeSpeed(found.text, Number(value)) : writeRootVar(found.text, name, value);
+    if (!next) return { ok: false, error: speed ? 'Not a speed this graphic can take.' : `--${name} is not declared in :root, or "${value}" is not a value of its kind.` };
+    const text = 'css' in next ? next.css : next.js;
+    const done = { ok: true as const, name, from: String(next.from), to: speed ? String(readSpeed(text)) : value.trim() };
+    if (text === found.text) return done;
+    writing.add(rel);
+    try {
+      await fs.writeFile(found.file, text, 'utf8');
+      // Events for this write that arrive late compare equal to this and are dropped.
+      const now = signature(rel);
+      if (now) seen.set(rel, now);
+    } finally {
+      writing.delete(rel);
+    }
+    tunedSinceCheck = true;
+    say({ graphic: false, panel: false, edited: true, page: false, tuned: true });
+    return done;
+  };
+  const tune = async (body: Record<string, unknown>) => {
+    const target = typeof body.speed === 'number' ? { rel: SCRIPT, name: 'speed', value: String(body.speed) } : typeof body.name === 'string' && typeof body.value === 'string' ? { rel: STYLE, name: body.name, value: body.value } : null;
+    if (!target) return { ok: false as const, error: 'Expected { name, value } or { speed }.' };
+    const done = await put(target.rel, target.name, target.value);
+    if (done.ok && done.from !== done.to) history.push({ rel: target.rel, name: target.name, from: done.from, to: done.to });
+    return done;
+  };
+  const undoTune = async () => {
+    const last = history.pop();
+    if (!last) return { ok: false as const, error: 'Nothing to undo.' };
+    // Stepped back only while the file still holds what this preview wrote: an edit made since
+    // (the agent's, or a hand's) is not this preview's to overwrite.
+    const state = await tuneState();
+    const speed = last.rel === SCRIPT;
+    const current = speed ? (state.speed ? String(state.speed.value) : null) : (state.vars.find((v) => v.name === last.name)?.value ?? null);
+    if (current !== last.to) {
+      say({ graphic: false, panel: false, edited: await edited(), page: false, tuned: true });
+      return { ok: false as const, error: `${speed ? 'The speed' : `--${last.name}`} was changed since, so it was left as it is.` };
+    }
+    return put(last.rel, last.name, last.from);
+  };
+
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
   // Next to the page's port when that is free, so the pair reads as one thing in a browser's history.
   const contentPort = await listen(content, port < 65535 ? port + 1 : undefined);
@@ -412,6 +527,12 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   contentOrigin = `http://127.0.0.1:${contentPort}`;
 
   // ── Follow the folder ──
+  /** What every open page is told. `tuned`: a value was written from a page, and the graphic
+   *  already shows it, so nothing reloads. */
+  const say = (change: { graphic: boolean; panel: boolean; edited: boolean; page: boolean; tuned: boolean }) => {
+    const line = `data: ${JSON.stringify(change)}\n\n`;
+    for (const stream of streams) stream.write(line);
+  };
   let pending: NodeJS.Timeout | null = null;
   let graphicChanged = false;
   let panelChanged = false;
@@ -421,25 +542,23 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     graphicChanged = panelChanged = false;
     if (streams.size === 0) return;
     // `page`: the frame's size, name or address changed, so the page around it has to be built again.
-    void Promise.all([reread(), editedSinceCheck(pkg)]).then(([page, edited]) => {
-      const line = `data: ${JSON.stringify({ ...change, edited, page })}\n\n`;
-      for (const stream of streams) stream.write(line);
-    });
+    void Promise.all([reread(), edited()]).then(([page, isEdited]) => say({ ...change, edited: isEdited, page, tuned: false }));
   };
   // One write reaches a watcher as several events, some of them late and some naming the folder
   // the file is in. A file is announced when its size or time is not what was last announced.
   const seen = new Map<string, string>();
-  const changed = (rel: string): boolean => {
-    let signature = 'gone';
+  const signature = (rel: string): string | null => {
     try {
       const stat = statSync(path.join(pkg.root, ...rel.split('/')));
-      if (stat.isDirectory()) return false;
-      signature = `${stat.size}:${stat.mtimeMs}`;
+      return stat.isDirectory() ? null : `${stat.size}:${stat.mtimeMs}`;
     } catch {
-      // Removed: that is a change too, once.
+      return 'gone'; // Removed: that is a change too, once.
     }
-    if (seen.get(rel) === signature) return false;
-    seen.set(rel, signature);
+  };
+  const changed = (rel: string): boolean => {
+    const now = signature(rel);
+    if (now === null || seen.get(rel) === now) return false;
+    seen.set(rel, now);
     return true;
   };
   let watcher: FSWatcher | null = null;
@@ -451,7 +570,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       // and the manifest's time is the time of the last check. The docs change nothing shown.
       const generated = isGeneratedFile(rel);
       if (generated ? rel !== PANEL && !MANIFEST.test(rel) : !watched(pkg.root, rel)) return;
-      if (!changed(rel)) return;
+      // A value this server is writing right now: the page that asked already shows it.
+      if (writing.has(rel) || !changed(rel)) return;
+      if (MANIFEST.test(rel)) tunedSinceCheck = false;
       if (rel === PANEL) panelChanged = true;
       else if (!generated) graphicChanged = true;
       // An agent's edit and a validate both write several files in a burst: one reload for it.

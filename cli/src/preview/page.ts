@@ -1,14 +1,18 @@
-// The page `noacg preview` serves: the graphic over a ground, and the package's own generated
-// control panel beside it. It has no controls of its own for fields or playout. The panel is the
-// one NoaCG generated for this graphic, so what a person presses here is what an operator gets
-// (docs/work-specs/graphic-creator-in-claude-code/spec.md, decision 6).
+// The page `noacg preview` serves: the graphic over a ground, and beside it two things to press.
+// "Controls" is the package's own generated control panel, in a frame: it is the one NoaCG
+// generated for this graphic, so what a person presses here is what an operator gets. "Tune" is
+// this page's own: a control for each value the graphic's style contract declares, written
+// straight back to the package's files (docs/work-specs/graphic-creator-in-claude-code/spec.md,
+// decisions 6 to 9).
 //
-// The page cannot reach into either frame: they live on a second origin (./server.ts). It only
-// sizes them, paints the ground behind the graphic, and reloads a frame when its files change.
-// A reloaded graphic announces itself on the control channel and the panel replays the field
-// values and the state it was in, so an edit shows without losing where the person was.
+// The page cannot reach into either frame: they live on a second origin (./server.ts). It sizes
+// them, paints the ground behind the graphic, reloads a frame when its files change, and sends
+// the graphic a value while a control is being dragged (./frame.ts receives it). A reloaded
+// graphic announces itself on the control channel and the panel replays the field values and the
+// state it was in, so an edit shows without losing where the person was.
 
 import { CHECKER, GROUND_PLATES } from '../screenshot.js';
+import type { TuneControl } from './tune.js';
 
 export interface PreviewPageConfig {
   name: string;
@@ -19,6 +23,10 @@ export interface PreviewPageConfig {
   panelUrl: string | null;
   /** Sources edited after the last `noacg validate`: the panel is from that check. */
   edited: boolean;
+  /** The origin the two frames are served from. */
+  contentOrigin: string;
+  /** What a write from this page has to present (./server.ts). */
+  tuneToken: string;
 }
 
 /** The grounds a graphic is looked at over, the same ones `noacg screenshot --background` paints. */
@@ -38,11 +46,27 @@ const FRAME_ALLOW = `allow="${FRAME_FEATURES.join('; ')}"`;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+interface ClientConfig {
+  width: number;
+  height: number;
+  grounds: Record<string, string>;
+  contentOrigin: string;
+  tuneToken: string;
+}
+
+/** What `GET /tune` answers (./server.ts tuneState). Declared here because the page reads it. */
+export interface TuneState {
+  vars: Array<{ name: string; value: string; label: string; control: TuneControl }>;
+  speed: { value: number; min: number; max: number; step: number } | null;
+  /** How many changes Undo can still step back through. */
+  undo: number;
+}
+
 /**
  * Runs in the page. It is written here as a function and sent as its own source text, so it is
  * type-checked with the rest of the CLI; it therefore uses nothing from outside its own body.
  */
-function previewClient(config: { width: number; height: number; grounds: Record<string, string> }): void {
+function previewClient(config: ClientConfig): void {
   const byId = (id: string) => document.getElementById(id) as HTMLElement;
   const stage = byId('stage');
   const holder = byId('holder');
@@ -50,6 +74,15 @@ function previewClient(config: { width: number; height: number; grounds: Record<
   const ground = byId('ground');
   const graphic = byId('graphic') as HTMLIFrameElement;
   const panel = document.getElementById('panel') as HTMLIFrameElement | null;
+  const remember = (key: string, value?: string): string | null => {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch {
+      // Storage refused: the choice lasts for this visit.
+    }
+    return null;
+  };
 
   // The graphic keeps its authored pixel size and is scaled as one picture, so a 1920 frame in a
   // narrow pane is the same layout an output shows, only smaller.
@@ -63,28 +96,165 @@ function previewClient(config: { width: number; height: number; grounds: Record<
   new ResizeObserver(fit).observe(stage);
   fit();
 
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ground]'));
+  const swatches = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ground]'));
   const paint = (id: string) => {
     const known = config.grounds[id] ? id : 'checker';
     ground.style.background = config.grounds[known];
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.ground === known));
-    try {
-      localStorage.setItem('noacg-preview-ground', known);
-    } catch {
-      // Storage refused: the choice lasts for this visit.
-    }
+    for (const button of swatches) button.setAttribute('aria-pressed', String(button.dataset.ground === known));
+    remember('noacg-preview-ground', known);
   };
-  for (const button of buttons) {
+  for (const button of swatches) {
     button.style.background = config.grounds[button.dataset.ground ?? ''];
     button.addEventListener('click', () => paint(button.dataset.ground ?? 'checker'));
   }
-  let saved = 'checker';
-  try {
-    saved = localStorage.getItem('noacg-preview-ground') ?? 'checker';
-  } catch {
-    // As above.
-  }
-  paint(saved);
+  paint(remember('noacg-preview-ground') ?? 'checker');
+
+  // ── Controls and Tune share the side: one is shown at a time ──
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tab]'));
+  const show = (id: string) => {
+    const known = id === 'tune' ? 'tune' : 'controls';
+    for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.tab === known));
+    byId('controls').hidden = known !== 'controls';
+    byId('tune').hidden = known !== 'tune';
+    byId('undo').hidden = known !== 'tune';
+    remember('noacg-preview-tab', known);
+  };
+  for (const tab of tabs) tab.addEventListener('click', () => show(tab.dataset.tab ?? 'controls'));
+  show(remember('noacg-preview-tab') ?? 'controls');
+
+  // ── Tune ──
+  const rows = byId('tune-rows');
+  const undo = byId('undo') as HTMLButtonElement;
+  /** A value to the playing graphic, ahead of the file: what a drag shows while it is held. */
+  const toGraphic = (message: { vars?: Record<string, string>; speed?: number }) =>
+    graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
+  const send = async (path: string, body: unknown): Promise<boolean> => {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    // Refused or failed: back to what the file really holds, in the rows and in the graphic.
+    if (!res || !res.ok) void refresh(true);
+    return Boolean(res && res.ok);
+  };
+  const trim = (n: number) => (Math.abs(n) < 1 ? +n.toFixed(4) : +n.toFixed(2));
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, children: Array<Node | string> = []): HTMLElementTagNameMap[K] => {
+    const node = document.createElement(tag);
+    Object.assign(node, props);
+    node.append(...children);
+    return node;
+  };
+
+  /** A slider with the number box beside it. `live` runs while it moves, `keep` when it is let go. */
+  const numberControl = (key: string, n: { value: number; min: number; max: number; step: number }, unit: string, live: (v: number) => void, keep: (v: number) => void) => {
+    const range = el('input', { type: 'range', min: String(n.min), max: String(n.max), step: String(n.step), value: String(n.value) });
+    const box = el('input', { type: 'number', step: String(n.step), value: String(n.value) });
+    range.dataset.key = `${key}:range`;
+    box.dataset.key = `${key}:box`;
+    range.setAttribute('aria-label', key);
+    box.setAttribute('aria-label', `${key} value`);
+    range.addEventListener('input', () => {
+      box.value = String(trim(Number(range.value)));
+      live(Number(range.value));
+    });
+    range.addEventListener('change', () => keep(Number(range.value)));
+    box.addEventListener('change', () => {
+      const v = Number(box.value);
+      if (box.value === '' || !Number.isFinite(v)) return void refresh(true);
+      range.value = String(v);
+      live(v);
+      keep(v);
+    });
+    return el('div', { className: 'ctl' }, [range, box, el('span', { className: 'unit' }, [unit])]);
+  };
+
+  const colorControl = (name: string, c: { hex: string; alpha: number; form: 'hex' | 'rgb' }) => {
+    const swatch = el('input', { type: 'color', value: c.hex });
+    swatch.dataset.key = `${name}:color`;
+    swatch.setAttribute('aria-label', name);
+    const readout = el('span', { className: 'unit' });
+    let alpha = c.alpha;
+    // Written back in the form it came in: an opaque hex stays hex, a see-through one is rgba().
+    const value = () => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(swatch.value.slice(i, i + 2), 16));
+      if (alpha < 1) return `rgba(${r}, ${g}, ${b}, ${+alpha.toFixed(3)})`;
+      return c.form === 'rgb' ? `rgb(${r}, ${g}, ${b})` : swatch.value;
+    };
+    // Shown short, as a person says it: the colour and how solid it is.
+    const say = () => (readout.textContent = alpha < 1 ? `${swatch.value} ${Math.round(alpha * 100)}%` : swatch.value);
+    const live = () => {
+      say();
+      toGraphic({ vars: { [name]: value() } });
+    };
+    const keep = () => void send('/tune', { name, value: value() });
+    swatch.addEventListener('input', live);
+    swatch.addEventListener('change', keep);
+    say();
+    const parts: Node[] = [swatch];
+    // A colour written with an alpha keeps a control for it; a plain hex has none to lose.
+    if (c.alpha < 1 || c.form === 'rgb') {
+      const opacity = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(c.alpha), title: 'Opacity' });
+      opacity.dataset.key = `${name}:alpha`;
+      opacity.setAttribute('aria-label', `${name} opacity`);
+      opacity.addEventListener('input', () => {
+        alpha = Number(opacity.value);
+        live();
+      });
+      opacity.addEventListener('change', keep);
+      parts.push(opacity);
+    }
+    parts.push(readout);
+    return el('div', { className: 'ctl' }, parts);
+  };
+
+  const row = (label: string, name: string, control: Node) =>
+    el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: label || name }, [label || name]), ...(label && name ? [el('code', {}, [name])] : [])]), control]);
+
+  // Rows are never rebuilt under a finger: that would drop the drag. They catch up when it lifts.
+  let held = false;
+  let behind = false;
+  const lift = () => {
+    held = false;
+    if (behind) void refresh(false);
+  };
+  rows.addEventListener('pointerdown', () => (held = true));
+  window.addEventListener('pointerup', lift);
+  window.addEventListener('pointercancel', lift);
+
+  const render = (state: TuneState) => {
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
+    const made: Node[] = state.vars.map((v) => {
+      const name = `--${v.name}`;
+      const label = v.label ? v.label[0].toUpperCase() + v.label.slice(1) : '';
+      if (v.control.kind === 'color') return row(label, name, colorControl(v.name, v.control));
+      if (v.control.kind === 'number') {
+        const unit = v.control.unit;
+        const text = (n: number) => `${trim(n)}${unit}`;
+        return row(label, name, numberControl(v.name, v.control, unit, (n) => toGraphic({ vars: { [v.name]: text(n) } }), (n) => void send('/tune', { name: v.name, value: text(n) })));
+      }
+      // Anything else is the agent's to change: shown, so the person can name it.
+      return row(label, name, el('div', { className: 'ctl text' }, [v.value]));
+    });
+    if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic({ speed: n }), (n) => void send('/tune', { speed: n }))));
+    if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
+    rows.replaceChildren(...made);
+    undo.disabled = state.undo === 0;
+    if (focused) rows.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
+  };
+
+  /** Read the values again. `push` also sends them to the graphic: after a change made elsewhere
+   *  that did not reload it (another window's slider, an undo). */
+  const refresh = async (push: boolean) => {
+    const res = await fetch('/tune').catch(() => null);
+    if (!res || !res.ok) return;
+    const state = (await res.json()) as TuneState;
+    behind = held;
+    if (!held) render(state);
+    if (push) toGraphic({ vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), ...(state.speed ? { speed: state.speed.value } : {}) });
+  };
+  undo.addEventListener('click', () => void send('/tune/undo', {}));
+  void refresh(false);
 
   const edited = byId('edited');
   const lost = byId('lost');
@@ -110,21 +280,24 @@ function previewClient(config: { width: number; height: number; grounds: Record<
     }, 3000);
   };
   events.onmessage = (message) => {
-    const change = JSON.parse(String(message.data)) as { graphic: boolean; panel: boolean; edited: boolean; page: boolean };
+    const change = JSON.parse(String(message.data)) as { graphic: boolean; panel: boolean; edited: boolean; page: boolean; tuned: boolean };
     edited.hidden = !change.edited;
     // A new size, name or file for the graphic, or the first panel a validate writes, changes the
     // page's own layout. The panel keeps its values and state across the reload (it stores them).
     if (change.page || (change.panel && !panel)) return location.reload();
     if (change.graphic) reload(graphic);
     if (change.panel) reload(panel);
+    // An edit may have added, removed or changed a value; a tuned one is already in the file.
+    if (change.graphic || change.tuned) void refresh(change.tuned);
   };
 }
 
 export function previewPage(config: PreviewPageConfig): string {
   const grounds = Object.fromEntries(GROUNDS.map((g) => [g.id, g.css]));
-  const data = JSON.stringify({ width: config.width, height: config.height, grounds }).replace(/</g, '\\u003c');
+  const client: ClientConfig = { width: config.width, height: config.height, grounds, contentOrigin: config.contentOrigin, tuneToken: config.tuneToken };
+  const data = JSON.stringify(client).replace(/</g, '\\u003c');
   const name = escapeHtml(config.name);
-  const side = config.panelUrl
+  const controls = config.panelUrl
     ? `<iframe id="panel" title="Controls" ${FRAME_ALLOW} src="${escapeHtml(config.panelUrl)}"></iframe>`
     : `<p class="empty">Run <code>noacg validate</code> on this folder to get its controls.</p>`;
   return `<!doctype html>
@@ -137,7 +310,7 @@ export function previewPage(config: PreviewPageConfig): string {
   /* The control panel's own palette (src/control/controlPanelHtml.ts), so the two read as one page.
      No color-scheme here: a frame whose scheme differs from its page is given an opaque backdrop,
      and the graphic has to stay see-through over the ground. */
-  :root { --bg:#10141b; --deep:#0a0d12; --line:#2a3444; --text:#e8ecf2; --dim:#8b95a5; --accent:#3aa0ff; --w:${config.width}; --h:${config.height}; }
+  :root { --bg:#10141b; --deep:#0a0d12; --raised:#1a212c; --line:#2a3444; --text:#e8ecf2; --dim:#8b95a5; --accent:#3aa0ff; --w:${config.width}; --h:${config.height}; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; }
@@ -149,15 +322,35 @@ export function previewPage(config: PreviewPageConfig): string {
   .grounds button[data-ground="checker"] { background-size: 11px 11px !important; }
   .grounds button:hover { border-color: var(--dim); }
   .grounds button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .grounds button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  /* Narrow (a side pane): the graphic on top at the height its shape needs, the panel under it. */
+  /* Narrow (a side pane): the graphic on top at the height its shape needs, the rest under it. */
   #stage { flex: none; height: min(58vh, calc((100vw - 32px) * var(--h) / var(--w) + 32px)); background: var(--deep); display: flex; align-items: center; justify-content: center; overflow: hidden; }
   #holder { position: relative; flex: none; outline: 1px solid var(--line); }
   #canvas { position: absolute; left: 0; top: 0; width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform-origin: 0 0; }
   #ground, #graphic { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  #side { flex: 1; min-height: 240px; border-top: 1px solid var(--line); display: flex; }
+  #side { flex: 1; min-height: 240px; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+  .tabs { flex: none; height: 38px; padding: 0 10px; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+  .tabs button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { background: var(--raised); color: var(--text); }
+  .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   #panel { flex: 1; width: 100%; border: 0; background: var(--bg); }
+  #tune { overflow-y: auto; }
+  .tabs #undo { margin-left: auto; border: 1px solid var(--line); color: var(--text); }
+  .tabs #undo:hover:not(:disabled) { border-color: var(--dim); }
+  .tabs #undo:disabled { color: var(--dim); opacity: 0.5; cursor: default; }
+  #tune-rows { padding: 6px 14px 16px; }
+  .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; align-items: center; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--raised); }
+  .what { min-width: 0; display: flex; flex-direction: column; }
+  .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what code { font-size: 11px; color: var(--dim); }
+  .ctl { min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .ctl input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }
+  .ctl input[type="number"] { flex: none; width: 68px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--deep); color: var(--text); font: 13px ui-monospace, Consolas, monospace; }
+  .ctl input[type="color"] { flex: none; width: 36px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+  .unit { flex: none; min-width: 18px; font: 12px ui-monospace, Consolas, monospace; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctl.text { font: 12px ui-monospace, Consolas, monospace; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
   .empty { margin: auto; padding: 24px; color: var(--dim); text-align: center; }
   code { font: 13px ui-monospace, Consolas, monospace; color: var(--text); }
   #lost { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #3a1d22; border: 1px solid #ef4444; font-size: 13px; white-space: nowrap; }
@@ -181,7 +374,17 @@ export function previewPage(config: PreviewPageConfig): string {
   <section id="stage" aria-label="Graphic">
     <div id="holder"><div id="canvas"><div id="ground"></div><iframe id="graphic" title="Graphic" ${FRAME_ALLOW} src="${escapeHtml(config.graphicUrl)}"></iframe></div></div>
   </section>
-  <aside id="side" aria-label="Controls">${side}</aside>
+  <aside id="side">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="controls" aria-controls="controls" aria-selected="true">Controls</button>
+      <button type="button" role="tab" data-tab="tune" aria-controls="tune" aria-selected="false">Tune</button>
+      <button type="button" id="undo" disabled hidden>Undo</button>
+    </div>
+    <div id="controls" class="pane" role="tabpanel">${controls}</div>
+    <div id="tune" class="pane" role="tabpanel" hidden>
+      <div id="tune-rows"></div>
+    </div>
+  </aside>
 </div>
 <div id="lost" role="status" hidden>Preview stopped. Run <code>noacg preview</code> again.</div>
 <script>(${previewClient.toString()})(${data});</script>
