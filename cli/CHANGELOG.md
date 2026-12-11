@@ -21,6 +21,15 @@ It needs no account and no network. The command prints the address and returns; 
 open it in your browser. Stop it with `noacg preview stop <dir>`, or leave it: it stops by
 itself after 30 minutes with no page open.
 
+The preview page has a Tune tab for fine adjustment without asking the agent for each nudge.
+Every value in the `:root` block of `css/template.css` gets a control: a colour picker that
+keeps the colour's transparency, or a slider with a number box for a size, an angle or a time.
+Motion speed has one too. The graphic follows the control while you move it, and the file is
+written when you let go, so what you see is what is on disk. Undo steps back through your
+changes. To get a control for something that has none, ask the agent to make it a variable in
+`:root`; it appears without a restart. Run `noacg validate` again before saving a graphic
+you tuned: the page shows "Edited since last check" until you do.
+
 `noacg save --production` now ends with the steps to take the production to air: open the link,
 press Publish, add the output for your player, press Take on a cue. Name the player with
 `--player obs`, `vmix`, `browser` or `casparcg` to get the steps for it; without it, and in the

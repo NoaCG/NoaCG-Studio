@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "daf583bdf9f355656e5a592e81b2cbd1597815979c0bc77ca09e0e4517fdb03d",
+  "specSha256": "c3a480c5ba5727f54742881d101d500f5992e985a6eb6307f070005de3f10017",
   "authority": { "status": "agreed", "source": "Owner, 2026-12-11: \"Lets do as you suggest\", in reply to the plan summary and its one open question (choices in chat stay opt-in)." },
   "review": null
 }

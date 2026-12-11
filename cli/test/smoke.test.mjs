@@ -220,7 +220,7 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 4);
 });
 
-test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit and a validate', { skip }, async (t) => {
+test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a tuned value and a validate', { skip }, async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
   const pkg = path.join(dir, 'football-scoreboard');
@@ -273,6 +273,18 @@ test('preview: a real scaffold plays from its own generated panel and keeps its 
   await until(onAir, 'the graphic came back off air after the edit');
   await until(async () => (await graphic.locator('body').innerText()) === after, `the graphic lost "${label}" in the reload`);
   await page.locator('#edited').waitFor({ state: 'visible' });
+
+  // Tuned from the page: a real scaffold's own contract, written to its own stylesheet. The
+  // validate below then checks the tuned file, which is what a save would send.
+  await page.locator('[data-tab="tune"]').click();
+  assert.ok((await page.locator('#tune-rows .row code').allTextContents()).includes('--accent'), 'the contract\'s accent has a row');
+  const size = page.locator('[data-key="scale:box"]');
+  const tunedTo = String(Number(await size.inputValue()) + 0.2);
+  await size.fill(tunedTo);
+  await size.blur();
+  await until(async () => new RegExp(`--scale:\\s*${tunedTo.replace('.', '\\.')};`).test(await fs.readFile(cssPath, 'utf8')), 'the tuned size did not reach css/template.css');
+  await until(onAir, 'tuning took the graphic off air');
+  await page.locator('[data-tab="controls"]').click();
 
   // A validate rewrites the panel: it reloads, the mark clears, and the graphic is still where it was.
   const v = await run(['validate', pkg, '--json']);

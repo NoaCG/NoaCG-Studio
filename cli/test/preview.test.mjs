@@ -23,6 +23,7 @@ import { after, test } from 'node:test';
 
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { editedSinceCheck, findRunningPreview, readPreviewPackage, startPreview } from '../dist/preview/server.js';
+import { controlFor, readRootVars, readSpeed, replaceable, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,12 +36,25 @@ const GRAPHIC = `<!DOCTYPE html>
 <meta name="noacg-project-format" content="width=1280;height=720;fps=25">
 </head><body><div class="graphic"><span id="f0">Name</span></div></body></html>
 `;
-const CSS = `:root { --accent: #f6a623; --scale: 1; }
+const CSS = `/* Style contract: change these variables to retint the whole graphic. */
+:root {
+  --accent: #f6a623;           /* the one accent color */
+  --panel-bg: rgba(12, 60, 110, 0.94);  /* the panel behind the text */
+  --font-heading: "Inter", Arial, sans-serif;  /* the graphic's typeface */
+  --scale: 1;                  /* whole-graphic size multiplier */
+  --gap: 12px;
+}
 html, body { margin: 0; width: 1280px; height: 720px; background: transparent; }
 .graphic { position: absolute; left: 80px; bottom: 80px; opacity: 0; color: var(--accent); font: 48px sans-serif; }
 body[data-state="on"] .graphic { opacity: 1; }
 `;
-const JS = `function update(data) { var d = typeof data === 'string' ? JSON.parse(data) : data; if (d.f0 !== undefined) document.getElementById('f0').textContent = d.f0; }
+const JS = `var NOACG_ANIM = {
+  "version": 2,
+  "root": ".graphic",
+  "speed": 1,
+  "steps": [{ "name": "Enter", "speed": 9 }]
+};
+function update(data) { var d = typeof data === 'string' ? JSON.parse(data) : data; if (d.f0 !== undefined) document.getElementById('f0').textContent = d.f0; }
 function play() { document.body.setAttribute('data-state', 'on'); }
 function stop() { document.body.setAttribute('data-state', 'off'); }
 (function () {
@@ -274,12 +288,12 @@ test('an edit is announced once, as a graphic or a panel change, and frames writ
   let wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n.graphic { letter-spacing: 2px; }\n`);
-  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: false });
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: false, tuned: false });
 
   wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'controlpanel.html'), PANEL.replace('Mini strap', 'Mini strap 2'));
-  assert.deepEqual(await wait.change, { graphic: false, panel: true, edited: false, page: false });
+  assert.deepEqual(await wait.change, { graphic: false, panel: true, edited: false, page: false, tuned: false });
 
   wait = nextChange(running.url, 700);
   await wait.listening;
@@ -303,7 +317,7 @@ test('an edit that changes the frame itself, its size or its file, rebuilds the 
   let wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'mini.html'), GRAPHIC.replace('width=1280;height=720', 'width=1080;height=1920'));
-  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: true });
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: true, tuned: false });
   assert.deepEqual(await frame(), ['1080x1920', 'mini.html']);
 
   // Renamed: the page points at the file that is there now, not at a 404.
@@ -340,11 +354,11 @@ test('sources newer than the manifest read as edited since the last check, and a
   const wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'mini.html'), GRAPHIC.replace('Name', 'Edited'));
-  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: true, page: false });
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: true, page: false, tuned: false });
   const validated = nextChange(running.url);
   await validated.listening;
   await fs.writeFile(path.join(dir, 'mini.ograf.json'), '{"name":"Mini strap","checked":true}\n');
-  assert.deepEqual(await validated.change, { graphic: false, panel: false, edited: false, page: false });
+  assert.deepEqual(await validated.change, { graphic: false, panel: false, edited: false, page: false, tuned: false });
 });
 
 test('a preview nobody is looking at stops by itself and leaves no record behind', async () => {
@@ -398,6 +412,228 @@ test('the command answers at once, a second run finds the same server, and stop 
   const stray = await run(process.execPath, [CLI, 'preview', dir, 'extra', '--json'], { env }).catch((e) => e);
   assert.equal(stray.code, 2);
   assert.match(JSON.parse(stray.stdout).error, /needs quotes: noacg preview "/);
+});
+
+// ── Tune (AC-3, and the writing half of AC-5) ─────────────────────────────────
+
+test('the style contract is read as its values, their labels and the control each calls for', () => {
+  const vars = readRootVars(CSS);
+  assert.deepEqual(vars.map((v) => [v.name, v.value, v.label]), [
+    ['accent', '#f6a623', 'the one accent color'],
+    ['panel-bg', 'rgba(12, 60, 110, 0.94)', 'the panel behind the text'],
+    ['font-heading', '"Inter", Arial, sans-serif', "the graphic's typeface"],
+    ['scale', '1', 'whole-graphic size multiplier'],
+    ['gap', '12px', ''],
+  ]);
+  for (const v of vars) assert.equal(CSS.slice(v.start, v.end), v.value, v.name);
+  assert.deepEqual(controlFor('#f6a623'), { kind: 'color', hex: '#f6a623', alpha: 1, form: 'hex' });
+  assert.deepEqual(controlFor('rgba(12, 60, 110, 0.94)'), { kind: 'color', hex: '#0c3c6e', alpha: 0.94, form: 'rgb' });
+  assert.deepEqual(controlFor('#fff8'), { kind: 'color', hex: '#ffffff', alpha: 0x88 / 255, form: 'hex' });
+  assert.deepEqual(controlFor('12px'), { kind: 'number', value: 12, unit: 'px', min: 0, max: 100, step: 1 });
+  assert.deepEqual(controlFor('1.4'), { kind: 'number', value: 1.4, unit: '', min: 0, max: 3, step: 0.01 });
+  assert.deepEqual(controlFor('-0.02em'), { kind: 'number', value: -0.02, unit: 'em', min: -4, max: 4, step: 0.01 });
+  assert.deepEqual(controlFor('350ms'), { kind: 'number', value: 350, unit: 'ms', min: 0, max: 2000, step: 10 });
+  // Not one number or one colour: text, which only the agent changes.
+  for (const text of ['"Inter", Arial, sans-serif', 'calc(16px * var(--scale))', '0 4px 12px rgba(0,0,0,.4)', 'none', 'var(--accent)', 'hsl(20 80% 50%)']) {
+    assert.deepEqual(controlFor(text), { kind: 'text' }, text);
+  }
+  // Only the first :root block, a declaration inside a comment is not one, and no block is no values.
+  assert.deepEqual(readRootVars(':root { /* --old: 1; */ --a: 1 } .x { --b: 2; } :root { --c: 3; }').map((v) => v.name), ['a']);
+  assert.deepEqual(readRootVars('.graphic { --a: 1; }'), []);
+});
+
+test('a write changes the bytes of one value and nothing else, and only for a value of the same kind', () => {
+  const diff = (next) => {
+    let start = 0;
+    while (CSS[start] === next[start]) start++;
+    let end = 0;
+    while (CSS[CSS.length - 1 - end] === next[next.length - 1 - end]) end++;
+    return [CSS.slice(start, CSS.length - end), next.slice(start, next.length - end)];
+  };
+  assert.deepEqual(diff(writeRootVar(CSS, 'gap', '20px').css), ['12', '20']);
+  assert.deepEqual(diff(writeRootVar(CSS, 'scale', '1.25').css), ['', '.25']);
+  const tinted = writeRootVar(CSS, 'panel-bg', 'rgba(200, 30, 40, 0.94)');
+  assert.equal(tinted.from, 'rgba(12, 60, 110, 0.94)');
+  assert.ok(tinted.css.includes('--panel-bg: rgba(200, 30, 40, 0.94);  /* the panel behind the text */'));
+  assert.equal(tinted.css.length - CSS.length, 'rgba(200, 30, 40, 0.94)'.length - 'rgba(12, 60, 110, 0.94)'.length);
+
+  for (const [name, value, why] of [
+    ['missing', '1', 'a variable that is not declared is not created'],
+    ['font-heading', 'Georgia', 'text is the agent\'s to change'],
+    ['gap', '20em', 'another unit'],
+    ['gap', '20', 'no unit'],
+    ['gap', 'calc(1px)', 'not a number'],
+    ['scale', 'red', 'a colour for a number'],
+    ['accent', '12px', 'a number for a colour'],
+    ['accent', 'red; } body { display: none', 'a second declaration'],
+    ['accent', '#fff /* x */', 'a comment'],
+    ['accent', 'url(http://example.com/x)', 'not a colour'],
+    ['accent', '#ffffff\n', 'a line break is trimmed, so this one is fine'],
+  ]) {
+    const done = writeRootVar(CSS, name, value);
+    if (why.endsWith('is fine')) assert.ok(done, why);
+    else assert.equal(done, null, why);
+  }
+  assert.equal(replaceable('1', '1e999'), false);
+  assert.equal(replaceable('#fff', `#${'f'.repeat(80)}`), false);
+});
+
+test('motion speed is the top-level speed of the animation data, read and written in place', () => {
+  assert.equal(readSpeed(JS), 1);
+  const faster = writeSpeed(JS, 1.5);
+  assert.equal(faster.from, 1);
+  assert.equal(faster.js, JS.replace('"speed": 1,', '"speed": 1.5,'), 'the step\'s own speed is not the one');
+  assert.equal(readSpeed('var NOACG_ANIM = { version: 2, steps: [{ speed: 3 }], speed: 0.5 };'), 0.5);
+  assert.equal(readSpeed('var NOACG_ANIM = { "note": "speed: 7", "steps": [] };'), null);
+  assert.equal(readSpeed('function play() {}'), null);
+  for (const bad of [0, -1, 11, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(writeSpeed(JS, bad), null, String(bad));
+});
+
+test('a style value named speed is the stylesheet\'s, and writes arriving together all land', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  await fs.writeFile(cssFile, CSS.replace('--gap: 12px;', '--gap: 12px;\n  --speed: 2s;'));
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  const answers = await Promise.all([
+    post('tune', { name: 'speed', value: '3s' }),
+    post('tune', { name: 'gap', value: '30px' }),
+    post('tune', { name: 'scale', value: '2' }),
+    post('tune', { name: 'accent', value: '#112233' }),
+    post('tune', { speed: 2 }),
+  ]);
+  assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200, 200]);
+  const css = await fs.readFile(cssFile, 'utf8');
+  for (const line of ['--speed: 3s;', '--gap: 30px;', '--scale: 2;', '--accent: #112233;']) assert.ok(css.includes(line), line);
+  assert.equal(readSpeed(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8')), 2);
+  // Undo steps the stylesheet's speed back as a style value, not as the motion speed.
+  for (let i = 0; i < 5; i++) assert.equal((await post('tune/undo', {})).status, 200);
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 12px;\n  --speed: 2s;'));
+  assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
+});
+
+/** The page as a browser gets it, and the secret only it is given. */
+async function tuneAccess(running) {
+  const html = await (await fetch(running.url)).text();
+  const token = /"tuneToken":"([a-f0-9]+)"/.exec(html)[1];
+  const post = (route, body, headers = {}) =>
+    fetch(`${running.url}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': token, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  return { token, post };
+}
+
+test('a tuned value lands in the file, is said once without a reload, and undo puts it back', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  const before = await listing(dir);
+
+  const state = await (await fetch(`${running.url}tune`)).json();
+  assert.deepEqual(state.vars.map((v) => [v.name, v.control.kind]), [['accent', 'color'], ['panel-bg', 'color'], ['font-heading', 'text'], ['scale', 'number'], ['gap', 'number']]);
+  assert.deepEqual(state.speed, { value: 1, min: 0.25, max: 3, step: 0.05 });
+  assert.equal(state.undo, 0);
+
+  let wait = nextChange(running.url);
+  await wait.listening;
+  const done = await post('tune', { name: 'gap', value: '20px' });
+  assert.deepEqual([done.status, await done.json()], [200, { ok: true, name: 'gap', from: '12px', to: '20px' }]);
+  // The page that moved the control already shows it: nothing reloads, and the mark goes on at
+  // once, however soon after a check the value was moved.
+  assert.deepEqual(await wait.change, { graphic: false, panel: false, edited: true, page: false, tuned: true });
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 20px;'));
+  wait = nextChange(running.url, 600);
+  await wait.listening;
+  assert.equal(await wait.change, null, 'the write is not announced a second time as an edit');
+
+  await post('tune', { name: 'panel-bg', value: 'rgba(200, 30, 40, 0.5)' });
+  await post('tune', { speed: 1.5 });
+  assert.equal(readSpeed(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8')), 1.5);
+  assert.equal((await (await fetch(`${running.url}tune`)).json()).undo, 3);
+
+  // A check clears the mark; it does not clear what can be undone.
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.writeFile(path.join(dir, 'mini.ograf.json'), '{"name":"Mini strap","checked":true}\n');
+  assert.equal((await wait.change).edited, false);
+
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'speed', from: '1.5', to: '1' });
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'panel-bg', from: 'rgba(200, 30, 40, 0.5)', to: 'rgba(12, 60, 110, 0.94)' });
+  // The agent changed the last one since: undo leaves the agent's value alone.
+  await fs.writeFile(cssFile, (await fs.readFile(cssFile, 'utf8')).replace('--gap: 20px;', '--gap: 32px;'));
+  const refused = await post('tune/undo', {});
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /--gap was changed since/);
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 32px;'));
+  assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
+  assert.equal((await post('tune/undo', {})).status, 400, 'nothing left to undo');
+  assert.deepEqual(await listing(dir), before, 'tuning creates no file');
+});
+
+test('a write is refused without the page\'s secret, from another origin, and for anything but an existing value', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const running = await preview(dir);
+  const { token, post } = await tuneAccess(running);
+  const before = await listing(dir);
+  const good = { name: 'gap', value: '20px' };
+
+  assert.equal((await post('tune', good, { 'x-noacg-tune-token': 'x'.repeat(48) })).status, 403, 'a wrong secret');
+  assert.equal((await post('tune', good, { 'x-noacg-tune-token': running.record.token })).status, 403, 'the stop token is not the write token');
+  assert.equal((await fetch(`${running.url}tune`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(good) })).status, 403, 'no secret');
+  // The graphic's own origin, and any other site, even holding the secret.
+  for (const origin of [running.contentUrl.replace(/\/$/, ''), 'https://evil.example']) {
+    const res = await raw(running.record.port, '/tune', { host: `127.0.0.1:${running.record.port}`, origin, 'content-type': 'application/json', 'x-noacg-tune-token': token }, 'POST');
+    assert.equal(res.status, 403, origin);
+  }
+  // The package's port takes no write at all.
+  assert.equal((await fetch(`${running.contentUrl}tune`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': token }, body: JSON.stringify(good) })).status, 405);
+
+  for (const [body, why] of [
+    [{ name: 'missing', value: '1' }, 'not declared'],
+    [{ name: 'font-heading', value: 'Georgia' }, 'text'],
+    [{ name: 'accent', value: 'red; } body { display: none' }, 'more than a value'],
+    [{ name: 'gap', value: '20em' }, 'another unit'],
+    [{ name: 'gap' }, 'no value'],
+    [{ name: 'gap', value: 20 }, 'a value that is not text'],
+    [{ speed: 0 }, 'no speed'],
+    [{ speed: '2' }, 'a speed that is not a number'],
+    [{ path: '../outside.txt', name: 'gap', value: '1px', file: 'x' }, 'a path is not something a write names'],
+    ['not json', 'not JSON'],
+    ['[1]', 'not an object'],
+    [JSON.stringify({ name: 'gap', value: '20px', pad: 'x'.repeat(4000) }), 'too big'],
+  ]) {
+    const res = await post('tune', body);
+    // The one with a stray path still names a real value: it is written, and the path is ignored.
+    if (why.startsWith('a path')) assert.equal(res.status, 200, why);
+    else assert.equal(res.status, 400, why);
+  }
+  assert.equal((await fetch(`${running.url}tune`, { method: 'POST', headers: { 'x-noacg-tune-token': token }, body: JSON.stringify(good) })).status, 400, 'not sent as JSON');
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 1px;'), 'only the one allowed write happened');
+  assert.deepEqual(await listing(dir), before, 'no file was created');
+
+  // A stylesheet that is a link out of the package is not read and not written.
+  const outside = path.join(path.dirname(dir), 'outside.css');
+  await fs.writeFile(outside, ':root { --gap: 1px; }\n');
+  await fs.rm(cssFile);
+  try {
+    await fs.symlink(outside, cssFile);
+  } catch {
+    return; // Windows without the privilege: the refusal is the same one the serving test holds.
+  }
+  assert.deepEqual((await (await fetch(`${running.url}tune`)).json()).vars, []);
+  assert.equal((await post('tune', good)).status, 400);
+  assert.equal(await fs.readFile(outside, 'utf8'), ':root { --gap: 1px; }\n');
+});
+
+test('the graphic is served with the preview\'s own lines, and the file on disk is not touched', async () => {
+  const dir = await writePackage();
+  const running = await preview(dir);
+  const served = await (await fetch(`${running.contentUrl}mini.html`)).text();
+  assert.ok(served.includes('noacgPreview'), 'the served page listens for the preview');
+  assert.ok(served.includes(JSON.stringify(running.url.replace(/\/$/, ''))), 'and only for this preview\'s page');
+  assert.ok(served.indexOf('noacgPreview') < served.indexOf('</body>'), 'inside the document');
+  assert.equal(await fs.readFile(path.join(dir, 'mini.html'), 'utf8'), GRAPHIC);
+  assert.equal(await (await fetch(`${running.contentUrl}controlpanel.html`)).text(), PANEL, 'the panel is served as it is');
 });
 
 test('in a browser: the panel plays the graphic, and an edit shows without losing where it was', async (t) => {
@@ -476,6 +712,101 @@ test('in a browser: the panel plays the graphic, and an edit shows without losin
     await running.close();
     await page.locator('#lost').waitFor({ state: 'visible', timeout: 8000 });
     assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED|ERR_FAILED|Content Security Policy|CORS policy|403/.test(e)), [], 'nothing failed in the console');
+  } finally {
+    await page.close();
+  }
+});
+
+test('in a browser: a control changes the playing graphic at once, the file when it is let go, and undo steps back', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const css = () => fs.readFile(cssFile, 'utf8');
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  try {
+    await page.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const inGraphic = (name) => graphic.locator('html').evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
+    const sameDocument = () => graphic.locator('html').evaluate(() => window.noacgTestMark === true);
+    await page.locator('[data-tab="tune"]').click();
+    await page.locator('[data-key="gap:range"]').waitFor();
+    await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+
+    // Every value of the contract has a row; the one that is neither a colour nor a number has no control.
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.equal(await page.locator('#tune-rows .row').count(), 6, 'five values and the motion speed');
+    assert.equal(await page.locator('#tune-rows .row').nth(2).locator('input').count(), 0);
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+
+    // Held: the graphic shows it, the file does not have it yet.
+    const gap = page.locator('[data-key="gap:range"]');
+    await gap.evaluate((el) => {
+      el.value = '40';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(async () => (await inGraphic('--gap')) === '40px', 'the graphic did not follow the control');
+    assert.equal(await page.locator('[data-key="gap:box"]').inputValue(), '40');
+    assert.equal(await css(), CSS, 'nothing is written while the control is held');
+    // Let go: the file has it, and the graphic was not reloaded to show it.
+    await gap.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await until(async () => (await css()) === CSS.replace('--gap: 12px;', '--gap: 40px;'), 'the value did not reach the file');
+    await page.locator('#edited').waitFor({ state: 'visible' });
+    await page.locator('#undo:not(:disabled)').waitFor();
+    assert.equal(await sameDocument(), true, 'the graphic kept playing through the write');
+
+    // A colour keeps its alpha, and is written as it was written.
+    await page.locator('[data-key="panel-bg:color"]').fill('#ff0000');
+    await until(async () => (await css()).includes('--panel-bg: rgba(255, 0, 0, 0.94);  /* the panel behind the text */'), 'the colour lost its alpha or its place');
+    assert.equal(await inGraphic('--panel-bg'), 'rgba(255, 0, 0, 0.94)');
+    await page.locator('[data-key="accent:color"]').fill('#00ff88');
+    await until(async () => (await css()).includes('--accent: #00ff88;'), 'a hex colour did not stay hex');
+    assert.equal(await page.locator('[data-key="accent:alpha"]').count(), 0, 'a plain hex has no opacity to offer');
+
+    // The number box takes a typed value, past what the slider reaches.
+    const scale = page.locator('[data-key="scale:box"]');
+    await scale.fill('4.5');
+    await scale.blur();
+    await until(async () => (await css()).includes('--scale: 4.5;'), 'the typed value did not reach the file');
+
+    // Motion speed: the file, and the playing graphic's own data for its next Take.
+    const speed = page.locator('[data-key="@speed:box"]');
+    await speed.fill('2');
+    await speed.blur();
+    await until(async () => readSpeed(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8')) === 2, 'the speed did not reach the script');
+    assert.equal(await graphic.locator('html').evaluate(() => window.NOACG_ANIM.speed), 2);
+    assert.equal(await sameDocument(), true);
+
+    // The agent lifts a new value into the contract: its control is there after the reload, no restart.
+    await fs.writeFile(cssFile, (await css()).replace('--gap: 40px;', '--gap: 40px;\n  --radius: 8px;  /* corner radius */'));
+    await page.locator('[data-key="radius:range"]').waitFor();
+    assert.equal(await page.locator('#tune-rows .row').nth(5).locator('.what span').textContent(), 'Corner radius');
+    await until(async () => !(await sameDocument()), 'an edit from outside reloads the graphic');
+    assert.equal(await inGraphic('--gap'), '40px', 'and the reloaded graphic reads the tuned file');
+
+    // Undo, newest first: the speed, the typed scale, both colours, the gap.
+    const undo = page.locator('#undo');
+    await undo.click();
+    await until(async () => readSpeed(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8')) === 1, 'undo did not restore the speed');
+    await undo.click();
+    await until(async () => (await css()).includes('--scale: 1;'), 'undo did not restore the scale');
+    await until(async () => (await inGraphic('--scale')) === '1', 'the graphic did not show the undone value');
+    assert.equal(await scale.inputValue(), '1');
+    for (const restored of ['--accent: #f6a623;', '--panel-bg: rgba(12, 60, 110, 0.94);', '--gap: 12px;']) {
+      await undo.click();
+      await until(async () => (await css()).includes(restored), `undo did not restore ${restored}`);
+    }
+    await page.locator('#undo:disabled').waitFor();
+    assert.equal(await css(), CSS.replace('--gap: 12px;', '--gap: 12px;\n  --radius: 8px;  /* corner radius */'), 'every tuned byte is back, and the agent\'s line is kept');
+    assert.deepEqual(errors, [], 'nothing failed in the console');
   } finally {
     await page.close();
   }
