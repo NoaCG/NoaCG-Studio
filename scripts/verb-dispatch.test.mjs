@@ -121,7 +121,8 @@ const heldView = (f, extra = {}, more = {}) => view({ selectedCue: null, selecte
 
 test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it off once up or started; the cue verbs act on nothing', () => {
   assert.deepEqual(decideVerb('take', press(), heldView(folder())), { do: 'folder-take', folderId: 'F' });
-  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }))), { do: 'folder-out', folderId: 'F' });
+  // SPACE taking a folder off lands it on PREVIEW, as it does a cue (issue #3381).
+  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }))), { do: 'folder-out-and-stage', folderId: 'F' });
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ step: { kind: 'take', cueId: 'c2', off: [] } }))), { do: 'folder-step', folderId: 'F' });
   // A One-by-one folder that is up steps on; SPACE never takes all of it off.
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true, stepped: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } }))), { do: 'folder-step', folderId: 'F' });
@@ -152,7 +153,22 @@ test("what a panel's Take key is told it does (`space`) is what a press of it do
   assert.deepEqual(told(view({ spaceMode: 'preview-then-take', previewCueId: null })), ['preview', true, { do: 'stage', cueId: 'c1' }]);
   assert.deepEqual(told(view({ selectedCue: null, selectedGraphic: null })), [null, false, { do: 'none' }]);
   // A held folder: `live` names none of it, so only `space` can say a press takes it off.
-  assert.deepEqual(told(heldView(folder({ up: true }))), ['take-off', true, { do: 'folder-out', folderId: 'F' }]);
+  assert.deepEqual(told(heldView(folder({ up: true }))), ['take-off', true, { do: 'folder-out-and-stage', folderId: 'F' }]);
+  // 'preview-then-take' mode: a folder not on PREVIEW goes there first, a One-by-one one too; once
+  // there, the press takes it or steps it (issue #3381).
+  const ptt = (f) => heldView(f, { spaceMode: 'preview-then-take' });
+  assert.deepEqual(told(ptt(folder())), ['preview', true, { do: 'stage-folder', folderId: 'F' }]);
+  assert.deepEqual(told(ptt(folder({ staged: true }))), ['take', true, { do: 'folder-take', folderId: 'F' }]);
+  assert.deepEqual(told(ptt(folder({ step: { kind: 'take', cueId: 'c2', off: [] } }))), ['preview', true, { do: 'stage-folder', folderId: 'F' }]);
+  assert.deepEqual(told(ptt(folder({ staged: true, step: { kind: 'take', cueId: 'c2', off: [] } }))), ['take', true, { do: 'folder-step', folderId: 'F' }]);
+  // Part of it up, and its next cue never shown: still PREVIEW first.
+  assert.deepEqual(told(ptt(folder({ up: true, stepped: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } }))), ['preview', true, { do: 'stage-folder', folderId: 'F' }]);
+  // Taking it off and back to the top never waits for a preview.
+  assert.deepEqual(told(ptt(folder({ up: true }))), ['take-off', true, { do: 'folder-out-and-stage', folderId: 'F' }]);
+  assert.deepEqual(told(ptt(folder({ up: true, step: { kind: 'top', off: ['c2'] } }))), ['take-off', true, { do: 'folder-step', folderId: 'F' }]);
+  // A folder whose Take would be refused still previews: PREVIEW airs nothing.
+  assert.deepEqual(decideVerb('take', press(), ptt(folder({ takeBlocked: 'No slot' }))), { do: 'stage-folder', folderId: 'F' });
+  assert.deepEqual(decideVerb('take', press({ repeat: true }), ptt(folder())), { do: 'none' });
   const step = (s, extra = {}) => heldView(folder({ step: s, ...extra }));
   assert.deepEqual(told(step({ kind: 'top', off: ['c2'] }, { up: true })), ['take-off', true, { do: 'folder-step', folderId: 'F' }]);
   // Up and with a next cue, the press takes that cue; with everything on air it is refused, greying the key.
@@ -258,7 +274,7 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   bounce.took('F');
   now += 68;
   assert.deepEqual(decideVerb('take', press({ pointer: true }), heldView(folder({ up: true }), {}, { justTook })), { do: 'none' });
-  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out', folderId: 'F' });
+  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out-and-stage', folderId: 'F' });
 });
 
 test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {

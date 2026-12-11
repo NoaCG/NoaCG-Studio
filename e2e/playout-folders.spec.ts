@@ -1923,7 +1923,7 @@ test('One by one: a cue in it airs as it would anywhere; Out on the header takes
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
 });
 
-test('SPACE on a folder in preview-then-take mode takes it at once; a held SPACE takes each cue once, a held 0 takes each off once', async ({ page }) => {
+test('SPACE on a folder in preview-then-take mode previews it, then takes it; a held SPACE takes each cue once, a held 0 takes each off once', async ({ page }) => {
   await seedSettings(page);
   const fake = await fakeBridge(page);
   await production(page, TOGETHER_MEDIA, {
@@ -1932,6 +1932,11 @@ test('SPACE on a folder in preview-then-take mode takes it at once; a held SPACE
   });
   await page.getByTestId('space-mode').check();
   await holdFolder(page, 'Opening');
+  // Not on PREVIEW yet: the first press puts it there and sends nothing (issue #3381).
+  await expect(page.getByTestId('verb-take')).toContainText('PREVIEW');
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('preview-what')).toHaveText(/ · first in Opening$/);
+  expect(sent(fake)).toEqual([]);
   await expect(page.getByTestId('verb-take')).toBeEnabled();
   const label = await page.getByTestId('preview-what').innerText();
   await expect(page.getByTestId('verb-take')).not.toContainText('PREVIEW');
@@ -2452,4 +2457,95 @@ test('a winner graphic and a lighting cue go together on one folder Take, with n
   await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(2);
+});
+
+// ── PREVIEW as it will air (issue #3381, control/previewScene.ts) ──────────────────────────────
+
+/** What PREVIEW draws, back to front: each frame's graphic, by the paint order the page gave it. */
+async function previewStack(page: Page): Promise<string[]> {
+  const frames = page.getByTestId('production-preview').locator('iframe');
+  const all = await frames.evaluateAll((els) =>
+    els.map((el) => ({ graphic: el.getAttribute('data-graphic') ?? 'cue', z: Number(getComputedStyle(el).zIndex) })),
+  );
+  return all.sort((a, b) => a.z - b.z).map((f) => f.graphic);
+}
+
+test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws alone (#3381)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }, { name: 'Ticker', layer: 50 }, { name: 'Bug', layer: 40 }],
+    folders: [{ labels: ['Strap', 'Score', 'Ticker'], name: 'Studio', scene: true }],
+    obsScenes: true,
+  });
+  for (const label of ['Score', 'Ticker']) {
+    await selectCue(page, label);
+    await parkFocusOffControls(page);
+    await page.keyboard.press(' ');
+    await expect(cue(page, label).getByTestId('cue-up-here')).toBeVisible();
+  }
+  // The scene as the Take of Strap leaves it: Score under it, Ticker over it, painted by layer.
+  await selectCue(page, 'Strap');
+  await expect(page.getByTestId('preview-companion')).toHaveCount(2);
+  expect(await previewStack(page)).toEqual(['Score', 'cue', 'Ticker']);
+  // A graphic that is up is drawn where air holds it: a place set since and not sent is not on air,
+  // and the Take of Strap does not send it.
+  await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    m.setGraphicAdjust(show.id, show.graphics.find((g) => g.name === 'Score')!.id, { y: -200 });
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(page.locator('[data-testid="preview-companion"][data-graphic="Score"]')).not.toHaveAttribute('data-appearance', /.+/);
+  await selectCue(page, 'Score');
+  await expect(page.getByTestId('production-preview').locator('iframe[title="Cue preview"]')).toHaveAttribute('data-appearance', /-200|"y"/);
+  // A cue whose own graphic is up replaces itself: it is drawn once.
+  await expect(page.getByTestId('preview-companion')).toHaveCount(1);
+  expect(await previewStack(page)).toEqual(['cue', 'Ticker']);
+  // Outside every scene a Take adds one graphic to the whole output: PREVIEW shows it alone.
+  await selectCue(page, 'Bug');
+  await expect(page.getByTestId('preview-what')).toHaveText('Bug');
+  await expect(page.getByTestId('preview-companion')).toHaveCount(0);
+  await expect(page.getByTestId('production-preview').locator('iframe')).toHaveCount(1);
+});
+
+test('an All-together folder previews all its graphics; in preview-then-take mode SPACE previews it, then takes it, and a cue still previews first (#3381)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }],
+    folders: [{ labels: ['Strap', 'Score'], name: 'Block', mode: 'together' }],
+  });
+  await holdFolder(page, 'Block');
+  await expect(page.getByTestId('preview-what')).toHaveText('Strap · first in Block');
+  await expect(page.getByTestId('preview-companion')).toHaveCount(1);
+  expect(await previewStack(page)).toEqual(['Score', 'cue']);
+
+  await page.getByTestId('space-mode').check();
+  // Ticking the box keeps the picture: the held folder is what PREVIEW shows.
+  await expect(page.getByTestId('preview-what')).toHaveText('Strap · first in Block');
+  // Another cue put on PREVIEW; holding the folder then leaves it there until SPACE.
+  await selectCue(page, 'Hairline');
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await holdFolder(page, 'Block');
+  await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
+  await expect(page.getByTestId('verb-take')).toContainText('PREVIEW');
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('preview-what')).toHaveText('Strap · first in Block');
+  await expect(page.getByTestId('preview-companion')).toHaveCount(1);
+  await expect(list(page).getByTestId('cue-up-here'), 'previewing airs nothing').toHaveCount(0);
+  await expect(page.getByTestId('verb-take')).not.toContainText('PREVIEW');
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  // SPACE takes it off, and it stays on PREVIEW.
+  await page.keyboard.press(' ');
+  await expect(list(page).getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByTestId('preview-what')).toHaveText('Strap · first in Block');
+
+  // A cue: SPACE previews it, then takes it, as before.
+  await selectCue(page, 'Hairline');
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
+  await expect(list(page).getByTestId('cue-up-here')).toHaveCount(0);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });

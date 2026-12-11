@@ -279,11 +279,12 @@ import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
 import { fastEventGraphics, needsServerInstant } from '../../control/matchClockWire';
 import { type ProgramStageHandle } from './ProgramStage';
-import PlayoutMonitors from './PlayoutMonitors';
+import PlayoutMonitors, { type PreviewCompanionFrame } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
 import { multiviewCards, multiviewMode, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
+import { previewCompanions } from '../../control/previewScene';
 import { isBackendConfigured } from '../../backend/config';
 import { partialWritesOn } from '../../backend/partialWrites';
 import { useAuthState } from '../auth/useAuthState';
@@ -911,9 +912,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    * "Two Space modes"). In 'take' mode the selection IS the preview and this is unused; in the
    * other mode the selection is only a cursor and SPACE is what puts a cue here. Page state,
    * never stored: PREVIEW is a check of what is about to air, and a check does not survive a
-   * reload.
+   * reload. A FOLDER goes there too, standing for what its Take airs (issue #3381).
    */
-  const [stagedCueId, setStagedCueId] = useState<string | null>(null);
+  const [staged, setStaged] = useState<{ kind: 'cue' | 'folder'; id: string } | null>(null);
   const [spaceMode, setSpaceMode] = useSpaceMode();
   /** Which cue the editor is pointed at: the one on PREVIEW (the default — edits air on Take),
    *  or the one already ON AIR on that layer, where ✎ Update pushes edits live (§2). */
@@ -1828,20 +1829,24 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** The held header's step, when it is a One-by-one folder's. */
   const heldStep = selectedFolder && folderMode(selectedFolder) === 'manual' ? stepOf(selectedFolder.id) : null;
+  /** The folder PREVIEW stands for: the held one in 'take' mode, the staged one otherwise. A staged
+   *  folder that has since gone reads as nothing. */
+  const previewFolder =
+    spaceMode === 'take' ? selectedFolder : staged?.kind === 'folder' ? (rundown.folders.get(staged.id) ?? null) : null;
+  const previewStep = previewFolder ? (previewFolder === selectedFolder ? heldStep : folderMode(previewFolder) === 'manual' ? stepOf(previewFolder.id) : null) : null;
   /** What the PREVIEW monitor shows: the selection in 'take' mode, the staged cue otherwise -
    *  and nothing at all in that mode until SPACE has put something there. A staged cue that
-   *  has since been deleted reads as nothing rather than as a dangling id. A held folder shows the
+   *  has since been deleted reads as nothing rather than as a dangling id. A folder shows the
    *  cue that airs first: a Play-through or All-together folder's first, a One-by-one folder's next. */
-  const previewCue =
-    spaceMode === 'take'
-      ? selectedFolder
-        ? heldStep
-          ? heldStep.kind === 'take'
-            ? (cues.find((c) => c.id === heldStep.cueId) ?? null)
-            : null
-          : (heldMembers[0] ?? null)
-        : selectedCue
-      : (cues.find((c) => c.id === stagedCueId) ?? null);
+  const previewCue = previewFolder
+    ? previewStep
+      ? previewStep.kind === 'take'
+        ? (cues.find((c) => c.id === previewStep.cueId) ?? null)
+        : null
+      : (rundown.members.get(previewFolder.id)?.[0] ?? null)
+    : spaceMode === 'take'
+      ? selectedCue
+      : staged?.kind === 'cue' ? (cues.find((c) => c.id === staged.id) ?? null) : null;
   /** Every One-by-one folder's next cue, marked NEXT on its row once the folder has been started (or
    *  while its header is held, when PREVIEW shows it too). */
   const stepNext = new Set<string>();
@@ -3332,7 +3337,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    * them; back into 'take' the selection is the preview again and the staged cue is moot.
    */
   const changeSpaceMode = (mode: SpaceMode) => {
-    if (mode === 'preview-then-take') setStagedCueId(previewCue?.id ?? null);
+    if (mode === 'preview-then-take') setStaged(selectedFolder ? { kind: 'folder', id: selectedFolder.id } : previewCue ? { kind: 'cue', id: previewCue.id } : null);
     setSpaceMode(mode);
   };
 
@@ -3756,6 +3761,51 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const enabledHeldMembers = heldMembers.filter(cue => !serverCueAdapterMismatch(cue, takeContext));
   const takeBlockerFor = (target: ShowCue | ShowFolder | null): string | null => takeBlockerOf(target, takeContext);
   const selectedTakeBlocked = takeBlockerFor(selectedCue);
+  /** PREVIEW AS IT WILL AIR (issue #3381, control/previewScene.ts): the graphics that would be up with
+   *  the previewed cue - an OBS scene's, or an All-together folder's - each drawn as playout paints
+   *  it, by its layer and, on one layer, in pool order (output/stage.ts). One up already is drawn
+   *  with what it aired and the state its machine reports; one the folder's Take puts up, with the
+   *  values that Take carries. */
+  const previewZ = (graphic: string) => {
+    const at = show.graphics.findIndex((g) => g.name === graphic);
+    return at < 0 ? 0 : graphicLayer(show.graphics[at]) * 1000 + at;
+  };
+  const previewGraphicName = (cue: ShowCue) => {
+    const g = isGraphicCue(cue) ? graphicByPoolId.get(cue.sourceId) : undefined;
+    return g && !isForeignGraphic(g.template) ? g.name : null;
+  };
+  const previewCompanionList = previewCompanions({
+    cue: previewCue,
+    folder: previewFolder
+      ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
+      : null,
+    graphicOf: previewGraphicName,
+    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
+    liveCue,
+    cueById: (cueId) => cues.find((c) => c.id === cueId),
+  }).map(({ graphic, cue, live }): PreviewCompanionFrame => {
+    const g = graphicByPoolId.get(cue.sourceId)!;
+    // Up already: the place, size and style air holds (the `air` part's looks), never adjustments
+    // made since and not sent, which the previewed cue's Take does not send either.
+    const applied = live ? appliedLooks[graphic] : undefined;
+    const state = live ? null : adjustStateOf(cue);
+    const groups = live ? machineStates[graphic]?.groups : undefined;
+    return {
+      key: `${g.id}:${g.savedAt}`,
+      graphic,
+      template: templateForSavedGraphic(g, library),
+      settle: live && airedData[graphic] ? JSON.stringify(airedData[graphic]) : settleOf(cue, cue.values),
+      snap: groups && Object.keys(groups).length ? groups : null,
+      z: previewZ(graphic),
+      look: live ? (applied ?? null) : (state?.look ?? null),
+      style: live
+        ? applied?.vars || applied?.fonts
+          ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
+          : null
+        : previewStyleOf(state),
+    };
+  });
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
   /** Up, for SPACE and the verbs: any of it on air, or its Take still being sent. */
   const folderUp = (folderId: string) => (folderStates[folderId]?.onAir.length ?? 0) > 0 || folderPlayout.running(folderId) || sendingFolders.has(folderId);
@@ -3797,7 +3847,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     selectedVmix,
     serverCueOn: selectedCue ? !cueServerOff(selectedCue) : true,
     editTarget,
-    previewCueId: previewCue?.id ?? null,
+    // The cue SPACE put on PREVIEW on its own: a folder's first cue standing for its folder is not
+    // that cue previewed, so selecting it still previews it first.
+    previewCueId: spaceMode === 'take' ? (previewCue?.id ?? null) : staged?.kind === 'cue' ? (previewCue?.id ?? null) : null,
     casparOn,
     bridgeDown,
     obsOnly: bridgeAnswers && obsOnly(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
@@ -3813,6 +3865,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           stepBlocked: heldStepCue ? stepBlocker(heldStepCue) : null,
           takeBlocked: heldStep ? null : takeBlockerFor(selectedFolder),
           serverMembers: enabledHeldMembers.some(isServerCue),
+          staged: spaceMode === 'take' || (staged?.kind === 'folder' && staged.id === selectedFolder.id),
           labelOf: (id) => cues.find((c) => c.id === id)?.label ?? 'a cue',
         }
       : null,
@@ -4709,10 +4762,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         return;
       case 'out-and-stage':
         void outLive();
-        setStagedCueId(decision.cueId);
+        setStaged({ kind: 'cue', id: decision.cueId });
         return;
       case 'stage':
-        setStagedCueId(decision.cueId);
+        setStaged({ kind: 'cue', id: decision.cueId });
+        return;
+      case 'folder-out-and-stage':
+        void outFolder(rundown.folders.get(decision.folderId)!);
+        setStaged({ kind: 'folder', id: decision.folderId });
+        return;
+      case 'stage-folder':
+        setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
         void updateLive();
@@ -5428,16 +5488,18 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           previewDoc={previewDoc}
           previewTemplate={previewTemplate}
           previewCue={previewCue}
+          previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
+          previewCompanions={previewCompanionList}
           draft={cueDraft}
           previewLabel={(label) =>
             label !== null
-              ? selectedFolder && spaceMode === 'take'
-                ? `${label} · ${heldStep ? 'next' : 'first'} in ${folderName(selectedFolder)}`
+              ? previewFolder
+                ? `${label} · ${previewStep ? 'next' : 'first'} in ${folderName(previewFolder)}`
                 : label
-              : spaceMode === 'preview-then-take'
-                ? PREVIEW_EMPTY_LABEL
-                : selectedFolder
-                  ? folderName(selectedFolder)
+              : previewFolder
+                ? folderName(previewFolder)
+                : spaceMode === 'preview-then-take'
+                  ? PREVIEW_EMPTY_LABEL
                   : 'nothing selected'
           }
           settleOf={settleOf}
@@ -5456,10 +5518,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           })()}
           hasCues={cues.length > 0}
           emptyHint={
-            selectedFolder && spaceMode === 'take' && !previewCue && heldStep
-              ? heldStep.kind === 'top'
-                ? `${folderName(selectedFolder)} has no cue left to take: SPACE goes back to its first cue.`
-                : `Everything in ${folderName(selectedFolder)} is on air.`
+            previewFolder && !previewCue && previewStep
+              ? previewStep.kind === 'top'
+                ? `${folderName(previewFolder)} has no cue left to take: SPACE goes back to its first cue.`
+                : `Everything in ${folderName(previewFolder)} is on air.`
               : undefined
           }
           liveLayers={liveLayers}

@@ -119,9 +119,16 @@ const folder = (extra = {}) => ({
 });
 const held = (f, extra = {}) => inputs({ selectedCue: null, selectedGraphic: null, folder: f, ...extra });
 
-test('a held folder: TAKE takes it, or takes all of it off, whatever the SPACE mode; Out only while it is up', () => {
+test('a held folder: TAKE takes it, or takes all of it off; in preview-then-take mode it goes to PREVIEW first; Out only while it is up', () => {
   assert.deepEqual(verbView(held(folder())).take, { space: 'take', disabled: false, title: 'Take Opening' });
-  assert.deepEqual(verbView(held(folder(), { spaceMode: 'preview-then-take' })).take.space, 'take');
+  // Issue #3381: SPACE shows a folder on PREVIEW first, as it does a cue, even one whose Take is refused.
+  assert.deepEqual(verbView(held(folder(), { spaceMode: 'preview-then-take' })).take, { space: 'preview', disabled: false, title: 'Show Opening on PREVIEW' });
+  assert.deepEqual(verbView(held(folder({ takeBlocked: 'No slot' }), { spaceMode: 'preview-then-take' })).take.disabled, false);
+  assert.deepEqual(verbView(held(folder({ staged: true }), { spaceMode: 'preview-then-take' })).take.space, 'take');
+  assert.deepEqual(verbView(held(folder({ up: true }), { spaceMode: 'preview-then-take' })).take.space, 'take-off');
+  const step = verbView(held(folder({ step: { kind: 'take', cueId: 'c1', off: [] } }), { spaceMode: 'preview-then-take' }));
+  assert.deepEqual([step.take.space, step.take.step.text, step.take.step.next], ['preview', '→ PREVIEW', { cue: 'c1', label: 'C1' }]);
+  assert.equal(verbView(held(folder({ staged: true, step: { kind: 'take', cueId: 'c1', off: [] } }), { spaceMode: 'preview-then-take' })).take.step.text, '⟳ TAKE');
   assert.equal(verbView(held(folder())).disabled.out, true);
   const up = verbView(held(folder({ up: true })));
   assert.deepEqual(up.take, { space: 'take-off', disabled: false, title: 'Take all of Opening off' });
