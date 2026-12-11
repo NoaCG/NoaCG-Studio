@@ -461,7 +461,10 @@ test('in a browser: the panel plays the graphic, and an edit shows without losin
     assert.equal(await page.locator('[data-ground][aria-pressed="true"]').getAttribute('data-ground'), 'black');
 
     // Edited since the last check: shown when a source is newer than the manifest, gone after a check.
-    assert.equal(await page.locator('#edited').isVisible(), false);
+    // The stylesheet edit above may or may not have set it, by how long this machine took to get
+    // here, so a check comes first.
+    await fs.writeFile(path.join(dir, 'mini.ograf.json'), '{"name":"Mini strap","checked":1}\n');
+    await page.locator('#edited').waitFor({ state: 'hidden' });
     const past = new Date(Date.now() - 60_000);
     await fs.utimes(path.join(dir, 'mini.ograf.json'), past, past);
     await fs.writeFile(path.join(dir, 'js', 'template.js'), `${JS}\n// edited\n`);
