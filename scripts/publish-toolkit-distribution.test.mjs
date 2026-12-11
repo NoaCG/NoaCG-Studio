@@ -86,7 +86,10 @@ test('the release workflow tags every real release, on the commit npm records fo
   );
   const step = job('tag');
   assert.match(step, /SOURCE="\$\(npm view "@noacg\/cli@\$VERSION" gitHead/);
-  assert.match(step, /git merge-base --is-ancestor "\$SOURCE" origin\/main/);
+  // An existing tag is left alone, and a commit that is not on main stops the job.
+  assert.match(step, /if git ls-remote --exit-code --tags origin "refs\/tags\/\$TAG" >\/dev\/null; then\n +echo "\$TAG already exists\."\n +exit 0\n/);
+  assert.match(step, /git fetch --no-tags origin main\n +if ! git merge-base --is-ancestor "\$SOURCE" origin\/main; then\n +echo "::error [^\n]+\n +exit 1\n +fi\n +git tag/);
+  assert.doesNotMatch(step, /push[^\n]*(--force|-f\b)/);
   assert.match(step, /git tag "\$TAG" "\$SOURCE"/);
   assert.doesNotMatch(step, /git tag "\$TAG" "\$GITHUB_SHA"/);
 });

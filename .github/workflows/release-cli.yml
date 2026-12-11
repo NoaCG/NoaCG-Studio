@@ -406,12 +406,13 @@ jobs:
           echo "::notice title=Published::@noacg/cli@$VERSION is on npm and in the MCP Registry - check the provenance badge at https://www.npmjs.com/package/@noacg/cli"
 
   # Every real release is tagged here, so `cli-vX.Y.Z` marks every published version: one landed
-  # by a push and one run by hand alike. Until 0.13.0 only the push was tagged, and 0.13.0,
-  # published by hand after its first run failed before npm, got no tag.
+  # by a push and one run by hand alike. Only the push used to be tagged, and 0.13.0, published
+  # by hand after its first run failed before npm, got no tag.
   #
   # The "distribution_only" dispatch reaches this job too, without the publish job, so a published
-  # version that has no tag gets one from a run that publishes nothing. A dry run never tags. A
-  # tag pushed with the workflow's own token starts no new run, so this cannot publish twice.
+  # version that has no tag gets one from a run that sends nothing to npm or the MCP Registry. A
+  # dry run never tags. A tag pushed with the workflow's own token starts no new run, so this
+  # cannot publish twice.
   tag:
     name: Tag the release
     needs: [decide, publish]
@@ -449,6 +450,8 @@ jobs:
             echo "::error title=Not published::npm has no @noacg/cli@$VERSION with a source commit, so there is nothing to tag."
             exit 1
           fi
+          # Main as it is now, not as this run's checkout left it.
+          git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$SOURCE" origin/main; then
             echo "::error title=Not on main::@noacg/cli@$VERSION was published from $SOURCE, which is not on main."
             exit 1
