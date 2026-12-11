@@ -2228,6 +2228,9 @@ export function moveInRundown(showId: string, what: Movable, place: Place): { sh
   return { shows, refused, error };
 }
 
+/** What an add into a held folder hears when the folder has gone meanwhile. */
+const FOLDER_GONE = 'That folder is no longer in the rundown.';
+
 /**
  * A NEW CUE INTO A HELD FOLDER (#3394): refused where a drop on the folder's header would be (a
  * Play-through folder), asked BEFORE the write changes anything, since a refused write hands back the
@@ -2237,8 +2240,6 @@ function newCueIntoRefusal(show: Show, cue: ShowCue, folderId: string): string |
   const refused = placeRefusal({ ...show, cues: [...(show.cues ?? []), cue] }, { cueId: cue.id }, { into: folderId });
   return refused === PLACE_GONE ? FOLDER_GONE : refused;
 }
-
-const FOLDER_GONE = 'That folder is no longer in the rundown.';
 
 /**
  * Why a new graphic cue labelled `label` could not go into `folderId` of the stored production, or
