@@ -974,7 +974,7 @@ export function addGraphicToShow(
       // (#2683, SavedGraphic.pickSeed).
       show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seed.id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
       show.cues = [...(show.cues ?? []), seed];
-      if (opts?.into !== undefined) landNewCueInto(show, seed.id, opts.into);
+      if (opts?.into !== undefined) landNewCueInto(show, [seed.id], opts.into);
     }
     return true;
   });
@@ -1430,12 +1430,14 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
 /** Append a cue for a pool graphic - or for a playout item, which the same id space names.
  *  `seed` prefills label/values (e.g. from a ControlEntry - a starting point only; the cue owns
  *  its values from here on). An append never lands in a folder. `after` puts it right after that
- *  cue instead, in that cue's folder: where Duplicate puts its copy (docs/CLIP_PLAYBACK_PLAN.md §7). */
+ *  cue instead, in that cue's folder: where Duplicate puts its copy (docs/CLIP_PLAYBACK_PLAN.md §7).
+ *  `into` puts it last in that folder, the one held (#3398), or refuses it as a drop there would be. */
 export function addShowCue(
   showId: string,
   sourceId: string,
   seed?: { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt },
   after?: string,
+  into?: string,
 ): { shows: Show[]; cueId: string | null; error: string | null } {
   let cueId: string | null = null;
   const id = uuid();
@@ -1461,8 +1463,11 @@ export function addShowCue(
       ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
       ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
     };
+    const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
+    if (intoRefused) return intoRefused;
     // After `after`, in its folder, so the folder's run goes on through the copy; else at the end.
-    show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+    show.cues = after === undefined || into !== undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+    if (into !== undefined) landNewCueInto(show, [id], into);
     cueId = cue.id;
     return true;
   }, Boolean(seed?.stagedFrom));
@@ -1479,7 +1484,7 @@ function addControlCue(showId: string, label: string, control: ControlRecord, af
     const refused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
     if (refused) return refused;
     show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
-    if (into !== undefined) landNewCueInto(show, id, into);
+    if (into !== undefined) landNewCueInto(show, [id], into);
     cueId = id;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[id, JSON.stringify(control)]]));
@@ -1603,11 +1608,13 @@ export function addPlayoutItem(
   return { shows: result.shows, cueId: result.cueIds[0] ?? null };
 }
 
-/** Append a picker batch in one production edit, reusing each file's stable pool entry. */
+/** Append a picker batch in one production edit, reusing each file's stable pool entry. `into` puts
+ *  the batch's cues last in that folder, the one held, in the batch's order (#3398); a batch any of
+ *  whose cues a drop there would refuse is refused whole, with that drop's sentence. */
 export function addPlayoutItems(
   showId: string,
   batch: readonly (Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number })[],
-  { output }: { output?: { channel: number; layer: number } } = {},
+  { output, into }: { output?: { channel: number; layer: number }; into?: string } = {},
 ): { shows: Show[]; cueIds: string[]; error: string | null } {
   const cueIds: string[] = [];
   const { shows, error } = patchShowChecked(showId, (show) => {
@@ -1638,6 +1645,14 @@ export function addPlayoutItems(
       };
       show.cues = [...(show.cues ?? []), cue];
       cueIds.push(cue.id);
+    }
+    if (into !== undefined) {
+      // Asked of the record this write would make (an existing entry may have just learnt its kind).
+      // A refusal returns before the save and this writer hands back the stored productions, so
+      // nothing of the batch is kept.
+      const refused = placeRefusal(show, { cueIds }, { into });
+      if (refused) return refused === PLACE_GONE ? FOLDER_GONE : refused;
+      landNewCueInto(show, cueIds, into);
     }
     return true;
   });
@@ -2220,12 +2235,25 @@ export function moveInRundown(showId: string, what: Movable, place: Place): { sh
  */
 function newCueIntoRefusal(show: Show, cue: ShowCue, folderId: string): string | null {
   const refused = placeRefusal({ ...show, cues: [...(show.cues ?? []), cue] }, { cueId: cue.id }, { into: folderId });
-  return refused === PLACE_GONE ? 'That folder is no longer in the rundown.' : refused;
+  return refused === PLACE_GONE ? FOLDER_GONE : refused;
 }
 
-/** The cue just added, last in the held folder as a drop on its header lands, in the same write. */
-function landNewCueInto(show: Show, cueId: string, folderId: string): void {
-  const moved = placeInOrder(show.cues ?? [], show.folders, { cueId }, { into: folderId });
+const FOLDER_GONE = 'That folder is no longer in the rundown.';
+
+/**
+ * Why a new graphic cue labelled `label` could not go into `folderId` of the stored production, or
+ * null. For an add made of several writes (Upload image: the picture graphic, then its cues), asked
+ * before the first, so a refused add writes nothing (#3398).
+ */
+export function newGraphicCueIntoRefusal(showId: string, folderId: string, label: string): string | null {
+  const show = loadShows().find((s) => s.id === showId);
+  return show ? newCueIntoRefusal(show, { id: uuid(), sourceId: '', label, values: {} }, folderId) : null;
+}
+
+/** The cues just added, last in the held folder in their order, as a drop on its header lands, in
+ *  the same write. */
+function landNewCueInto(show: Show, cueIds: readonly string[], folderId: string): void {
+  const moved = placeInOrder(show.cues ?? [], show.folders, cueIds.length === 1 ? { cueId: cueIds[0] } : { cueIds: [...cueIds] }, { into: folderId });
   if (moved) show.cues = moved;
   pruneShowFolders(show);
 }

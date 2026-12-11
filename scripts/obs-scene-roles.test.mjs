@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneRoleOf, sceneSnapshot, separateSceneGraphics, sceneCopyId } = await import('../src/model/obsScenes.ts');
-const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow, addOscCue, addHttpCue } = await import('../src/model/shows.ts');
+const { loadShows, setFolderObsShared, setGraphicSceneRole, addGraphicToShow, addOscCue, addHttpCue, addPlayoutItems, addShowCue, newGraphicCueIntoRefusal } = await import('../src/model/shows.ts');
 const { readObsScenes } = await import('../src/model/obsScenes.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
@@ -188,5 +188,54 @@ test('#3394: an add with a folder held lands its cue last in that folder, in the
     // With no folder held an add appends at the end, in none, as before.
     const http = addHttpCue('p1');
     assert.equal(read().cues.at(-1).id, http.cueId);
+    assert.equal(read().cues.at(-1).folderId, undefined);
+  }));
+
+test('#3398: every + Add door lands in the held folder - clips and audio last in a Play-through one, in their order - and one a drop would refuse writes nothing', () =>
+  withStore([production({
+    folders: [...production().folders, { id: 'reel', name: 'Reel', mode: 'through', empty: true }],
+  })], (stored) => {
+    const clip = (name, mediaKind = 'movie', extra = {}) => ({ adapter: 'casparcg', kind: 'media', channel: 2, name, mediaKind, ...extra });
+    const inReel = () => read().cues.filter((c) => c.folderId === 'reel').map((c) => c.label);
+    // CasparCG files and Audio / effect: one batch, last in the held folder, in the order picked.
+    const first = addPlayoutItems('p1', [clip('OPEN'), clip('STING', 'audio')], { into: 'reel' });
+    assert.equal(first.error, null);
+    assert.deepEqual(inReel(), ['OPEN', 'STING']);
+    assert.equal(read().folders.find((f) => f.id === 'reel').empty, undefined);
+    // A second add goes after them; a file already in the pool reuses its entry and still lands.
+    assert.equal(addPlayoutItems('p1', [clip('CLOSE'), clip('OPEN')], { into: 'reel' }).error, null);
+    assert.deepEqual(inReel(), ['OPEN', 'STING', 'CLOSE', 'OPEN']);
+    assert.equal(read().playoutItems.filter((i) => i.name === 'OPEN').length, 1);
+    // What the folder refuses as a drop it refuses as an add, in the drop's words, and the whole
+    // batch with it: nothing of the record moves.
+    const before = stored.get('spx-gfx-shows');
+    const refusals = [
+      [[clip('OPEN'), clip('LOGO', 'still')], /LOGO is a still, which never ends, and a folder that plays through plays clips and audio files only\./],
+      [[{ adapter: 'casparcg', kind: 'template', channel: 2, name: 'STRAP' }], /STRAP is a server template, and a folder that plays through/],
+      [[{ adapter: 'vmix', kind: 'media', name: 'Clip.mp4', mediaKind: 'movie' }], /Clip\.mp4 plays on vMix\. Choose One by one or All together for this folder\./],
+      [[{ adapter: 'obs', kind: 'template', name: 'Cam', obs: { scene: 'Desk', source: 'Cam' } }], /Cam is a server template/],
+    ];
+    for (const [batch, why] of refusals) {
+      const result = addPlayoutItems('p1', batch, { into: 'reel' });
+      assert.match(result.error, why);
+      assert.deepEqual(result.cueIds, []);
+      assert.equal(stored.get('spx-gfx-shows'), before);
+    }
+    assert.equal(addPlayoutItems('p1', [clip('GONE')], { into: 'nowhere' }).error, 'That folder is no longer in the rundown.');
+    assert.equal(addShowCue('p1', 'clock', undefined, undefined, 'reel').error, 'Clock is a graphic, and a folder that plays through plays clips and audio files only.');
+    // Upload image asks before its first write, in the words a picture cue's drop would hear.
+    assert.equal(newGraphicCueIntoRefusal('p1', 'reel', 'Photo 1'), 'Photo 1 is a graphic, and a folder that plays through plays clips and audio files only.');
+    assert.equal(newGraphicCueIntoRefusal('p1', 'score', 'Photo 1'), null);
+    assert.equal(stored.get('spx-gfx-shows'), before);
+    // From OBS into a held scene folder, and Cue on selected graphic into a plain one: last in each.
+    const obs = addPlayoutItems('p1', [{ adapter: 'obs', kind: 'template', name: 'Cam', obs: { scene: 'Score', source: 'Cam' } }], { into: 'score' });
+    assert.equal(obs.error, null);
+    assert.equal(read().cues.filter((c) => c.folderId === 'score').at(-1).id, obs.cueIds[0]);
+    const again = addShowCue('p1', 'lt', undefined, 'd1', 'plain');
+    assert.equal(again.error, null);
+    assert.equal(read().cues.filter((c) => c.folderId === 'plain').at(-1).id, again.cueId);
+    // No folder held: the end of the rundown, in none, as before.
+    const loose = addPlayoutItems('p1', [clip('LOOSE')]);
+    assert.equal(read().cues.at(-1).id, loose.cueIds[0]);
     assert.equal(read().cues.at(-1).folderId, undefined);
   }));

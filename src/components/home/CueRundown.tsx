@@ -344,7 +344,7 @@ export default function CueRundown({
   moveRundown: (what: Movable, place: Place) => Promise<unknown>;
   toggleFolder: (folderId: string) => void;
   setRundownNote: (note: string | null) => void;
-  uploadPictures: (files: File[]) => Promise<void>;
+  uploadPictures: (files: File[], into?: string) => Promise<void>;
   /** Add a quiz cue's questions from a spreadsheet, after it (control/quizSheet.ts). */
   importQuestions: (cue: ShowCue, file: File) => Promise<void>;
   setShows: (shows: Show[]) => void;
@@ -571,8 +571,9 @@ export default function CueRundown({
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
       if (!selectedGraphicId) return;
-      const result = addShowCue(show.id, selectedGraphicId);
+      const result = addShowCue(show.id, selectedGraphicId, undefined, undefined, heldFolderId ?? undefined);
       setShows(result.shows);
+      setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
@@ -667,7 +668,7 @@ export default function CueRundown({
               const { shows: next, cueIds, error: writeError } = addPlayoutItems(
                 show.id,
                 items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
-                { output: { channel: settings.channel, layer: settings.layer } },
+                { output: { channel: settings.channel, layer: settings.layer }, into: heldFolderId ?? undefined },
               );
               setShows(next);
               const error = await commitDurableWrites() ?? writeError;
@@ -687,6 +688,7 @@ export default function CueRundown({
               const { shows: next, cueIds, error: writeError } = addPlayoutItems(
                 show.id,
                 items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
+                { into: heldFolderId ?? undefined },
               );
               setShows(next);
               const error = await commitDurableWrites() ?? writeError;
@@ -1436,7 +1438,7 @@ export default function CueRundown({
             const files = Array.from(e.target.files ?? []);
             // Cleared so choosing the SAME file again still fires a change event.
             e.target.value = '';
-            void uploadPictures(files);
+            void uploadPictures(files, heldFolderId ?? undefined);
           }}
           data-testid="add-pictures-input"
         />

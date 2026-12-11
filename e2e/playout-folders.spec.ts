@@ -1178,6 +1178,38 @@ test('a drop that cannot land is said while it hovers and after, and nothing mov
   expect(await writes()).toBe(0);
 });
 
+test('with a Play-through folder held, CasparCG files and Audio land last in it; an image it would refuse is said and adds nothing', async ({ page }) => {
+  // Issue #3398: the most natural add-into case, which used to land every file outside the folder.
+  await seedSettings(page);
+  await fakeBridge(page, { list: [...CLIPS.map(({ name }) => ({ name, kind: 'movie', frames: 250, fps: 25 })), { name: 'DELTA', kind: 'movie', frames: 250, fps: 25 }, { name: 'HORN', kind: 'audio', frames: 50, fps: 25 }] });
+  await production(page, CLIPS, { folders: [{ labels: ['ALPHA', 'BRAVO'], name: 'Reel' }] });
+  await holdFolder(page, 'Reel');
+  await page.getByTestId('folder-mode-through').click();
+  const add = async (menu: string, name: string) => {
+    await holdFolder(page, 'Reel');
+    await page.getByTestId('rundown-add').click();
+    await page.getByTestId(menu).click();
+    if (menu === 'menu-add-from-server') await page.getByTestId('picker-media').click();
+    await page.locator(`[data-testid="picker-row"][data-name="${name}"]`).getByTestId('picker-add').click();
+    await expect(page.getByTestId('picker-added')).toHaveText('Added 1 cue');
+    await page.getByTestId('picker-done').click();
+  };
+  await add('menu-add-from-server', 'DELTA');
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Reel]', '  ALPHA', '  BRAVO', '  DELTA', 'CHARLIE']);
+  await add('menu-add-audio', 'HORN');
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Reel]', '  ALPHA', '  BRAVO', '  DELTA', '  HORN', 'CHARLIE']);
+
+  // A picture is a graphic: the folder refuses it in its drop's words, before anything is written.
+  await holdFolder(page, 'Reel');
+  const writes = await countWrites(page);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('#pd-rundown input[type="file"][accept="image/*"]').setInputFiles({ name: 'Photo.png', mimeType: 'image/png', buffer: png });
+  // Said where an upload says how it went.
+  await expect(page.getByTestId('production-note')).toHaveText('Photo is a graphic, and a folder that plays through plays clips and audio files only.');
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Reel]', '  ALPHA', '  BRAVO', '  DELTA', '  HORN', 'CHARLIE']);
+  expect(await writes()).toBe(0);
+});
+
 test('a folder write that does not land is said, and the rundown keeps what was saved', async ({ page }) => {
   await armStorageFailure(page);
   await production(page, CLIPS);

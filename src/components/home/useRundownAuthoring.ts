@@ -17,6 +17,7 @@ import {
   addFolderFromSelection,
   loadShows,
   moveInRundown,
+  newGraphicCueIntoRefusal,
   pasteInRundown,
   removeFolder,
   removePlayoutItemChecked,
@@ -184,7 +185,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
    * copy, the one this handler updates. A picture graphic pooled FROM the library is left alone,
    * and a new one is named so no lookup by name can capture it (templates/pictureTarget.ts).
    */
-  const uploadPictures = async (files: File[]) => {
+  const uploadPictures = async (files: File[], into?: string) => {
     if (files.length === 0) return;
     // The production's OWN picture graphic, never one pooled from the library (pictureTarget.ts).
     const { existing, name } = pictureUploadTarget(show.graphics, library.map((d) => d.name), PICTURE_GRAPHIC_NAME);
@@ -212,7 +213,14 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // Each step waits for its durable write, so no cue is written over a picture graphic that did
     // not land and the ✓ below is never said over a refused save
     // (components/never-report-save-storage-layer-has).
-    const { shows: afterPool, error } = addGraphicToShow(show.id, template, {});
+    // With a folder held the pictures' cues go in it (#3398). Refused there as a drop of them would
+    // be, it is asked before the first write, so a refused upload leaves the production as it was.
+    const refused = into === undefined ? null : newGraphicCueIntoRefusal(show.id, into, added[0]?.label ?? template.name);
+    if (refused) {
+      setNote(refused);
+      return;
+    }
+    const { shows: afterPool, error } = addGraphicToShow(show.id, template, { into });
     setShows(afterPool);
     const poolFailure = error ?? (await commitDurableWrites());
     if (poolFailure) {
@@ -238,7 +246,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         next = addShowCue(show.id, poolId, {
           label: picture.label,
           values: { [PICTURE_FIELD]: picture.path },
-        }).shows;
+        }, undefined, into).shows;
       }
       setShows(next);
       const cueFailure = await commitDurableWrites();
