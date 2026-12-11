@@ -511,9 +511,9 @@ interface ShowFolder {
   graphics exist. It stands after every cue, takes cues as any folder does, and loses the mark when
   the first one joins; from then on it goes with its last cue like any other. Empty folders stand
   in their order in `Show.folders`, and a drag of one's header moves it among them; anywhere among
-  the cues the drag is refused and says why (#3393). With a folder's header held, + Add's Graphic
-  from library, OSC cue and HTTP cue put the new cue last in it in the same write, refused where a
-  drop on that header would be (#3394).
+  the cues the drag is refused and says why (#3393). With a folder's header held, every + Add door
+  puts its new cues last in it, in their order, in the same write, refused where a drop on that
+  header would be (#3394, #3398); a refused batch writes nothing.
 - **Its cues are contiguous in the flat list.** Every writer in this build keeps them so: add,
   duplicate (the copy joins the original's folder, right after it), remove, drag, move, the pack
   installer (`setShowCues` drops `folderId`, since packs carry no folders) and the team merge.
