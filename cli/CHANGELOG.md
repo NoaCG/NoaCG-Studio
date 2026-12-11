@@ -10,7 +10,7 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your
 agent work on it. Until now the only way to see a graphic before saving it was a screenshot.
