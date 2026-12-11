@@ -319,8 +319,10 @@ test('+ Add makes a folder in an empty rundown, which can be an OBS scene with n
     const { flushPendingProject, useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
     const { useRouter } = await __noacgImport('/src/app/router.ts');
     flushPendingProject();
-    const saved = createGraphic({ ...useTemplateStore.getState().template, name: 'Strap' }, { name: 'Strap' });
-    if (saved.error) throw new Error(saved.error);
+    for (const name of ['Strap', 'Bumper']) {
+      const saved = createGraphic({ ...useTemplateStore.getState().template, name }, { name });
+      if (saved.error) throw new Error(saved.error);
+    }
     const { show, error } = m.createShowNamedChecked('Stream');
     if (error) throw new Error(error);
     m.setShowObsScenes(show.id, true);
@@ -368,6 +370,52 @@ test('+ Add makes a folder in an empty rundown, which can be an OBS scene with n
   await settleDurableWrites(page);
   await page.reload();
   await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 2]']);
+
+  // Empty folders are put in order by a drag of their headers, up or down, and keep it (#3393).
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-empty-folder').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 2]', '[Folder 3]']);
+  await drag(page, folder(page, 'Folder 3'), folder(page, 'Folder 2'), 'middle');
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '[Folder 2]']);
+  await drag(page, folder(page, 'Folder 3'), folder(page, 'Folder 2'), 'middle');
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 2]', '[Folder 3]']);
+  await drag(page, folder(page, 'Folder 3'), folder(page, 'Folder 2'), 'top');
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '[Folder 2]']);
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '[Folder 2]']);
+  // Among the cues it cannot stand: said while it hovers, and nothing moves.
+  await pickUp(page, folder(page, 'Folder 2'));
+  await aimAt(page, cue(page, 'Strap'), 'top');
+  await expect(page.getByTestId('rundown-note')).toContainText('Add a cue to it first');
+  await page.mouse.up();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '[Folder 2]']);
+
+  // With a folder held, + Add puts what it adds in that folder, in the same write (#3394).
+  await folder(page, 'Folder 3').getByTestId('select-folder').click();
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
+  await page.getByTestId('add-graphic').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]']);
+  await folder(page, 'Folder 2').getByTestId('select-folder').click();
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-osc').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]', '  OSC cue']);
+  await folder(page, 'Folder 2').getByTestId('select-folder').click();
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-http').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]', '  OSC cue', '  HTTP cue']);
+  expect(await scenes()).toEqual([['Folder 1', ['Strap']]]);
+
+  // A drag of an empty folder's header moves that folder, even with a range of cues selected.
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-empty-folder').click();
+  await selectCue(page, 'Strap');
+  await selectCue(page, 'Bumper', true);
+  await pickUp(page, folder(page, 'Folder 4'));
+  await aimAt(page, cue(page, 'HTTP cue'), 'bottom');
+  await expect(page.getByTestId('rundown-note')).toContainText('Add a cue to it first');
+  await page.mouse.up();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]', '  OSC cue', '  HTTP cue', '[Folder 4]']);
 });
 
 test('OBS scenes: the switch offers a folder as a scene, which publishes its graphics; off, nothing shows and the payload is as before (obs-scenes OS1a R1 to R3, R10)', async ({ page }) => {
@@ -1120,6 +1168,12 @@ test('a drop that cannot land is said while it hovers and after, and nothing mov
   await expect(page.getByTestId('rundown-note')).toContainText('a graphic');
   await page.mouse.up();
   await expect(page.getByTestId('rundown-note')).toContainText('a graphic');
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', '  CHARLIE']);
+  // + Add into the held Play-through folder is refused as that drop is, and adds nothing (#3394).
+  await folder(page, 'Folder 1').getByTestId('select-folder').click();
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-osc').click();
+  await expect(page.getByTestId('rundown-note')).toContainText('OSC cue is an OSC cue, and a folder that plays through plays clips and audio files only.');
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', '  CHARLIE']);
   expect(await writes()).toBe(0);
 });

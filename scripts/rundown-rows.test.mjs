@@ -41,6 +41,24 @@ test('a folder made empty (#3382) is drawn after every cue, with no cues, and ta
   assert.deepEqual(planDrop(rec, view, { cueIds: ['D'] }, { rowId: 'A', band: 'bottom' })?.place, { after: 'A' });
 });
 
+test('an empty folder (#3393) is dragged among the other empty headers, and refused among the cues', () => {
+  const rec = record('A B(F)', [folder('F'), folder('E1', { empty: true }), folder('E2', { empty: true }), folder('E3', { empty: true })]);
+  const view = rundownView(rec);
+  assert.equal(drawn(view), 'A [F] B [E1] [E2] [E3]');
+  // Moving down by the middle of a header lands after it; moving up, before it; the top band, before it.
+  assert.deepEqual(planDrop(rec, view, { folderId: 'E1' }, { rowId: 'folder:E2', band: 'middle' }), { place: { afterFolder: 'E2' }, mark: { rowId: 'folder:E2', edge: 'after', inside: false }, refused: null });
+  assert.deepEqual(planDrop(rec, view, { folderId: 'E3' }, { rowId: 'folder:E1', band: 'middle' })?.place, { beforeFolder: 'E1' });
+  assert.deepEqual(planDrop(rec, view, { folderId: 'E1' }, { rowId: 'folder:E3', band: 'top' })?.place, { beforeFolder: 'E3' });
+  // The top of the header right below it is where it already is; the end strip is after every one.
+  assert.equal(planDrop(rec, view, { folderId: 'E1' }, { rowId: 'folder:E2', band: 'top' }), null);
+  assert.deepEqual(planDrop(rec, view, { folderId: 'E1' }, 'end')?.place, { end: true });
+  assert.equal(planDrop(rec, view, { folderId: 'E3' }, 'end'), null);
+  // On a cue or on a folder with cues it is refused while it hovers.
+  for (const aim of [{ rowId: 'A', band: 'top' }, { rowId: 'B', band: 'bottom' }, { rowId: 'folder:F', band: 'middle' }]) {
+    assert.match(planDrop(rec, view, { folderId: 'E2' }, aim)?.refused ?? '', /Add a cue to it first/, JSON.stringify(aim));
+  }
+});
+
 test('a rundown without folders draws exactly its cues, numbered by their place', () => {
   const view = rundownView(record('A B C'));
   assert.deepEqual(view.rows.map((r) => [r.kind, r.id, r.no]), [['cue', 'A', 1], ['cue', 'B', 2], ['cue', 'C', 3]]);

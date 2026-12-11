@@ -58,6 +58,7 @@ import {
   leaveFolders,
   liveFolderIds,
   nextFolderName,
+  orderEmptyFolder,
   placeInOrder,
   placeRefusal,
   PLACE_GONE,
@@ -910,68 +911,73 @@ export function upsertShows(shows: Show[]): string | null {
 /**
  * Add the current graphic to a show. Same rule as packets: a graphic with the same NAME is
  * replaced in place (adding twice = updating it, keeping its rundown position); a new name
- * appends at the end of the rundown. The production's own picture graphic never shares a name with
- * a library graphic (./poolIdentity.ts).
+ * appends at the end of the rundown, or last in `into`, the folder held (#3394). The production's own
+ * picture graphic never shares a name with a library graphic (./poolIdentity.ts).
  */
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
-  opts?: { graphicId?: string | null; pick?: { catalog?: string } },
+  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string },
 ): { shows: Show[]; error: string | null } {
-  const all = readEditable();
-  if (!canAuthorAccount()) return { shows: all.filter(s => !s.deleted), error: 'Account editing is paused. Sign in again; pending work is preserved.' };
-  const show = all.find((s) => s.id === showId && !s.deleted);
-  if (!show) return { shows: all.filter((s) => !s.deleted), error: 'That show no longer exists.' };
-  // Never the production's own picture graphic for a same-named library graphic, or the reverse
-  // (./poolIdentity.ts): those are two graphics, and replacing one with the other loses pictures.
-  // The production's own one takes a free name instead, so pool names stay unique.
-  const place = poolPlacement(show.graphics, { name: added.name, type: added.type, graphicId: opts?.graphicId });
-  if (place.rename) {
-    const moved = show.graphics[place.rename.index];
-    show.graphics[place.rename.index] = { ...moved, name: place.rename.name, template: { ...moved.template, name: place.rename.name } };
-  }
-  const template = place.name === added.name ? added : { ...added, name: place.name };
-  const existing = place.replace;
-  // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
-  // review names what a new version does not carry over). It is a copy-truth design write, so it
-  // stamps (live-publishing G1, Terms). Update is the production page's door, which asks first.
-  const at = nowIso();
-  const graphic: SavedGraphic = {
-    // Replacing by name KEEPS the pool entry's id — cues reference it (ShowCue.sourceId), so
-    // updating a graphic must never orphan the cues prepared against it.
-    id: existing >= 0 ? show.graphics[existing].id : uuid(),
-    name: template.name,
-    type: template.type,
-    savedAt: at,
-    designAt: at,
-    template,
-    ...(existing >= 0 && show.graphics[existing].soundConfig ? { soundConfig: show.graphics[existing].soundConfig } : {}),
-    // Its place and size in this production stay with it, as its layer does (playout adjustments).
-    ...(existing >= 0 && show.graphics[existing].adjust ? { adjust: show.graphics[existing].adjust } : {}),
-    // So does its role in its OBS scene (obs-scene-operations AC-8): adding it again is a new
-    // design, not a new place in the scene's ready look.
-    ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
-    // Which LIBRARY record this copy came from, when the document was a saved graphic - the
-    // link the hosted control page follows to publish that graphic's entries.
-    ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),
-    // The playout layer (docs/PLAYOUT_DASHBOARD.md §5). A REPLACEMENT keeps whatever the
-    // operator chose — re-adding an edited graphic must not silently move it off its layer
-    // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
-    // production ever start on one layer: two on the same layer replace each other on air, and
-    // there is no reason to begin from a state the operator then has to repair.
-    layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
-  };
-  if (existing >= 0) show.graphics[existing] = graphic;
-  else {
-    // A new pool graphic starts with one cue seeded from its field defaults, so the cue
-    // rundown is never empty-but-working (docs/CLOUD_PLAYOUT.md §2). A graphic an audience pick
-    // adds records that cue, so a retry after a failed stage fills it (#2683, SavedGraphic.pickSeed).
-    const seed: ShowCue = { id: uuid(), sourceId: graphic.id, label: template.name, values: seedValues(template.fields) };
-    show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seed.id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
-    show.cues = [...(show.cues ?? []), seed];
-  }
-  show.updatedAt = nowIso();
-  return { shows: all.filter((s) => !s.deleted), error: saveAll(all) };
+  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
+  // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
+  // separation among them) and its stamps share one time.
+  return patchShowChecked(showId, (show, at) => {
+    // Never the production's own picture graphic for a same-named library graphic, or the reverse
+    // (./poolIdentity.ts): those are two graphics, and replacing one with the other loses pictures.
+    // The production's own one takes a free name instead, so pool names stay unique.
+    const place = poolPlacement(show.graphics, { name: added.name, type: added.type, graphicId: opts?.graphicId });
+    const existing = place.replace;
+    const poolId = existing >= 0 ? show.graphics[existing].id : uuid();
+    const template = place.name === added.name ? added : { ...added, name: place.name };
+    // A new pool graphic starts with one cue seeded from its field defaults, so the cue rundown is
+    // never empty-but-working (docs/CLOUD_PLAYOUT.md §2). Adding again lands no cue.
+    const seed: ShowCue | null = existing >= 0 ? null : { id: uuid(), sourceId: poolId, label: template.name, values: seedValues(template.fields) };
+    // With a folder held, that cue goes in it (#3394), or the add is refused as a drop there would be.
+    const refused = seed && opts?.into !== undefined ? newCueIntoRefusal(show, seed, opts.into) : null;
+    if (refused) return refused;
+    if (place.rename) {
+      const moved = show.graphics[place.rename.index];
+      show.graphics[place.rename.index] = { ...moved, name: place.rename.name, template: { ...moved.template, name: place.rename.name } };
+    }
+    // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
+    // review names what a new version does not carry over). It is a copy-truth design write, so it
+    // stamps (live-publishing G1, Terms). Update is the production page's door, which asks first.
+    const graphic: SavedGraphic = {
+      // Replacing by name KEEPS the pool entry's id — cues reference it (ShowCue.sourceId), so
+      // updating a graphic must never orphan the cues prepared against it.
+      id: poolId,
+      name: template.name,
+      type: template.type,
+      savedAt: at,
+      designAt: at,
+      template,
+      ...(existing >= 0 && show.graphics[existing].soundConfig ? { soundConfig: show.graphics[existing].soundConfig } : {}),
+      // Its place and size in this production stay with it, as its layer does (playout adjustments).
+      ...(existing >= 0 && show.graphics[existing].adjust ? { adjust: show.graphics[existing].adjust } : {}),
+      // So does its role in its OBS scene (obs-scene-operations AC-8): adding it again is a new
+      // design, not a new place in the scene's ready look.
+      ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
+      // Which LIBRARY record this copy came from, when the document was a saved graphic - the
+      // link the hosted control page follows to publish that graphic's entries.
+      ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),
+      // The playout layer (docs/PLAYOUT_DASHBOARD.md §5). A REPLACEMENT keeps whatever the
+      // operator chose — re-adding an edited graphic must not silently move it off its layer
+      // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
+      // production ever start on one layer: two on the same layer replace each other on air, and
+      // there is no reason to begin from a state the operator then has to repair.
+      layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
+    };
+    if (!seed) show.graphics[existing] = graphic;
+    else {
+      // A graphic an audience pick adds records its cue, so a retry after a failed stage fills it
+      // (#2683, SavedGraphic.pickSeed).
+      show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seed.id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
+      show.cues = [...(show.cues ?? []), seed];
+      if (opts?.into !== undefined) landNewCueInto(show, seed.id, opts.into);
+    }
+    return true;
+  });
 }
 
 export function removeShowGraphic(showId: string, graphicId: string): Show[] {
@@ -1464,13 +1470,16 @@ export function addShowCue(
 }
 
 /** Append a control cue holding `control`: no graphic and no server item. `after` puts it right
- *  after that cue, in that cue's folder, as addShowCue does. */
-function addControlCue(showId: string, label: string, control: ControlRecord, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+ *  after that cue, in that cue's folder, as addShowCue does; `into` last in that folder (#3394). */
+function addControlCue(showId: string, label: string, control: ControlRecord, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
   const id = uuid();
   let cueId: string | null = null;
   const { shows, error } = patchShowChecked(showId, (show) => {
     const cue: ShowCue = { id, sourceId: '', source: 'control', label, values: {}, control: structuredClone(control) };
+    const refused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
+    if (refused) return refused;
     show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+    if (into !== undefined) landNewCueInto(show, id, into);
     cueId = id;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[id, JSON.stringify(control)]]));
@@ -1479,13 +1488,13 @@ function addControlCue(showId: string, label: string, control: ControlRecord, af
 
 /** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2), sending to `destinationId`
  *  ('' while the production has none). */
-export function addOscCue(showId: string, destinationId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  return addControlCue(showId, 'OSC cue', emptyOscControl(destinationId), after);
+export function addOscCue(showId: string, destinationId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'OSC cue', emptyOscControl(destinationId), after, into);
 }
 
 /** Append an HTTP cue (issue #3151): one request through NoaCG Bridge. */
-export function addHttpCue(showId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after);
+export function addHttpCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after, into);
 }
 
 /** Replace a control cue's message (OSC or HTTP) with `control`, as the editor holds it. Refused for
@@ -2188,6 +2197,13 @@ export function moveInRundown(showId: string, what: Movable, place: Place): { sh
   const { shows, error } = patchShowChecked(showId, (show) => {
     refused = placeRefusal(show, what, place);
     if (refused) return false;
+    // A folder made empty moves in the folder list, among the other empty ones (#3393).
+    const ordered = 'folderId' in what ? orderEmptyFolder(show.cues ?? [], show.folders, what.folderId, place) : null;
+    if (ordered) {
+      show.folders = ordered;
+      pruneShowFolders(show);
+      return true;
+    }
     const moved = placeInOrder(show.cues ?? [], show.folders, what, place);
     if (!moved) return false;
     show.cues = moved;
@@ -2195,6 +2211,23 @@ export function moveInRundown(showId: string, what: Movable, place: Place): { sh
     return true;
   });
   return { shows, refused, error };
+}
+
+/**
+ * A NEW CUE INTO A HELD FOLDER (#3394): refused where a drop on the folder's header would be (a
+ * Play-through folder), asked BEFORE the write changes anything, since a refused write hands back the
+ * record it ran on. Null when it may go in.
+ */
+function newCueIntoRefusal(show: Show, cue: ShowCue, folderId: string): string | null {
+  const refused = placeRefusal({ ...show, cues: [...(show.cues ?? []), cue] }, { cueId: cue.id }, { into: folderId });
+  return refused === PLACE_GONE ? 'That folder is no longer in the rundown.' : refused;
+}
+
+/** The cue just added, last in the held folder as a drop on its header lands, in the same write. */
+function landNewCueInto(show: Show, cueId: string, folderId: string): void {
+  const moved = placeInOrder(show.cues ?? [], show.folders, { cueId }, { into: folderId });
+  if (moved) show.cues = moved;
+  pruneShowFolders(show);
 }
 
 /**

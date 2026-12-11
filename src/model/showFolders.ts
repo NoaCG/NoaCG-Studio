@@ -454,6 +454,40 @@ export function folderMembers<T extends FolderMember>(cues: readonly T[], folder
 /** What a drag hears when the piece or the place it aimed at has gone meanwhile. */
 export const PLACE_GONE = 'The rundown changed while you dragged. Drag it again.';
 
+/** What a drag of an empty folder hears anywhere but beside another empty folder (#3393). */
+export const EMPTY_FOLDER_STAYS = 'A folder with no cues stays below the cues. Add a cue to it first.';
+
+/**
+ * AN EMPTY FOLDER'S ONE MOVE (#3393): it has no cue to place it, so it moves among the other empty
+ * folders, whose order is their order in `Show.folders` (`rundownRows` draws them so). Beside another
+ * empty folder, or to the end, which is after every other. Returns the reordered folder list, or null
+ * when the folder is not empty, the place is not one of those, or nothing would change.
+ */
+export function orderEmptyFolder<F extends Pick<ShowFolder, 'id' | 'empty'>>(
+  cues: readonly FolderMember[],
+  folders: readonly F[] | undefined,
+  folderId: string,
+  place: Place,
+): F[] | null {
+  const list = folders ?? [];
+  const empty = emptyFolderIds(cues, list);
+  if (!empty.has(folderId)) return null;
+  const at = list.findIndex((f) => f.id === folderId);
+  const rest = list.filter((_, i) => i !== at);
+  let to: number;
+  if ('end' in place) to = rest.length;
+  else {
+    const other = 'beforeFolder' in place ? place.beforeFolder : 'afterFolder' in place ? place.afterFolder : undefined;
+    if (other === undefined || other === folderId || !empty.has(other)) return null;
+    const i = rest.findIndex((f) => f.id === other);
+    to = 'beforeFolder' in place ? i : i + 1;
+  }
+  const out = [...rest.slice(0, to), list[at], ...rest.slice(to)];
+  // Only the empty folders' order is drawn: a move that leaves it as it was changes nothing.
+  const drawn = (l: readonly F[]) => l.filter((f) => empty.has(f.id)).map((f) => f.id).join(' ');
+  return drawn(out) === drawn(list) ? null : out;
+}
+
 /**
  * WHY A DRAG CANNOT PUT IT THERE, or null - asked while it hovers, so the refusal is read before it is
  * let go, and again by the writer. A piece or a place that has gone (a teammate's save) is refused;
@@ -484,6 +518,12 @@ export function placeRefusal(
   const piece = 'cueId' in what ? cues.find((c) => c.id === what.cueId) : live.has(what.folderId) ? what : undefined;
   if (!piece) return gone;
   if ('folderId' in what) {
+    // An empty folder stands below every cue: it moves only among the other empty ones (#3393).
+    const empty = emptyFolderIds(cues, record.folders);
+    if (empty.has(what.folderId)) {
+      const besideEmpty = ('beforeFolder' in place || 'afterFolder' in place) && empty.has(folderTarget!);
+      return 'end' in place || besideEmpty ? null : EMPTY_FOLDER_STAYS;
+    }
     return ('into' in place && place.into !== what.folderId) || (joining && joining !== what.folderId) ? 'A folder cannot go inside another folder.' : null;
   }
   return joinRefusal(record, [piece as ShowCue], joining, live);

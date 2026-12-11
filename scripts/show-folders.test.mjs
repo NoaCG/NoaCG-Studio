@@ -328,3 +328,28 @@ test('a folder made empty (#3382) stays until its first cue joins, then goes wit
   // The merge settles through the same rules, so a merged record keeps an empty folder too.
   assert.deepEqual(settleFolders(cues, list).folders.map((f) => f.id), ['F', 'E']);
 });
+
+test('an empty folder (#3393) moves only among the other empty ones, by its place in the folder list', () => {
+  const cues = parse('A B(F) C');
+  const list = [...foldersOf(cues), ...['E1', 'E2', 'E3'].map((id) => ({ id, name: id, mode: 'manual', empty: true }))];
+  const order = (out) => out?.map((f) => f.id).join(' ') ?? null;
+  assert.equal(order(folders.orderEmptyFolder(cues, list, 'E3', { beforeFolder: 'E1' })), 'F E3 E1 E2');
+  assert.equal(order(folders.orderEmptyFolder(cues, list, 'E1', { afterFolder: 'E2' })), 'F E2 E1 E3');
+  assert.equal(order(folders.orderEmptyFolder(cues, list, 'E1', { end: true })), 'F E2 E3 E1');
+  // Where it already stands, beside itself, or beside a folder with cues: no move.
+  assert.equal(folders.orderEmptyFolder(cues, list, 'E1', { beforeFolder: 'E2' }), null);
+  assert.equal(folders.orderEmptyFolder(cues, list, 'E3', { end: true }), null);
+  assert.equal(folders.orderEmptyFolder(cues, list, 'E1', { afterFolder: 'E1' }), null);
+  assert.equal(folders.orderEmptyFolder(cues, list, 'E1', { afterFolder: 'F' }), null);
+  // A folder with cues is not moved this way.
+  assert.equal(folders.orderEmptyFolder(cues, list, 'F', { end: true }), null);
+  // Among the cues, or into a folder, the drag is refused and says why; beside an empty one it is not.
+  const record = { cues, folders: list };
+  for (const place of [{ before: 'A' }, { after: 'C' }, { into: 'F' }, { into: 'E2' }, { beforeFolder: 'F' }, { afterFolder: 'F' }]) {
+    assert.equal(placeRefusal(record, { folderId: 'E1' }, place), folders.EMPTY_FOLDER_STAYS, JSON.stringify(place));
+  }
+  assert.equal(placeRefusal(record, { folderId: 'E1' }, { afterFolder: 'E3' }), null);
+  assert.equal(placeRefusal(record, { folderId: 'E1' }, { end: true }), null);
+  // A folder with cues is refused nothing new.
+  assert.equal(placeRefusal(record, { folderId: 'F' }, { before: 'A' }), null);
+});

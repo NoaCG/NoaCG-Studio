@@ -12,7 +12,7 @@
 // The team merge never imports it.
 
 import type { PlayoutItem, ShowCue, ShowFolder } from './shows';
-import { folderIdOf, liveFolderIds, placeInOrder, placeRefusal, type Movable, type Place } from './showFolders.ts';
+import { folderIdOf, liveFolderIds, orderEmptyFolder, placeInOrder, placeRefusal, type Movable, type Place } from './showFolders.ts';
 
 export interface CueRow {
   kind: 'cue';
@@ -180,6 +180,8 @@ export function planDrop(
 ): DropPlan | null {
   let place: Place;
   let mark: DropMark;
+  // A folder made empty: it moves among the other empty ones, by their order in the record.
+  const emptyWhat = 'folderId' in what && view.folders.has(what.folderId) && !view.members.has(what.folderId);
   if (aim === 'end') {
     place = { end: true };
     mark = { rowId: 'end', edge: 'into', inside: false };
@@ -205,7 +207,15 @@ export function planDrop(
     if (asFolder) {
       const other = row.kind === 'folder' ? row.folder.id : row.folderId;
       if ('folderId' in what && other === what.folderId) return null;
-      if (!other) {
+      if (emptyWhat && row.kind === 'folder' && !row.runCues.length) {
+        // An empty folder among the other empty ones (#3393): above the header by its top band, else
+        // past it the way it moves. Anywhere else it is refused (`placeRefusal`).
+        const rowAt = (id: string) => view.rows.findIndex((r) => r.id === id);
+        const target = row.folder.id;
+        const movingDown = rowAt(folderRowId(target)) > rowAt(folderRowId(what.folderId));
+        place = aim.band === 'top' || !movingDown ? { beforeFolder: target } : { afterFolder: target };
+        mark = { rowId: row.id, edge: 'beforeFolder' in place ? 'before' : 'after', inside: false };
+      } else if (!other) {
         const r = row as CueRow;
         place = byBand({ before: r.cue.id }, { after: r.cue.id });
         mark = { rowId: r.id, edge: 'before' in place ? 'before' : 'after', inside: false };
@@ -234,6 +244,9 @@ export function planDrop(
     }
   }
   const refused = placeRefusal(record, what, place);
-  if (!refused && !placeInOrder(record.cues ?? [], record.folders, what, place)) return null;
+  const moves = emptyWhat
+    ? orderEmptyFolder(record.cues ?? [], record.folders, (what as { folderId: string }).folderId, place)
+    : placeInOrder(record.cues ?? [], record.folders, what, place);
+  if (!refused && !moves) return null;
   return { place, mark, refused };
 }
