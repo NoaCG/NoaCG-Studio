@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Quiz question</title>
+
+  <!-- GSAP animation library (bundled locally — no internet needed at playout). -->
+  <script src="js/gsap.min.js"></script>
+
+  <!-- Template styles and logic. -->
+  <link rel="stylesheet" href="css/template.css" />
+  <script src="js/template.js"></script>
+
+  <!-- SPX template definition: the data fields shown to the operator. -->
+  <script id="spx-template-definition" type="text/javascript">
+window.SPXGCTemplateDefinition = {
+    "description": "Quiz question",
+    "playserver": "OVERLAY",
+    "playchannel": "1",
+    "playlayer": "7",
+    "webplayout": "7",
+    "out": "manual",
+    "steps": "6",
+    "dataformat": "json",
+    "uicolor": "7",
+    "DataFields": [
+        {
+            "field": "f0",
+            "ftype": "textfield",
+            "title": "Question",
+            "value": "Which city hosted the first modern Olympic Games?"
+        },
+        {
+            "field": "f1",
+            "ftype": "textfield",
+            "title": "Answer A",
+            "value": "Paris"
+        },
+        {
+            "field": "f2",
+            "ftype": "textfield",
+            "title": "Answer B",
+            "value": "Athens"
+        },
+        {
+            "field": "f3",
+            "ftype": "textfield",
+            "title": "Answer C",
+            "value": "London"
+        },
+        {
+            "field": "f4",
+            "ftype": "textfield",
+            "title": "Answer D",
+            "value": "Rome"
+        },
+        {
+            "field": "f5",
+            "ftype": "dropdown",
+            "title": "Correct answer",
+            "value": "B",
+            "items": [
+                {
+                    "text": "A",
+                    "value": "A"
+                },
+                {
+                    "text": "B",
+                    "value": "B"
+                },
+                {
+                    "text": "C",
+                    "value": "C"
+                },
+                {
+                    "text": "D",
+                    "value": "D"
+                }
+            ]
+        },
+        {
+            "field": "f6",
+            "ftype": "hidden",
+            "title": "Locked answer",
+            "value": ""
+        }
+    ]
+};
+</script>
+  <script src="js/flex-gap-shim.js"></script>
+  <meta name="noacg-project-format" content="width=1920;height=1080;fps=25" />
+</head>
+<body>
+  <!-- Quiz root: the question plate, then four answer plates in a two-by-two grid. -->
+  <div class="quiz">
+    <div class="quiz-box">
+      <div class="quiz-question">
+        <div class="quiz-mask"><span id="f0" class="quiz-question-text">Which city hosted the first modern Olympic Games?</span></div>
+      </div>
+      <!-- One plate per answer. The runtime marks a plate with quiz-locked, quiz-right,
+           quiz-wrong or quiz-dim; the stylesheet draws each of those. The ring, the flash and
+           the two marks are only ever moved by the lock and reveal motion in template.js. -->
+      <div class="quiz-options">
+        <div class="quiz-option quiz-option-1">
+          <div class="quiz-ring"></div>
+          <div class="quiz-face">
+            <span class="quiz-letter">A</span>
+            <span class="quiz-text" id="f1">Paris</span>
+            <span class="quiz-mark">
+              <svg class="quiz-check" viewBox="0 0 48 48" aria-hidden="true"><path d="M9 25.5 L20 36 L39 13" /></svg>
+              <svg class="quiz-cross" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 12 L36 36 M36 12 L12 36" /></svg>
+            </span>
+            <span class="quiz-flash"></span>
+          </div>
+        </div>
+        <div class="quiz-option quiz-option-2">
+          <div class="quiz-ring"></div>
+          <div class="quiz-face">
+            <span class="quiz-letter">B</span>
+            <span class="quiz-text" id="f2">Athens</span>
+            <span class="quiz-mark">
+              <svg class="quiz-check" viewBox="0 0 48 48" aria-hidden="true"><path d="M9 25.5 L20 36 L39 13" /></svg>
+              <svg class="quiz-cross" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 12 L36 36 M36 12 L12 36" /></svg>
+            </span>
+            <span class="quiz-flash"></span>
+          </div>
+        </div>
+        <div class="quiz-option quiz-option-3">
+          <div class="quiz-ring"></div>
+          <div class="quiz-face">
+            <span class="quiz-letter">C</span>
+            <span class="quiz-text" id="f3">London</span>
+            <span class="quiz-mark">
+              <svg class="quiz-check" viewBox="0 0 48 48" aria-hidden="true"><path d="M9 25.5 L20 36 L39 13" /></svg>
+              <svg class="quiz-cross" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 12 L36 36 M36 12 L12 36" /></svg>
+            </span>
+            <span class="quiz-flash"></span>
+          </div>
+        </div>
+        <div class="quiz-option quiz-option-4">
+          <div class="quiz-ring"></div>
+          <div class="quiz-face">
+            <span class="quiz-letter">D</span>
+            <span class="quiz-text" id="f4">Rome</span>
+            <span class="quiz-mark">
+              <svg class="quiz-check" viewBox="0 0 48 48" aria-hidden="true"><path d="M9 25.5 L20 36 L39 13" /></svg>
+              <svg class="quiz-cross" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 12 L36 36 M36 12 L12 36" /></svg>
+            </span>
+            <span class="quiz-flash"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Hidden correct-answer source: field f5. The reveal reads it. -->
+    <div id="f5" class="noacg-data-source">B</div>
+    <!-- Hidden locked-answer source: field f6, the letter the contestant locked. The Lock
+         buttons set it; a host that can only send data writes it itself. -->
+    <div id="f6" class="noacg-data-source"></div>
+  </div>
+<script id="spx-control-receiver">
+/* Control receiver — Quiz question.
+   A control panel on the same machine (controlpanel.html) posts messages here; we forward
+   them to the graphic's own update()/play()/stop()/next() — and, when this graphic carries a
+   state machine, 'event' and 'snap' to noacgDispatch()/noacgSnap() (the machine cues a
+   generated control page sends). After every handled message the receiver answers with the
+   machine state, and a lightweight watcher reports timer-driven changes too, so the panel's
+   state chip stays honest. Remove this block to opt out. */
+(function () {
+  if (/[?&]stream=preview(?:&|$)/.test(location.search)) window.noacgSoundMode = 'silent';
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    var ch = new BroadcastChannel('spx-control-quiz_question');
+    var lastSent = '';
+    function reply(force) {
+      var hasState = typeof noacgMachineState === 'function';
+      var hasOver = typeof noacgTextOverflow === 'function';
+      if (!hasState && !hasOver) return;
+      try {
+        var state = hasState ? noacgMachineState() : null;
+        // WHICH VALUES DID NOT FIT — the field ids this graphic could not size down far enough
+        // to hold (its fit ladder's last rung). The panel warns the operator with it; the copy
+        // is never cut and the artwork is never reshaped to hide it.
+        var over = hasOver ? noacgTextOverflow() : null;
+        var key = JSON.stringify([state, over]);
+        if (!force && key === lastSent) return;
+        lastSent = key;
+        ch.postMessage({ t: 'state', state: state, over: over });
+      } catch (e) { /* state unavailable — the panel just shows no chip */ }
+    }
+    ch.onmessage = function (ev) {
+      var m = ev.data || {};
+      if (m.t === 'update' && typeof update === 'function') update(JSON.stringify(m.data || {}));
+      else if (m.t === 'play' && typeof play === 'function') play();
+      else if (m.t === 'stop' && typeof stop === 'function') {
+        var priorQuiet = typeof noacgSoundQuiet !== 'undefined' && noacgSoundQuiet;
+        if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
+        stop();
+        if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(priorQuiet);
+      }
+      else if (m.t === 'next' && typeof next === 'function') next();
+      else if (m.t === 'event' && typeof noacgDispatch === 'function') {
+        // WHEN this event happened. A graphic that runs a clock of its own reads it instead of
+        // Date.now(), so every renderer given the same row anchors to the same instant.
+        //
+        // It is SET AND LEFT, never cleared after the call. noacgDispatch queues the event and
+        // the state's own calls fire a frame later, so clearing it on the next line puts the
+        // instant back to null before the thing that needed it runs — which is exactly the bug
+        // the first cut of this shipped: a replayed 90-second-old switch still started the
+        // speech from five minutes. Leaving it is safe because it is rewritten by every event,
+        // to null when there is no instant, so it always reads as the MOST RECENT event's.
+        window.noacgEventAt = (typeof m.at === 'number' && m.at > 0) ? m.at : null;
+        noacgDispatch(m.event, m.payload);
+      }
+      else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+      reply(m.t === 'hello');
+      watch();
+    };
+    // Timers advance the machine with no message to answer, and a webfont arriving re-runs the
+    // text fit — a cheap watcher reports both.
+    //
+    // ARMED AGAIN ON THE FIRST MESSAGE, not only at load. In a SINGLE-FILE package (CasparCG,
+    // the OBS/vMix overlay) this block goes in at the end of the body and the composer appends
+    // the template's own JS after it, so at load neither global exists yet and the watcher used
+    // to stay disarmed for the life of the page: the panel then paired, answered every press,
+    // and silently never reported a timer-driven change. Re-checking costs a boolean per message.
+    //
+    // NOTHING IN THIS SCRIPT MAY CONTAIN THE CLOSING BODY TAG, not even inside a comment. Both
+    // injectControlReceiver and composeSelfContainedHtml find their insertion point with
+    // /<\/body>/i and replace the FIRST match, so one written here becomes the first one in the
+    // document and the template's whole JS lands inside this comment. Nine specs went red on it.
+    var watching = false;
+    function watch() {
+      if (watching) return;
+      if (typeof noacgMachineState !== 'function' && typeof noacgTextOverflow !== 'function') return;
+      watching = true;
+      setInterval(function () { reply(false); }, 1000);
+    }
+    watch();
+    // Announce the boot: a control panel that kept an event log hears this and rebuilds a
+    // refreshed graphic (latest data, then snap to the last known state) — crash recovery.
+    ch.postMessage({ t: 'graphic-online' });
+  } catch (e) { /* channel unavailable — the graphic still works, just not remotely driven */ }
+})();
+</script>
+<script id="noacg-spx-steps">
+/* SPX: the Continue after the last step takes the graphic out, as SPX's rundown shows it. */
+(function () {
+  var steps = 6;
+  var continues = 0;
+  var play = window.play, stop = window.stop, next = window.next;
+  if (typeof play !== 'function' || typeof stop !== 'function' || typeof next !== 'function') return;
+  window.play = function () { continues = 0; return play.apply(this, arguments); };
+  window.stop = function () { continues = 0; return stop.apply(this, arguments); };
+  window.next = function () {
+    continues += 1;
+    if (continues >= steps) return window.stop();
+    return next.apply(this, arguments);
+  };
+})();
+</script>
+<script id="noacg-spx-text">
+/* SPX sends field values HTML-escaped, with a line break as <br>: hand them over as typed. */
+(function () {
+  var update = window.update;
+  var asText = typeof window.setFieldValue === 'function';
+  var FILES = [];
+  if (typeof update !== 'function' || (!asText && !FILES.length)) return;
+  var spxTyped = (function () {
+    var CHARS = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'", '&#92;': '\\' };
+    function asTyped(value) {
+      if (typeof value !== 'string') return value;
+      return value
+        .replace(/&(?:amp|lt|gt|quot|#039|#92);/g, function (entity) { return CHARS[entity]; })
+        .replace(/<br>/g, '\n');
+    }
+    return function (fields, asText, files) {
+      var typed = {};
+      for (var key in fields) {
+        if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
+        typed[key] = asText || files.indexOf(key) !== -1 ? asTyped(fields[key]) : fields[key];
+      }
+      return typed;
+    };
+  })();
+  window.update = function (data) {
+    var fields = data;
+    if (typeof data === 'string') {
+      try { fields = JSON.parse(data); } catch (e) { return update.apply(this, arguments); }
+    }
+    if (!fields || typeof fields !== 'object') return update.apply(this, arguments);
+    var typed = spxTyped(fields, asText, FILES);
+    return update.call(this, typeof data === 'string' ? JSON.stringify(typed) : typed);
+  };
+})();
+</script>
+</body>
+</html>

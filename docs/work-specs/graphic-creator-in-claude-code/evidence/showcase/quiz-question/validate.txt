@@ -1,0 +1,12 @@
+OK - 0 error(s), 0 warning(s)
+
+Readiness: Operator fields reach the graphic PASS · Plays, comes off air, and replays cleanly PASS · Nothing collides or escapes the frame PASS · Reads where it will be watched PASS · Survives text twice as long PASS · Motion is editable on the timeline PASS · Exports plug-and-play PASS
+Engines:   Renders on every supported playout engine.
+Digest:    sha256:c45302e1c6cde8c65f3266e668c88446d4907f7b681100879edec61d6ee7eac8
+Screenshots: .\quiz-question-shots\off.png, .\quiz-question-shots\onair.png, .\quiz-question-shots\stress.png, .\quiz-question-shots\main-answera.png, .\quiz-question-shots\main-answerb.png, .\quiz-question-shots\main-answerc.png
+States the events reach, one frame each:
+  main-answera.png  main: Answer A  (--event next)
+  main-answerb.png  main: Answer B  (--event next --event next)
+  main-answerc.png  main: Answer C  (--event next --event next --event next)
+Declared states the walk did not reach (it stops at 3 presses and 40 renders): main: Answer D, main: Revealed, main: Locked, main: Answers open. Shoot one with `noacg screenshot --event ...`.
+Regenerated the package in .\quiz-question.
