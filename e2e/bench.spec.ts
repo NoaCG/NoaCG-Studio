@@ -461,13 +461,16 @@ test.describe('runtime bench detection fixtures', () => {
     const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }];
     const panel = '<div class="fx"><div style="position:absolute;left:120px;top:800px;padding:20px;background:#123"><span id="f0" style="font-size:48px;color:#fff"></span></div></div>';
     const bare = panel.replace('background:#123', 'background:transparent');
-    const [shown, stuck, empty] = (await page.evaluate(`(async () => { ${HELPERS}
+    // Declared but drawing nothing: a shadow and a gradient made of transparent colours.
+    const ghost = panel.replace('background:#123', 'box-shadow:0 0 8px transparent;background-image:linear-gradient(transparent,transparent)');
+    const [shown, stuck, empty, unpainted] = (await page.evaluate(`(async () => { ${HELPERS}
       const stay = FIXTURE_JS.replace("window.stop = function () { document.querySelector('.fx').style.visibility = 'hidden'; };", 'window.stop = function () {};');
       const fields = ${JSON.stringify(fields)};
       return [
         await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: FIXTURE_JS, fields }), { houseContract: false }),
         await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: stay, fields }), { houseContract: false }),
         await bench(fixture({ html: doc(${JSON.stringify(bare)}), js: FIXTURE_JS, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(${JSON.stringify(ghost)}), js: FIXTURE_JS, fields }), { houseContract: false }),
       ];
     })()`)) as { errors: { rule: string; message: string }[] }[];
     expect(rules(shown.errors)).not.toContain('bench-entrance');
@@ -476,6 +479,7 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules(stuck.errors), 'a panel that never hides is still on air').toContain('bench-hidden');
     expect(empty.errors.find((e) => e.rule === 'bench-entrance')?.message, 'nothing to see names the empty defaults')
       .toContain('default field values are empty');
+    expect(rules(unpainted.errors), 'a transparent shadow or gradient paints nothing').toContain('bench-entrance');
   });
 
   test('update() that ignores a field trips bench-binding', async ({ page }) => {

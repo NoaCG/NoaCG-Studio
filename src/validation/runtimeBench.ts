@@ -379,6 +379,14 @@ function visibleDrawings(win: Window): Element[] {
  */
 function visibleSurfaces(win: Window): Element[] {
   const paints = (color: string) => !/^(transparent|rgba\(.*,\s*0\)|rgb\(.*\/\s*0\))$/.test(color.trim());
+  // A shadow or gradient paints only through its colours: one made of transparent stops is
+  // declared but draws nothing. An image (url) paints; colours this cannot read count as paint.
+  const layerPaints = (value: string) => {
+    if (value === 'none') return false;
+    if (/url\(/.test(value)) return true;
+    const colors = value.match(/rgba?\([^)]*\)|\btransparent\b/g);
+    return !colors || colors.some(paints);
+  };
   return [...win.document.body.querySelectorAll('*')].filter((el) => {
     if (el.closest('svg') || !isVisible(el, win)) return false;
     const cs = win.getComputedStyle(el);
@@ -386,7 +394,7 @@ function visibleSurfaces(win: Window): Element[] {
       const s = side as 'Top' | 'Right' | 'Bottom' | 'Left';
       return cs[`border${s}Style`] !== 'none' && parseFloat(cs[`border${s}Width`]) > 0 && paints(cs[`border${s}Color`]);
     });
-    return paints(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none' || border;
+    return paints(cs.backgroundColor) || layerPaints(cs.backgroundImage) || layerPaints(cs.boxShadow) || border;
   });
 }
 
