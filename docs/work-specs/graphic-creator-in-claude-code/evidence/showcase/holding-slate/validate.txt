@@ -1,0 +1,7 @@
+OK - 0 error(s), 0 warning(s)
+
+Readiness: Operator fields reach the graphic PASS · Plays, comes off air, and replays cleanly PASS · Nothing collides or escapes the frame PASS · Reads where it will be watched PASS · Survives text twice as long PASS · Motion is editable on the timeline PASS · Exports plug-and-play PASS
+Engines:   Renders on every supported playout engine.
+Digest:    sha256:0399d742634cb0fad15921d21c7055a107ff08d67c2b56fd1bef09c7bd05b8fa
+Screenshots: .\_hs-shots\off.png, .\_hs-shots\onair.png, .\_hs-shots\stress.png
+Regenerated the package in .\holding-slate.

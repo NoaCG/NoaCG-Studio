@@ -1,0 +1,417 @@
+/* Match-up card. Edit freely: this file is yours. */
+
+/* ── Style contract: change these variables to retint and re-proportion the whole card.
+      Each one is a control on the preview's Tune tab. ── */
+:root {
+  --accent: #d8232a;           /* home team colour */
+  --away-color: #2f6fed;       /* away team colour */
+  --text-color: #ffffff;       /* team names and stat numbers */
+  --text-dim: rgba(178, 186, 198, 0.96);  /* stat labels */
+  --panel-bg: rgba(11, 14, 20, 0.94);  /* panel and tile surface */
+  --vs-bg: #f1f3f6;            /* VS badge colour */
+  --font-heading: "Saira", Arial, sans-serif;  /* the graphic's typeface */
+  --scale: 1;                  /* whole-graphic size multiplier */
+  --type-scale: 1;             /* text-only size multiplier */
+  --depth: 1500px;             /* perspective depth: smaller is a stronger 3D effect */
+  --vs-lift: 150px;            /* how far the VS badge floats in front of the panels */
+  --card-width: 1440px;        /* overall width of the card */
+  --panel-height: 280px;       /* team panel height */
+  --name-size: 90px;           /* team name size */
+  --stat-size: 62px;           /* stat number size */
+  --seam: 8px;                 /* gap between the two team panels */
+  --thickness: 20px;           /* panel edge thickness, seen as the panels turn */
+  --row-gap: 26px;             /* space between the rows of the card */
+  --tile-gap: 24px;            /* gap between the stat tiles */
+}
+
+/* Bundled open-source font (the file ships with the export — no internet at playout). */
+@font-face {
+  font-family: "Saira";
+  src: url("../fonts/saira.woff2") format("woff2");
+  font-weight: 400 900;  /* variable font: covers this weight range */
+  font-display: swap;          /* show fallback text until the font loads */
+}
+@font-face {
+  font-family: "Saira";
+  src: url("../fonts/saira-latin-ext.woff2") format("woff2");
+  font-weight: 400 900;  /* variable font: covers this weight range */
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;  /* latin-ext: Š Ž Ł ő ğ and the rest of Latin Extended */
+}
+
+/* Reset and a transparent canvas (broadcast graphics render over video). */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;                /* nothing ever scrolls on air */
+  background: transparent;
+  font-family: var(--font-heading);
+}
+
+/* Values read by the runtime, never drawn as themselves. */
+.noacg-data-source { display: none; }
+
+/* ── Root and stage ── */
+.matchup {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  opacity: 0;                      /* hidden until play() runs the entrance */
+  will-change: opacity;            /* drawn ahead of the Take, so the first frames of the entrance do not wait for it */
+  color: var(--text-color);
+}
+.matchup-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  /* The top of the card: the rows below are centred on the frame as one block, a touch high. */
+  --card-top: calc(50% - (232px + var(--panel-height) + 2 * var(--row-gap)) * var(--scale) / 2);
+}
+
+/* ── The camera. Every plane is the full frame with the same perspective and origin, so all
+      parts share one vanishing point while each row can still fade on its own (an opacity
+      below 1 flattens a shared 3D scene, so the rows do not share one). ── */
+.matchup-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  perspective: calc(var(--depth) * var(--scale));
+  perspective-origin: 50% 46%;
+  will-change: opacity;
+}
+.matchup-rig {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  transform-style: preserve-3d;    /* the parts keep their own depth inside the plane */
+}
+.matchup-rig-round  { top: var(--card-top); height: calc(56px * var(--scale)); }
+.matchup-rig-panels { top: calc(var(--card-top) + (56px + var(--row-gap)) * var(--scale)); gap: calc(var(--seam) * var(--scale)); }
+.matchup-rig-vs     { top: calc(var(--card-top) + (56px + var(--row-gap)) * var(--scale)); height: calc(var(--panel-height) * var(--scale)); align-items: center; }
+.matchup-rig-stats  { top: calc(var(--card-top) + (56px + var(--panel-height) + 2 * var(--row-gap)) * var(--scale)); gap: calc(var(--tile-gap) * var(--scale)); }
+
+.matchup-mask { overflow: hidden; }
+.matchup-empty { display: none !important; }
+.matchup-tight { overflow-wrap: anywhere; }
+
+/* ── Competition / round line ── */
+.matchup-round {
+  display: flex;
+  align-items: center;
+  gap: calc(18px * var(--scale));
+  height: calc(56px * var(--scale));
+  max-width: calc(var(--card-width) * var(--scale));
+  padding: 0 calc(26px * var(--scale));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 55%), var(--panel-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 calc(10px * var(--scale)) calc(28px * var(--scale)) rgba(0, 0, 0, 0.35);
+  border-radius: calc(3px * var(--scale));
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.matchup-round .matchup-mask { min-width: 0; }
+.matchup-round-text {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(27px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.26em;
+  padding-left: 0.26em;            /* balances the tracking after the last letter, so the word sits centred */
+  text-transform: uppercase;
+  color: var(--text-color);
+}
+.matchup-round-key {
+  flex: none;
+  width: calc(10px * var(--scale));
+  height: calc(10px * var(--scale));
+}
+.matchup-round-key-home { background: var(--accent); }
+.matchup-round-key-away { background: var(--away-color); }
+
+/* ── Team panels: slabs with a front face and a lit inner edge ── */
+.matchup-panel {
+  position: relative;
+  flex: none;
+  width: calc((var(--card-width) - var(--seam)) * var(--scale) / 2);
+  height: calc(var(--panel-height) * var(--scale));
+  transform-style: preserve-3d;    /* face and edge are real geometry */
+  will-change: transform;
+}
+.matchup-panel-home { --side: var(--accent); transform-origin: 0% 50%; }       /* hinged on its outer edge */
+.matchup-panel-away { --side: var(--away-color); transform-origin: 100% 50%; }
+
+.matchup-face {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  /* Light from above: a soft bloom at the top, falling off to shadow at the foot. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 42%, rgba(0, 0, 0, 0.28) 100%), var(--panel-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 calc(22px * var(--scale)) calc(56px * var(--scale)) rgba(0, 0, 0, 0.42);
+}
+/* The team colour washes in from the outer edge. */
+.matchup-tint {
+  position: absolute;
+  top: 0;
+  width: 66%;
+  height: 100%;
+  opacity: 0.44;
+}
+.matchup-panel-home .matchup-tint { left: 0; background: linear-gradient(90deg, var(--side), rgba(0, 0, 0, 0)); }
+.matchup-panel-away .matchup-tint { right: 0; background: linear-gradient(270deg, var(--side), rgba(0, 0, 0, 0)); }
+/* The solid colour bar on the outer edge. */
+.matchup-bar {
+  position: absolute;
+  top: 0;
+  width: calc(12px * var(--scale));
+  height: 100%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0.25) 100%), var(--side);
+}
+.matchup-panel-home .matchup-bar { left: 0; }
+.matchup-panel-away .matchup-bar { right: 0; }
+
+/* Names read toward the badge: home ends at the seam, away starts from it. */
+.matchup-name-mask {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.14em 0;               /* room for accents above capitals inside the mask */
+}
+.matchup-panel-home .matchup-name-mask { margin: 0 calc(124px * var(--scale)) 0 calc(56px * var(--scale)); text-align: right; }
+.matchup-panel-away .matchup-name-mask { margin: 0 calc(56px * var(--scale)) 0 calc(124px * var(--scale)); text-align: left; }
+.matchup-name {
+  display: block;
+  font-size: calc(var(--name-size) * var(--scale) * var(--type-scale));
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+  color: var(--text-color);
+  text-shadow: 0 calc(2px * var(--scale)) calc(10px * var(--scale)) rgba(0, 0, 0, 0.45);
+}
+
+/* The shadow the floating badge casts on each panel (clipped by the face, so it never
+   lands on the video behind the seam). */
+.matchup-cast {
+  position: absolute;
+  top: 50%;
+  width: calc(260px * var(--scale));
+  height: calc(260px * var(--scale));
+  margin-top: calc(-106px * var(--scale));
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0));
+  opacity: 0;
+}
+.matchup-panel-home .matchup-cast { right: calc((-130px - var(--seam) / 2) * var(--scale)); }
+.matchup-panel-away .matchup-cast { left: calc((-130px - var(--seam) / 2) * var(--scale)); }
+
+/* Lighting that follows the turn: the face is in shadow while it is angled away and clears
+   as it comes round to the viewer; a band of light crosses it as it settles. */
+.matchup-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.matchup-panel-home .matchup-shade { background: linear-gradient(90deg, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.5)); }
+.matchup-panel-away .matchup-shade { background: linear-gradient(270deg, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.5)); }
+.matchup-sheen {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.matchup-panel-home .matchup-sheen { left: -130%; background: linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.26) 50%, rgba(255, 255, 255, 0) 70%); }
+.matchup-panel-away .matchup-sheen { left: 130%; background: linear-gradient(75deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.26) 50%, rgba(255, 255, 255, 0) 70%); }
+
+/* The inner edge of the slab: it runs back from the face (rotateY 90deg), so it is only
+   seen while the panel is turned, where it catches the light in the team's colour. */
+.matchup-edge {
+  position: absolute;
+  top: 0;
+  width: calc(var(--thickness) * var(--scale));
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.55) 22%, rgba(255, 255, 255, 0.12) 70%, rgba(0, 0, 0, 0.2) 100%), var(--side);
+}
+.matchup-panel-home .matchup-edge { left: 100%; transform-origin: 0% 50%; transform: rotateY(90deg); }
+.matchup-panel-away .matchup-edge { right: 100%; transform-origin: 100% 50%; transform: rotateY(-90deg); }
+
+/* ── The VS badge: nearer the camera than the panels ── */
+.matchup-vs-lift {
+  transform: translateZ(calc(var(--vs-lift) * var(--scale)));
+  transform-style: preserve-3d;
+}
+.matchup-vs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(132px * var(--scale));
+  height: calc(132px * var(--scale));
+  border-radius: 50%;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 46%, rgba(0, 0, 0, 0.2) 100%), var(--vs-bg);
+  box-shadow: inset 0 calc(2px * var(--scale)) 0 rgba(255, 255, 255, 0.95), inset 0 calc(-8px * var(--scale)) calc(16px * var(--scale)) rgba(0, 0, 0, 0.16), 0 calc(14px * var(--scale)) calc(34px * var(--scale)) rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+/* A fine ring around the badge. */
+.matchup-vs:before {
+  content: "";
+  position: absolute;
+  left: calc(-13px * var(--scale));
+  top: calc(-13px * var(--scale));
+  right: calc(-13px * var(--scale));
+  bottom: calc(-13px * var(--scale));
+  border-radius: 50%;
+  border: calc(2px * var(--scale)) solid var(--vs-bg);
+  opacity: 0.7;
+}
+.matchup-vs-word {
+  display: block;
+  max-width: calc(108px * var(--scale));
+  white-space: nowrap;
+  font-size: calc(56px * var(--scale) * var(--type-scale));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--panel-bg);          /* the badge's ink is the panel's own dark */
+}
+
+/* ── Stat tiles ── */
+.matchup-tile {
+  position: relative;
+  flex: none;
+  width: calc((var(--card-width) - 2 * var(--tile-gap)) * var(--scale) / 3);
+  height: calc(150px * var(--scale));
+  padding: calc(18px * var(--scale)) calc(22px * var(--scale)) 0;
+  overflow: hidden;
+  transform-origin: 50% 100%;      /* hinged on its bottom edge: it stands up from lying flat */
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.24) 100%), var(--panel-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 calc(16px * var(--scale)) calc(40px * var(--scale)) rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.matchup-label-mask { text-align: center; }
+.matchup-label {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;         /* a label too long even at its smallest size ends in an ellipsis, never a cut letter */
+  font-size: calc(24px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.16em;
+  padding-left: 0.16em;            /* balances the tracking after the last letter */
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.matchup-values {
+  display: flex;
+  align-items: center;
+  margin-top: calc(4px * var(--scale));
+}
+.matchup-value-mask {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 calc(10px * var(--scale));   /* a figure never touches the divider or the tile edge */
+  text-align: center;
+}
+.matchup-value {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(var(--stat-size) * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1.16;
+  font-variant-numeric: tabular-nums;  /* numbers keep their width while they change */
+  color: var(--text-color);
+}
+.matchup-divider {
+  flex: none;
+  width: 1px;
+  height: calc(44px * var(--scale));
+  margin: 0 calc(10px * var(--scale));
+  background: var(--text-dim);
+  opacity: 0.35;
+}
+.matchup-single .matchup-divider,
+.matchup-single .matchup-value-away,
+.matchup-single .matchup-key-away { display: none; }
+/* Whose number is whose: the tile's foot carries each team's colour under its figure. */
+.matchup-keys {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(5px * var(--scale));
+  display: flex;
+}
+.matchup-key-home { flex: 1 1 0; background: var(--accent); }
+.matchup-key-away { flex: 1 1 0; background: var(--away-color); }
+.matchup-single .matchup-key-home { background: var(--text-dim); opacity: 0.45; }   /* one shared figure belongs to neither team */
+.matchup-tile-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.92));
+  opacity: 0;
+}
+/* The top edge catching the light as the tile comes upright. */
+.matchup-glint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: calc(2px * var(--scale));
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.95) 50%, rgba(255, 255, 255, 0));
+  opacity: 0;
+}
+
+/* The lighting overlays keep a layer of their own from load. Without it the browser folds each
+   one back into its panel when its fade ends and redraws the panel, which drops a frame. */
+.matchup-cast,
+.matchup-shade,
+.matchup-tile-shade,
+.matchup-glint { will-change: opacity; }
+.matchup-sheen { will-change: transform; }
+
+/* ── Warm-up (js: matchupWarm). For a few frames after load the card is drawn once, posed and
+      turned, at an opacity too low to see, so the first Take does not pay for first-time drawing. ── */
+.matchup-warm { opacity: 0.004; }
+.matchup-warm .matchup-plane,
+.matchup-warm .matchup-round,
+.matchup-warm .matchup-vs,
+.matchup-warm .matchup-tile,
+.matchup-warm .matchup-cast,
+.matchup-warm .matchup-glint { opacity: 0.9; }   /* below 1, so the fades themselves are warmed too */
+.matchup-warm .matchup-shade,
+.matchup-warm .matchup-tile-shade { opacity: 0.3; }
+.matchup-warm .matchup-sheen { left: 0; }
+.matchup-warm .matchup-panel-home { transform: rotateY(-30deg); }
+.matchup-warm .matchup-panel-away { transform: rotateY(30deg); }
+.matchup-warm .matchup-tile { transform: rotateX(40deg); }

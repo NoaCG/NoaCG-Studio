@@ -1,0 +1,185 @@
+/* Holding slate: a full-frame "starting soon" slate with a living ground. */
+
+/* ── Style contract and the values worth nudging. One value each, so each gets a control. ── */
+:root {
+  --accent: #7fd6ff;                   /* accent: the rule, the start time, the bright ribbons */
+  --text-color: #f6f8fc;               /* show title */
+  --text-dim: rgba(208, 220, 240, 0.74);  /* the line under the title */
+  --panel-bg: #050913;                 /* the slate's ground */
+  --font-heading: "Manrope", Arial, sans-serif;  /* the graphic's typeface */
+  --scale: 1;                          /* whole-graphic size multiplier */
+  --type-scale: 1;                     /* text-only size multiplier */
+  --ribbon-deep: #3558ff;              /* the deep ribbon colour */
+  --ground-glow: #0c1a3c;              /* soft glow in the ground */
+  --flow-speed: 1;                     /* ribbon drift speed (0 stands still) */
+  --flow-glow: 0.85;                   /* ribbon brightness */
+  --grain: 3.5;                        /* still grain over the ground, in percent */
+  --title-size: 136px;                 /* show title size */
+  --line-size: 42px;                   /* size of the line and the start time */
+  --line-gap: 26px;                    /* space above and below the rule */
+  --inset-left: 160px;                 /* text inset from the left edge */
+  --inset-bottom: 148px;               /* text inset from the bottom edge */
+}
+
+/* Bundled open-source font (the file ships with the export: no internet at playout). */
+@font-face {
+  font-family: "Manrope";
+  src: url("../fonts/manrope.woff2") format("woff2");
+  font-weight: 400 800;  /* variable font: covers this weight range */
+  font-display: swap;          /* show fallback text until the font loads */
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("../fonts/manrope-latin-ext.woff2") format("woff2");
+  font-weight: 400 800;  /* variable font: covers this weight range */
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;  /* latin-ext: Š Ž Ł ő ğ and the rest of Latin Extended */
+}
+
+/* Reset and a transparent canvas: nothing shows before the Take or after the Out. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;                /* nothing ever scrolls on air */
+  background: transparent;
+  font-family: var(--font-heading);
+}
+
+/* ── Root: the whole frame ── */
+.graphic {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  opacity: 0;                      /* hidden until play() runs the entrance */
+}
+
+/* ── The slate: an opaque ground that fills the frame ── */
+.graphic-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--panel-bg);
+  background-image: radial-gradient(ellipse 70% 80% at 72% 34%, var(--ground-glow) 0%, transparent 72%);
+  color: var(--text-color);
+  will-change: opacity;            /* the Take and the Out fade it */
+}
+
+/* The living ground. The canvas is small (320 by 360) and stretched to the frame: the stretch
+   blends its columns together, which is what makes the ribbons smooth (see js/template.js). */
+.graphic-flow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A calm corner behind the text: the ground's own colour fading out toward the ribbons. */
+.graphic-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-image: linear-gradient(28deg, var(--panel-bg) 6%, transparent 62%);
+  opacity: 0.86;
+}
+/* Still grain: breaks up the banding a dark gradient shows in 8-bit video. */
+.graphic-grain {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;                    /* js/template.js paints it at the strength --grain gives */
+}
+
+/* ── The text: one block, anchored bottom left, growing upward when the title wraps ── */
+.graphic-stack {
+  position: absolute;
+  left: calc(var(--inset-left) * var(--scale));
+  bottom: calc(var(--inset-bottom) * var(--scale));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;            /* the rule and the row take the block's width */
+  gap: calc(var(--line-gap) * var(--scale));
+  width: fit-content;              /* the block hugs its widest line */
+  max-width: calc(1240px * var(--scale));   /* the wrap cap: long text wraps, the right side stays the ribbons' */
+}
+.graphic-mask {
+  overflow: hidden;                /* lines rise from behind this mask */
+}
+.graphic-mask > span {
+  display: inline-block;           /* so the line can move inside its mask */
+  padding-bottom: 0.1em;           /* room for descenders inside the mask */
+  overflow-wrap: anywhere;         /* a word too long for the block breaks */
+  text-wrap: balance;              /* wrapped rows get even lengths */
+}
+.graphic-empty {
+  display: none;                   /* an empty line takes no room */
+}
+.graphic-show {
+  font-size: calc(var(--title-size) * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.032em;
+  color: var(--text-color);
+}
+/* The rule: a quiet hairline with a short accent stretch at its start. The Take draws both on
+   from the left. */
+.graphic-rule {
+  position: relative;
+  height: calc(4px * var(--scale));
+}
+.graphic-hairline {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(2px * var(--scale));
+  background: var(--text-dim);
+  opacity: 0.34;
+  transform-origin: 0 50%;
+}
+.graphic-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(72px * var(--scale));
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 0 50%;
+}
+/* The line at the left, the start time at the right; too long for one row, the time drops below. */
+.graphic-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(6px * var(--scale)) calc(72px * var(--scale));
+}
+/* Title alone: no rule left hanging under it. */
+.graphic-bare .graphic-rule,
+.graphic-bare .graphic-row {
+  display: none;
+}
+.graphic-line {
+  font-size: calc(var(--line-size) * var(--scale) * var(--type-scale));
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.005em;
+  color: var(--text-dim);
+}
+.graphic-time {
+  font-size: calc(var(--line-size) * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: 0.01em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;  /* digits keep their width */
+}

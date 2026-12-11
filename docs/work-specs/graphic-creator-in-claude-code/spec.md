@@ -408,3 +408,48 @@ Against the criteria:
 
 Not checked: a fresh desktop-app session from one sentence (the owner's first try is that run);
 `noacg save` of a graphic made this way; a host other than Claude Code and Codex.
+
+### After phase 4 (Showcase)
+
+Done ahead of the gate above ("the owner decides after phase 3"), during an unattended run told
+to keep going until done, because making three demanding graphics is also the best test the loop
+has had. The owner can still say phase 4 is not wanted as written.
+
+Built: three graphics, each by a fresh agent session following `noacg docs skill` with CLI
+0.13.0: a holding slate with a continuous canvas loop, a match-up card with CSS 3D depth, and a
+quiz question with four Next steps and six operator buttons. Sources, `validate` output, frames,
+the frame-rate probe and the findings are in `evidence/showcase/`.
+
+Against AC-8:
+
+- Each passes `validate` with 0 errors and 0 warnings.
+- "A measured frame rate" could not come from `validate`, which reports none. It was measured
+  with a probe written for this (`evidence/showcase/frame-rate.mjs`): all three hold the
+  browser's pace on air, and each has a long frame in its first Take or its Reveal.
+- `record` output is not there: `record` writes the library record a save would send, which
+  adds nothing to `validate` here, and nothing was saved.
+- The findings note lists every wall with its evidence. Three would have needed WebGL, all of
+  them shading per pixel. Ten more are about the contract, the checks and the docs.
+- The owner's verdict on how they look: open.
+
+One product change came out of it: on the Tune tab a value under 0.1 (a grain of `0.035`, a
+letter-spacing of `-0.02em`) now gets a slider of its own size, where it was offered one it
+could not be moved on.
+
+For AC-9: the showcase names a real gap, and a narrow one, so phase 5's design note was due.
+
+### After phase 5 (Advanced tier design)
+
+The note is `advanced-tier.md`, written in the same unattended run and reviewed by a session
+that had not written it. The review kept the recommendation and found the first tier design
+unsound in its safety net and its checks; the note now offers the tier as a sketch with its
+open holes named, and says what the review found.
+
+It recommends not building the tier now, and four smaller steps that stand without it: a
+warning in place of "renders on every supported playout engine" for a graphic that asks for the
+graphics card (`evidence/webgl-validate.md` is the receipt for today's answer), a frame-rate
+measurement for every graphic, checks that can walk steps and state-bound buttons, and one
+WebGL measurement on a real CasparCG.
+
+AC-9 holds as written: the note answers each part and ends with a recommendation the owner can
+accept or reject. Nothing in it is decided. None of the four steps is started.

@@ -1,0 +1,278 @@
+/* Quiz question — a question plate over four answer plates. Edit freely: this file is yours. */
+
+/* ── Style contract: change these variables to retint and resize the whole graphic.
+      The preview's Tune tab offers one control per line of this block. ── */
+:root {
+  --accent: #f5b83d;                    /* answer letters and the question's edge bar */
+  --text-color: #ffffff;                /* question and answer text */
+  --text-dim: #8791ab;                  /* text of the answers that step back on reveal */
+  --panel-bg: rgba(8, 12, 24, 0.95);    /* the question plate */
+  --font-heading: "Archivo", Arial, sans-serif;  /* the graphic's typeface */
+  --scale: 1;                           /* whole-graphic size multiplier (also handles resolution) */
+  --type-scale: 1;                      /* text-only size multiplier (on top of --scale) */
+  --plate-bg: rgba(17, 24, 46, 0.95);   /* an answer plate, neutral */
+  --lock-color: #ffab1f;                /* a locked answer */
+  --right-color: #2fd47a;               /* the correct answer */
+  --wrong-color: #d6323a;               /* a locked answer that was wrong */
+  --ink: #0a0f1e;                       /* text on the locked and correct plates */
+  --keyline: rgba(255, 255, 255, 0.16); /* thin outline on every plate */
+  --board-width: 1520px;                /* width of the whole board */
+  --inset-bottom: 84px;                 /* distance from the bottom of the frame */
+  --gap: 18px;                          /* space between plates */
+  --plate-height: 96px;                 /* height of an answer plate */
+  --corner: 8px;                        /* corner radius of the plates */
+  --question-size: 46px;                /* question type size */
+  --answer-size: 38px;                  /* answer type size */
+}
+
+/* Bundled open-source font (the file ships with the export — no internet at playout). */
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/archivo.woff2") format("woff2");
+  font-weight: 400 900;  /* variable font: covers this weight range */
+  font-display: swap;          /* show fallback text until the font loads */
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/archivo-latin-ext.woff2") format("woff2");
+  font-weight: 400 900;  /* variable font: covers this weight range */
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;  /* latin-ext: Š Ž Ł ő ğ and the rest of Latin Extended */
+}
+
+/* Reset and a transparent canvas (broadcast graphics render over video). */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;                /* nothing ever scrolls on air */
+  background: transparent;
+  font-family: var(--font-heading);
+}
+
+/* ── Root position: centred, standing on the bottom inset. The board grows upward. ── */
+.quiz {
+  position: absolute;
+  left: calc(50% + 0px);           /* anchored to the horizontal center */
+  bottom: calc(var(--inset-bottom) * var(--scale));
+  transform: translateX(-50%);     /* center on the anchor point */
+  opacity: 0;                      /* hidden until play() runs the entrance */
+}
+
+/* ── The board. It paints nothing itself: video shows between the plates. ── */
+.quiz-box {
+  --stage-width: 1520px;           /* the room this board was drawn for */
+  width: calc(var(--board-width) * var(--scale));
+  max-width: 1728px;               /* never wider than the title-safe area */
+  box-sizing: border-box;
+  color: var(--text-color);
+  text-align: left;
+  will-change: transform, opacity; /* hint the browser: this element animates */
+}
+
+/* ── The question plate: room for two rows, one row sits centred in it. ── */
+.quiz-question {
+  position: relative;
+  padding: calc(26px * var(--scale)) calc(44px * var(--scale)) calc(26px * var(--scale)) calc(52px * var(--scale));
+  background: var(--panel-bg);
+  border: calc(2px * var(--scale)) solid var(--keyline);
+  border-radius: calc(var(--corner) * var(--scale));
+  overflow: hidden;                /* the edge bar follows the rounded corner */
+  transform-origin: left center;   /* the plate opens from its edge bar */
+  will-change: transform, opacity;
+}
+.quiz-question::before {           /* the edge bar */
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(10px * var(--scale));
+  background: var(--accent);
+}
+.quiz-mask {
+  overflow: hidden;                /* the question rises from behind this mask */
+}
+.quiz-question-text {
+  display: flex;                   /* one row sits in the middle of the two-row room */
+  align-items: center;
+  min-height: calc(var(--question-size) * 2.4 * var(--scale) * var(--type-scale));
+  font-size: calc(var(--question-size) * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;         /* a word too long for the plate breaks instead of escaping */
+}
+
+/* ── The answers: two by two, A B over C D. ── */
+.quiz-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-gap: calc(var(--gap) * var(--scale));
+  gap: calc(var(--gap) * var(--scale));
+  margin-top: calc(var(--gap) * var(--scale));
+}
+.quiz-option {
+  position: relative;              /* the ring is placed against the row */
+  min-width: 0;
+  will-change: transform, opacity; /* each row slides in on its own Next */
+}
+.quiz-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-height: calc(var(--plate-height) * var(--scale));
+  background: var(--plate-bg);
+  border: calc(2px * var(--scale)) solid var(--keyline);
+  border-radius: calc(var(--corner) * var(--scale));
+  overflow: hidden;
+  color: var(--text-color);
+  will-change: transform, opacity;
+}
+.quiz-letter {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--plate-height) * var(--scale));
+  border-right: calc(2px * var(--scale)) solid var(--keyline);
+  font-size: calc(44px * var(--scale) * var(--type-scale));
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+}
+.quiz-text {
+  flex: 1 1 auto;
+  align-self: stretch;
+  display: flex;                   /* one row sits in the middle; a long answer takes two */
+  align-items: center;
+  min-width: 0;
+  padding: calc(4px * var(--scale)) calc(28px * var(--scale));
+  font-size: calc(var(--answer-size) * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.1;
+  overflow-wrap: anywhere;         /* a long word wraps inside its plate */
+}
+
+/* The mark at the end of a plate: a tick on the correct answer, a cross on a wrong lock. Its
+   room is always kept, so an answer never re-wraps when the mark appears. */
+.quiz-mark {
+  position: relative;
+  flex: none;
+  width: calc(52px * var(--scale));
+  height: calc(52px * var(--scale));
+  margin-right: calc(24px * var(--scale));
+}
+.quiz-check,
+.quiz-cross {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  padding: calc(9px * var(--scale));
+  border-radius: 50%;
+  background: var(--ink);
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.quiz-check { stroke: var(--right-color); }
+.quiz-cross { stroke: var(--text-color); }
+
+/* The flash and the ring: at rest they are invisible. Only the lock and reveal motion in
+   template.js shows them, for a fraction of a second. */
+.quiz-flash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--text-color);
+  opacity: 0;
+  pointer-events: none;
+}
+.quiz-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border: calc(4px * var(--scale)) solid var(--right-color);
+  border-radius: calc(var(--corner) * var(--scale));
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* An answer the operator left empty: its plate is not drawn, and the others stay where they are. */
+.quiz-empty {
+  visibility: hidden;
+}
+
+/* ── The marks. Each is a class on the row, set by template.js. A plate CUTS to its new
+      colour on the press; the flash in template.js is what softens the cut. ── */
+
+/* LOCKED: the whole plate in the lock colour, dark words, the letter on a dark block. */
+.quiz-locked .quiz-face {
+  background: var(--lock-color);
+  border-color: var(--lock-color);
+  color: var(--ink);
+}
+.quiz-locked .quiz-letter {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--lock-color);
+}
+
+/* RIGHT: the whole plate in the correct colour, a tick at its end. */
+.quiz-right { z-index: 2; }        /* it swells over its neighbours for a moment */
+.quiz-right .quiz-face {
+  background: var(--right-color);
+  border-color: var(--right-color);
+  color: var(--ink);
+}
+.quiz-right .quiz-letter {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--right-color);
+}
+.quiz-right .quiz-check { opacity: 1; }
+
+/* WRONG: the locked plate in the wrong colour, a cross at its end. */
+.quiz-wrong .quiz-face {
+  background: var(--wrong-color);
+  border-color: var(--wrong-color);
+  color: var(--text-color);
+}
+.quiz-wrong .quiz-letter {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--text-color);
+}
+.quiz-wrong .quiz-cross { opacity: 1; }
+
+/* Every other answer steps back. */
+.quiz-dim .quiz-face,
+.quiz-dim .quiz-letter {
+  color: var(--text-dim);
+}
+
+/* PICKED, beside right or wrong: the letter block keeps the lock colour, so the frame still
+   says which answer the contestant locked. */
+.quiz-picked .quiz-letter {
+  background: var(--lock-color);
+  border-color: var(--lock-color);
+  color: var(--ink);
+}
+
+
+/* Hidden data sources — holders SPX writes into and the runtime reads, never drawn.
+   The rule lives in the stylesheet on purpose: an inline display:none would be wiped by the
+   editor's entrance reset (it clears inline props) and the value would appear on screen. */
+.noacg-data-source {
+  display: none;                   /* input only: written by SPX, read by JS, never rendered */
+}

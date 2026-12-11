@@ -94,7 +94,7 @@ A slider can only change a value that is already there. So:
 - Besides the contract's own variables (colours, font, `--scale`, `--type-scale`), put the
   handful of values a person would want to nudge into `:root`, each with a short plain comment:
   the gap between lines, the corner radius, the bar's thickness, the inset from the frame edge.
-  Five to ten in all. Do not expose every number.
+  Five to ten suit a simple graphic and a rich one may want twenty. Do not expose every number.
 - Write each as one value with its unit, so it gets a slider: `--line-gap: 12px;  /* space
   between the lines */`. A `calc()` or a list gets no control.
 - Declare each of these names once in the whole stylesheet. A name that is set again in another
