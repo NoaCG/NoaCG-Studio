@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GENERATED_MARKER, closedIssues, firstSentences, isGeneratedBody, pullRequestBody, pullRequestTitle, riskFromBody, riskText } from './pr-description.mjs';
+import { GENERATED_MARKER, bodyFingerprint, closedIssues, firstSentences, isGeneratedBody, pullRequestBody, pullRequestTitle, riskFromBody, riskText } from './pr-description.mjs';
 
 test('the title is the first commit on the branch, because the last one is usually a tail', () => {
   assert.equal(pullRequestTitle(['Add the scoreboard behaviour', 'Fix the review findings'], 'b'), 'Add the scoreboard behaviour');
@@ -18,7 +18,7 @@ test('the description is two sentences, a Risk line and a closed details block',
     tested: 'reviewed by /check at abc12345 (pass)',
     risk: 'low, one field changed',
   });
-  assert.equal(body, [
+  const text = [
     'The scoreboard now holds two scores. Operators no longer retype them.',
     '',
     'Risk: low, one field changed',
@@ -32,9 +32,8 @@ test('the description is two sentences, a Risk line and a closed details block',
     '- Add the scoreboard behaviour',
     '',
     '</details>',
-    '',
-    GENERATED_MARKER,
-  ].join('\n'));
+  ].join('\n');
+  assert.equal(body, `${text}\n\n<!-- noacg:queue-merge sha256=${bodyFingerprint(text)} -->`);
   assert.ok(!body.includes('##'), 'no template sections');
   assert.ok(!body.includes('!['), 'no image by default');
   assert.ok(!body.includes('<details open'), 'details stay closed');
@@ -104,5 +103,22 @@ test('queueing again rewrites a description we wrote, and never one a person typ
   assert.equal(isGeneratedBody(''), true, 'an empty body is ours to fill');
   assert.equal(isGeneratedBody('Landed by the queue (`npm run queue:merge`). reviewed by /check at abc (pass).'), true, 'the pre-marker one-liner');
   assert.equal(isGeneratedBody('Alex: hold this one until the demo is over.'), false);
-  assert.ok(pullRequestBody({ subjects: ['a'], tested: 't' }).includes(GENERATED_MARKER));
+  assert.equal(isGeneratedBody(`Written before fingerprints.\n\n${GENERATED_MARKER}`), true, 'a bare marker keeps the old rule');
+  assert.match(pullRequestBody({ subjects: ['a'], tested: 't' }), /<!-- noacg:queue-merge sha256=[0-9a-f]{16} -->$/);
+});
+
+test('a generated description edited by hand keeps its marker and is still left alone', () => {
+  const body = pullRequestBody({ subjects: ['Fix the clock'], risk: 'low, one file.' });
+  const edited = body.replace('Fix the clock.', 'Fix the clock.\n\nPlan: restore the tick first.');
+  assert.equal(isGeneratedBody(edited), false, 'a changed sentence is an edit');
+  assert.equal(isGeneratedBody(body.replace('Risk: low, one file.', 'Risk: medium, the save path.')), false, 'a changed Risk line is an edit');
+  assert.equal(isGeneratedBody(`${body}\n\nOwner: run the walk in the morning.`), false, 'text added after the marker is an edit');
+  assert.equal(isGeneratedBody(body.replace(/sha256=[0-9a-f]+/, 'sha256=0000000000000000')), false, 'a fingerprint that does not match');
+});
+
+test('GitHub round trips are not edits: CRLF line endings and whitespace', () => {
+  const body = pullRequestBody({ subjects: ['Fix the clock', 'Keep the lint clean'], tested: 'reviewed', risk: 'low.' });
+  assert.equal(isGeneratedBody(body.replace(/\n/g, '\r\n')), true, 'CRLF');
+  assert.equal(isGeneratedBody(`\n  ${body.replace(/\n/g, '  \n')}\n\n`), true, 'trailing and surrounding whitespace');
+  assert.equal(isGeneratedBody(body.replace('\n\n<details>', '\n\n\n<details>')), true, 'an extra blank line');
 });

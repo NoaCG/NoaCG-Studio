@@ -606,8 +606,11 @@ function queueOnGitHub(branch, tip, description, { why = '', risk = '' } = {}) {
     pr = step('opening the pull request', () => createPullRequest({ branch, title: pullRequestTitle(subjects, branch), body }, gh));
   } else if (isGeneratedBody(pr.body)) {
     // Queueing again after a refusal: the commit list has moved, so the description has to move
-    // with it. A description somebody typed themselves is left exactly as it is.
+    // with it. A description somebody typed or edited since the queue wrote it is left exactly as
+    // it is (scripts/pr-description.mjs `isGeneratedBody`).
     step('updating the description', () => editPullRequestBody(pr.number, body, gh));
+  } else {
+    console.log(`add-merge: #${pr.number}'s description was written or edited by hand; left as it is.`);
   }
   ghRun(['api', `repos/{owner}/{repo}/statuses/${tip}`, '-f', 'state=success', '-f', 'context=noacg/reviewed', '-f', `description=${description.slice(0, 140)}`]);
   // A pull request stamped long after its run - a bot's proposal reviewed hours later, or a branch

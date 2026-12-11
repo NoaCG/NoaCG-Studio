@@ -160,8 +160,9 @@ writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback w
    [GitHub queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
 2. Fetch and reconcile current `origin/main` (section 2/4), regenerate compiled files, then run
    `/check` and `npm run stamp` on the resulting tip. Push only task files and open/reuse its PR
-   with `scripts/pr-description.mjs`. Retain the full reviewed SHA. Disposable failure probes
-   stay draft with no `land` label, auto-merge or queue entry.
+   with `scripts/pr-description.mjs`, which keeps a description edited since it wrote it.
+   Retain the full reviewed SHA. Disposable failure probes stay draft with no `land` label,
+   auto-merge or queue entry.
    **One push per review round.** Fix every finding of a round, from every reviewer, in one push.
    Do not push while your head's CI is running; once it has finished red, push one fix for every
    failure it reported (verify.md section 3). Each push cancels the running run and starts anew.
