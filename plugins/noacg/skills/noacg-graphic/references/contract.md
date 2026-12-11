@@ -4,7 +4,7 @@
 **Layer names in 30 seconds** (drawing an SVG to import into NoaCG; the full system is https://noacg.studio/docs#svg-layers):
 
 - Three layers, top of the Layers panel first: `Text` is what the operator types, `Moments` is what NoaCG shows or moves, `Board` stays as drawn. No moments, no `Moments` layer.
-- Name each text for what it is, the row last after a space: `Question`, `Answer A`, `Team 1`, `Score 1`. A title is `Title` and `Subtitle`, a name tag `Name` and `Role`, credits `Heading` and `Credits`.
+- Name each text for what it is, the row last after a space: `Question`, `Answer A`, `Team 1`, `Score 1`. A title is `Title` and `Subtitle`, a lower third `Name` and `Role`, credits `Heading` and `Credits`.
 - A moment is a hidden group, with its row where it has one: `Selected A`, `Flash 1`, `Full time`. A bar is drawn at full length and left visible: `Bar 1`.
 - On the Board the background is `Panel`, a plate under a text is that text's name plus box (`Question box`, `Answer box A`, `Score box 1`), and fixed words start with `static:` (`static:Letter A`).
 - Anything else on the Board is decoration with any name. Every name is English. Save with File > Save a Copy > SVG.
@@ -33,7 +33,8 @@ only library** (the global `gsap`); **no network, no storage, no code building a
 `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `eval`, `new Function`, `import()`,
 workers, `document.cookie`, no reaching `parent`/`top`) - the validator refuses these; **relative
 paths only** (no `/`-rooted or `http(s)://` references; a Google Font is downloaded and shipped
-under `fonts/`, never linked); `template.js` loads in `<head>`, so DOM work at load time needs a
+under `fonts/`, never linked: `noacg fonts add "<family>" <dir>` does that, licence
+included, and `noacg fonts` lists the faces NoaCG already ships); `template.js` loads in `<head>`, so DOM work at load time needs a
 DOM-ready guard.
 
 ## 2. The SPX definition (the fields)
@@ -60,10 +61,15 @@ window.SPXGCTemplateDefinition = {
 </script>
 ```
 
-- Fields are `f0, f1, …` in order. `title` is what the operator reads; `value` is the default.
+- Fields are named `f0, f1, …`; the list's order is the operator's, and the numbers need not
+  follow it (`scaffold --fields` numbers its text lines first), so read the ids a scaffold wrote.
+  `title` is what the operator reads; `value` is the default.
 - `ftype`: `textfield` (one line), `textarea` (a LIST - one item per line, for rows/credits/
   items; the runtime renders it), `number` (gets +/- steppers), `filelist` (an image path; with
-  `assetfolder`/`extension`), `dropdown` (with `items: [{text, value}]`), `checkbox`, `color`,
+  `assetfolder`/`extension`: SPX offers each file whose extension contains `extension`, so
+  `"png"` offers PNGs only and `""` offers every file in the folder, JPG photos included; a
+  list such as `"png,jpg"` offers nothing. An empty image is hidden: any placeholder is yours
+  to draw behind it), `dropdown` (with `items: [{text, value}]`), `checkbox`, `color`,
   `hidden` (input-only: set in the studio's Data panel, off the operator page, and never drawn
   as itself - a duration, a word source the runtime copies into a visible element).
 - **Every field `fN` maps to exactly one element `id="fN"`** that `update()` writes into. An
@@ -111,6 +117,11 @@ they work; drop it and the graphic still PLAYS but the studio cannot edit it.
   colours. That is how the Style panel, brands and kits retint a graphic. A production's Adjust
   changes the typeface and each colour only where a rule paints with its variable, so a graphic
   that wants them adjustable paints with the variables and ships a real `@font-face` for its face.
+  Variables of your own beside these (`--gap`, `--chip-bg`) are fine: the validator refuses only a
+  `:root` without `--accent` or `--scale`, and a Style edit rewrites the one variable it changes and
+  keeps the rest. The Style panel and a brand work on the named roles above, so a colour the
+  operator should be able to retint is painted with one of them, or with a variable of your own
+  that reads one (`--chip-bg: var(--accent)`).
 - **The ANIMATION region.** All motion lives between these two EXACT markers in `template.js`:
   ```js
   /* == ANIMATION (generated — the Animation panel rewrites this block) == */
@@ -127,8 +138,29 @@ they work; drop it and the graphic still PLAYS but the studio cannot edit it.
   the studio timeline edits. After that, change motion by editing the DATA (keyframes, durations,
   eases), never the interpreter functions below it. A graphic scaffolded from a type already
   carries the data form (and the type's state machine inside it).
+  In the data form, the destination key's `ease` shapes the segment into that key. Without one,
+  the segment uses the cue's default. To ease out of a key, set the following key's `ease`.
+  In this form, use a supported name such as `power2.out` or `cubic-bezier(x1,y1,x2,y2)`
+  with both x values from 0 to 1. Set the following key's `ease` to `hold` to keep the previous value until that key.
+  `jump` is its time reverse and takes the destination value at the start of the segment.
 - Text boxes hug their content (`width: fit-content`) with a `max-width` cap so long text wraps
-  instead of escaping - the stress frame doubles every text.
+  instead of escaping - the stress frame doubles every text and puts a long real name in a name field.
+- **The text-fit runtime, when a scaffold carries one.** A type whose design keeps a fixed size
+  (its CSS carries `--stage-width`, and `template.js` a `fitStagedText` function outside the
+  ANIMATION region) holds the panel still while the operator types: longer text wraps, then
+  shrinks. At load it measures every text line inside `.PREFIX-box` with the design's own default
+  words, then on each update writes INLINE styles on the line: `font-size` (never below 55% of
+  your size or 20px, whichever is larger, so a line set at 20px or less never shrinks), `height`
+  (the rows the default words took; none on a multi-column line),
+  `display: inline-block` on an inline span, and `white-space`/`overflow-wrap` on a line that has
+  a width of its own; the box gets an inline `min-height`. Inline styles beat your stylesheet,
+  so do not fight them with `!important` or a fixed `height`. Change the line's CSS `font-size` to
+  change its size (the fit starts from it), change the default words or the layout to give it
+  more rows, and give a line `-webkit-line-clamp` to say its rows yourself: a clamped line, a
+  `noacg-data-source` holder and a line under three characters are left alone. A graphic written
+  from scratch or with `scaffold --fields` has no such runtime: its boxes hug their text.
+  An imported SVG has its own fit (`fitSvgText`): a value wider than the text the artwork drew
+  shrinks to that width, never squeezed.
 
 ## 5. Operator actions (when a graphic needs more than Take/Update/Next/Out)
 
@@ -146,8 +178,8 @@ which validates cleanly and still leaves the operator unable to DO what the brie
 
 ### 5a. The three gates
 
-An authored machine ships through three gates, and they are steps 3 and 4 of the loop in
-`SKILL.md` - none of them optional:
+An authored machine ships through three gates, and they are steps 3 and 4 of the skill's loop -
+none of them optional:
 
 1. **`noacg validate` passes, and you read its MACHINE findings.** Two of them are ERRORS and
    block the save: a default path that is not connected, and a lifecycle edge off its canonical
@@ -309,8 +341,8 @@ round, because there is no return channel to ask down.
 
 **Declare it properly and the bench stays quiet about it.** A reported field's value reaches no
 pixels by design, and `bench-field-unpainted` exempts a `hidden` field whose element carries
-`class="noacg-data-source"` for exactly that reason (R4 of `docs/OGRAF_STATE_IN_FIELDS.md`: a
-reported field is hidden and input-only, never a drawn element). Drop either half - a `textfield`
+`class="noacg-data-source"` for exactly that reason: a
+reported field is hidden and input-only, never a drawn element. Drop either half - a `textfield`
 instead of `hidden`, or a holder with no class - and the finding is back, correctly: that shape is
 an ordinary field nobody drew. Never satisfy it by drawing the field on screen.
 
@@ -373,9 +405,10 @@ first group has one; the lifecycle verbs walk only that). An operator event fire
 whose current state has an arrow for it. Three things the interpreter does that you design
 around: a state's `calls` fire on its timeline's first tick, not at the press; snapping to a
 state (the panel's recovery picker) fires that state's calls, so a call must be safe to run
-twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline or
-undoing what other timelines left. So a group's resting look is the stylesheet's, and the first
-waypoint's step carries a `call` that clears what the other groups left behind
+twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline.
+Take does put back what other timelines' keyframes, hides and spans changed, but not what a `call`
+changed (text, classes, a design's own variables). So a group's resting look is the stylesheet's,
+and when a state's call changes the look, the first waypoint's step carries a `call` that undoes it
 (`"calls": [ { "time": 0, "call": "resetOnTake" } ]`).
 
 ```jsonc

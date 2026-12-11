@@ -1,7 +1,7 @@
 # How NoaCG operates a graphic (the control contract)
 
 NoaCG derives every operator surface - the studio's control panel, the production page's cue
-controls, the hosted control page, the exported `controlpanel.html` - from the graphic itself. No
+controls, the exported `controlpanel.html` - from the graphic itself. No
 category or template kind is ever consulted; a graphic NoaCG has never seen gets the panel its own
 contract describes. `noacg inspect <dir>` prints exactly that panel.
 
@@ -29,7 +29,7 @@ reset is two operations (snap every group to its initial; reset data).
 
 - **A match clock**: an element with class `<prefix>-clock` carrying `data-count="up"|"down"`
   and `data-start="MM:SS"`, driven by a clock field - the control layer offers clock recovery and
-  re-seeds from the field (`src/control/matchClockWire.ts`). Only if your graphic has a running clock.
+  re-seeds from the field. Only if your graphic has a running clock.
 - **Two-sided boards**: field TITLES carrying an A/B side token ("Team A", "Score B") let the
   production page group the cue editor by side.
 

@@ -46,7 +46,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
 
 1. **Start a package.** Either author from scratch against the contract below, or take a
    scaffold when it saves work or brings behaviour you need:
-   - `noacg types` lists the graphic TYPES NoaCG knows (fields, operator events, designs). A type
+   - `noacg types` lists the graphic TYPES NoaCG knows (fields, operator events, designs), and
+     `noacg types <id>` shows one in full. A type
      brings its STATE MACHINE and runtime - the scoreboard's flag/result events, a countdown's
      pause/resume. **A graphic that needs operator ACTIONS beyond Take/Update/Next/Out should
      START from its type**: a from-scratch graphic easily ends up carrying that state as extra
@@ -57,6 +58,18 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      machine, controls and runtime on a plain spine (design it); `--design <id>` gives a proven
      catalog composition to restyle; `noacg scaffold --fields "Artist:text,Score:number,..."`
      gives a typeless graphic with exactly the fields you declare (the implicit lifecycle machine).
+     `noacg scaffold --svg board.svg` imports SVG artwork the way the studio does: layer names
+     decide the fields and behaviour. A vote board named `Question`, `Option 1`.., `Bar 1`..
+     (drawn at FULL length) and `Vote count` gets the Question, Options and Vote count fields and
+     scales each bar to its share; a layer named `QR` draws the `Join link` field as a QR code.
+   - **The user gave you their SVG: import it, never redraw it.** `noacg scaffold --svg their.svg
+     --out ./g` keeps their drawing and prints a Mapping: each box with its layer, or `empty -
+     name a layer "Selected A"`. An empty box still works (NoaCG's own look), so leave it empty
+     unless the file holds a drawing for it. A note `The file has N unused layers that could fill
+     them` says it does: rename those layers as the Mapping says in a COPY of the SVG and scaffold
+     again, or add `--fill` and check each `(filled: ...)` reason against the artwork. Then step 3:
+     validate with screenshots and look. Do not edit the drawing in the sources; to change the
+     drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
@@ -65,11 +78,18 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
    interpreter untouched (edit its DATA for different motion).
+   **With a person at the session, let them watch**: `noacg preview ./my-graphic` plays the
+   package on a local page they can press, tune with sliders and click to point at; start it
+   once the folder exists and follow `references/preview.md`.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
-   doubles every text and widens every number, which is what a real operator will type. Each
+   doubles every text, gives a field titled as a name or team a long real name
+   (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`) when its doubled default
+   is still shorter than that name, and widens every number, which is what a real operator will
+   type, and the values `bench-stress` measured. A long default is doubled instead, so if your
+   design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
@@ -110,11 +130,12 @@ one shared look), then deliver them all with ONE `noacg save` (step 5).
 
 **A production, only when the user asks for one** (a show, a running order, "set it up to
 run"): add it to the same save. The graphics, the production, its layers and its rundown arrive
-together, ready to open, with no Install step:
+together, ready to open, with no Install step. Ask with the brief where it goes on air (OBS, vMix,
+a browser or CasparCG) when the user has not said, and pass it as `--player`:
 
 ```
 noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Fight Night" \
-  --rundown ./rundown.json --layer 10
+  --rundown ./rundown.json --layer 10 --player obs
 ```
 
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
@@ -123,7 +144,10 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   operator edits on air.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
+- `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
+  that player (every route without it), and `--json` carries them as `nextSteps`.
 - As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
+  It takes no player: its steps name every route, and your report keeps the user's.
 
 ## What the save answered, and what you report
 
@@ -151,14 +175,15 @@ or as a production. Without an account, `--out ./show.noacgpack.json` writes it 
 user imports on Home → Productions → **Import a package**.
 
 **The final report** names every requested graphic once: its library link, or that it was not
-saved and why, or that it is unconfirmed. The production's link follows when one was made; a
-package is listed apart as pending Install. Validator warnings stay apart from the delivery
+saved and why, or that it is unconfirmed. The production's link follows when one was made, with
+the save's "To go on air" steps for the user's player, as the operator's to do: you never publish
+or take. A package is listed apart as pending Install. Validator warnings stay apart from the delivery
 state. A saved link is saved, not opened: say "saved", not "checked in the browser". When the
 user gave a brand, the report ends with its lines ("The user's brand" below): what you used
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.12.4 <command>` when nothing is installed; `npm i -g @noacg/cli@0.12.4` once makes every
+(`npx -y @noacg/cli@0.13.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.13.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the
@@ -193,7 +218,9 @@ never invent one they did not give.
   logo, and never boxes of different colours: a viewer sees tiles stuck onto the graphic. The
   validator does not check that an `images/` file exists, so see the logo in the frames.
 - **A font** is bundled into `fonts/` with `@font-face` only when its licence allows that (an open
-  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). A
+  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). `noacg
+  fonts` lists the faces NoaCG already ships; `noacg fonts add "<family>" <dir>` does the rest for a
+  Google font (files, licence, `@font-face`) and refuses one whose licence it cannot check. A
   commercial font: ask the user for its files and their licence, or use a close free font and say so.
 - **Report it** in the final report, the one with the links, even when an earlier message said
   it: the colours, fonts and logo you used and where each came from (a colour the user named is
@@ -257,6 +284,8 @@ does not apply to a fixed broadcast frame.
   authors resolve it.
 - `references/control.md` - how NoaCG derives the operator surface; the two markup conventions
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
+- `references/preview.md` - the live preview: showing it to the user, reading what they clicked
+  or tuned (`noacg preview status`), and which values to give them as sliders.
 - `references/hand-in.md` - handing in a record when the host saves, not you: the coverage, a
   verdict for every frame, `noacg record --review`.
 - `references/critique.md`, `references/design-notes.md` and `references/share.md` - the three
