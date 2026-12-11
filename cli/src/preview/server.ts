@@ -292,6 +292,7 @@ export interface RunningPreview {
   url: string;
   contentUrl: string;
   record: PreviewRecord;
+  /** The package as it was read at the start. */
   pkg: PreviewPackage;
   /** Stop serving and remove the registry file. */
   close(): Promise<void>;
@@ -300,7 +301,16 @@ export interface RunningPreview {
 }
 
 export async function startPreview(options: PreviewOptions): Promise<RunningPreview> {
-  const pkg = await readPreviewPackage(options.dir);
+  const started = await readPreviewPackage(options.dir);
+  // What the page is built from is read again whenever the folder changes: an edit can change the
+  // graphic's size, its name, or which file it is. The folder itself stays the one it was.
+  let pkg = started;
+  const reread = async (): Promise<boolean> => {
+    const now = await readPreviewPackage(pkg.root).catch(() => pkg); // Mid-rename: keep the last good read.
+    const moved = now.entry !== pkg.entry || now.width !== pkg.width || now.height !== pkg.height || now.name !== pkg.name;
+    pkg = now;
+    return moved;
+  };
   const stateDir = options.stateDir ?? previewStateDir();
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
   const token = randomBytes(24).toString('hex');
@@ -360,6 +370,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       }
       if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
       if (pathname === '/') {
+        await reread();
         // The frames may be framed by this address only, so `localhost` has to become it.
         if (req.headers.host !== new URL(pageOrigin).host) return send(res, 302, '', 'text/plain; charset=utf-8', { location: `${pageOrigin}/` });
         const html = previewPage({
@@ -409,8 +420,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     const change = { graphic: graphicChanged, panel: panelChanged };
     graphicChanged = panelChanged = false;
     if (streams.size === 0) return;
-    void editedSinceCheck(pkg).then((edited) => {
-      const line = `data: ${JSON.stringify({ ...change, edited })}\n\n`;
+    // `page`: the frame's size, name or address changed, so the page around it has to be built again.
+    void Promise.all([reread(), editedSinceCheck(pkg)]).then(([page, edited]) => {
+      const line = `data: ${JSON.stringify({ ...change, edited, page })}\n\n`;
       for (const stream of streams) stream.write(line);
     });
   };
@@ -486,5 +498,5 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     return closing;
   }
 
-  return { url: record.url, contentUrl: `${contentOrigin}/`, record, pkg, close, closed };
+  return { url: record.url, contentUrl: `${contentOrigin}/`, record, pkg: started, close, closed };
 }

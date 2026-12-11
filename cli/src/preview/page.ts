@@ -110,10 +110,11 @@ function previewClient(config: { width: number; height: number; grounds: Record<
     }, 3000);
   };
   events.onmessage = (message) => {
-    const change = JSON.parse(String(message.data)) as { graphic: boolean; panel: boolean; edited: boolean };
+    const change = JSON.parse(String(message.data)) as { graphic: boolean; panel: boolean; edited: boolean; page: boolean };
     edited.hidden = !change.edited;
-    // The first panel a validate writes changes the page's own layout.
-    if (change.panel && !panel) return location.reload();
+    // A new size, name or file for the graphic, or the first panel a validate writes, changes the
+    // page's own layout. The panel keeps its values and state across the reload (it stores them).
+    if (change.page || (change.panel && !panel)) return location.reload();
     if (change.graphic) reload(graphic);
     if (change.panel) reload(panel);
   };

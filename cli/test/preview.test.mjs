@@ -274,12 +274,12 @@ test('an edit is announced once, as a graphic or a panel change, and frames writ
   let wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n.graphic { letter-spacing: 2px; }\n`);
-  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false });
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: false });
 
   wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'controlpanel.html'), PANEL.replace('Mini strap', 'Mini strap 2'));
-  assert.deepEqual(await wait.change, { graphic: false, panel: true, edited: false });
+  assert.deepEqual(await wait.change, { graphic: false, panel: true, edited: false, page: false });
 
   wait = nextChange(running.url, 700);
   await wait.listening;
@@ -289,6 +289,36 @@ test('an edit is announced once, as a graphic or a panel change, and frames writ
   await fs.writeFile(path.join(dir, 'shots', 'deep', 'frame.png'), 'x');
   await fs.writeFile(path.join(dir, 'css', 'template.css~'), 'x');
   assert.equal(await wait.change, null, 'frames and hidden files are not the graphic');
+});
+
+test('an edit that changes the frame itself, its size or its file, rebuilds the page around it', async () => {
+  const dir = await writePackage();
+  const running = await preview(dir);
+  const frame = async () => {
+    const html = await (await fetch(running.url)).text();
+    return [/--w:(\d+); --h:(\d+)/.exec(html).slice(1).join('x'), /id="graphic"[^>]* src="[^"]*\/([^"/]+)"/.exec(html)[1]];
+  };
+  assert.deepEqual(await frame(), ['1280x720', 'mini.html']);
+
+  let wait = nextChange(running.url);
+  await wait.listening;
+  await fs.writeFile(path.join(dir, 'mini.html'), GRAPHIC.replace('width=1280;height=720', 'width=1080;height=1920'));
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: true });
+  assert.deepEqual(await frame(), ['1080x1920', 'mini.html']);
+
+  // Renamed: the page points at the file that is there now, not at a 404.
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.rename(path.join(dir, 'mini.html'), path.join(dir, 'strap.html'));
+  assert.equal((await wait.change).page, true);
+  assert.deepEqual(await frame(), ['1080x1920', 'strap.html']);
+  assert.equal((await fetch(`${running.contentUrl}strap.html`)).status, 200);
+
+  // An ordinary edit after that is an ordinary reload again.
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n/* edit */\n`);
+  assert.equal((await wait.change).page, false);
 });
 
 test('sources newer than the manifest read as edited since the last check, and a new manifest clears it', async () => {
@@ -310,11 +340,11 @@ test('sources newer than the manifest read as edited since the last check, and a
   const wait = nextChange(running.url);
   await wait.listening;
   await fs.writeFile(path.join(dir, 'mini.html'), GRAPHIC.replace('Name', 'Edited'));
-  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: true });
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: true, page: false });
   const validated = nextChange(running.url);
   await validated.listening;
   await fs.writeFile(path.join(dir, 'mini.ograf.json'), '{"name":"Mini strap","checked":true}\n');
-  assert.deepEqual(await validated.change, { graphic: false, panel: false, edited: false });
+  assert.deepEqual(await validated.change, { graphic: false, panel: false, edited: false, page: false });
 });
 
 test('a preview nobody is looking at stops by itself and leaves no record behind', async () => {
