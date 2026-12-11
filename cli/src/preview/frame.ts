@@ -128,6 +128,10 @@ function frameClient(pageOrigin: string): void {
       box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
     };
   };
+  /** What a field's element shows: a picture's address (an imported SVG keeps its picture slots
+   *  as <image> layers, set through href), or the text. */
+  const shownBy = (el: Element): string =>
+    (el instanceof HTMLImageElement ? el.getAttribute('src') : el instanceof SVGImageElement ? (el.getAttribute('href') ?? el.getAttribute('xlink:href')) : el.textContent) ?? '';
   const live = () => {
     let state: Record<string, string> | null = null;
     let onAir: boolean | null = null;
@@ -142,7 +146,7 @@ function frameClient(pageOrigin: string): void {
     const fields: Record<string, string | null> = {};
     for (const id of Object.keys(fieldTitles())) {
       const el = document.getElementById(id);
-      fields[id] = !el ? null : (el instanceof HTMLImageElement ? (el.getAttribute('src') ?? '') : (el.textContent ?? '')).trim().slice(0, 300);
+      fields[id] = !el ? null : shownBy(el).trim().slice(0, 300);
     }
     return { onAir, state, fields };
   };

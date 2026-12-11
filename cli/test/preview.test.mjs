@@ -1026,11 +1026,15 @@ test('in a browser: a click selects an element with an outline that stays on it,
   }
   const dir = await writePackage();
   // A graphic that declares its field, as a real one does, and has an element with no id.
-  const declared = GRAPHIC.replace('<span id="f0">Name</span>', '<span id="f0">Ada Lovelace</span><p><em class="plain">live</em></p>').replace(
+  const declared = GRAPHIC.replace('<span id="f0">Name</span>', '<span id="f0">Ada Lovelace</span><p><em class="plain">live</em></p><img id="f1" src="img/a.png" alt=""><svg width="40" height="40"><image id="f2" href="img/b.png" width="40" height="40"/></svg>').replace(
     '</head>',
-    '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", title: "Name", value: "Ada Lovelace" }] };</script></head>',
+    '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", title: "Name", value: "Ada Lovelace" }, { field: "f1", ftype: "filelist", title: "Photo", value: "img/a.png" }, { field: "f2", ftype: "filelist", title: "Logo", value: "img/b.png" }] };</script></head>',
   );
   await fs.writeFile(path.join(dir, 'mini.html'), declared);
+  // The pictures its two picture fields show, and the one the second is changed to.
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await fs.mkdir(path.join(dir, 'img'), { recursive: true });
+  for (const name of ['a.png', 'b.png', 'c.png']) await fs.writeFile(path.join(dir, 'img', name), dot);
   const running = await preview(dir);
   const status = () => previewStatus(running.record);
   const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
@@ -1055,6 +1059,10 @@ test('in a browser: a click selects an element with an outline that stays on it,
     await until(async () => { const shown = await name.textContent(); return shown !== '' && (await status()).fields?.f0 === shown; }, 'the field value did not reach status');
     assert.equal((await status()).selected, null);
     assert.equal(await page.locator('#selected').isHidden(), true);
+    // A picture field shows an address, in an HTML picture and in an SVG one, and a new one is noticed.
+    assert.deepEqual([(await status()).fields.f1, (await status()).fields.f2], ['img/a.png', 'img/b.png']);
+    await graphic.locator('#f2').evaluate((el) => el.setAttribute('href', 'img/c.png'));
+    await until(async () => (await status()).fields.f2 === 'img/c.png', 'a changed SVG picture did not reach status');
 
     await name.click();
     await until(async () => (await status()).selected?.selector === '#f0', 'the click did not reach status');
