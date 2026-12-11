@@ -12,6 +12,15 @@ internal names.
 
 ## Unreleased
 
+`noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your
+agent work on it. Until now the only way to see a graphic before saving it was a screenshot.
+The page plays the package as it is on disk, with the graphic's own control panel beside it, so
+you type field values and press Play, Stop and the graphic's own buttons as an operator would.
+Save a file and the page shows the change at once, still on air and with the values you typed.
+It needs no account and no network. The command prints the address and returns; add `--open` to
+open it in your browser. Stop it with `noacg preview stop <dir>`, or leave it: it stops by
+itself after 30 minutes with no page open.
+
 `noacg save --production` now ends with the steps to take the production to air: open the link,
 press Publish, add the output for your player, press Take on a cue. Name the player with
 `--player obs`, `vmix`, `browser` or `casparcg` to get the steps for it; without it, and in the

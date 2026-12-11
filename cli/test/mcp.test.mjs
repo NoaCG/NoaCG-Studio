@@ -159,6 +159,7 @@ const TERMINAL_ONLY = {
   bridge: 'drives a playout server',
   coverage: 'writes a folder of frames for a host to collect; an answer cannot carry them',
   record: 'writes hand-in files for a host to collect; save is the door into the library',
+  preview: 'serves a page for a person to watch in a browser; an answer cannot carry a playing graphic',
   // Decided 2026-12-07 (#769 item 6): the schema sits at its ceiling (3,394 of 3,400 characters),
   // which every MCP session pays whether or not it touches a font, and adding a font is a
   // once-per-brand step the skill runs in a terminal.

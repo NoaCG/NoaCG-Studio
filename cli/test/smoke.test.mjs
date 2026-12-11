@@ -219,3 +219,67 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(i.code, 0, i.stderr);
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 4);
 });
+
+test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit and a validate', { skip }, async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const pkg = path.join(dir, 'football-scoreboard');
+  // The preview's record goes in the config folder; keep this run's out of the person's own.
+  const env = { APPDATA: dir, XDG_CONFIG_HOME: dir, HOME: dir, USERPROFILE: dir };
+  assert.equal((await run(['scaffold', '--type', 'scoreboard', '--design', 'neutral', '--name', 'Football scoreboard', '--out', pkg])).code, 0);
+  const started = await run(['preview', pkg, '--port', '0', '--json'], env);
+  assert.equal(started.code, 0, started.stderr);
+  const { url } = JSON.parse(started.stdout);
+  t.after(async () => {
+    await run(['preview', 'stop', pkg], env);
+    await closeBrowser();
+  });
+
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1280, height: 900 } });
+  const failures = [];
+  page.on('pageerror', (e) => failures.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && failures.push(m.text()));
+  await page.goto(url);
+  const graphic = page.frameLocator('#graphic');
+  const panel = page.frameLocator('#panel');
+  const onAir = () => graphic.locator('body').evaluate(() => getComputedStyle(document.querySelector(NOACG_ANIM.root)).opacity === '1');
+  const until = async (check, problem) => {
+    const end = Date.now() + 8000;
+    for (;;) {
+      if (await check().catch(() => false)) return;
+      if (Date.now() > end) throw new Error(problem);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+
+  // The panel found the graphic, as it does on air: same origin, one BroadcastChannel.
+  await panel.getByText(/^connected: spx-control-/).waitFor();
+  assert.equal(await onAir(), false, 'off air until Play');
+  await panel.getByRole('button', { name: /Play/ }).click();
+  await until(onAir, 'Play did not put the graphic on air');
+
+  // A button the type's own machine declares moves the graphic.
+  const before = await graphic.locator('body').innerText();
+  const custom = panel.locator('button:visible:enabled').filter({ hasNotText: /Play|Stop|Update|Next/ }).first();
+  const label = (await custom.innerText()).trim();
+  await custom.click();
+  await until(async () => (await graphic.locator('body').innerText()) !== before, `pressing "${label}" changed nothing`);
+  const after = await graphic.locator('body').innerText();
+
+  // An edit: the new rule is showing, and the graphic is where it was.
+  const cssPath = path.join(pkg, 'css', 'template.css');
+  await fs.writeFile(cssPath, `${await fs.readFile(cssPath, 'utf8')}\nbody { letter-spacing: 3px; }\n`);
+  await until(() => graphic.locator('body').evaluate((el) => getComputedStyle(el).letterSpacing === '3px'), 'the edit did not show');
+  await until(onAir, 'the graphic came back off air after the edit');
+  await until(async () => (await graphic.locator('body').innerText()) === after, `the graphic lost "${label}" in the reload`);
+  await page.locator('#edited').waitFor({ state: 'visible' });
+
+  // A validate rewrites the panel: it reloads, the mark clears, and the graphic is still where it was.
+  const v = await run(['validate', pkg, '--json']);
+  assert.equal(JSON.parse(v.stdout).ok, true, v.stdout.slice(0, 2000));
+  await page.locator('#edited').waitFor({ state: 'hidden' });
+  await panel.getByText(/^connected: spx-control-/).waitFor();
+  await until(onAir, 'the graphic came back off air after validate');
+  await until(async () => (await graphic.locator('body').innerText()) === after, 'the graphic lost its place after validate');
+  assert.deepEqual(failures, [], 'nothing failed in the console');
+});

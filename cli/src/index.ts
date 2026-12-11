@@ -6,8 +6,9 @@
 // An external coding agent's door into NoaCG: scaffold a graphic from a type or a field list,
 // validate + bench it (and see it), inspect the operator surface it earns, package it, and -
 // with a scoped agent key - save it straight into the user's library (docs/AGENT_SAVE.md). Every
-// command drives the deployment's own /bridge page through a contained headless browser; nothing
-// here re-implements the studio. `--json` on any command prints one JSON object on stdout for an
+// authoring command but one drives the deployment's own /bridge page through a contained headless
+// browser; nothing here re-implements the studio. The one is `preview`, which serves the package
+// folder as it is for a person to watch, with the control panel the deployment generated for it. `--json` on any command prints one JSON object on stdout for an
 // agent to parse.
 
 import { closeBrowser } from './browser.js';
@@ -21,6 +22,7 @@ import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
 import { runScreenshot } from './commands/screenshot.js';
 import { runCoverage } from './commands/coverage.js';
+import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
 import { runDocs } from './commands/docs.js';
@@ -61,6 +63,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame; --event runs operator presses after the Take, and
                                  --at is how long after the last one: 1.5s, 800ms, 2m or 1:30.
+  preview <dir> [--open] [--port N] [--foreground]
+                                 The graphic playing on a local page with its own control panel,
+                                 following every edit to the folder. Prints the address and returns;
+                                 --open also opens it in your browser. It needs no account and no
+                                 network. Stop it with: preview stop <dir>
   coverage <dir|zip> --out <dir> [--stress <brief.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
@@ -128,6 +135,7 @@ const COMMANDS: Record<string, Command> = {
   validate: runValidate,
   inspect: runInspect,
   screenshot: runScreenshot,
+  preview: runPreview,
   coverage: runCoverage,
   record: runRecord,
   pack: runPack,

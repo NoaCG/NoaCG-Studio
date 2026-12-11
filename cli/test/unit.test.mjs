@@ -606,7 +606,7 @@ test('a word left outside a command\'s flags is refused, on scaffold and on save
   // #769: a verb that takes a package is told to quote the path, never to drop the word - an
   // unquoted `C:\\My Shots\\frame.png` is exactly what the guard exists to catch. A verb whose one
   // argument is a single word (a docs topic, a delivery id) is told it takes one.
-  for (const verb of ['inspect', 'screenshot', 'validate', 'coverage']) {
+  for (const verb of ['inspect', 'screenshot', 'validate', 'coverage', 'preview']) {
     const r = await run([verb, path.join(dir, 'graphic'), 'Shots', '--json'], closed);
     assert.equal(r.code, 2, verb);
     const error = JSON.parse(r.stdout).error;
