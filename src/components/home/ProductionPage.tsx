@@ -6120,6 +6120,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         previewCueId={previewCue?.id ?? null}
         selectedGraphicId={poolGraphic?.id ?? null}
         heldFolderRowId={selectedFolder ? (selectedFolderRow?.rowId ?? null) : null}
+        heldFolderId={selectedFolder?.id ?? null}
         cursorRowId={cursorRow}
         range={range}
         cutIds={cutIds}

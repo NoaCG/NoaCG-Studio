@@ -167,6 +167,7 @@ export default function CueRundown({
   previewCueId,
   selectedGraphicId,
   heldFolderRowId,
+  heldFolderId,
   cursorRowId,
   range,
   cutIds,
@@ -262,6 +263,8 @@ export default function CueRundown({
   selectedGraphicId: string | null;
   /** The folder header the operator holds, if any. */
   heldFolderRowId: string | null;
+  /** That header's folder, which + Add puts its new cue in (#3394). */
+  heldFolderId: string | null;
   /** Where the keyboard stands: a cue row, a header, or a collapsed header hiding the selected cue. */
   cursorRowId: string | null;
   /** The shift-click range, by cue id. */
@@ -549,9 +552,6 @@ export default function CueRundown({
   /** The folders a cue could be moved into from its menu: every other folder there is. */
   const otherFolders = (folderId: string | null) => [...rundown.folders.values()].filter((f) => f.id !== folderId);
 
-  /** The held folder, which an add puts its cue in (#3394). */
-  const heldRow = heldFolderRowId === null ? undefined : rundown.rows.find((r) => r.id === heldFolderRowId);
-  const heldFolderId = heldRow?.kind === 'folder' ? heldRow.folder.id : undefined;
   const rangeCount = range.size;
   const selectedCue = cues.find((c) => c.id === selectedCueId);
   const folderCueIds = rangeCount ? [...range] : selectedCue && !selectedCue.folderId ? [selectedCue.id] : [];
@@ -582,7 +582,7 @@ export default function CueRundown({
         // Armed from the + Add menu too, so the question is brought into view where it is asked.
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
-        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
@@ -598,13 +598,13 @@ export default function CueRundown({
       { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId);
+      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId ?? undefined);
       setShows(result.shows);
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
     { id: 'add-http', label: 'HTTP cue', help: 'Sends one web request to a device or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addHttpCue(show.id, selectedCue?.id, heldFolderId);
+      const result = addHttpCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
       setShows(result.shows);
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
