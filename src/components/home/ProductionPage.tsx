@@ -814,10 +814,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const show: Show | null = shows.find((s) => s.id === id) ?? null;
 
   const backendConfigured = isBackendConfigured();
+  const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
   // from the server, so it follows its record there (#3377). The re-read above draws what arrives.
-  useEffect(() => (dock && backendConfigured ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [dock, backendConfigured, id]);
-  const { needsSignIn, status: authStatus, user } = useAuthState();
+  // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
+  // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
+  const followAs = dock && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
+  useEffect(() => (followAs ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [followAs, id]);
   /**
    * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
    * reader is very often a browser that has not pulled the record yet, or one nobody has signed
