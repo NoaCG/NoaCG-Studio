@@ -463,14 +463,16 @@ test.describe('runtime bench detection fixtures', () => {
     const bare = panel.replace('background:#123', 'background:transparent');
     // Declared but drawing nothing: a shadow and a gradient made of transparent colours.
     const ghost = panel.replace('background:#123', 'box-shadow:0 0 8px transparent;background-image:linear-gradient(transparent,transparent)');
+    // The fixture data goes in as a value, not spliced into the evaluated source.
+    await page.evaluate((input) => { (window as unknown as { __emptyDefaults: unknown }).__emptyDefaults = input; }, { fields, panel, bare, ghost });
     const [shown, stuck, empty, unpainted] = (await page.evaluate(`(async () => { ${HELPERS}
+      const { fields, panel, bare, ghost } = window.__emptyDefaults;
       const stay = FIXTURE_JS.replace("window.stop = function () { document.querySelector('.fx').style.visibility = 'hidden'; };", 'window.stop = function () {};');
-      const fields = ${JSON.stringify(fields)};
       return [
-        await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: FIXTURE_JS, fields }), { houseContract: false }),
-        await bench(fixture({ html: doc(${JSON.stringify(panel)}), js: stay, fields }), { houseContract: false }),
-        await bench(fixture({ html: doc(${JSON.stringify(bare)}), js: FIXTURE_JS, fields }), { houseContract: false }),
-        await bench(fixture({ html: doc(${JSON.stringify(ghost)}), js: FIXTURE_JS, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(panel), js: FIXTURE_JS, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(panel), js: stay, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(bare), js: FIXTURE_JS, fields }), { houseContract: false }),
+        await bench(fixture({ html: doc(ghost), js: FIXTURE_JS, fields }), { houseContract: false }),
       ];
     })()`)) as { errors: { rule: string; message: string }[] }[];
     expect(rules(shown.errors)).not.toContain('bench-entrance');
