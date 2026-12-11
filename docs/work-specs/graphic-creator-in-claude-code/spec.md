@@ -1,6 +1,6 @@
 # Graphic creator in Claude Code: see, tune and save without leaving the agent
 
-Status: draft, written 2026-12-11. Nothing is built until the owner agrees (`work.json`).
+Status: agreed by the owner on 2026-12-11 (`work.json`).
 
 ## Why
 
@@ -112,18 +112,15 @@ Owner requirements from the brief are marked O. Choices derived here are marked 
 12. D: **Teaching lives in a reference file** the skill reads only when a preview is wanted, so
     a session that is not making a graphic pays nothing more (`docs/AGENT_CLI.md`, "What a
     session pays").
-13. D: **The advanced tier waits for evidence.** The showcase comes first. What is already
+13. O: **Choices in chat stay opt-in** (owner, 2026-12-11). Owner decision D1 of 2026-10-02 says
+    the default loop has no design step (`docs/AGENT_CLI.md`, "Design"), and offering directions
+    or palettes before the first graphic would add one. D1 stands: the first graphic arrives fast
+    and is now visible, so the person reacts to it. Clickable choices come after that, when the
+    person asks for options, through the host's question tool or a numbered list.
+14. D: **The advanced tier waits for evidence.** The showcase comes first. What is already
     known feeds it: nothing in `validate` names canvas, WebGL, video or 3D transforms; the real
     walls for a 3D library are the 512 KB code cap, the absence of any frame-rate check, engine
     verdicts that are text scans by Chromium version, and the editability check.
-
-## Open decision
-
-- **Choices in chat (brief decision 4).** Owner decision D1 of 2026-10-02 says the default loop
-  has no design step (`docs/AGENT_CLI.md`, "Design"). Offering directions or palettes before the
-  first graphic would add one. Recommendation in the plan: keep D1; the first graphic arrives
-  fast and is now visible, so the person reacts to it. Clickable choices are used after that,
-  when the person asks for options, through the host's question tool or a numbered list.
 
 ## Acceptance criteria
 
@@ -180,8 +177,9 @@ Layer: Node tests, one per refusal.
 A reference file tells the agent: start the preview once the package exists; open it in the
 browser pane when the host has one, else pass `--open`; read `preview status` before acting on
 "this" or "here"; expose the values worth tuning in `:root`; validate again before save when
-values were tuned. The skill names the reference in one line. `docs/AGENT_CLI.md`,
-`cli/README.md` and the changelog name the command.
+values were tuned; offer options as clickable choices only when the person asks for them. The
+skill names the reference in one line. `docs/AGENT_CLI.md`, `cli/README.md` and the changelog
+name the command.
 
 Layer: the skill generator's check; a fresh-user run on a clean Claude Code config with the
 plugin and the CLI under test, timed from one sentence to a playing preview; one terminal run
@@ -264,4 +262,38 @@ issue.
 
 ## Phase notes
 
-None yet.
+### After phase 1 (Preview)
+
+Built: `noacg preview <dir>` and `noacg preview stop <dir>` (`cli/src/commands/preview.ts`,
+`cli/src/preview/`), tests in `cli/test/preview.test.mjs` and one bridge walk with a real
+scaffold in `cli/test/smoke.test.mjs`.
+
+What phase 2 must allow for:
+
+- The page and the package are two origins on purpose. The write route belongs on the page's
+  port. The graphic's origin is already refused there by the Origin check, and a test holds that.
+  The page does not hold the stop token today; a write route needs its own secret in the page's
+  HTML, which the graphic cannot read across origins.
+- The graphic frame is replaced on every edit, and the panel replays values and state into the
+  new document. A slider that writes the file therefore gets its reload for free. A drag needs a
+  live value before the write: send it to the frame with `postMessage` and have a script the
+  content server adds to the served copy of the graphic page apply it. The package on disk stays
+  untouched.
+- The watcher announces a file once per real change (size and time), not once per event. A write
+  from the page arrives the same way as an edit from outside, so the page needs no second path.
+- "Edited since last check" compares source times with the manifest's. A slider write sets it,
+  and only `validate` clears it, which is what AC-3 asks for.
+- The panel is generated at the last `validate`. A field the agent adds shows in the graphic at
+  once and in the panel after the next check. The mark says so; nothing else does yet.
+
+Decisions made while building:
+
+- The preview answers the panel's `/relay/ping` with "no", and lets the framed graphic use
+  `unload` and `autoplay`, as it can on air. Without them the console shows refusals that read
+  like faults in the graphic.
+- `--port 0` takes any free port. The default pair is 4310 and 4311, with a free pair when taken.
+- Stopping is by token, from the command. The page has no stop button: closing the page is not a
+  reason to stop a preview another window may be showing.
+
+Not checked: Safari and Firefox (the browser pane and the tests are Chromium); a symlink refusal
+on Windows, where making one needs a privilege (the test runs on Linux and macOS).

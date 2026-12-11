@@ -81,7 +81,8 @@ export const VIDEO_PLATE = [
   'linear-gradient(180deg, #4a515e 0%, #6b707a 42%, #33363d 78%, #1d1f24 100%)',
 ].join(', ');
 
-const CHECKER = 'repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%) 0 0 / 32px 32px';
+/** The transparency checker `--background checker` paints, and `noacg preview`'s default ground. */
+export const CHECKER = 'repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%) 0 0 / 32px 32px';
 
 /** A bright daylight frame - sky, a pale wall, sunlit ground - so a graphic that only reads over
  *  dark video is seen failing (`noacg coverage`'s second ground). */
