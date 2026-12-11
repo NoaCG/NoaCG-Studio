@@ -32,10 +32,11 @@ const MAX_LINES = 12;
  * 2026-12-11). So the marker `pullRequestBody` writes carries a fingerprint of the text above it:
  * a body whose text still matches is untouched and is rewritten; one that no longer matches was
  * edited and is left alone. A bare marker, written before the fingerprint, keeps the old rule.
+ *
+ * GENERATED_MARKER is that bare form; MARKER matches either, its group 1 being the fingerprint.
  */
 export const GENERATED_MARKER = '<!-- noacg:queue-merge -->';
 
-/** The marker, bare or with its fingerprint; group 1 is the fingerprint. */
 const MARKER = /<!-- noacg:queue-merge(?: sha256=([0-9a-f]+))? -->/;
 
 /** The old one-line body, which predates the marker and is safe to replace. */
