@@ -11,7 +11,7 @@ import { EXIT_OK, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from 
  *  this list as written). `skill` is SKILL.md itself, listed before them. Every reference is here:
  *  the skill sends its reader to `noacg docs setup` and `noacg docs hand-in`, so a topic missing
  *  from this list reads as one that does not exist (issue #769, the futsal trial). */
-const TOPICS = ['contract', 'package', 'validator', 'control', 'setup', 'critique', 'hand-in', 'share', 'design-notes'] as const;
+const TOPICS = ['contract', 'package', 'validator', 'control', 'preview', 'setup', 'critique', 'hand-in', 'share', 'design-notes'] as const;
 const ALL_TOPICS = ['skill', ...TOPICS] as const;
 export type DocTopic = (typeof ALL_TOPICS)[number];
 

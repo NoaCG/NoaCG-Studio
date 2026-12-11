@@ -21,34 +21,83 @@ export interface RootVar {
   /** Where the value's own text sits in the stylesheet. */
   start: number;
   end: number;
+  /**
+   * The stylesheet declares this name somewhere else too: a second `:root`, a media query, a
+   * rule of its own. Which one the graphic uses is the cascade's to say, so the page offers no
+   * control for it and nothing writes it: a control would show a value the saved graphic may
+   * not have.
+   */
+  again: boolean;
 }
 
-/** Comments blanked to spaces of the same length, so every index still means the same byte. */
-function maskComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (comment) => ' '.repeat(comment.length));
-}
-
-/** The body of the first `:root { ... }` rule, as indexes into the stylesheet. */
-function rootBody(masked: string): { start: number; end: number } | null {
-  const open = /(^|[}\s])\s*:root\s*\{/i.exec(masked);
-  if (!open) return null;
-  const start = open.index + open[0].length;
-  let depth = 1;
-  let i = start;
-  for (; i < masked.length; i++) {
-    if (masked[i] === '{') depth++;
-    else if (masked[i] === '}' && --depth === 0) break;
+/**
+ * The text with everything that is not code blanked to spaces of the same length, so every index
+ * still means the same character: comments whole, and (with `strings`) the inside of each string.
+ * A brace, a semicolon or `:root` inside a comment or a string is then not there to be found.
+ * `script` is for JavaScript, where `//` starts a comment and a backtick a string.
+ */
+function maskNonCode(text: string, script: boolean, strings: boolean): string {
+  const out = text.split('');
+  const blank = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' ';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const to = end < 0 ? text.length : end + 2;
+      blank(i, to);
+      i = to - 1;
+    } else if (script && ch === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      const to = end < 0 ? text.length : end;
+      blank(i, to);
+      i = to - 1;
+    } else if (ch === '"' || ch === "'" || (script && ch === '`')) {
+      let j = i + 1;
+      for (; j < text.length && text[j] !== ch; j++) {
+        if (text[j] === '\\') j++;
+        // A string ends with its line at the latest (a template literal does not).
+        else if (ch !== '`' && text[j] === '\n') break;
+      }
+      if (strings) blank(i + 1, Math.min(j, text.length));
+      i = j;
+    }
   }
-  return { start, end: i };
+  return out.join('');
 }
 
-/** Every custom property declared in the first `:root` rule, in source order. */
+/** The body of the first `:root { ... }` rule that is not inside another rule, as indexes. */
+function rootBody(masked: string): { start: number; end: number } | null {
+  const opens = /:root\s*\{/gi;
+  for (let open = opens.exec(masked); open; open = opens.exec(masked)) {
+    // `:root` as the whole selector and at the top level: not `.a:root`, not inside `@media`.
+    if (open.index > 0 && !/[\s};]/.test(masked[open.index - 1])) continue;
+    let outside = 0;
+    for (let i = 0; i < open.index; i++) outside += masked[i] === '{' ? 1 : masked[i] === '}' ? -1 : 0;
+    if (outside !== 0) continue;
+    const start = open.index + open[0].length;
+    let depth = 1;
+    let i = start;
+    for (; i < masked.length; i++) {
+      if (masked[i] === '{') depth++;
+      else if (masked[i] === '}' && --depth === 0) break;
+    }
+    return { start, end: i };
+  }
+  return null;
+}
+
+/** Every custom property declared in the first top-level `:root` rule, in source order. */
 export function readRootVars(css: string): RootVar[] {
-  const masked = maskComments(css);
+  const masked = maskNonCode(css, false, true);
   const body = rootBody(masked);
   if (!body) return [];
   const out: RootVar[] = [];
   const declaration = /--([\w-]+)(\s*:\s*)([^;}]+)/g;
+  // How often each name is declared in the whole stylesheet, wherever that is.
+  const declared = new Map<string, number>();
+  for (const m of masked.matchAll(/(?<![\w-])--([\w-]+)\s*:/g)) declared.set(m[1], (declared.get(m[1]) ?? 0) + 1);
   declaration.lastIndex = body.start;
   for (let m = declaration.exec(masked); m && m.index < body.end; m = declaration.exec(masked)) {
     const valueStart = m.index + 2 + m[1].length + m[2].length;
@@ -58,7 +107,7 @@ export function readRootVars(css: string): RootVar[] {
     const lineEnd = css.indexOf('\n', start);
     const rest = css.slice(start + value.length, lineEnd < 0 ? css.length : lineEnd);
     const comment = /^\s*;?\s*\/\*\s*([\s\S]*?)\s*\*\//.exec(rest);
-    out.push({ name: m[1], value: css.slice(start, start + value.length), label: comment ? comment[1].trim() : '', start, end: start + value.length });
+    out.push({ name: m[1], value: css.slice(start, start + value.length), label: comment ? comment[1].trim() : '', start, end: start + value.length, again: (declared.get(m[1]) ?? 0) > 1 });
   }
   return out;
 }
@@ -75,6 +124,10 @@ export interface ColorValue {
   form: 'hex' | 'rgb';
 }
 
+const CHANNEL = '(-?\\d*\\.?\\d+%?)';
+const RGB_COMMAS = new RegExp(`^\\s*${CHANNEL}\\s*,\\s*${CHANNEL}\\s*,\\s*${CHANNEL}\\s*(?:,\\s*${CHANNEL}\\s*)?$`);
+const RGB_SPACES = new RegExp(`^\\s*${CHANNEL}\\s+${CHANNEL}\\s+${CHANNEL}\\s*(?:/\\s*${CHANNEL}\\s*)?$`);
+
 /** A colour with its alpha, or null. Anchored: a shadow list is not a colour. */
 export function parseColor(value: string): ColorValue | null {
   const v = value.trim();
@@ -87,9 +140,11 @@ export function parseColor(value: string): ColorValue | null {
   }
   const fn = /^rgba?\(([^()]*)\)$/i.exec(v);
   if (!fn) return null;
-  // Both the comma syntax and the space syntax, since either may be hand-typed.
-  const parts = fn[1].split(/[,/]/).flatMap((p) => p.trim().split(/\s+/)).filter(Boolean);
-  if (parts.length < 3 || parts.length > 4 || parts.some((p) => !/^-?\d*\.?\d+%?$/.test(p))) return null;
+  // The comma syntax or the space syntax, since either may be hand-typed, and nothing looser:
+  // what this reads as a colour is also what a write may put in the file.
+  const written = RGB_COMMAS.exec(fn[1]) ?? RGB_SPACES.exec(fn[1]);
+  if (!written) return null;
+  const parts = written.slice(1).filter((p) => p !== undefined);
   const channel = (s: string) => Math.round(s.endsWith('%') ? (parseFloat(s) * 255) / 100 : parseFloat(s));
   const alpha = parts[3] === undefined ? 1 : parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
   return { r: channel(parts[0]), g: channel(parts[1]), b: channel(parts[2]), a: alpha, form: 'rgb' };
@@ -148,6 +203,11 @@ export type TuneControl =
   | { kind: 'number'; value: number; unit: string; min: number; max: number; step: number }
   | { kind: 'text' };
 
+/** The control a variable gets: none when the stylesheet declares its name more than once. */
+export function controlOf(v: RootVar): TuneControl {
+  return v.again ? { kind: 'text' } : controlFor(v.value);
+}
+
 /** The control a value calls for: a colour, a number, or text only the agent changes. */
 export function controlFor(value: string): TuneControl {
   const color = parseColor(value);
@@ -175,19 +235,23 @@ export function replaceable(previous: string, next: string): boolean {
 
 /**
  * The stylesheet with one existing `:root` variable's value replaced, or null when the variable
- * is not declared there or the value is not one that may replace it. Every other byte is kept.
+ * is not declared there, is declared somewhere else as well, or the value is not one that may
+ * replace it. Every other byte is kept.
  */
 export function writeRootVar(css: string, name: string, value: string): { css: string; from: string } | null {
   const found = readRootVars(css).find((v) => v.name === name);
   const next = value.trim();
-  if (!found || !replaceable(found.value, next)) return null;
+  if (!found || found.again || !replaceable(found.value, next)) return null;
   return { css: css.slice(0, found.start) + next + css.slice(found.end), from: found.value };
 }
 
 // ── Motion speed ─────────────────────────────────────────────────────────────
 
 /** Where the top-level `speed` number of `var NOACG_ANIM = { ... }` sits, or null. */
-function speedSpan(js: string): { start: number; end: number } | null {
+function speedSpan(source: string): { start: number; end: number } | null {
+  // Comments out of the way first: the contract tells an agent to explain the data above it, and
+  // that explanation may well quote the block's own opening.
+  const js = maskNonCode(source, true, false);
   const open = /\bvar\s+NOACG_ANIM\s*=\s*\{/.exec(js);
   if (!open) return null;
   let depth = 1;

@@ -10,7 +10,7 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your
 agent work on it. Until now the only way to see a graphic before saving it was a screenshot.
@@ -27,8 +27,16 @@ keeps the colour's transparency, or a slider with a number box for a size, an an
 Motion speed has one too. The graphic follows the control while you move it, and the file is
 written when you let go, so what you see is what is on disk. Undo steps back through your
 changes. To get a control for something that has none, ask the agent to make it a variable in
-`:root`; it appears without a restart. Run `noacg validate` again before saving a graphic
+`:root`; it appears without a restart. A value the stylesheet sets in more than one place has no
+control, because a slider could not say which of them the graphic ends up using. Run `noacg validate` again before saving a graphic
 you tuned: the page shows "Edited since last check" until you do.
+
+You can also point. Click any part of the graphic in the preview and it gets an outline; then
+tell your agent "make this bolder" or "move this up". `noacg preview status <dir>` is the
+command the agent runs to learn what you mean: the element you selected, the values you changed
+on the Tune tab since it last looked, what each field shows and whether the graphic is on air.
+The skill now tells the agent to start the preview while it builds, to read that status before
+acting on "this", and to give you sliders for the values worth nudging.
 
 `noacg save --production` now ends with the steps to take the production to air: open the link,
 press Publish, add the output for your player, press Take on a cue. Name the player with
