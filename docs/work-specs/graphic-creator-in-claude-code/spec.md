@@ -436,5 +436,20 @@ One product change came out of it: on the Tune tab a value under 0.1 (a grain of
 letter-spacing of `-0.02em`) now gets a slider of its own size, where it was offered one it
 could not be moved on.
 
-For AC-9: the showcase names a real gap, and a narrow one. Phase 5's design note is therefore
-due, if the owner wants the tier at all.
+For AC-9: the showcase names a real gap, and a narrow one, so phase 5's design note was due.
+
+### After phase 5 (Advanced tier design)
+
+The note is `advanced-tier.md`, written in the same unattended run and reviewed by a session
+that had not written it. The review kept the recommendation and found the first tier design
+unsound in its safety net and its checks; the note now offers the tier as a sketch with its
+open holes named, and says what the review found.
+
+It recommends not building the tier now, and four smaller steps that stand without it: a
+warning in place of "renders on every supported playout engine" for a graphic that asks for the
+graphics card (`evidence/webgl-validate.md` is the receipt for today's answer), a frame-rate
+measurement for every graphic, checks that can walk steps and state-bound buttons, and one
+WebGL measurement on a real CasparCG.
+
+AC-9 holds as written: the note answers each part and ends with a recommendation the owner can
+accept or reject. Nothing in it is decided. None of the four steps is started.

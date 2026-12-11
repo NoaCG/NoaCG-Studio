@@ -76,7 +76,7 @@ light enough for a current Chromium, not that an older engine plays them.
    overlap with depth, with a thin bright fold and a soft bloom. In 2D canvas every ribbon is
    about 320 column blits per picture. The first version (960 by 540, every frame) cost 2.7 ms
    of script a frame and fell to 8 frames a second on a slowed machine with no graphics card.
-   Holding the frame rate meant one sixteenth of the pixels and 30 pictures a second, which
+   Holding the frame rate meant about one eighteenth of the pixels and 30 pictures a second, which
    leaves ribbons that have one height per column: no curls, no vertical ribbons, no fold
    thinner than about 5 px, no bloom.
 2. **A light model for 3D surfaces.** The match-up card's lighting is overlays keyed by hand,
@@ -169,4 +169,4 @@ that could not be drawn at full resolution, and as 3D surfaces that cannot be li
 else these graphics wanted, including the depth, the continuous motion and the whole operator
 sequence, was within today's contract. The larger share of the friction was not about
 rendering at all: the frame rate that nothing measures, and steps and buttons that the checks
-cannot walk.
+cannot walk. The design note is `../../advanced-tier.md`.
