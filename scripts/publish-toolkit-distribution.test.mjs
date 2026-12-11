@@ -73,8 +73,8 @@ test('the release workflow pushes the distribution in the step that holds the to
 // the commit npm records, because a run started by hand can be on a later commit than the release.
 test('the release workflow tags every real release, on the commit npm records for it', () => {
   const workflow = readFileSync(path.join(ROOT, '.github/workflows/release-cli.yml'), 'utf8').replace(/\r\n/g, '\n');
-  const job = (name) => workflow.split(/\n(?=  [a-z]+:\n)/).find((part) => part.startsWith(`  ${name}:\n`));
-  const condition = (name) => /^    if: (.+)$/m.exec(job(name))[1];
+  const job = (name) => workflow.split(/\n(?= {2}[a-z]+:\n)/).find((part) => part.startsWith(`  ${name}:\n`));
+  const condition = (name) => /^ {4}if: (.+)$/m.exec(job(name))[1];
   assert.equal(
     condition('tag'),
     "${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.result == 'success' && !inputs.dry_run && (inputs.distribution_only || needs.publish.result == 'success') }}",
