@@ -54,6 +54,11 @@ test('R1, R3: each scene folder is a scene of its own graphics, in rundown order
   const renamed = production();
   renamed.folders[0].name = 'Game';
   assert.equal(obsScenesOf(renamed)[0].id, 'scA');
+  // A scene made empty (#3382) is a scene with nothing yet, after the others, so its link can be
+  // set up in OBS before its graphics exist. An unmarked folder no cue names is still none.
+  const empty = production();
+  empty.folders.push({ id: 'scE', name: 'Later', mode: 'manual', obsScene: true, empty: true }, { id: 'scGone', name: 'Gone', mode: 'manual', obsScene: true });
+  assert.deepEqual(obsScenesOf(empty).map((s) => [s.id, s.graphics]), [['scA', ['A1', 'A2']], ['scB', ['B1', 'B2']], ['scC', ['C1', 'C2']], ['scE', []]]);
 });
 
 test('R2, R3, R10: with the switch off there are no scenes, and the flags are kept for later', () => {

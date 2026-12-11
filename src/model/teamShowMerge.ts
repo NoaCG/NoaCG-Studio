@@ -353,7 +353,8 @@ export function mergeTeamShow(
   }
   keepCueExceptions(doc, b, o);
   // Whichever side the cues and the folders came from, and however they merged, each folder's cues
-  // end up together where its first cue stands, and no folder is left empty or named by nobody.
+  // end up together where its first cue stands, and no folder is left named by nobody unless it was
+  // made empty and still waits for its first cue.
   const settled = settleFolders((doc.cues ?? []) as NonNullable<Show['cues']>, doc.folders as Show['folders']);
   if (settled.changed) {
     if (doc.cues !== undefined) doc.cues = settled.cues;

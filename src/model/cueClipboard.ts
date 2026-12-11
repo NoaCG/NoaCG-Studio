@@ -11,7 +11,7 @@
 // Pure, importing only types and ./showFolders.ts, so scripts/cue-clipboard.test.mjs runs it in Node.
 
 import type { PlayoutItem, ShowCue, ShowFolder } from './shows';
-import { folderIdOf, joinRefusal, joins, landBlock, liveFolderIds, settleFolders, wholeFolders, type Place } from './showFolders.ts';
+import { emptyFolderIds, folderIdOf, joinRefusal, joins, landBlock, liveFolderIds, settleFolders, wholeFolders, type Place } from './showFolders.ts';
 import { isControlCue, isServerCue } from './controlCue.ts';
 
 /** One copied cue: what it is made of, and the copied folder it came in, when it came in one whole. */
@@ -134,7 +134,7 @@ export function pasteCopies(
     const refused = joinRefusal(record, block, joins(settled.cues, place));
     if (refused) return { refused };
   }
-  const cues = landBlock(settled.cues, block, keep, place);
+  const cues = landBlock(settled.cues, block, keep, place, emptyFolderIds(settled.cues, settled.folders));
   if (!cues) return { refused: 'The row to paste after has gone. Select a row and paste again.' };
   const folders: ShowFolder[] = [
     ...settled.folders,
@@ -154,6 +154,7 @@ export function cutPlaceRefusal(cues: readonly Pick<ShowCue, 'id' | 'folderId'>[
   const cut = new Set(ids);
   const beside = 'before' in place ? place.before : 'after' in place ? place.after : undefined;
   const folder = 'into' in place ? place.into : undefined;
-  const inside = beside !== undefined ? cut.has(beside) : folder !== undefined && cues.filter((c) => c.folderId === folder).every((c) => cut.has(c.id));
+  const members = folder !== undefined ? cues.filter((c) => c.folderId === folder) : [];
+  const inside = beside !== undefined ? cut.has(beside) : members.length > 0 && members.every((c) => cut.has(c.id));
   return inside ? 'Paste somewhere outside what you cut.' : null;
 }

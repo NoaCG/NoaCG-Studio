@@ -13,6 +13,7 @@
 import { useRef, useState } from 'react';
 import {
   addShowCue,
+  addEmptyFolder,
   addFolderFromSelection,
   loadShows,
   moveInRundown,
@@ -387,6 +388,8 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     setRangeIds([]);
     await writeRundown(() => addFolderFromSelection(show.id, cueIds), 'Create folder', 'The folder was not saved');
   };
+  /** A folder with no cue yet (#3382): the rundown can be laid out before its graphics exist. */
+  const newEmptyFolder = () => writeRundown(() => addEmptyFolder(show.id), 'Create folder', 'The folder was not saved');
   const removeFolderOf = (folderId: string) => writeRundown(() => removeFolder(show.id, folderId), 'Remove folder', 'The folder was not removed');
   const moveRundown = (what: Movable, place: Place) => writeRundown(() => moveInRundown(show.id, what, place), 'Move cues', 'The move was not saved');
   /** Collapse or open a folder: a background write that reports nothing. */
@@ -459,6 +462,6 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
 
   return {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds,
-    duplicateCues, importQuestions, takeOutOfFolders, removeCues, cutIds, newFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    duplicateCues, importQuestions, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

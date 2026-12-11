@@ -6,7 +6,7 @@
 // It only READS. One pass over the flat cue list, and nothing reorders: a folder an older build split
 // shows each run under its own header, the second marked "(continued)", until the next move gathers it
 // (./showFolders.ts). A folderId that names no folder reads as none, and a folder no cue names is not
-// drawn.
+// drawn unless it was made empty, when its header stands after every cue.
 //
 // Pure, importing only types and ./showFolders.ts, so scripts/rundown-rows.test.mjs runs it in Node.
 // The team merge never imports it.
@@ -98,6 +98,11 @@ export function rundownView(record: { cues?: readonly ShowCue[]; folders?: reado
       rowOf.set(cue.id, cue.id);
     }
   });
+  // A folder made empty has no cue to place it: it stands after every cue, in the record's order.
+  // It has no entry in `members`, so nothing that reads a folder's cues sees it as having any.
+  for (const folder of folders.values()) {
+    if (!members.has(folder.id)) rows.push({ kind: 'folder', id: folderRowId(folder.id), folder, run: 0, runCues: [] });
+  }
   return { rows, rowOf, folders, members, indexOf };
 }
 
@@ -185,10 +190,14 @@ export function planDrop(
     const at = (id: string) => view.indexOf.get(id) ?? -1;
     const firstOf = (w: Movable) =>
       'cueId' in w ? at(w.cueId) : 'folderId' in w ? Math.min(...(view.members.get(w.folderId) ?? []).map((c) => at(c.id))) : Math.min(...w.cueIds.map(at));
-    const rowFirst = row.kind === 'cue' ? at(row.cue.id) : at(row.runCues[0].id);
+    // An empty folder's header stands after every cue, so whatever moves onto it moves down.
+    const rowFirst = row.kind === 'cue' ? at(row.cue.id) : row.runCues.length ? at(row.runCues[0].id) : Infinity;
     const down = firstOf(what) < rowFirst;
     const byBand = (before: Place, after: Place) => (aim.band === 'top' ? before : aim.band === 'bottom' ? after : down ? after : before);
-    const allChosen = (folderId: string) => !!chosen && (view.members.get(folderId) ?? []).every((c) => chosen.has(c.id));
+    const allChosen = (folderId: string) => {
+      const members = view.members.get(folderId) ?? [];
+      return !!chosen && members.length > 0 && members.every((c) => chosen.has(c.id));
+    };
     // A block that keeps a whole folder moves as a folder does: beside another, never inside it.
     const asFolder = 'folderId' in what || (!!chosen && [...view.members.keys()].some(allChosen));
     // Onto what moves: nothing to do.
@@ -200,13 +209,19 @@ export function planDrop(
         const r = row as CueRow;
         place = byBand({ before: r.cue.id }, { after: r.cue.id });
         mark = { rowId: r.id, edge: 'before' in place ? 'before' : 'after', inside: false };
+      } else if (row.kind === 'folder' && !row.runCues.length) {
+        // Beside a folder made empty is the end of the cues, which is above every empty header.
+        place = { beforeFolder: other };
+        mark = { rowId: view.rows.find((r) => r.kind === 'folder' && !r.runCues.length)!.id, edge: 'before', inside: false };
       } else {
         place = row.kind === 'folder' && aim.band === 'top' ? { beforeFolder: other } : byBand({ beforeFolder: other }, { afterFolder: other });
         const runRows = view.rows.filter((r) => (r.kind === 'folder' ? r.folder.id : r.folderId) === other);
         mark = 'beforeFolder' in place ? { rowId: runRows[0].id, edge: 'before', inside: false } : { rowId: runRows[runRows.length - 1].id, edge: 'after', inside: false };
       }
     } else if (row.kind === 'folder') {
-      if (aim.band === 'top') {
+      // A folder made empty has nothing to land above but the end of the cues: its whole header is a
+      // door into it.
+      if (aim.band === 'top' && row.runCues.length) {
         place = { beforeFolder: row.folder.id };
         mark = { rowId: row.id, edge: 'before', inside: false };
       } else {

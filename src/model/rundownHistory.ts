@@ -138,7 +138,8 @@ export function rundownRefusal(slice: RundownSlice): string | null {
       if (refused) return refused;
     }
   }
-  if (slice.folders.some(f => !slice.cues.some(c => c.folderId === f.id))) return 'The saved rundown has an empty folder.';
+  // A folder made empty (#3382) waits for its first cue; any other with no cue is a broken record.
+  if (slice.folders.some(f => f.empty !== true && !slice.cues.some(c => c.folderId === f.id))) return 'The saved rundown has an empty folder.';
   return null;
 }
 

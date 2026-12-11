@@ -140,7 +140,7 @@ for (const width of [1600, 390]) {
     const menu = page.getByTestId('rundown-add-menu');
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Cue on selected graphic', 'Graphic from library…', 'New graphic…', 'Upload image…',
-      'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'Folder from selected cues',
+      'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'New folder', 'Folder from selected cues',
       'Refresh rundown',
     ]);
     await capture(page, `add-menu-${width}`);

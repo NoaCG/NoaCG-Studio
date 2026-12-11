@@ -181,7 +181,7 @@ export interface CueAuto {
  * A FOLDER OF THE RUNDOWN (docs/CLIP_PLAYBACK_PLAN.md §6.6 and §7): cues that belong together, and
  * how one Take plays them. It holds no list of its cues: each cue names its folder, and a folder's
  * cues stand together in `Show.cues`, where the first of them places it. Folders do not nest, and a
- * folder no cue names reads as absent. ADDITIVE OPTIONAL on the record, like cues.
+ * folder no cue names reads as absent unless it is marked `empty`. ADDITIVE OPTIONAL on the record, like cues.
  */
 export interface ShowFolder {
   id: string;
@@ -205,6 +205,10 @@ export interface ShowFolder {
    *  shared collection, one browser source added to several OBS scenes with Add Existing. Nothing
    *  else about it changes: same link, cues and air. Read only while `obsScene` is on. */
   obsShared?: true;
+  /** ADDITIVE OPTIONAL (#3382): made with no cue, and waiting for its first. It stands after every
+   *  cue until one joins, which clears the mark (./showFolders.ts `pruneFolders`). Absent = a folder
+   *  placed by its cues, which goes with its last one. */
+  empty?: true;
 }
 
 /** A fade's length as the operator picks it. Short is half a second and Long one second
@@ -2149,7 +2153,9 @@ export function setShowCues(
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
       };
     });
-    // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes.
+    // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,
+    // an empty one too.
+    if (show.folders) show.folders = show.folders.filter((f) => f.empty !== true);
     pruneShowFolders(show);
     return true;
   });
@@ -2297,8 +2303,9 @@ export function removeShowCue(showId: string, cueId: string): Show[] {
 
 // ── Folders (docs/CLIP_PLAYBACK_PLAN.md §6.5, §6.6 and §7) ───────────────────────────────────────
 //
-// A folder is made from cues and goes when its last cue leaves, so it is never empty and always has
-// a place: its first cue's. Every write here keeps each folder's cues together (./showFolders.ts).
+// A folder is made from cues and goes when its last cue leaves, so it has a place: its first cue's.
+// The one exception is a folder made empty (`addEmptyFolder`), which stands after every cue until its
+// first cue joins. Every write here keeps each folder's cues together (./showFolders.ts).
 
 /** Why these cues cannot be in a Play-through folder, naming the first that cannot, or null. */
 function throughProblem(show: Show, cueIds: readonly string[]): string | null {
@@ -2329,6 +2336,24 @@ export function addFolderFromSelection(showId: string, cueIds: readonly string[]
     show.cues = cues;
     show.folders = [...settled.folders, folder];
     pruneShowFolders(show);
+    folderId = id;
+    return true;
+  });
+  return { shows, folderId, error };
+}
+
+/**
+ * NEW EMPTY FOLDER (#3382): a folder with no cue yet, so a rundown can be laid out (an OBS scene per
+ * folder, say) before its graphics exist. It plays One by one, stands after every cue, and takes cues
+ * as any folder does - a drag, Move into, a paste.
+ */
+export function addEmptyFolder(showId: string, name?: string): { shows: Show[]; folderId: string | null; error: string | null } {
+  let folderId: string | null = null;
+  const { shows, error } = patchShowChecked(showId, (show) => {
+    const id = uuid();
+    const live = liveFolderIds(show.cues ?? [], show.folders);
+    const present = (show.folders ?? []).filter((f) => live.has(f.id));
+    show.folders = [...(show.folders ?? []), { id, name: name?.trim() || nextFolderName(present), mode: 'manual', empty: true }];
     folderId = id;
     return true;
   });

@@ -1834,13 +1834,18 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const up = new Set(members.filter((m) => folderStates[folderId]?.onAir.includes(m.id)).map((m) => m.id));
     return folderStep(members, folderSteps[folderId], up);
   };
-  /** The held header's step, when it is a One-by-one folder's. */
-  const heldStep = selectedFolder && folderMode(selectedFolder) === 'manual' ? stepOf(selectedFolder.id) : null;
+  /** The held header's step, when it is a One-by-one folder's with cues: an empty one (#3382) has no
+   *  step, and its Take says why it would not go. */
+  const heldStep = selectedFolder && folderMode(selectedFolder) === 'manual' && heldMembers.length ? stepOf(selectedFolder.id) : null;
   /** The folder PREVIEW stands for: the held one in 'take' mode, the staged one otherwise. A staged
    *  folder that has since gone reads as nothing. */
   const previewFolder =
     spaceMode === 'take' ? selectedFolder : staged?.kind === 'folder' ? (rundown.folders.get(staged.id) ?? null) : null;
-  const previewStep = previewFolder ? (previewFolder === selectedFolder ? heldStep : folderMode(previewFolder) === 'manual' ? stepOf(previewFolder.id) : null) : null;
+  const previewStep = previewFolder
+    ? previewFolder === selectedFolder
+      ? heldStep
+      : folderMode(previewFolder) === 'manual' && rundown.members.has(previewFolder.id) ? stepOf(previewFolder.id) : null
+    : null;
   /** What the PREVIEW monitor shows: the selection in 'take' mode, the staged cue otherwise -
    *  and nothing at all in that mode until SPACE has put something there. A staged cue that
    *  has since been deleted reads as nothing rather than as a dangling id. A folder shows the
@@ -4514,7 +4519,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds, removeCues, cutIds,
-    newFolder, duplicateCues, importQuestions, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    newFolder, newEmptyFolder, duplicateCues, importQuestions, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
@@ -6144,6 +6149,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         removeCues={removeCues}
         removeGraphic={removeGraphic}
         newFolder={newFolder}
+        newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}
         importQuestions={importQuestions}
         takeOutOfFolders={takeOutOfFolders}

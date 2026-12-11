@@ -22,6 +22,25 @@ const record = (text, folders = []) => ({ cues: parse(text), folders });
 /** The drawn rows, as `A [F] B C`: a cue by its id, a header in brackets, a later run with a `+`. */
 const drawn = (view) => view.rows.map((r) => (r.kind === 'cue' ? r.id : `[${r.folder.id}${r.run ? '+' : ''}]`)).join(' ');
 
+test('a folder made empty (#3382) is drawn after every cue, with no cues, and takes a drop or a selection into it', () => {
+  const rec = record('A B(F) C(F) D', [folder('F'), folder('E', { empty: true }), folder('E2', { empty: true })]);
+  const view = rundownView(rec);
+  assert.equal(drawn(view), 'A [F] B C D [E] [E2]');
+  assert.equal(view.members.has('E'), false);
+  // An empty rundown draws its empty folders alone.
+  assert.equal(drawn(rundownView({ cues: [], folders: [folder('E', { empty: true })] })), '[E]');
+  // A cue dropped onto its header goes in; a selection too, not moved as a folder block.
+  assert.deepEqual(planDrop(rec, view, { cueId: 'A' }, { rowId: 'folder:E', band: 'middle' })?.place, { into: 'E' });
+  assert.deepEqual(planDrop(rec, view, { cueIds: ['A', 'D'] }, { rowId: 'folder:E', band: 'middle' })?.place, { into: 'E' });
+  // Its top band is a door in too: above it is only the end of the cues.
+  assert.deepEqual(planDrop(rec, view, { cueId: 'A' }, { rowId: 'folder:E2', band: 'top' })?.place, { into: 'E2' });
+  // A folder dropped onto an empty header lands at the end of the cues, and the line says so: above
+  // the first empty header, wherever it was aimed.
+  assert.deepEqual(planDrop(rec, view, { folderId: 'F' }, { rowId: 'folder:E2', band: 'middle' }), { place: { beforeFolder: 'E2' }, mark: { rowId: 'folder:E', edge: 'before', inside: false }, refused: null });
+  // A selection beside it is still a selection: dropped after A it lands there, in no folder.
+  assert.deepEqual(planDrop(rec, view, { cueIds: ['D'] }, { rowId: 'A', band: 'bottom' })?.place, { after: 'A' });
+});
+
 test('a rundown without folders draws exactly its cues, numbered by their place', () => {
   const view = rundownView(record('A B C'));
   assert.deepEqual(view.rows.map((r) => [r.kind, r.id, r.no]), [['cue', 'A', 1], ['cue', 'B', 2], ['cue', 'C', 3]]);

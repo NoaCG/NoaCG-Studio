@@ -309,6 +309,67 @@ test('the menus: a folder from one cue, a cue moved into and out of one, a dupli
   await expect.poll(() => drawn(page)).toEqual(['Hairline', 'ALPHA', 'CHARLIE', 'BRAVO']);
 });
 
+test('+ Add makes a folder in an empty rundown, which can be an OBS scene with nothing in it yet and takes a graphic by a drag (#3382)', async ({ page }) => {
+  // A production with no graphics yet, its OBS scenes switch on, and a graphic in the library.
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { flushPendingProject, useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    flushPendingProject();
+    const saved = createGraphic({ ...useTemplateStore.getState().template, name: 'Strap' }, { name: 'Strap' });
+    if (saved.error) throw new Error(saved.error);
+    const { show, error } = m.createShowNamedChecked('Stream');
+    if (error) throw new Error(error);
+    m.setShowObsScenes(show.id, true);
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id: show.id });
+    await new Promise((resolve) => setTimeout(resolve));
+    return show.id;
+  });
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  const scenes = async () => {
+    await settleDurableWrites(page);
+    return page.evaluate(async (showId) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+      return ((await buildOutputPayload(loadShows().find((s) => s.id === showId)!)).scenes ?? []).map((s) => [s.name, s.graphics]);
+    }, id);
+  };
+
+  // + Add offers New folder with nothing in the rundown, and it makes one.
+  await page.getByTestId('rundown-add').click();
+  await expect(page.getByTestId('menu-add-folder')).toBeDisabled();
+  await page.getByTestId('menu-add-empty-folder').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]']);
+  await expect(folder(page, 'Folder 1').getByTestId('folder-count')).toHaveText('0');
+
+  // Its menu makes it an OBS scene, published with nothing in it yet so OBS can be set up first.
+  await folder(page, 'Folder 1').getByTestId('folder-menu').click();
+  await page.getByTestId('folder-obs-scene-toggle').click();
+  await expect(folder(page, 'Folder 1').getByTestId('folder-obs-scene')).toBeVisible();
+  expect(await scenes()).toEqual([['Folder 1', []]]);
+
+  // A graphic added lands at the end, above the empty folder, and a drag onto its header puts it in.
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Strap' });
+  await page.getByTestId('add-graphic').click();
+  await expect.poll(() => drawn(page)).toEqual(['Strap', '[Folder 1]']);
+  await drag(page, cue(page, 'Strap'), folder(page, 'Folder 1'), 'middle');
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap']);
+  expect(await scenes()).toEqual([['Folder 1', ['Strap']]]);
+
+  // A second one stands after every cue, and survives a reload while it is empty.
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-empty-folder').click();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 2]']);
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 2]']);
+});
+
 test('OBS scenes: the switch offers a folder as a scene, which publishes its graphics; off, nothing shows and the payload is as before (obs-scenes OS1a R1 to R3, R10)', async ({ page }) => {
   const id = await production(page, CLIPS, { folders: [{ labels: ['Hairline', 'ALPHA'], name: 'Gameplay' }] });
   /** What a publish of the production would carry about scenes, and the folder's own flag. */
