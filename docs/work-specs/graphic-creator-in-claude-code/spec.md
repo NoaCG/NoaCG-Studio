@@ -1,0 +1,267 @@
+# Graphic creator in Claude Code: see, tune and save without leaving the agent
+
+Status: draft, written 2026-12-11. Nothing is built until the owner agrees (`work.json`).
+
+## Why
+
+A person with the public `noacg` plugin and `@noacg/cli` 0.12.4 can ask a coding agent for a
+broadcast graphic and have it saved to their library in about a minute and a half. The agent sees
+its work through `validate --screenshots`. The person sees nothing until the graphic is in the
+studio. They cannot watch it play, nudge a colour or a size, or point at the thing they want
+changed. Fine-tuning therefore happens in the studio editor, which is not easy enough to rely on.
+
+## Goal
+
+Make, see, fine-tune and save a graphic inside the agent session:
+
+1. The graphic plays live beside the conversation while it is being made.
+2. The person tunes what already exists (colour, size, spacing, speed) with direct controls that
+   write to the package files, with no agent turn per nudge.
+3. The person points at an element and describes any other change; the agent makes it.
+4. `noacg save` delivers what the preview showed.
+
+It works for anyone with the public plugin, in the Claude desktop app, the plain terminal and
+Codex, and uses only what those hosts already offer.
+
+## Non-goals
+
+- An editor. No layers, timeline, drag to move or property inspector. The preview page has three
+  jobs: play, tune existing values, mark a selection. Anything else is a request to the agent.
+- The NoaCG studio in the loop. Nothing here opens it before the save.
+- A host-specific panel (an MCP Apps panel, a Claude Code mod, an inline chat widget).
+- A hosted preview service, an account, or a model call. The preview is local and offline.
+- A new MCP verb. The MCP schema is at its size ceiling (`docs/AGENT_CLI.md`, the `fonts` row).
+- New graphic capabilities. The contract is unchanged by this work.
+- Building or designing the advanced tier (WebGL, 3D libraries) before the showcase shows a gap.
+
+## What was tested (2026-12-11, Claude desktop app, Code tab, Claude Code 2.1.3xx)
+
+A throwaway probe, about 60 lines of Node and a 70 line page, against a package the published CLI
+scaffolded. It is not kept. Observed:
+
+| Question | Result |
+|---|---|
+| Can the agent open a local page in the browser pane? | Yes. One tool call on `http://127.0.0.1:<port>/`, no config file. The person sees and clicks in the same pane. |
+| Does the package play from a plain static server? | Yes. Its HTML exposes `play()`, `stop()`, `update(json)` and `next()`. |
+| Does the package's own control panel work beside it? | Yes. `controlpanel.html`, in a frame on the same page, reported `connected: spx-control-probe_lower_third` and showed the fields with Play, Stop, Update and Next. |
+| Can a slider write straight to the file? | Yes. A colour picker and a slider built from `:root` rewrote `--accent` and `--scale` in `css/template.css`. |
+| Does an agent edit reach the page? | Yes. A file change reloaded the frame through server-sent events in under a second, on air state kept. |
+| Can the agent learn what the person clicked? | Yes. The click was stored by the server and read back with one HTTP GET (`{"selector":"#f0","text":"Anna Virtanen",...}`). No browser tool is needed. |
+| Inline chat widgets | Desktop app only. A click can only put text in the message box, which the person then sends. A widget cannot write files and the agent cannot read its state. |
+| Clickable choices | Claude Code's question tool works in the terminal and the desktop app. Codex has no guaranteed equivalent. |
+| Mods | Draw a band and a pane from a small element set (text, buttons, inputs, images) in the terminal and desktop app only. They cannot host a live web page. |
+| Does `validate` fence the default contract? | No. A copy of the probe graphic with a WebGL canvas, `const` and an arrow function passed with 0 errors, 0 warnings and "Renders on every supported playout engine". |
+
+## Earlier attempts
+
+- `cli/plugin-preview/` and `docs/work-specs/codex-graphic-preview/`: a preview panel for Codex
+  built on MCP Apps. Phase 1 passed on 2026-10-18. Phase 2 has waited since then on a rendered
+  check inside the real Codex desktop host. The lesson taken here: a panel protocol ties the
+  feature to one host and to that host's verification, while a plain local page works wherever
+  there is a browser. This spec replaces that plan. Its containment rules are reused; its region
+  mode, view ids and digest refusals are not.
+- `cli/plugin-guide/` and `docs/work-specs/guided-mod/`: a mod showing package state above the
+  prompt. Built and checked, never tried by the owner, never published, and no with/without run
+  exists. `docs/research/agent-toolkit-2026-10-03.md` section 6 said "no mod now" and "it must
+  work with mods disabled". That verdict holds, for a stronger reason: a mod cannot show the
+  graphic playing and the browser pane can. The 2026-10-11 research note named in the brief is
+  no longer on disk (`C:\Users\ahonemi\.claude\plans\` does not exist).
+
+## Key decisions
+
+Owner requirements from the brief are marked O. Choices derived here are marked D.
+
+1. O: everything happens in the agent session; the studio is not in the loop.
+2. O: no editor built from scratch; lean on the host.
+3. O: usable by anyone with the public plugin.
+4. D: **`noacg preview <dir>` is a plain loopback web page served by the CLI.** No bridge, no
+   headless browser, no account, no network. It starts in about a second and works offline. In
+   the desktop app the agent opens the URL in the browser pane. In a terminal `--open` opens the
+   person's browser. Codex gets the same URL. One page, every host. Terminal verb only.
+5. D: **The page plays the package's own HTML**, the same file SPX and CasparCG play.
+6. D: **Operator inputs and buttons are the package's own generated `controlpanel.html`**,
+   shown in a frame beside the graphic. The CLI gains no control code. Two reasons: the panel is
+   written by the deployment the graphic will be saved into, so it cannot drift from it, and
+   `cli/` imports nothing from `src/`, a boundary its licence depends on (`docs/AGENT_CLI.md`,
+   "The split is clean"). The panel is rewritten by `validate`. When the sources changed after
+   the last check, the page says the controls are from the last check.
+7. D: **Tune controls are read from the stylesheet's first `:root` block** and typed by value:
+   a colour becomes a picker that keeps its alpha, a plain number or a single length or time
+   becomes a slider with a number box, anything else is shown as text for the agent to change.
+   The label is the comment after the declaration, as scaffolds already write it. Motion speed
+   is the `speed` number of the animation data, offered once the package has that data. The
+   reader and writer are a small module in the CLI; a test in this repository holds its reading
+   equal to the studio's `listCssVariables` on the catalog's stylesheets.
+8. D: **A control writes only the value of a declaration that already exists.** The change shows
+   at once in the frame and lands in the file when the control is released. Undo steps back
+   through the changes made in this preview. The second opinion preferred an explicit Keep
+   button; it is not taken, because a preview that differs from the files on disk is the worse
+   failure when the agent validates and saves.
+9. D: **Sliders adjust what exists; the agent creates what does not.** "Give me a control for
+   the gap between the lines" is a normal request: the agent lifts the value into `:root` with a
+   comment and the control appears on reload. The contract guarantees only the colour roles,
+   the font, `--scale` and `--type-scale` (`references/contract.md`, style contract), so the
+   skill tells the agent to expose the handful of values a person would want to tune.
+10. D: **`noacg preview status <dir> --json` is how the agent learns what the person did**: the
+    marked element (selector, text, the field it shows), the values tuned since the last read
+    (name, from, to), field values and the on air state. It is one local HTTP read, so it works
+    in every host. The person clicks, then says "make this bolder" in the chat as usual.
+11. D: **The write route and the graphic do not share an origin.** The page and its write route
+    are on one loopback port; the graphic and the control panel are served read-only from a
+    second. Graphic code cannot reach the write route, and its frame cannot reach the network.
+12. D: **Teaching lives in a reference file** the skill reads only when a preview is wanted, so
+    a session that is not making a graphic pays nothing more (`docs/AGENT_CLI.md`, "What a
+    session pays").
+13. D: **The advanced tier waits for evidence.** The showcase comes first. What is already
+    known feeds it: nothing in `validate` names canvas, WebGL, video or 3D transforms; the real
+    walls for a 3D library are the 512 KB code cap, the absence of any frame-rate check, engine
+    verdicts that are text scans by Chromium version, and the editability check.
+
+## Open decision
+
+- **Choices in chat (brief decision 4).** Owner decision D1 of 2026-10-02 says the default loop
+  has no design step (`docs/AGENT_CLI.md`, "Design"). Offering directions or palettes before the
+  first graphic would add one. Recommendation in the plan: keep D1; the first graphic arrives
+  fast and is now visible, so the person reacts to it. Clickable choices are used after that,
+  when the person asks for options, through the host's question tool or a numbered list.
+
+## Acceptance criteria
+
+### AC-1: The graphic plays in a local preview
+
+`noacg preview <dir>` prints a loopback URL in under 3 seconds with the network unplugged and no
+key stored. The page shows the graphic at its authored size, scaled to fit, over a checker, a
+video-like plate or a colour, with the package's control panel beside it. Play, Update, Next,
+Stop and each custom button drive the graphic, and the panel shows the state it is in.
+
+Layer: Node tests for the server (offline tier); a browser check of the page that needs a
+Chromium and no bridge, and skips with a message when no browser is found.
+
+### AC-2: An edit shows without a restart
+
+Changing any source file of the package refreshes the frame within one second. Field values, the
+ground and the on air state survive the refresh. After `validate` rewrites the package the panel
+refreshes too. When the sources are newer than the last check the page says so.
+
+Layer: the browser check.
+
+### AC-3: Existing values are tuned directly
+
+Every custom property of the first `:root` block appears as the control its value calls for
+(decision 7). Moving a control changes the playing graphic at once and the file on release. Only
+that declaration's value changes; every other byte of the file is the same, and a colour keeps
+its alpha. Undo restores the previous value in the file. A variable the agent adds appears after
+the reload with no restart. Motion speed behaves the same once the package has animation data.
+
+Layer: Node tests for reading and write-back (round trip on the catalog's stylesheets, parity
+with the studio's reader); the browser check for the live change.
+
+### AC-4: The agent can read what the person did
+
+Clicking an element marks it with an outline that stays on it through a resize. `noacg preview
+status <dir> --json` returns the marked element, the values tuned since the last read, the field
+values and the on air state. A second `noacg preview` of the same folder reuses the running
+server and prints the same URL.
+
+Layer: Node tests; the browser check for the outline.
+
+### AC-5: The local server cannot be turned against the person
+
+Both ports bind to loopback only and refuse a foreign `Host` or `Origin`. A write needs the
+token minted for that run. A write can replace the value of an existing `:root` variable or the
+motion speed and nothing else; a value outside the grammar for its type is refused. Files are
+served from the package folder only: traversal, symlinks and hidden paths are refused. No file
+is ever created. The graphic's frame cannot reach the network or the write route.
+
+Layer: Node tests, one per refusal.
+
+### AC-6: The skill teaches the loop on every host
+
+A reference file tells the agent: start the preview once the package exists; open it in the
+browser pane when the host has one, else pass `--open`; read `preview status` before acting on
+"this" or "here"; expose the values worth tuning in `:root`; validate again before save when
+values were tuned. The skill names the reference in one line. `docs/AGENT_CLI.md`,
+`cli/README.md` and the changelog name the command.
+
+Layer: the skill generator's check; a fresh-user run on a clean Claude Code config with the
+plugin and the CLI under test, timed from one sentence to a playing preview; one terminal run
+and one Codex run recorded as observed, with what each lacked.
+
+### AC-7: The whole loop, seen
+
+In the Claude desktop app, with the plugin and the CLI under test, in a folder outside this
+repository:
+
+1. a one-sentence request leads to the graphic playing in the browser pane;
+2. a slider change is in `css/template.css`;
+3. a structural change asked for by pointing at an element (for example a second line or a logo
+   slot) appears in the preview without a restart;
+4. `noacg save` passes, and the on air frame of the saved graphic matches the preview's frame
+   for the same field values.
+
+Layer: an observed walk, receipt in `evidence/`, naming versions, what was run and what each
+step showed. The frame match is a pixel comparison at 1920 by 1080 with its threshold stated.
+
+### AC-8: A showcase within today's contract
+
+Three graphics made entirely through this loop, chosen to press on "impressive": a continuous
+loop, depth through CSS 3D transforms, and a multi-step sequence with custom operator buttons.
+SVG, clip-path and hand-written 2D canvas are in bounds. Each passes `validate` and each has a
+measured frame rate on the bench machine. A findings note lists every wall that was hit, with
+the evidence, and what would have needed WebGL or a library. The owner's verdict on how they
+look is recorded separately from the checks.
+
+Layer: `validate` and `record` output per graphic; the findings note.
+
+### AC-9: The advanced tier, only if the showcase shows a gap
+
+If AC-8 names a real gap, a design note answers: what the tier admits, how a graphic declares
+it, how `validate` detects it and names the playout setups it works in, what frame-rate and
+engine checks it needs, and how the default contract is fenced so a default graphic stays
+playable everywhere. It ends with a recommendation the owner can accept or reject. If AC-8
+names no gap, this criterion closes with that finding.
+
+Layer: the note, reviewed by a session that did not write it.
+
+## Phases
+
+Each phase is one pull request through the merge queue, checked before the next starts.
+
+1. **Preview** (AC-1, AC-2, the serving half of AC-5): the command, the two ports, the page,
+   the embedded panel, reload. This alone ends the blindness.
+2. **Tune** (AC-3, the writing half of AC-5): controls from `:root`, write-back, undo, speed.
+3. **Point and teach** (AC-4, AC-6, AC-7): selection, `preview status`, the reference file, the
+   docs, the CLI release, the fresh-user runs and the observed walk.
+4. **Showcase** (AC-8).
+5. **Advanced tier design** (AC-9), conditional.
+
+Phases 1 to 3 are the first shipped slice. The owner decides after phase 3 whether 4 and 5 go
+ahead as written. When phase 3 has shipped, `cli/plugin-preview/` and its plan are proposed for
+removal.
+
+## Risks
+
+- **The page grows into an editor.** Held by the non-goals: three jobs, and everything else goes
+  to the agent.
+- **Fewer sliders than hoped.** Only the style contract's variables are guaranteed. Decision 9
+  is the answer; the showcase will show whether it is enough.
+- **Free-form values.** An agent may write `clamp()`, a shorthand or a font stack. Those show as
+  text and are changed through the agent.
+- **Three writers.** The person's controls, the agent's edits and `validate`, which rewrites
+  sources. A write re-reads the file and replaces one declaration, so it cannot overwrite an
+  edit made a moment earlier, and the tuned values are in `preview status` for the agent to read.
+- **A current Chromium is not an old playout engine.** The preview shows how it looks, not that
+  it plays everywhere. Engine compatibility stays the job of `validate`; the page never calls a
+  graphic checked.
+- **A stale panel.** After the agent changes fields or buttons, the panel is the old one until
+  the next `validate`. The page says so, and the skill's loop already validates after edits.
+
+## Found on the way
+
+`validate` reports "Renders on every supported playout engine" for a graphic that uses WebGL.
+That is a gap in today's check whatever happens to the advanced tier, and is proposed as its own
+issue.
+
+## Phase notes
+
+None yet.
