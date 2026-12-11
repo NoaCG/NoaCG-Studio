@@ -255,6 +255,12 @@ jobs:
       - name: Refuse a build that changed a tracked file
         run: git diff --exit-code
 
+      # The suite reads sound files with the audio-only ffmpeg NoaCG Bridge ships, and in CI it
+      # refuses to run without one (cli/test/audio.test.mjs). This is the same step ci.yml's
+      # build job uses: built from cli/ffmpeg/build.sh, which refuses any source but the one
+      # commit it names, and cached on that recipe's hash. Without it every release stops here.
+      - uses: ./.github/actions/audio-ffmpeg
+
       - name: Test
         run: npm --prefix cli test
 
