@@ -117,9 +117,12 @@
 .live-dock-cue button:disabled,
 .live-dock-cue button:disabled:hover { background: var(--bg-3); border-color: var(--border); color: var(--text); box-shadow: none; }
 /* A scene's Ready (obs-scene-operations AC-8): its state and one button stating its list, under the
-   scene's name, also while the scene is folded. A confirm waiting is amber, as a warning is. */
-.live-dock-ready { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding-left: 4px; font-size: 12px; }
-.live-dock-ready button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   scene's name, also while the scene is folded. A confirm waiting is amber, as a warning is. The line
+   is one button high whether it says Ready or offers one, so an Out that turns it to Not ready moves
+   no cue row under it (K5, #3377): a dock whose picture lags must not find the Ready button where it
+   drew Out. */
+.live-dock-ready { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; min-height: 24px; padding-left: 4px; font-size: 12px; }
+.live-dock-ready button { height: 24px; padding-block: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-dock-ready .live-dock-ready-confirm { border-color: #f59e0b; color: #f59e0b; font-weight: 700; }
 .live-dock-not-ready { font-weight: 600; }
 /* A shared collection's lines (AC-7): history in words, wrapped, since OBS docks show no tooltips. */

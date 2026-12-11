@@ -18,6 +18,7 @@ import { refreshTeams, teamConfirmedToken, teamEditOwed } from './teamProduction
 import { syncNow } from './syncController';
 import type { Show } from '../model/shows';
 import { partialWritesOn, writtenRevision } from './partialWrites';
+import { followRecord } from './recordFollow';
 
 /** Whether this tab's record is a stored revision, and which; null when it cannot be known. */
 export type ConfirmedRevision = { rev: number } | { wait: 'local' | 'server' } | null;
@@ -63,6 +64,33 @@ export async function confirmedRevision(show: Show): Promise<ConfirmedRevision> 
   if (show.teamId) return { wait: 'server' };
   // A personal record: the newer client time says which side is ahead (the sync engine's own rule).
   return Date.parse(show.updatedAt) > Date.parse(stored.identity ?? '') ? { wait: 'local' } : { wait: 'server' };
+}
+
+/**
+ * THE DOCK FOLLOWS ITS RECORD (#3377). A Live dock in OBS's browser shares no storage with the
+ * operator's, and a personal sync pass runs only on a local edit, a sign-in, coming online or a
+ * window focus, so a Shared mark saved in Chrome stayed off the dock until it was reloaded. This
+ * reads the record's stored identity (two small columns, no body) and, when the server moved past
+ * this page's copy, brings the record up as a publish does: a sync pass, or the team read, whose
+ * library write the page re-reads (recordFollow.ts has the rule and the loop). Not gated on the
+ * page being visible: what OBS's dock browser reports for that is not known. Returns the stop.
+ */
+export function followShowRecord(read: () => Pick<Show, 'id' | 'teamId' | 'updatedAt'> | null): () => void {
+  return followRecord({
+    read,
+    stored: async (show) => (await storedRevision(show))?.identity ?? null,
+    mine: (show) => (show.teamId ? teamConfirmedToken(show.id) : show.updatedAt),
+    team: (show) => !!show.teamId,
+    catchUp: (show) => catchUpRecord(show.teamId, false),
+    every: (run, ms) => {
+      const timer = setInterval(run, ms);
+      return () => clearInterval(timer);
+    },
+    online: (run) => {
+      window.addEventListener('online', run);
+      return () => window.removeEventListener('online', run);
+    },
+  });
 }
 
 /** A team token compares as an instant (the server may spell it differently); a body time as text. */

@@ -524,6 +524,77 @@ test('a shared collection: its own dock block and card, one row for two instance
   await unpublishForCleanup(page);
 });
 
+test('a Live dock in its own browser follows a rundown edit saved on the production page, and draws its own Out through it (#3377)', async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const showId = await openProductionWithCurrent(page, `Dock follows ${Date.now()}`);
+  await addCatalogGraphic(page, showId, 'Hairline');
+  const { ids, cueOf, outputSlug } = await makeScenes(page, showId, [
+    { name: 'Gameplay', graphics: ['House Scorebug'] },
+    { name: 'Desk', graphics: ['Hairline'] },
+  ]);
+  const desk = await openLink(browser, `/output?production=${encodeURIComponent(outputSlug)}&scene=${encodeURIComponent(ids.Desk)}`);
+  const onAir = async (air: Page, key: string) => {
+    const state = await stateOn(air, key);
+    return state !== null && state !== 'off';
+  };
+
+  // The dock in OBS: a browser of its own (no storage shared with this one), signed in, 300 px wide.
+  // Playwright raises no window focus, so nothing but the dock's own follow brings an edit in.
+  const obsBrowser = await browser.newContext({ viewport: { width: 300, height: 800 } });
+  const home = await obsBrowser.newPage();
+  await signIn(home);
+  const dock = await obsBrowser.newPage();
+  await dock.goto(`/app#/dock/${encodeURIComponent(showId)}`);
+  await home.close();
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  const block = (scene: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${scene}"]`);
+  await expect(block(ids.Desk)).toBeVisible({ timeout: 45_000 });
+  await expect(block(ids.Desk).getByTestId('dock-shared')).toHaveCount(0);
+
+  const markShared = async () => {
+    await page.bringToFront();
+    await page.locator('.pd-folder', { hasText: 'Desk' }).getByTestId('folder-menu').click();
+    await page.getByTestId('folder-obs-shared-toggle').click();
+  };
+  // Marked Shared on the production page: the open dock draws it within a follow and a sync, no reload.
+  await markShared();
+  await expect(block(ids.Desk).getByTestId('dock-shared')).toHaveText('Shared collection', { timeout: 45_000 });
+
+  // The dock's own Take, then the mark taken off on the production page, then the dock's Out while
+  // that edit is on its way: the cue is drawn Out, its link took it out, and it stays drawn Out once
+  // the edit has arrived and through the next follow.
+  await dock.bringToFront();
+  const cue = block(ids.Desk).locator(`[data-testid="dock-cue"][data-cue="${cueOf.Hairline}"]`);
+  if (!(await cue.isVisible())) await block(ids.Desk).getByTestId('dock-scene-head').click();
+  // Making them scenes took both graphics on air (obs-scenes #2489): Hairline goes out first.
+  await expect(cue).toHaveAttribute('data-on', 'true', { timeout: 60_000 });
+  await cue.getByTestId('dock-out').click();
+  await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(false);
+  await expect(cue).toHaveAttribute('data-on', 'false');
+  await cue.getByTestId('dock-take').click();
+  await expect(cue).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
+  await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(true);
+  await markShared();
+  await dock.bringToFront();
+  await cue.getByTestId('dock-out').click();
+  await expect(cue).toHaveAttribute('data-on', 'false', { timeout: 30_000 });
+  await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(false);
+  await expect(block(ids.Desk).getByTestId('dock-shared')).toHaveCount(0, { timeout: 45_000 });
+  await dock.waitForTimeout(20_000);
+  await expect(cue).toHaveAttribute('data-on', 'false');
+  await expect(cue.getByTestId('dock-cue-state')).toHaveText('');
+  await expect(cue.getByTestId('dock-out')).toBeDisabled();
+
+  await obsBrowser.close();
+  await desk.context().close();
+  await page.keyboard.press('Escape');
+  await unpublishForCleanup(page);
+});
+
 const SEND = '**/rest/v1/rpc/control_send_*';
 const carries = (route: Route, t: string) =>
   ((route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null)?.p_items ?? []).some((item) => item.msg?.t === t);

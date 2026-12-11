@@ -318,11 +318,17 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await dockCall(page, (d) => d.air('c-promo', true));
   await expect(press('desk')).toHaveText('Ready: Take 1, Out 1');
   // ALREADY READY: the shared collection's Clock is taken by hand; it reads Ready, offers no button,
-  // and nothing is sent.
+  // and nothing is sent. The cue rows under the line stay where they were (K5, #3377): a dock whose
+  // picture lags its page must not find another control under a press aimed at Take or Out.
+  const cueAt = async () => (await block('sh').getByTestId('dock-cue').boundingBox())!.y;
+  await expect(ready('sh')).toHaveAttribute('data-ready', 'false');
+  await expect(press('sh')).toBeVisible();
+  const notReadyAt = await cueAt();
   await dockCall(page, (d) => d.air('c-clock', true));
   await expect(ready('sh')).toHaveAttribute('data-ready', 'true');
   await expect(press('sh')).toHaveCount(0);
   await agrees('1 of 3 ready · Desk: Not ready');
+  expect(await cueAt(), 'the cue row did not move when the Ready line changed').toBe(notReadyAt);
 
   // A HIDDEN SCENE: one press sends exactly its list, each command once.
   await press('desk').click();
