@@ -152,14 +152,22 @@ function frameClient(pageOrigin: string): void {
   // before this reload, and saying "nothing selected" first would lose it.
   let paired = false;
   let last = '';
+  /** The next report follows something the person did here (a click, or the element they had
+   *  selected going away). Only such a report changes the preview's one selection; the others
+   *  say how things look, and a second page of the same preview must not undo a click with them. */
+  let acted = false;
   const report = () => {
     if (!paired) return;
-    if (selected && !selected.isConnected) selected = null;
+    if (selected && !selected.isConnected) {
+      selected = null;
+      acted = true;
+    }
     const seen = { selected: selected ? describe(selected) : null, live: live() };
     const key = JSON.stringify(seen);
-    if (key === last) return;
+    if (key === last && !acted) return;
     last = key;
-    toPage({ seen });
+    toPage({ seen, acted });
+    acted = false;
   };
 
   document.addEventListener(
@@ -168,6 +176,7 @@ function frameClient(pageOrigin: string): void {
       const el = event.target instanceof Element ? event.target : null;
       // Empty ground, or the same element again, clears it.
       selected = !el || el === root || el === document.body || el === selected ? null : el;
+      acted = true;
       draw();
       report();
     },
@@ -186,6 +195,8 @@ function frameClient(pageOrigin: string): void {
   // A timer, not animation frames: an element moves through its entrance, and a pane that is
   // not in front may be given no frames at all.
   setInterval(() => {
+    // Said again until the page answers: its script may have started after this one.
+    if (!paired) toPage({ ready: true });
     draw();
     report();
   }, 250);
@@ -193,7 +204,7 @@ function frameClient(pageOrigin: string): void {
   window.addEventListener('message', (event) => {
     // Only the page that frames this, never another window or the graphic's own scripts.
     if (event.origin !== pageOrigin || event.source !== window.parent) return;
-    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null } | null;
+    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null; acted?: boolean } | null;
     if (!message || message.noacgPreview !== 1) return;
     for (const [name, value] of Object.entries(message.vars ?? {})) root.style.setProperty(`--${name}`, String(value));
     // The runtime reads the speed each time it builds a timeline, so the next Take uses it.
@@ -205,6 +216,8 @@ function frameClient(pageOrigin: string): void {
       } catch {
         selected = null; // Not a selector this page can read.
       }
+      // Cleared from the page's own chip, or an element an edit has since removed.
+      if (message.acted || (message.select && !selected)) acted = true;
       paired = true;
     }
     draw();

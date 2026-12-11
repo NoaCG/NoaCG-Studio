@@ -1,7 +1,8 @@
 # The live preview: the user watches, tunes and points
 
-`noacg preview <dir>` plays a package on a local page: the graphic over a video-like ground, its
-own generated control panel (Play, Update, Next, Stop and every custom button), and a Tune tab.
+`noacg preview <dir>` plays a package on a local page: the graphic over a ground the user picks
+(transparent, video, bright video or black), its own generated control panel (Play, Update, Next,
+Stop and every custom button), and a Tune tab.
 It needs no account and no network, answers in about a second and follows every edit you make.
 Use it so the user sees the graphic while you build it, not only after the save.
 
@@ -15,16 +16,18 @@ shows the graphic alone:
 noacg preview ./my-graphic
 ```
 
-It prints an address such as `http://127.0.0.1:4310/` and returns. The server keeps running
-behind it. A second run for the same folder prints the same address, so run it again whenever
-you need the address. One preview per package folder.
+It prints an address such as `http://127.0.0.1:4310/` and returns within a second or two, so
+run it as an ordinary command, not as a background task. The server keeps running behind it. A
+second run for the same folder prints the same address, so run it again whenever you need the
+address. One preview per package folder.
 
 Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser
   pane, an editor's built-in browser): open the printed address there, and say it is open.
 - **Otherwise** (a plain terminal, a host with no page view): run `noacg preview ./my-graphic
-  --open`, which opens the user's own browser, and give them the address too.
+  --open`, which opens the user's own browser, and give them the address too. Once is enough:
+  while a page is showing the preview, `--open` opens no second one.
 
 Tell the user in one or two sentences what they can do there: press Play to see it on air, type
 into the fields, move the sliders on the Tune tab, and click any part of the graphic and then
@@ -46,8 +49,8 @@ again after you add, remove or rename a field or a button.
 ## Read what the user did before acting on "this" or "here"
 
 The user clicks an element in the graphic (it gets an outline) and then writes something like
-"make this bolder" or "move this up". Before you act on any message that says this, that, here,
-it, or names nothing at all, run:
+"make this bolder" or "move this up". Before you act on a message that points at something
+without naming it (this, that, here, "the line I clicked"), run:
 
 ```
 noacg preview status ./my-graphic --json
@@ -56,12 +59,17 @@ noacg preview status ./my-graphic --json
 - `selected`: the element they clicked, or `null`. `selector` finds it in the page, `field` is
   the operator field it shows (when it is one), `text` is what it shows now, `html` is its
   opening tag and `box` is where it sits in the graphic's own pixels. Find that element in
-  `<slug>.html` and make the change there or in `css/template.css`.
+  `<slug>.html` and make the change there or in `css/template.css`. `secondsAgo` is how long
+  ago they clicked it. A selection stays until the user clears it, so one from before your last
+  change may be left over: when the message could as well mean the whole graphic ("make it
+  bigger"), say which of the two you took it to mean.
 - `tuned`: the values the user changed on the Tune tab since your last status read, each with
   `name`, `file`, `from` and `to`. They are already in the files. Read the file again before you
-  edit it, and do not put the old value back.
-- `fields`: what each field shows right now. This is what the user typed into the panel, so a
-  screenshot or a stress test with their real text uses these values.
+  edit it, and do not put the old value back. Every read empties this list, so keep what a read
+  told you.
+- `fields`: the text each field's element shows right now. What the user typed into the panel
+  is here once they pressed Update or Play, so a screenshot or a stress test with their real text
+  uses these values.
 - `onAir` and `state`: whether the graphic is on air and which state each group is in.
 - `open`: how many pages are showing the preview. With `0`, nobody is looking: open it again.
 - `edited`: a source changed since the last validate.
@@ -72,12 +80,14 @@ user to click the part they mean.
 
 ## Give the user the controls worth having
 
-The Tune tab offers one control for each custom property in the FIRST `:root` block of
-`css/template.css`: a colour picker for a colour (it keeps transparency), a slider with a number
-box for a plain number or one length, angle or time (`12px`, `1.4`, `0.3s`, `8deg`), and a
-read-only row for anything else. The label is the comment after the declaration on the same
-line. Motion speed has its own slider. A change is written to the file when the user lets go;
-they need no turn from you for it.
+The Tune tab offers one control for each custom property in the first `:root` block of
+`css/template.css`: a colour picker for a colour written as hex or `rgb()`/`rgba()` (it keeps
+transparency), a slider with a number box for a plain number or one length, angle or time
+(`12px`, `1.4`, `0.3s`, `8deg`), and a read-only row for anything else, `hsl()` and named
+colours included. The label is the comment after the declaration on the same line. Motion speed
+has its own slider when `js/template.js` holds the `NOACG_ANIM` data with a `speed`, as every
+scaffold does. A change is written to the file when the user lets go; they need no turn from you
+for it.
 
 A slider can only change a value that is already there. So:
 
@@ -87,6 +97,9 @@ A slider can only change a value that is already there. So:
   Five to ten in all. Do not expose every number.
 - Write each as one value with its unit, so it gets a slider: `--line-gap: 12px;  /* space
   between the lines */`. A `calc()` or a list gets no control.
+- Declare each of these names once in the whole stylesheet. A name that is set again in another
+  rule or a media query gets no control, because the slider could not say which one wins.
+- Keep counts out of `:root` (a number of lines or columns): a slider moves in fractions.
 - When the user asks for a control ("let me adjust the gap myself"), move that value into
   `:root`, use `var(--name)` where it was, and say the new slider is on the Tune tab. It appears
   without a restart.
@@ -97,7 +110,8 @@ A slider can only change a value that is already there. So:
 
 Tuned values change the sources after your last check. Before `noacg save`:
 
-1. Run `noacg preview status` and read `tuned`, so your summary names what the user changed.
+1. Run `noacg preview status` and read `tuned`. With what earlier reads told you, your summary
+   names what the user changed.
 2. Run `noacg validate ./my-graphic --screenshots ./shots` again and look at the frames: a
    larger scale or a wider gap can push text out of the frame.
 3. Save. What is saved is the files as they are, which is what the preview showed.

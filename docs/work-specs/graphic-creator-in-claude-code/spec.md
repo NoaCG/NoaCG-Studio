@@ -340,3 +340,71 @@ What phase 3 must allow for:
 
 Not checked: a stylesheet other than `css/template.css` (a package that keeps its contract
 elsewhere gets an empty Tune tab); touch input on the sliders.
+
+### After phase 3 (Point and teach)
+
+Built: the click selection and its outline in the lines the preview adds to the graphic's page
+(`cli/src/preview/frame.ts`), the report route and `GET /status` (`cli/src/preview/server.ts`),
+`noacg preview status <dir> [--json]` (`cli/src/commands/preview.ts`), the reference file
+`cli/skill/noacg-graphic/references/preview.md` with its line in the skill, and `noacg docs
+preview`. Tests: `cli/test/preview.test.mjs` and the bridge walk in `cli/test/smoke.test.mjs`.
+The walk and the fresh-agent runs are in `evidence/phase-3-walk.md`.
+
+How it differs from the decisions above, and why:
+
+- The page and the status say "Selected" and `selected`, where the criteria say "marked". It is
+  the word a person uses for what they clicked.
+- The selection is kept by the server, so it survives the reload that follows every edit. There
+  is one selection for the preview, not one per window: only a click changes it, and every open
+  page draws it. Clicking the element again, clicking empty ground or the chip in the page's
+  header clears it. The status says how long ago it was made, because it stays until cleared.
+- Reading the status empties its `tuned` list: it means "since you last read". Undo keeps its
+  own history, so a status read never changes what Undo steps back to.
+- The field values and the on air state come from the page. With no page open the status says
+  so (`open: 0`) and leaves them `null` rather than guessing.
+- The skill starts the preview whenever a person is at the session, without being asked. A
+  person who has to ask for the preview has already waited for a screenshot.
+- The skill and the command ship in one release (0.13.0). The plugin's skill names `noacg
+  preview`, so a plugin that updated before the CLI did would send its reader to a command they
+  do not have.
+
+What an independent review of phases 2 and 3 found, and what was done (it reproduced each one
+before reporting it):
+
+- Two open pages overwrote each other's selection and field values in the status. Fixed as
+  above; what the graphic shows is now kept per page and reported as the page the person last
+  clicked in has it. `--open` on a preview that a page already shows opens no second tab.
+- A variable the stylesheet declares again (a second `:root`, a media query, another rule)
+  previewed a value while held that the file did not then produce. Such a name now gets no
+  control and no write. The contract is the first `:root` rule at the top level, so one inside a
+  media query no longer hides it. Decision 8's "worse failure" was reachable; it is closed for
+  these shapes and held by tests.
+- The graphic's frame could send the whole page elsewhere, open a window, or register a service
+  worker, all on the click the preview itself asks for, which AC-5 says it cannot. Both frames
+  are now sandboxed (scripts and their own origin, nothing else) and the package's port refuses
+  a service worker's script. A browser test holds a graphic that tries all three.
+- A comment quoting the animation data's opening hid the speed control or was rewritten in its
+  place; a string holding a brace moved the end of `:root`; a file in another encoding was
+  damaged by its first write; a key held down on a slider lost steps; a typed number was
+  rounded; a loose `rgb()` was accepted as a colour; one slow answer made the command forget a
+  live server. All fixed, each with a test.
+- The reference file was wrong in six places (which colours get a picker, when the speed slider
+  exists, the default ground, what `fields` holds, that a status read empties `tuned`, counts in
+  `:root`). Corrected.
+
+Left as it is: a status read empties `tuned` before the answer is known to have arrived, so a
+read that times out loses it. The round trip is still tested on the block every catalog design
+is built with, not on all the designs.
+
+Against the criteria:
+
+- AC-4 holds, with tests, for one page and for two. AC-6 holds: the reference, the skill line, the docs, one fresh
+  Claude Code run and one fresh Codex run, both headless. Neither run was on a clean
+  configuration: both used the owner's sign-in, which a clean one would lack.
+- AC-7 steps 1 to 3 were walked in the desktop app's browser pane by the session that wrote the
+  skill, not by a fresh one. Step 4's frame match was measured between the preview page and the
+  package's own on air frame. `noacg save` itself was not run: the CLI was not signed in, and
+  signing in is the owner's to approve.
+
+Not checked: a fresh desktop-app session from one sentence (the owner's first try is that run);
+`noacg save` of a graphic made this way; a host other than Claude Code and Codex.

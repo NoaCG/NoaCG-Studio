@@ -23,7 +23,7 @@ import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
-import { controlFor, readRootVars, readSpeed, SPEED_RANGE, writeRootVar, writeSpeed } from './tune.js';
+import { controlOf, readRootVars, readSpeed, SPEED_RANGE, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -182,13 +182,18 @@ export function previewStateDir(): string {
   return path.join(configDir(), 'preview');
 }
 
-async function hello(port: number): Promise<{ dir?: string } | null> {
+async function hello(port: number, patienceMs = 800): Promise<{ dir?: string; open?: number } | null> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/hello`, { signal: AbortSignal.timeout(800) });
-    return res.ok ? ((await res.json()) as { dir?: string }) : null;
+    const res = await fetch(`http://127.0.0.1:${port}/hello`, { signal: AbortSignal.timeout(patienceMs) });
+    return res.ok ? ((await res.json()) as { dir?: string; open?: number }) : null;
   } catch {
     return null;
   }
+}
+
+/** How many pages show a running preview right now. Asking changes nothing, unlike a status read. */
+export async function previewPagesOpen(record: PreviewRecord): Promise<number> {
+  return (await hello(record.port, 2_000))?.open ?? 0;
 }
 
 /** A folder as the registry names it: symlinks resolved. Null when it is not there. */
@@ -209,7 +214,10 @@ export async function findRunningPreview(root: string, stateDir = previewStateDi
   } catch {
     return null;
   }
-  const answer = await hello(record.port);
+  // A closed port refuses at once, so the second, patient ask costs nothing when the server is
+  // gone. It is for a server that is alive and busy: forgetting that one would start a second
+  // preview of the same folder and leave the first with no way to be stopped.
+  const answer = (await hello(record.port)) ?? (await hello(record.port, 4_000));
   if (answer?.dir === root) return record;
   await fs.rm(file, { force: true });
   return null;
@@ -239,8 +247,8 @@ export interface PreviewStatus {
   open: number;
   /** A source changed after the last `noacg validate`. */
   edited: boolean;
-  /** The element the person clicked, or null. */
-  selected: Selected | null;
+  /** The element the person clicked, or null, with how long ago they clicked it. */
+  selected: (Selected & { secondsAgo: number }) | null;
   /** Values changed on the Tune tab since the last status read, one entry per value. */
   tuned: Array<{ name: string; file: string; from: string; to: string }>;
   onAir: boolean | null;
@@ -259,8 +267,11 @@ export async function previewStatus(record: PreviewRecord): Promise<PreviewStatu
   }
 }
 
-/** Text from a page, held to a length. What a graphic's frame reports is its own content. */
-const short = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
+const NOTHING_SHOWN: Live = { onAir: null, state: null, fields: null };
+
+/** Text from a page, held to a length and to one line: what a graphic's frame reports is its own
+ *  content, and the status prints it in a terminal. */
+const short = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\p{Cc}+/gu, ' ').slice(0, max) : '');
 const whole = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0);
 const entries = (value: unknown, max: number): Array<[string, unknown]> | null => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).slice(0, max) : null);
 
@@ -402,7 +413,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   // A second secret, for the page alone: it is in the page's own HTML, which the graphic's
   // origin cannot read. The registry's token stops the server; this one writes a tuned value.
   const tuneToken = randomBytes(24).toString('hex');
-  const streams = new Set<ServerResponse>();
+  /** Each open page's event stream, with the name that page gave itself. */
+  const streams = new Map<ServerResponse, string>();
   let lastActive = Date.now();
   let pageOrigin = '';
   let contentOrigin = '';
@@ -414,6 +426,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       lastActive = Date.now();
       if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, contentOrigin)) return send(res, 403, 'Refused.');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Read-only.');
+      // A service worker would outlive this run and sit in front of the next preview on this port.
+      if (req.headers['service-worker']) return send(res, 403, 'No service worker in a preview.');
       const { pathname } = new URL(req.url ?? '/', contentOrigin);
       // The generated panel asks whether the exported package's relay is serving it. Answering
       // "no" keeps the console free of a 404 that reads like a fault in the graphic.
@@ -471,7 +485,22 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
         const body = await jsonBody(req, 16_384);
         if (!body) return send(res, 400, 'Expected a small JSON object.');
-        shown = readSeen(body);
+        const said = readSeen(body);
+        const from = short(body.page, 40);
+        showing.delete(from); // So the page that spoke last is the last one in the list.
+        showing.set(from, said.live);
+        const was = selection?.selected.selector ?? null;
+        const now = said.selected?.selector ?? null;
+        if (body.acted === true) {
+          // The person clicked in that page, or the element they had selected is gone from it.
+          front = from;
+          selection = said.selected ? { selected: said.selected, at: now === was && selection ? selection.at : Date.now() } : null;
+          // Every other page draws the same selection: there is one, not one per window.
+          if (now !== was) for (const [stream, name] of streams) if (name !== from) stream.write(`event: selected\ndata: ${JSON.stringify({ selector: now })}\n\n`);
+        } else if (said.selected && selection && now === was) {
+          // The same element as it looks now (its text changes with the field's value).
+          selection = { ...selection, selected: said.selected };
+        }
         return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
       }
       if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
@@ -480,6 +509,11 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         const presented = req.headers['x-noacg-preview-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
         const open = streams.size;
+        // The graphic as the page the person last clicked in shows it; when that page has closed,
+        // as any open page shows it. With no page open nobody is looking: nothing is known.
+        const names = new Set(streams.values());
+        for (const name of showing.keys()) if (!names.has(name)) showing.delete(name);
+        const live = (front !== null && showing.get(front)) || [...showing.values()].pop() || NOTHING_SHOWN;
         const status: PreviewStatus = {
           ok: true,
           url: `${pageOrigin}/`,
@@ -487,12 +521,11 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
           name: pkg.name,
           open,
           edited: await edited(),
-          selected: shown.selected,
+          selected: selection ? { ...selection.selected, secondsAgo: Math.max(0, Math.round((Date.now() - selection.at) / 1000)) } : null,
           tuned: takeTuned(),
-          // With no page open nobody is looking at the graphic: what was last seen is not now.
-          onAir: open ? shown.live.onAir : null,
-          state: open ? shown.live.state : null,
-          fields: open ? shown.live.fields : null,
+          onAir: live.onAir,
+          state: live.state,
+          fields: live.fields,
         };
         return send(res, 200, JSON.stringify(status), 'application/json; charset=utf-8');
       }
@@ -510,7 +543,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
           edited: await edited(),
           contentOrigin,
           tuneToken,
-          selected: shown.selected?.selector ?? null,
+          selected: selection?.selected.selector ?? null,
         });
         // The page frames the second origin and nothing else, and loads nothing from anywhere.
         return send(res, 200, html, 'text/html; charset=utf-8', {
@@ -520,12 +553,12 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         });
       }
       if (pathname === '/hello') {
-        return send(res, 200, JSON.stringify({ ok: true, app: 'noacg-preview', version: cliVersion(), dir: pkg.root, url: `${pageOrigin}/`, pid: process.pid }), 'application/json; charset=utf-8');
+        return send(res, 200, JSON.stringify({ ok: true, app: 'noacg-preview', version: cliVersion(), dir: pkg.root, url: `${pageOrigin}/`, pid: process.pid, open: streams.size }), 'application/json; charset=utf-8');
       }
       if (pathname === '/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
         res.write(': connected\n\n');
-        streams.add(res);
+        streams.set(res, short(new URL(req.url ?? '/', pageOrigin).searchParams.get('page'), 40));
         req.on('close', () => {
           streams.delete(res);
           lastActive = Date.now();
@@ -543,8 +576,13 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   // grammar). It never creates a file: both targets are read first, through the same check that
   // refuses a symlink or a path out of the package.
   const writing = new Set<string>();
-  /** What the open page last said it saw (./frame.ts): the selection and the graphic's state. */
-  let shown: { selected: Selected | null; live: Live } = { selected: null, live: { onAir: null, state: null, fields: null } };
+  // What the open pages say they see (./frame.ts). The selection is one thing for the whole
+  // preview, changed only by a click; what the graphic shows is kept per page, because two
+  // browsers can hold different field values and the last one to speak is not the one in use.
+  let selection: { selected: Selected; at: number } | null = null;
+  const showing = new Map<string, Live>();
+  /** The page the person last clicked in. */
+  let front: string | null = null;
   /** Every tuned change since the last status read. Undo has its own list: a read empties this. */
   let tunedLog: Array<{ name: string; file: string; from: string; to: string }> = [];
   /** One line per value: where it started and where it is now, dropped when those are the same. */
@@ -570,15 +608,22 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   /** Changes Undo can step back through, oldest first. */
   const history: Array<{ rel: string; name: string; from: string; to: string }> = [];
   const edited = async () => tunedSinceCheck || (await editedSinceCheck(pkg));
+  /** A source this server may rewrite: in the package, and UTF-8. A file in another encoding
+   *  would come back changed in every byte that is not ASCII, so it gets no controls at all. */
   const source = async (rel: string): Promise<{ file: string; text: string } | null> => {
     const file = await packageFile(pkg.root, `/${rel}`);
-    return file ? { file, text: await fs.readFile(file, 'utf8') } : null;
+    if (!file) return null;
+    try {
+      return { file, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await fs.readFile(file)) };
+    } catch {
+      return null;
+    }
   };
   const tuneState = async (): Promise<TuneState> => {
     const [style, script] = await Promise.all([source(STYLE), source(SCRIPT)]);
     const speed = script ? readSpeed(script.text) : null;
     return {
-      vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlFor(v.value) })) : [],
+      vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })) : [],
       speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
       undo: history.length,
     };
@@ -641,7 +686,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
    *  already shows it, so nothing reloads. */
   const say = (change: { graphic: boolean; panel: boolean; edited: boolean; page: boolean; tuned: boolean }) => {
     const line = `data: ${JSON.stringify(change)}\n\n`;
-    for (const stream of streams) stream.write(line);
+    for (const stream of streams.keys()) stream.write(line);
   };
   let pending: NodeJS.Timeout | null = null;
   let graphicChanged = false;
@@ -695,7 +740,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   }
 
   const heartbeat = setInterval(() => {
-    for (const stream of streams) stream.write(': still here\n\n');
+    for (const stream of streams.keys()) stream.write(': still here\n\n');
     if (!existsSync(pkg.root)) return void close();
     if (streams.size === 0 && Date.now() - lastActive > idleMs) void close();
   }, Math.min(20_000, Math.max(250, idleMs / 2)));
@@ -713,7 +758,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       clearInterval(heartbeat);
       if (pending) clearTimeout(pending);
       watcher?.close();
-      for (const stream of streams) stream.end();
+      for (const stream of streams.keys()) stream.end();
       await fs.rm(file, { force: true });
       await Promise.all(
         [page, content].map(

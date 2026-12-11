@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchUrl } from '../openUrl.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagNumber, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { DEFAULT_IDLE_MS, findRunningPreview, previewRoot, previewStatus, readPreviewPackage, startPreview, stopPreview, type PreviewRecord, type PreviewStatus } from '../preview/server.js';
+import { DEFAULT_IDLE_MS, findRunningPreview, previewPagesOpen, previewRoot, previewStatus, readPreviewPackage, startPreview, stopPreview, type PreviewRecord, type PreviewStatus } from '../preview/server.js';
 
 const EXAMPLE = 'noacg preview "./my graphic"';
 
@@ -37,11 +37,13 @@ function report(out: Out, record: PreviewRecord, shown: string, reused: boolean)
   out.say(`It stops after ${DEFAULT_IDLE_MS / 60_000} minutes with no page open, or with: noacg preview stop ${shown}`);
 }
 
+const ago = (seconds: number): string => (seconds < 90 ? `${seconds} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`);
+
 /** The status as a person reads it. Everything quoted is the graphic's own content. */
 function sayStatus(out: Out, status: PreviewStatus): void {
   out.say(`Preview: ${status.url} (${status.open === 0 ? 'no page open' : status.open === 1 ? '1 page open' : `${status.open} pages open`})`);
   const s = status.selected;
-  out.say(s ? `Selected: ${s.selector}${s.field ? ` (field ${s.field.id}, "${s.field.title}")` : ''}${s.text ? ` showing "${s.text}"` : ''}` : 'Selected: nothing');
+  out.say(s ? `Selected: ${s.selector}${s.field ? ` (field ${s.field.id}, "${s.field.title}")` : ''}${s.text ? ` showing "${s.text}"` : ''}, clicked ${ago(s.secondsAgo)} ago` : 'Selected: nothing');
   out.say(status.tuned.length ? `Tuned since the last status: ${status.tuned.map((t) => `${t.name} ${t.from} -> ${t.to}`).join('; ')}` : 'Tuned since the last status: nothing');
   if (status.open) {
     out.say(`On air: ${status.onAir === null ? 'unknown' : status.onAir ? 'yes' : 'no'}${status.state ? ` (${Object.entries(status.state).map(([group, state]) => `${group}: ${state}`).join(', ')})` : ''}`);
@@ -95,7 +97,10 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
   if (running) {
     report(out, running, dir, true);
     if (port && port !== running.port) out.say(`--port ${port} was not used: stop it first to move it.`);
-    if (open) launchUrl(running.url);
+    // Asked for again while a page is already showing it: a second tab would only be a second
+    // copy to keep in step. The address above opens another window when one is wanted.
+    if (open && (await previewPagesOpen(running)) > 0) out.say('It is already open in a page, so no new one was opened.');
+    else if (open) launchUrl(running.url);
     return EXIT_OK;
   }
 

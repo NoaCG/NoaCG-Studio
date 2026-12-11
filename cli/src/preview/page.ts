@@ -44,7 +44,10 @@ const GROUNDS: Array<{ id: string; label: string; css: string }> = [
  *  air it is the top document and has both. Without this the console fills with refusals that read
  *  like faults in the graphic. */
 export const FRAME_FEATURES = ['unload', 'autoplay'] as const;
-const FRAME_ALLOW = `allow="${FRAME_FEATURES.join('; ')}"`;
+/** A package's frame runs its scripts and keeps its own origin (the panel and the graphic talk over
+ *  a channel of that origin). Everything else a frame can do to the window around it stays off:
+ *  it cannot open a window, send the page somewhere else, or put up a dialog. */
+const FRAME_ALLOW = `sandbox="allow-scripts allow-same-origin" allow="${FRAME_FEATURES.join('; ')}"`;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -59,7 +62,8 @@ interface ClientConfig {
 
 /** What `GET /tune` answers (./server.ts tuneState). Declared here because the page reads it. */
 export interface TuneState {
-  vars: Array<{ name: string; value: string; label: string; control: TuneControl }>;
+  /** `note` says why a value has no control, when the reason is not its kind. */
+  vars: Array<{ name: string; value: string; label: string; control: TuneControl; note?: string }>;
   speed: { value: number; min: number; max: number; step: number } | null;
   /** How many changes Undo can still step back through. */
   undo: number;
@@ -89,8 +93,14 @@ function previewClient(config: ClientConfig): void {
 
   /** To the graphic's frame (./frame.ts): a value ahead of the file while a control is held, the
    *  size the frame is shown at, the selection to draw. */
-  const toGraphic = (message: { vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null }) =>
-    graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
+  const toGraphic = (message: { vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null; acted?: boolean }) => {
+    // Not before the frame has said it is there: until then it holds an empty document of this
+    // page's own origin, and the browser logs a refusal for every message meant for the graphic.
+    if (framed) graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
+  };
+  let framed = false;
+  /** This page's name for itself, so the server can tell two open pages apart. */
+  const me = Math.random().toString(36).slice(2, 12);
 
   // The graphic keeps its authored pixel size and is scaled as one picture, so a 1920 frame in a
   // narrow pane is the same layout an output shows, only smaller.
@@ -135,17 +145,29 @@ function previewClient(config: ClientConfig): void {
   // ── Tune ──
   const rows = byId('tune-rows');
   const undo = byId('undo') as HTMLButtonElement;
-  const send = async (path: string, body: unknown): Promise<boolean> => {
-    const res = await fetch(path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken },
-      body: JSON.stringify(body),
-    }).catch(() => null);
-    // Refused or failed: back to what the file really holds, in the rows and in the graphic.
-    if (!res || !res.ok) void refresh(true);
-    return Boolean(res && res.ok);
+  // Writes leave one at a time and in order: a key held down on a slider is a write per step.
+  let sending = 0;
+  let line: Promise<unknown> = Promise.resolve();
+  const send = (path: string, body: unknown): Promise<boolean> => {
+    sending++;
+    const mine = line.then(async () => {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken },
+        body: JSON.stringify(body),
+      }).catch(() => null);
+      // Refused or failed: back to what the file really holds, in the rows and in the graphic.
+      if (!res || !res.ok) behind = true;
+      return Boolean(res && res.ok);
+    });
+    line = mine.finally(() => {
+      sending--;
+      catchUp();
+    });
+    return mine;
   };
-  const trim = (n: number) => (Math.abs(n) < 1 ? +n.toFixed(4) : +n.toFixed(2));
+  /** Float noise off, and nothing a person typed: 1.125 stays 1.125. */
+  const trim = (n: number) => +n.toFixed(4);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, children: Array<Node | string> = []): HTMLElementTagNameMap[K] => {
     const node = document.createElement(tag);
     Object.assign(node, props);
@@ -218,12 +240,19 @@ function previewClient(config: ClientConfig): void {
   const row = (label: string, name: string, control: Node) =>
     el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: label || name }, [label || name]), ...(label && name ? [el('code', {}, [name])] : [])]), control]);
 
-  // Rows are never rebuilt under a finger: that would drop the drag. They catch up when it lifts.
+  // Rows are never rebuilt under a finger or while a write is still on its way: that would drop
+  // the drag, or put a slider back a step under a key that is held down. They catch up after.
   let held = false;
   let behind = false;
+  const busy = () => held || sending > 0;
+  const catchUp = () => {
+    if (!behind || busy()) return;
+    behind = false;
+    void refresh(true);
+  };
   const lift = () => {
     held = false;
-    if (behind) void refresh(false);
+    catchUp();
   };
   rows.addEventListener('pointerdown', () => (held = true));
   window.addEventListener('pointerup', lift);
@@ -241,7 +270,7 @@ function previewClient(config: ClientConfig): void {
         return row(label, name, numberControl(v.name, v.control, unit, (n) => toGraphic({ vars: { [v.name]: text(n) } }), (n) => void send('/tune', { name: v.name, value: text(n) })));
       }
       // Anything else is the agent's to change: shown, so the person can name it.
-      return row(label, name, el('div', { className: 'ctl text' }, [v.value]));
+      return row(label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]));
     });
     if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic({ speed: n }), (n) => void send('/tune', { speed: n }))));
     if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
@@ -253,11 +282,12 @@ function previewClient(config: ClientConfig): void {
   /** Read the values again. `push` also sends them to the graphic: after a change made elsewhere
    *  that did not reload it (another window's slider, an undo). */
   const refresh = async (push: boolean) => {
+    if (busy()) return void (behind = true);
     const res = await fetch('/tune').catch(() => null);
     if (!res || !res.ok) return;
     const state = (await res.json()) as TuneState;
-    behind = held;
-    if (!held) render(state);
+    if (busy()) return void (behind = true);
+    render(state);
     if (push) toGraphic({ vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), ...(state.speed ? { speed: state.speed.value } : {}) });
   };
   undo.addEventListener('click', () => void send('/tune/undo', {}));
@@ -274,17 +304,22 @@ function previewClient(config: ClientConfig): void {
   };
   window.addEventListener('message', (event) => {
     if (event.origin !== config.contentOrigin || event.source !== graphic.contentWindow) return;
-    const message = event.data as { noacgPreview?: number; ready?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
+    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
     if (!message || message.noacgPreview !== 1) return;
     // A graphic that just loaded: hand it the size it is shown at and the selection to draw.
-    if (message.ready) toGraphic({ scale, select: selected });
+    if (message.ready) {
+      framed = true;
+      toGraphic({ scale, select: selected });
+    }
     if (message.seen) {
-      selected = message.seen.selected?.selector ?? null;
+      // `acted`: the person clicked in this page, or the selected element is gone from it.
+      const acted = message.acted === true;
+      if (acted || message.seen.selected) selected = message.seen.selected?.selector ?? null;
       showSelected(message.seen.selected);
-      void fetch('/seen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken }, body: JSON.stringify(message.seen) }).catch(() => null);
+      void fetch('/seen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken }, body: JSON.stringify({ ...message.seen, acted, page: me }) }).catch(() => null);
     }
   });
-  chip.addEventListener('click', () => toGraphic({ select: null }));
+  chip.addEventListener('click', () => toGraphic({ select: null, acted: true }));
 
   const edited = byId('edited');
   const lost = byId('lost');
@@ -295,7 +330,7 @@ function previewClient(config: ClientConfig): void {
 
   let lostTimer = 0;
   let wasLost = false;
-  const events = new EventSource('/events');
+  const events = new EventSource(`/events?page=${me}`);
   events.onopen = () => {
     clearTimeout(lostTimer);
     lost.hidden = true;
@@ -320,6 +355,11 @@ function previewClient(config: ClientConfig): void {
     // An edit may have added, removed or changed a value; a tuned one is already in the file.
     if (change.graphic || change.tuned) void refresh(change.tuned);
   };
+  // Another page of this preview selected something, or cleared it: there is one selection.
+  events.addEventListener('selected', (message) => {
+    selected = (JSON.parse(String((message as MessageEvent).data)) as { selector: string | null }).selector;
+    toGraphic({ select: selected });
+  });
 }
 
 export function previewPage(config: PreviewPageConfig): string {

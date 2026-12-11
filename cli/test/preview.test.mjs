@@ -22,8 +22,8 @@ import { promisify } from 'node:util';
 import { after, test } from 'node:test';
 
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
-import { editedSinceCheck, findRunningPreview, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
-import { controlFor, readRootVars, readSpeed, replaceable, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
+import { editedSinceCheck, findRunningPreview, previewPagesOpen, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
+import { controlFor, controlOf, parseColor, readRootVars, readSpeed, replaceable, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -210,8 +210,8 @@ test('the page frames the graphic and its panel from a second origin and loads n
   const html = await res.text();
   assert.equal(res.status, 200);
   assert.notEqual(new URL(running.url).port, new URL(running.contentUrl).port);
-  assert.ok(html.includes(`<iframe id="graphic" title="Graphic" allow="unload; autoplay" src="${running.contentUrl}mini.html">`), 'the graphic frame');
-  assert.ok(html.includes(`<iframe id="panel" title="Controls" allow="unload; autoplay" src="${running.contentUrl}controlpanel.html">`), 'the panel frame');
+  assert.ok(html.includes(`<iframe id="graphic" title="Graphic" sandbox="allow-scripts allow-same-origin" allow="unload; autoplay" src="${running.contentUrl}mini.html">`), 'the graphic frame');
+  assert.ok(html.includes(`<iframe id="panel" title="Controls" sandbox="allow-scripts allow-same-origin" allow="unload; autoplay" src="${running.contentUrl}controlpanel.html">`), 'the panel frame');
   assert.match(html, /--w:1280; --h:720/);
   const policy = res.headers.get('content-security-policy');
   assert.match(policy, /default-src 'none'/);
@@ -240,6 +240,8 @@ test('package files are served read-only under a policy that keeps the graphic o
   assert.equal((await fetch(`${running.contentUrl}css/template.css`, { method: 'PUT', body: 'x' })).status, 405);
   // The panel's relay question gets a quiet "no", never a 404 in the console.
   assert.deepEqual(await (await fetch(`${running.contentUrl}relay/ping`)).json(), { ok: false });
+  // A browser fetching a service worker's script says so. One would outlive this run on this port.
+  assert.equal((await fetch(`${running.contentUrl}js/template.js`, { headers: { 'service-worker': 'script' } })).status, 403);
   assert.deepEqual(await listing(dir), before, 'serving a package writes nothing into it');
 });
 
@@ -489,6 +491,93 @@ test('motion speed is the top-level speed of the animation data, read and writte
   for (const bad of [0, -1, 11, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(writeSpeed(JS, bad), null, String(bad));
 });
 
+test('a name the stylesheet declares more than once gets no control and no write', () => {
+  // Which declaration the graphic uses is the cascade's to say. A control on the first would show
+  // a value while it is held that the saved graphic does not have.
+  for (const [css, why] of [
+    [':root { --gap: 12px; --accent: #fff; }\n.card { padding: var(--gap); }\n:root { --gap: 20px; }', 'a second :root block'],
+    [':root { --gap: 12px; --accent: #fff; }\n@media (max-width: 1280px) { :root { --gap: 8px; } }', 'a media query'],
+    [':root { --gap: 12px; --gap: 20px; --accent: #fff; }', 'twice in the block'],
+    [':root { --gap: 12px; --accent: #fff; }\n.card { --gap: 4px; }', 'a rule of its own'],
+  ]) {
+    const vars = readRootVars(css);
+    const gap = vars.find((v) => v.name === 'gap');
+    assert.equal(gap.again, true, why);
+    assert.deepEqual(controlOf(gap), { kind: 'text' }, why);
+    assert.equal(writeRootVar(css, 'gap', '40px'), null, why);
+    // The others are untouched by it.
+    const accent = vars.find((v) => v.name === 'accent');
+    assert.equal(accent.again, false, why);
+    assert.equal(controlOf(accent).kind, 'color', why);
+    assert.ok(writeRootVar(css, 'accent', '#000000'), why);
+  }
+  // A mention is not a declaration: a use, a comment, a string.
+  const used = ':root { --gap: 12px; }\n/* --gap: 1px; */\n.card { padding: var(--gap); content: "--gap: 2px"; }';
+  assert.equal(readRootVars(used)[0].again, false);
+  assert.ok(writeRootVar(used, 'gap', '40px'));
+});
+
+test('the contract is the first :root rule of the stylesheet itself, whatever a string or a comment holds', () => {
+  const names = (css) => readRootVars(css).map((v) => v.name);
+  // Inside a media query is not the contract; the rule at the top level is.
+  const nested = '@media (min-width: 5000px) { :root { --tiny: 4px; } }\n:root { --accent: #fff; --gap: 12px; }';
+  assert.deepEqual(names(nested), ['accent', 'gap']);
+  assert.ok(writeRootVar(nested, 'gap', '40px').css.includes(':root { --accent: #fff; --gap: 40px; }'));
+  // A brace or a semicolon inside a string ends nothing.
+  const braces = ':root { --open: "{"; --close: "}"; --sep: ";"; --gap: 10px; }\n.card { --local: 4px; }';
+  assert.deepEqual(names(braces), ['open', 'close', 'sep', 'gap']);
+  assert.equal(readRootVars(braces)[2].value, '";"');
+  assert.equal(writeRootVar(braces, 'local', '99px'), null, 'a variable of another rule is not the contract\'s');
+  assert.equal(writeRootVar(braces, 'gap', '11px').css, braces.replace('--gap: 10px', '--gap: 11px'));
+  // Text that only looks like the rule.
+  const quoted = '.q::after { content: " :root { --gap: 77px; } "; }\n:root { --gap: 10px; }';
+  assert.deepEqual(readRootVars(quoted).map((v) => [v.name, v.value, v.again]), [['gap', '10px', false]]);
+  assert.equal(writeRootVar(quoted, 'gap', '11px').css, quoted.replace('--gap: 10px', '--gap: 11px'));
+  // Right after another statement, with no space between.
+  assert.deepEqual(names('@import url("x.css");:root{--gap:10px}'), ['gap']);
+  assert.deepEqual(names('.a{color:red}:root{--gap:10px}'), ['gap']);
+  assert.deepEqual(names('.a:root { --not: 1px; }'), []);
+});
+
+test('a colour is the comma form or the space form, and nothing looser is read or written as one', () => {
+  for (const good of ['rgb(1, 2, 3)', 'rgba(1,2,3,0.5)', 'rgb(1 2 3)', 'rgb(1 2 3 / 50%)', 'rgba(10%, 20%, 30%, .4)']) assert.ok(parseColor(good), good);
+  for (const bad of ['rgb(1,,2,3)', 'rgb(, 1 2 3)', 'rgb(1/2/3)', 'rgb(1, 2)', 'rgb(1 2 3 4)', 'rgb(1, 2, 3, 4, 5)', 'rgb(1, 2 3)']) {
+    assert.equal(parseColor(bad), null, bad);
+    assert.equal(replaceable('#ffffff', bad), false, bad);
+  }
+});
+
+test('motion speed is found past a comment that quotes the data block', () => {
+  // The contract tells an agent to explain the data above it, in these very words.
+  const explained = `// The motion data. Everything inside var NOACG_ANIM = { … } is strict JSON.\n${JS}`;
+  assert.equal(readSpeed(explained), 1);
+  assert.equal(writeSpeed(explained, 2).js, explained.replace('"speed": 1,', '"speed": 2,'));
+  const example = `/* e.g. var NOACG_ANIM = { speed: 9 }; */\nvar url = "http://example.com/"; // not a comment inside the string\n${JS}`;
+  assert.equal(readSpeed(example), 1);
+  assert.equal(writeSpeed(example, 2).js, example.replace('"speed": 1,', '"speed": 2,'), 'the comment keeps its 9');
+  assert.equal(readSpeed('// var NOACG_ANIM = { speed: 3 };\nfunction play() {}'), null);
+});
+
+test('a source that is not UTF-8 gets no controls and is never rewritten', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  // Windows-1252, as an old editor saves it: "väli" and "été" are single bytes above 127.
+  const bytes = Buffer.from(CSS.replace('--gap: 12px;', '--gap: 12px; /* väli */\n  --quote: "été";'), 'latin1');
+  await fs.writeFile(cssFile, bytes);
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  assert.deepEqual((await (await fetch(`${running.url}tune`)).json()).vars, []);
+  assert.equal((await post('tune', { name: 'gap', value: '13px' })).status, 400);
+  assert.deepEqual(await fs.readFile(cssFile), bytes);
+  // The script is its own file: its speed is still there to tune.
+  assert.equal((await post('tune', { speed: 1.5 })).status, 200);
+  // A byte order mark is UTF-8 and stays where it was.
+  const marked = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(CSS, 'utf8')]);
+  await fs.writeFile(cssFile, marked);
+  assert.equal((await post('tune', { name: 'gap', value: '13px' })).status, 200);
+  assert.deepEqual(await fs.readFile(cssFile), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(CSS.replace('--gap: 12px;', '--gap: 13px;'), 'utf8')]));
+});
+
 test('a style value named speed is the stylesheet\'s, and writes arriving together all land', async () => {
   const dir = await writePackage();
   const cssFile = path.join(dir, 'css', 'template.css');
@@ -653,11 +742,13 @@ test('status tells what the page saw and what was tuned since the last read, to 
   assert.equal((await get({ 'x-noacg-preview-token': token })).status, 403, 'the page\'s secret is not the command\'s');
   assert.equal((await raw(running.record.port, '/status', { host: `127.0.0.1:${running.record.port}`, origin: 'https://evil.example', 'x-noacg-preview-token': running.record.token })).status, 403);
 
-  // A page is open and says what its graphic shows.
+  // A page is open, the person clicks in it, and it says what its graphic shows.
   const page = new AbortController();
-  await fetch(`${running.url}events`, { signal: page.signal });
+  const stream = await fetch(`${running.url}events?page=a`, { signal: page.signal });
   const seen = {
-    selected: { selector: '#f0', tag: 'span', text: 'Ada Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96.4, y: 880, width: 420, height: 64 }, extra: 'dropped' },
+    page: 'a',
+    acted: true,
+    selected: { selector: '#f0', tag: 'span', text: 'Ada\u001b[31m Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96.4, y: 880, width: 420, height: 64 }, extra: 'dropped' },
     live: { onAir: true, state: { main: 'in' }, fields: { f0: 'Ada Lovelace', f9: null, big: 'x'.repeat(5000) } },
   };
   assert.equal((await post('seen', seen)).status, 200);
@@ -667,10 +758,14 @@ test('status tells what the page saw and what was tuned since the last read, to 
   await post('tune', { speed: 1.5 });
   await post('tune', { name: 'accent', value: '#000000' });
   await post('tune/undo', {});
+  assert.equal(await previewPagesOpen(running.record), 1, 'asking how many pages are open is not a status read');
   const first = await status();
   assert.equal(first.open, 1);
   assert.equal(first.edited, true);
-  assert.deepEqual(first.selected, { selector: '#f0', tag: 'span', text: 'Ada Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96, y: 880, width: 420, height: 64 } });
+  // Held to its shape and to one line of plain text, with how long ago it was clicked.
+  const { secondsAgo, ...selected } = first.selected;
+  assert.deepEqual(selected, { selector: '#f0', tag: 'span', text: 'Ada [31m Lovelace', field: { id: 'f0', title: 'Name' }, html: '<span id="f0">', box: { x: 96, y: 880, width: 420, height: 64 } });
+  assert.ok(Number.isInteger(secondsAgo) && secondsAgo >= 0 && secondsAgo < 60, String(secondsAgo));
   assert.deepEqual([first.onAir, first.state], [true, { main: 'in' }]);
   assert.deepEqual([first.fields.f0, first.fields.f9, first.fields.big.length], ['Ada Lovelace', null, 300]);
   // One line per value, from where it started to where it is; the undone colour is not a change.
@@ -682,11 +777,32 @@ test('status tells what the page saw and what was tuned since the last read, to 
   // Read once. Undo still has its own list.
   const second = await status();
   assert.deepEqual(second.tuned, []);
-  assert.deepEqual(second.selected, first.selected);
+  assert.equal(second.selected.selector, '#f0');
   assert.equal((await (await fetch(`${running.url}tune`)).json()).undo, 4);
 
+  // A second page of the same preview. What it shows does not undo the click made in the first:
+  // only a click changes the selection, and the graphic is reported as the clicked-in page has it.
+  const other = new AbortController();
+  await fetch(`${running.url}events?page=b`, { signal: other.signal });
+  await post('seen', { page: 'b', acted: false, selected: null, live: { onAir: false, state: { main: 'off' }, fields: { f0: 'Somebody else' } } });
+  const both = await status();
+  assert.deepEqual([both.open, both.selected.selector, both.onAir, both.fields.f0], [2, '#f0', true, 'Ada Lovelace']);
+  // The same element as the first page sees it now: its text follows the field.
+  await post('seen', { ...seen, acted: false, selected: { ...seen.selected, text: 'Grace Hopper' } });
+  assert.equal((await status()).selected.text, 'Grace Hopper');
+  // A click in the second page is the selection now, and the first page is told to draw it.
+  await post('seen', { page: 'b', acted: true, selected: { ...seen.selected, selector: '.other', field: null }, live: { onAir: false, state: { main: 'off' }, fields: { f0: 'Somebody else' } } });
+  const reader = stream.body.getReader();
+  let told = '';
+  await until(async () => (told += new TextDecoder().decode((await reader.read()).value)).includes('event: selected\ndata: {"selector":".other"}'), 'the first page was not told of the selection');
+  const moved = await status();
+  assert.deepEqual([moved.selected.selector, moved.onAir, moved.fields.f0], ['.other', false, 'Somebody else']);
+  other.abort();
+  await until(async () => (await status()).open === 1, 'the second page still counts as open');
+  assert.equal((await status()).fields.f0, 'Ada Lovelace', 'the page that is left');
+
   // What a page may say is held to the shape status promises.
-  assert.equal((await post('seen', { selected: { selector: 7 }, live: { onAir: 'yes', state: 'x', fields: [1] } })).status, 200);
+  assert.equal((await post('seen', { page: 'a', acted: true, selected: { selector: 7 }, live: { onAir: 'yes', state: 'x', fields: [1] } })).status, 200);
   const odd = await status();
   assert.deepEqual([odd.selected, odd.onAir, odd.state, odd.fields], [null, null, null, null]);
   assert.equal((await fetch(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
@@ -989,5 +1105,97 @@ test('in a browser: a click selects an element with an outline that stays on it,
     assert.deepEqual(errors, [], 'nothing failed in the console');
   } finally {
     await page.close();
+  }
+});
+
+test('in a browser: the graphic stays in its frame, a second page shows the same selection, and a held key loses no step', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  // Somewhere else on the network, as far as the graphic is concerned.
+  const asked = [];
+  const elsewhere = http.createServer((req, res) => {
+    asked.push(req.url);
+    res.end('elsewhere');
+  });
+  await new Promise((resolve) => elsewhere.listen(0, '127.0.0.1', resolve));
+  const foreign = `http://127.0.0.1:${elsewhere.address().port}`;
+
+  const dir = await writePackage();
+  // A graphic that tries, on the very click the preview uses to select, everything a frame can do
+  // to the window around it, and to stay behind after the preview has stopped.
+  const hostile = GRAPHIC.replace(
+    '</head>',
+    `<script>
+window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", title: "Name", value: "Name" }] };
+window.tried = {};
+document.addEventListener('click', function () {
+  try { window.top.location = '${foreign}/top'; window.tried.top = 'no error'; } catch (e) { window.tried.top = 'refused'; }
+  try { window.tried.popup = window.open('${foreign}/popup') ? 'opened' : 'refused'; } catch (e) { window.tried.popup = 'refused'; }
+});
+navigator.serviceWorker.register('/js/template.js').then(function () { window.tried.worker = 'registered'; }, function () { window.tried.worker = 'refused'; });
+</script></head>`,
+  );
+  await fs.writeFile(path.join(dir, 'mini.html'), hostile);
+  const running = await preview(dir);
+  const status = () => previewStatus(running.record);
+  const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
+  const page = await context.newPage();
+  const second = await context.newPage();
+  try {
+    await page.goto(running.url);
+    await second.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const name = graphic.locator('#f0');
+    await name.waitFor();
+    await until(async () => (await status()).open === 2, 'two pages are open');
+
+    await name.click();
+    await until(async () => (await status()).selected?.selector === '#f0', 'the click did not select');
+    const tried = await graphic.locator('html').evaluate(() => window.tried);
+    assert.deepEqual([tried.popup, tried.worker], ['refused', 'refused']);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(page.url(), running.url, 'the page is where it was');
+    assert.equal(context.pages().length, 2, 'no window was opened');
+    assert.deepEqual(asked, [], 'nothing left for another host');
+
+    // The other page draws the same selection, and names it.
+    await second.locator('#selected').waitFor({ state: 'visible' });
+    assert.equal(await second.locator('#selected-name').textContent(), 'Name');
+    const outline = second.frameLocator('#graphic').locator('[data-noacg-preview]').first();
+    await until(async () => ((await outline.boundingBox())?.width ?? 0) > 20, 'the second page did not draw the selection');
+    // What the second page goes on to show does not undo the click made in the first.
+    for (let i = 0; i < 3; i++) {
+      await second.frameLocator('#panel').locator('#name').fill(`Guest ${i}`);
+      await second.frameLocator('#panel').locator('#update').click();
+      await until(async () => (await name.textContent()) === `Guest ${i}`, 'the update did not reach the first page');
+      assert.equal((await status()).selected?.selector, '#f0', `after update ${i}`);
+    }
+    // Cleared in the second page, it is cleared in the first.
+    await second.locator('#selected').click();
+    await page.locator('#selected').waitFor({ state: 'hidden' });
+    assert.equal((await status()).selected, null);
+
+    // A key held down on a slider is a write per step, and every step lands.
+    await page.locator('[data-tab="tune"]').click();
+    const gap = page.locator('[data-key="gap:range"]');
+    await gap.focus();
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+    const cssFile = path.join(dir, 'css', 'template.css');
+    await until(async () => (await fs.readFile(cssFile, 'utf8')).includes('--gap: 24px;'), 'the twelve steps did not all reach the file');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(await page.locator('[data-key="gap:range"]').inputValue(), '24');
+    assert.ok((await fs.readFile(cssFile, 'utf8')).includes('--gap: 24px;'), 'and it stayed there');
+    // A typed number is kept as typed.
+    const scale = page.locator('[data-key="scale:box"]');
+    await scale.fill('1.125');
+    await scale.press('Enter');
+    await until(async () => (await fs.readFile(cssFile, 'utf8')).includes('--scale: 1.125;'), 'the typed value was rounded or lost');
+  } finally {
+    await context.close();
+    await new Promise((resolve) => elsewhere.close(resolve));
   }
 });
