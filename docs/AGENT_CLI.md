@@ -877,9 +877,12 @@ shows the version of what it links. The Actions tab's
 "Run workflow" button is the manual door when a tagged run needs re-driving (untick `dry_run`),
 and it is the one route that works from a phone. A real run from that button is tagged like a
 pushed release, on the commit npm records for the version. A published version that has no tag
-(0.13.0, released from the button before it tagged) gets one from a run with `distribution_only`
-ticked and `dry_run` unticked, started from a ref whose `cli/package.json` still names that
-version. That run sends nothing to npm or the MCP Registry.
+can get one from a run with `distribution_only` ticked and `dry_run` unticked, started from a ref
+whose `cli/package.json` still names that version. That run sends nothing to npm or the MCP
+Registry. It works only while no workflow file has changed on `main` since the release: GitHub
+refuses the workflow's token a tag on a commit whose workflow files differ from `main`'s, and the
+job then fails and says so. 0.13.0, released from the button before it tagged, met exactly that
+and has no tag; 0.2.0, 0.4.1 and 0.4.2 have none either.
 
 **A session may run this without asking** - owner ruling, 2026-09-05, after publishing 0.3.0 by
 hand and observing that a human following an agent's instructions verifies nothing:

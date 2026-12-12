@@ -90,6 +90,8 @@ test('the release workflow tags every real release, on the commit npm records fo
   assert.match(step, /if git ls-remote --exit-code --tags origin "refs\/tags\/\$TAG" >\/dev\/null; then\n +echo "\$TAG already exists\."\n +exit 0\n/);
   assert.match(step, /git fetch --no-tags origin main\n +if ! git merge-base --is-ancestor "\$SOURCE" origin\/main; then\n +echo "::error [^\n]+\n +exit 1\n +fi\n +git tag/);
   assert.doesNotMatch(step, /push[^\n]*(--force|-f\b)/);
+  // A refused tag fails the job with words a person can act on, not a bare git error.
+  assert.match(step, /if ! git push origin "refs\/tags\/\$TAG"; then\n +echo "::error title=Tag refused::[^\n]+git push origin \$SOURCE:refs\/tags\/\$TAG[^\n]+\n +exit 1\n/);
   assert.match(step, /git tag "\$TAG" "\$SOURCE"/);
   assert.doesNotMatch(step, /git tag "\$TAG" "\$GITHUB_SHA"/);
 });
