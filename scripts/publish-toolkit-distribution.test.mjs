@@ -67,3 +67,29 @@ test('the release workflow pushes the distribution in the step that holds the to
   assert.match(push[0], /^ +GH_TOKEN: \$\{\{ github\.token \}\}$/m);
   assert.match(push[0], /^ +gh auth setup-git --hostname github\.com$/m);
 });
+
+// A release run by hand publishes like a pushed one, and until 0.13.0 it was not tagged: the tag
+// job ran on a push only. It now runs whenever the distribution job does on a real run, and tags
+// the commit npm records, because a run started by hand can be on a later commit than the release.
+test('the release workflow tags every real release, on the commit npm records for it', () => {
+  const workflow = readFileSync(path.join(ROOT, '.github/workflows/release-cli.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const job = (name) => workflow.split(/\n(?= {2}[a-z]+:\n)/).find((part) => part.startsWith(`  ${name}:\n`));
+  const condition = (name) => /^ {4}if: (.+)$/m.exec(job(name))[1];
+  assert.equal(
+    condition('tag'),
+    "${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.result == 'success' && !inputs.dry_run && (inputs.distribution_only || needs.publish.result == 'success') }}",
+  );
+  // The distribution job runs on the same occasions, and in a dry run besides.
+  assert.equal(
+    condition('distribution'),
+    "${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.result == 'success' && (inputs.distribution_only || (needs.publish.result == 'success' && !inputs.dry_run)) }}",
+  );
+  const step = job('tag');
+  assert.match(step, /SOURCE="\$\(npm view "@noacg\/cli@\$VERSION" gitHead/);
+  // An existing tag is left alone, and a commit that is not on main stops the job.
+  assert.match(step, /if git ls-remote --exit-code --tags origin "refs\/tags\/\$TAG" >\/dev\/null; then\n +echo "\$TAG already exists\."\n +exit 0\n/);
+  assert.match(step, /git fetch --no-tags origin main\n +if ! git merge-base --is-ancestor "\$SOURCE" origin\/main; then\n +echo "::error [^\n]+\n +exit 1\n +fi\n +git tag/);
+  assert.doesNotMatch(step, /push[^\n]*(--force|-f\b)/);
+  assert.match(step, /git tag "\$TAG" "\$SOURCE"/);
+  assert.doesNotMatch(step, /git tag "\$TAG" "\$GITHUB_SHA"/);
+});

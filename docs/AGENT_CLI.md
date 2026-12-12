@@ -875,7 +875,11 @@ product: npm's `latest` for the CLI, the newest `bridge-v*` Release (created wit
 `--latest`) for the Bridge. The public Tools page (`/tools`) reads each one separately and
 shows the version of what it links. The Actions tab's
 "Run workflow" button is the manual door when a tagged run needs re-driving (untick `dry_run`),
-and it is the one route that works from a phone.
+and it is the one route that works from a phone. A real run from that button is tagged like a
+pushed release, on the commit npm records for the version. A published version that has no tag
+(0.13.0, released from the button before it tagged) gets one from a run with `distribution_only`
+ticked and `dry_run` unticked, started from a ref whose `cli/package.json` still names that
+version. That run sends nothing to npm or the MCP Registry.
 
 **A session may run this without asking** - owner ruling, 2026-09-05, after publishing 0.3.0 by
 hand and observing that a human following an agent's instructions verifies nothing:

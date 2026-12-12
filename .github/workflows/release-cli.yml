@@ -62,7 +62,7 @@ on:
         type: boolean
         default: true
       distribution_only:
-        description: 'Only rebuild the agent-toolkit-dist branch from the released commit (tag cli-vX.Y.Z) of the version on this ref. Publishes nothing; with dry run checked it prepares the branch without pushing.'
+        description: 'Only rebuild the agent-toolkit-dist branch from the released commit of the version on this ref, and tag that commit cli-vX.Y.Z if it has no tag. Publishes nothing; with dry run checked it prepares the branch without pushing and tags nothing.'
         type: boolean
         default: false
 
@@ -405,17 +405,37 @@ jobs:
         run: |
           echo "::notice title=Published::@noacg/cli@$VERSION is on npm and in the MCP Registry - check the provenance badge at https://www.npmjs.com/package/@noacg/cli"
 
-  # A release landed from main is tagged here, so `cli-vX.Y.Z` still marks every published version.
-  # A tag pushed with the workflow's own token starts no new run, so this cannot publish twice.
+  # Every real release is tagged here, so `cli-vX.Y.Z` marks every published version: one landed
+  # by a push and one run by hand alike. Only the push used to be tagged, and 0.13.0, published
+  # by hand after its first run failed before npm, got no tag.
+  #
+  # The "distribution_only" dispatch reaches this job too, without the publish job, so a published
+  # version that has no tag gets one from a run that sends nothing to npm or the MCP Registry. A
+  # dry run never tags. A tag pushed with the workflow's own token starts no new run, so this
+  # cannot publish twice.
   tag:
     name: Tag the release
     needs: [decide, publish]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.publish.result == 'success' }}
+    # The distribution job's own condition, less its dry run: `!cancelled()` lets the
+    # distribution-only dispatch run although it skipped `publish`.
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.result == 'success' && !inputs.dry_run && (inputs.distribution_only || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      # History for the ancestor check, file contents only where read.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # The tag goes on the commit npm records for the version (its gitHead), never on the commit
+      # this run happens to be on: a run started by hand can be on a later main that carries the
+      # same version number. On a push that released, the two are the same commit, and the publish
+      # job has already waited until npm serves the version.
       - name: Tag the published commit
         env:
           VERSION: ${{ needs.decide.outputs.version }}
@@ -425,9 +445,20 @@ jobs:
             echo "$TAG already exists."
             exit 0
           fi
-          git tag "$TAG" "$GITHUB_SHA"
+          SOURCE="$(npm view "@noacg/cli@$VERSION" gitHead 2>/dev/null || true)"
+          if [ -z "$SOURCE" ]; then
+            echo "::error title=Not published::npm has no @noacg/cli@$VERSION with a source commit, so there is nothing to tag."
+            exit 1
+          fi
+          # Main as it is now, not as this run's checkout left it.
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$SOURCE" origin/main; then
+            echo "::error title=Not on main::@noacg/cli@$VERSION was published from $SOURCE, which is not on main."
+            exit 1
+          fi
+          git tag "$TAG" "$SOURCE"
           git push origin "refs/tags/$TAG"
-          echo "::notice title=Tagged::$TAG at $GITHUB_SHA"
+          echo "::notice title=Tagged::$TAG at $SOURCE"
 
   # THE CLAUDE DIRECTORY validates a GitHub repository, and this one archives at over 100 MiB
   # against its 50 MiB limit (#842). So a published release also replaces the generated
