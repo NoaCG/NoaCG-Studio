@@ -410,9 +410,15 @@ jobs:
   # by hand after its first run failed before npm, got no tag.
   #
   # The "distribution_only" dispatch reaches this job too, without the publish job, so a published
-  # version that has no tag gets one from a run that sends nothing to npm or the MCP Registry. A
-  # dry run never tags. A tag pushed with the workflow's own token starts no new run, so this
+  # version that has no tag can get one from a run that sends nothing to npm or the MCP Registry.
+  # A dry run never tags. A tag pushed with the workflow's own token starts no new run, so this
   # cannot publish twice.
+  #
+  # ONE LIMIT, measured on 0.13.0 (run 48905004580): GitHub refuses this token a tag on a commit
+  # whose workflow files differ from main's ("refusing to allow a GitHub App to create or update
+  # workflow"), and no `permissions:` entry grants it. A release tags main's own tip, so it is
+  # not affected. A later run for an older release is, once any workflow file has changed since,
+  # and the step then says how a person tags it.
   tag:
     name: Tag the release
     needs: [decide, publish]
@@ -457,7 +463,10 @@ jobs:
             exit 1
           fi
           git tag "$TAG" "$SOURCE"
-          git push origin "refs/tags/$TAG"
+          if ! git push origin "refs/tags/$TAG"; then
+            echo "::error title=Tag refused::GitHub did not accept $TAG on $SOURCE from this run. Nothing else is affected: what this run published or distributed stands. GitHub refuses the workflow's own token a tag on a commit whose workflow files differ from main's. A person can push it with a credential that has the workflow scope: git push origin $SOURCE:refs/tags/$TAG - that push starts a run of this workflow, which stops at 'Already published'."
+            exit 1
+          fi
           echo "::notice title=Tagged::$TAG at $SOURCE"
 
   # THE CLAUDE DIRECTORY validates a GitHub repository, and this one archives at over 100 MiB
