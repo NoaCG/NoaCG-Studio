@@ -2205,8 +2205,19 @@ function diffSnapshots(before, after) {
 // ── The CLI ──────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Run the Supabase CLI. It is installed globally here rather than as a devDependency, so `npx` is
- * the fallback when it is not on PATH.
+ * THE CLI VERSION PRODUCTION IS PUSHED WITH: the one CI applies every migration with
+ * (setup-cli's `version:` in .github, kept equal by db-push.test.mjs), so a hand-run push and
+ * post-land run the same build. A hand run once used whatever global CLI happened to be installed,
+ * and 2.112.0's `link` rejects the Management API's key timestamps, so nothing pushed (2026-12-07).
+ */
+export const SUPABASE_CLI = '2.111.0';
+
+/** Whether `supabase --version` output names exactly the pinned build. */
+export const isPinnedCli = (versionOutput) => String(versionOutput ?? '').trim().split(/\s+/)[0] === SUPABASE_CLI;
+
+/**
+ * Run the Supabase CLI at SUPABASE_CLI: the global install when it is that build (CI installs it),
+ * else `npx supabase@<pin>`, never a different global version.
  *
  * On Windows the global install is a `.cmd` shim, and `spawnSync` refuses to start a batch file
  * directly (EINVAL, since the command-injection fix in 18.20/20.12) - it has to go through the
@@ -2250,8 +2261,10 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   // other one. A `db push` that exits non-zero must not be attempted a second time just because
   // this could not tell "the CLI is missing" from "the CLI said no".
   if (cliCommand === null) {
-    const probe = spawn('supabase', ['--version'], { stdio: 'ignore' });
-    cliCommand = !probe.error && probe.status === 0 ? ['supabase', []] : ['npx', ['--yes', 'supabase']];
+    const probe = spawn('supabase', ['--version'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    cliCommand = !probe.error && probe.status === 0 && isPinnedCli(probe.stdout)
+      ? ['supabase', []]
+      : ['npx', ['--yes', `supabase@${SUPABASE_CLI}`]];
   }
   const [command, prefix] = cliCommand;
   // CAPTURED, then echoed, when the caller has to read what the CLI said: a lock timeout is told
