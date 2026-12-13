@@ -9,6 +9,15 @@
 //   node scripts/e2e-selection-misses.mjs [--days 7] [--before 0] [--calls 100] [--ref HEAD] [--workflow <file>] [--json]
 //   node scripts/e2e-selection-misses.mjs resets [--ref HEAD] [--landings 400] [--json]
 //
+// THE BUDGET. Every `gh api` call counts against --calls, log reads included. A budget that runs
+// out leaves the rest of the window unread: the status is then `incomplete` and the report names
+// the calls used and what was left, never an `unknown`, which is kept for a plan GitHub could not
+// give. The cost grows with red runs, not days: each red run costs its jobs list, one annotations
+// read per failing job and, for the configured suite, its verdict log; each judged failure adds
+// three calls per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
+// window with the publish-guard timeout reds of 2026-12-07 to 12-09 needed 728 calls, so a
+// 14-day verdict is read with `--days 14 --calls 1000`; a lower budget reports itself incomplete.
+//
 // THE ORIGINAL SELECTION, NOT TODAY'S PLANNER. The question is whether the plan that actually ran
 // before a landing merged selected the spec its full run then failed. That plan is printed by the
 // E2E plan job of the landing's merge-group CI run (`plan: {...}`; the merge group's commit is the
@@ -32,7 +41,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { fetchFailureSet, ghJsonLines, resolveRepo } from './ci-failure-set.mjs';
+import { failureSet, ghJsonLines, resolveRepo } from './ci-failure-set.mjs';
 import { parseSpecHeader } from './e2e-lists.mjs';
 import { loadIncidentContext, quarantineIncidents, readStore } from './e2e-quarantine.mjs';
 import { measured } from './measured.mjs';
@@ -55,6 +64,12 @@ export const SELECTION_CODE = [
   'scripts/e2e-spec-names.mjs',
   'scripts/catalog-affected.mjs',
 ];
+
+/** The row for a red run whose failure set was not read. */
+const SET_UNREAD = 'failure set unread';
+
+/** A failing item that names a spec; anything else (a job item) is judged without a plan. */
+const isSpec = (item) => /\.spec\.ts$/.test(item);
 
 /** The commit trailer that declares a reset the files alone do not show. */
 export const RESET_TRAILER = 'Selection-audit-reset';
@@ -152,13 +167,50 @@ function verdictOf(spec, kind, plan) {
  */
 export function classifyAgainst(spec, plans, { kind = 'offline', flaky = new Set() } = {}) {
   const flake = flaky.has(spec.split('/').pop());
-  if (!/\.spec\.ts$/.test(spec)) return { spec, verdict: 'not-a-spec', flake, answers: [] };
+  if (!isSpec(spec)) return { spec, verdict: 'not-a-spec', flake, answers: [] };
   const answers = plans.length ? plans.map((p) => verdictOf(spec, kind, p)) : ['unknown'];
   const named = (a) => (a === 'not-selected' ? 'miss' : a);
   const verdict = kind === 'offline'
     ? named(answers[0])
     : ['not-selected', 'unknown', 'no-selection', 'quarantined'].map(named).find((v) => answers.map(named).includes(v)) ?? 'selected';
   return { spec, verdict, flake, answers };
+}
+
+/**
+ * The candidate plans a verdict needs, newest first (Rules A2 and A3). Offline the newest
+ * candidate decides alone, so only its plan is read: an older one cannot change the verdict, and
+ * reading it spent three calls per landing for nothing. Configured, every candidate's plan is
+ * read, with a null for a range git could not read. When `read` throws BudgetSpent the plans read
+ * so far are kept and `complete` is false.
+ * @param {string[]} culprits newest first
+ * @param {{ kind: 'offline' | 'configured', rangeRead: boolean, read: (sha: string) => object | null }} options
+ * @returns {{ plans: (object | null)[], complete: boolean }}
+ */
+export function plansToJudge(culprits, { kind, rangeRead, read }) {
+  const plans = [];
+  for (const sha of kind === 'offline' ? culprits.slice(0, 1) : culprits) {
+    try {
+      plans.push(read(sha));
+    } catch (e) {
+      if (e instanceof BudgetSpent) return { plans, complete: false };
+      throw e;
+    }
+  }
+  return { plans: kind === 'offline' || rangeRead ? plans : [...plans, null], complete: true };
+}
+
+/**
+ * One failing item's verdict from the plans read. Pure. When the budget cut the reads short, a
+ * configured miss already found stands (one candidate that read the spec and left it out decides,
+ * Rule A3) and a job item needs no plan; anything else is `unread`, never `unknown`.
+ * @param {string} spec
+ * @param {{ plans: (object | null)[], complete: boolean }} read from plansToJudge
+ * @param {{ kind?: 'offline' | 'configured', flaky?: Set<string> }} [options]
+ */
+export function judge(spec, { plans, complete }, options = {}) {
+  const row = classifyAgainst(spec, plans, options);
+  if (complete || row.verdict === 'not-a-spec' || (options.kind === 'configured' && row.verdict === 'miss')) return row;
+  return { ...row, verdict: 'unread' };
 }
 
 /**
@@ -303,22 +355,27 @@ export function latestReset({ ref = 'HEAD', landings = 400, git = gitIn } = {}) 
 export function auditStatus({ rows, incidents, reset, today }) {
   const misses = rows.filter((r) => r.verdict === 'miss');
   const unknown = rows.filter((r) => r.verdict === 'unknown');
+  const unread = rows.filter((r) => r.verdict === 'unread');
   // Every incident is critical or affected protection out of the gate (Q1), and the runbook blocks
   // affected narrowing and expansion until it is back, so any open incident blocks.
   const blocking = incidents;
   const days = reset.reset ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(reset.reset.date.slice(0, 10) + 'T00:00:00Z')) / 86_400_000) : null;
-  const status = blocking.length ? 'blocked' : misses.length || unknown.length || !reset.read ? 'misses' : 'clean';
-  return { status, misses: misses.length, unknown: unknown.length, blocking: blocking.map((i) => i.spec), days };
+  // A spent call budget leaves part of the window unjudged: never clean, and never `misses` alone,
+  // which would read as a complete verdict.
+  const status = blocking.length ? 'blocked' : unread.length ? 'incomplete' : misses.length || unknown.length || !reset.read ? 'misses' : 'clean';
+  return { status, misses: misses.length, unknown: unknown.length, unread: unread.length, blocking: blocking.map((i) => i.spec), days };
 }
 
-/** The report text. Pure. */
-export function summarize({ rows, status, reset }) {
-  const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - the original plan could not be read: unexplained', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
+/** The report text. Pure. `calls` is the budget and what was spent, `{ used, limit }`. */
+export function summarize({ rows, status, reset, calls }) {
+  const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - GitHub could not give the original plan: unexplained', unread: ' - not read: the call budget ran out first', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
   const r = reset.reset;
   return [
     `### Selection miss audit: ${status.status}`,
     '',
     `${status.misses} miss(es) and ${status.unknown} unknown of ${rows.length} failing item(s) on ${new Set(rows.map((x) => x.runId)).size} red full run(s), each against its culprits' original plans.`,
+    ...(!status.unread && calls ? [`Read in full: ${calls.used} of a budget of ${calls.limit} call(s).`] : []),
+    ...(status.unread ? [`Incomplete: the call budget${calls ? ` of ${calls.limit}` : ''} ran out${calls ? ` after ${calls.used} call(s)` : ''}, so ${incompleteWhat(rows)} were left unread. This is no verdict on them: rerun with a larger --calls or a shorter --days.`] : []),
     r ? `Latest audit reset: ${r.sha.slice(0, 9)} at ${r.date} (${r.reason}); ${status.days} day(s) since. Days are reported, not read as qualification.` : reset.read ? 'No audit reset in the history read.' : 'History unread (shallow clone?): the latest reset is unknown, so the audit is not clean.',
     status.blocking.length ? `Blocked by ${status.blocking.length} open quarantine incident(s): ${status.blocking.join(', ')}. No narrowing or expansion until they are back in the blocking gate.` : 'No open quarantine incident.',
     '',
@@ -331,18 +388,40 @@ export function summarize({ rows, status, reset }) {
   ].join('\n');
 }
 
+/** What a spent budget left unread, in words. Pure. */
+function incompleteWhat(rows) {
+  const unread = rows.filter((r) => r.verdict === 'unread');
+  const lists = unread.filter((r) => r.runId === '-').map((r) => `the ${r.workflow} runs list`);
+  const sets = unread.filter((r) => r.runId !== '-' && r.spec === SET_UNREAD).length;
+  const specs = unread.filter((r) => r.runId !== '-' && r.spec !== SET_UNREAD).length;
+  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
+}
+
 /** `gh api` for the audit: a failed call throws, so an unread answer is `unknown`, never "nothing red". */
 export const ghStrict = (args, { raw = false } = {}) => ghJsonLines(args, { strict: true, raw });
+
+/**
+ * The refusal of a spent call budget. It is not an unreadable answer: a caller that turns failed
+ * reads into `unknown` lets this one through, so the run reports itself incomplete instead.
+ */
+export class BudgetSpent extends Error {
+  constructor(limit) {
+    super(`call budget of ${limit} spent`);
+    this.name = 'BudgetSpent';
+  }
+}
 
 /** A gh caller that refuses past its call budget (runbook: at most 100 calls a collection pass). */
 export function budgetedGh(limit, gh = ghStrict) {
   let used = 0;
   const call = (args, options) => {
-    if (used >= limit) throw new Error(`call budget of ${limit} spent`);
+    if (used >= limit) throw new BudgetSpent(limit);
     used += 1;
     return gh(args, options);
   };
   call.used = () => used;
+  call.limit = limit;
   return call;
 }
 
@@ -360,7 +439,8 @@ export function originalPlanOf(sha, { repo, gh, rawLog, event = 'merge_group' })
     if (!run) return null;
     const job = gh([`repos/${repo}/actions/runs/${run}/jobs?per_page=100`, '--jq', '.jobs[] | select(.name == "E2E plan") | .id'])[0];
     return job ? parsePrintedPlan(rawLog(job)) : null;
-  } catch {
+  } catch (e) {
+    if (e instanceof BudgetSpent) throw e; // not read is not unreadable
     return null;
   }
 }
@@ -420,8 +500,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (page === 5) throw new Error('more than 500 runs in the window: cut short');
       }
     } catch (e) {
-      console.error(`e2e-selection-misses: ${workflow} runs unread (${String(e?.message ?? e).split('\n')[0]}) - counted as unknown.`);
-      rows.push({ runId: '-', workflow, spec: `job: ${workflow} runs unread`, verdict: 'unknown', flake: false, culprits: [] });
+      const spent = e instanceof BudgetSpent;
+      console.error(`e2e-selection-misses: ${workflow} runs unread (${String(e?.message ?? e).split('\n')[0]}) - ${spent ? 'the audit is incomplete' : 'counted as unknown'}.`);
+      rows.push({ runId: '-', workflow, spec: `job: ${workflow} runs unread`, verdict: spent ? 'unread' : 'unknown', flake: false, culprits: [] });
       continue;
     }
     all = all.filter((r) => r?.id && (r.conclusion === 'failure' || r.conclusion === 'success') && Date.parse(r.created_at) >= listFrom && Date.parse(r.created_at) < until)
@@ -437,23 +518,29 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // context runs are skipped (`null`), so their reads do not spend the budget.
     const firstJudged = all.findIndex(judged);
     const lastContext = firstJudged > 0 ? all[firstJudged - 1] : null;
+    // A run's failing items, or the verdict of a set not read: `unknown` when GitHub could not give
+    // it, `unread` when the budget ran out first.
     const failing = new Map();
     for (const r of all.filter((x) => x.conclusion === 'failure' && (judged(x) || x === lastContext))) {
       try {
-        let items = fetchFailureSet(r.id, { repo, gh }).items;
+        // The run's jobs are listed once: the failure set and the configured verdict job read the same list.
+        const jobs = gh([`repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
+        let { items } = failureSet(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {path, annotation_level}']));
         // The verdict annotates at most a few specs; its log's failure set names all of them, so
         // a configured run always reads it and merges the two.
-        if (kind === 'configured') items = mergeConfigured(items, (() => {
-          const job = gh([`repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`, '--jq', '.jobs[] | select(.name | startswith("Configured E2E (")) | .id'])[0];
-          return job ? configuredFailures(rawLog(job), { allowedSkips }) : [];
-        })());
-        failing.set(r.id, items.length ? items : null);
-      } catch { failing.set(r.id, null); }
+        if (kind === 'configured') {
+          const job = jobs.find((j) => String(j?.name ?? '').startsWith('Configured E2E ('))?.id;
+          items = mergeConfigured(items, job ? configuredFailures(rawLog(job), { allowedSkips }) : []);
+        }
+        failing.set(r.id, items.length ? items : 'unknown');
+      } catch (e) { failing.set(r.id, e instanceof BudgetSpent ? 'unread' : 'unknown'); }
     }
-    const introduced = new Map(newlyFailing(all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : failing.get(r.id) ?? null }))).map((r) => [r.sha, r.specs]));
+    const setOf = (r) => { const f = failing.get(r.id); return Array.isArray(f) ? f : null; };
+    const introduced = new Map(newlyFailing(all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r) }))).map((r) => [r.sha, r.specs]));
     for (const run of red) {
-      if (failing.get(run.id) === null) {
-        rows.push({ runId: run.id, workflow, spec: 'failure set unread', verdict: 'unknown', flake: false, culprits: [run.head_sha] });
+      const set = failing.get(run.id);
+      if (!Array.isArray(set)) {
+        rows.push({ runId: run.id, workflow, spec: SET_UNREAD, verdict: set, flake: false, culprits: [run.head_sha] });
         continue;
       }
       const specs = introduced.get(run.head_sha) ?? [];
@@ -475,15 +562,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       // the failing commit, so an unread older range changes only the configured answer.
       if (culprits.length === 0) culprits = [run.head_sha];
       const read = (sha) => (kind === 'configured' ? planOf(prHeadOf(sha), 'pull_request') : planOf(sha, 'merge_group'));
-      const candidatePlans = [...culprits.map(read), ...(rangeRead ? [] : [null])];
-      for (const spec of specs) rows.push({ ...classifyAgainst(spec, candidatePlans, { kind, flaky }), runId: run.id, workflow, culprits });
+      // Job items are judged without a plan, so a run that failed no spec spends no plan reads.
+      const got = specs.some(isSpec) ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
+      for (const spec of specs) rows.push({ ...judge(spec, got, { kind, flaky }), runId: run.id, workflow, culprits });
     }
   }
   const status = auditStatus({ rows, incidents, reset, today });
-  const text = summarize({ rows, status, reset });
-  if (args.includes('--json')) console.log(JSON.stringify({ days, status, reset, rows, calls: gh.used() }, null, 1));
+  const text = summarize({ rows, status, reset, calls: { used: gh.used(), limit: gh.limit } });
+  if (args.includes('--json')) console.log(JSON.stringify({ days, status, reset, rows, calls: gh.used(), budget: gh.limit }, null, 1));
   else console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  if (!args.includes('--json') && status.unread) console.log(`::warning title=Selection audit incomplete::the call budget of ${gh.limit} ran out after ${gh.used()} call(s); ${status.unread} item(s) were not read.`);
   for (const m of args.includes('--json') ? [] : rows.filter((x) => x.verdict === 'miss' || x.verdict === 'unknown')) {
     console.log(`::warning title=Selection ${m.verdict}::${m.spec} failed on main (run ${m.runId}) and its culprits' original plans did not select it${m.verdict === 'unknown' ? ' (a plan was unreadable)' : ''}.`);
   }
