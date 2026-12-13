@@ -47,7 +47,7 @@
     "cf21": "Brief: change 4 (no /so for Ordinary rows) is owner-authorized (receipt owner-decision-2026-11-07-cf21.md), not a gate weakened under (d); (b),(c): cf21 lands the rules, records the before-side rows (review rounds per PR, share passing after one round, cf03 M1 from ready, reverts and post-landing failures) and the method; cf20 reads the after side. /so on #2282 noted placement after cf13 was a choice (ledger allows after cf13..cf19) justified by more after-rows."
   },
   "waitingOn": {
-    "what": "cf18 audit window: reset e20de000 (2026-12-08); 6 misses and 14 unknown in window, latest 2026-12-11T00:48Z; 1 incident (imported-credits-live-data, passing); next check 2026-12-25T03:00Z",
+    "what": "cf18 check task (2026-12-25T03:00Z); quarantine release of imported-credits-live-data; 12-08 miss ages out about 12-22",
     "eta": "2026-12-25T03:00:00Z"
   },
   "inFlight": [
@@ -671,6 +671,14 @@
     {
       "at": "2026-12-13T22:44:50.067Z",
       "event": "#3449 landed 41e10d0a"
+    },
+    {
+      "at": "2026-12-13T23:31Z",
+      "event": "fix-audit PR 2 #3454 (passed-on-rerun rule, owner decision 2026-12-13) stamped on deea0bc2, auto-merge on. Rules-first /so B answered, final A, delta A, Codex clean. Full 14-day audit with it: 1 miss (configured 47837355750 key-tick, real fail), 0 unknown, 28 passed-on-rerun, 679 calls."
+    },
+    {
+      "at": "2026-12-13T23:58Z",
+      "event": "#3454 merged abe4b683. Audit on merged code (14 days, 679 of 1000 calls): 1 miss (configured 47837355750 key-tick, failed every attempt, 12-08), 0 unknown, 28 passed-on-rerun; blocked by open quarantine incident imported-credits-live-data."
     }
   ],
   "decisions": [
@@ -963,13 +971,14 @@
   ],
   "dated": [],
   "cf18": {
-    "lastCheck": "2026-12-13T20:19:36.788Z",
+    "lastCheck": "2026-12-13T23:58Z",
     "latestReset": "e20de000",
     "status": "blocked",
-    "misses": 6,
-    "unknown": 14,
+    "misses": 1,
+    "unknown": 0,
     "incidents": 1,
     "missRestarts": 0,
-    "earliest": "2026-12-25T00:48:21Z"
+    "earliest": "2026-12-25T00:48:21Z",
+    "passedOnRerun": 28
   }
 }
