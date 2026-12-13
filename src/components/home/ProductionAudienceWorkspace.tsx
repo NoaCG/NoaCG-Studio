@@ -1295,7 +1295,8 @@ export default function ProductionAudienceWorkspace({
     const current = loadShows().find((x) => x.id === show.id) ?? show;
     // Unread counts matter only where there is a result cue to finalise.
     const hasCue = (questionId: string | null) => Boolean(questionId && current.resultCues?.[questionId]);
-    let unread = after ? 0 : Object.keys(current.resultCues ?? {}).length > 0 ? 1 : 0;
+    // A lower third's key (`<question>#strip`) holds an answer, not counts.
+    let unread = after ? 0 : Object.keys(current.resultCues ?? {}).some((k) => !k.includes('#')) ? 1 : 0;
     for (const round of after ? roundsToFinalise(current, before, after, openedId, closingId) : []) {
       const final = await backend.tally(round.id).catch(() => null);
       if (!final) {
@@ -1505,22 +1506,45 @@ export default function ProductionAudienceWorkspace({
       setNote(`The message was not changed: ${(err as Error).message}`);
       return;
     }
+    await followStrips(id);
+  };
+
+  /** Every lower third holding this answer is rewritten from the provider's state now, a deleted
+   *  question's included (its answers stay, under Earlier questions). */
+  const followStrips = async (id: string) => {
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    for (const q of questions) {
-      if (stripAnswerId(current, q.id) !== id) continue;
-      const said = await rewriteStrip(q.id, id);
+    for (const key of Object.keys(current.resultCues ?? {})) {
+      if (!key.endsWith('#strip')) continue;
+      const questionId = key.slice(0, -'#strip'.length);
+      if (stripAnswerId(current, questionId) !== id) continue;
+      const said = await rewriteStrip(questionId, id);
       if (said) setNote(said);
     }
   };
 
-  /** Approve exactly these answers, the ones the operator saw, each awaited. */
+  /** Approve exactly these answers, the ones the operator saw, each awaited, and only those still
+   *  waiting at the press: one rejected meanwhile in another tab stays rejected. */
   const approveAnswers = async (ids: string[]) => {
-    setBusy(true);
+    if (!takeTurn()) return;
     try {
-      const failed = (await Promise.allSettled(ids.map((id) => backend.update(id, { status: 'approved' })))).filter((r) => r.status === 'rejected').length;
-      setNote(failed ? `${failed} of ${ids.length} ${ids.length === 1 ? 'answer was' : 'answers were'} not approved. Try again.` : null);
+      const fresh = await backend.list().catch(() => null);
+      if (!fresh) {
+        setNote('The answers could not be read, so nothing was approved. Try again.');
+        return;
+      }
+      const waiting = new Set(fresh.filter((r) => r.status === 'new').map((r) => r.id));
+      const now = ids.filter((id) => waiting.has(id));
+      const failed = (await Promise.allSettled(now.map((id) => backend.update(id, { status: 'approved' })))).filter((r) => r.status === 'rejected').length;
+      const skipped = ids.length - now.length;
+      setNote(
+        failed
+          ? `${failed} of ${now.length} ${now.length === 1 ? 'answer was' : 'answers were'} not approved. Try again.`
+          : skipped
+            ? `${skipped} ${skipped === 1 ? 'answer was' : 'answers were'} not waiting any more, so ${skipped === 1 ? 'it was' : 'they were'} left as they are.`
+            : null,
+      );
     } finally {
-      setBusy(false);
+      endTurn();
     }
   };
 
@@ -1567,6 +1591,15 @@ export default function ProductionAudienceWorkspace({
       }
       setChoosingStrip(null);
       setNote(result.message);
+      // A reject that landed while this press was writing found no cue holding the answer yet:
+      // read it once more now the cue holds it, and empty the cue if it is no longer approved.
+      if (result.ok) {
+        const again = await backend.list().catch(() => null);
+        if (!again || !approvedAnswers(again, round.id).some((a) => a.id === answerId)) {
+          const said = await rewriteStrip(q.id, answerId);
+          if (said) setNote(said);
+        }
+      }
     } finally {
       endTurn();
     }

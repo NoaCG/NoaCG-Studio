@@ -3183,6 +3183,18 @@ export function stageShowResult(
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const values = opts.valuesFor(graphic.template.fields ?? [])!;
+    // A receipt is a prepared message: refused on a bound field, on the record as stored (rebased).
+    const receipt = opts.stagedFrom?.(graphic.template.fields ?? []) ?? undefined;
+    const bound = boundMessageField(show, graphic, receipt);
+    if (bound) return bound;
+    // Moved by Change: the cue it leaves keeps no answer, so nothing it held can stay takeable.
+    if (opts.stagedFrom && p.kind === 'add' && p.replaced === 'moved') {
+      const left = show.cues?.find((c) => c.id === readResultCues(show.resultCues)[questionId]);
+      if (left?.stagedFrom) {
+        left.values = { ...left.values, ...Object.fromEntries(left.stagedFrom.fields.map((f) => [f, ''])) };
+        delete left.stagedFrom;
+      }
+    }
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
     const adopt = sampleCue(show, opts.adopt);
     if (!cue && adopt?.sourceId === graphic.id) cue = adopt;
@@ -3199,7 +3211,6 @@ export function stageShowResult(
     // On the cue as the record holds it: appending may have placed a copy.
     const held = show.cues?.find((c) => c.id === cueId);
     if (opts.stagedFrom && held) {
-      const receipt = opts.stagedFrom(graphic.template.fields ?? []);
       if (receipt) held.stagedFrom = { ...receipt, fields: [...receipt.fields] };
       else delete held.stagedFrom;
     }
