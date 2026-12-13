@@ -840,7 +840,10 @@ test.describe('agent access (configured)', () => {
       expect(allowed.code, allowed.stderr).toBe(0);
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
-      expect(who.key.scopes).toEqual(['graphics:create', 'productions:create']);
+      // The published CLI asks for the production line; this checkout's CLI (before its release) also
+      // for adding to an existing production, in the same consent.
+      expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
+      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit')).toBe(true);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
