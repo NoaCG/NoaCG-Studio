@@ -125,13 +125,16 @@ const CASES: TypeCase[] = [
     // that knows nothing about it.
     variantId: 'gt05',
     name: 'countdown',
-    buttons: ['pause', 'resume'],
+    // +1 min / -1 min (#786) are one-state groups: legal everywhere, and out of the state line.
+    buttons: ['pause', 'resume', 'removeMinute', 'addMinute'],
     settled: 'Enter · Running',
-    legalAtRest: ['pause'],
+    legalAtRest: ['pause', 'removeMinute', 'addMinute'],
     walk: [
-      { press: 'play', state: 'Enter · Running', legal: ['pause'] },
-      { press: 'pause', state: 'Enter · Paused', legal: ['resume'] },
-      { press: 'resume', state: 'Enter · Running', legal: ['pause'] },
+      { press: 'play', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
+      { press: 'pause', state: 'Enter · Paused', legal: ['resume', 'removeMinute', 'addMinute'] },
+      { press: 'addMinute', state: 'Enter · Paused', legal: ['resume', 'removeMinute', 'addMinute'] },
+      { press: 'resume', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
+      { press: 'removeMinute', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
     ],
   },
 ];
@@ -194,6 +197,29 @@ for (const c of CASES) {
     }
   });
 }
+
+test('+1 min and -1 min move a running countdown\'s time left and never restart it (#3427, #786)', async ({ page }) => {
+  await openControlPage(page, 'gt05', 'Control countdown time');
+  const clock = page.frameLocator('iframe[title="Graphic preview"]').locator('.game-timer-clock');
+  const left = async () => (((await clock.textContent()) ?? '').trim().split(':').map(Number) as number[]).reduce((t, n) => t * 60 + n, 0);
+  await page.getByTestId('control-play').click();
+  // Three minutes, counting: let it run a few seconds so a restart would show.
+  await expect.poll(left, { timeout: 10_000 }).toBeLessThanOrEqual(176);
+  const before = await left();
+  await page.getByTestId('control-event-addMinute').click();
+  // A minute more than it had, never the length (3:00) and never the length plus one (4:00).
+  await expect.poll(left).toBeGreaterThan(before + 55);
+  expect(await left()).toBeLessThanOrEqual(before + 60);
+  if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/countdown-add-minute.png` });
+  await page.getByTestId('control-event-removeMinute').click();
+  await expect.poll(left).toBeLessThanOrEqual(before);
+  expect(await left()).toBeGreaterThan(before - 10);
+  // Never below zero: three more off a count under three minutes runs it out at 0:00.
+  for (let i = 0; i < 3; i++) await page.getByTestId('control-event-removeMinute').click();
+  await expect(clock).toHaveText('0:00');
+  await page.waitForTimeout(600);
+  await expect(clock).toHaveText('0:00');
+});
 
 test('an event fired with no entry selected keeps the values already on air', async ({ page }) => {
   // The payload's values live in an ENTRY on this surface, and a freshly saved graphic has

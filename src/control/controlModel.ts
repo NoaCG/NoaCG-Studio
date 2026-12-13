@@ -478,7 +478,10 @@ export function formatMachineState(
   if (!state || !state.groups) return null;
   const entries = Object.entries(state.groups);
   if (entries.length === 0) return null;
-  return entries.map(([groupId, stateId]) => names[groupId]?.[stateId] ?? stateId).join(' · ');
+  // A group with ONE state is always in it, so it says nothing about where the graphic is: a
+  // countdown's +1 min group stays out of the line (types/clocks.ts).
+  const said = entries.filter(([groupId]) => Object.keys(names[groupId] ?? {}).length !== 1);
+  return (said.length > 0 ? said : entries).map(([groupId, stateId]) => names[groupId]?.[stateId] ?? stateId).join(' · ');
 }
 
 /**
