@@ -6,10 +6,11 @@
 //   grey  (idle)  nothing is wrong and nothing is reporting yet: not published, not connected,
 //                 publishing, preparing, loading. A page opened before the studio is up is quiet.
 //   green (ok)    "Ready": every expected output has confirmed running every command this page knows
-//                 of (live-publishing E1, G2 section 6; a normal Take's grey wait under 5 s shows in the panel
-//                 only, #3417), or "CasparCG ready" before the first publish
+//                 of (live-publishing E1, G2 section 6), or "CasparCG ready" before the first publish
 //                 when only native server cues can air. A prepared design waiting on air reads
-//                 "<graphic>: new design at next Take" (O3). Anything unconfirmed is never green.
+//                 "<graphic>: new design at next Take" (O3). Anything unconfirmed is never green,
+//                 with one header-only exception: a fresh press's grey wait under 5 s keeps the
+//                 header's word and colour and is listed in the panel (runConfirm.ts `quiet`, #3417).
 //   amber (warn)  attention, not broken: an output waiting for clear before it can update, commands
 //                 arriving slowly, a Bridge that needs an update.
 //   red   (bad)   something seen this session is gone or something that should work does not: a

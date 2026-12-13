@@ -175,3 +175,22 @@ test('only a wait behind an owed Take is quiet: never the seed, never a redraw n
   assert.equal(lines([owed(11, 'Bug', 1_000)], [marked(settled)], 6_500)[0].tone, 'warn');
   assert.equal(lines([owed(11, 'Bug', 1_000)], [marked(settled)], 16_500)[0].tone, 'bad');
 });
+
+test('a quiet wait needs a fresh press behind it: no restart, no unreached seed, no newer held work, never past 5 s (#3417, E1)', () => {
+  const marked = (r, mark) => out(r, { mark: { since: 0, ...mark } });
+  const placing = (p, h) => ({ ...run(p, h), b: 'B', n: 1, w: 't', k: 'placing' });
+  // The seed still unreached: the Take beside it never makes the wait quiet.
+  assert.equal(lines([owed(20, null, 0), owed(21, 'Bug', 1_000)], [marked(placing(12, { Bug: [12, 'placing'] }), { wait: 1_000 })], 2_000)[0].quiet, undefined);
+  // A restart's redraw of a graphic pressed before the boot this page saw.
+  assert.equal(lines([owed(11, 'Bug', 1_000)], [marked(placing(12, { Bug: [11, 'placing'] }), { since: 1_500, wait: 1_500 })], 2_000)[0].quiet, undefined);
+  // A held entry newer than the press this page knows of is not that press.
+  assert.equal(lines([owed(5, 'Strap', 1_000)], [out(run(15, { Strap: [15, 'placing'] }))], 2_000)[0].quiet, undefined);
+  // A held placing entry has no age of its own: past 5 s from the press it is no longer quiet.
+  assert.equal(lines([owed(10, 'Strap', 1_000)], [out(run(10, { Strap: [10, 'placing'] }))], 2_000)[0].quiet, true);
+  assert.equal(lines([owed(10, 'Strap', 1_000)], [out(run(10, { Strap: [10, 'placing'] }))], 6_500)[0].quiet, undefined);
+  // Settled, a Take and the seed both unreached and both grey: the seed's line decides, whatever the order.
+  const settled = { ...run(10), b: 'B', n: 1, w: 0 };
+  for (const o of [[owed(11, null, 0), owed(12, 'Bug', 1_000)], [owed(12, 'Bug', 1_000), owed(11, null, 0)]]) {
+    assert.equal(lines(o, [marked(settled, {})], 2_000)[0].quiet, undefined);
+  }
+});
