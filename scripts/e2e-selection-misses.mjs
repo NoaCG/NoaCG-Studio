@@ -165,6 +165,19 @@ export function classifyAgainst(spec, plans, { kind = 'offline', flaky = new Set
 }
 
 /**
+ * The candidate plans a verdict needs, newest first (Rules A2 and A3). Offline the newest
+ * candidate decides alone, so only its plan is read: an older one cannot change the verdict, and
+ * reading it spent three calls per landing for nothing. Configured, every candidate's plan is
+ * read, with a null for a range git could not read. `read` throws BudgetSpent when the budget is out.
+ * @param {string[]} culprits newest first
+ * @param {{ kind: 'offline' | 'configured', rangeRead: boolean, read: (sha: string) => object | null }} options
+ */
+export function plansToJudge(culprits, { kind, rangeRead, read }) {
+  if (kind === 'offline') return [read(culprits[0])];
+  return [...culprits.map(read), ...(rangeRead ? [] : [null])];
+}
+
+/**
  * Which failing specs each red run INTRODUCED. A red main stays red through the landings after it
  * until somebody fixes it, so a spec counts for the first run in which it fails after a run in
  * which it did not, and a run inherits the rest. Pure; `runs` oldest first. A run whose failure set
@@ -509,15 +522,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       // the failing commit, so an unread older range changes only the configured answer.
       if (culprits.length === 0) culprits = [run.head_sha];
       const read = (sha) => (kind === 'configured' ? planOf(prHeadOf(sha), 'pull_request') : planOf(sha, 'merge_group'));
-      let candidatePlans;
+      // Job items are judged without a plan, so a run that failed no spec spends no plan reads.
+      let plans = [];
       try {
-        candidatePlans = [...culprits.map(read), ...(rangeRead ? [] : [null])];
+        if (specs.some((s) => /\.spec\.ts$/.test(s))) plans = plansToJudge(culprits, { kind, rangeRead, read });
       } catch (e) {
         if (!(e instanceof BudgetSpent)) throw e;
-        for (const spec of specs) rows.push({ spec, verdict: 'unread', flake: flaky.has(spec.split('/').pop()), answers: [], runId: run.id, workflow, culprits });
-        continue;
+        plans = UNREAD;
       }
-      for (const spec of specs) rows.push({ ...classifyAgainst(spec, candidatePlans, { kind, flaky }), runId: run.id, workflow, culprits });
+      for (const spec of specs) {
+        const row = plans === UNREAD && /\.spec\.ts$/.test(spec)
+          ? { spec, verdict: 'unread', flake: flaky.has(spec.split('/').pop()), answers: [] }
+          : classifyAgainst(spec, plans === UNREAD ? [] : plans, { kind, flaky });
+        rows.push({ ...row, runId: run.id, workflow, culprits });
+      }
     }
   }
   const status = auditStatus({ rows, incidents, reset, today });

@@ -21,6 +21,7 @@ import {
   newlyFailing,
   originalPlanOf,
   parsePrintedPlan,
+  plansToJudge,
   resetOf,
   SELECTION_CODE,
   summarize,
@@ -400,4 +401,19 @@ test('end to end: a budget spent mid-window reports the run incomplete, never un
   assert.deepEqual(full.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unknown']]);
   assert.equal(full.status.unread, 0);
   assert.equal(full.calls, 6);
+});
+
+test('offline reads only the newest culprit plan, which alone decides; configured still reads every candidate', () => {
+  const plans = { n: subset(['a.spec.ts']), m: subset([]), o: null, q: subset([], { quarantined: ['e2e/a.spec.ts'] }), f: { mode: 'full', specs: [], quarantined: [] } };
+  for (const order of [['n', 'm', 'o'], ['m', 'n'], ['o', 'n'], ['q', 'n'], ['f', 'm'], ['m']]) {
+    const asked = [];
+    const read = (sha) => { asked.push(sha); return plans[sha]; };
+    const few = plansToJudge(order, { kind: 'offline', rangeRead: true, read });
+    assert.deepEqual(asked, [order[0]], 'one plan read');
+    const all = order.map((k) => plans[k]);
+    assert.equal(classifyAgainst('e2e/a.spec.ts', few).verdict, classifyAgainst('e2e/a.spec.ts', all).verdict, `same verdict for ${order}`);
+  }
+  const asked = [];
+  const conf = plansToJudge(['n', 'm'], { kind: 'configured', rangeRead: false, read: (sha) => { asked.push(sha); return plans[sha]; } });
+  assert.deepEqual([asked, conf.length, conf.at(-1)], [['n', 'm'], 3, null]);
 });
