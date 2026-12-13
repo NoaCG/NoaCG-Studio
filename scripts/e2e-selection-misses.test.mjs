@@ -2,11 +2,15 @@
 // The AC-4 miss audit (cicd-improvement ci07, evidence/phase-ci07.md Rules A1 to A5 and Q5): red full
 // runs on main against their culprits' ORIGINAL plans, and the audit window from the latest reset.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
   auditStatus,
+  BudgetSpent,
   budgetedGh,
   ghStrict,
   classifyAgainst,
@@ -290,7 +294,7 @@ test('#2751 from git: every modified spec is read at both commits and expanded a
 test('Rule A5: clean only with no miss, no unknown and the history read; the days since the reset are reported', () => {
   const reset = { reset: { sha: 'c2', date: '2026-10-25T10:00:00Z', reason: 'selector code' }, read: true };
   const ok = auditStatus({ rows: [{ verdict: 'selected' }, { verdict: 'quarantined' }], incidents: [], reset, today: '2026-11-08' });
-  assert.deepEqual(ok, { status: 'clean', misses: 0, unknown: 0, blocking: [], days: 14 });
+  assert.deepEqual(ok, { status: 'clean', misses: 0, unknown: 0, unread: 0, blocking: [], days: 14 });
   assert.equal(auditStatus({ rows: [{ verdict: 'miss' }], incidents: [], reset, today: '2026-11-08' }).status, 'misses');
   assert.equal(auditStatus({ rows: [{ verdict: 'unknown' }], incidents: [], reset, today: '2026-11-08' }).status, 'misses');
   assert.equal(auditStatus({ rows: [], incidents: [], reset: { reset: null, read: false }, today: '2026-11-08' }).status, 'misses', 'unread history is never clean');
@@ -317,4 +321,83 @@ test('a collection pass spends at most its call budget, log reads included', () 
   gh(['logs'], { raw: true });
   assert.throws(() => gh(['b']), /call budget of 2 spent/);
   assert.equal(gh.used(), 2);
+});
+
+test('a spent call budget is never an unreadable plan: originalPlanOf lets it through instead of answering null', () => {
+  const rawLog = () => 'plan: {"mode":"subset","specs":["a.spec.ts"],"quarantined":[]}';
+  // Budget runs out on the jobs call: the run is listed, its plan job never is.
+  const gh = budgetedGh(1, () => [42]);
+  assert.throws(() => originalPlanOf('abc', { repo: 'o/r', gh, rawLog }), BudgetSpent);
+  // A plan GitHub truly cannot give (a failed call, no run, no plan job, no plan line) is still null, so unknown.
+  assert.equal(originalPlanOf('abc', { repo: 'o/r', gh: () => { throw new Error('gh api failed: HTTP 404'); }, rawLog }), null);
+  assert.equal(originalPlanOf('abc', { repo: 'o/r', gh: () => [], rawLog }), null);
+  assert.equal(originalPlanOf('abc', { repo: 'o/r', gh: () => [7], rawLog: () => 'no plan here' }), null);
+  assert.equal(classifyAgainst('e2e/a.spec.ts', [null]).verdict, 'unknown');
+  assert.deepEqual(originalPlanOf('abc', { repo: 'o/r', gh: () => [7], rawLog }).specs, ['a.spec.ts']);
+});
+
+test('a window the budget did not finish is incomplete: never clean, never a bare miss count, and it says what was left', () => {
+  const reset = { reset: { sha: 'c2', date: '2026-10-25T00:00:00Z', reason: 'r' }, read: true };
+  const rows = [
+    { runId: 1, workflow: 'ci.yml', spec: 'e2e/a.spec.ts', verdict: 'selected', flake: false, culprits: ['s1'] },
+    { runId: 2, workflow: 'configured-suite.yml', spec: 'failure set unread', verdict: 'unread', flake: false, culprits: ['s2'] },
+    { runId: 3, workflow: 'configured-suite.yml', spec: 'e2e/configured/b.spec.ts', verdict: 'unread', flake: false, culprits: ['s3'] },
+    { runId: '-', workflow: 'configured-suite.yml', spec: 'job: configured-suite.yml runs unread', verdict: 'unread', flake: false, culprits: [] },
+  ];
+  const status = auditStatus({ rows, incidents: [], reset, today: '2026-11-08' });
+  assert.deepEqual([status.status, status.unknown, status.misses, status.unread], ['incomplete', 0, 0, 3]);
+  assert.equal(auditStatus({ rows: [...rows, { verdict: 'miss' }], incidents: [], reset, today: '2026-11-08' }).status, 'incomplete', 'a miss found before the budget ran out does not make the window complete');
+  assert.equal(auditStatus({ rows, incidents: [{ spec: 'e2e/q.spec.ts' }], reset, today: '2026-11-08' }).status, 'blocked');
+  const text = summarize({ rows, status, reset, calls: { used: 100, limit: 100 } });
+  assert.match(text, /^### Selection miss audit: incomplete$/m);
+  assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\), the culprit plans of 1 failing item\(s\) were left unread\./);
+  assert.doesNotMatch(text, /could not be read|could not give/, 'nothing the budget left is reported as unreadable');
+  assert.doesNotMatch(summarize({ rows: rows.slice(0, 1), status: auditStatus({ rows: rows.slice(0, 1), incidents: [], reset, today: '2026-11-08' }), reset }), /Incomplete/);
+});
+
+test('budgetedGh refuses with BudgetSpent, the one error the audit reads as not read rather than unreadable', () => {
+  const gh = budgetedGh(0, () => ['ok']);
+  assert.throws(() => gh(['a']), (e) => e instanceof BudgetSpent && /call budget of 0 spent/.test(e.message));
+  assert.equal(gh.limit, 0);
+});
+
+// The CLI end to end against a stand-in `gh` on PATH: one red ci.yml run in the window, nothing
+// before it (so no git range is read), and a merge-group CI run whose plan job prints no plan.
+function auditWithFakeGh(calls) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'audit-gh-'));
+  const now = new Date(Date.now() - 86_400_000).toISOString();
+  writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
+const a = process.argv.slice(3); const url = a[0];
+const out = (...v) => { for (const x of v) console.log(JSON.stringify(x)); };
+if (/workflows\\/ci\\.yml\\/runs/.test(url)) out({ id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
+else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4', conclusion: 'failure' });
+else if (/check-runs\\/21\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
+else if (/actions\\/runs\\?head_sha=/.test(url)) out(31);
+else if (/runs\\/31\\/jobs/.test(url)) out(41);
+else if (/jobs\\/41\\/logs/.test(url)) process.stdout.write('no plan printed\\n');
+`);
+  chmodSync(path.join(dir, 'gh'), 0o755);
+  try {
+    const res = spawnSync(process.execPath, [new URL('./e2e-selection-misses.mjs', import.meta.url).pathname, '--days', '7', '--calls', String(calls), '--workflow', 'ci.yml', '--landings', '1', '--json'],
+      { encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_REPO: 'o/r' } });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('end to end: a budget spent mid-window reports the run incomplete, never unknown; a plan GitHub has not got stays unknown', () => {
+  // 3 calls: the runs list, the red run's jobs and its annotations; the culprit's plan is never reached.
+  const spent = auditWithFakeGh(3);
+  assert.deepEqual(spent.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unread']]);
+  assert.equal(spent.status.unread, 1);
+  assert.equal(spent.status.unknown, 0);
+  assert.notEqual(spent.status.status, 'clean');
+  assert.deepEqual([spent.calls, spent.budget], [3, 3]);
+  // 2 calls: the failure set itself is the part left unread.
+  assert.deepEqual(auditWithFakeGh(2).rows.map((r) => [r.spec, r.verdict]), [['failure set unread', 'unread']]);
+  // Enough calls: the plan job's log has no plan, which is a plan GitHub cannot give: unknown.
+  const full = auditWithFakeGh(100);
+  assert.deepEqual(full.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unknown']]);
+  assert.equal(full.status.unread, 0);
+  assert.equal(full.calls, 6);
 });
