@@ -8,7 +8,9 @@
 //   green (ok)    "Ready": every expected output has confirmed running every command this page knows
 //                 of (live-publishing E1, G2 section 6), or "CasparCG ready" before the first publish
 //                 when only native server cues can air. A prepared design waiting on air reads
-//                 "<graphic>: new design at next Take" (O3). Anything unconfirmed is never green.
+//                 "<graphic>: new design at next Take" (O3). Anything unconfirmed is never green,
+//                 with one header-only exception: a fresh press's grey wait under 5 s keeps the
+//                 header's word and colour and is listed in the panel (runConfirm.ts `quiet`, #3417).
 //   amber (warn)  attention, not broken: an output waiting for clear before it can update, commands
 //                 arriving slowly, a Bridge that needs an update.
 //   red   (bad)   something seen this session is gone or something that should work does not: a
@@ -51,6 +53,8 @@ export interface StatusCheck {
   /** The words on the header control when this check decides the status. */
   short: string;
   advice?: string;
+  /** A grey wait the panel lists and the header passes over (runConfirm.ts `quiet`). */
+  quiet?: true;
 }
 
 export interface PlayoutStatus {
@@ -221,7 +225,7 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
   if (f.started && f.noOutputTake) {
     checks.push({ key: 'take', tone: 'bad', label: 'The last Take reached no output', short: 'No output' });
   }
-  if (f.started) for (const line of f.confirm ?? []) checks.push({ key: 'confirm', tone: line.tone, label: line.label, short: line.short });
+  if (f.started) for (const line of f.confirm ?? []) checks.push({ key: 'confirm', tone: line.tone, label: line.label, short: line.short, ...(line.quiet ? { quiet: true as const } : {}) });
   if (f.started && f.autoPublish) {
     checks.push(f.autoPublish.tone === 'red'
       ? { key: 'publish', tone: 'bad', label: f.autoPublish.line ?? 'The newest save is not on the outputs yet.', short: 'Saved, not on the outputs' }
@@ -252,14 +256,17 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
     return bridge?.tone === 'ok' ? { tone: 'ok', text: 'CasparCG ready', checks: sorted } : { tone: 'idle', text: bridge?.short && bridge.tone === 'idle' ? bridge.short : 'Not published', checks: sorted };
   }
   if (f.publishing) return { tone: 'idle', text: 'Publishing…', checks: sorted };
-  // UNKNOWN IS NEVER GREEN (E1): a command an output has not confirmed yet reads grey.
-  const confirming = sorted.find((c) => c.key === 'confirm' && c.tone === 'idle');
+  // UNKNOWN IS NEVER GREEN (E1): a command an output has not confirmed yet reads grey. The grey
+  // wait of a normal Take is the exception for the header only: it keeps its word and colour and
+  // the panel lists the wait, so the header changes only when the operator needs to look; amber
+  // and red still replace it at their thresholds (#3417).
+  const confirming = sorted.find((c) => c.key === 'confirm' && c.tone === 'idle' && !c.quiet);
   if (confirming) return { tone: 'idle', text: confirming.short, checks: sorted };
   // Green needs a renderer that answers: a browser renderer reporting, or this production's own
   // renderer on its CasparCG slot reporting. The Bridge answering alone is not Ready.
   const connected = checks.find((c) => (c.key === 'outputs' || c.key === 'slot') && c.tone === 'ok');
   if (connected) return { tone: 'ok', text: connected.key === 'outputs' ? connected.short : 'Ready', checks: sorted };
-  const quiet = sorted.find((c) => c.tone === 'idle' && c.key !== 'production');
+  const quiet = sorted.find((c) => c.tone === 'idle' && c.key !== 'production' && !c.quiet);
   if (quiet) return { tone: 'idle', text: quiet.short, checks: sorted };
   return { tone: 'idle', text: bridge?.tone === 'ok' ? 'Graphics not connected' : 'Not connected', checks: sorted };
 }

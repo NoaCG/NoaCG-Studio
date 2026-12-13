@@ -74,6 +74,25 @@ export interface ConfirmLine {
   short: string;
   /** The panel's line. */
   label: string;
+  /** The grey wait of an owed Take (sent or placing, before amber): the panel lists it and the
+   *  header keeps its word and colour, so a normal Take never flickers it (#3417). */
+  quiet?: true;
+}
+
+const QUIET = { quiet: true } as const;
+
+/** Whether a grey wait is a normal Take's (#3417), so the header may keep its word: the output has
+ *  reached the seed (what was on air when the page opened or republished), and a press of `graphic`
+ *  this page learned of under 5 s ago, after `from`, at or after `held`,
+ *  is behind it. Anything else (the seed, a restart's redraw, a press older than 5 s) keeps the
+ *  header grey: unknown is never green (E1). */
+function takeWait(owed: readonly Owed[], p: number, now: number, at: { graphic: string; held: number; from?: number }): boolean {
+  if (owed.some((o) => o.graphic === null && p < o.at)) return false;
+  return owed.some((o) => o.graphic !== null
+    && o.graphic === at.graphic
+    && o.at >= at.held
+    && o.learnedAt >= (at.from ?? -Infinity)
+    && now - o.learnedAt < CONFIRM_AMBER_MS);
 }
 
 const rank: Record<ConfirmTone, number> = { bad: 3, warn: 2, idle: 1, ok: 0 };
@@ -90,7 +109,7 @@ const REASONS: Record<string, string> = {
 };
 
 /** What one entry of an output's `h` says about a position it covers. */
-function heldLine(output: string, graphic: string, entry: HeldEntry): ConfirmLine {
+function heldLine(output: string, graphic: string, entry: HeldEntry, taken: boolean): ConfirmLine {
   const kind = entry[1];
   if (kind === 'failed') {
     const why = REASONS[entry[2] || ''] || 'it did not run';
@@ -98,7 +117,7 @@ function heldLine(output: string, graphic: string, entry: HeldEntry): ConfirmLin
   }
   if (kind === 'placing') {
     // W1's measurement, capped at 2 s: not run yet, nothing wrong.
-    return { tone: 'idle', output, graphic, short: 'Confirming…', label: `${graphic}: placing on ${output}` };
+    return { tone: 'idle', output, graphic, short: 'Confirming…', label: `${graphic}: placing on ${output}`, ...(taken ? QUIET : {}) };
   }
   if (kind === 'late') {
     return { tone: 'warn', output, graphic, short: 'Updating outputs', label: `${graphic}: loading on ${output}, it will appear without its entrance` };
@@ -169,7 +188,7 @@ export function confirmLines(input: {
     // keeps green away whether or not this page saw the command (a page opened mid-hold owes only
     // its seed).
     if (run) {
-      for (const graphic of Object.keys(run.h)) lines.push(heldLine(out.name, graphic, run.h[graphic]));
+      for (const graphic of Object.keys(run.h)) lines.push(heldLine(out.name, graphic, run.h[graphic], takeWait(input.owed, run.p, input.now, { graphic, held: run.h[graphic][0] })));
     }
     // The oldest position it has not received decides by its age.
     let oldest: Owed | null = null;
@@ -195,7 +214,7 @@ export function confirmLines(input: {
             : { tone: 'warn', output: out.name, graphic: oldest.graphic, short: `Waiting for ${out.name}`, label: `${out.name} has not confirmed ${what} (${secs(age)})` },
         );
       } else {
-        lines.push({ tone: 'idle', output: out.name, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${out.name}` });
+        lines.push({ tone: 'idle', output: out.name, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${out.name}`, ...(oldest.graphic !== null && takeWait(input.owed, run ? run.p : -Infinity, input.now, { graphic: oldest.graphic, held: oldest.at }) ? QUIET : {}) });
       }
     }
   }
@@ -258,7 +277,7 @@ function settledLines(lines: ConfirmLine[], out: ConfirmOutput, owed: readonly O
       lines.push(
         age >= PLACING_AMBER_MS
           ? { tone: 'warn', output: out.name, graphic: null, short: 'Updating outputs', label: `${what}: loading on ${out.name}` }
-          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}` },
+          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}`, ...(placingTake(run, owed, now, Math.max(mark.since, mark.settled ?? 0)) ? QUIET : {}) },
       );
     } else {
       const label = k === 'late' ? `${what}: loading on ${out.name}, it will appear without its entrance` : `${what}: loading on ${out.name}`;
@@ -274,16 +293,24 @@ function settledLines(lines: ConfirmLine[], out: ConfirmOutput, owed: readonly O
   let worst: ConfirmLine | null = null;
   for (const o of owed) {
     if (run.p >= o.at) continue;
-    const line = ageLine(out.name, o, now - Math.max(o.learnedAt, from), presenceJoined);
-    if (!worst || TONE_RANK[line.tone] > TONE_RANK[worst.tone]) worst = line;
+    const line = ageLine(out.name, o, now - Math.max(o.learnedAt, from), presenceJoined, o.graphic !== null && takeWait(owed, run.p, now, { graphic: o.graphic, held: o.at, from }));
+    // On a tie the line that is not quiet decides, so a quiet Take never hides an unconfirmed seed.
+    if (!worst || TONE_RANK[line.tone] > TONE_RANK[worst.tone] || (line.tone === worst.tone && worst.quiet && !line.quiet)) worst = line;
   }
   if (worst) lines.push(worst);
+}
+
+/** A combined placing line is quiet only when every graphic it waits on is a fresh Take: one
+ *  redraw beside a press keeps the header grey (E1). */
+function placingTake(run: RunReport, owed: readonly Owed[], now: number, from: number): boolean {
+  const held = Object.keys(run.h);
+  return held.length > 0 && held.every((g) => takeWait(owed, run.p, now, { graphic: g, held: run.h[g][0], from }));
 }
 
 const TONE_RANK: Record<ConfirmTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
 
 /** A position not received, by its age (section 6). */
-function ageLine(output: string, oldest: Owed, age: number, presenceJoined: boolean): ConfirmLine {
+function ageLine(output: string, oldest: Owed, age: number, presenceJoined: boolean, quiet: boolean): ConfirmLine {
   const seed = oldest.graphic === null;
   const amber = seed ? SEED_AMBER_MS : CONFIRM_AMBER_MS;
   const red = seed ? SEED_RED_MS : CONFIRM_RED_MS;
@@ -296,5 +323,5 @@ function ageLine(output: string, oldest: Owed, age: number, presenceJoined: bool
       ? { tone: 'warn', output, graphic: null, short: `${output} cannot confirm`, label: `${output} has not confirmed ${what}, and this page cannot hear the outputs right now` }
       : { tone: 'warn', output, graphic: oldest.graphic, short: `Waiting for ${output}`, label: `${output} has not confirmed ${what} (${secs(age)})` };
   }
-  return { tone: 'idle', output, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${output}` };
+  return { tone: 'idle', output, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${output}`, ...(!seed && quiet ? QUIET : {}) };
 }
