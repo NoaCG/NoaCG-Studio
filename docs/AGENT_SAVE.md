@@ -22,8 +22,10 @@ on air.
   `0050`); the plaintext is returned exactly once by `redeem` and lives on the CLI's disk.
 - **Scope.** A key carries a list of permissions (`src/entitlements/permissions.ts`). Every key
   carries `graphics:create` - it can put a graphic in the library - and, when its consent listed
-  it, `productions:create`, which lets a set delivery make a new production of its graphics (§11).
-  Nothing else: not read the library, not change or publish a production, not use AI, not delete.
+  it, `productions:create`, which lets a set delivery make a new production of its graphics, and
+  `productions:edit`, which lets it add them to an existing production as new cues, Off (§11).
+  Nothing else: not read the library, not change a cue already there, not publish a production,
+  not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
 - **`permits(principal, key)`** asks two questions, both required: the credential carries the
   permission (a session carries all, a key its list), AND the account's entitlement allows the
@@ -456,6 +458,43 @@ plays them)"). A key minted without it, every key from before it existed include
 `graphics:create`; its production request is refused with 403 before anything is written, saying
 to log in again or save library-only. A connector grant does not carry it. It makes new
 productions only: it cannot add to, change, publish or play an existing one.
+
+**Adding to an existing production** (#3429, migration 0144). The same `--production` (and the
+request's `production.name`) first names one of the caller's own personal productions: by its id,
+or by its name, trimmed and ignoring case. One match ADDS the set to it, with
+`productions:edit` on the credential (`noacg login` asks for both production lines in one consent,
+`scopes=productions:create,productions:edit`; a key without it is refused with 403, nothing
+written, saying to log in again). No match by name makes a new production as above. Refused with
+nothing written: an id that matches none of the caller's productions, a name several of them share
+(the refusal lists their ids), a team production (an add never writes a team record), `first` with
+nothing to add to, a `--layer` the production already uses, and an add after a last graphic cue
+timed to take the next cue (the new cue would air when that timer ends: `--first` is offered).
+
+```
+ -> POST /api/me/graphic-sets { graphics: [...], production: { name: <existing name or id>, layers?, cues?, first?: true } }
+    201 { ..., production: { id, name: <its stored name>, url, added: true }, receipt }
+    receipt resources: the graphics, then { kind: 'production', state: 'saved', added: true }
+```
+
+The add (`addedToProduction` in `src/model/productionDelivery.ts`) is the studio's own add: a pool
+entry per graphic under a name free in the production, on the layer asked or the next free one from
+20, stamped (`designAt` = `savedAt`), and one cue per graphic (or the request's rundown rows), last,
+or first with `--first`. `agent_deliver_into_production` (0144) appends them to the stored record
+in the same transaction as the set, under a row lock and a compare-and-swap on the stored
+`updatedAt` the API read; a device that saved in between moves it, and the API builds the add
+again over the newer record (three tries, then "send the same request again"). Only `graphics`,
+`cues` and `updatedAt` change; the new `updatedAt` is the server's clock, or one millisecond after
+a stored one from a clock running ahead. A device holding the production merges the add with its
+own edits on its next sync from its kept merge base (#2562), as it does for two devices; without
+a base it keeps its edit as a conflicted copy, as for two devices.
+
+**What reaches air.** The add writes the saved record only: no publication, no live cue, no
+`control_*` row, so nothing is taken, published or put on air by it, and the new cues start Off. A
+published production's open page then does what it does for any graphic added by hand: with
+automatic updates on it publishes the new revision, and with them off it puts new graphics on the
+outputs beside what is running (live-production-reliability P2). Either way the cue waits for the
+operator's Take. An operation that already delivered replays as it was made (an add or a new
+production, `agent_deliveries.production_added`) before any name is looked up again.
 
 **The same delivery, installed again.** Every record `noacg save` delivers carries its ITEM
 IDENTITY (`origin.item`, the graphic's source digest), and `noacg pack` writes the same identity on

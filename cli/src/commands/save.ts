@@ -18,12 +18,18 @@
 // ready to open, with no Install step. It needs a key consented to make productions (`noacg login`
 // asks for it); a graphics-only key is refused before anything is saved and told so.
 //
+// AN EXISTING PRODUCTION (#3429): when `--production` names one of the account's own productions, by
+// its id or its name, the graphics are ADDED to it instead - one cue each, last in the rundown (first
+// with `--first`), starting Off. Nothing is taken, published or put on air by the save. It needs the
+// key's "add to productions" line (`productions:edit`, which `noacg login` asks for); a name that
+// matches no production makes a new one as above.
+//
 // Every library record carries its ITEM IDENTITY (`origin.item`, the graphic's source digest), the
 // same one `noacg pack` writes on the graphic's package entry, so installing a package of a graphic
 // a save already delivered pools that record instead of saving it twice.
 //
-// Vocabulary: SAVE = the library, and with `--production` a new production. It never publishes or
-// airs anything.
+// Vocabulary: SAVE = the library, and with `--production` a production (a new one, or new cues in an
+// existing one). It never publishes or airs anything.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -59,8 +65,8 @@ export interface SaveOutcome {
   name?: string;
   /** Every graphic saved, in the order given. */
   graphics?: SavedGraphic[];
-  /** The production the same delivery made, when one was asked for. */
-  production?: { id: string; name: string; url: string };
+  /** The production the same delivery made, when one was asked for - or added to (`added`). */
+  production?: { id: string; name: string; url: string; added?: true };
   /** With a production: how the operator takes it to air, for the player when it was named. */
   nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
@@ -88,7 +94,7 @@ export interface SaveOptions {
   folder?: string;
   bench?: boolean;
   houseContract?: boolean;
-  /** Also make a new production of the set (§11). */
+  /** Also add the set to an existing production of the account's, or make a new one (§11). */
   production?: ProductionRequest;
   /** The player the production goes to air in, for the next steps; every route when absent. */
   player?: Player;
@@ -110,7 +116,7 @@ export function saveArgsProblem(
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;
   const production = opts.production;
   if (production) {
-    if (!production.name.trim()) return `${names.production} needs the production's name.`;
+    if (!production.name.trim()) return `${names.production} needs the production's name or id.`;
     if ((production.layers?.length ?? 0) > inputs.length || production.layers?.some((l) => !Number.isInteger(l) || l < 1 || l > 100)) {
       return `${names.layer} gives each graphic's layer, a whole number from 1 to 100, in the order the packages are given.`;
     }
@@ -179,7 +185,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
-    return { ok: false, reason: 'no-production', operationId, receipt: sent.receipt, error: `Not saved: the NoaCG at ${origin} cannot make a production in a delivery yet. Save without --production for the library only, or send it with \`noacg pack --save\` to install on Home.`, ...reports };
+    return { ok: false, reason: 'no-production', operationId, receipt: sent.receipt, error: `Not saved: the NoaCG at ${origin} cannot make a production, or add to one, in a delivery yet. Save without --production for the library only, or send it with \`noacg pack --save\` to install on Home.`, ...reports };
   }
   if (!sent.ok && sent.reason === 'unsupported' && docs.length === 1) {
     const old = await saveOneTheOldWay(origin, found.key, operationId, inputs[0], names[0], docs[0], reports);
@@ -233,8 +239,9 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const error = `This set was saved earlier under operation ${operationId}, and ${gone}, so it is not all there.${kept}`;
     return { ...outcome, ok: false, reason: 'deleted', error };
   }
-  // All there: a production comes with the operator's steps to air.
-  return outcome.production ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
+  // All there: a new production comes with the operator's steps to air. One added to is the
+  // operator's already, set up the way they run it.
+  return outcome.production && !outcome.production.added ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
 }
 
 /** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes
@@ -295,9 +302,18 @@ export function describeSave(outcome: SaveOutcome): string[] {
   const graphics = outcome.graphics ?? [];
   const lines: string[] = [];
   const production = outcome.production;
+  const count = graphics.length === 1 ? '1 graphic' : `${graphics.length} graphics`;
   if (outcome.replayed) lines.push(`Already saved under this operation - nothing new was saved, and these are the same ${production ? 'graphics and production' : 'graphics'}:`);
   if (graphics.length <= 1 && !outcome.replayed && !production) return [`Saved "${outcome.name ?? graphics[0]?.name}".`, ...describeReceipt(outcome.receipt)];
-  if (!outcome.replayed) lines.push(production ? `Saved ${graphics.length === 1 ? '1 graphic' : `${graphics.length} graphics`} and the production "${production.name}" in one delivery:` : `Saved ${graphics.length} graphics in one delivery:`);
+  if (!outcome.replayed) {
+    lines.push(
+      production?.added
+        ? `Saved ${count} to the library and added ${graphics.length === 1 ? 'it' : 'them'} to the production "${production.name}" as new cues, Off:`
+        : production
+          ? `Saved ${count} and the production "${production.name}" in one delivery:`
+          : `Saved ${graphics.length} graphics in one delivery:`,
+    );
+  }
   if (production) {
     const state = outcome.receipt.resources.find((r) => r.kind === 'production')?.state;
     lines.push(`- production "${production.name}" -> ${production.url}${state && state !== 'saved' ? ` (${state})` : ''}`);
@@ -313,6 +329,9 @@ export function describeSave(outcome: SaveOutcome): string[] {
   lines.push(`Operation ${outcome.receipt.operationId}.`);
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
+  // Said as it is: the save takes nothing to air, but a published production's open page puts a new
+  // graphic on its outputs, ready to Take, as it does for one the operator adds by hand.
+  if (production?.added) lines.push('Nothing was taken or put on air. If the production is published and open, the new cues are ready on its outputs for the operator to Take.');
   return lines;
 }
 
@@ -320,13 +339,14 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
   refuseBareFlags(args, ['production', 'rundown', 'layer', 'player']);
+  const first = flagBool(args, 'first', false);
   const productionName = flagString(args, 'production');
   const rundownFile = flagString(args, 'rundown');
   const playerName = flagString(args, 'player');
   // As `pack` reads it: one number is the first graphic's layer, the rest counting up.
   const listed = flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n));
   const layers = listed.length === 1 ? inputs.map((_, i) => listed[0] + i) : listed;
-  if ((rundownFile || layers.length || playerName !== undefined) && productionName === undefined) throw new UsageError('--rundown, --layer and --player describe a production: add --production "<its name>".');
+  if ((rundownFile || layers.length || playerName !== undefined || first) && productionName === undefined) throw new UsageError('--rundown, --layer, --player and --first describe a production: add --production "<its name or id>".');
   const opts: SaveOptions = {
     name: flagString(args, 'name'),
     folder: flagString(args, 'folder'),
@@ -334,7 +354,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     houseContract: flagBool(args, 'house-contract', true),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
-      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}) } }
+      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}), ...(first ? { first: true as const } : {}) } }
       : {}),
   };
   // Every input must exist BEFORE the browser starts. `save` takes several packages, so a stray

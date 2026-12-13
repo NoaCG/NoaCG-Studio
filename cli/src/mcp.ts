@@ -70,7 +70,7 @@ const ARGUMENTS = {
   topic: arg(z.string(), 'skill, or a topic it names'),
   folder: arg(z.string(), 'a library folder'),
   rundown: arg(z.array(z.record(z.string(), z.unknown())), '[{graphic,label,values}]'),
-  production: arg(z.string(), 'make a production too'),
+  production: arg(z.string(), 'production name or id'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
   share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see the skill's references/share.md"),
@@ -289,7 +289,7 @@ async function save(input: Input): Promise<Result> {
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
-  if (input.rundown && input.production === undefined) throw new UsageError('"rundown" describes a production: add "production" (its name).');
+  if (input.rundown && input.production === undefined) throw new UsageError('"rundown" describes a production: add "production" (its name or id).');
   const production = input.production !== undefined
     ? { name: input.production, ...(input.rundown ? { cues: rundownFrom(input.rundown, 'rundown') } : {}) }
     : undefined;

@@ -82,7 +82,7 @@ export default function AgentAccessConsent({ params }: { params: URLSearchParams
 
 /** What the title asks for: the library alone, or productions too when the tool asked for that line. */
 function consentAsk(request: AgentAccessRequest): string {
-  return request.permissions.includes('productions:create')
+  return request.permissions.includes('productions:create') || request.permissions.includes('productions:edit')
     ? 'to save graphics and productions to your NoaCG account'
     : 'to save graphics to your NoaCG library';
 }

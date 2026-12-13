@@ -27,10 +27,21 @@
 // The production joins the payload hash, so the same graphics without it, or with another
 // production, are another delivery. Without `production` the door is exactly the library door it
 // was: a library-only set never makes a production. Nothing here publishes or plays anything.
+//
+// AN EXISTING PRODUCTION (#3429, migration 0144). The same `production.name` first names one of the
+// caller's own productions: its id, or its name (trimmed, ignoring case). One match ADDS the set to
+// it - a pool entry per graphic and their cues, last in the rundown or first with `first: true`,
+// starting Off (model/productionDelivery.ts `addedToProduction`) - and needs `productions:edit`. No
+// match by name makes a new production as above. An id that matches nothing, a name several of the
+// caller's productions share, and a team production are refused with nothing written: an add never
+// guesses, and never writes a team record (its compare-and-swap is the studio's). The add writes the
+// saved record only; nothing is taken, published or put on air by it. An operation that already
+// delivered replays through the function that made it, before any of this is looked up again, so a
+// resent request never changes meaning because a production of that name exists by now.
 
 import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
+import { agentAccessConfigured, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore, type StoredProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
 import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
@@ -39,7 +50,7 @@ import { buildReceipt, graphicLink, isUuid, productionLink, type DeliveryReceipt
 import { productionRequestShape } from './packageShape.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import type { GraphicDocBase } from '../../../src/model/graphicDoc.js';
-import { deliveredProduction, type ProductionRequest } from '../../../src/model/productionDelivery.js';
+import { addedToProduction, deliveredProduction, type ProductionRequest } from '../../../src/model/productionDelivery.js';
 import { randomUUID } from 'node:crypto';
 
 /** At most this many graphics in one set: a pack's own cap (packageShape.ts), so any pack's
@@ -52,8 +63,8 @@ export interface SetResponse {
   replayed: boolean;
   /** In the order they were sent. */
   graphics: Array<{ id: string; name: string; url: string }>;
-  /** The production the delivery made, when it named one (§11). */
-  production?: { id: string; name: string; url: string };
+  /** The production the delivery made, when it named one (§11) - or added to (`added`). */
+  production?: { id: string; name: string; url: string; added?: true };
   receipt: DeliveryReceipt;
 }
 
@@ -79,6 +90,12 @@ export function payloadHash(docs: GraphicDocBase[], production?: ProductionReque
 
 const refusedSet = (reason: string): Response => apiError('invalid', `${reason} Nothing was saved.`, 400);
 
+/** How many times an add reads the production again when a device saved it in between. */
+const ADD_ATTEMPTS = 3;
+
+const NO_PRODUCTION_SCOPE = 'This key may save graphics to the library but not make productions. Nothing was saved. Run `noacg login` again and allow productions, or save without a production to put the graphics in the library only.';
+const NO_EDIT_SCOPE = 'This key may not add graphics to an existing production. Nothing was saved. Run `noacg login` again and allow adding to productions, or name a new production to make one.';
+
 export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: Request): Promise<Response> } {
   const configured = deps.configured ?? agentAccessConfigured;
   const now = deps.now ?? (() => new Date());
@@ -95,6 +112,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
       if (ip) return apiError('rate_limited', 'Too many requests - slow down.', 429, {}, { 'retry-after': String(ip.retryAfterSec) });
 
       let wantsProduction = false;
+      let wantsAdd = false;
       try {
         const principal = await resolvePrincipal(req, { store: deps.store, configured });
         if (!principal.userId) {
@@ -136,41 +154,97 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           docs.push(libraryRecord(shaped.doc, at, deps.uuid?.()));
         }
         // The production destination, checked as completely as the records, and only for a
-        // credential that was consented to make productions.
+        // credential that was consented to make productions or add to them.
         const asked = (body as { production?: unknown }).production;
         let request: ProductionRequest | undefined;
         if (asked !== undefined && asked !== null) {
-          if (!permits(principal, 'productions:create')) {
-            return apiError(
-              'forbidden',
-              'This key may save graphics to the library but not make productions. Nothing was saved. Run `noacg login` again and allow productions, or save without a production to put the graphics in the library only.',
-              403,
-            );
-          }
+          if (!permits(principal, 'productions:create') && !permits(principal, 'productions:edit')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
           const shaped = productionRequestShape(asked, docs.map((d) => d.name));
           if (!shaped.ok) return refusedSet(shaped.reason);
           request = shaped.request;
           wantsProduction = true;
         }
         const mint = deps.uuid ?? randomUUID;
-        const production = request
-          ? (() => {
-              const id = mint();
-              const record = deliveredProduction({ id, at, request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
-              return { id, name: record.name, body: record };
-            })()
-          : undefined;
-
         const store = storeOf();
         const keyId = principal.keyId ?? null;
+        const hash = payloadHash(docs, request);
+        const set = { userId: principal.userId, keyId, operationId, payloadHash: hash, docs };
+
+        // Which production, and how: an operation that already delivered says so itself (replayed
+        // as it was made); otherwise the name is looked up among the caller's productions.
+        let target: StoredProduction | null = null;
+        let replayAdd = false;
+        if (request) {
+          const prior = (await store.findDeliveries(principal.userId, operationId, keyId)).filter((d) => d.operationId === operationId && d.kind === 'graphic' && d.position != null);
+          if (prior.length) {
+            replayAdd = prior.some((d) => d.productionAdded);
+          } else {
+            const found = await store.findProductions(principal.userId, request.name);
+            if (found.team.length) {
+              return apiError('invalid', `"${request.name}" is a team production. Adding to a team production from an agent is not possible yet: add the graphics in the studio, or name a production of your own. Nothing was saved.`, 400);
+            }
+            if (found.personal.length > 1) {
+              return apiError('duplicate', `${found.personal.length} of your productions are named "${request.name}" (${found.personal.map((p) => p.id).join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
+            }
+            target = found.personal[0] ?? null;
+            if (!target && isUuid(request.name.trim().toLowerCase())) {
+              return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
+            }
+            if (!target && request.first) {
+              return refusedSet(`\`first\` places cues in an existing production, and no production of yours is named "${request.name}".`);
+            }
+          }
+        }
+        const adding = replayAdd || target !== null;
+        if (request && adding && !permits(principal, 'productions:edit')) return apiError('forbidden', NO_EDIT_SCOPE, 403);
+        if (request && !adding && !permits(principal, 'productions:create')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
+
         const accountLookup = accountFor(store, principal.userId);
-        const delivered = await store.deliverGraphicSet({ userId: principal.userId, keyId, operationId, payloadHash: payloadHash(docs, request), docs, ...(production ? { production } : {}) });
+        let delivered: Awaited<ReturnType<AgentAccessStore['deliverGraphicSet']>>;
+        let productionName = request?.name ?? '';
+        if (request && adding) {
+          wantsAdd = true;
+          if (replayAdd) {
+            delivered = await store.deliverIntoProduction({ ...set, into: null });
+          } else {
+            // Built over the record as read, written only over that same record: a device that saved
+            // in between moves it, and the add is built again over the newer one.
+            let attempt = 0;
+            for (;;) {
+              const production = target!;
+              const addition = addedToProduction({ show: production.body, at: now().toISOString(), request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
+              if (!addition.ok) return refusedSet(addition.reason);
+              try {
+                const expected = typeof production.body.updatedAt === 'string' ? production.body.updatedAt : null;
+                delivered = await store.deliverIntoProduction({ ...set, into: { id: production.id, expected, updatedAt: addition.updatedAt, graphics: addition.graphics, cues: addition.cues, first: addition.first } });
+                break;
+              } catch (e) {
+                if (!(e instanceof ProductionMoved) || ++attempt >= ADD_ATTEMPTS) throw e;
+                target = await store.readProduction(principal.userId, production.id);
+                if (!target) throw new ProductionMissing('gone since it was read');
+              }
+            }
+          }
+        } else {
+          const production = request
+            ? (() => {
+                const id = mint();
+                const record = deliveredProduction({ id, at, request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
+                return { id, name: record.name, body: record };
+              })()
+            : undefined;
+          delivered = await store.deliverGraphicSet({ ...set, ...(production ? { production } : {}) });
+        }
         if (delivered.outcome === 'conflict') {
           return apiError(
             'conflict',
             `Operation ${operationId} already delivered different graphics, or was sent by another credential. Nothing was saved. Send new graphics under a new operation; \`noacg status ${operationId}\` shows the first delivery.`,
             409,
           );
+        }
+        // The production's own name, as stored, when the delivery added to it.
+        if (delivered.added && delivered.productionId) {
+          productionName = target?.name || (await store.readProduction(principal.userId, delivered.productionId))?.name || productionName;
         }
         const replayed = delivered.outcome === 'replayed';
         const origin = new URL(req.url).origin;
@@ -184,7 +258,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           operationId,
           deployment: origin,
           account: await accountLookup,
-          rows: delivered.ids.map((id, i) => ({ kind: 'graphic' as const, resourceId: id, state: 'saved' as const, productionId, present: present[i], productionPresent })),
+          rows: delivered.ids.map((id, i) => ({ kind: 'graphic' as const, resourceId: id, state: 'saved' as const, productionId, productionAdded: delivered.added === true, present: present[i], productionPresent })),
           verified: false,
           checkedAt: now().toISOString(),
         });
@@ -192,15 +266,21 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           operationId,
           replayed,
           graphics: delivered.ids.map((id, i) => ({ id, name: docs[i]?.name ?? '', url: graphicLink(origin, id) })),
-          ...(productionId && request ? { production: { id: productionId, name: request.name, url: productionLink(origin, productionId) } } : {}),
+          ...(productionId && request ? { production: { id: productionId, name: productionName, url: productionLink(origin, productionId), ...(delivered.added ? { added: true as const } : {}) } } : {}),
           receipt,
         };
         return json(response, replayed ? 200 : 201);
       } catch (e) {
         // The code is here before its migration: answer as a deployment without the door, which a
         // CLI saving one graphic meets by using the single save door instead.
+        if (e instanceof ProductionMissing) {
+          return apiError('invalid', 'That production is no longer one of yours to add to: it was deleted or moved to a team since. Nothing was saved.', 400);
+        }
+        if (e instanceof ProductionMoved) {
+          return apiError('busy', 'The production kept changing while the graphics were being added. Nothing was saved. Send the same request again.', 400);
+        }
         if (e instanceof SetDoorUnavailable) {
-          const what = wantsProduction ? 'make a production in a delivery' : 'take a set of graphics in one delivery';
+          const what = wantsAdd ? 'add graphics to an existing production' : wantsProduction ? 'make a production in a delivery' : 'take a set of graphics in one delivery';
           return apiError('not_found', `This NoaCG cannot ${what} yet. Nothing was saved.`, 404);
         }
         console.error('[agent-set]', e instanceof Error ? e.message : e);

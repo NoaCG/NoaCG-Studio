@@ -33,6 +33,9 @@ export interface DeliveredPoolEntry {
   name: string;
   type: TemplateType;
   savedAt: string;
+  /** The copy's design stamp (live-publishing G1): set equal to `savedAt` on an add to an existing
+   *  production, so the copy reads as stamped, as the studio's own add writes it. */
+  designAt?: string;
   template: SpxTemplate;
   graphicId: string;
   layer: number;
@@ -66,12 +69,16 @@ export interface DeliveredCue {
   note?: string;
 }
 
-/** What a delivery asks for: a new production of this name, optionally with each graphic's layer
- *  (in the delivery's order) and an ordered rundown. */
+/** What a delivery asks for: a production of this name (an existing one of the account's, by name
+ *  or id, or else a new one), optionally with each graphic's layer (in the delivery's order) and an
+ *  ordered rundown. `first`, only on an add to an existing production: the new cues go at the top of
+ *  its rundown instead of the bottom. Present only when true, so the hash of every request made
+ *  before it existed stays the same. */
 export interface ProductionRequest {
   name: string;
   layers?: number[];
   cues?: DeliveredCue[];
+  first?: true;
 }
 
 /** A library record the same delivery saves: its id, name and template. */
@@ -163,6 +170,125 @@ export function deliveredProduction(input: {
     outputSetup: { v: 1, destinations: [] },
     updatedAt: at,
   };
+}
+
+// ── Added to an existing production (#3429) ────────────────────────────────────────────────
+
+/** A stored production, as much of it as an add reads. Everything else in the record is carried
+ *  over untouched by the database function, which changes only `graphics`, `cues` and `updatedAt`. */
+export interface ExistingProduction {
+  name?: unknown;
+  updatedAt?: unknown;
+  graphics?: ReadonlyArray<{ name?: unknown; layer?: unknown }>;
+  cues?: ReadonlyArray<{ id?: unknown; label?: unknown; source?: unknown; auto?: { after?: unknown; then?: unknown } | null }>;
+}
+
+/** What an add writes: the pool entries and cues to put in, where the cues go, and the record's new
+ *  `updatedAt`. Or the reason it cannot be added, with nothing written. */
+export type ProductionAddition =
+  | { ok: true; graphics: DeliveredPoolEntry[]; cues: DeliveredCueRow[]; first: boolean; updatedAt: string }
+  | { ok: false; reason: string };
+
+/** The lowest name not taken (model/poolIdentity.ts `freeName`, repeated here: this file imports no
+ *  values, so the server typechecks it alone). */
+function freePoolName(taken: Set<string>, base: string): string {
+  let name = base;
+  for (let n = 2; taken.has(name); n += 1) name = `${base} ${n}`;
+  return name;
+}
+
+/** A graphic cue (model/controlCue.ts `cueKind`: no `source`). */
+const isGraphicCue = (cue: { source?: unknown }): boolean => cue.source === undefined;
+
+/** The production's new revision stamp: the server's clock, but always after the stored one, as a
+ *  team save stamps (migration 0117). A device whose clock runs ahead may have stored a later time,
+ *  and a stamp before it would read as an older revision to every page comparing them. */
+export function nextUpdatedAt(stored: unknown, now: string): string {
+  const before = typeof stored === 'string' ? Date.parse(stored) : NaN;
+  const at = Date.parse(now);
+  return Number.isFinite(before) && before >= at ? new Date(before + 1).toISOString() : new Date(at).toISOString();
+}
+
+/**
+ * The pool entries and cues that add a delivery's graphics to an EXISTING production, under the
+ * studio's own add rules (model/shows.ts `addGraphicToShow`): a pool name free against every name the
+ * production holds (each delivery saves new library records, so a same-named graphic is another
+ * graphic, never a replacement), a layer the request names if it is free, else the next free number
+ * from 20 up, the design stamp equal to the save stamp, and one cue per graphic seeded from its field
+ * defaults (or the request's rundown rows, then a default row for a graphic it never names). The cues
+ * go last, or first with `first`.
+ *
+ * Refused, with nothing written: a layer the production already uses (two graphics on one layer put
+ * each other off air), and a place after a timed graphic cue whose end takes the next cue - the new
+ * cue would then go on air when that timer ends, with nobody pressing anything.
+ */
+export function addedToProduction(input: {
+  show: ExistingProduction;
+  at: string;
+  request: ProductionRequest;
+  graphics: DeliveredGraphic[];
+  mintId: () => string;
+}): ProductionAddition {
+  const { show, request, graphics, mintId } = input;
+  const pool = Array.isArray(show.graphics) ? show.graphics : [];
+  const rows = Array.isArray(show.cues) ? show.cues : [];
+  const used = new Set<number>();
+  for (const g of pool) if (typeof g?.layer === 'number' && Number.isInteger(g.layer)) used.add(g.layer);
+  const asked = request.layers ?? [];
+  const busy = asked.find((l, i) => used.has(l) || asked.indexOf(l) !== i);
+  if (busy !== undefined) {
+    return { ok: false, reason: `Layer ${busy} is already taken in this production${used.has(busy) ? '' : ' by another graphic of this delivery'}: two graphics on one layer put each other off air. Choose a free layer, or leave the layer out to take the next free one.` };
+  }
+  const first = request.first === true;
+  if (!first) {
+    const lastGraphic = [...rows].reverse().find((c) => c && isGraphicCue(c));
+    const then = lastGraphic?.auto?.then;
+    if (lastGraphic && typeof lastGraphic.auto?.after === 'number' && (then === 'next' || then === 'out-next')) {
+      const label = typeof lastGraphic.label === 'string' && lastGraphic.label.trim() ? `"${lastGraphic.label.trim()}"` : 'its last graphic cue';
+      return { ok: false, reason: `The production's last graphic cue ${label} takes the next cue by itself when its timer ends, so a cue added after it would go on air with nobody pressing anything. Add it at the top instead (\`--first\`), or change that cue's timing in the studio.` };
+    }
+  }
+
+  const at = nextUpdatedAt(show.updatedAt, input.at);
+  for (const layer of asked) used.add(layer);
+  const taken = new Set<string>();
+  for (const g of pool) if (typeof g?.name === 'string') taken.add(g.name);
+  const entries: DeliveredPoolEntry[] = graphics.map((g, i) => {
+    const name = freePoolName(taken, g.name);
+    taken.add(name);
+    const layer = asked[i] ?? freeLayer(used);
+    used.add(layer);
+    return {
+      id: mintId(),
+      name,
+      type: g.template.type,
+      savedAt: at,
+      designAt: at,
+      template: name === g.template.name ? g.template : { ...g.template, name },
+      graphicId: g.id,
+      layer,
+    };
+  });
+  // The rundown names graphics by the names they are saved under, which a taken pool name changed.
+  const byName = new Map(graphics.map((g, i) => [g.name, { entry: entries[i], template: graphics[i].template }]));
+  const cue = (sourceId: string, template: SpxTemplate, label: string, values?: Record<string, string>, note?: string): DeliveredCueRow => ({
+    id: mintId(),
+    sourceId,
+    label,
+    values: { ...seedValues(template), ...(values ?? {}) },
+    ...(note ? { note } : {}),
+  });
+  const cues: DeliveredCueRow[] = [];
+  for (const c of request.cues ?? []) {
+    const source = byName.get(c.graphic);
+    if (!source) return { ok: false, reason: `The cue "${c.label}" names "${c.graphic}", which is not in this delivery.` };
+    cues.push(cue(source.entry.id, source.template, c.label.trim() || source.entry.name, c.values, c.note));
+  }
+  const covered = new Set((request.cues ?? []).map((c) => c.graphic));
+  graphics.forEach((g, i) => {
+    if (!covered.has(g.name)) cues.push(cue(entries[i].id, g.template, entries[i].name));
+  });
+  return { ok: true, graphics: entries, cues, first, updatedAt: at };
 }
 
 // ── The same delivery, installed again (spec AC-9) ───────────────────────────────────────────

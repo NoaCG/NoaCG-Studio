@@ -128,10 +128,24 @@ When the user asks for a SET - "graphics for my esports night", "a news package"
 fight show needs" - make each graphic with the loop above (steps 1-4, one package folder each,
 one shared look), then deliver them all with ONE `noacg save` (step 5).
 
-**A production, only when the user asks for one** (a show, a running order, "set it up to
-run"): add it to the same save. The graphics, the production, its layers and its rundown arrive
-together, ready to open, with no Install step. Ask with the brief where it goes on air (OBS, vMix,
-a browser or CasparCG) when the user has not said, and pass it as `--player`:
+**Into a production the user already has**, when they name it (or it is the one open): add the
+graphics to it in the same save. Each becomes one new cue at the end of its rundown, Off;
+nothing is taken, published or put on air:
+
+```
+noacg save ./name-strap --production "Morning Show"
+```
+
+`--production` takes the production's name or its id. `--first` puts the new cues at the top
+instead. When the user named no production and none is open, ask once: "Add these to a rundown,
+or create a new production with a rundown?" Save to the library alone only when they want just
+the graphics.
+
+**A new production**, when the user asks for one (a show, a running order, "set it up to run"):
+name it in the same save. A name that is not one of their productions makes it: the graphics,
+the production, its layers and its rundown arrive together, ready to open, with no Install step.
+Ask with the brief where it goes on air (OBS, vMix, a browser or CasparCG) when the user has not
+said, and pass it as `--player`:
 
 ```
 noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Fight Night" \
@@ -147,15 +161,20 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
   that player (every route without it), and `--json` carries them as `nextSteps`.
 - As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
+  It adds to an existing rundown at the end only; `--first` is the terminal's.
   It takes no player: its steps name every route, and your report keeps the user's.
 
 ## What the save answered, and what you report
 
 - **Saved, confirmed by reading it back**: report each graphic's link, and the production's
-  link when one was made. Only this is delivered.
-- **Refused (403): the key may save graphics but not make productions.** It was made without the
-  production line (an older login). Nothing was saved. Ask the user: run `noacg login` again
-  and allow productions in the browser, or save library-only without `--production`.
+  link when one was made or added to (`production.added` in `--json`). Only this is delivered.
+- **Refused (403): the key may not make productions, or may not add to one.** It was made without
+  that line (an older login). Nothing was saved. Ask the user: run `noacg login` again and allow
+  it in the browser, or save library-only without `--production`.
+- **Refused, nothing saved, for the production named**: several of theirs share the name (the
+  refusal lists the ids: ask which one), it is a team production (they add it in the studio), the
+  id is not one of theirs, a layer you gave is taken, or its last cue is timed to take the next
+  one by itself (a cue added after it would air on its own: offer `--first`).
 - **`no-production`** (the `reason` in `--json`): the deployment is too old to make a production.
   When it says the graphics were saved, report their links and say no production was made;
   when it says nothing was saved, offer the library-only save or the package below.

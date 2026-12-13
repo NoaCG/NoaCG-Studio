@@ -373,5 +373,7 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
       cues.push({ graphic: cue.graphic!, label: cue.label, values: cue.values, ...(cue.note ? { note: cue.note } : {}) });
     }
   }
-  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}) } };
+  if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
+  // Only when true: a request without it hashes exactly as every request before it existed.
+  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}) } };
 }

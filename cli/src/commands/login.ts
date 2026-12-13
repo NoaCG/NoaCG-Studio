@@ -11,9 +11,12 @@
 // fallback for a machine with no browser (a key minted elsewhere); `--no-browser` prints the
 // URL instead of opening it.
 //
-// The key it asks for may also MAKE PRODUCTIONS of the graphics it saves (`scopes=productions:create`,
-// `noacg save a b c --production`): the consent card lists that as its own line, so the person
-// allowing it sees it. A deployment that does not offer it mints the graphics-only key it always did.
+// The key it asks for may also MAKE PRODUCTIONS of the graphics it saves (`productions:create`,
+// `noacg save a b c --production <new name>`) and ADD them to an existing production as new cues,
+// Off (`productions:edit`, `--production <existing name or id>`), asked once in one consent
+// (`scopes=productions:create,productions:edit`): the consent card lists each as its own line, so
+// the person allowing it sees them. A deployment that does not offer one mints the key without it,
+// and the success line says what the key can do.
 //
 // "Don't allow" ends the login at once: the consent URL carries `deny=1`, which tells the page
 // this listener takes a refusal, and the page then sends `error=access_denied` to the same
@@ -166,7 +169,7 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
   consent.searchParams.set('name', name);
   consent.searchParams.set('challenge', challengeFor(verifier));
   consent.searchParams.set('deny', '1');
-  consent.searchParams.set('scopes', 'productions:create');
+  consent.searchParams.set('scopes', 'productions:create,productions:edit');
 
   // The consent page hands its code to 127.0.0.1 on THIS computer, so any browser here will do.
   // Said every time: the default browser opening is no help to somebody signed in to NoaCG in
@@ -197,8 +200,10 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
     await storeKey(origin, stored);
     out.result({ ok: true, url: origin, id: stored.id, name: stored.name, prefix: stored.prefix, createdAt: stored.createdAt, account, scopes });
     const who = account ? ` as ${accountLabel(account)}` : '';
-    const can = scopes.includes('productions:create')
-      ? "save graphics to that account's library and make productions of them; it cannot publish or play anything"
+    const makes = scopes.includes('productions:create');
+    const adds = scopes.includes('productions:edit');
+    const can = makes || adds
+      ? `save graphics to that account's library${makes ? ' and make productions of them' : ''}${adds ? `${makes ? ',' : ' and'} add them to its productions as new cues, Off` : ''}; it cannot publish or play anything`
       : "only save graphics to that account's library";
     out.say(`Logged in to ${origin}${who} - key "${stored.name}" (${stored.prefix}). The key can ${can}; revoke it any time in Settings → Account → Agent access, or with \`noacg logout\`.`);
     return EXIT_OK;

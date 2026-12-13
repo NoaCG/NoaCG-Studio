@@ -17,6 +17,8 @@ export interface ReceiptResource {
   id: string;
   state: DeliveryState;
   link: string;
+  /** A production the set was added to, rather than one the delivery made. */
+  added?: true;
 }
 
 export interface DeliveryReceipt {
@@ -151,8 +153,8 @@ export interface SetDelivered {
   replayed?: boolean;
   /** In the order sent; the names are the ones sent. */
   graphics?: Array<{ id: string; name: string; url: string }>;
-  /** The production the delivery made, when it asked for one. */
-  production?: { id: string; name: string; url: string };
+  /** The production the delivery made, or added to (`added`), when it asked for one. */
+  production?: { id: string; name: string; url: string; added?: true };
   receipt: DeliveryReceipt;
   /** `conflict`: the operation already delivered different graphics. `unsupported`: the deployment
    *  has no set door (404). `unverified`: no answer, and a readback found nothing. */
@@ -191,7 +193,7 @@ export async function deliverSetAndConfirm(
     return {
       ok: true,
       graphics: receipt.resources.filter((r) => r.kind === 'graphic').map((r, i) => ({ id: r.id, name: names[i] ?? '', url: r.link })),
-      ...(made ? { production: { id: made.id, name: productionName ?? '', url: made.link } } : {}),
+      ...(made ? { production: { id: made.id, name: productionName ?? '', url: made.link, ...(made.added ? { added: true as const } : {}) } } : {}),
       receipt,
     };
   };
