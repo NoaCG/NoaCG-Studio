@@ -1794,11 +1794,10 @@ test.describe('the control area is the one scroller', () => {
     await page.evaluate(async () => {
       const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
       const { template } = useTemplateStore.getState();
-      const one = '"title": "Timer (minutes)",\n            "value": "3"\n        }';
-      if (!template.html.includes(one)) throw new Error('the countdown definition changed shape');
-      const html = template.html.replace(
-        one,
-        '"title": "Minutes",\n            "value": "3"\n        },\n        {\n            "field": "f2",\n            "ftype": "number",\n            "title": "Seconds",\n            "value": "30"\n        }',
+      const one = /\{[^{}]*"title":\s*"Timer \(minutes\)"[^{}]*\}/;
+      if (!one.test(template.html)) throw new Error('the countdown definition changed shape');
+      const html = template.html.replace(one, (entry) =>
+        `${entry.replace('Timer (minutes)', 'Minutes')}, { "field": "f2", "ftype": "number", "title": "Seconds", "value": "30" }`,
       );
       useTemplateStore.getState().applyTemplate({ ...template, html }, { resetSampleData: true });
     });
