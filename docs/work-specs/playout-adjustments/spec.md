@@ -391,8 +391,10 @@ Rules, each one line:
 - **The graphic default is the default scope; a cue exception is explicit.** All three
   2026-10-23 cases were for the show, and the likely mistake under pressure is moving one cue
   while the next cue of the same graphic comes up in the old place. Writing a cue exception is a
-  deliberate toggle ("Only this cue") that names what it leaves ("the other 3 cues keep
-  bottom-right").
+  deliberate choice ("Only this cue") that names what it leaves ("the other 3 cues keep
+  bottom-right"). One exception (issue #3421): a cue just made by Duplicate or paste starts on
+  "Only this cue", because an operator reads a copy as a separate cue; the block says so before
+  the first change.
 - **Promotion is one saved operation.** Making a cue's exception the graphic's default writes the
   pool entry's record and clears the same properties from the cue's record in one show write,
   through one mutator. The team merge is per whole item and can split those halves (the probe
@@ -559,7 +561,8 @@ as the field grid does, and its arrow keys bind only while focus is inside the b
 PREP · EDITING PREVIEW CUE · Presenter strap (2)
  F0 · NAME        F1 · TITLE
  ─────────────────────────────────────────────────────────────────────────────
- ▾ ADJUST · all 3 Presenter strap cues · bottom-right, 95 %          [ Only this cue ]
+ ▾ ADJUST · all 3 Presenter strap cues · bottom-right, 95 %
+   Moves   [ All 3 cues | Only this cue ]
    Place   ┌·┬·┬·┐   ◀ ▶ ▲ ▼   x [ −12 ] y [ 0 ] px
            ├·┼·┼·┤
            └·┴●┴·┘
@@ -574,7 +577,13 @@ PREP · EDITING PREVIEW CUE · Presenter strap (2)
   ("ADJUST · all 3 Presenter strap cues · bottom-right, 95 %, Archivo", "ADJUST · only this cue ·
   bottom-left", or "ADJUST · as designed"), so a moved graphic is never a mystery. The rundown
   row carries a small glyph when a cue or its graphic is adjusted.
-- **Scope:** the block edits the graphic's default and says how many cues that is. "Only this
+- **Scope:** the block edits the graphic's default and says how many cues that is. Its first row,
+  "Moves", is the choice, named before any change (issue #3421): "All 3 cues" and "Only this cue".
+  Each member folds on its own, so the summary names what other cues keep ("1 cue keeps its own
+  size": that cue still follows a new place) rather than a count that holds for one member only. The choice is kept per cue while the page is open,
+  and a copy made by Duplicate or paste starts on "Only this cue", so moving it leaves the cue it
+  was copied from where it is. That is page state: another operator's page opens the copy on the
+  graphic, and the copy follows the graphic's default until its first own change. "Only this
   cue" turns the block into this cue's exception and names what the other cues keep; pressing it
   again offers "Use for all Presenter strap cues", the one-operation promotion, with the count of
   cues it will move and of exceptions that stay.

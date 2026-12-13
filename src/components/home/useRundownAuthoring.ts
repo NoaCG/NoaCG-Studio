@@ -119,6 +119,8 @@ export interface RundownActionsIo {
   offAir: (graphic: string) => Promise<void>;
   /** A server cue's own Out (the page's `playoutVerb(cue, 'out', 'Out')`). */
   serverOut: (cue: ShowCue) => Promise<unknown>;
+  /** Told the ids of the cues a Duplicate or a paste of copies just made (issue #3421). */
+  onCopies: (ids: readonly string[]) => void;
 }
 
 /** The rundown's authoring handlers, over one render of the page. */
@@ -319,7 +321,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   /** Where a paste lands: after the cursor's cue, joining its folder; last in a held folder; at the end. */
   const pastePlace = (): Place => (selectedFolder ? { into: selectedFolder.id } : selectedCue ? { after: selectedCue.id } : { end: true });
   /** Paste a clip at a place, one write; what landed becomes the selection. */
-  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false): Promise<boolean> => {
+  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false, copies = false): Promise<boolean> => {
     let landed: string[] = [];
     const ok = await writeRundown(() => {
       const r = pasteInRundown(show.id, what, place);
@@ -328,6 +330,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     }, failed);
     if (!ok) return false;
     if (what.kind === 'cut') setClip(null);
+    if (copies && what.kind === 'copy' && landed.length) io.onCopies(landed);
     if (selectSingle && landed.length === 1) selectCue(landed[0]);
     else setRangeIds(landed);
     setRangeEnd(null);
@@ -369,7 +372,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const duplicateCues = async (ids: readonly string[]) => {
     const copies = copyClip(await freshShow(), ids, (label) => `${label} copy`);
     const last = inRundownOrder(ids).pop();
-    if (copies && last) await pasteAt(copies, { after: last }, 'Duplicate cues', ids.length === 1);
+    if (copies && last) await pasteAt(copies, { after: last }, 'Duplicate cues', ids.length === 1, true);
   };
   const takeOutOfFolders = async (ids: readonly string[]) => {
     await writeRundown(() => takeCuesOutOfFolders(show.id, ids), 'Move cues', 'The move was not saved');
@@ -432,7 +435,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       const copying = pendingClip.current, place = pastePlace();
       void (async () => {
         const taken = copying ? await copying : clip;
-        if (taken && draftOwner.current === show.id) await pasteAt(taken, place, 'Paste cues');
+        if (taken && draftOwner.current === show.id) await pasteAt(taken, place, 'Paste cues', false, true);
       })();
       return true;
     }
