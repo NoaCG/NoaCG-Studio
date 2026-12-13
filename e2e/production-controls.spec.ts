@@ -1808,7 +1808,8 @@ test.describe('the control area is the one scroller', () => {
     await expect(minutes).toHaveValue('3');
     await expect(seconds).toHaveValue('30');
 
-    const text = await editor.getByRole('textbox').first().boundingBox();
+    // The timer's own text field, beside the steppers: the height they must not exceed.
+    const text = await editor.locator('.field-row', { hasText: 'Label' }).getByRole('textbox').boundingBox();
     expect(text, 'a text input to measure against').not.toBeNull();
     const steppers = await editor.locator('.ctl-stepper').evaluateAll((groups) =>
       groups.map((g) => {
