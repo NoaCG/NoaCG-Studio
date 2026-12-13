@@ -80,3 +80,38 @@ RR2's printed `specs` membership and anchored shard name, the corrected Why and 
 scoped endpoint, truncation and quarantine check in both modes, RR3's counted entries, RR6's order,
 and RR5 and the notes. It answered both questions yes: the in-run retry counts as a rerun, and the
 configured inference is sound.
+
+## Result on current main
+
+origin/main `6608d579` (2026-12-13), full history,
+`node scripts/e2e-selection-misses.mjs --days 14 --calls 1000 --ref origin/main` (measurement run
+bounded at 1000 calls):
+
+| Rule | Calls | miss | unknown | passed-on-rerun | selected | not-a-spec | unread | Status |
+|---|---|---|---|---|---|---|---|---|
+| before (#3449) | 728 | 21 | 1 | n/a | 5 | 20 | 0 | blocked, complete |
+| this change | 679 | 1 | 0 | 28 | 1 | 20 | 0 | blocked, complete |
+
+`blocked` is the same open quarantine incident in both. Fewer calls: an excused spec needs no
+culprit plan. Three more rows than before: RR7 lets a later run introduce a spec an earlier run
+passed on its rerun, and that later run is judged on its own (all three also passed on their own
+rerun).
+
+- ci.yml: all 25 spec items passed the run's own retry (RR2). Spot check: run 48034035345's retry
+  printed `{"specs":["e2e/svg-templates.spec.ts"]...}`. The former unknown (run 47648695809, no
+  merge-group run for its landing) is among them: its retry passed the spec.
+- configured: run 48048237410 `command-sequence.spec.ts` ended `(failed then passed)` and is
+  excused (RR3). The one miss left is run 47837355750, `production-data-key-tick.spec.ts`
+  `(failed then failed)`: it failed on every attempt, so it is classified as before.
+
+## Tests
+
+`scripts/e2e-selection-misses.test.mjs` (24 pass): RR7 inheritance (an excused spec at run N, a
+real failure at N+1 is introduced there); RR2 needs a green retry and the spec among its printed
+`specs` (never `unreported`, never a load error the retry did not run, never an unreadable log);
+RR3 counts duplicate titles, refuses past the cap, without the exact block and for `timedOut`;
+RR4 needs the other run to have run the spec and not quarantined it, and an unread manifest is no
+evidence; the summary and table list `passed-on-rerun` without counting it, and an incident still
+blocks. End to end against a stand-in `gh`: excused by the run's retry, excused by a green
+merge-group run, not excused by a green retry that did not print the spec, and a budget spent while
+reading another run's plan gives `unread`.
