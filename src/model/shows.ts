@@ -602,6 +602,10 @@ export interface Show {
    *  rundown", remembered like `resultTarget` (control/wordStaging.ts, interaction phase 6 W7).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
   wordTarget?: string;
+  /** Where an Open question's answer wall goes: the pool graphic id chosen for "Add answer wall to
+   *  rundown", remembered like `wordTarget` (control/answerStaging.ts, issue #3425). ADDITIVE
+   *  OPTIONAL; absent = not chosen yet. */
+  wallTarget?: string;
   /** Which Join card "Add Join card to rundown" fills: the pool graphic id the operator chose when
    *  the production had several, or picked from the Join picker (control/audiencePickers.ts
    *  `planJoinCue`). ADDITIVE OPTIONAL; absent = not chosen, and a production with one Join card
@@ -3158,6 +3162,9 @@ export function stageShowResult(
     /** The answer an Open question's lower third shows, recorded on its cue (`ShowCue.stagedFrom`)
      *  for the graphic the write lands on; null clears it. Absent leaves the cue's receipt alone. */
     stagedFrom?: (fields: readonly { field: string; title?: string }[]) => MessageReceipt | null;
+    /** A rewrite of an answer's cue writes only while the cue still holds that answer (its receipt
+     *  names it), on the record as stored: one shown meanwhile is left alone. */
+    holding?: string;
   },
 ): { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } } {
   // The write is REBASED: the mutator runs on this tab's copy, then again on the stored record when
@@ -3180,6 +3187,10 @@ export function stageShowResult(
     plan = p;
     cueId = null;
     if (opts.closeOnly && p.kind !== 'update') return local && rebasedHere(show);
+    if (opts.holding !== undefined && (p.kind !== 'update' || show.cues?.find((c) => c.id === p.cueId)?.stagedFrom?.candidateId !== opts.holding)) {
+      plan = { kind: 'choose', replaced: null };
+      return local && rebasedHere(show);
+    }
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const values = opts.valuesFor(graphic.template.fields ?? [])!;
@@ -3187,7 +3198,8 @@ export function stageShowResult(
     const receipt = opts.stagedFrom?.(graphic.template.fields ?? []) ?? undefined;
     const bound = boundMessageField(show, graphic, receipt);
     if (bound) return bound;
-    // Moved by Change: the cue it leaves keeps no answer, so nothing it held can stay takeable.
+    // Moved by Change: the cue it leaves keeps no answer (a lower third's, or a wall's cards), so
+    // nothing it held can stay takeable.
     if (opts.stagedFrom && p.kind === 'add' && p.replaced === 'moved') {
       const left = show.cues?.find((c) => c.id === readResultCues(show.resultCues)[questionId]);
       if (left?.stagedFrom) {

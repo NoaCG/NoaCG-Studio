@@ -23,10 +23,11 @@ import { freeName } from '../model/poolIdentity';
 import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStaging';
 import { pollFieldMap, resultDestinations, RESULT_BOARDS } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
+import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
 
 type Field = { field: string; title?: string };
 
-export type PickerKind = 'join' | 'results' | 'message' | 'words';
+export type PickerKind = 'join' | 'results' | 'message' | 'words' | 'wall';
 
 /** The catalog Join cards (templates/audience/joinCard.ts): the house card, and the code alone. */
 export const JOIN_CARDS: readonly { id: string; name: string }[] = [
@@ -61,16 +62,25 @@ export function fitsPicker(kind: PickerKind, fields: readonly Field[]): boolean 
   if (kind === 'join') return joinLinkField(fields) !== null;
   if (kind === 'results') return pollFieldMap(fields) !== null;
   if (kind === 'message') return takesMessages(fields);
+  if (kind === 'wall') return wallFields(fields) !== null;
   return wordCloudFields(fields) !== null;
 }
 
-const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on' };
+const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on', wall: 'Answer wall on' };
 const FROM: Record<PickerGroup, string> = { production: 'in this production', saved: 'saved design', 'built-in': 'built-in' };
 
 /** The production's own graphics the feature can use, as staging names them. */
 function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>, kind: PickerKind): { id: string; name: string }[] {
   const pool =
-    kind === 'join' ? joinCards(show) : kind === 'results' ? resultDestinations(show) : kind === 'message' ? messageDestinations(show) : wordDestinations(show);
+    kind === 'join'
+      ? joinCards(show)
+      : kind === 'results'
+        ? resultDestinations(show)
+        : kind === 'message'
+          ? messageDestinations(show)
+          : kind === 'wall'
+            ? wallDestinations(show)
+            : wordDestinations(show);
   return pool.map((d) => ({ id: d.graphicId, name: d.name }));
 }
 
@@ -78,6 +88,7 @@ function builtIns(kind: PickerKind): { id: string; name: string }[] {
   if (kind === 'join') return [...JOIN_CARDS];
   if (kind === 'results') return [...RESULT_BOARDS];
   if (kind === 'message') return MESSAGE_CARDS.map((name) => ({ id: name, name }));
+  if (kind === 'wall') return [...ANSWER_WALLS];
   return [...WORD_CLOUDS];
 }
 

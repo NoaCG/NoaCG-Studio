@@ -304,3 +304,60 @@ if (document.fonts && document.fonts.ready) {
 // …and whenever a face lands after that, because a word needs it. A face another graphic on the
 // same page loaded leaves every word its width, and the cloud on air is left alone.
 ${lateFaceRefitJs('if (audienceWordsMoved()) audienceWordsPaint();')}`;
+
+
+/**
+ * The answer wall runtime (issue #3425): an Open question's approved answers as cards, drawn from
+ * the hidden Answer cards field (one `answer | name` line each, oldest first). Data, never state: a
+ * new list is an update(), and empty draws no wall. The text after the LAST `|` is the name, so an
+ * answer may itself hold a `|`.
+ */
+export const AUDIENCE_WALL_JS = `// ---- The answer wall ----
+
+// At most this many cards: the staging writes no more, and a hand-typed list is cut here too.
+var AUDIENCE_WALL_MOST = 12;
+
+// audienceWallRead(): the cards in the hidden #f2, in order.
+function audienceWallRead() {
+  var source = document.getElementById('f2');
+  var lines = source ? (source.textContent || '').split('\\n') : [];
+  var cards = [];
+  for (var i = 0; i < lines.length && cards.length < AUDIENCE_WALL_MOST; i++) {
+    var line = lines[i];
+    var at = line.lastIndexOf('|');
+    var text = (at >= 0 ? line.slice(0, at) : line).trim();
+    var name = at >= 0 ? line.slice(at + 1).trim() : '';
+    if (text) cards.push({ text: text, name: name });
+  }
+  return cards;
+}
+
+// audienceWallPaint(): one card per answer, in a grid whose columns and type size follow how many
+// there are, so two answers read large and twelve still fit the wall.
+function audienceWallPaint() {
+  var host = document.querySelector('.audience-wall');
+  var root = document.querySelector('.audience');
+  if (!host) return;
+  var cards = audienceWallRead();
+  host.textContent = '';
+  if (root) root.classList.toggle('audience-wall-empty', cards.length === 0);
+  var n = cards.length;
+  var cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  host.style.setProperty('--wall-cols', String(cols));
+  host.setAttribute('data-cards', String(n));
+  for (var i = 0; i < n; i++) {
+    var card = document.createElement('div');
+    card.className = 'audience-card';
+    var text = document.createElement('div');
+    text.className = 'audience-card-text';
+    text.textContent = cards[i].text;
+    card.appendChild(text);
+    if (cards[i].name) {
+      var name = document.createElement('div');
+      name.className = 'audience-card-name';
+      name.textContent = cards[i].name;
+      card.appendChild(name);
+    }
+    host.appendChild(card);
+  }
+}`;

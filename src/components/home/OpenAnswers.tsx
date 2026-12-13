@@ -1,7 +1,8 @@
 // AN OPEN QUESTION'S ANSWERS, on its own row of the Interaction page (issue #3425): approve them
-// one by one or all at once, choose the one the lower third shows, and step to the next or the
-// previous. Props only: the workspace owns the provider and the writes (control/answerStaging.ts).
-// Only approved answers can be shown; nothing here airs anything.
+// one by one or all at once, choose the one the lower third shows, step to the next or the
+// previous, and put every approved answer on the answer wall. Props only: the workspace owns the
+// provider and the writes (control/answerStaging.ts). Only approved answers can be shown; nothing
+// here airs anything.
 
 import type { ReactNode } from 'react';
 import { broadcastValues, type AudienceSubmission } from '../../audience/audienceTypes';
@@ -17,6 +18,10 @@ export default function OpenAnswers({
   onStep,
   onChange,
   picker,
+  wallDestination,
+  onWall,
+  onWallChange,
+  wallPicker,
 }: {
   /** The question's answers that are not rejected, oldest first. */
   answers: readonly AudienceSubmission[];
@@ -35,6 +40,12 @@ export default function OpenAnswers({
   onChange: (() => void) | null;
   /** The design picker, while it asks. */
   picker: ReactNode;
+  /** The graphic the answer wall is written on, as its button names it. */
+  wallDestination: string | null;
+  /** Put every approved answer on the question's answer wall cue. */
+  onWall: () => void;
+  onWallChange: (() => void) | null;
+  wallPicker: ReactNode;
 }) {
   const waiting = answers.filter((a) => a.status === 'new');
   const approved = answers.filter((a) => a.status === 'approved');
@@ -109,6 +120,19 @@ export default function OpenAnswers({
         </div>
       )}
       {picker}
+      {approved.length > 0 && (
+        <div className="pd-aud-round-actions">
+          <button className="primary" disabled={busy} onClick={onWall} data-testid="answers-wall-stage">
+            {wallDestination ? `Add answer wall to rundown on ${wallDestination}` : 'Add answer wall to rundown'}
+          </button>
+          {onWallChange && (
+            <button disabled={busy} onClick={onWallChange} data-testid="answers-wall-change">
+              Change
+            </button>
+          )}
+        </div>
+      )}
+      {wallPicker}
     </div>
   );
 }

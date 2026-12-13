@@ -1,4 +1,5 @@
-// AN OPEN QUESTION'S ANSWERS ON AIR (issue #3425): one chosen answer on a lower third.
+// AN OPEN QUESTION'S ANSWERS ON AIR (issue #3425): one chosen answer on a lower third, and every
+// approved answer on a full-screen answer wall (the second half of this file).
 //
 // The answers to an Open question are its messages. The operator approves them on the question's
 // own row, chooses one, and steps to the next or the previous. The chosen answer becomes the values
@@ -86,7 +87,7 @@ export function stripValues(fields: readonly Field[], air: AnswerAir | null): Re
  *  graphic while that takes messages, else where messages go, else null (the press asks). The
  *  planner the write uses, so the button never names one graphic and writes another. */
 export function stripDestinationOf(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget'>,
   questionId: string,
 ): { graphicId: string; name: string } | null {
   const plan = planResultCue(show, stripKey(questionId), (fields) => stripFields(fields) !== null, null, 'messageTarget');
@@ -108,6 +109,7 @@ export interface AnswerStagingDeps {
       closeOnly?: boolean;
       target: 'messageTarget';
       stagedFrom: (fields: readonly Field[]) => MessageReceipt | null;
+      holding?: string;
     },
   ) => { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } };
   commit: () => Promise<string | null>;
@@ -135,6 +137,8 @@ export async function stageAnswerStrip(
     chosen?: string | null;
     adopt?: string | null;
     closeOnly?: boolean;
+    /** Write only while the cue still holds this answer (a rewrite after a reject or anonymise). */
+    holding?: string;
   },
   deps: AnswerStagingDeps,
 ): Promise<AnswerOutcome> {
@@ -146,6 +150,7 @@ export async function stageAnswerStrip(
     adopt: input.adopt,
     closeOnly: input.closeOnly,
     target: 'messageTarget',
+    holding: input.holding,
     stagedFrom: (fields) => {
       const at = stripFields(fields);
       return answer && at ? { candidateId: answer.id, fields: at.name ? [at.body, at.name] : [at.body], at: input.at } : null;
@@ -172,4 +177,136 @@ export async function stageAnswerStrip(
     return { ok: true, kind: 'updated', cueId, graphic, message: `✓ The lower third cue on “${graphic}” shows this answer. Take it, or Update it if it is on air.` };
   }
   return { ok: true, kind: 'added', cueId, graphic, message: `✓ Added a lower third cue on “${graphic}” with this answer. It airs when you Take it.` };
+}
+
+// ── The answer wall ──────────────────────────────────────────────────────────
+//
+// All of a question's approved answers as cards on one full-screen graphic, its one wall cue kept
+// under `wallKey(questionId)`. Written from the approved answers at the press, at most
+// `WALL_MAX`, oldest first; a reject or an anonymise of one of its answers on this page rewrites
+// it from the approved answers then. Its fields are titled Heading and Answer cards, titles no
+// vote board, word cloud or message card uses, so none of those ever takes it.
+
+/** The catalog answer walls offered when the production has none (src/templates/audience). */
+export const ANSWER_WALLS: readonly { id: string; name: string }[] = [{ id: 'ow01', name: 'House Answer Wall' }];
+
+/** The most cards a wall holds (the runtime's AUDIENCE_WALL_MOST). */
+export const WALL_MAX = 12;
+
+/** The `Show.resultCues` key of a question's answer wall cue. */
+export const wallKey = (questionId: string): string => `${questionId}#wall`;
+
+/** The round a question's wall cue was written from, read off its receipt (`<key>@<roundId>`):
+ *  a rewrite after a reject keeps to that round, even when the question has run again since. */
+export function wallRoundOf(show: Pick<Show, 'cues' | 'resultCues'>, questionId: string): string | null {
+  const cueId = show.resultCues?.[wallKey(questionId)];
+  const receipt = cueId ? (show.cues ?? []).find((c) => c.id === cueId)?.stagedFrom?.candidateId : undefined;
+  const prefix = `${wallKey(questionId)}@`;
+  return receipt?.startsWith(prefix) ? receipt.slice(prefix.length) || null : null;
+}
+
+/** The LAST field titled one of `wanted`, as the other matchers read imported artwork. */
+function lastTitledField(fields: readonly Field[], wanted: string): string | null {
+  let found: string | null = null;
+  for (const f of fields) if ((f.title ?? '').trim().toLowerCase() === wanted) found = f.field;
+  return found;
+}
+
+/** An answer wall's fields, or null when the graphic is not one. */
+export function wallFields(fields: readonly Field[]): { heading: string; cards: string } | null {
+  const heading = lastTitledField(fields, 'heading');
+  const cards = lastTitledField(fields, 'answer cards');
+  return heading && cards ? { heading, cards } : null;
+}
+
+/** The cards as the wall reads them: one `answer | name` line each. A line break in an answer is
+ *  a space, and a `|` in a name a `/`, since the wall takes the text after the last `|` as the name. */
+export function wallLines(answers: readonly AnswerAir[]): string {
+  return answers
+    .slice(0, WALL_MAX)
+    .map((a) => `${a.body.replace(/\s*\n\s*/g, ' ')} | ${a.author.replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ')}`)
+    .join('\n');
+}
+
+/** The values the wall's fields get, or null when the graphic is not one. */
+export function wallValues(fields: readonly Field[], question: string, answers: readonly AnswerAir[]): Record<string, string> | null {
+  const at = wallFields(fields);
+  return at ? { [at.heading]: question, [at.cards]: wallLines(answers) } : null;
+}
+
+/** Where a press of "Add answer wall to rundown" would write, as the button names it. */
+export function wallDestinationOf(
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget'>,
+  questionId: string,
+): { graphicId: string; name: string } | null {
+  const plan = planResultCue(show, wallKey(questionId), (fields) => wallFields(fields) !== null, null, 'wallTarget');
+  if (plan.kind === 'choose') return null;
+  const g = show.graphics.find((x) => x.id === plan.graphicId);
+  return g ? { graphicId: g.id, name: g.name } : null;
+}
+
+/** The production's answer walls, in pool order. */
+export function wallDestinations(show: Pick<Show, 'graphics'>): { graphicId: string; name: string }[] {
+  return show.graphics.filter((g) => wallFields(g.template.fields ?? [])).map((g) => ({ graphicId: g.id, name: g.name }));
+}
+
+/**
+ * Put the approved answers (`answers`, already filtered by `approvedAnswers`) on the question's
+ * answer wall cue. `closeOnly` writes only into an existing cue: the rewrite after a reject.
+ */
+export async function stageAnswerWall(
+  show: Pick<Show, 'id' | 'graphics'>,
+  input: { questionId: string; roundId: string; question: string; answers: readonly AnswerAir[]; label: string; at: string; chosen?: string | null; adopt?: string | null; closeOnly?: boolean },
+  deps: Omit<AnswerStagingDeps, 'stage'> & {
+    stage: (
+      showId: string,
+      key: string,
+      opts: {
+        valuesFor: (fields: readonly Field[]) => Record<string, string> | null;
+        label: string;
+        chosen?: string | null;
+        adopt?: string | null;
+        closeOnly?: boolean;
+        target: 'wallTarget';
+        stagedFrom: (fields: readonly Field[]) => MessageReceipt | null;
+      },
+    ) => ReturnType<AnswerStagingDeps['stage']>;
+  },
+): Promise<AnswerOutcome> {
+  // Empty answers draw no card, so they are not counted or written either.
+  const answers = input.answers.filter((a) => a.body.trim());
+  const made = deps.stage(show.id, wallKey(input.questionId), {
+    valuesFor: (fields) => wallValues(fields, input.question, answers),
+    label: input.label,
+    chosen: input.chosen,
+    adopt: input.adopt,
+    closeOnly: input.closeOnly,
+    target: 'wallTarget',
+    // The cue's receipt names its two fields: a binding on them is refused, as for a prepared
+    // message, and a Change to another wall empties the cue it leaves (model/shows.ts).
+    stagedFrom: (fields) => {
+      const at = wallFields(fields);
+      return at ? { candidateId: `${wallKey(input.questionId)}@${input.roundId}`, fields: [at.heading, at.cards], at: input.at } : null;
+    },
+  });
+  deps.setShows(made.shows);
+  if (made.error) return { ok: false, choose: false, message: `The answer wall was not written: ${made.error}` };
+  const asked = made.outcome().plan;
+  if (!input.closeOnly && (!asked || asked.kind === 'choose')) return { ok: false, choose: true, message: 'Choose where the answer wall goes.' };
+  const failure = await deps.commit();
+  const stored = deps.reread();
+  deps.setShows(stored);
+  const after = stored.find((s) => s.id === show.id) ?? show;
+  const { plan: landed, cueId } = made.outcome();
+  if (!failure && input.closeOnly && (!landed || landed.kind !== 'update' || !cueId)) return { ok: true, kind: 'none', cueId: null, graphic: '', message: '' };
+  if (!failure && (!landed || landed.kind === 'choose' || !cueId)) return { ok: false, choose: true, message: 'Choose where the answer wall goes.' };
+  const plan = landed && landed.kind !== 'choose' ? landed : asked && asked.kind !== 'choose' ? asked : null;
+  const graphic = (plan && after.graphics.find((g) => g.id === plan.graphicId)?.name) ?? 'the graphic';
+  if (failure || !plan) return { ok: false, choose: false, message: `The answer wall on “${graphic}” was not written: ${failure}` };
+  const shown = Math.min(answers.length, WALL_MAX);
+  const cut = answers.length > WALL_MAX ? ` The first ${WALL_MAX} of ${answers.length} approved answers fit on it.` : '';
+  const what = `${shown} approved ${shown === 1 ? 'answer' : 'answers'}`;
+  if (input.closeOnly) return { ok: true, kind: 'updated', cueId, graphic, message: `The answer wall cue on “${graphic}” now holds ${what}. If it is on air, press Update.${cut}` };
+  if (plan.kind === 'update') return { ok: true, kind: 'updated', cueId, graphic, message: `✓ The answer wall cue on “${graphic}” holds ${what}. Take it, or Update it if it is on air.${cut}` };
+  return { ok: true, kind: 'added', cueId, graphic, message: `✓ Added an answer wall cue on “${graphic}” with ${what}. It airs when you Take it.${cut}` };
 }

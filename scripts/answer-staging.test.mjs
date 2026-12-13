@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { approvedAnswers, stageAnswerStrip, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues } = await import('../src/control/answerStaging.ts');
+const { approvedAnswers, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
+const { messageFields } = await import('../src/control/messageStaging.ts');
+const { pollFieldMap } = await import('../src/control/resultStaging.ts');
+const { wordCloudFields } = await import('../src/model/wordCloud.ts');
 const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
 
 const card = (id, name = 'House Q&A') => ({
@@ -40,6 +43,9 @@ function store(initial) {
     const takes = (fields) => opts.valuesFor(fields) !== null;
     const plan = planResultCue(show, key, takes, opts.chosen, opts.target);
     if (plan.kind === 'choose' || (opts.closeOnly && plan.kind !== 'update')) return { shows: [s.record], error: null, outcome: () => ({ plan, cueId: null }) };
+    if (opts.holding !== undefined && show.cues.find((c) => c.id === plan.cueId)?.stagedFrom?.candidateId !== opts.holding) {
+      return { shows: [s.record], error: null, outcome: () => ({ plan: { kind: 'choose', replaced: null }, cueId: null }) };
+    }
     const graphic = show.graphics.find((g) => g.id === plan.graphicId);
     const values = opts.valuesFor(graphic.template.fields);
     let cue = plan.kind === 'update' ? show.cues.find((c) => c.id === plan.cueId) : undefined;
@@ -48,9 +54,11 @@ function store(initial) {
       cue = { id: `cue-${show.cues.length + 1}`, sourceId: graphic.id, label: opts.label, values };
       show.cues.push(cue);
     }
-    const receipt = opts.stagedFrom(graphic.template.fields);
-    if (receipt) cue.stagedFrom = receipt;
-    else delete cue.stagedFrom;
+    if (opts.stagedFrom) {
+      const receipt = opts.stagedFrom(graphic.template.fields);
+      if (receipt) cue.stagedFrom = receipt;
+      else delete cue.stagedFrom;
+    }
     show.resultCues = { ...readResultCues(show.resultCues), [key]: cue.id };
     if (opts.chosen && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target] = opts.chosen;
     s.record = show;
@@ -161,4 +169,70 @@ test('a refused write says so and records nothing', async () => {
   assert.equal(out.ok, false);
   assert.match(out.message, /storage is full/);
   assert.equal(s.record.cues.length, 0);
+});
+
+// ── The answer wall ─────────────────────────────────────────────────────────────────────────
+
+const wall = (id) => ({ id, name: 'House Answer Wall', template: { fields: [{ field: 'f0', title: 'Label' }, { field: 'f1', title: 'Heading' }, { field: 'f2', title: 'Answer cards' }] } });
+
+test('a wall takes Heading and Answer cards; it is no vote board, word cloud or message card, and none of those is a wall', () => {
+  const fields = wall('w').template.fields;
+  assert.deepEqual(wallFields(fields), { heading: 'f1', cards: 'f2' });
+  assert.equal(pollFieldMap(fields), null);
+  assert.equal(wordCloudFields(fields), null);
+  assert.equal(messageFields(fields), null);
+  for (const other of [card('c'), board('b'), cloud('w2'), quiz('z')]) assert.equal(wallFields(other.template.fields), null);
+  assert.deepEqual(ANSWER_WALLS.map((w) => w.id), ['ow01']);
+});
+
+test('the cards are one `answer | name` line each, at most twelve; a line break or a `|` in a name cannot split a card', () => {
+  assert.equal(wallLines([{ body: 'Two\nlines', author: 'A|B' }, { body: 'x | y', author: 'C' }]), 'Two lines | A/B\nx | y | C');
+  const many = Array.from({ length: 15 }, (_, i) => ({ body: `A${i}`, author: 'N' }));
+  assert.equal(wallLines(many).split('\n').length, WALL_MAX);
+});
+
+test('the wall is written from the approved answers only, onto its own key; a second press updates the same cue; the rewrite adds none', async () => {
+  const s = store({ id: 's', graphics: [card('g-card'), wall('g-wall')], cues: [], resultCues: {} });
+  const approved = approvedAnswers(rows, 'r1').map((r) => ({ author: r.author, body: r.body }));
+  const input = (extra = {}) => ({ questionId: 'q1', roundId: 'r1', question: 'Ask us', answers: approved, label: 'Answers: Ask us', at: '2026-12-01T10:02:00Z', ...extra });
+  let out = await stageAnswerWall(s.record, input({ closeOnly: true }), s.deps);
+  assert.equal(out.kind, 'none');
+  out = await stageAnswerWall(s.record, input(), s.deps);
+  assert.equal(out.choose, true);
+  out = await stageAnswerWall(s.record, input({ chosen: 'g-wall' }), s.deps);
+  assert.equal(out.kind, 'added');
+  assert.equal(s.record.wallTarget, 'g-wall');
+  assert.equal(s.record.messageTarget, undefined, 'a wall is not where messages go');
+  assert.deepEqual(s.record.cues[0].values, { f1: 'Ask us', f2: 'Approved two | Ben\nApproved five | Eve' });
+  for (const r of rows.filter((x) => x.status !== 'approved')) assert.ok(!s.record.cues[0].values.f2.includes(r.body));
+  assert.equal(s.record.resultCues[wallKey('q1')], 'cue-1');
+  assert.equal(s.record.resultCues.q1, undefined);
+  // Its receipt names its two fields, so a binding on them is refused like a prepared message's.
+  assert.deepEqual(s.record.cues[0].stagedFrom.fields, ['f1', 'f2']);
+  // ...and the round it was written from, so a later rewrite keeps to that round.
+  assert.equal(wallRoundOf(s.record, 'q1'), 'r1');
+  assert.equal(wallRoundOf(s.record, 'q2'), null);
+  assert.deepEqual(wallDestinationOf(s.record, 'q1'), { graphicId: 'g-wall', name: 'House Answer Wall' });
+  // A reject of Ben's answer: the rewrite holds the rest.
+  out = await stageAnswerWall(s.record, input({ answers: approved.slice(1), closeOnly: true }), s.deps);
+  assert.equal(s.record.cues.length, 1);
+  assert.equal(s.record.cues[0].values.f2, 'Approved five | Eve');
+  assert.match(out.message, /now holds 1 approved answer/);
+});
+
+test('an empty answer draws no card and is not counted', async () => {
+  const s = store({ id: 's', graphics: [wall('g-wall')], cues: [], wallTarget: 'g-wall' });
+  const out = await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: [{ body: ' ', author: 'A' }, { body: 'Real', author: 'B' }], label: 'L', at: 'now' }, s.deps);
+  assert.equal(s.record.cues[0].values.f2, 'Real | B');
+  assert.match(out.message, /with 1 approved answer\./);
+});
+
+test('a late rewrite for a rejected answer leaves an answer shown meanwhile alone', async () => {
+  const s = store({ id: 's', graphics: [card('g-card')], cues: [], messageTarget: 'g-card' });
+  await stageAnswerStrip(s.record, input(air(rows[1])), s.deps); // A (Ben) shown
+  await stageAnswerStrip(s.record, input(air(rows[3])), s.deps); // then B (Eve) shown
+  const out = await stageAnswerStrip(s.record, input(null, { closeOnly: true, holding: 'a2' }), s.deps); // A's late rewrite
+  assert.equal(out.kind, 'none');
+  assert.equal(s.record.cues[0].values.f1, 'Approved five');
+  assert.equal(stripAnswerId(s.record, 'q1'), 'a5');
 });
