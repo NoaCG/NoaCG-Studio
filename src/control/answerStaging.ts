@@ -20,7 +20,7 @@
 
 import type { MessageReceipt, Show } from '../model/shows';
 import { planResultCue, type ResultPlan } from '../model/resultCues';
-import { isQuizBoard, messageFields } from './messageStaging';
+import { COMPANION_TITLES, isQuizBoard, messageFields } from './messageStaging';
 
 type Field = { field: string; title?: string };
 
@@ -63,9 +63,6 @@ export function stepAnswer<R extends AnswerRow>(approved: readonly R[], currentI
   return approved[Math.max(0, Math.min(approved.length - 1, at + by))];
 }
 
-/** Fields that belong to one message rather than the card (a Q&A card's Answer, any Source). */
-const COMPANIONS = ['answer', 'source'];
-
 /** The lower third's fields on a graphic: where a message lands, minus quiz boards. */
 export function stripFields(fields: readonly Field[]): { body: string; name: string | null } | null {
   return isQuizBoard(fields) ? null : messageFields(fields);
@@ -78,7 +75,7 @@ export function stripValues(fields: readonly Field[], air: AnswerAir | null): Re
   if (!at) return null;
   const values: Record<string, string> = {};
   for (const f of fields) {
-    if (f.field !== at.body && f.field !== at.name && COMPANIONS.includes((f.title ?? '').trim().toLowerCase())) values[f.field] = '';
+    if (f.field !== at.body && f.field !== at.name && (COMPANION_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase())) values[f.field] = '';
   }
   values[at.body] = air?.body ?? '';
   if (at.name) values[at.name] = air?.author ?? '';
