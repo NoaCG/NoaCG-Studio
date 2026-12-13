@@ -88,6 +88,17 @@ export function parsePrintedPlan(log) {
   }
 }
 
+/** A configured verdict log's lines, without the runner's timestamps. Pure. */
+const verdictLines = (log) => String(log ?? '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
+/** An entry of the verdict's `failing specs:` or `failure set (...)` block: `  <spec>::<title>`. */
+const SPEC_ENTRY = /^\s+([\w.-]+\.spec\.ts)::/;
+/** The verdict's annotation for one test: `##[error]<spec> - <title> (<statuses>)`. */
+const ERROR_LINE = /^##\[error\]([\w.-]+\.spec\.ts) - .* \(([a-z ]+)\)\s*$/;
+/** The verdict printed past its annotation cap. */
+const CAP_PASSED = /further spec\(s\) were not clean/;
+/** The allowed skips an `e2e/configured/expected-run.json` text names, as bare spec names. */
+const skipsIn = (text) => new Set(Object.keys(JSON.parse(text).allowedSkips ?? {}));
+
 /**
  * The configured specs that REALLY failed in a configured-suite verdict's log, as repo paths,
  * sorted. Pure. The verdict's `failure set (<hash>):` also holds skipped specs (it fingerprints a
@@ -102,14 +113,14 @@ export function parsePrintedPlan(log) {
  * @param {{ allowedSkips?: Set<string> }} [options] bare spec names from e2e/configured/expected-run.json
  */
 export function configuredFailures(log, { allowedSkips = new Set() } = {}) {
-  const lines = String(log ?? '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
+  const lines = verdictLines(log);
   const block = (header) => {
     const out = new Set();
     let inside = false;
     let seen = false;
     for (const line of lines) {
       if (header.test(line)) { inside = true; seen = true; continue; }
-      const m = inside && /^\s+([\w.-]+\.spec\.ts)::/.exec(line);
+      const m = inside && SPEC_ENTRY.exec(line);
       if (m) out.add(m[1]);
       else inside = false;
     }
@@ -117,8 +128,8 @@ export function configuredFailures(log, { allowedSkips = new Set() } = {}) {
   };
   const exact = block(/^failing specs:$/);
   const named = exact ?? new Set([
-    ...lines.map((l) => /^##\[error\]([\w.-]+\.spec\.ts) - .* \(([a-z ]+)\)\s*$/.exec(l)).filter((m) => m && !/^(?:skipped(?: then skipped)*)$/.test(m[2])).map((m) => m[1]),
-    ...(lines.some((l) => /further spec\(s\) were not clean/.test(l)) ? [...(block(/^failure set \(/) ?? [])].filter((name) => !allowedSkips.has(name)) : []),
+    ...lines.map((l) => ERROR_LINE.exec(l)).filter((m) => m && !/^(?:skipped(?: then skipped)*)$/.test(m[2])).map((m) => m[1]),
+    ...(lines.some((l) => CAP_PASSED.test(l)) ? [...(block(/^failure set \(/) ?? [])].filter((name) => !allowedSkips.has(name)) : []),
   ]);
   return [...named].map((name) => `e2e/configured/${name}`).sort();
 }
@@ -274,19 +285,19 @@ export function retryPassed({ retry, shardItems, printed }) {
  * titles can repeat.
  */
 export function configuredRetryPassed(log) {
-  const lines = String(log ?? '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
-  if (lines.some((l) => /further spec\(s\) were not clean/.test(l))) return new Set();
+  const lines = verdictLines(log);
+  if (lines.some((l) => CAP_PASSED.test(l))) return new Set();
   const start = lines.findIndex((l) => l === 'failing specs:');
   if (start < 0) return new Set();
   const entries = new Map();
   for (const line of lines.slice(start + 1)) {
-    const m = /^\s+([\w.-]+\.spec\.ts)::/.exec(line);
+    const m = SPEC_ENTRY.exec(line);
     if (!m) break;
     entries.set(m[1], (entries.get(m[1]) ?? 0) + 1);
   }
   const ends = new Map();
   for (const line of lines) {
-    const m = /^##\[error\]([\w.-]+\.spec\.ts) - .* \(([a-z ]+)\)\s*$/.exec(line);
+    const m = ERROR_LINE.exec(line);
     if (!m) continue;
     const statuses = m[2].split(' then ');
     (ends.get(m[1]) ?? ends.set(m[1], []).get(m[1])).push(statuses.length > 1 && statuses.at(-1) === 'passed');
@@ -447,11 +458,12 @@ export function auditStatus({ rows, incidents, reset, today }) {
 export function summarize({ rows, status, reset, calls }) {
   const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - GitHub could not give the original plan: unexplained', unread: ' - not read: the call budget ran out first', 'passed-on-rerun': ' - failed, then passed on a rerun of the same commit: listed, not counted', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
   const r = reset.reset;
+  const reruns = rows.filter((x) => x.verdict === 'passed-on-rerun').length;
   return [
     `### Selection miss audit: ${status.status}`,
     '',
     `${status.misses} miss(es) and ${status.unknown} unknown of ${rows.length} failing item(s) on ${new Set(rows.map((x) => x.runId)).size} red full run(s), each against its culprits' original plans.`,
-    ...(rows.some((x) => x.verdict === 'passed-on-rerun') ? [`${rows.filter((x) => x.verdict === 'passed-on-rerun').length} of them failed and then passed on a rerun of the same commit: listed, not counted (owner decision 2026-12-13).`] : []),
+    ...(reruns ? [`${reruns} of them failed and then passed on a rerun of the same commit: listed, not counted (owner decision 2026-12-13).`] : []),
     ...(!status.unread && calls ? [`Read in full: ${calls.used} of a budget of ${calls.limit} call(s).`] : []),
     ...(status.unread ? [`Incomplete: the call budget${calls ? ` of ${calls.limit}` : ''} ran out${calls ? ` after ${calls.used} call(s)` : ''}, so ${incompleteWhat(rows)} were left unread. This is no verdict on them: rerun with a larger --calls or a shorter --days.`] : []),
     r ? `Latest audit reset: ${r.sha.slice(0, 9)} at ${r.date} (${r.reason}); ${status.days} day(s) since. Days are reported, not read as qualification.` : reset.read ? 'No audit reset in the history read.' : 'History unread (shallow clone?): the latest reset is unknown, so the audit is not clean.',
@@ -560,7 +572,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const today = new Date().toISOString().slice(0, 10);
   const store = readStore();
   // The configured verdict's allowed skips: a skip listed there is clean, never a failing item.
-  const allowedSkips = new Set(Object.keys(JSON.parse(readFileSync(path.join(ROOT, 'e2e', 'configured', 'expected-run.json'), 'utf8')).allowedSkips ?? {}));
+  const allowedSkips = skipsIn(readFileSync(path.join(ROOT, 'e2e', 'configured', 'expected-run.json'), 'utf8'));
   const flaky = flakyIn(store, sinceIso);
   const incidents = quarantineIncidents(store, { ...(await loadIncidentContext()), today });
   const plans = new Map();
@@ -655,22 +667,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const otherPlans = new Map();
     const manifests = new Map();
     const othersOf = (r) => {
-      if (!others.has(r.id)) {
+      if (!others.has(r.head_sha)) {
         let got = null;
         try {
           const list = gh([`repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${r.head_sha}&status=completed&per_page=100`, '--jq', '.workflow_runs[] | {id, event, conclusion}']);
-          got = list.length < 100 ? list.filter((o) => o?.id !== r.id && o?.conclusion === 'success') : null; // 100: maybe cut short
+          got = list.length < 100 ? list.filter((o) => o?.conclusion === 'success') : null; // 100: maybe cut short
         } catch (e) { if (e instanceof BudgetSpent) throw e; }
-        others.set(r.id, got);
+        others.set(r.head_sha, got);
       }
-      return others.get(r.id);
+      return (others.get(r.head_sha) ?? []).filter((o) => o?.id !== r.id);
     };
     const manifestAt = (sha) => {
       if (!manifests.has(sha)) {
         let got = { allowedSkips: null, quarantined: null };
         try {
           got = {
-            allowedSkips: new Set(Object.keys(JSON.parse(git('show', `${sha}:e2e/configured/expected-run.json`)).allowedSkips ?? {})),
+            allowedSkips: skipsIn(git('show', `${sha}:e2e/configured/expected-run.json`)),
             quarantined: new Set(Object.keys(JSON.parse(git('show', `${sha}:e2e/quarantine.json`)).specs ?? {})),
           };
         } catch { /* unreadable: no evidence */ }
@@ -678,13 +690,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       return manifests.get(sha);
     };
-    const passedElsewhere = (r, spec) => (othersOf(r) ?? []).some((o) => {
-      if (kind === 'configured') return ['push', 'schedule', 'workflow_dispatch'].includes(o.event) && ranElsewhere(spec, { kind, ...manifestAt(r.head_sha) });
-      // A pull_request run tests a merge ref, not the commit; these three test the commit itself.
-      if (!['push', 'merge_group', 'workflow_dispatch'].includes(o.event)) return false;
-      if (!otherPlans.has(o.id)) otherPlans.set(o.id, printedPlanOf(o.id, { repo, gh, rawLog }));
-      return ranElsewhere(spec, { kind, plan: otherPlans.get(o.id) });
-    });
+    const passedElsewhere = (r, spec) => (kind === 'configured'
+      ? othersOf(r).some((o) => ['push', 'schedule', 'workflow_dispatch'].includes(o.event)) && ranElsewhere(spec, { kind, ...manifestAt(r.head_sha) })
+      : othersOf(r).some((o) => {
+        // A pull_request run tests a merge ref, not the commit; these three test the commit itself.
+        if (!['push', 'merge_group', 'workflow_dispatch'].includes(o.event)) return false;
+        if (!otherPlans.has(o.id)) otherPlans.set(o.id, printedPlanOf(o.id, { repo, gh, rawLog }));
+        return ranElsewhere(spec, { kind, plan: otherPlans.get(o.id) });
+      }));
     const asRuns = () => all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r), excused: excused.get(r.id) }));
     // An excusal takes the spec out of the run's set (RR7), which can make a later run introduce
     // it; that run's evidence is read in turn, until nothing changes. Each run and spec is read once.
@@ -693,7 +706,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // context run's items are all read, since each one decides what the first judged run inherits.
     const asked = new Set();
     const withSets = all.filter((r) => r.conclusion === 'success' || setOf(r));
-    const nextFails = (r, spec) => { const next = withSets[withSets.indexOf(r) + 1]; return !!next && next.conclusion === 'failure' && setOf(next).includes(spec); };
+    const nextOf = new Map(withSets.map((r, i) => [r, withSets[i + 1]]));
+    const nextFails = (r, spec) => { const next = nextOf.get(r); return !!next && next.conclusion === 'failure' && setOf(next).includes(spec); };
     let introduced;
     for (;;) {
       introduced = new Map(newlyFailing(asRuns()).map((x) => [x.sha, x.specs]));
