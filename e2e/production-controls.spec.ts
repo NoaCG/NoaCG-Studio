@@ -3048,6 +3048,29 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await page.getByTestId('adjust-stop-exception').click();
   await expect(summary).toHaveText(/all 3 Hairline cues · bottom-left/);
   await expect(all).toHaveAttribute('aria-pressed', 'true');
+
+  // A colour of its own is not a place of its own: such a cue still moves with the graphic.
+  await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
+  await only.click();
+  await page.getByTestId('adjust-colour-accent').fill('#00aaff');
+  await first.click();
+  await expect(all).toHaveText('All 3 cues');
+
+  // A copy left as its graphic's only cue edits the graphic: there is nothing for it to differ from.
+  await page.getByTestId('cue-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(page.locator('.pd-cue')).toHaveCount(4);
+  await page.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const s = shows.loadShows().find((x) => x.id === id)!;
+    const keep = s.cues![1].id;
+    shows.removeShowCuesChecked(id, s.cues!.filter((c) => c.id !== keep).map((c) => c.id));
+    await new Promise((r) => setTimeout(r));
+  }, showId);
+  await expect(page.locator('.pd-cue')).toHaveCount(1);
+  await first.click();
+  await expect(page.getByTestId('adjust-scope')).toHaveCount(0);
+  await expect(summary).toHaveText(/^Hairline · bottom-left/);
 });
 
 /**

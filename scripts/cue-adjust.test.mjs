@@ -1228,3 +1228,12 @@ describe('cross-feature cases (E8.1a)', () => {
     assert.equal(air.aired.Score.f0, after.f0);
   });
 });
+
+test('a cue keeps its own place or size only when its record sets place, x, y or scale (issue #3421)', () => {
+  assert.equal(A.keepsOwnPlace(undefined), false);
+  assert.equal(A.keepsOwnPlace({ v: 1, vars: { accent: '#ff0000' } }), false, 'a colour of its own still moves with the graphic');
+  assert.equal(A.keepsOwnPlace({ v: 1, place: 'bl' }), true);
+  assert.equal(A.keepsOwnPlace({ v: 1, x: 4 }), true);
+  assert.equal(A.keepsOwnPlace({ v: 1, scale: 0.9 }), true);
+  assert.equal(A.keepsOwnPlace({ v: 99, place: 'bl' }), true, 'a later version keeps what it holds');
+});

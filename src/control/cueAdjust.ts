@@ -565,6 +565,17 @@ const ZONE_WORDS: Record<Zone9, string> = {
 
 export const zoneWords = (z: Zone9) => ZONE_WORDS[z];
 
+/** A cue's own record keeps its place or size: it sets place, x, y or scale, so a change to the
+ *  graphic's place and size passes it by (issue #3421). A colour or a face of its own does not;
+ *  a later version's record holds whatever it holds, so it counts. */
+export function keepsOwnPlace(raw: unknown): boolean {
+  const read = readAdjust(raw);
+  if (read.status === 'read-only') return true;
+  if (read.status !== 'ok') return false;
+  const r = read.record;
+  return r.place !== undefined || r.x !== undefined || r.y !== undefined || r.scale !== undefined;
+}
+
 /** The state of a fold in a few words: "bottom-right, 95 %, x −12", or '' when it is as designed. */
 export function adjustWords(eff: Pick<EffectiveAdjust, 'place' | 'x' | 'y' | 'scale'>): string {
   const parts: string[] = [];

@@ -179,7 +179,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { keepsOwnPlace, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD } from '../../control/livePath';
@@ -5907,7 +5907,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               const state = adjustStateOf(editingCue);
               if (!g || !state) return null;
               const mine = (show.cues ?? []).filter((c) => c.sourceId === g.id);
-              const scope = state.eff.own.length > 0 || ownScope.has(editingCue.id) ? 'cue' : 'graphic';
+              // "Only this cue" means something only beside another cue: a copy whose original is gone edits the graphic.
+              const scope = state.eff.own.length > 0 || (ownScope.has(editingCue.id) && mine.length > 1) ? 'cue' : 'graphic';
               // The anchor is taken from the measurement as it stands at the press, not at this render.
               const anchorFor = <P extends AdjustPatch>(patch: P) => {
                 const now = adjustStateOf(editingCue) ?? state;
@@ -5924,7 +5925,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 <CueAdjust
                   graphicName={g.name}
                   cueCount={mine.length}
-                  exceptions={mine.filter((c) => c.id !== editingCue.id && c.adjust !== undefined).length}
+                  exceptions={mine.filter((c) => c.id !== editingCue.id && keepsOwnPlace(c.adjust)).length}
                   scope={scope}
                   setOnlyThisCue={(on) => scopeOwn(editingCue.id, on)}
                   measured={session.geometry as StorePart<unknown>}

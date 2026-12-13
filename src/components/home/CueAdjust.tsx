@@ -157,13 +157,11 @@ export default function CueAdjust({
           {cueCount > 1 && (
             // WHAT A CHANGE MOVES, first and named (issue #3421): the graphic's cues that have no
             // place and size of their own, or this cue alone. A cue with its own offers its two ways out.
-            <div className="pd-adjust-row" role="group" aria-label="Changes move" data-testid="adjust-scope">
-              <span className="pd-adjust-label">Moves</span>
+            <div className="pd-adjust-row" role="group" aria-labelledby="adjust-scope-label" data-testid="adjust-scope">
+              <span className="pd-adjust-label" id="adjust-scope-label">Moves</span>
               {ownCue ? (
                 <>
-                  <button type="button" className="on" aria-pressed="true" disabled={locked} data-testid="adjust-only-this-cue">
-                    Only this cue
-                  </button>
+                  <span data-testid="adjust-only-this-cue">Only this cue</span>
                   <button type="button" disabled={locked} onClick={promote} data-testid="adjust-promote">
                     Use for all {cueCount} {graphicName} cues
                   </button>
