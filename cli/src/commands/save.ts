@@ -240,8 +240,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     return { ...outcome, ok: false, reason: 'deleted', error };
   }
   // All there: a new production comes with the operator's steps to air. One added to is the
-  // operator's already, set up the way they run it.
-  return outcome.production && !outcome.production.added ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
+  // operator's already, set up the way they run it: its steps only when a player was named.
+  return outcome.production && (!outcome.production.added || opts.player) ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
 }
 
 /** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes

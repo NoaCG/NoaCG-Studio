@@ -181,7 +181,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           } else {
             const found = await store.findProductions(principal.userId, request.name);
             if (found.team.length) {
-              return apiError('invalid', `"${request.name}" is a team production. Adding to a team production from an agent is not possible yet: add the graphics in the studio, or name a production of your own. Nothing was saved.`, 400);
+              return apiError('invalid', `"${request.name}" is a team production. Adding to a team production from an agent is not possible yet: add the graphics in the studio, name a production of your own, or give a new production another name. Nothing was saved.`, 400);
             }
             if (found.personal.length > 1) {
               return apiError('duplicate', `${found.personal.length} of your productions are named "${request.name}" (${found.personal.map((p) => p.id).join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
@@ -215,7 +215,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
               const addition = addedToProduction({ show: production.body, at: now().toISOString(), request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
               if (!addition.ok) return refusedSet(addition.reason);
               try {
-                const expected = typeof production.body.updatedAt === 'string' ? production.body.updatedAt : null;
+                const expected = production.body.updatedAt ?? null;
                 delivered = await store.deliverIntoProduction({ ...set, into: { id: production.id, expected, updatedAt: addition.updatedAt, graphics: addition.graphics, cues: addition.cues, first: addition.first } });
                 break;
               } catch (e) {
@@ -277,7 +277,8 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           return apiError('invalid', 'That production is no longer one of yours to add to: it was deleted or moved to a team since. Nothing was saved.', 400);
         }
         if (e instanceof ProductionMoved) {
-          return apiError('busy', 'The production kept changing while the graphics were being added. Nothing was saved. Send the same request again.', 400);
+          // Retryable: a client resends the same request under the same operation by itself.
+          return apiError('busy', 'The production kept changing while the graphics were being added. Nothing was saved. Send the same request again.', 503);
         }
         if (e instanceof SetDoorUnavailable) {
           const what = wantsAdd ? 'add graphics to an existing production' : wantsProduction ? 'make a production in a delivery' : 'take a set of graphics in one delivery';

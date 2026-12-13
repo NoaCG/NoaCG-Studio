@@ -144,8 +144,8 @@ export interface ProductionMatches {
 /** What an add appends to a stored production, and the stamps it builds over and writes. */
 export interface ProductionInsert {
   id: string;
-  /** The stored `updatedAt` this was built against; null when the record carries none. */
-  expected: string | null;
+  /** The stored `updatedAt` this was built against, as stored (null when the record has none). */
+  expected: unknown;
   updatedAt: string;
   graphics: DeliveredPoolEntry[];
   cues: DeliveredCueRow[];
@@ -545,11 +545,9 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       const { data, error } = await db.from('documents').select('id, name').eq('user_id', userId).eq('kind', 'show').eq('deleted', false).limit(2000);
       if (error) throw new Error(error.message);
       const ids = ((data ?? []) as Array<{ id: string; name: string | null }>).filter((r) => r.id === nameOrId.trim().toLowerCase() || productionKey(r.name ?? '') === wanted).map((r) => r.id);
-      const personal: StoredProduction[] = [];
-      for (const id of ids.slice(0, 10)) {
-        const found = await this.readProduction(userId, id);
-        if (found) personal.push(found);
-      }
+      // Several matches are named by id alone; only a single match is read whole.
+      const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
+      const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
       const teams = await db.from('team_members').select('team_id').eq('user_id', userId);
       if (teams.error) throw new Error(teams.error.message);
       const teamIds = ((teams.data ?? []) as Array<{ team_id: string }>).map((t) => t.team_id);
@@ -854,7 +852,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         // The replay half is the set's own (agent_deliver_graphics), answering what the receipts name.
         const replay = await store.deliverGraphicSet({ ...set, production: undefined });
         if (replay.outcome !== 'replayed') return replay.outcome === 'conflict' ? replay : { outcome: 'conflict', ids: [] };
-        const row = store.deliveries.find((d) => d.userId === set.userId && d.operationId === set.operationId && d.productionId);
+        const row = store.deliveries.find((d) => d.userId === set.userId && d.operationId === set.operationId && d.kind === 'graphic' && d.position != null && d.productionId);
         if (!row) return { outcome: 'conflict', ids: [] };
         return { ...replay, productionId: row.productionId, added: row.productionAdded === true };
       }
@@ -869,7 +867,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         body.updatedAt = new Date(Date.parse(String(body.updatedAt ?? store.now())) + 5).toISOString();
         throw new ProductionMoved('the production moved');
       }
-      if ((typeof body.updatedAt === 'string' ? body.updatedAt : null) !== into.expected) throw new ProductionMoved('the production moved');
+      if (JSON.stringify(body.updatedAt ?? null) !== JSON.stringify(into.expected ?? null)) throw new ProductionMoved('the production moved');
       const made = await store.deliverGraphicSet({ ...set, production: undefined });
       if (made.outcome !== 'created') return made;
       const cues = Array.isArray(body.cues) ? body.cues : [];

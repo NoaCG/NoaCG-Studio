@@ -515,7 +515,7 @@ test('a production a device saves in between is read again and added to once; on
   const busy = await withLive();
   busy.store.movesBeforeAdd = 5;
   const refused = await busy.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show' } });
-  assert.equal(refused.status, 400);
+  assert.equal(refused.status, 503, 'retryable: the CLI resends the same operation by itself');
   assert.match(await errorOf(refused), /kept changing.*Send the same request again/);
   assert.deepEqual(footprint(busy), NOTHING);
   assert.equal(busy.stored().cues.length, 1);
@@ -533,6 +533,13 @@ test('a production a device saves in between is read again and added to once; on
   assert.match(await errorOf(missing), /cannot add graphics to an existing production yet/);
   assert.deepEqual(footprint(old), NOTHING);
   assert.equal(madeProductions(old), 1);
+});
+
+test('a stamp that is not a string still guards the add: it matches only itself', async () => {
+  const w = await withLive({ updatedAt: 1733000000000 });
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show' } });
+  assert.equal(res.status, 201, await res.clone().text());
+  assert.equal(w.stored().cues.length, 2);
 });
 
 test('first joins the hash only when true, so every request journaled before it hashes as it did', () => {

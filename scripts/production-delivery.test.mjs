@@ -138,6 +138,14 @@ test('an add takes the rundown it is given, names a free layer it is given, and 
   assert.deepEqual(added.cues.map((c) => [c.label, c.values.f0]), [['Countdown', '10:00']]);
 });
 
+test('an add counts each pool entry on the layer the studio airs it on, a missing or odd layer as 20', () => {
+  const legacy = existing({ graphics: [{ id: 'old', name: 'Old' }, { id: 'odd', name: 'Odd', layer: '21.4' }] });
+  const added = addedToProduction({ show: legacy, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.deepEqual(added.graphics.map((g) => g.layer), [22]);
+  const asked = addedToProduction({ show: legacy, at: AT, request: { name: 'x', layers: [20] }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.equal(asked.ok, false, 'layer 20 is the legacy entry\'s');
+});
+
 test('an add refuses a layer the production already uses, or one given twice', () => {
   const taken = addedToProduction({ show: existing(), at: AT, request: { name: 'x', layers: [21] }, graphics: graphics.slice(0, 1), mintId: minted() });
   assert.equal(taken.ok, false);

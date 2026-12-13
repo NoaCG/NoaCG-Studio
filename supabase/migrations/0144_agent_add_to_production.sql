@@ -101,7 +101,8 @@ begin
      or coalesce(jsonb_typeof(v_body -> 'cues'), 'array') <> 'array' then
     raise exception using errcode = 'NC404', message = 'agent_deliver_into_production: no such production of the caller''s';
   end if;
-  if (v_body ->> 'updatedAt') is distinct from (p_production ->> 'expected') then
+  -- Compared as stored JSON (a stamp of any type, or none, matches only itself).
+  if coalesce(v_body -> 'updatedAt', 'null'::jsonb) is distinct from coalesce(p_production -> 'expected', 'null'::jsonb) then
     raise exception using errcode = 'NC409', message = 'agent_deliver_into_production: the production moved';
   end if;
 

@@ -232,8 +232,13 @@ export function addedToProduction(input: {
   const { show, request, graphics, mintId } = input;
   const pool = Array.isArray(show.graphics) ? show.graphics : [];
   const rows = Array.isArray(show.cues) ? show.cues : [];
+  // Every pool entry holds the layer the studio airs it on (model/shows.ts `graphicLayer`): its
+  // number, rounded, or the default for an entry without one in range.
   const used = new Set<number>();
-  for (const g of pool) if (typeof g?.layer === 'number' && Number.isInteger(g.layer)) used.add(g.layer);
+  for (const g of pool) {
+    const n = Number(g?.layer);
+    used.add(Number.isFinite(n) && n >= MIN_LAYER && n <= MAX_LAYER ? Math.round(n) : DEFAULT_LAYER);
+  }
   const asked = request.layers ?? [];
   const busy = asked.find((l, i) => used.has(l) || asked.indexOf(l) !== i);
   if (busy !== undefined) {
