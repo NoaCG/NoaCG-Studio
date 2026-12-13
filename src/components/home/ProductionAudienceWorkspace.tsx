@@ -1617,7 +1617,15 @@ export default function ProductionAudienceWorkspace({
    *  box loses focus, and the edit is saved, the lower third holding this answer and the wall of
    *  its round (when it is approved) follow, so a moderation fix reaches them. */
   const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>());
-  useEffect(() => () => editTimers.current.forEach((e) => clearTimeout(e.timer)), []);
+  // Leaving the page runs what is pending rather than dropping it: the edit is already saved, and
+  // a cue left with the old wording would never be reconciled.
+  useEffect(() => {
+    const pending = editTimers.current;
+    return () => [...pending.values()].forEach((e) => {
+      clearTimeout(e.timer);
+      e.run();
+    });
+  }, []);
   const editAnswer = (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
     const saved = backend.update(id, p).then(() => true, () => false);
     clearTimeout(editTimers.current.get(id)?.timer);
