@@ -364,7 +364,11 @@ export default function CueRundown({
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   // NEWEST FIRST, as Home lists the library: a graphic just saved (the CLI too) is the first
   // option, not the last. A copy: `library` itself feeds the credits and the pool in stored order.
-  const libraryNewestFirst = useMemo(() => [...library].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [library]);
+  // Compared as times, as the production picker does, so a stamp not in ISO `Z` form still sorts.
+  const libraryNewestFirst = useMemo(
+    () => [...library].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)),
+    [library],
+  );
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
   const serverPick = useRef<HTMLButtonElement>(null);
