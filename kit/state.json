@@ -295,14 +295,15 @@
     {
       "id": "fix-audit",
       "nonce": "fix-audit-f-2b7e",
-      "state": "PR1 queued, PR2 building",
+      "state": "PR1 landed, PR2 building",
       "session": "session_017SdbwQQX5FYFMarZRZXG1H",
       "branch": "claude/plan-cicd-followup-fix-audit-budget",
       "scope2": "rerun rule, separate PR on claude/plan-cicd-followup-audit-rerun-rule",
       "pr": 3449,
       "issue": 3445,
       "head": "4944e29e",
-      "stamped1": true
+      "stamped1": true,
+      "merge1": "41e10d0a"
     }
   ],
   "triggers": {
@@ -666,6 +667,10 @@
     {
       "at": "2026-12-13T22:31:41.110Z",
       "event": "fix-audit PR1 #3449 /so A, stamped and queued; PR2 rerun rule in rules review"
+    },
+    {
+      "at": "2026-12-13T22:44:50.067Z",
+      "event": "#3449 landed 41e10d0a"
     }
   ],
   "decisions": [
