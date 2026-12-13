@@ -17,8 +17,9 @@
 // no VITE_ fallback (the same reasoning adminAuth.ts records).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isUuid } from './me/deliveryReceipt.js';
 import type { GraphicDocBase } from '../../src/model/graphicDoc.js';
-import type { DeliveredShow } from '../../src/model/productionDelivery.js';
+import type { DeliveredCueRow, DeliveredPoolEntry, DeliveredShow } from '../../src/model/productionDelivery.js';
 
 export interface AgentKeyRow {
   id: string;
@@ -113,7 +114,49 @@ export interface AgentAccessStore {
    *  `agent_deliver_production`) the production record joins the same transaction, and every
    *  graphic's receipt names it. */
   deliverGraphicSet(set: NewGraphicSet): Promise<GraphicSetOutcome>;
+  /** The caller's productions a delivery's `--production` may name: their own live personal
+   *  productions whose id is `nameOrId` or whose name is it (trimmed, ignoring case), with each
+   *  record, and the team productions of their teams that match the same way (named only: an add
+   *  never writes a team record). */
+  findProductions(userId: string, nameOrId: string): Promise<ProductionMatches>;
+  /** One live personal production of the caller's, with its record; null when there is none. */
+  readProduction(userId: string, id: string): Promise<StoredProduction | null>;
+  /** Deliver a set INTO an existing production (migration 0144, `agent_deliver_into_production`):
+   *  the set as `deliverGraphicSet` delivers it, and the pool entries and cues appended to the
+   *  stored record in the same transaction, over the `updatedAt` the caller read. `into` null only
+   *  replays an earlier delivery of the operation (an add or a 0094 production). Throws
+   *  `ProductionMoved` when the record changed since that read, and `ProductionMissing` when it is
+   *  not the caller's live personal production. */
+  deliverIntoProduction(set: NewGraphicSet & { into: ProductionInsert | null }): Promise<GraphicSetOutcome>;
 }
+
+/** A personal production the caller owns, as stored. */
+export interface StoredProduction {
+  id: string;
+  name: string;
+  body: Record<string, unknown>;
+}
+
+export interface ProductionMatches {
+  personal: StoredProduction[];
+  team: Array<{ id: string; name: string }>;
+}
+
+/** What an add appends to a stored production, and the stamps it builds over and writes. */
+export interface ProductionInsert {
+  id: string;
+  /** The stored `updatedAt` this was built against, as stored (null when the record has none). */
+  expected: unknown;
+  updatedAt: string;
+  graphics: DeliveredPoolEntry[];
+  cues: DeliveredCueRow[];
+  first: boolean;
+}
+
+/** The production changed between the read and the write: read it again and rebuild. */
+export class ProductionMoved extends Error {}
+/** Not the caller's live personal production (gone, a team's, or never theirs). */
+export class ProductionMissing extends Error {}
 
 /** A set of library records, ids already minted, in the order they were sent. */
 export interface NewGraphicSet {
@@ -133,6 +176,8 @@ export interface GraphicSetOutcome {
   ids: string[];
   /** The production the delivery made, when it asked for one (a replay answers the first one's). */
   productionId?: string | null;
+  /** The delivery added to an existing production rather than making one. */
+  added?: boolean;
 }
 
 /** Which account a credential acts for. */
@@ -158,6 +203,8 @@ export interface DeliveryRow extends NewDelivery {
   productionId: string | null;
   /** The item's place in its set (0093); null for a single save. */
   position?: number | null;
+  /** The set was added to an existing production (0144), rather than making `productionId`. */
+  productionAdded?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -173,6 +220,13 @@ export interface NewCommunityPack {
 
 /** The database has no set function yet (0093 not applied): the set door answers as absent. */
 export class SetDoorUnavailable extends Error {}
+
+/** How `--production` compares names: trimmed, inner spaces collapsed, ignoring case. */
+export function productionKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+const structuredCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /** The submit gate said no: the sentence is the database's own, written for the maker. */
 export class CommunityPackRefusal extends Error {}
@@ -262,6 +316,7 @@ interface DeliveryRowDb {
   state: RecordedDeliveryState;
   production_id: string | null;
   position?: number | null;
+  production_added?: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -285,6 +340,7 @@ function toDeliveryRow(row: DeliveryRowDb): DeliveryRow {
     state: row.state,
     productionId: row.production_id,
     position: row.position ?? null,
+    ...(row.production_added ? { productionAdded: true } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -480,6 +536,77 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         ...(set.production ? { productionId: typeof answer.production === 'string' ? answer.production : null } : {}),
       };
     },
+    async findProductions(userId, nameOrId) {
+      const db = await serviceRoleDb();
+      const id = nameOrId.trim().toLowerCase();
+      const wanted = productionKey(nameOrId);
+      const matches = (r: { id: string; name: string | null }) => r.id === id || productionKey(r.name ?? '') === wanted;
+      // Names only (the `name` column, never the body), then the matches' records: an account holds
+      // tens of productions, not thousands, and a match is chosen by the rule in one place.
+      const { data, error } = await db.from('documents').select('id, name').eq('user_id', userId).eq('kind', 'show').eq('deleted', false).limit(2000);
+      if (error) throw new Error(error.message);
+      const ids = ((data ?? []) as Array<{ id: string; name: string | null }>).filter(matches).map((r) => r.id);
+      // Several matches are named by id alone; only a single match is read whole.
+      const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
+      const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
+      // The id is looked up in every team, not only the caller's: a production moved to a team keeps
+      // its id, and its personal row stays live until a device syncs the move (an add would revive it).
+      const [byId, teams] = await Promise.all([
+        isUuid(id) ? db.from('team_productions').select('id, name:doc->>name').eq('id', id) : Promise.resolve({ data: [], error: null }),
+        db.from('team_members').select('team_id').eq('user_id', userId),
+      ]);
+      if (byId.error) throw new Error(byId.error.message);
+      if (teams.error) throw new Error(teams.error.message);
+      const teamIds = ((teams.data ?? []) as Array<{ team_id: string }>).map((t) => t.team_id);
+      const own = teamIds.length ? await db.from('team_productions').select('id, name:doc->>name').in('team_id', teamIds).limit(2000) : { data: [], error: null };
+      if (own.error) throw new Error(own.error.message);
+      const team = new Map<string, { id: string; name: string }>();
+      for (const r of [...(byId.data ?? []), ...(own.data ?? [])] as Array<{ id: string; name: string | null }>) {
+        if (matches(r)) team.set(r.id, { id: r.id, name: r.name ?? '' });
+      }
+      return { personal, team: [...team.values()] };
+    },
+    async readProduction(userId, id) {
+      const { data, error } = await (await serviceRoleDb())
+        .from('documents')
+        .select('id, name, body')
+        .eq('id', id)
+        .eq('user_id', userId)
+        .eq('kind', 'show')
+        .eq('deleted', false)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      const row = data as { id: string; name: string | null; body: unknown } | null;
+      if (!row || !row.body || typeof row.body !== 'object' || Array.isArray(row.body)) return null;
+      return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
+    },
+    async deliverIntoProduction(set) {
+      const { data, error } = await (await serviceRoleDb()).rpc('agent_deliver_into_production', {
+        p_user_id: set.userId,
+        p_key_id: set.keyId,
+        p_operation_id: set.operationId,
+        p_payload_hash: set.payloadHash,
+        p_graphics: set.docs.map((doc) => ({ id: doc.id, name: doc.name, body: doc })),
+        p_production: set.into ?? {},
+      });
+      if (error) {
+        // PGRST202: a database 0144 has not reached yet. Nothing was written.
+        if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
+        if (error.code === 'NC409') throw new ProductionMoved(error.message);
+        if (error.code === 'NC404') throw new ProductionMissing(error.message);
+        throw new Error(error.message);
+      }
+      const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
+      if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
+        throw new Error(`agent_deliver_into_production answered ${JSON.stringify(data)}`);
+      }
+      return {
+        outcome: answer.outcome,
+        ids: Array.isArray(answer.ids) ? answer.ids.map(String) : [],
+        productionId: typeof answer.production === 'string' ? answer.production : null,
+        added: answer.added === true,
+      };
+    },
     async insertPackage(userId, row) {
       // INSERT, never upsert, and the id is the database's own - the same rule as insertGraphic.
       const { data, error } = await (await serviceRoleDb())
@@ -529,6 +656,13 @@ export interface MemoryAgentAccessStore extends AgentAccessStore {
   productions: Array<{ userId: string; id: string; name: string; body: DeliveredShow }>;
   /** When set, the database has no production function yet (0094 not applied). */
   noProductionFunction: boolean;
+  /** Team productions, with the accounts that are members of their team. */
+  teamProductions: Array<{ id: string; name: string; members: string[] }>;
+  /** When set, the database has no add function yet (0144 not applied). */
+  noAddFunction: boolean;
+  /** Failure injection: this many adds find the record moved since it was read (a device saved in
+   *  between), as 0144's compare-and-swap would; each such add writes nothing. */
+  movesBeforeAdd: number;
   /** When set, the next community submit is refused with this sentence, as the gate would. */
   refuseCommunityPack: string | null;
   /** The clock the store compares expiries against - a test advances it. */
@@ -560,6 +694,9 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     noSetFunction: false,
     productions: [],
     noProductionFunction: false,
+    teamProductions: [],
+    noAddFunction: false,
+    movesBeforeAdd: 0,
     refuseCommunityPack: null,
     now,
     async createCode(row) {
@@ -694,6 +831,59 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       store.deliveries.push(...rows);
       if (set.production) store.productions.push({ userId: set.userId, ...set.production });
       return { outcome: 'created', ids: set.docs.map((d) => d.id), ...(set.production ? { productionId: set.production.id } : {}) };
+    },
+    async findProductions(userId, nameOrId) {
+      const wanted = productionKey(nameOrId);
+      const id = nameOrId.trim().toLowerCase();
+      const matches = (p: { id: string; name: string }) => p.id === id || productionKey(p.name) === wanted;
+      return {
+        personal: store.productions
+          .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && matches(p))
+          .map((p) => ({ id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> })),
+        team: store.teamProductions.filter((t) => (t.id === id || t.members.includes(userId)) && matches(t)).map((t) => ({ id: t.id, name: t.name })),
+      };
+    },
+    async readProduction(userId, id) {
+      const p = store.productions.find((x) => x.userId === userId && x.id === id && !store.deletedProductions.has(id));
+      return p ? { id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> } : null;
+    },
+    async deliverIntoProduction(set) {
+      if (store.noAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_production');
+      const claim = `${set.userId}:${set.operationId}`;
+      const known = store.operations.get(claim);
+      if (known || !set.into) {
+        // The replay half is the set's own (agent_deliver_graphics), answering what the receipts name.
+        const replay = await store.deliverGraphicSet({ ...set, production: undefined });
+        if (replay.outcome !== 'replayed') return replay.outcome === 'conflict' ? replay : { outcome: 'conflict', ids: [] };
+        const row = store.deliveries.find((d) => d.userId === set.userId && d.operationId === set.operationId && d.kind === 'graphic' && d.position != null && d.productionId);
+        if (!row) return { outcome: 'conflict', ids: [] };
+        return { ...replay, productionId: row.productionId, added: row.productionAdded === true };
+      }
+      const into = set.into;
+      if (store.teamProductions.some((t) => t.id === into.id)) throw new ProductionMissing('a team production');
+      const target = store.productions.find((p) => p.userId === set.userId && p.id === into.id && !store.deletedProductions.has(into.id));
+      if (!target) throw new ProductionMissing('no such production of the caller\'s');
+      const body = target.body as unknown as Record<string, unknown>;
+      if (store.movesBeforeAdd > 0) {
+        // A device saved in between: the stored record moves on, and this add writes nothing.
+        store.movesBeforeAdd -= 1;
+        body.updatedAt = new Date(Date.parse(String(body.updatedAt ?? store.now())) + 5).toISOString();
+        throw new ProductionMoved('the production moved');
+      }
+      if (JSON.stringify(body.updatedAt ?? null) !== JSON.stringify(into.expected ?? null)) throw new ProductionMoved('the production moved');
+      const made = await store.deliverGraphicSet({ ...set, production: undefined });
+      if (made.outcome !== 'created') return made;
+      const cues = Array.isArray(body.cues) ? body.cues : [];
+      body.graphics = [...(Array.isArray(body.graphics) ? body.graphics : []), ...into.graphics];
+      body.cues = into.first ? [...into.cues, ...cues] : [...cues, ...into.cues];
+      body.updatedAt = into.updatedAt;
+      for (const d of store.deliveries) {
+        if (d.userId === set.userId && d.operationId === set.operationId && d.position != null) {
+          d.productionId = into.id;
+          d.productionAdded = true;
+        }
+      }
+      return { ...made, productionId: into.id, added: true };
     },
     async submitCommunityPack(userId, row) {
       if (store.refuseCommunityPack) throw new CommunityPackRefusal(store.refuseCommunityPack);

@@ -236,17 +236,22 @@ export interface SetResult {
   replayed: boolean;
   /** In the order they were sent. */
   graphics: Array<{ id: string; name: string; url: string }>;
-  /** The production the delivery made, when it asked for one - absent from a deployment too old to. */
-  production?: { id: string; name: string; url: string };
+  /** The production the delivery made, when it asked for one - absent from a deployment too old to.
+   *  `added`: an existing production of the account's it added the graphics to instead. */
+  production?: { id: string; name: string; url: string; added?: true };
   receipt?: DeliveryReceipt;
 }
 
 /** A set delivery's production destination (docs/AGENT_SAVE.md §11): its name, each graphic's layer
  *  in the set's order, and an ordered rundown naming the graphics. */
 export interface ProductionRequest {
+  /** An existing production of the account's, by name or id - or else the new production's name. */
   name: string;
   layers?: number[];
   cues?: Array<{ graphic: string; label: string; values?: Record<string, string>; note?: string }>;
+  /** Added to an existing production: the new cues go at the top. Present only when true, so the
+   *  fingerprint of every request journaled before it existed stays the same. */
+  first?: true;
 }
 
 /** POST several library records to the set door (`noacg save a b c`) as ONE operation: all of

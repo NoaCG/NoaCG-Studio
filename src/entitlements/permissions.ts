@@ -34,12 +34,14 @@ export const PERMISSION_KEYS = [
   'graphics:read',
   /** Replace a library graphic the credential created (reserved - `--replace <id>`). */
   'graphics:update',
-  /** Pool a graphic into a production without touching what is on air (reserved - `noacg add`). */
-  'productions:attach',
   /** Make a NEW production, with its layers and ordered rundown, out of the graphics the same
    *  delivery saves (`noacg save a b c --production <name>`, POST /api/me/graphic-sets with a
    *  `production`). Never an existing production, never publishing, never playout. */
   'productions:create',
+  /** Add the graphics a delivery saves to an EXISTING production of the account's, as new cues
+   *  that start Off (`noacg save a --production <existing name or id>`, the set door's add path).
+   *  Never publishing, never playout, never a cue already there. */
+  'productions:edit',
   /** Take / Update / Next / Out on a published production (reserved; high-risk; NEVER granted to
    *  an authoring key - see NEVER_ON_AGENT_KEYS). */
   'playout:operate',
@@ -53,8 +55,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'graphics:create': 'Create graphics in your library and send graphics packages to your Home',
   'graphics:read': 'Read your library',
   'graphics:update': 'Replace graphics it created',
-  'productions:attach': 'Add graphics to a production',
   'productions:create': 'Make new productions with rundowns from the graphics it saves (never publishes or plays them)',
+  'productions:edit': 'Add the graphics it saves to your productions as new cues, Off (never publishes or plays them)',
   'playout:operate': 'Operate a live production (Take / Update / Next / Out)',
 };
 
@@ -66,7 +68,7 @@ export function isPermissionKey(value: string): value is PermissionKey {
  *  door's production destination, and the connector's library read - and says so, rather than
  *  listing switches that stop nothing. Add a key here in the SAME change that adds its `permits()`
  *  call site. */
-export const ENFORCED_PERMISSION_KEYS: ReadonlySet<PermissionKey> = new Set(['graphics:create', 'graphics:read', 'productions:create']);
+export const ENFORCED_PERMISSION_KEYS: ReadonlySet<PermissionKey> = new Set(['graphics:create', 'graphics:read', 'productions:create', 'productions:edit']);
 
 /** What a scoped AGENT KEY minted through `noacg login` carries in this release. Authoring
  *  only: the key can put a graphic in the library and nothing else - it cannot read the
@@ -78,7 +80,7 @@ export const AGENT_KEY_PERMISSIONS: readonly PermissionKey[] = ['graphics:create
  *  The consent card lists it as its own line, so a key gets it only when the person allowing it
  *  saw it; a request for anything else is ignored. A key minted without it - every key from
  *  before it existed included - keeps exactly what it had. */
-export const AGENT_KEY_OPTIONAL_PERMISSIONS: readonly PermissionKey[] = ['productions:create'];
+export const AGENT_KEY_OPTIONAL_PERMISSIONS: readonly PermissionKey[] = ['productions:create', 'productions:edit'];
 
 /** The permissions a key minted for this request carries: the authoring list, plus whichever
  *  optional ones were asked for. Used by the consent page (what it shows) and the server (what it
@@ -107,8 +109,8 @@ export const PERMISSION_FEATURE: Record<PermissionKey, FeatureKey | null> = {
   'graphics:create': 'sync.cloud',
   'graphics:read': 'sync.cloud',
   'graphics:update': 'sync.cloud',
-  'productions:attach': 'sync.cloud',
   'productions:create': 'sync.cloud',
+  'productions:edit': 'sync.cloud',
   'playout:operate': 'control.hosted',
 };
 

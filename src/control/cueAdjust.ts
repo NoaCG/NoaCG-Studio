@@ -565,6 +565,30 @@ const ZONE_WORDS: Record<Zone9, string> = {
 
 export const zoneWords = (z: Zone9) => ZONE_WORDS[z];
 
+/** What of the graphic's place and size a cue's own record keeps (issue #3421): each member folds on
+ *  its own, so a cue with only its own size still follows a new place. A colour or a face of its own
+ *  keeps none of them; a later version's record holds whatever it holds, so it keeps all three. */
+export function ownGeometry(raw: unknown): ('place' | 'position' | 'size')[] {
+  const read = readAdjust(raw);
+  if (read.status === 'read-only') return ['place', 'position', 'size'];
+  if (read.status !== 'ok') return [];
+  const r = read.record;
+  const out: ('place' | 'position' | 'size')[] = [];
+  if (r.place !== undefined) out.push('place');
+  if (r.x !== undefined || r.y !== undefined) out.push('position');
+  if (r.scale !== undefined) out.push('size');
+  return out;
+}
+
+/** The other cues that keep some of their own place and size, in words for the block: "1 cue keeps
+ *  its own size", "1 cue keeps its own place and size", "2 cues keep their own place or size", or '' when none does. */
+export function keptWords(others: readonly unknown[]): string {
+  const kept = others.map(ownGeometry).filter((m) => m.length > 0);
+  if (!kept.length) return '';
+  const what = (['place', 'position', 'size'] as const).filter((m) => kept.some((k) => k.includes(m))).join(kept.length === 1 ? ' and ' : ' or ');
+  return kept.length === 1 ? `1 cue keeps its own ${what}` : `${kept.length} cues keep their own ${what}`;
+}
+
 /** The state of a fold in a few words: "bottom-right, 95 %, x −12", or '' when it is as designed. */
 export function adjustWords(eff: Pick<EffectiveAdjust, 'place' | 'x' | 'y' | 'scale'>): string {
   const parts: string[] = [];

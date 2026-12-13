@@ -15,7 +15,7 @@
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/graphicSets.ts, supabase/migrations/0093_agent_graphic_sets.sql
-// covers: supabase/migrations/0094_agent_production_delivery.sql, src/model/productionDelivery.ts
+// covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts
 // covers: src/backend/agentPackages.ts, src/components/home/sections/ProductionsSection.tsx, src/app/router.ts
 // covers: src/packs/graphicsPack.ts, src/model/templateSet.ts
@@ -695,7 +695,42 @@ test.describe('agent access (configured)', () => {
       expect(cloud.graphics).toEqual([...prodIds].sort());
       expect(cloud.productions).toBe(1);
 
-      // The link opens the production, rundown in order, in a fresh signed-in browser.
+      // ADDED TO THAT PRODUCTION (#3429): a key consented as `noacg login` asks now (both production
+      // lines) adds one more graphic to it in one command, by its name. The cloud record changes by
+      // that pool entry, that cue at the end and its stamp, and by nothing else: it is still
+      // unpublished, and no live row exists for it. A key without the add line is refused first.
+      const addPkg = pkg('Add');
+      const addName = `CLI add ${tag}`;
+      expect((await noacg(['scaffold', '--type', 'lower-third', '--name', addName, '--out', addPkg, '--json'], env)).code).toBe(0);
+      const noEdit = await noacg(['save', addPkg, '--production', prodName, '--no-bench', '--json'], env);
+      expect(noEdit.code).toBe(1);
+      expect(JSON.parse(noEdit.stdout)).toMatchObject({ ok: false, reason: 'refused' });
+      expect(noEdit.stdout).toMatch(/may not add graphics to an existing production\. Nothing was saved\. Run `noacg login` again/);
+      const editKey = await mintKey(page, origin, name, 'productions:create,productions:edit');
+      const added = await noacg(['save', addPkg, '--production', prodName, '--no-bench', '--json'], { ...env, NOACG_AGENT_KEY: editKey });
+      expect(added.code, added.stderr).toBe(0);
+      const addOutcome = JSON.parse(added.stdout) as ProdOutcome & { production: { added?: boolean } };
+      expect(addOutcome.production).toEqual({ ...prod.production, added: true });
+      expect(addOutcome.receipt).toMatchObject({ destination: 'production', state: 'saved', verified: true });
+      const addedId = addOutcome.graphics[0].id;
+      const afterAdd = await page.evaluate(async (id) => {
+        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+        const sb = (await getSupabase())!;
+        const show = await sb.from('documents').select('body').eq('id', id).maybeSingle();
+        const live = await sb.from('control_shows').select('id').eq('id', id);
+        return { body: show.data?.body as Record<string, unknown>, live: (live.data ?? []).length };
+      }, prod.production.id);
+      const addedBody = afterAdd.body as typeof body & { updatedAt: string };
+      expect(addedBody.graphics.map((x) => x.graphicId)).toEqual([...prodIds, addedId]);
+      const addedPool = addedBody.graphics[3];
+      expect(addedBody.cues.slice(0, 4)).toEqual(body.cues);
+      expect(addedBody.cues.map((c) => c.sourceId).at(-1)).toBe(addedPool.id);
+      const rest = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !['graphics', 'cues', 'updatedAt'].includes(k)));
+      expect(rest(addedBody as never), 'nothing else of the record moved').toEqual(rest(body as never));
+      expect(addedBody.hostedSlug ?? addedBody.outputSlug ?? null, 'still unpublished').toBeNull();
+      expect(afterAdd.live, 'no live row: nothing published, taken or on air').toBe(0);
+
+      // The link opens the production, rundown in order with the added cue last, in a fresh signed-in browser.
       const fresh = await browser.newContext();
       await installDoor(fresh);
       try {
@@ -704,8 +739,10 @@ test.describe('agent access (configured)', () => {
         await reader.goto(`/app#/production/${prod.production.id}`);
         await expect(reader.getByTestId('production-page')).toContainText(prodName, { timeout: 30_000 });
         const rows = reader.getByTestId('cue-list').locator('.pd-cue');
-        await expect(rows).toHaveCount(4);
+        await expect(rows).toHaveCount(5);
         for (const [i, c] of cues.entries()) await expect(rows.nth(i)).toContainText(c.label);
+        await expect(rows.nth(4)).toContainText(addName);
+        await shot(reader, reader.getByTestId('cue-list'), 'added-to-production');
       } finally {
         await fresh.close();
       }
@@ -803,7 +840,10 @@ test.describe('agent access (configured)', () => {
       expect(allowed.code, allowed.stderr).toBe(0);
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
-      expect(who.key.scopes).toEqual(['graphics:create', 'productions:create']);
+      // The published CLI asks for the production line; this checkout's CLI (before its release) also
+      // for adding to an existing production, in the same consent.
+      expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
+      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit')).toBe(true);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
@@ -1135,6 +1175,9 @@ async function mintKey(page: Page, origin: string, name: string, scopes?: string
     await page.goto(`/app?agent=${state}&port=${listener.port}&name=${encodeURIComponent(name)}&challenge=${challenge}${scopes ? `&scopes=${scopes}` : ''}`);
     if (scopes) {
       await expect(page.getByTestId('agent-consent-permissions')).toContainText('Make new productions with rundowns from the graphics it saves (never publishes or plays them)');
+      if (scopes.includes('productions:edit')) {
+        await expect(page.getByTestId('agent-consent-permissions')).toContainText('Add the graphics it saves to your productions as new cues, Off (never publishes or plays them)');
+      }
       await expect(page.getByTestId('agent-consent-title')).toContainText('to save graphics and productions to your NoaCG account?');
       await shot(page, page.getByTestId('agent-consent'), 'consent-with-productions');
     } else {
@@ -1150,7 +1193,7 @@ async function mintKey(page: Page, origin: string, name: string, scopes?: string
     });
     expect(redeem.status, await redeem.clone().text()).toBe(201);
     const minted = (await redeem.json()) as { key: string; scopes: string[] };
-    expect(minted.scopes).toEqual(scopes ? ['graphics:create', scopes] : ['graphics:create']);
+    expect(minted.scopes).toEqual(scopes ? ['graphics:create', ...scopes.split(',')] : ['graphics:create']);
     return minted.key;
   } finally {
     listener.close();

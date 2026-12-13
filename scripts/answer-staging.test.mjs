@@ -1,0 +1,164 @@
+// guards: src/control/answerStaging.ts
+// guards: src/model/resultCues.ts
+//
+// AN OPEN QUESTION'S ANSWERS ON AIR (issue #3425), in Node: only approved answers are ever written,
+// a step moves within them, one question keeps one lower-third cue that records which answer it
+// holds, and the rewrite after a reject empties it. The staging function runs against a fake store
+// that applies the plan the way model/shows.ts `stageShowResult` does (model/shows.ts is not
+// importable in Node), as scripts/result-staging.test.mjs does.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import './lib/tsResolve.mjs';
+
+const { approvedAnswers, stageAnswerStrip, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues } = await import('../src/control/answerStaging.ts');
+const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
+
+const card = (id, name = 'House Q&A') => ({
+  id,
+  name,
+  template: {
+    fields: [
+      { field: 'f0', title: 'Label', value: 'AUDIENCE Q&A' },
+      { field: 'f1', title: 'Question', value: 'Sample question' },
+      { field: 'f2', title: 'Answer', value: 'Sample answer' },
+      { field: 'f3', title: 'Asked by', value: 'Sample name' },
+      { field: 'f4', title: 'Source', value: 'Zoom Q&A' },
+    ],
+  },
+});
+const board = (id) => ({ id, name: 'House Vote', template: { fields: [{ field: 'f0', title: 'Question' }, { field: 'f1', title: 'Options' }] } });
+const cloud = (id) => ({ id, name: 'House Word Cloud', template: { fields: [{ field: 'f0', title: 'Label' }, { field: 'f1', title: 'Question' }, { field: 'f2', title: 'Words' }] } });
+const quiz = (id) => ({ id, name: 'Quiz', template: { fields: [{ field: 'f0', title: 'Question' }, { field: 'f1', title: 'Correct answer' }] } });
+
+/** A fake production store applying a plan as `stageShowResult` does, receipt included. */
+function store(initial) {
+  const s = { record: structuredClone(initial), refuse: null };
+  s.stage = (_showId, key, opts) => {
+    if (s.refuse) return { shows: [s.record], error: s.refuse, outcome: () => ({ plan: null, cueId: null }) };
+    const show = structuredClone(s.record);
+    const takes = (fields) => opts.valuesFor(fields) !== null;
+    const plan = planResultCue(show, key, takes, opts.chosen, opts.target);
+    if (plan.kind === 'choose' || (opts.closeOnly && plan.kind !== 'update')) return { shows: [s.record], error: null, outcome: () => ({ plan, cueId: null }) };
+    const graphic = show.graphics.find((g) => g.id === plan.graphicId);
+    const values = opts.valuesFor(graphic.template.fields);
+    let cue = plan.kind === 'update' ? show.cues.find((c) => c.id === plan.cueId) : undefined;
+    if (cue) cue.values = { ...cue.values, ...values };
+    else {
+      cue = { id: `cue-${show.cues.length + 1}`, sourceId: graphic.id, label: opts.label, values };
+      show.cues.push(cue);
+    }
+    const receipt = opts.stagedFrom(graphic.template.fields);
+    if (receipt) cue.stagedFrom = receipt;
+    else delete cue.stagedFrom;
+    show.resultCues = { ...readResultCues(show.resultCues), [key]: cue.id };
+    if (opts.chosen && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target] = opts.chosen;
+    s.record = show;
+    const id = cue.id;
+    return { shows: [show], error: null, outcome: () => ({ plan, cueId: id }) };
+  };
+  s.deps = { stage: s.stage, commit: async () => null, setShows: () => {}, reread: () => [s.record] };
+  return s;
+}
+
+/** Five answers to one Open question, as the provider holds them: two approved, two waiting, one
+ *  rejected, and one approved answer to another question. */
+const rows = [
+  { id: 'a1', roundId: 'r1', status: 'new', createdAt: '2026-12-01T10:00:01Z', author: 'Ana', body: 'Waiting one' },
+  { id: 'a2', roundId: 'r1', status: 'approved', createdAt: '2026-12-01T10:00:02Z', author: 'Ben', body: 'Approved two' },
+  { id: 'a3', roundId: 'r1', status: 'rejected', createdAt: '2026-12-01T10:00:03Z', author: 'Cy', body: 'Rejected three' },
+  { id: 'a5', roundId: 'r1', status: 'approved', createdAt: '2026-12-01T10:00:05Z', author: 'Eve', body: 'Approved five' },
+  { id: 'a4', roundId: 'r1', status: 'new', createdAt: '2026-12-01T10:00:04Z', author: 'Dan', body: 'Waiting four' },
+  { id: 'b1', roundId: 'r2', status: 'approved', createdAt: '2026-12-01T09:00:00Z', author: 'Zed', body: 'Another question' },
+];
+const air = (r) => ({ id: r.id, air: { author: r.author, body: r.body } });
+const input = (answer, extra = {}) => ({ questionId: 'q1', answer, label: 'Answer: Ask us', at: '2026-12-01T10:01:00Z', ...extra });
+
+test('only the round’s approved answers pass, oldest first: never a waiting or a rejected one', () => {
+  assert.deepEqual(approvedAnswers(rows, 'r1').map((r) => r.id), ['a2', 'a5']);
+  assert.deepEqual(approvedAnswers(rows, null), []);
+});
+
+test('a step moves within the approved answers, clamped, never wrapping', () => {
+  const ok = approvedAnswers(rows, 'r1');
+  assert.equal(stepAnswer(ok, 'a2', 1).id, 'a5');
+  assert.equal(stepAnswer(ok, 'a5', 1).id, 'a5');
+  assert.equal(stepAnswer(ok, 'a2', -1).id, 'a2');
+  // The held answer is no longer approved (or none is held): the first approved one.
+  assert.equal(stepAnswer(ok, 'a3', 1).id, 'a2');
+  assert.equal(stepAnswer([], 'a2', 1), null);
+});
+
+test('the answer fills the body and the name; the card’s own Answer and Source are emptied; vote boards, word clouds and quiz boards take none', () => {
+  const fields = card('g').template.fields;
+  assert.deepEqual(stripValues(fields, { author: 'Ben', body: 'Approved two' }), { f1: 'Approved two', f2: '', f3: 'Ben', f4: '' });
+  assert.deepEqual(stripValues(fields, null), { f1: '', f2: '', f3: '', f4: '' });
+  assert.equal(stripValues(board('b').template.fields, { author: 'x', body: 'y' }), null);
+  assert.equal(stripValues(cloud('c').template.fields, { author: 'x', body: 'y' }), null);
+  assert.equal(stripValues(quiz('z').template.fields, { author: 'x', body: 'y' }), null);
+});
+
+test('the first press asks; a pick adds one cue recording its answer and is remembered as where messages go; a step updates that cue', async () => {
+  const s = store({ id: 's', graphics: [board('g-vote'), card('g-card')], cues: [], resultCues: { q1: 'vote-cue' } });
+  let out = await stageAnswerStrip(s.record, input(air(rows[1])), s.deps);
+  assert.equal(out.ok, false);
+  assert.equal(out.choose, true);
+  assert.equal(s.record.cues.length, 0);
+
+  out = await stageAnswerStrip(s.record, input(air(rows[1]), { chosen: 'g-card' }), s.deps);
+  assert.equal(out.kind, 'added');
+  assert.equal(s.record.messageTarget, 'g-card');
+  assert.equal(s.record.cues[0].values.f1, 'Approved two');
+  assert.equal(stripAnswerId(s.record, 'q1'), 'a2');
+  assert.deepEqual(s.record.cues[0].stagedFrom.fields, ['f1', 'f3']);
+  assert.deepEqual(stripDestinationOf(s.record, 'q1'), { graphicId: 'g-card', name: 'House Q&A' });
+  // The question's own result key is left alone: the lower third has a key of its own.
+  assert.equal(s.record.resultCues.q1, 'vote-cue');
+  assert.equal(s.record.resultCues[stripKey('q1')], 'cue-1');
+
+  const next = stepAnswer(approvedAnswers(rows, 'r1'), stripAnswerId(s.record, 'q1'), 1);
+  out = await stageAnswerStrip(s.record, input(air(next)), s.deps);
+  assert.equal(out.kind, 'updated');
+  assert.equal(s.record.cues.length, 1);
+  assert.equal(s.record.cues[0].values.f1, 'Approved five');
+  assert.equal(stripAnswerId(s.record, 'q1'), 'a5');
+});
+
+test('a reject rewrites the cue empty and forgets its answer; with no cue the rewrite adds none', async () => {
+  const s = store({ id: 's', graphics: [card('g-card')], cues: [], messageTarget: 'g-card' });
+  let out = await stageAnswerStrip(s.record, input(air(rows[1]), { closeOnly: true }), s.deps);
+  assert.equal(out.kind, 'none');
+  assert.equal(s.record.cues.length, 0);
+
+  await stageAnswerStrip(s.record, input(air(rows[1])), s.deps);
+  out = await stageAnswerStrip(s.record, input(null, { closeOnly: true }), s.deps);
+  assert.equal(out.ok, true);
+  assert.equal(s.record.cues[0].values.f1, '');
+  assert.equal(s.record.cues[0].values.f3, '');
+  assert.equal(stripAnswerId(s.record, 'q1'), null);
+  assert.match(out.message, /empty now/);
+});
+
+test('walking every answer and every step, no unapproved answer ever reaches a cue value', async () => {
+  const s = store({ id: 's', graphics: [card('g-card')], cues: [], messageTarget: 'g-card' });
+  const seen = new Set();
+  const ok = approvedAnswers(rows, 'r1');
+  let at = null;
+  for (const by of [0, 1, 1, -1, -1, 1, 1, 1]) {
+    const pick = stepAnswer(ok, at, by);
+    await stageAnswerStrip(s.record, input(air(pick)), s.deps);
+    at = stripAnswerId(s.record, 'q1');
+    for (const v of Object.values(s.record.cues[0].values)) seen.add(v);
+  }
+  for (const r of rows.filter((x) => x.status !== 'approved' || x.roundId !== 'r1')) assert.ok(![...seen].some((v) => v.includes(r.body)), `${r.body} reached a cue`);
+  assert.ok(seen.has('Approved two') && seen.has('Approved five'));
+});
+
+test('a refused write says so and records nothing', async () => {
+  const s = store({ id: 's', graphics: [card('g-card')], cues: [], messageTarget: 'g-card' });
+  s.refuse = 'storage is full';
+  const out = await stageAnswerStrip(s.record, input(air(rows[1])), s.deps);
+  assert.equal(out.ok, false);
+  assert.match(out.message, /storage is full/);
+  assert.equal(s.record.cues.length, 0);
+});

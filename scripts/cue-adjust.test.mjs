@@ -1228,3 +1228,15 @@ describe('cross-feature cases (E8.1a)', () => {
     assert.equal(air.aired.Score.f0, after.f0);
   });
 });
+
+test('what other cues keep of their own place and size, member by member (issue #3421)', () => {
+  assert.deepEqual(A.ownGeometry(undefined), []);
+  assert.deepEqual(A.ownGeometry({ v: 1, vars: { accent: '#ff0000' } }), [], 'a colour of its own keeps no place or size');
+  assert.deepEqual(A.ownGeometry({ v: 1, scale: 0.9 }), ['size'], 'a size of its own still follows a new place');
+  assert.deepEqual(A.ownGeometry({ v: 1, place: 'bl', x: 4 }), ['place', 'position']);
+  assert.deepEqual(A.ownGeometry({ v: 99, place: 'bl' }), ['place', 'position', 'size'], 'a later version keeps what it holds');
+  assert.equal(A.keptWords([undefined, { v: 1, vars: { accent: '#ff0000' } }]), '');
+  assert.equal(A.keptWords([{ v: 1, scale: 0.9 }]), '1 cue keeps its own size');
+  assert.equal(A.keptWords([{ v: 1, place: 'bl', scale: 0.9 }]), '1 cue keeps its own place and size');
+  assert.equal(A.keptWords([{ v: 1, place: 'bl' }, { v: 1, scale: 0.9 }]), '2 cues keep their own place or size');
+});

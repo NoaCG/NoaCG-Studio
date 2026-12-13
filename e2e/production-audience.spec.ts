@@ -1,4 +1,4 @@
-// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions}.tsx
+// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers}.tsx
 // covers: src/model/questions.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
@@ -1393,6 +1393,79 @@ test('a pasted message airs exactly as prepared; a second message, an edit and a
   await fromMenu(messages, late, 'audience-prepare-again');
   await settleDurableWrites(messages);
   expect((await record(messages, showId)).cues.filter((c) => c.values[question] === 'A late arrival')).toHaveLength(2);
+});
+
+test('an Open question\'s approved answers reach a lower third from its own row, one at a time with Next and Previous; an unapproved one never does (#3425)', async ({ page }, info) => {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Open Answers');
+  const ws = await openWorkspace(page, 'audience');
+  const row = await addQuestion(ws, 'open', 'What should we ask the panel?');
+  await goLive(ws, 'What should we ask the panel?');
+  await row.click();
+
+  // Five answers in, pasted into the live question.
+  for (const [i, name] of ['Ana', 'Ben', 'Cy', 'Dan', 'Eve'].entries()) await paste(ws, `Answer ${i + 1} from the room`, name);
+  const panel = ws.getByTestId('open-answers');
+  const answer = (n: number) => panel.getByTestId('open-answer').filter({ hasText: `Answer ${n} from the room` });
+  await expect(panel.getByTestId('open-answer')).toHaveCount(5);
+  await expect(panel.getByTestId('answers-strip-stage')).toHaveCount(0); // nothing approved yet
+
+  // One by one, a reject, then Approve all for the rest the operator sees.
+  await answer(1).getByTestId('answer-approve').click();
+  await expect(answer(1).getByTestId('answer-show')).toBeVisible();
+  await answer(3).getByTestId('answer-reject').click();
+  await expect(panel.getByTestId('open-answer')).toHaveCount(4);
+  await panel.getByTestId('answers-approve-all').click();
+  await expect(panel.getByTestId('answer-approve')).toHaveCount(0);
+  // A sixth arrives after Approve all and is left waiting.
+  await paste(ws, 'Answer 6 not approved', 'Fay');
+  await expect(answer(4).getByTestId('answer-show')).toBeVisible();
+  await expect(panel.getByTestId('open-answer').filter({ hasText: 'Answer 6 not approved' }).getByTestId('answer-approve')).toBeVisible();
+
+  // Choose answer 2 for the lower third: the first press asks where messages go.
+  await answer(2).getByTestId('answer-show').click();
+  await panel.getByTestId('audience-choose-graphic').filter({ hasText: 'House Q&A' }).click();
+  await expect(ws.getByTestId('audience-note')).toContainText('Added a lower third cue on “House Q&A”');
+  await expect(answer(2).getByTestId('answer-on-strip')).toBeVisible();
+  await expect(panel.getByTestId('answers-strip-at')).toHaveText('2 of 4');
+  await expect(panel.getByTestId('answers-strip-stage')).toHaveText('Add lower third to rundown on House Q&A');
+  await panel.screenshot({ path: info.outputPath('open-answers-row.png') });
+
+  // Nothing aired; the operator takes the one cue in Playout.
+  await settleDurableWrites(ws);
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.locator('.pd-cue', { hasText: 'Answer: What should we ask the panel?' }).first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('Answer 2 from the room');
+  await expect(program.locator('body')).toContainText('Ben');
+  await expect(program.locator('body')).not.toContainText('Sample answer');
+  await page.screenshot({ path: info.outputPath('open-answer-lower-third.png') });
+
+  // Next: the same cue now holds answer 4 (3 was rejected); Update moves it on air.
+  await panel.getByTestId('answers-strip-next').click();
+  await expect(answer(4).getByTestId('answer-on-strip')).toBeVisible();
+  await expect(panel.getByTestId('answers-strip-at')).toHaveText('3 of 4');
+  await settleDurableWrites(ws);
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('body')).toContainText('Answer 4 from the room');
+  // Previous steps back; the last approved answer clamps Next.
+  await panel.getByTestId('answers-strip-prev').click();
+  await expect(answer(2).getByTestId('answer-on-strip')).toBeVisible();
+  await answer(5).getByTestId('answer-show').click();
+  await expect(panel.getByTestId('answers-strip-next')).toBeDisabled();
+
+  // Rejecting the answer the lower third holds empties its cue rather than leaving it there.
+  await answer(5).getByTestId('answer-reject').click();
+  await expect(ws.getByTestId('audience-note')).toContainText('empty now');
+  await settleDurableWrites(ws);
+  const rec = await record(ws, showId);
+  const strips = rec.cues.filter((c) => c.label.startsWith('Answer:'));
+  expect(strips).toHaveLength(1);
+  const values = Object.values(strips[0].values).join('\n');
+  for (const never of ['Answer 3 from the room', 'Answer 5 from the room', 'Answer 6 not approved']) expect(values).not.toContain(never);
+  await expect(program.locator('body')).not.toContainText('Answer 3 from the room');
+  await expect(program.locator('body')).not.toContainText('Answer 6 not approved');
 });
 
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {

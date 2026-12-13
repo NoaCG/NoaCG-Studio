@@ -25,6 +25,8 @@ export interface ReceiptResource {
   id: string;
   state: DeliveryState;
   link: string;
+  /** A production the set was ADDED to (0144), rather than one the delivery made. */
+  added?: true;
 }
 
 export interface DeliveryReceipt {
@@ -101,7 +103,7 @@ export interface ReceiptInput {
   account: AccountIdentity;
   /** Each delivered resource as recorded, with whether it is still there - and, for a set's graphic
    *  whose delivery made a production, whether that production is (false when not asked). */
-  rows: Array<Pick<DeliveryRow, 'kind' | 'resourceId' | 'state' | 'productionId'> & { present: boolean; productionPresent?: boolean }>;
+  rows: Array<Pick<DeliveryRow, 'kind' | 'resourceId' | 'state' | 'productionId' | 'productionAdded'> & { present: boolean; productionPresent?: boolean }>;
   verified: boolean;
   checkedAt: string;
 }
@@ -119,7 +121,13 @@ export function buildReceipt(input: ReceiptInput): DeliveryReceipt {
       resources.push({ kind: 'production', id: row.productionId, state, link: productionLink(input.deployment, row.productionId) });
     }
     if (row.kind === 'graphic' && row.productionId && !delivered) {
-      delivered = { kind: 'production', id: row.productionId, state: row.productionPresent === false ? 'missing' : 'saved', link: productionLink(input.deployment, row.productionId) };
+      delivered = {
+        kind: 'production',
+        id: row.productionId,
+        state: row.productionPresent === false ? 'missing' : 'saved',
+        link: productionLink(input.deployment, row.productionId),
+        ...(row.productionAdded ? { added: true as const } : {}),
+      };
     }
   }
   if (delivered) resources.push(delivered);
