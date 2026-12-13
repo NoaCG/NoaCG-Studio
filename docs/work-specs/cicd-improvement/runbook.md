@@ -354,7 +354,10 @@ miss, change shared membership or invalidate the coverage model. Never call a se
 fix "only tests" to preserve the window.
 
 Replay full-run failures against original culprit selection, including quarantined faults.
-Fourteen quiet days alone do not prove safety. Unknown misses block qualification. Compatible
+Fourteen quiet days alone do not prove safety. Unknown misses block qualification. A failure
+that passed on a rerun of the same commit is not a miss (owner, 2026-12-13): the same code passed,
+so the landing did not break it; it stays listed, unreadable rerun evidence excuses nothing, and a
+quarantine incident still blocks (cicd-followup cf18 (d)). Compatible
 authorized plans can continue; their changes and affected measurements stay visible.
 
 Configured `covers: none - reason` is a reviewed declaration, not a blanket opt-out. Edited specs

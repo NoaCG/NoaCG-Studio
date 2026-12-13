@@ -13,8 +13,10 @@
 // out leaves the rest of the window unread: the status is then `incomplete` and the report names
 // the calls used and what was left, never an `unknown`, which is kept for a plan GitHub could not
 // give. The cost grows with red runs, not days: each red run costs its jobs list, one annotations
-// read per failing job and, for the configured suite, its verdict log; each judged failure adds
-// three calls per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
+// read per failing job and, for the configured suite, its verdict log; a ci.yml run whose retry
+// passed adds the retry log. A spec its run's retry did not excuse adds one read of the runs on its
+// commit and, for ci.yml, two per other green run there; a spec still not excused adds three calls
+// per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
 // window with the publish-guard timeout reds of 2026-12-07 to 12-09 needed 728 calls, so a
 // 14-day verdict is read with `--days 14 --calls 1000`; a lower budget reports itself incomplete.
 //
@@ -86,6 +88,17 @@ export function parsePrintedPlan(log) {
   }
 }
 
+/** A configured verdict log's lines, without the runner's timestamps. Pure. */
+const verdictLines = (log) => String(log ?? '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
+/** An entry of the verdict's `failing specs:` or `failure set (...)` block: `  <spec>::<title>`. */
+const SPEC_ENTRY = /^\s+([\w.-]+\.spec\.ts)::/;
+/** The verdict's annotation for one test: `##[error]<spec> - <title> (<statuses>)`. */
+const ERROR_LINE = /^##\[error\]([\w.-]+\.spec\.ts) - .* \(([a-z ]+)\)\s*$/;
+/** The verdict printed past its annotation cap. */
+const CAP_PASSED = /further spec\(s\) were not clean/;
+/** The allowed skips an `e2e/configured/expected-run.json` text names, as bare spec names. */
+const skipsIn = (text) => new Set(Object.keys(JSON.parse(text).allowedSkips ?? {}));
+
 /**
  * The configured specs that REALLY failed in a configured-suite verdict's log, as repo paths,
  * sorted. Pure. The verdict's `failure set (<hash>):` also holds skipped specs (it fingerprints a
@@ -100,14 +113,14 @@ export function parsePrintedPlan(log) {
  * @param {{ allowedSkips?: Set<string> }} [options] bare spec names from e2e/configured/expected-run.json
  */
 export function configuredFailures(log, { allowedSkips = new Set() } = {}) {
-  const lines = String(log ?? '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
+  const lines = verdictLines(log);
   const block = (header) => {
     const out = new Set();
     let inside = false;
     let seen = false;
     for (const line of lines) {
       if (header.test(line)) { inside = true; seen = true; continue; }
-      const m = inside && /^\s+([\w.-]+\.spec\.ts)::/.exec(line);
+      const m = inside && SPEC_ENTRY.exec(line);
       if (m) out.add(m[1]);
       else inside = false;
     }
@@ -115,8 +128,8 @@ export function configuredFailures(log, { allowedSkips = new Set() } = {}) {
   };
   const exact = block(/^failing specs:$/);
   const named = exact ?? new Set([
-    ...lines.map((l) => /^##\[error\]([\w.-]+\.spec\.ts) - .* \(([a-z ]+)\)\s*$/.exec(l)).filter((m) => m && !/^(?:skipped(?: then skipped)*)$/.test(m[2])).map((m) => m[1]),
-    ...(lines.some((l) => /further spec\(s\) were not clean/.test(l)) ? [...(block(/^failure set \(/) ?? [])].filter((name) => !allowedSkips.has(name)) : []),
+    ...lines.map((l) => ERROR_LINE.exec(l)).filter((m) => m && !/^(?:skipped(?: then skipped)*)$/.test(m[2])).map((m) => m[1]),
+    ...(lines.some((l) => CAP_PASSED.test(l)) ? [...(block(/^failure set \(/) ?? [])].filter((name) => !allowedSkips.has(name)) : []),
   ]);
   return [...named].map((name) => `e2e/configured/${name}`).sort();
 }
@@ -218,7 +231,10 @@ export function judge(spec, { plans, complete }, options = {}) {
  * until somebody fixes it, so a spec counts for the first run in which it fails after a run in
  * which it did not, and a run inherits the rest. Pure; `runs` oldest first. A run whose failure set
  * is unknown (`specs: null`) is skipped and keeps what came before, so the next red run is not
- * charged with failures it only inherited.
+ * charged with failures it only inherited. A spec `excused` at a run passed on a rerun of that
+ * commit (Rule RR7): the run still reports it, but the next run does not inherit it, so a later
+ * failure of the same spec is introduced there and judged on its own.
+ * @param {{ sha: string, conclusion: string, specs: string[] | null, excused?: Set<string> }[]} runs
  * @returns {{ sha: string, specs: string[] }[]}
  */
 export function newlyFailing(runs) {
@@ -228,9 +244,81 @@ export function newlyFailing(runs) {
     if (run.specs === null) continue;
     const now = new Set(run.specs ?? []);
     if (run.conclusion === 'failure') out.push({ sha: run.sha, specs: [...now].filter((s) => !before.has(s)) });
-    before = now;
+    before = new Set([...now].filter((s) => !run.excused?.has(s)));
   }
   return out;
+}
+
+/** ci.yml's in-run rerun of the specs its shards failed (scripts/e2e-retry.mjs). */
+export const RETRY_JOB = 'E2E retry (failed specs, same commit)';
+/** ci.yml's E2E shard jobs, and only those (not `Configured E2E n/m`). */
+const SHARD_JOB = /^E2E \d+\/\d+ /;
+
+/** The `specs` the retry job printed (`{"specs":[...],...}`), or null when there is no such line. Pure. */
+export function retriedSpecs(log) {
+  const line = String(log ?? '').split('\n').find((l) => l.includes('{"specs":'));
+  if (!line) return null;
+  try {
+    const printed = JSON.parse(line.slice(line.indexOf('{"specs":')));
+    return Array.isArray(printed.specs) ? new Set(printed.specs) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rule RR2: the ci.yml spec items that passed the run's own retry on the same commit. Pure. Only a
+ * spec a shard job annotated, that the retry printed among its `specs` (never `unreported`, a first
+ * run), and only when the retry job concluded `success`.
+ * @param {{ retry: { conclusion: string } | undefined, shardItems: string[], printed: Set<string> | null }} evidence
+ */
+export function retryPassed({ retry, shardItems, printed }) {
+  if (retry?.conclusion !== 'success' || !printed) return new Set();
+  return new Set(shardItems.filter((s) => isSpec(s) && printed.has(s)));
+}
+
+/**
+ * Rule RR3: the configured specs whose every failing test passed on its retry in the same run
+ * (`retries: 1`), as repo paths. Pure. Needs the `failing specs:` block (the exact list), no
+ * passed annotation cap, and for each spec as many `##[error]<spec> - <title> (<statuses>)` lines
+ * as block entries, every one ending `passed`. Entries are counted, not matched by title, because
+ * titles can repeat.
+ */
+export function configuredRetryPassed(log) {
+  const lines = verdictLines(log);
+  if (lines.some((l) => CAP_PASSED.test(l))) return new Set();
+  const start = lines.findIndex((l) => l === 'failing specs:');
+  if (start < 0) return new Set();
+  const entries = new Map();
+  for (const line of lines.slice(start + 1)) {
+    const m = SPEC_ENTRY.exec(line);
+    if (!m) break;
+    entries.set(m[1], (entries.get(m[1]) ?? 0) + 1);
+  }
+  const ends = new Map();
+  for (const line of lines) {
+    const m = ERROR_LINE.exec(line);
+    if (!m) continue;
+    const statuses = m[2].split(' then ');
+    (ends.get(m[1]) ?? ends.set(m[1], []).get(m[1])).push(statuses.length > 1 && statuses.at(-1) === 'passed');
+  }
+  return new Set([...entries].filter(([name, n]) => ends.get(name)?.length === n && ends.get(name).every(Boolean)).map(([name]) => `e2e/configured/${name}`));
+}
+
+/**
+ * Rule RR4: did another green run of the same workflow on the same commit run this spec? Pure.
+ * Offline: its printed plan selected it (or was full) and did not quarantine it. Configured: a
+ * run of the whole set, where at that commit the spec was neither an allowed skip nor quarantined.
+ * Missing evidence (a null plan, an unread manifest) is no.
+ * @param {string} spec
+ * @param {{ kind: 'offline' | 'configured', plan?: object | null, allowedSkips?: Set<string> | null, quarantined?: Set<string> | null }} evidence
+ */
+export function ranElsewhere(spec, { kind, plan, allowedSkips, quarantined }) {
+  const name = spec.split('/').pop();
+  if (kind === 'configured') return !!allowedSkips && !!quarantined && !allowedSkips.has(name) && !quarantined.has(spec);
+  // Only an offline shard spec: a catalog spec or a same-named file elsewhere is not what the shards ran.
+  if (!plan || !/^e2e\/[^/]+\.spec\.ts$/.test(spec) || (plan.quarantined ?? []).includes(spec)) return false;
+  return plan.mode === 'full' || plan.specs.includes(name);
 }
 
 /** Basenames of specs the quarantine store entered or released on or after `sinceIso`. */
@@ -368,12 +456,14 @@ export function auditStatus({ rows, incidents, reset, today }) {
 
 /** The report text. Pure. `calls` is the budget and what was spent, `{ used, limit }`. */
 export function summarize({ rows, status, reset, calls }) {
-  const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - GitHub could not give the original plan: unexplained', unread: ' - not read: the call budget ran out first', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
+  const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - GitHub could not give the original plan: unexplained', unread: ' - not read: the call budget ran out first', 'passed-on-rerun': ' - failed, then passed on a rerun of the same commit: listed, not counted', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
   const r = reset.reset;
+  const reruns = rows.filter((x) => x.verdict === 'passed-on-rerun').length;
   return [
     `### Selection miss audit: ${status.status}`,
     '',
     `${status.misses} miss(es) and ${status.unknown} unknown of ${rows.length} failing item(s) on ${new Set(rows.map((x) => x.runId)).size} red full run(s), each against its culprits' original plans.`,
+    ...(reruns ? [`${reruns} of them failed and then passed on a rerun of the same commit: listed, not counted (owner decision 2026-12-13).`] : []),
     ...(!status.unread && calls ? [`Read in full: ${calls.used} of a budget of ${calls.limit} call(s).`] : []),
     ...(status.unread ? [`Incomplete: the call budget${calls ? ` of ${calls.limit}` : ''} ran out${calls ? ` after ${calls.used} call(s)` : ''}, so ${incompleteWhat(rows)} were left unread. This is no verdict on them: rerun with a larger --calls or a shorter --days.`] : []),
     r ? `Latest audit reset: ${r.sha.slice(0, 9)} at ${r.date} (${r.reason}); ${status.days} day(s) since. Days are reported, not read as qualification.` : reset.read ? 'No audit reset in the history read.' : 'History unread (shallow clone?): the latest reset is unknown, so the audit is not clean.',
@@ -394,7 +484,7 @@ function incompleteWhat(rows) {
   const lists = unread.filter((r) => r.runId === '-').map((r) => `the ${r.workflow} runs list`);
   const sets = unread.filter((r) => r.runId !== '-' && r.spec === SET_UNREAD).length;
   const specs = unread.filter((r) => r.runId !== '-' && r.spec !== SET_UNREAD).length;
-  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])];
+  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`${specs} failing item(s)`] : [])];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
 }
 
@@ -412,7 +502,11 @@ export class BudgetSpent extends Error {
   }
 }
 
-/** A gh caller that refuses past its call budget (runbook: at most 100 calls a collection pass). */
+/**
+ * A gh caller that refuses past its call budget. The runbook bounds a collection pass at 100 calls
+ * and the CLI's default is 100; a whole 14-day window needs more (THE BUDGET, above), which the
+ * cicd-followup budget fix (#3445) documents as `--calls 1000` rather than several resumed passes.
+ */
 export function budgetedGh(limit, gh = ghStrict) {
   let used = 0;
   const call = (args, options) => {
@@ -436,11 +530,20 @@ export function originalPlanOf(sha, { repo, gh, rawLog, event = 'merge_group' })
   try {
     // Runs come newest first: the first is the last run on that commit.
     const run = gh([`repos/${repo}/actions/runs?head_sha=${sha}&event=${event}&per_page=20`, '--jq', '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id'])[0];
-    if (!run) return null;
+    return run ? printedPlanOf(run, { repo, gh, rawLog }) : null;
+  } catch (e) {
+    if (e instanceof BudgetSpent) throw e; // not read is not unreadable
+    return null;
+  }
+}
+
+/** The plan one ci.yml run printed in its `E2E plan` job, or null. Two calls; BudgetSpent passes through. */
+export function printedPlanOf(run, { repo, gh, rawLog }) {
+  try {
     const job = gh([`repos/${repo}/actions/runs/${run}/jobs?per_page=100`, '--jq', '.jobs[] | select(.name == "E2E plan") | .id'])[0];
     return job ? parsePrintedPlan(rawLog(job)) : null;
   } catch (e) {
-    if (e instanceof BudgetSpent) throw e; // not read is not unreadable
+    if (e instanceof BudgetSpent) throw e;
     return null;
   }
 }
@@ -469,7 +572,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const today = new Date().toISOString().slice(0, 10);
   const store = readStore();
   // The configured verdict's allowed skips: a skip listed there is clean, never a failing item.
-  const allowedSkips = new Set(Object.keys(JSON.parse(readFileSync(path.join(ROOT, 'e2e', 'configured', 'expected-run.json'), 'utf8')).allowedSkips ?? {}));
+  const allowedSkips = skipsIn(readFileSync(path.join(ROOT, 'e2e', 'configured', 'expected-run.json'), 'utf8'));
   const flaky = flakyIn(store, sinceIso);
   const incidents = quarantineIncidents(store, { ...(await loadIncidentContext()), today });
   const plans = new Map();
@@ -519,24 +622,119 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const firstJudged = all.findIndex(judged);
     const lastContext = firstJudged > 0 ? all[firstJudged - 1] : null;
     // A run's failing items, or the verdict of a set not read: `unknown` when GitHub could not give
-    // it, `unread` when the budget ran out first.
+    // it, `unread` when the budget ran out first. Beside it, what the run's own retry showed
+    // passing on its commit (Rules RR2, RR3) and the spec items whose retry evidence the budget
+    // stopped (RR9).
     const failing = new Map();
+    const excused = new Map();
+    const unreadAt = new Map();
     for (const r of all.filter((x) => x.conclusion === 'failure' && (judged(x) || x === lastContext))) {
+      excused.set(r.id, new Set());
+      unreadAt.set(r.id, new Set());
       try {
-        // The run's jobs are listed once: the failure set and the configured verdict job read the same list.
+        // The run's jobs are listed once: the failure set, the configured verdict job and the retry
+        // evidence read the same list, and each job's annotations are read once.
         const jobs = gh([`repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
-        let { items } = failureSet(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {path, annotation_level}']));
+        const notes = new Map();
+        const annotations = (id) => (notes.has(id) ? notes.get(id) : notes.set(id, gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {path, annotation_level}'])).get(id));
+        let { items } = failureSet(jobs, annotations);
         // The verdict annotates at most a few specs; its log's failure set names all of them, so
         // a configured run always reads it and merges the two.
         if (kind === 'configured') {
           const job = jobs.find((j) => String(j?.name ?? '').startsWith('Configured E2E ('))?.id;
-          items = mergeConfigured(items, job ? configuredFailures(rawLog(job), { allowedSkips }) : []);
+          const log = job ? rawLog(job) : '';
+          items = mergeConfigured(items, job ? configuredFailures(log, { allowedSkips }) : []);
+          for (const spec of configuredRetryPassed(log)) if (items.includes(spec)) excused.get(r.id).add(spec);
+        } else {
+          const retry = jobs.find((j) => j?.name === RETRY_JOB);
+          const shardItems = retry?.conclusion === 'success' ? failureSet(jobs.filter((j) => SHARD_JOB.test(String(j?.name ?? ''))), annotations).items.filter(isSpec) : [];
+          try {
+            const printed = shardItems.length ? retriedSpecs(rawLog(retry.id)) : null;
+            for (const spec of retryPassed({ retry, shardItems, printed })) excused.get(r.id).add(spec);
+          } catch (e) {
+            // A retry log GitHub will not give is no evidence (RR8); a spent budget is not read (RR9).
+            if (e instanceof BudgetSpent) for (const spec of shardItems) unreadAt.get(r.id).add(spec);
+          }
         }
         failing.set(r.id, items.length ? items : 'unknown');
       } catch (e) { failing.set(r.id, e instanceof BudgetSpent ? 'unread' : 'unknown'); }
     }
     const setOf = (r) => { const f = failing.get(r.id); return Array.isArray(f) ? f : null; };
-    const introduced = new Map(newlyFailing(all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r) }))).map((r) => [r.sha, r.specs]));
+    // Rule RR4: another green run of this workflow on the commit that ran the spec. Read only for a
+    // spec the run's own retry did not excuse (RR6): the runs on the commit once per run, a ci.yml
+    // run's plan once per run, a commit's configured manifest and quarantine store once per commit.
+    const others = new Map();
+    const otherPlans = new Map();
+    const manifests = new Map();
+    const othersOf = (r) => {
+      if (!others.has(r.head_sha)) {
+        let got = null;
+        try {
+          const list = gh([`repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${r.head_sha}&status=completed&per_page=100`, '--jq', '.workflow_runs[] | {id, event, conclusion}']);
+          got = list.length < 100 ? list.filter((o) => o?.conclusion === 'success') : null; // 100: maybe cut short
+        } catch (e) { if (e instanceof BudgetSpent) throw e; }
+        others.set(r.head_sha, got);
+      }
+      return (others.get(r.head_sha) ?? []).filter((o) => o?.id !== r.id);
+    };
+    const manifestAt = (sha) => {
+      if (!manifests.has(sha)) {
+        let got = { allowedSkips: null, quarantined: null };
+        try {
+          got = {
+            allowedSkips: skipsIn(git('show', `${sha}:e2e/configured/expected-run.json`)),
+            quarantined: new Set(Object.keys(JSON.parse(git('show', `${sha}:e2e/quarantine.json`)).specs ?? {})),
+          };
+        } catch { /* unreadable: no evidence */ }
+        manifests.set(sha, got);
+      }
+      return manifests.get(sha);
+    };
+    const passedElsewhere = (r, spec) => (kind === 'configured'
+      ? othersOf(r).some((o) => ['push', 'schedule', 'workflow_dispatch'].includes(o.event)) && ranElsewhere(spec, { kind, ...manifestAt(r.head_sha) })
+      : othersOf(r).some((o) => {
+        // A pull_request run tests a merge ref, not the commit; these three test the commit itself.
+        if (!['push', 'merge_group', 'workflow_dispatch'].includes(o.event)) return false;
+        if (!otherPlans.has(o.id)) otherPlans.set(o.id, printedPlanOf(o.id, { repo, gh, rawLog }));
+        return ranElsewhere(spec, { kind, plan: otherPlans.get(o.id) });
+      }));
+    const asRuns = () => all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r), excused: excused.get(r.id) }));
+    // An excusal takes the spec out of the run's set (RR7), which can make a later run introduce
+    // it; that run's evidence is read in turn, until nothing changes. Each run and spec is read once.
+    // RR4 is read for what a judged run introduces, and for a spec it inherits only when the next
+    // run with a read set fails it too: only then can an excusal change what is judged. The last
+    // context run's items are all read, since each one decides what the first judged run inherits.
+    const asked = new Set();
+    const withSets = all.filter((r) => r.conclusion === 'success' || setOf(r));
+    const nextOf = new Map(withSets.map((r, i) => [r, withSets[i + 1]]));
+    const nextFails = (r, spec) => { const next = nextOf.get(r); return !!next && next.conclusion === 'failure' && setOf(next).includes(spec); };
+    let introduced;
+    for (;;) {
+      introduced = new Map(newlyFailing(asRuns()).map((x) => [x.sha, x.specs]));
+      let changed = false;
+      for (const r of [lastContext, ...red].filter((x) => x && setOf(x))) {
+        const fresh = introduced.get(r.head_sha) ?? [];
+        const want = r === lastContext ? setOf(r) : setOf(r).filter((x) => fresh.includes(x) || nextFails(r, x));
+        for (const spec of want.filter((x) => isSpec(x) && !excused.get(r.id).has(x) && !unreadAt.get(r.id).has(x))) {
+          if (asked.has(`${r.id}:${spec}`)) continue;
+          asked.add(`${r.id}:${spec}`);
+          try {
+            if (passedElsewhere(r, spec)) { excused.get(r.id).add(spec); changed = true; }
+          } catch (e) {
+            if (!(e instanceof BudgetSpent)) throw e;
+            unreadAt.get(r.id).add(spec);
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    // Rerun evidence the budget stopped on a spec no judged row will carry (any item of the last
+    // context run, a spec a judged run only inherits) still decides what a later run is charged
+    // with, so it is listed as unread too: the window is then incomplete, never clean.
+    for (const r of [lastContext, ...red].filter((x) => x && setOf(x))) {
+      const carried = r === lastContext ? [] : introduced.get(r.head_sha) ?? [];
+      for (const spec of unreadAt.get(r.id)) if (!carried.includes(spec)) rows.push({ runId: r.id, workflow, spec, verdict: 'unread', flake: false, culprits: [] });
+    }
     for (const run of red) {
       const set = failing.get(run.id);
       if (!Array.isArray(set)) {
@@ -562,9 +760,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       // the failing commit, so an unread older range changes only the configured answer.
       if (culprits.length === 0) culprits = [run.head_sha];
       const read = (sha) => (kind === 'configured' ? planOf(prHeadOf(sha), 'pull_request') : planOf(sha, 'merge_group'));
-      // Job items are judged without a plan, so a run that failed no spec spends no plan reads.
-      const got = specs.some(isSpec) ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
-      for (const spec of specs) rows.push({ ...judge(spec, got, { kind, flaky }), runId: run.id, workflow, culprits });
+      // A spec that passed on a rerun of its commit, or whose rerun evidence the budget stopped,
+      // needs no plan; job items are judged without one. Plans are read only for the rest.
+      const rerun = excused.get(run.id);
+      const stopped = unreadAt.get(run.id);
+      const toJudge = specs.filter((x) => isSpec(x) && !rerun.has(x) && !stopped.has(x));
+      const got = toJudge.length ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
+      for (const spec of specs) {
+        const row = rerun.has(spec) ? { spec, verdict: 'passed-on-rerun', flake: true, answers: [] }
+          : stopped.has(spec) ? { spec, verdict: 'unread', flake: flaky.has(spec.split('/').pop()), answers: [] }
+            : judge(spec, got, { kind, flaky });
+        rows.push({ ...row, runId: run.id, workflow, culprits });
+      }
     }
   }
   const status = auditStatus({ rows, incidents, reset, today });

@@ -266,7 +266,12 @@ Each phase below lists its acceptance verbatim for briefs and checkers.
   2026-12-31, the phase stops waiting: it records re-qualification as not met, with the open misses,
   without relaxing any criterion. cf19 then takes the no-activation outcome with full protection
   retained, and cf20 reports re-qualification as open. (The limit is the coordinator's default;
-  the owner may set another.)
+  the owner may set another.) (d) Owner decision 2026-12-13: a spec that failed on a red main run
+  and passed on a rerun of the same commit (the run's own retry, a later attempt, or another run of
+  the same workflow on that commit) is not a selection miss; the audit lists it as
+  `passed-on-rerun` and counts it neither as a miss nor as unknown. The same code passed, so the
+  landing did not break it. Rerun evidence that cannot be read excuses nothing, and quarantine
+  incidents still block (scripts/e2e-selection-misses.mjs, evidence/phase-audit-rerun-rule.md).
 - **cf19.** (a) A focused repeat of cicd-improvement ci16: activation only on a qualified cf18
   PASS with still-current evidence, when cf16's recommendation, re-read against cf18's result, is
   to adopt the model, and the full validation of every exact merged revision from cf16(b) is
