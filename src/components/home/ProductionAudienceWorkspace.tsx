@@ -51,6 +51,8 @@ import { JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT } from '../../audience/audienceT
 import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
+import OpenAnswers from './OpenAnswers';
+import { approvedAnswers, stageAnswerStrip, stepAnswer, stripAnswerId, stripDestinationOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -197,6 +199,8 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
 const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
+/** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
+const answerLabel = (question: string) => `Answer: ${question.slice(0, 32)}`;
 
 /**
  * Bring a SAVED design into the production for a picker (svg-template-library D6): its copy in
@@ -1409,7 +1413,9 @@ export default function ProductionAudienceWorkspace({
     setBusy(true);
     try {
       await backend.clearResults(q.id);
-      setNote(`✓ Cleared the answers and votes of “${q.text}”.`);
+      // Its answers are gone, so the lower third holds none of them either.
+      const emptied = stripAnswerId(loadShows().find((x) => x.id === show.id) ?? show, q.id) ? await rewriteStrip(q.id, null) : null;
+      setNote(emptied ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
     } finally {
@@ -1465,6 +1471,106 @@ export default function ProductionAudienceWorkspace({
   };
 
   const patch = (id: string, p: Parameters<AudienceBackend['update']>[1]) => void backend.update(id, p);
+
+  /**
+   * AN OPEN QUESTION'S ANSWERS ON AIR (issue #3425; control/answerStaging.ts). Only an approved
+   * answer is written, read from the provider at the press, never from this page's copy.
+   */
+  const [choosingStrip, setChoosingStrip] = useState<{ questionId: string; answerId: string } | null>(null);
+  const writeStrip = (questionId: string, answer: AudienceSubmission | null, question: string, opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
+    stageAnswerStrip(
+      show,
+      { questionId, answer: answer ? { id: answer.id, air: broadcastValues(answer) } : null, label: answerLabel(question), at: new Date().toISOString(), ...opts },
+      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+    );
+
+  /** Rewrite a question's lower-third cue with its answer as the provider has it now: still
+   *  approved, with its current name (an anonymise); no longer approved, or `null`, the cue is
+   *  emptied. Writes only into a cue that exists. Resolves to the note, or null when nothing changed. */
+  const rewriteStrip = async (questionId: string, answerId: string | null): Promise<string | null> => {
+    const q = questions.find((x) => x.id === questionId);
+    const round = roundOf.get(questionId);
+    const fresh = answerId ? await backend.list().catch(() => null) : [];
+    if (!fresh) return 'The answers could not be read, so the lower third cue was not checked. Look at it before you take it.';
+    const answer = answerId ? approvedAnswers(fresh, round?.id).find((a) => a.id === answerId) ?? null : null;
+    const result = await writeStrip(questionId, answer, q?.text ?? round?.question ?? '', { closeOnly: true });
+    return result.ok && result.kind === 'none' ? null : result.message;
+  };
+
+  /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
+  const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
+    try {
+      await backend.update(id, p);
+    } catch (err) {
+      setNote(`The message was not changed: ${(err as Error).message}`);
+      return;
+    }
+    const current = loadShows().find((x) => x.id === show.id) ?? show;
+    for (const q of questions) {
+      if (stripAnswerId(current, q.id) !== id) continue;
+      const said = await rewriteStrip(q.id, id);
+      if (said) setNote(said);
+    }
+  };
+
+  /** Approve exactly these answers, the ones the operator saw, each awaited. */
+  const approveAnswers = async (ids: string[]) => {
+    setBusy(true);
+    try {
+      const failed = (await Promise.allSettled(ids.map((id) => backend.update(id, { status: 'approved' })))).filter((r) => r.status === 'rejected').length;
+      setNote(failed ? `${failed} of ${ids.length} ${ids.length === 1 ? 'answer was' : 'answers were'} not approved. Try again.` : null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Put one approved answer on the question's lower-third cue: the first press asks where (the
+   *  graphics that take a message, or a Q&A card), and the pick is remembered as where messages go. */
+  const showAnswer = async (q: ShowQuestion, round: AudienceRound, answerId: string, on: PickOn = {}) => {
+    if (!takeTurn()) return;
+    try {
+      const fresh = await backend.list().catch(() => null);
+      if (!fresh) {
+        setNote('The answers could not be read, so nothing was written. Try again.');
+        return;
+      }
+      const answer = approvedAnswers(fresh, round.id).find((a) => a.id === answerId);
+      if (!answer) {
+        setNote('That answer is not approved now, so nothing was written.');
+        return;
+      }
+      let chosen = on.graphicId ?? null;
+      let adopt: string | null = null;
+      const made = await bringIn(show, on);
+      if (made) {
+        if (made.shows) setShows(made.shows);
+        if (made.error || !made.graphicId) {
+          setNote(`${on.saved ? 'The design' : on.board} was not added: ${made.error}`);
+          return;
+        }
+        chosen = made.graphicId;
+        adopt = made.cueId;
+      } else adopt = storedSeededCue(show, stripDestinationOf(show, q.id)?.graphicId);
+      const base = made?.shows?.find((x) => x.id === show.id) ?? show;
+      const dest = chosen ?? stripDestinationOf(base, q.id)?.graphicId ?? null;
+      const refused = dest ? destinationRefusal(base, dest) : null;
+      if (refused) {
+        setChoosingStrip({ questionId: q.id, answerId });
+        setNote(refused);
+        return;
+      }
+      const result = await writeStrip(q.id, answer, round.question, { chosen, adopt });
+      if (!result.ok && result.choose) {
+        setChoosingStrip({ questionId: q.id, answerId });
+        setNote(null);
+        return;
+      }
+      setChoosingStrip(null);
+      setNote(result.message);
+    } finally {
+      endTurn();
+    }
+  };
 
   /**
    * Point the presenter at a submission, or clear that slot by pressing the same one again.
@@ -2155,9 +2261,34 @@ export default function ProductionAudienceWorkspace({
                 />
               )}
               {selected.type === 'open' && (
-                <p className="hint" data-testid="question-selected-answers">
-                  {rowStates[selected.id]?.answers ?? 0} {rowStates[selected.id]?.answers === 1 ? 'answer' : 'answers'}, listed under Messages.
-                </p>
+                <OpenAnswers
+                  answers={selectedRound ? rows.filter((r) => r.roundId === selectedRound.id && r.status !== 'rejected').sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []}
+                  onStrip={stripAnswerId(show, selected.id)}
+                  destination={stripDestinationOf(show, selected.id)?.name ?? null}
+                  busy={busy}
+                  onApprove={(ids) => void approveAnswers(ids)}
+                  onReject={(id) => void answerChanged(id, { status: 'rejected' })}
+                  onShow={(id) => selectedRound && void showAnswer(selected, selectedRound, id)}
+                  onStep={(by) => {
+                    const next = stepAnswer(approvedAnswers(rows, selectedRound?.id), stripAnswerId(show, selected.id), by);
+                    if (next && selectedRound) void showAnswer(selected, selectedRound, next.id);
+                  }}
+                  onChange={stripDestinationOf(show, selected.id) ? () => setChoosingStrip({ questionId: selected.id, answerId: stripAnswerId(show, selected.id) ?? '' }) : null}
+                  picker={
+                    choosingStrip?.questionId === selected.id && selectedRound ? (
+                      <DesignPicker
+                        kind="message"
+                        items={pickerItems(show, library, 'message')}
+                        busy={busy}
+                        onPick={(on) => {
+                          const id = choosingStrip.answerId || approvedAnswers(rows, selectedRound.id)[0]?.id;
+                          if (id) void showAnswer(selected, selectedRound, id, on);
+                        }}
+                        onCancel={() => setChoosingStrip(null)}
+                      />
+                    ) : null
+                  }
+                />
               )}
             </div>
           )}
@@ -2509,12 +2640,12 @@ export default function ProductionAudienceWorkspace({
                     <input
                       type="checkbox"
                       checked={row.anonymize}
-                      onChange={(e) => patch(row.id, { anonymize: e.target.checked })}
+                      onChange={(e) => void answerChanged(row.id, { anonymize: e.target.checked })}
                       data-testid="audience-anonymize"
                     />
                     Anonymous
                   </label>
-                  <button onClick={() => patch(row.id, { status: 'rejected' })} data-testid="audience-reject">
+                  <button onClick={() => void answerChanged(row.id, { status: 'rejected' })} data-testid="audience-reject">
                     ✕ Reject
                   </button>
                   {/* The rest, one press away, each saying what it does. Pointing the presenter at a
