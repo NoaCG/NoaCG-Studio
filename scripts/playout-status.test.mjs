@@ -253,3 +253,25 @@ test('PROGRAM counts the bound presses not yet landed ahead of every other publi
   assert.deepEqual(air({ unsent: 0 }), air({}));
   assert.equal(programAir({ published: false, sending: 0, owed: false, loggedAt: null, lost: false, unsent: 2 }).state, 'local');
 });
+
+test('a normal Take leaves the header on Ready; a late confirmation still goes amber, then red (#3417)', async () => {
+  const { confirmLines } = await import('../src/control/runConfirm.ts');
+  const desk = { id: 'out-a', name: 'Desk A', run: { o: 'out-a', p: 10, h: {}, e: 'ep1' }, present: true, speaks: true };
+  const taken = (now) => status({ confirm: confirmLines({ now, owed: [{ at: 11, graphic: 'Bug', learnedAt: 1_000 }], outputs: [desk], presenceJoined: true }) });
+  const pending = taken(2_000);
+  assert.deepEqual(pair(pending), ['ok', 'Ready'], 'no text or colour change on a normal Take');
+  assert.ok(pending.checks.some((c) => c.key === 'confirm' && c.tone === 'idle' && /Bug: sent, waiting for Desk A/.test(c.label)), 'the panel lists the wait');
+  assert.deepEqual(pair(taken(6_000)), ['warn', 'Waiting for Desk A']);
+  assert.deepEqual(pair(taken(16_500)), ['bad', 'Desk A did not confirm']);
+  // Whatever the header read before the Take, it keeps: grey stays grey with its own words, never green.
+  assert.deepEqual(pair(status({ ready: null, confirm: [{ tone: 'idle', output: 'Desk A', graphic: 'Bug', short: 'Confirming…', label: 'Bug: sent, waiting for Desk A', quiet: true }] })), ['idle', 'Not connected']);
+  // A grey wait that is not a Take (a page still joining the outputs) still replaces the header.
+  assert.deepEqual(pair(status({ confirm: [{ tone: 'idle', output: 'Desk A', graphic: null, short: 'Confirming…', label: 'Desk A: connecting to the outputs' }] })), ['idle', 'Confirming…']);
+});
+
+test('the seed after opening or republishing keeps the header grey, never green, while outputs answer (E1, #3417)', async () => {
+  const { confirmLines } = await import('../src/control/runConfirm.ts');
+  const desk = { id: 'out-a', name: 'Desk A', run: { o: 'out-a', p: 10, h: {}, e: 'ep1' }, present: true, speaks: true };
+  const opened = status({ confirm: confirmLines({ now: 10_000, owed: [{ at: 30, graphic: null, learnedAt: 0 }], outputs: [desk], presenceJoined: true }) });
+  assert.deepEqual(pair(opened), ['idle', 'Confirming…']);
+});

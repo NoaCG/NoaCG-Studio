@@ -74,7 +74,14 @@ export interface ConfirmLine {
   short: string;
   /** The panel's line. */
   label: string;
+  /** The grey wait of an owed Take (sent or placing, before amber): the panel lists it and the
+   *  header keeps its word and colour, so a normal Take never flickers it (#3417). */
+  quiet?: true;
 }
+
+/** Only a wait behind an owed Take is quiet: the seed (a page opening, a republish) and a wait
+ *  nobody pressed for (a restart's redraw) keep the header grey (E1). */
+const QUIET = { quiet: true } as const;
 
 const rank: Record<ConfirmTone, number> = { bad: 3, warn: 2, idle: 1, ok: 0 };
 
@@ -90,7 +97,7 @@ const REASONS: Record<string, string> = {
 };
 
 /** What one entry of an output's `h` says about a position it covers. */
-function heldLine(output: string, graphic: string, entry: HeldEntry): ConfirmLine {
+function heldLine(output: string, graphic: string, entry: HeldEntry, taken: boolean): ConfirmLine {
   const kind = entry[1];
   if (kind === 'failed') {
     const why = REASONS[entry[2] || ''] || 'it did not run';
@@ -98,7 +105,7 @@ function heldLine(output: string, graphic: string, entry: HeldEntry): ConfirmLin
   }
   if (kind === 'placing') {
     // W1's measurement, capped at 2 s: not run yet, nothing wrong.
-    return { tone: 'idle', output, graphic, short: 'Confirming…', label: `${graphic}: placing on ${output}` };
+    return { tone: 'idle', output, graphic, short: 'Confirming…', label: `${graphic}: placing on ${output}`, ...(taken ? QUIET : {}) };
   }
   if (kind === 'late') {
     return { tone: 'warn', output, graphic, short: 'Updating outputs', label: `${graphic}: loading on ${output}, it will appear without its entrance` };
@@ -169,7 +176,7 @@ export function confirmLines(input: {
     // keeps green away whether or not this page saw the command (a page opened mid-hold owes only
     // its seed).
     if (run) {
-      for (const graphic of Object.keys(run.h)) lines.push(heldLine(out.name, graphic, run.h[graphic]));
+      for (const graphic of Object.keys(run.h)) lines.push(heldLine(out.name, graphic, run.h[graphic], input.owed.some((o) => o.graphic === graphic)));
     }
     // The oldest position it has not received decides by its age.
     let oldest: Owed | null = null;
@@ -195,7 +202,7 @@ export function confirmLines(input: {
             : { tone: 'warn', output: out.name, graphic: oldest.graphic, short: `Waiting for ${out.name}`, label: `${out.name} has not confirmed ${what} (${secs(age)})` },
         );
       } else {
-        lines.push({ tone: 'idle', output: out.name, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${out.name}` });
+        lines.push({ tone: 'idle', output: out.name, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${out.name}`, ...(seed ? {} : QUIET) });
       }
     }
   }
@@ -258,7 +265,7 @@ function settledLines(lines: ConfirmLine[], out: ConfirmOutput, owed: readonly O
       lines.push(
         age >= PLACING_AMBER_MS
           ? { tone: 'warn', output: out.name, graphic: null, short: 'Updating outputs', label: `${what}: loading on ${out.name}` }
-          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}` },
+          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}`, ...(owed.some((o) => o.graphic !== null) ? QUIET : {}) },
       );
     } else {
       const label = k === 'late' ? `${what}: loading on ${out.name}, it will appear without its entrance` : `${what}: loading on ${out.name}`;
@@ -296,5 +303,5 @@ function ageLine(output: string, oldest: Owed, age: number, presenceJoined: bool
       ? { tone: 'warn', output, graphic: null, short: `${output} cannot confirm`, label: `${output} has not confirmed ${what}, and this page cannot hear the outputs right now` }
       : { tone: 'warn', output, graphic: oldest.graphic, short: `Waiting for ${output}`, label: `${output} has not confirmed ${what} (${secs(age)})` };
   }
-  return { tone: 'idle', output, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${output}` };
+  return { tone: 'idle', output, graphic: oldest.graphic, short: 'Confirming…', label: `${what}: sent, waiting for ${output}`, ...(seed ? {} : QUIET) };
 }

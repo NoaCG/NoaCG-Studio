@@ -131,3 +131,47 @@ test('a page that resolves before any output is expected keeps its seed until an
   assert.ok(lines(kept, [late], 1_000).length > 0, 'the joining output is not confirmed');
   assert.equal(pruneOwed(kept, [late]).length, 1, 'the seed stays until that output reaches it');
 });
+
+test('a normal Take\'s grey wait is quiet (the header keeps its word); amber and red are not (#3417)', () => {
+  const sent = lines([owed(11, 'Bug', 1_000)], [out(run(10))], 2_000)[0];
+  assert.equal(sent.tone, 'idle');
+  assert.equal(sent.quiet, true);
+  assert.match(sent.label, /Bug: sent, waiting for Desk A/, 'the panel still lists the wait');
+  const placing = lines([owed(10, 'Strap', 0)], [out(run(10, { Strap: [10, 'placing'] }))], 500)[0];
+  assert.equal(placing.quiet, true);
+  for (const [now, tone] of [[6_000, 'warn'], [16_500, 'bad']]) {
+    const late = lines([owed(11, 'Bug', 1_000)], [out(run(10))], now)[0];
+    assert.equal(late.tone, tone);
+    assert.equal(late.quiet, undefined);
+  }
+  // Waits that are not a Take keep the header's "Confirming…": a page still joining Presence.
+  const joining = confirmLines({ now: 1_000, owed: [], outputs: [out(run(10))], presenceJoined: false, link: { status: 'joining', since: 0 } })[0];
+  assert.equal(joining.tone, 'idle');
+  assert.equal(joining.quiet, undefined);
+});
+
+test('only a wait behind an owed Take is quiet: never the seed, never a redraw nobody pressed for (#3417, E1)', () => {
+  // The seed (a page opening, a republish) keeps the header grey through its longer grey window.
+  const seed = lines([owed(30, null, 0)], [out(run(20))], 10_000)[0];
+  assert.equal(seed.tone, 'idle');
+  assert.equal(seed.quiet, undefined);
+  // A held placing entry this page did not press for.
+  assert.equal(lines([], [out(run(10, { Strap: [10, 'placing'] }))])[0].quiet, undefined);
+  // An output with a boot mark (#2608): its placing wait and its unreceived position.
+  const marked = (r, wait) => out(r, { mark: { since: 0, ...(wait !== undefined ? { wait } : {}) } });
+  const placing = { ...run(12, { Bug: [12, 'placing'] }), b: 'B', n: 1, w: 't', k: 'placing' };
+  const pressed = lines([owed(12, 'Bug', 1_000)], [marked(placing, 1_000)], 2_000)[0];
+  assert.equal(pressed.tone, 'idle');
+  assert.equal(pressed.quiet, true);
+  const redraw = lines([owed(5, null, 0)], [marked(placing, 1_000)], 2_000)[0];
+  assert.equal(redraw.tone, 'idle');
+  assert.equal(redraw.quiet, undefined, 'a restart\'s redraw keeps the header grey');
+  assert.equal(lines([owed(12, 'Bug', 1_000)], [marked(placing, 1_000)], 6_500)[0].tone, 'warn');
+  const settled = { ...run(10), b: 'B', n: 1, w: 0 };
+  const sent = lines([owed(11, 'Bug', 1_000)], [marked(settled)], 2_000)[0];
+  assert.match(sent.label, /Bug: sent, waiting for Desk A/);
+  assert.equal(sent.quiet, true);
+  assert.equal(lines([owed(11, null, 1_000)], [marked(settled)], 2_000)[0].quiet, undefined);
+  assert.equal(lines([owed(11, 'Bug', 1_000)], [marked(settled)], 6_500)[0].tone, 'warn');
+  assert.equal(lines([owed(11, 'Bug', 1_000)], [marked(settled)], 16_500)[0].tone, 'bad');
+});
