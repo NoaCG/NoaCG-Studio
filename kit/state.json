@@ -47,8 +47,8 @@
     "cf21": "Brief: change 4 (no /so for Ordinary rows) is owner-authorized (receipt owner-decision-2026-11-07-cf21.md), not a gate weakened under (d); (b),(c): cf21 lands the rules, records the before-side rows (review rounds per PR, share passing after one round, cf03 M1 from ready, reverts and post-landing failures) and the method; cf20 reads the after side. /so on #2282 noted placement after cf13 was a choice (ledger allows after cf13..cf19) justified by more after-rows."
   },
   "waitingOn": {
-    "what": "cf18 audit window: reset 2026-12-08 by e20de000 (#3317, review-found gaps, not miss-caused); blocked by 5 misses, 14 unknown, 3 incidents; next check 2026-12-23T15:00Z",
-    "eta": "2026-12-23T15:00:00Z"
+    "what": "cf18 audit window: reset e20de000 (2026-12-08); 6 misses and 14 unknown in window, latest 2026-12-11T00:48Z; 1 incident (imported-credits-live-data, passing); next check 2026-12-25T03:00Z",
+    "eta": "2026-12-25T03:00:00Z"
   },
   "inFlight": [
     {
@@ -634,6 +634,10 @@
     {
       "at": "2026-12-09T16:57:30.094Z",
       "event": "#3355 landed 76d6dc0b, main green (96 checks); worker archived"
+    },
+    {
+      "at": "2026-12-13T20:19:36.788Z",
+      "event": "status: publish-guard, short-height, key-tick released; only imported-credits-live-data quarantined and passing; earliest cf18 2026-12-25; check moved"
     }
   ],
   "decisions": [
@@ -921,13 +925,13 @@
   ],
   "dated": [],
   "cf18": {
-    "lastCheck": "2026-12-09T10:06:25.582Z",
+    "lastCheck": "2026-12-13T20:19:36.788Z",
     "latestReset": "e20de000",
     "status": "blocked",
-    "misses": 5,
+    "misses": 6,
     "unknown": 14,
-    "incidents": 3,
+    "incidents": 1,
     "missRestarts": 0,
-    "earliest": "2026-12-22T20:04:37Z"
+    "earliest": "2026-12-25T00:48:21Z"
   }
 }
