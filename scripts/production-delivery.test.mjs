@@ -146,6 +146,15 @@ test('an add counts each pool entry on the layer the studio airs it on, a missin
   assert.equal(asked.ok, false, 'layer 20 is the legacy entry\'s');
 });
 
+test('an add refuses when the production has too few free layers for the delivery', () => {
+  const full = existing({ graphics: Array.from({ length: 99 }, (_, i) => ({ id: `p${i}`, name: `G${i}`, layer: i + 1 })) });
+  const two = addedToProduction({ show: full, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 2), mintId: minted() });
+  assert.equal(two.ok, false);
+  assert.match(two.reason, /has 1 free layer and the delivery needs 2 more/);
+  const one = addedToProduction({ show: full, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.deepEqual(one.ok && one.graphics.map((g) => g.layer), [100]);
+});
+
 test('an add refuses a layer the production already uses, or one given twice', () => {
   const taken = addedToProduction({ show: existing(), at: AT, request: { name: 'x', layers: [21] }, graphics: graphics.slice(0, 1), mintId: minted() });
   assert.equal(taken.ok, false);

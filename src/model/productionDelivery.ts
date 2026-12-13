@@ -262,6 +262,11 @@ export function addedToProduction(input: {
     }
   }
 
+  // Each graphic needs a layer of its own: with too few free, nothing is added.
+  const free = MAX_LAYER - MIN_LAYER + 1 - new Set([...used, ...asked]).size;
+  if (graphics.length - asked.length > free) {
+    return { ok: false, reason: `This production has ${Math.max(free, 0)} free layer${free === 1 ? '' : 's'} and the delivery needs ${graphics.length - asked.length} more: two graphics on one layer put each other off air. Free some layers in the studio, or add fewer graphics.` };
+  }
   const at = nextUpdatedAt(show.updatedAt, input.at);
   for (const layer of asked) used.add(layer);
   const taken = new Set<string>();
