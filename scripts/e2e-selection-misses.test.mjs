@@ -377,18 +377,20 @@ function auditWithFakeGh(calls, mode = 'plain') {
   const dir = mkdtempSync(path.join(tmpdir(), 'audit-gh-'));
   const now = new Date(Date.now() - 86_400_000).toISOString();
   const before = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  const later = new Date(Date.now() - 43_200_000).toISOString();
   // plain: no rerun evidence. retry: the run's own retry passed and printed the spec. retry-unlisted:
   // the retry passed but printed no such spec. retry-log-fails: GitHub will not give the retry log.
 // elsewhere: a green merge-group run on the commit ran it; elsewhere-pr: only a pull_request run did.
-// context: a red run before the window already failed the spec, which the judged run inherits.
+// context: a red run before the window already failed the spec, which the judged run inherits;
+// context2: and a second judged run fails it again after that.
   writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
 const mode = ${JSON.stringify(mode)};
 const a = process.argv.slice(3); const url = a[0];
 const out = (...v) => { for (const x of v) console.log(JSON.stringify(x)); };
 const retried = mode === 'retry' ? ['e2e/a.spec.ts'] : [];
 if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'push', conclusion: 'failure' }, ...(mode === 'elsewhere' ? [{ id: 12, event: 'merge_group', conclusion: 'success' }] : mode === 'elsewhere-pr' ? [{ id: 12, event: 'pull_request', conclusion: 'success' }] : []));
-else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out(...(mode === 'context' ? [{ id: 10, head_sha: 'e'.repeat(40), conclusion: 'failure', created_at: '${before}' }] : []), { id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
-else if (/runs\\/10\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' });
+else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out(...(mode.startsWith('context') ? [{ id: 10, head_sha: 'e'.repeat(40), conclusion: 'failure', created_at: '${before}' }] : []), { id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' }, ...(mode === 'context2' ? [{ id: 13, head_sha: 'd'.repeat(40), conclusion: 'failure', created_at: '${later}' }] : []));
+else if (/runs\\/1[03]\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' });
 else if (/jobs\\/22\\/logs/.test(url) && mode === 'retry-log-fails') { process.stderr.write('HTTP 500'); process.exit(1); }
 else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' }, ...(mode.startsWith('retry') ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'success' }] : []));
 else if (/check-runs\\/21\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
@@ -460,6 +462,11 @@ test('end to end, RR9: rerun evidence the budget stopped on the last context run
   // With the evidence read (none), the judged run only inherited the spec: nothing to judge.
   const full = auditWithFakeGh(100, 'context');
   assert.deepEqual([verdicts(full), full.status.unread], [[], 0]);
+  // 8 calls: the middle judged run inherits the spec and the next run fails it again, so its rerun
+  // evidence is read (RR7); the budget stops that read, which is listed, not dropped.
+  const middle = auditWithFakeGh(8, 'context2');
+  assert.deepEqual([verdicts(middle), middle.rows[0]?.runId, middle.status.unread], [[['e2e/a.spec.ts', 'unread']], 11, 1]);
+  assert.deepEqual(verdicts(auditWithFakeGh(100, 'context2')), []);
 });
 
 test('offline reads only the newest culprit plan, which alone decides; configured still reads every candidate', () => {

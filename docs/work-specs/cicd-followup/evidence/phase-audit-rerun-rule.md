@@ -59,8 +59,9 @@ event push, latest attempt). A *spec item* is a failing item of that run that na
   RR4 is read for each spec a judged run introduces, for a spec it inherits when the next run with a
   read set fails it too (only then can an excusal change what is judged), and for each spec item of
   the last context run; an excusal can make a later run introduce a spec, which is then read in
-  turn, until nothing changes. Evidence the budget stopped on the last context run is listed as an
-  `unread` row, so the window reads incomplete.
+  turn, until nothing changes. Evidence the budget stopped on a spec no judged row carries (any
+  item of the last context run, a spec a judged run only inherits) is listed as an `unread` row,
+  so the window reads incomplete.
 - **RR8. No evidence excuses nothing.** When RR2 to RR4 cannot be read (a call fails, a log or plan
   does not parse, the cap hides a status, the commit's files are unreadable), the spec item is
   classified exactly as today and stays in its run's set; the run's failure set is never dropped
@@ -95,6 +96,13 @@ complete (now an `unread` row, RR7/RR9); RR4 offline matched catalog specs and s
 workflow_dispatch); RR4 skipped inherited specs whose next run fails them (now read); the
 incomplete wording blamed culprit plans for rerun-evidence reads; the header's cost model left out
 the new reads. Each of the first three is pinned by a test that fails when the fix is removed.
+
+## PR review (#3454, 134d2b1)
+
+One finding (P2), same class as the context-run finding above: rerun evidence the budget stopped
+for a spec a judged run only inherits produced no row, so the window could read clean. Fixed for
+every run, not only the context run; pinned by an end-to-end test at `--calls 8` that fails on the
+old code.
 
 ## Result on current main
 

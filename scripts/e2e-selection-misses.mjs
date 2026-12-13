@@ -728,9 +728,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       if (!changed) break;
     }
-    // What the budget stopped on the last context run decides what the first judged run inherits,
-    // so it is listed as unread too: the window is then incomplete, never clean.
-    for (const spec of lastContext ? unreadAt.get(lastContext.id) ?? [] : []) rows.push({ runId: lastContext.id, workflow, spec, verdict: 'unread', flake: false, culprits: [] });
+    // Rerun evidence the budget stopped on a spec no judged row will carry (any item of the last
+    // context run, a spec a judged run only inherits) still decides what a later run is charged
+    // with, so it is listed as unread too: the window is then incomplete, never clean.
+    for (const r of [lastContext, ...red].filter((x) => x && setOf(x))) {
+      const carried = r === lastContext ? [] : introduced.get(r.head_sha) ?? [];
+      for (const spec of unreadAt.get(r.id)) if (!carried.includes(spec)) rows.push({ runId: r.id, workflow, spec, verdict: 'unread', flake: false, culprits: [] });
+    }
     for (const run of red) {
       const set = failing.get(run.id);
       if (!Array.isArray(set)) {
