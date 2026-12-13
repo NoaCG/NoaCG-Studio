@@ -3041,8 +3041,19 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // page draws only what `drawnDraft` says changed ("typing a value never renders the page").
   const appliedLooks = usePacedPart(session.air, looksOf);
   const [adjustOpen, setAdjustOpen] = useState(false);
-  /** The cue whose "Only this cue" is on before it has a record of its own. */
-  const [onlyThisCue, setOnlyThisCue] = useState<string | null>(null);
+  /** THE CUES EDITED ON THEIR OWN (issue #3421): the cues whose place and size block the operator
+   *  set to "Only this cue" before they have a record of their own, kept per cue while the page is
+   *  open. A copy (Duplicate or paste) starts here, so its first change is its own and the cue it
+   *  was copied from stays where it is. Page state: another operator's page starts on the graphic. */
+  const [ownScope, setOwnScope] = useState<ReadonlySet<string>>(() => new Set());
+  const scopeOwn = (cueId: string, on: boolean) =>
+    setOwnScope((was) => {
+      if (was.has(cueId) === on) return was;
+      const next = new Set(was);
+      if (on) next.add(cueId);
+      else next.delete(cueId);
+      return next;
+    });
   const frameOf = (g: SavedGraphic, lib = library) => templateForSavedGraphic(g, lib).resolution;
   /** A graphic as a measurement identity sees it: `savedAt` is when the design it resolves to was
    *  last edited, so a box measured of an older design is never taken for a newer one's. */
@@ -4525,6 +4536,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
+    onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids])),
   });
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
@@ -5895,7 +5907,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               const state = adjustStateOf(editingCue);
               if (!g || !state) return null;
               const mine = (show.cues ?? []).filter((c) => c.sourceId === g.id);
-              const scope = state.eff.own.length > 0 || onlyThisCue === editingCue.id ? 'cue' : 'graphic';
+              const scope = state.eff.own.length > 0 || ownScope.has(editingCue.id) ? 'cue' : 'graphic';
               // The anchor is taken from the measurement as it stands at the press, not at this render.
               const anchorFor = <P extends AdjustPatch>(patch: P) => {
                 const now = adjustStateOf(editingCue) ?? state;
@@ -5914,8 +5926,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   cueCount={mine.length}
                   exceptions={mine.filter((c) => c.id !== editingCue.id && c.adjust !== undefined).length}
                   scope={scope}
-                  onlyThisCue={onlyThisCue === editingCue.id}
-                  setOnlyThisCue={(on) => setOnlyThisCue(on ? editingCue.id : null)}
+                  setOnlyThisCue={(on) => scopeOwn(editingCue.id, on)}
                   measured={session.geometry as StorePart<unknown>}
                   stateOf={() => adjustStateOf(editingCue) ?? state}
                   measures={!isForeignGraphic(g.template)}
@@ -5928,11 +5939,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                     writeAdjust(() => stepAdjust(show.id, editingCue.id, scope, by, anchored), `Adjust ${g.name}`);
                   }}
                   reset={(at) => {
-                    if (at === 'cue') setOnlyThisCue(null);
+                    if (at === 'cue') scopeOwn(editingCue.id, false);
                     writeAdjust(() => (at === 'cue' ? setCueAdjust(show.id, editingCue.id, null) : setGraphicAdjust(show.id, g.id, null)), `Reset ${g.name}`);
                   }}
                   promote={() => {
-                    setOnlyThisCue(null);
+                    scopeOwn(editingCue.id, false);
                     writeAdjust(() => promoteCueAdjust(show.id, editingCue.id), `Adjust ${g.name}`);
                   }}
                   style={(() => {

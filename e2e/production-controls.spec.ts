@@ -2973,6 +2973,84 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
 });
 
 /**
+ * A COPY MOVES ON ITS OWN (issue #3421): the block names what a change moves before it is made,
+ * a Duplicate opens on "Only this cue" so moving the copy leaves the original where it was, and
+ * the graphic's default still moves every cue without a place and size of its own.
+ */
+test('Adjust after Duplicate: the copy moves alone, the block names what moves, the graphic default still moves the rest', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await bootstrapGraphic(page, 'Hairline');
+  const showId = await openProductionWithCurrent(page, 'Copy Night');
+  await page.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const g = shows.loadShows().find((s) => s.id === id)!.graphics[0];
+    shows.addShowCue(id, g.id, { label: 'Second guest', values: { f0: 'Ben', f1: 'Guest' } });
+    await new Promise((r) => setTimeout(r));
+  }, showId);
+  const places = () =>
+    page.evaluate(async (id) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const s = loadShows().find((x) => x.id === id)!;
+      const at = (a: unknown) => ((a ?? {}) as { place?: string }).place ?? null;
+      return { graphic: at(s.graphics[0].adjust), cues: (s.cues ?? []).map((c) => [c.label, at(c.adjust)]) };
+    }, showId);
+  const summary = page.getByTestId('cue-adjust-summary');
+  const all = page.getByTestId('adjust-scope-all');
+  const only = page.getByTestId('adjust-only-this-cue');
+  const first = page.locator('.pd-cue').first();
+
+  // The graphic's default is the scope to start with, named before anything changes.
+  await first.click();
+  await page.getByTestId('cue-adjust-toggle').click();
+  await expect(all).toHaveText('All 2 cues');
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(only).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('adjust-place-br').click();
+  await expect(summary).toHaveText(/all 2 Hairline cues · bottom-right/);
+
+  // Duplicate: the copy opens on Only this cue, and says so before the change.
+  await page.getByTestId('cue-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(page.locator('.pd-cue')).toHaveCount(3);
+  await expect(page.locator('.pd-cue').nth(1)).toHaveClass(/\bselected\b/);
+  await expect(only).toHaveAttribute('aria-pressed', 'true');
+  await expect(summary).toHaveText(/^only this cue · bottom-right/);
+  await page.getByTestId('adjust-place-tl').click();
+  await expect(summary).toHaveText(/only this cue · top-left/);
+  await settleDurableWrites(page);
+  const copied = await places();
+  expect(copied.graphic, 'the original stays at the graphic default').toBe('br');
+  expect(copied.cues.map((c) => c[1])).toEqual([null, 'tl', null]);
+  expect(copied.cues[1][0]).toMatch(/ copy$/);
+
+  // The original edits the graphic: it moves every cue without its own, and the copy keeps its own.
+  await first.click();
+  await expect(all).toHaveText('2 of 3 cues');
+  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-right · 1 cue keeps its own/);
+  await page.getByTestId('adjust-place-bl').click();
+  await settleDurableWrites(page);
+  expect(await places()).toEqual({ graphic: 'bl', cues: [copied.cues[0], copied.cues[1], ['Second guest', null]] });
+  await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
+  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-left/);
+
+  // The choice is the cue's while the page is open: it survives opening another cue.
+  await only.click();
+  await expect(summary).toHaveText(/^only this cue/);
+  await first.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
+  await expect(only).toHaveAttribute('aria-pressed', 'true');
+  await all.click();
+  await expect(summary).toHaveText(/^all 3 Hairline cues/);
+
+  // The copy's way back: Stop this cue's exception returns it to the graphic and to All.
+  await page.locator('.pd-cue').nth(1).click();
+  await page.getByTestId('adjust-stop-exception').click();
+  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-left/);
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+});
+
+/**
  * TYPE AND COLOUR FROM THE PRODUCTION PAGE (docs/work-specs/playout-adjustments/spec.md, phase 2;
  * AC-6's per-graphic and per-cue half as the operator meets it). The style goes into each graphic's
  * document as `:root` variables on its root element, so this reads them there, on PREVIEW and on
