@@ -2122,6 +2122,10 @@ test('save --replace sends one new version to its own door, says where it shows,
       seen.push({ path: req.url, op: req.headers['x-noacg-operation'], body: body ? JSON.parse(body) : null });
       const answer = (status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
       if (mode === 'absent') return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+      if (mode === 'lost-then-busy') {
+        if (seen.filter((s) => s.op === req.headers['x-noacg-operation']).length === 1) return req.socket.destroy();
+        return answer(429, { error: { code: 'rate_limited', message: 'Too many saves - slow down.' } });
+      }
       if (mode === 'foreign') return answer(400, { error: { code: 'invalid', message: 'No graphic in your library has that id: it is another account\'s, deleted, or not a graphic. Save without --replace for a new graphic. Nothing was saved.' } });
       const replayed = seen.filter((s) => s.op === req.headers['x-noacg-operation']).length > 1;
       return answer(replayed ? 200 : 201, {
@@ -2170,6 +2174,17 @@ test('save --replace sends one new version to its own door, says where it shows,
   const foreign = await savePackages([inputs[2]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
   assert.equal(foreign.reason, 'refused');
   assert.match(foreign.error, /No graphic in your library has that id/);
+
+  // An answer lost, then a rate limit on the resend: unconfirmed, and the operation is kept, so the
+  // same command again resends under it rather than applying the version a second time.
+  mode = 'lost-then-busy';
+  const before = seen.length;
+  const busy = await savePackages([inputs[2]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(busy.reason, 'unverified');
+  assert.match(busy.error, /may have landed.*Run the same command again: it resumes operation/);
+  mode = 'ok';
+  await savePackages([inputs[2]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(seen[seen.length - 1].op, seen[before].op, 'the kept operation is resent');
 
   // Usage: one graphic, an id, no production, name or folder.
   assert.match(saveArgsProblem(['a', 'b'], { replace: GRAPHIC }), /give one package/);

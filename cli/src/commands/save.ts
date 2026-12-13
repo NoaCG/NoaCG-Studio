@@ -299,7 +299,13 @@ export async function replaceOne(
       // A refusal the server SENT is an answer, and so is a deployment with no account backend.
       if (e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'))) {
         const { status, code, message } = e.failure;
-        // A refusal is final for this content under this operation: the next run starts afresh.
+        // A rate limit or a credential refusal is checked before the operation's claim, so after an
+        // earlier send of it (an answer lost in this run, or a resumed run) it says nothing about
+        // whether that send landed: keep the operation, so the same command again is answered.
+        if ((lost !== null || resumed) && (status === 429 || status === 401 || status === 403)) {
+          return { ok: false, reason: 'unverified', operationId, error: `Unconfirmed: an earlier send of this new version may have landed, and this one was refused: ${explainFailure(e.failure)} Run the same command again: it resumes operation ${operationId} and cannot apply the new version twice.`, ...reports };
+        }
+        // Any other refusal is final for this content under this operation: the next run starts afresh.
         await forgetOperation(fingerprint, operationId);
         if (status === 404) {
           return { ok: false, reason: 'no-replace', operationId, error: `Not saved: the NoaCG at ${origin} cannot save a new version of a graphic yet. Nothing was saved, and no copy was made.`, ...reports };
