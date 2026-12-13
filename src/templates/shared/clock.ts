@@ -110,6 +110,7 @@ var clockPaused = false;      // held by pauseClock(): a PAUSED clock is not a s
 var clockFinished = false;    // ran out, and holds 0:00 until it is taken out (stopClock)
 var clockArmedFrom = null;    // the field text the count was last derived from (see below)
 var clockAdded = 0;           // seconds +1 min / -1 min moved this count by (addClockTime)
+var clockHeldOut = false;     // ran out while PAUSED, so +1 min puts it back held, not counting
 
 // The raw text of one of the clock's own fields. Reading the TEXT rather than the derived
 // seconds is what lets clockDataUpdated() tell "the operator changed the length" from "a
@@ -214,6 +215,8 @@ function stopClock() {
   if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
   clockPaused = false;
   clockFinished = false;
+  clockHeldOut = false;
+  clockAdded = 0;
 }
 
 // update() calls this after writing the fields (the design's own update() hook). THE LENGTH IS
@@ -237,8 +240,11 @@ function clockDataUpdated() {
   // The seconds the length moved by, when the count measured the length before and after;
   // null when a start time or deadline came, went or changed.
   var moved = null;
-  if (changed && previous !== null && clockCountsLength(previous) && clockCountsLength(signature)) {
-    moved = clockTypedSeconds(signature.split('|')[0]) - clockTypedSeconds(String(previous).split('|')[0]);
+  // A blank or nonsense length was counted as the five-minute fallback, which the typed text does
+  // not measure, so a length typed into it starts the count afresh as it always did.
+  var was = previous === null ? 0 : clockTypedSeconds(String(previous).split('|')[0]);
+  if (changed && was > 0 && clockCountsLength(previous) && clockCountsLength(signature)) {
+    moved = clockTypedSeconds(signature.split('|')[0]) - was;
   }${targetFieldId ? `
   // Only the length changed, and this count is not measuring it: nothing on screen moves.
   if (changed && moved === null && !clockCountsLength(previous) && !clockCountsLength(signature) &&
@@ -258,9 +264,9 @@ function clockDataUpdated() {
       return;
     }
     if (!(clockPaused || clockFinished) || changed) {
-      if (clockFinished || clockPaused) clockAdded = 0;
+      clockAdded = 0;
       clockFinished = false;
-      clockSecondsLeft = Math.max(0, clockSeconds() + clockAdded);
+      clockSecondsLeft = clockSeconds();
       renderClock();
       // A count put back to a length is not finished: drop the time-up styling rather than
       // painting a fresh number under it. It still waits for the next startClock().
@@ -287,13 +293,14 @@ function clockDataUpdated() {
   renderClock();
 }
 
-// Move a HELD count (paused, or waiting for Start) by some seconds, never below zero. A held count
-// moved to zero has run out: it finishes rather than holding a 0:00 that Resume cannot start.
+// Move a PAUSED count by some seconds, never below zero. A held count moved to zero has run out:
+// it finishes rather than holding a 0:00 that Resume cannot start, and remembers it was held.
 function clockAddToHeld(seconds) {
   clockSecondsLeft = Math.max(0, clockSecondsLeft + seconds);
-  if (clockSecondsLeft <= 0 && clockPaused) {
+  if (clockSecondsLeft <= 0) {
     stopClock();
     clockFinished = true;
+    clockHeldOut = true;
     var root = document.querySelector('.${prefix}');
     if (root) root.classList.add('${prefix}-done');
   }
@@ -304,25 +311,34 @@ function clockAddToHeld(seconds) {
 // and never restarts it, and it leaves the length field alone, so the next Take counts the length
 // the operator set. Running, the deadline moves (never before now, so -1 min at 0:40 runs out);
 // held, the held time moves; a count that ran out and holds 0:00 counts again from what is added,
-// through resumeClock() so whatever wraps the clock (sound) hears it start. On a start-time count
+// through resumeClock() so whatever wraps the clock (sound) hears it start - unless it ran out
+// while paused, when it comes back paused, as the pause group still says. On a start-time count
 // the end moves by the same minute, until the start time is edited or the clock is taken again.
+// Before the count has started (or after Out) there is nothing to move: the press does nothing,
+// and the Take counts the length.
 function addClockTime(seconds) {
-  clockAdded += seconds;
+  if (!clockTimer && !clockPaused && !clockFinished) return;
   if (clockTimer) {
+    clockAdded += seconds;
     clockDeadline = Math.max(Date.now(), clockDeadline + seconds * 1000);
     tickClock();
     return;
   }
   if (clockFinished) {
-    if (seconds <= 0) { clockAdded -= seconds; return; }
+    if (seconds <= 0) return;
+    var held = clockHeldOut;
     clockFinished = false;
+    clockHeldOut = false;
+    clockAdded = seconds;
     var root = document.querySelector('.${prefix}');
     if (root) root.classList.remove('${prefix}-done');
     clockSecondsLeft = seconds;
     renderClock();
-    resumeClock();
+    if (held) clockPaused = true;
+    else resumeClock();
     return;
   }
+  clockAdded += seconds;
   clockAddToHeld(seconds);
 }
 function addClockMinute() { addClockTime(60); }

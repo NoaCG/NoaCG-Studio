@@ -58,24 +58,30 @@ function clockGroup(): TypeGroup {
 }
 
 /** +1 min / -1 min (#786): the time left moves, the count never restarts and the length field is
- *  left alone (templates/shared/clock.ts `addClockTime`). Its own group, because re-entering a
- *  state of the pause group would replay its dim; each press re-enters its state, so the call
- *  runs on every press, the way a score board's point does. Legal in every state of this group,
- *  so the buttons never grey. */
-function timeGroup(): TypeGroup {
-  const into = (to: string, event: string) =>
-    ['steady', 'added', 'removed'].map((from) => ({ from, to, trigger: 'operator' as const, event }));
-  const step = (name: string, call: string) => ({ name, duration: 0.25, ease: 'out' as const, calls: [{ time: 0, call }], layers: {} });
+ *  left alone (templates/shared/clock.ts `addClockTime`). One group per button, each a single
+ *  state its press re-enters, so the call runs on every press the way a score board's point does,
+ *  and the button never greys. Their own groups, because re-entering a pause-group state would
+ *  replay its dim; ONE state each, because a group resting anywhere but its initial state has
+ *  that state's calls run again by a snap (animRuntime noacgSnap), which would add the minute
+ *  again on every recovery. A one-state group stays out of the state line (formatMachineState). */
+function minuteGroup(id: string, name: string, event: string, call: string): TypeGroup {
   return {
-    id: 'time',
-    initial: 'steady',
+    id,
+    initial: id,
     states: [
-      { id: 'steady', name: 'As set', timeline: null, edges: [] },
-      { id: 'added', name: '+1 min', timeline: step('Add a minute', 'addClockMinute'), edges: into('added', 'addMinute') },
-      { id: 'removed', name: '−1 min', timeline: step('Take a minute off', 'removeClockMinute'), edges: into('removed', 'removeMinute') },
+      {
+        id,
+        name,
+        timeline: { name, duration: 0.25, ease: 'out', calls: [{ time: 0, call }], layers: {} },
+        edges: [{ from: id, to: id, trigger: 'operator', event }],
+      },
     ],
   };
 }
+const minuteGroups = (): TypeGroup[] => [
+  minuteGroup('addTime', '+1 min', 'addMinute', 'addClockMinute'),
+  minuteGroup('removeTime', '−1 min', 'removeMinute', 'removeClockMinute'),
+];
 
 const CLOCK_CONTROLS = [
   { event: 'pause', label: 'Pause clock', section: 'Clock', order: 1 },
@@ -115,7 +121,7 @@ export const countdownType: GraphicType = {
     // `lowerThirdType` is optional and declares none either.
     { key: 'minutes', label: 'Timer (minutes)', kind: 'number', value: '3', role: 'hidden' },
   ],
-  machine: { parallel: [clockGroup(), timeGroup()] },
+  machine: { parallel: [clockGroup(), ...minuteGroups()] },
   controls: CLOCK_CONTROLS,
   capabilities: {
     maxLines: 1,
@@ -271,7 +277,7 @@ export const holdingScreenType: GraphicType = {
     // Same contract as the countdown type's duration: hidden holder, number control.
     { key: 'minutes', label: 'Countdown (minutes)', kind: 'number', value: '5', role: 'hidden' },
   ],
-  machine: { parallel: [clockGroup(), timeGroup()] },
+  machine: { parallel: [clockGroup(), ...minuteGroups()] },
   controls: CLOCK_CONTROLS,
   capabilities: {
     maxLines: 2,

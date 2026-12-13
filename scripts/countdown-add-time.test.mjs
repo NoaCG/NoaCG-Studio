@@ -4,7 +4,7 @@
 // clock the test moves by hand. Two rules: a length changed while a count runs or is held moves
 // the time left by the difference (time left = length - time already counted), never back to the
 // full length; and +1 min / -1 min move the time left without restarting it, never below zero.
-// The browser half is e2e/playout-clock.spec.ts.
+// The browser half is e2e/control-panel-types.spec.ts.
 //
 //   node --test scripts/countdown-add-time.test.mjs
 import test from 'node:test';
@@ -141,6 +141,42 @@ test('+1 min while held moves the held time; on a count that ran out it counts t
   assert.ok(!p.done, 'the time-up look comes off');
   p.advance(1000);
   assert.equal(p.shows, '0:59');
+});
+
+test('a count that ran out while held comes back held on +1 min; before the Take a press does nothing', () => {
+  const p = page();
+  p.run('addClockMinute()');
+  assert.equal(p.shows, '4:00', 'nothing to move before the count starts');
+  p.run('startClock()');
+  assert.equal(p.shows, '4:00');
+  p.advance(200_000);
+  p.run('pauseClock()');
+  assert.equal(p.shows, '0:40');
+  p.run('removeClockMinute()');
+  assert.equal(p.shows, '0:00');
+  assert.ok(p.done);
+  p.run('addClockMinute()');
+  assert.equal(p.shows, '1:00');
+  p.advance(2000);
+  assert.equal(p.shows, '1:00', 'still held, as the pause group says');
+  p.run('resumeClock()');
+  p.advance(1000);
+  assert.equal(p.shows, '0:59');
+});
+
+test('Out drops the added time; a length typed into a blank field starts afresh', () => {
+  const p = page();
+  at210(p);
+  p.run('addClockMinute()');
+  p.run('stopClock()');
+  p.update('f1', '4 ');
+  assert.equal(p.shows, '4:00', 'the idle preview is the length again');
+  const blank = page({ minutes: '' });
+  blank.run('startClock()');
+  blank.advance(60_000);
+  assert.equal(blank.shows, '4:00');
+  blank.update('f1', '3');
+  assert.equal(blank.shows, '3:00', 'the five-minute fallback was not a length the operator typed');
 });
 
 test('an end-time count: a length edit changes nothing, +1 min ends it a minute later, a new end time re-anchors', () => {

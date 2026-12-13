@@ -836,6 +836,8 @@ GRAPHICS.forEach(function (g) {
       var parts = [];
       for (var gid in machineState.groups) {
         var sid = machineState.groups[gid];
+        // A one-state group is always in it and says nothing (formatMachineState).
+        if (g.stateNames && g.stateNames[gid] && Object.keys(g.stateNames[gid]).length === 1) continue;
         parts.push((g.stateNames && g.stateNames[gid] && g.stateNames[gid][sid]) || sid);
       }
       chip.textContent = parts.join(' · ');

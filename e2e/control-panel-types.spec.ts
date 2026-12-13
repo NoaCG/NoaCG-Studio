@@ -125,16 +125,16 @@ const CASES: TypeCase[] = [
     // that knows nothing about it.
     variantId: 'gt05',
     name: 'countdown',
-    // +1 min / -1 min (#786) are a second group, legal in every state of it, so they never grey.
+    // +1 min / -1 min (#786) are one-state groups: legal everywhere, and out of the state line.
     buttons: ['pause', 'resume', 'removeMinute', 'addMinute'],
-    settled: 'Enter · Running · As set',
+    settled: 'Enter · Running',
     legalAtRest: ['pause', 'removeMinute', 'addMinute'],
     walk: [
-      { press: 'play', state: 'Enter · Running · As set', legal: ['pause', 'removeMinute', 'addMinute'] },
-      { press: 'pause', state: 'Enter · Paused · As set', legal: ['resume', 'removeMinute', 'addMinute'] },
-      { press: 'addMinute', state: 'Enter · Paused · +1 min', legal: ['resume', 'removeMinute', 'addMinute'] },
-      { press: 'resume', state: 'Enter · Running · +1 min', legal: ['pause', 'removeMinute', 'addMinute'] },
-      { press: 'removeMinute', state: 'Enter · Running · −1 min', legal: ['pause', 'removeMinute', 'addMinute'] },
+      { press: 'play', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
+      { press: 'pause', state: 'Enter · Paused', legal: ['resume', 'removeMinute', 'addMinute'] },
+      { press: 'addMinute', state: 'Enter · Paused', legal: ['resume', 'removeMinute', 'addMinute'] },
+      { press: 'resume', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
+      { press: 'removeMinute', state: 'Enter · Running', legal: ['pause', 'removeMinute', 'addMinute'] },
     ],
   },
 ];
