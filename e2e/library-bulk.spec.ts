@@ -298,8 +298,11 @@ test('a card\'s "+ Production" picker shows WHOLE inside the content column, in 
   // The picker reads the live model, so productions made now are in it on the next open.
   await page.evaluate(async () => {
     const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
-    for (const n of ['Evening Show', 'Morning Brief', 'Match Day Live', 'Election Night Special']) createShowNamed(n);
-    await new Promise((r) => setTimeout(r));
+    // Apart in time, so the picker's NEWEST FIRST order (#3418) has distinct stamps to sort by.
+    for (const n of ['Evening Show', 'Morning Brief', 'Match Day Live', 'Election Night Special']) {
+      createShowNamed(n);
+      await new Promise((r) => setTimeout(r, 5));
+    }
   });
 
   for (const view of ['grid', 'list'] as const) {
@@ -307,6 +310,8 @@ test('a card\'s "+ Production" picker shows WHOLE inside the content column, in 
     await page.getByTestId('add-to-production').first().click();
     const menu = page.getByTestId('add-to-production-menu');
     await expect(menu).toBeVisible();
+    // NEWEST FIRST, as Home lists productions: the one made last is the first entry (#3418).
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Election Night Special/, /^Match Day Live/, /^Morning Brief/, /^Evening Show/]);
     // Geometry against EVERY ancestor that clips, the viewport included: `toBeVisible()` passes
     // a menu whose left half is cut away, which is the whole defect.
     const outside = await menu.evaluate((el) => {

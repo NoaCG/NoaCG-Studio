@@ -141,6 +141,17 @@ test('Home Productions creates a production and opens its page; removing a graph
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('no-cues')).toBeVisible();
 
+  // The library list is NEWEST FIRST, as Home lists it: a graphic saved a moment ago (the CLI
+  // writes the same store) is the first option, not the last (#3418).
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    await new Promise((r) => setTimeout(r, 5));
+    createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Fresh L3' });
+    await new Promise((r) => setTimeout(r));
+  });
+  await expect(page.getByTestId('add-graphic-pick').locator('option')).toHaveText(['Add a graphic from your library…', 'Fresh L3', 'Anchor L3']);
+
   // Add the saved graphic from the library; its auto-cue appears.
   await page.getByTestId('add-graphic-pick').selectOption({ label: 'Anchor L3' });
   await page.getByTestId('add-graphic').click();

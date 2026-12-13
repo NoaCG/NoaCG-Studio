@@ -79,8 +79,12 @@ export default function ProductionPicker({
   useEffect(() => { if (!open) setArmed(null); }, [open]);
 
   // Read the productions only while the menu is open: this component renders once per library
-  // row, and a closed picker must cost nothing to have on screen.
-  const productions = open ? loadShows() : [];
+  // row, and a closed picker must cost nothing to have on screen. NEWEST FIRST, as Home lists
+  // them, so the production just made or changed is the first entry. Compared as times, since a
+  // team row's stamp can be Postgres-formatted rather than ISO `Z`.
+  const productions = open
+    ? loadShows().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+    : [];
   const containing = open && markGraphicId
     ? new Set(productionsContaining(markGraphicId).map((s) => s.id))
     : new Set<string>();
