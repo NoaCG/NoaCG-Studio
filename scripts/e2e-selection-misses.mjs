@@ -9,6 +9,15 @@
 //   node scripts/e2e-selection-misses.mjs [--days 7] [--before 0] [--calls 100] [--ref HEAD] [--workflow <file>] [--json]
 //   node scripts/e2e-selection-misses.mjs resets [--ref HEAD] [--landings 400] [--json]
 //
+// THE BUDGET. Every `gh api` call counts against --calls, log reads included. A budget that runs
+// out leaves the rest of the window unread: the status is then `incomplete` and the report names
+// the calls used and what was left, never an `unknown`, which is kept for a plan GitHub could not
+// give. The cost grows with red runs, not days: each red run costs its jobs list, one annotations
+// read per failing job and, for the configured suite, its verdict log; each judged failure adds
+// three calls per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
+// window with the publish-guard timeout reds of 2026-12-07 to 12-09 needed 728 calls, so a
+// 14-day verdict is read with `--days 14 --calls 1000`; a lower budget reports itself incomplete.
+//
 // THE ORIGINAL SELECTION, NOT TODAY'S PLANNER. The question is whether the plan that actually ran
 // before a landing merged selected the spec its full run then failed. That plan is printed by the
 // E2E plan job of the landing's merge-group CI run (`plan: {...}`; the merge group's commit is the
@@ -338,6 +347,7 @@ export function summarize({ rows, status, reset, calls }) {
     `### Selection miss audit: ${status.status}`,
     '',
     `${status.misses} miss(es) and ${status.unknown} unknown of ${rows.length} failing item(s) on ${new Set(rows.map((x) => x.runId)).size} red full run(s), each against its culprits' original plans.`,
+    ...(!status.unread && calls ? [`Read in full: ${calls.used} of a budget of ${calls.limit} call(s).`] : []),
     ...(status.unread ? [`Incomplete: the call budget${calls ? ` of ${calls.limit}` : ''} ran out${calls ? ` after ${calls.used} call(s)` : ''}, so ${incompleteWhat(rows)} were left unread. This is no verdict on them: rerun with a larger --calls or a shorter --days.`] : []),
     r ? `Latest audit reset: ${r.sha.slice(0, 9)} at ${r.date} (${r.reason}); ${status.days} day(s) since. Days are reported, not read as qualification.` : reset.read ? 'No audit reset in the history read.' : 'History unread (shallow clone?): the latest reset is unknown, so the audit is not clean.',
     status.blocking.length ? `Blocked by ${status.blocking.length} open quarantine incident(s): ${status.blocking.join(', ')}. No narrowing or expansion until they are back in the blocking gate.` : 'No open quarantine incident.',

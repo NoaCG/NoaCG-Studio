@@ -353,7 +353,9 @@ test('a window the budget did not finish is incomplete: never clean, never a bar
   assert.match(text, /^### Selection miss audit: incomplete$/m);
   assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\), the culprit plans of 1 failing item\(s\) were left unread\./);
   assert.doesNotMatch(text, /could not be read|could not give/, 'nothing the budget left is reported as unreadable');
-  assert.doesNotMatch(summarize({ rows: rows.slice(0, 1), status: auditStatus({ rows: rows.slice(0, 1), incidents: [], reset, today: '2026-11-08' }), reset }), /Incomplete/);
+  const whole = summarize({ rows: rows.slice(0, 1), status: auditStatus({ rows: rows.slice(0, 1), incidents: [], reset, today: '2026-11-08' }), reset, calls: { used: 40, limit: 100 } });
+  assert.doesNotMatch(whole, /Incomplete/);
+  assert.match(whole, /^Read in full: 40 of a budget of 100 call\(s\)\.$/m);
 });
 
 test('budgetedGh refuses with BudgetSpent, the one error the audit reads as not read rather than unreadable', () => {
