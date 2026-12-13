@@ -20,6 +20,7 @@ import {
   mergeConfigured,
   newlyFailing,
   originalPlanOf,
+  judge,
   parsePrintedPlan,
   plansToJudge,
   resetOf,
@@ -367,6 +368,8 @@ test('budgetedGh refuses with BudgetSpent, the one error the audit reads as not 
 // The CLI end to end against a stand-in `gh` on PATH: one red ci.yml run in the window, nothing
 // before it (so no git range is read), and a merge-group CI run whose plan job prints no plan.
 function auditWithFakeGh(calls) {
+  // The child must not write its made-up report into a CI job's step summary.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_STEP_SUMMARY' && k !== 'GITHUB_ACTIONS'));
   const dir = mkdtempSync(path.join(tmpdir(), 'audit-gh-'));
   const now = new Date(Date.now() - 86_400_000).toISOString();
   writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
@@ -382,13 +385,13 @@ else if (/jobs\\/41\\/logs/.test(url)) process.stdout.write('no plan printed\\n'
   chmodSync(path.join(dir, 'gh'), 0o755);
   try {
     const res = spawnSync(process.execPath, [new URL('./e2e-selection-misses.mjs', import.meta.url).pathname, '--days', '7', '--calls', String(calls), '--workflow', 'ci.yml', '--landings', '1', '--json'],
-      { encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_REPO: 'o/r' } });
+      { encoding: 'utf8', timeout: 60_000, env: { ...env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_REPO: 'o/r' } });
     assert.equal(res.status, 0, res.stderr);
     return JSON.parse(res.stdout);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('end to end: a budget spent mid-window reports the run incomplete, never unknown; a plan GitHub has not got stays unknown', () => {
+test('end to end: a budget spent mid-window reports the run incomplete, never unknown; a plan GitHub has not got stays unknown', { skip: process.platform === 'win32' && 'the stand-in gh is a POSIX shebang script' }, () => {
   // 3 calls: the runs list, the red run's jobs and its annotations; the culprit's plan is never reached.
   const spent = auditWithFakeGh(3);
   assert.deepEqual(spent.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unread']]);
@@ -410,12 +413,27 @@ test('offline reads only the newest culprit plan, which alone decides; configure
   for (const order of [['n', 'm', 'o'], ['m', 'n'], ['o', 'n'], ['q', 'n'], ['f', 'm'], ['m']]) {
     const asked = [];
     const read = (sha) => { asked.push(sha); return plans[sha]; };
-    const few = plansToJudge(order, { kind: 'offline', rangeRead: true, read });
-    assert.deepEqual(asked, [order[0]], 'one plan read');
+    const { plans: few, complete } = plansToJudge(order, { kind: 'offline', rangeRead: true, read });
+    assert.deepEqual([asked, complete], [[order[0]], true], 'one plan read');
     const all = order.map((k) => plans[k]);
     assert.equal(classifyAgainst('e2e/a.spec.ts', few).verdict, classifyAgainst('e2e/a.spec.ts', all).verdict, `same verdict for ${order}`);
   }
   const asked = [];
-  const conf = plansToJudge(['n', 'm'], { kind: 'configured', rangeRead: false, read: (sha) => { asked.push(sha); return plans[sha]; } });
+  const conf = plansToJudge(['n', 'm'], { kind: 'configured', rangeRead: false, read: (sha) => { asked.push(sha); return plans[sha]; } }).plans;
   assert.deepEqual([asked, conf.length, conf.at(-1)], [['n', 'm'], 3, null]);
+});
+
+test('a budget spent partway through the culprits keeps what it read: a configured miss already found stands, the rest is unread', () => {
+  const plan = (specs) => ({ mode: 'subset', specs: [], quarantined: [], configured: { specs, quarantined: [] } });
+  const reader = (list, budget) => { let left = budget; return (sha) => { if (left-- <= 0) throw new BudgetSpent(0); return list[sha]; }; };
+  const list = { a: plan([]), b: plan(['x.spec.ts']), c: plan(['x.spec.ts']) };
+  const leftOut = plansToJudge(['a', 'b', 'c'], { kind: 'configured', rangeRead: true, read: reader(list, 1) });
+  assert.deepEqual([leftOut.plans.length, leftOut.complete], [1, false]);
+  assert.equal(judge('e2e/configured/x.spec.ts', leftOut, { kind: 'configured' }).verdict, 'miss', 'one candidate that left the spec out decides');
+  const keptIn = plansToJudge(['b', 'c', 'a'], { kind: 'configured', rangeRead: true, read: reader(list, 2) });
+  assert.equal(judge('e2e/configured/x.spec.ts', keptIn, { kind: 'configured' }).verdict, 'unread', 'the unread candidate could still leave it out');
+  assert.equal(judge('job: E2E 1/4', keptIn, { kind: 'configured' }).verdict, 'not-a-spec');
+  const offline = plansToJudge(['n'], { kind: 'offline', rangeRead: true, read: reader({}, 0) });
+  assert.deepEqual([offline, judge('e2e/a.spec.ts', offline, {}).verdict], [{ plans: [], complete: false }, 'unread']);
+  assert.equal(judge('e2e/a.spec.ts', { plans: [null], complete: true }, {}).verdict, 'unknown', 'a plan GitHub could not give stays unknown');
 });

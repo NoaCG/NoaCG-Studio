@@ -42,6 +42,9 @@ each cost a job list, an annotations read per failing job and the verdict log.
    `originalPlanOf` and the failure-set read let it through. Items it stopped are `unread`, the
    status is `incomplete` (only an open incident outranks it), and the report names the calls
    used, the budget and what was left. `unknown` keeps its meaning: a plan GitHub could not give.
+   A configured run whose culprit reads the budget cut short keeps the plans it did read: a
+   candidate that already left the spec out is a miss (Rule A3: one such candidate decides),
+   anything else is `unread`.
 2. **Fewer calls, same verdicts.** Offline, the newest culprit decides alone (Rule A2), so
    `plansToJudge` reads only its plan instead of three calls for every landing in the range; a
    run whose failing items are all job items reads no plan. A configured run's jobs are listed
@@ -59,7 +62,7 @@ unknown stays unknown when a plan truly cannot be read, and nothing becomes sele
 
 ## Tests
 
-`scripts/e2e-selection-misses.test.mjs` (17 pass):
+`scripts/e2e-selection-misses.test.mjs` (18 pass):
 
 - a spent budget throws through `originalPlanOf`; a missing run, plan job or plan line, and a
   failed call, still give null, which classifies `unknown`;
@@ -68,6 +71,8 @@ unknown stays unknown when a plan truly cannot be read, and nothing becomes sele
 - end to end, the CLI against a stand-in `gh` on PATH: 2 calls leave the failure set unread, 3
   calls leave the culprit plan unread (both `unread`, never `unknown`), 100 calls give the true
   `unknown` for a plan job that printed no plan, in 6 calls;
+- a budget spent partway through a configured run's culprits keeps a miss already found and
+  marks the rest `unread`; a job item stays `not-a-spec`; a null plan read in full stays `unknown`;
 - offline `plansToJudge` reads one plan and gives the same verdict as reading them all, for each
   combination of selected, not selected, unread, quarantined and full; configured reads all.
 

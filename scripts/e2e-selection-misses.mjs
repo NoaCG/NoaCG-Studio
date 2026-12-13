@@ -177,13 +177,37 @@ export function classifyAgainst(spec, plans, { kind = 'offline', flaky = new Set
  * The candidate plans a verdict needs, newest first (Rules A2 and A3). Offline the newest
  * candidate decides alone, so only its plan is read: an older one cannot change the verdict, and
  * reading it spent three calls per landing for nothing. Configured, every candidate's plan is
- * read, with a null for a range git could not read. `read` throws BudgetSpent when the budget is out.
+ * read, with a null for a range git could not read. When `read` throws BudgetSpent the plans read
+ * so far are kept and `complete` is false.
  * @param {string[]} culprits newest first
  * @param {{ kind: 'offline' | 'configured', rangeRead: boolean, read: (sha: string) => object | null }} options
+ * @returns {{ plans: (object | null)[], complete: boolean }}
  */
 export function plansToJudge(culprits, { kind, rangeRead, read }) {
-  if (kind === 'offline') return [read(culprits[0])];
-  return [...culprits.map(read), ...(rangeRead ? [] : [null])];
+  const plans = [];
+  for (const sha of kind === 'offline' ? culprits.slice(0, 1) : culprits) {
+    try {
+      plans.push(read(sha));
+    } catch (e) {
+      if (e instanceof BudgetSpent) return { plans, complete: false };
+      throw e;
+    }
+  }
+  return { plans: kind === 'offline' || rangeRead ? plans : [...plans, null], complete: true };
+}
+
+/**
+ * One failing item's verdict from the plans read. Pure. When the budget cut the reads short, a
+ * configured miss already found stands (one candidate that read the spec and left it out decides,
+ * Rule A3) and a job item needs no plan; anything else is `unread`, never `unknown`.
+ * @param {string} spec
+ * @param {{ plans: (object | null)[], complete: boolean }} read from plansToJudge
+ * @param {{ kind?: 'offline' | 'configured', flaky?: Set<string> }} [options]
+ */
+export function judge(spec, { plans, complete }, options = {}) {
+  const row = classifyAgainst(spec, plans, options);
+  if (complete || row.verdict === 'not-a-spec' || (options.kind === 'configured' && row.verdict === 'miss')) return row;
+  return { ...row, verdict: 'unread' };
 }
 
 /**
@@ -534,19 +558,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (culprits.length === 0) culprits = [run.head_sha];
       const read = (sha) => (kind === 'configured' ? planOf(prHeadOf(sha), 'pull_request') : planOf(sha, 'merge_group'));
       // Job items are judged without a plan, so a run that failed no spec spends no plan reads.
-      let plans = [];
-      try {
-        if (specs.some((s) => /\.spec\.ts$/.test(s))) plans = plansToJudge(culprits, { kind, rangeRead, read });
-      } catch (e) {
-        if (!(e instanceof BudgetSpent)) throw e;
-        plans = UNREAD;
-      }
-      for (const spec of specs) {
-        const row = plans === UNREAD && /\.spec\.ts$/.test(spec)
-          ? { spec, verdict: 'unread', flake: flaky.has(spec.split('/').pop()), answers: [] }
-          : classifyAgainst(spec, plans === UNREAD ? [] : plans, { kind, flaky });
-        rows.push({ ...row, runId: run.id, workflow, culprits });
-      }
+      const got = specs.some((s) => /\.spec\.ts$/.test(s)) ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
+      for (const spec of specs) rows.push({ ...judge(spec, got, { kind, flaky }), runId: run.id, workflow, culprits });
     }
   }
   const status = auditStatus({ rows, incidents, reset, today });
