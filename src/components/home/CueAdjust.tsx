@@ -119,6 +119,12 @@ export default function CueAdjust({
     nudge(d[0], d[1]);
   };
   const why = whyWords(limit, m, fresh, measures);
+  const canReset = scope === 'graphic' && eff.any && !locked;
+  const stopException = (
+    <button type="button" disabled={locked} onClick={() => reset('cue')} data-testid="adjust-stop-exception">
+      Stop this cue’s exception
+    </button>
+  );
   const styleSum = style ? styleWords(eff.vars, eff.font, style.bundled) : '';
   // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause:
   // 8 on the way to 84 would size the graphic), and a second operator's change to the same record
@@ -165,9 +171,7 @@ export default function CueAdjust({
                   <button type="button" disabled={locked} onClick={promote} data-testid="adjust-promote">
                     Use for all {cueCount} {graphicName} cues
                   </button>
-                  <button type="button" disabled={locked} onClick={() => reset('cue')} data-testid="adjust-stop-exception">
-                    Stop this cue’s exception
-                  </button>
+                  {stopException}
                 </>
               ) : (
                 <span className="pd-adjust-weights">
@@ -246,20 +250,16 @@ export default function CueAdjust({
             )}
           </div>
           {style && <StyleRows style={style} vars={eff.vars ?? {}} font={eff.font} locked={locked} write={write} />}
-          {(scope === 'graphic' && eff.any && !locked) || (cueCount === 1 && ownCue) ? (
+          {(canReset || (cueCount === 1 && ownCue)) && (
             <div className="pd-adjust-row">
-              {cueCount === 1 && ownCue && (
-                <button type="button" disabled={locked} onClick={() => reset('cue')} data-testid="adjust-stop-exception">
-                  Stop this cue’s exception
-                </button>
-              )}
-              {scope === 'graphic' && eff.any && !locked && (
+              {cueCount === 1 && ownCue && stopException}
+              {canReset && (
                 <button type="button" onClick={() => reset('graphic')} data-testid="adjust-reset">
                   Reset {graphicName} to as designed
                 </button>
               )}
             </div>
-          ) : null}
+          )}
         </div>
       )}
     </div>
