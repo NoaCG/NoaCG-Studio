@@ -297,7 +297,8 @@
       "nonce": "fix-audit-f-2b7e",
       "state": "building",
       "session": "session_017SdbwQQX5FYFMarZRZXG1H",
-      "branch": "claude/plan-cicd-followup-fix-audit-budget"
+      "branch": "claude/plan-cicd-followup-fix-audit-budget",
+      "scope2": "rerun rule, separate PR on claude/plan-cicd-followup-audit-rerun-rule"
     }
   ],
   "triggers": {
@@ -649,6 +650,10 @@
     {
       "at": "2026-12-13T21:26:44.024Z",
       "event": "audit unknowns traced to a spent call budget reported as unreadable plans; at 600 calls: 18 misses, 87 unknown, still incomplete; launched fix-audit"
+    },
+    {
+      "at": "2026-12-13T21:28:51.984Z",
+      "event": "owner decision: failures that pass on rerun do not count as misses; added to fix-audit as PR 2"
     }
   ],
   "decisions": [
@@ -801,6 +806,11 @@
     {
       "at": "2026-12-06T11:59:46.013Z",
       "decision": "Land #2955 (editor-arrangement) as hardening without a forced reproduction, same basis as #2928; close #2939 after #2956 lands (reproduced and proven)."
+    },
+    {
+      "at": "2026-12-13T21:28:51.984Z",
+      "by": "owner",
+      "decision": "Selection audit: a failure that passes on a rerun of the same commit is not a miss; it still blocks through its quarantine incident. Implemented as its own Risky PR after the audit budget fix."
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
