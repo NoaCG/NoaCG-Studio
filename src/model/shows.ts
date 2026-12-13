@@ -3155,6 +3155,9 @@ export function stageShowResult(
     closeOnly?: boolean;
     /** Which remembered graphic a pick is kept in: a vote's (default) or a word cloud's. */
     target?: ResultTargetKey;
+    /** The answer an Open question's lower third shows, recorded on its cue (`ShowCue.stagedFrom`)
+     *  for the graphic the write lands on; null clears it. Absent leaves the cue's receipt alone. */
+    stagedFrom?: (fields: readonly { field: string; title?: string }[]) => MessageReceipt | null;
   },
 ): { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } } {
   // The write is REBASED: the mutator runs on this tab's copy, then again on the stored record when
@@ -3180,6 +3183,18 @@ export function stageShowResult(
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const values = opts.valuesFor(graphic.template.fields ?? [])!;
+    // A receipt is a prepared message: refused on a bound field, on the record as stored (rebased).
+    const receipt = opts.stagedFrom?.(graphic.template.fields ?? []) ?? undefined;
+    const bound = boundMessageField(show, graphic, receipt);
+    if (bound) return bound;
+    // Moved by Change: the cue it leaves keeps no answer, so nothing it held can stay takeable.
+    if (opts.stagedFrom && p.kind === 'add' && p.replaced === 'moved') {
+      const left = show.cues?.find((c) => c.id === readResultCues(show.resultCues)[questionId]);
+      if (left?.stagedFrom) {
+        left.values = { ...left.values, ...Object.fromEntries(left.stagedFrom.fields.map((f) => [f, ''])) };
+        delete left.stagedFrom;
+      }
+    }
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
     const adopt = sampleCue(show, opts.adopt);
     if (!cue && adopt?.sourceId === graphic.id) cue = adopt;
@@ -3193,6 +3208,12 @@ export function stageShowResult(
       show.cues = appendCue(show.cues ?? [], cue);
     }
     cueId = cue.id;
+    // On the cue as the record holds it: appending may have placed a copy.
+    const held = show.cues?.find((c) => c.id === cueId);
+    if (opts.stagedFrom && held) {
+      if (receipt) held.stagedFrom = { ...receipt, fields: [...receipt.fields] };
+      else delete held.stagedFrom;
+    }
     show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
     if (opts.chosen && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
