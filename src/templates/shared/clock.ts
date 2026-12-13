@@ -186,13 +186,16 @@ function renderClock() {
 // and let the design's CSS say "time's up".
 function tickClock() {
   clockSecondsLeft = Math.max(0, Math.ceil((clockDeadline - Date.now()) / 1000));
-  if (clockSecondsLeft <= 0) {
-    stopClock();
-    clockFinished = true;
-    var root = document.querySelector('.${prefix}');
-    if (root) root.classList.add('${prefix}-done');
-  }
+  if (clockSecondsLeft <= 0) clockRunOut();
   renderClock();
+}
+
+// The count has run out: it stops, holds 0:00 until it is taken out, and wears the time-up class.
+function clockRunOut() {
+  stopClock();
+  clockFinished = true;
+  var root = document.querySelector('.${prefix}');
+  if (root) root.classList.add('${prefix}-done');
 }
 
 // Reset to the full length and start counting.
@@ -200,7 +203,6 @@ function startClock() {
   stopClock();
   var root = document.querySelector('.${prefix}');
   if (root) root.classList.remove('${prefix}-done');
-  clockAdded = 0;
   clockSecondsLeft = clockSeconds();
   clockArmedFrom = clockFieldSignature();
   clockDeadline = ${anchor};
@@ -256,8 +258,9 @@ function clockDataUpdated() {
     if (clockFinished && changed && clockDeadlineAt() === clockDeadlineAt()) { startClock(); return; }` : ''}
     // Not counting. A PAUSED clock is holding a remaining time the operator chose to freeze (a
     // new length moves it by the difference), and a FINISHED one holds 0:00 until it is taken
-    // out, so it re-derives only when the operator changes the length; an idle one previews it. (A finished clock is neither
-    // counting nor paused, so without its own flag a caption fix put the full count back.)
+    // out, so it re-derives only when the operator changes the length; an idle one previews it
+    // either way. (A finished clock is neither counting nor paused, so without its own flag a
+    // caption fix put the full count back.)
     if (clockPaused && moved !== null) {
       // Held: the held time moves by the difference, and stays held.
       clockAddToHeld(moved);
@@ -298,11 +301,8 @@ function clockDataUpdated() {
 function clockAddToHeld(seconds) {
   clockSecondsLeft = Math.max(0, clockSecondsLeft + seconds);
   if (clockSecondsLeft <= 0) {
-    stopClock();
-    clockFinished = true;
+    clockRunOut();
     clockHeldOut = true;
-    var root = document.querySelector('.${prefix}');
-    if (root) root.classList.add('${prefix}-done');
   }
   renderClock();
 }
@@ -318,12 +318,6 @@ function clockAddToHeld(seconds) {
 // and the Take counts the length.
 function addClockTime(seconds) {
   if (!clockTimer && !clockPaused && !clockFinished) return;
-  if (clockTimer) {
-    clockAdded += seconds;
-    clockDeadline = Math.max(Date.now(), clockDeadline + seconds * 1000);
-    tickClock();
-    return;
-  }
   if (clockFinished) {
     if (seconds <= 0) return;
     var held = clockHeldOut;
@@ -339,7 +333,9 @@ function addClockTime(seconds) {
     return;
   }
   clockAdded += seconds;
-  clockAddToHeld(seconds);
+  if (!clockTimer) { clockAddToHeld(seconds); return; }
+  clockDeadline = Math.max(Date.now(), clockDeadline + seconds * 1000);
+  tickClock();
 }
 function addClockMinute() { addClockTime(60); }
 function removeClockMinute() { addClockTime(-60); }
