@@ -291,6 +291,13 @@
       "pr": 3359,
       "stamped": true,
       "merge": "dfd2d886"
+    },
+    {
+      "id": "fix-audit",
+      "nonce": "fix-audit-f-2b7e",
+      "state": "building",
+      "session": "session_017SdbwQQX5FYFMarZRZXG1H",
+      "branch": "claude/plan-cicd-followup-fix-audit-budget"
     }
   ],
   "triggers": {
@@ -638,6 +645,10 @@
     {
       "at": "2026-12-13T20:19:36.788Z",
       "event": "status: publish-guard, short-height, key-tick released; only imported-credits-live-data quarantined and passing; earliest cf18 2026-12-25; check moved"
+    },
+    {
+      "at": "2026-12-13T21:26:44.024Z",
+      "event": "audit unknowns traced to a spent call budget reported as unreadable plans; at 600 calls: 18 misses, 87 unknown, still incomplete; launched fix-audit"
     }
   ],
   "decisions": [
