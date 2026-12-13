@@ -12,6 +12,7 @@ import {
   auditStatus,
   BudgetSpent,
   budgetedGh,
+  configuredRetryPassed,
   ghStrict,
   classifyAgainst,
   configuredFailures,
@@ -23,6 +24,9 @@ import {
   judge,
   parsePrintedPlan,
   plansToJudge,
+  ranElsewhere,
+  retriedSpecs,
+  retryPassed,
   resetOf,
   SELECTION_CODE,
   summarize,
@@ -367,20 +371,28 @@ test('budgetedGh refuses with BudgetSpent, the one error the audit reads as not 
 
 // The CLI end to end against a stand-in `gh` on PATH: one red ci.yml run in the window, nothing
 // before it (so no git range is read), and a merge-group CI run whose plan job prints no plan.
-function auditWithFakeGh(calls) {
+function auditWithFakeGh(calls, mode = 'plain') {
   // The child must not write its made-up report into a CI job's step summary.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_STEP_SUMMARY' && k !== 'GITHUB_ACTIONS'));
   const dir = mkdtempSync(path.join(tmpdir(), 'audit-gh-'));
   const now = new Date(Date.now() - 86_400_000).toISOString();
+  // plain: no rerun evidence. retry: the run's own retry passed and printed the spec. retry-unlisted:
+  // the retry passed but printed no such spec. elsewhere: a green merge-group run on the commit ran it.
   writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
+const mode = ${JSON.stringify(mode)};
 const a = process.argv.slice(3); const url = a[0];
 const out = (...v) => { for (const x of v) console.log(JSON.stringify(x)); };
-if (/workflows\\/ci\\.yml\\/runs/.test(url)) out({ id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
-else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4', conclusion: 'failure' });
+const retried = mode === 'retry' ? ['e2e/a.spec.ts'] : [];
+if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'push', conclusion: 'failure' }, ...(mode === 'elsewhere' ? [{ id: 12, event: 'merge_group', conclusion: 'success' }] : []));
+else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out({ id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
+else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' }, ...(mode.startsWith('retry') ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'success' }] : []));
 else if (/check-runs\\/21\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
+else if (/jobs\\/22\\/logs/.test(url)) process.stdout.write('2026-12-13T00:00:00Z ' + JSON.stringify({ specs: retried, filters: [], unreported: [], unreportedFilters: [] }) + '\\n');
 else if (/actions\\/runs\\?head_sha=/.test(url)) out(31);
 else if (/runs\\/31\\/jobs/.test(url)) out(41);
+else if (/runs\\/12\\/jobs/.test(url)) out(42);
 else if (/jobs\\/41\\/logs/.test(url)) process.stdout.write('no plan printed\\n');
+else if (/jobs\\/42\\/logs/.test(url)) process.stdout.write('plan: {"mode":"subset","specs":["a.spec.ts"],"quarantined":[]}\\n');
 `);
   chmodSync(path.join(dir, 'gh'), 0o755);
   try {
@@ -391,21 +403,43 @@ else if (/jobs\\/41\\/logs/.test(url)) process.stdout.write('no plan printed\\n'
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('end to end: a budget spent mid-window reports the run incomplete, never unknown; a plan GitHub has not got stays unknown', { skip: process.platform === 'win32' && 'the stand-in gh is a POSIX shebang script' }, () => {
-  // 3 calls: the runs list, the red run's jobs and its annotations; the culprit's plan is never reached.
+const posix = { skip: process.platform === 'win32' && 'the stand-in gh is a POSIX shebang script' };
+const verdicts = (audit) => audit.rows.map((r) => [r.spec, r.verdict]);
+
+test('end to end: a budget spent mid-window reports the run incomplete, never unknown; a plan GitHub has not got stays unknown', posix, () => {
+  // 3 calls: the runs list, the red run's jobs and its annotations; the rerun evidence is never reached.
   const spent = auditWithFakeGh(3);
-  assert.deepEqual(spent.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unread']]);
+  assert.deepEqual(verdicts(spent), [['e2e/a.spec.ts', 'unread']]);
   assert.equal(spent.status.unread, 1);
   assert.equal(spent.status.unknown, 0);
   assert.notEqual(spent.status.status, 'clean');
   assert.deepEqual([spent.calls, spent.budget], [3, 3]);
+  // 4 calls: the runs on the commit are read (no other run), the culprit's plan is not.
+  assert.deepEqual(verdicts(auditWithFakeGh(4)), [['e2e/a.spec.ts', 'unread']]);
   // 2 calls: the failure set itself is the part left unread.
-  assert.deepEqual(auditWithFakeGh(2).rows.map((r) => [r.spec, r.verdict]), [['failure set unread', 'unread']]);
+  assert.deepEqual(verdicts(auditWithFakeGh(2)), [['failure set unread', 'unread']]);
   // Enough calls: the plan job's log has no plan, which is a plan GitHub cannot give: unknown.
   const full = auditWithFakeGh(100);
-  assert.deepEqual(full.rows.map((r) => [r.spec, r.verdict]), [['e2e/a.spec.ts', 'unknown']]);
+  assert.deepEqual(verdicts(full), [['e2e/a.spec.ts', 'unknown']]);
   assert.equal(full.status.unread, 0);
-  assert.equal(full.calls, 6);
+  assert.equal(full.calls, 7);
+});
+
+test('end to end, rerun rule: a spec that passed on a rerun of the same commit is listed, not counted; no rerun keeps the verdict', posix, () => {
+  // RR2: the run's own retry passed and printed the spec. No plan is read for it.
+  const retry = auditWithFakeGh(100, 'retry');
+  assert.deepEqual(verdicts(retry), [['e2e/a.spec.ts', 'passed-on-rerun']]);
+  assert.deepEqual([retry.status.misses, retry.status.unknown, retry.rows[0].flake, retry.calls], [0, 0, true, 4]);
+  // RR9: with exactly the calls RR2 needed, the excusal stands; the budget runs out on nothing it needs.
+  assert.deepEqual(verdicts(auditWithFakeGh(4, 'retry')), [['e2e/a.spec.ts', 'passed-on-rerun']]);
+  // RR2 needs the spec among the retry's printed specs: a green retry alone is no evidence.
+  assert.deepEqual(verdicts(auditWithFakeGh(100, 'retry-unlisted')), [['e2e/a.spec.ts', 'unknown']]);
+  // RR4: a green merge-group run on the same commit printed a plan that ran the spec.
+  const elsewhere = auditWithFakeGh(100, 'elsewhere');
+  assert.deepEqual(verdicts(elsewhere), [['e2e/a.spec.ts', 'passed-on-rerun']]);
+  assert.equal(elsewhere.status.unknown, 0);
+  // RR9: the budget runs out reading the other run's plan: unread, never excused or unknown.
+  assert.deepEqual(verdicts(auditWithFakeGh(5, 'elsewhere')), [['e2e/a.spec.ts', 'unread']]);
 });
 
 test('offline reads only the newest culprit plan, which alone decides; configured still reads every candidate', () => {
@@ -436,4 +470,72 @@ test('a budget spent partway through the culprits keeps what it read: a configur
   const offline = plansToJudge(['n'], { kind: 'offline', rangeRead: true, read: reader({}, 0) });
   assert.deepEqual([offline, judge('e2e/a.spec.ts', offline, {}).verdict], [{ plans: [], complete: false }, 'unread']);
   assert.equal(judge('e2e/a.spec.ts', { plans: [null], complete: true }, {}).verdict, 'unknown', 'a plan GitHub could not give stays unknown');
+});
+
+test('RR7: a spec excused at a run leaves its set, so a later run that fails it again introduces it', () => {
+  const runs = [
+    { sha: 'a', conclusion: 'success', specs: [] },
+    { sha: 'n', conclusion: 'failure', specs: ['e2e/s.spec.ts', 'job: Factory gates'], excused: new Set(['e2e/s.spec.ts']) },
+    { sha: 'n1', conclusion: 'failure', specs: ['e2e/s.spec.ts', 'job: Factory gates'] },
+  ];
+  assert.deepEqual(newlyFailing(runs).map((r) => r.specs), [['e2e/s.spec.ts', 'job: Factory gates'], ['e2e/s.spec.ts']]);
+  // Without the excusal the second failure is inherited, as before.
+  assert.deepEqual(newlyFailing(runs.map((r) => ({ ...r, excused: undefined }))).map((r) => r.specs), [['e2e/s.spec.ts', 'job: Factory gates'], []]);
+});
+
+test('RR2: a green retry excuses only shard-annotated specs it printed among its specs, never unreported files', () => {
+  const log = `2026-12-13T00:00:00Z ${JSON.stringify({ specs: ['e2e/a.spec.ts'], filters: [], unreported: ['e2e/b.spec.ts'], unreportedFilters: [] })}\n`;
+  const printed = retriedSpecs(log);
+  assert.deepEqual([...printed], ['e2e/a.spec.ts']);
+  assert.equal(retriedSpecs('no such line'), null);
+  assert.equal(retriedSpecs('{"specs": oops'), null);
+  const shardItems = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts', 'job: E2E 2/4 (subset)'];
+  assert.deepEqual([...retryPassed({ retry: { conclusion: 'success' }, shardItems, printed })], ['e2e/a.spec.ts'], 'b was a first run, c (a load error) was never retried');
+  assert.equal(retryPassed({ retry: { conclusion: 'failure' }, shardItems, printed }).size, 0);
+  assert.equal(retryPassed({ retry: undefined, shardItems, printed }).size, 0);
+  assert.equal(retryPassed({ retry: { conclusion: 'success' }, shardItems, printed: null }).size, 0, 'an unreadable retry log is no evidence');
+});
+
+test('RR3: a configured spec passed on its in-run retry only when every failing test of it ended passed', () => {
+  const log = (block, errors, capped = false) => [
+    ...errors.map((e) => `2026-12-13T00:00:00Z ##[error]${e}`),
+    ...(capped ? ['##[error]3 further spec(s) were not clean - the full list is in this log.'] : []),
+    'failure set (abc):',
+    ...(block ? ['failing specs:', ...block.map((b) => `  ${b}`)] : []),
+  ].join('\n');
+  const both = ['flaky.spec.ts::same title', 'flaky.spec.ts::same title', 'real.spec.ts::t'];
+  const errs = ['flaky.spec.ts - same title (failed then passed)', 'flaky.spec.ts - same title (failed then passed)', 'real.spec.ts - t (failed then failed)'];
+  assert.deepEqual([...configuredRetryPassed(log(both, errs))], ['e2e/configured/flaky.spec.ts']);
+  assert.equal(configuredRetryPassed(log(both, errs.slice(1))).size, 0, 'two entries, one annotation: the other test is unseen');
+  assert.equal(configuredRetryPassed(log(both, [errs[0], 'flaky.spec.ts - same title (failed then failed)', errs[2]])).size, 0, 'one test failed both times');
+  assert.equal(configuredRetryPassed(log(both, errs, true)).size, 0, 'past the annotation cap nothing is evidence');
+  assert.equal(configuredRetryPassed(log(null, errs)).size, 0, 'an older log without the exact block is no evidence');
+  assert.equal(configuredRetryPassed(log(['x.spec.ts::t'], ['x.spec.ts - t (timedOut then passed)'])).size, 0, 'a status the pattern does not read is no evidence');
+  assert.equal(configuredRetryPassed(log(['x.spec.ts::t'], ['x.spec.ts - t (passed)'])).size, 0);
+});
+
+test('RR4: another green run counts only when it ran the spec', () => {
+  const spec = 'e2e/a.spec.ts';
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: subset(['a.spec.ts']) }), true);
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: { mode: 'full', specs: [], quarantined: [] } }), true);
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: subset([]) }), false, 'a merge group that did not select it gives no evidence');
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: subset(['a.spec.ts'], { quarantined: [spec] }) }), false);
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: { mode: 'full', specs: [], quarantined: [spec] } }), false);
+  assert.equal(ranElsewhere(spec, { kind: 'offline', plan: null }), false);
+  const c = 'e2e/configured/b.spec.ts';
+  assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: new Set(), quarantined: new Set() }), true);
+  assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: new Set(['b.spec.ts']), quarantined: new Set() }), false);
+  assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: new Set(), quarantined: new Set([c]) }), false);
+  assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: null, quarantined: null }), false, 'an unread manifest is no evidence');
+});
+
+test('passed-on-rerun is listed in the summary and the table, and counts neither as a miss nor as unknown', () => {
+  const reset = { reset: { sha: 'c2', date: '2026-10-25T00:00:00Z', reason: 'r' }, read: true };
+  const rows = [{ runId: 1, workflow: 'ci.yml', spec: 'e2e/a.spec.ts', verdict: 'passed-on-rerun', flake: true, culprits: ['s1'] }];
+  const status = auditStatus({ rows, incidents: [], reset, today: '2026-11-08' });
+  assert.deepEqual([status.status, status.misses, status.unknown], ['clean', 0, 0]);
+  assert.equal(auditStatus({ rows, incidents: [{ spec: 'e2e/a.spec.ts' }], reset, today: '2026-11-08' }).status, 'blocked', 'a quarantine incident still blocks');
+  const text = summarize({ rows, status, reset });
+  assert.match(text, /^1 of them failed and then passed on a rerun of the same commit: listed, not counted/m);
+  assert.match(text, /\| `e2e\/a\.spec\.ts` \| s1 \| passed-on-rerun \(flake: investigate\) - failed, then passed on a rerun of the same commit/);
 });
