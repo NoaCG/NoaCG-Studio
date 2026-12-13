@@ -57,9 +57,31 @@ function clockGroup(): TypeGroup {
   };
 }
 
+/** +1 min / -1 min (#786): the time left moves, the count never restarts and the length field is
+ *  left alone (templates/shared/clock.ts `addClockTime`). Its own group, because re-entering a
+ *  state of the pause group would replay its dim; each press re-enters its state, so the call
+ *  runs on every press, the way a score board's point does. Legal in every state of this group,
+ *  so the buttons never grey. */
+function timeGroup(): TypeGroup {
+  const into = (to: string, event: string) =>
+    ['steady', 'added', 'removed'].map((from) => ({ from, to, trigger: 'operator' as const, event }));
+  const step = (name: string, call: string) => ({ name, duration: 0.25, ease: 'out' as const, calls: [{ time: 0, call }], layers: {} });
+  return {
+    id: 'time',
+    initial: 'steady',
+    states: [
+      { id: 'steady', name: 'As set', timeline: null, edges: [] },
+      { id: 'added', name: '+1 min', timeline: step('Add a minute', 'addClockMinute'), edges: into('added', 'addMinute') },
+      { id: 'removed', name: '−1 min', timeline: step('Take a minute off', 'removeClockMinute'), edges: into('removed', 'removeMinute') },
+    ],
+  };
+}
+
 const CLOCK_CONTROLS = [
   { event: 'pause', label: 'Pause clock', section: 'Clock', order: 1 },
   { event: 'resume', label: 'Resume clock', section: 'Clock', order: 2 },
+  { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 3 },
+  { event: 'addMinute', label: '+1 min', section: 'Clock', order: 4 },
 ];
 
 /** COUNTDOWN / TIMER — 30 of the 60 formats need one (countdown, interval timer, round timer,
@@ -93,7 +115,7 @@ export const countdownType: GraphicType = {
     // `lowerThirdType` is optional and declares none either.
     { key: 'minutes', label: 'Timer (minutes)', kind: 'number', value: '3', role: 'hidden' },
   ],
-  machine: { parallel: [clockGroup()] },
+  machine: { parallel: [clockGroup(), timeGroup()] },
   controls: CLOCK_CONTROLS,
   capabilities: {
     maxLines: 1,
@@ -249,7 +271,7 @@ export const holdingScreenType: GraphicType = {
     // Same contract as the countdown type's duration: hidden holder, number control.
     { key: 'minutes', label: 'Countdown (minutes)', kind: 'number', value: '5', role: 'hidden' },
   ],
-  machine: { parallel: [clockGroup()] },
+  machine: { parallel: [clockGroup(), timeGroup()] },
   controls: CLOCK_CONTROLS,
   capabilities: {
     maxLines: 2,

@@ -631,7 +631,8 @@ noacgKinds['vote-status'] = {
 // NEW length un-finishes it.
 noacgKinds.clock = {
   left: function () { return typeof clockSecondsLeft === 'number' ? clockSecondsLeft : 0; },
-  total: function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; },
+  // The whole count, +1 min / -1 min included (clockTotalSeconds), so a bar never passes full.
+  total: function () { return typeof clockTotalSeconds === 'function' ? clockTotalSeconds() : typeof clockSeconds === 'function' ? clockSeconds() : 0; },
   fact: function (id, spec, name) {
     var up = this.left() <= 0;
     if (name === 'expired') return up;
