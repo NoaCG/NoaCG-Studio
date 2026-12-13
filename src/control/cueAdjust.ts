@@ -581,11 +581,11 @@ export function ownGeometry(raw: unknown): ('place' | 'position' | 'size')[] {
 }
 
 /** The other cues that keep some of their own place and size, in words for the block: "1 cue keeps
- *  its own size", "2 cues keep their own place or size", or '' when none does. */
+ *  its own size", "1 cue keeps its own place and size", "2 cues keep their own place or size", or '' when none does. */
 export function keptWords(others: readonly unknown[]): string {
   const kept = others.map(ownGeometry).filter((m) => m.length > 0);
   if (!kept.length) return '';
-  const what = (['place', 'position', 'size'] as const).filter((m) => kept.some((k) => k.includes(m))).join(' or ');
+  const what = (['place', 'position', 'size'] as const).filter((m) => kept.some((k) => k.includes(m))).join(kept.length === 1 ? ' and ' : ' or ');
   return kept.length === 1 ? `1 cue keeps its own ${what}` : `${kept.length} cues keep their own ${what}`;
 }
 
