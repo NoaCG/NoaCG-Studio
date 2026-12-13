@@ -37,8 +37,10 @@ event push, latest attempt). A *spec item* is a failing item of that run that na
 - **RR4. Another run of the same workflow on the same commit.** Read with
   `actions/workflows/<file>/runs?head_sha=<sha>&status=completed&per_page=100`; a list that fails
   or holds 100 runs (maybe truncated) gives no evidence. A different run, conclusion `success`:
-  - `ci.yml`: its printed plan has the spec in `specs` or is `full`, and does not list the spec in
-    `quarantined`. A green run means its shards ran green or failed and passed their retry, which
+  - `ci.yml`: a push, merge_group or workflow_dispatch run (a pull_request run tests a merge ref,
+    not the commit), the spec is an offline shard spec (`e2e/<name>.spec.ts`, never a catalog spec
+    or a same-named file elsewhere), and its printed plan has the spec in `specs` or is `full`, and
+    does not list the spec in `quarantined`. A green run means its shards ran green or failed and passed their retry, which
     is what the gate accepts. Costs that run's jobs list and plan log.
   - `configured-suite.yml` (events push, schedule, workflow_dispatch: it has no pull_request
     trigger): at the commit the spec is neither an allowed skip (`e2e/configured/expected-run.json`)
@@ -54,12 +56,15 @@ event push, latest attempt). A *spec item* is a failing item of that run that na
 - **RR7. An excused spec leaves its run's failure set.** A spec that is `passed-on-rerun` at a run
   passed at that commit, so it is removed from that run's set before `newlyFailing` decides what
   the next runs introduced. A later run that fails it again introduces it and is judged on its own.
-  RR4 is read for each spec a judged run introduces and for each spec item of the last context run;
-  an excusal can make a later run introduce a spec, which is then read in turn, until nothing
-  changes.
+  RR4 is read for each spec a judged run introduces, for a spec it inherits when the next run with a
+  read set fails it too (only then can an excusal change what is judged), and for each spec item of
+  the last context run; an excusal can make a later run introduce a spec, which is then read in
+  turn, until nothing changes. Evidence the budget stopped on the last context run is listed as an
+  `unread` row, so the window reads incomplete.
 - **RR8. No evidence excuses nothing.** When RR2 to RR4 cannot be read (a call fails, a log or plan
   does not parse, the cap hides a status, the commit's files are unreadable), the spec item is
-  classified exactly as today and stays in its run's set. A spec that failed on every attempt and
+  classified exactly as today and stays in its run's set; the run's failure set is never dropped
+  for it. A spec that failed on every attempt and
   every run on the commit is classified exactly as today.
 - **RR9. A spent budget is not missing evidence.** If the budget runs out while reading RR2 or RR4
   evidence, an item not yet excused is `unread` and the audit `incomplete` (#3449). An item RR2 or
@@ -80,6 +85,16 @@ RR2's printed `specs` membership and anchored shard name, the corrected Why and 
 scoped endpoint, truncation and quarantine check in both modes, RR3's counted entries, RR6's order,
 and RR5 and the notes. It answered both questions yes: the in-run retry counts as a rerun, and the
 configured inference is sound.
+
+## Code review (/check, high)
+
+Seven findings, all fixed in one checkpoint: an unreadable retry log dropped the run's whole
+failure set (now no evidence, RR8); budget-stopped evidence on the last context run read as
+complete (now an `unread` row, RR7/RR9); RR4 offline matched catalog specs and same-named files
+(now offline shard specs only); RR4 accepted pull_request runs (now push, merge_group,
+workflow_dispatch); RR4 skipped inherited specs whose next run fails them (now read); the
+incomplete wording blamed culprit plans for rerun-evidence reads; the header's cost model left out
+the new reads. Each of the first three is pinned by a test that fails when the fix is removed.
 
 ## Result on current main
 

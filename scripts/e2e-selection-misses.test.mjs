@@ -356,7 +356,7 @@ test('a window the budget did not finish is incomplete: never clean, never a bar
   assert.equal(auditStatus({ rows, incidents: [{ spec: 'e2e/q.spec.ts' }], reset, today: '2026-11-08' }).status, 'blocked');
   const text = summarize({ rows, status, reset, calls: { used: 100, limit: 100 } });
   assert.match(text, /^### Selection miss audit: incomplete$/m);
-  assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\) and the culprit plans of 1 failing item\(s\) were left unread\./);
+  assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\) and 1 failing item\(s\) were left unread\./);
   assert.doesNotMatch(text, /could not be read|could not give/, 'nothing the budget left is reported as unreadable');
   const whole = summarize({ rows: rows.slice(0, 1), status: auditStatus({ rows: rows.slice(0, 1), incidents: [], reset, today: '2026-11-08' }), reset, calls: { used: 40, limit: 100 } });
   assert.doesNotMatch(whole, /Incomplete/);
@@ -376,15 +376,20 @@ function auditWithFakeGh(calls, mode = 'plain') {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_STEP_SUMMARY' && k !== 'GITHUB_ACTIONS'));
   const dir = mkdtempSync(path.join(tmpdir(), 'audit-gh-'));
   const now = new Date(Date.now() - 86_400_000).toISOString();
+  const before = new Date(Date.now() - 8 * 86_400_000).toISOString();
   // plain: no rerun evidence. retry: the run's own retry passed and printed the spec. retry-unlisted:
-  // the retry passed but printed no such spec. elsewhere: a green merge-group run on the commit ran it.
+  // the retry passed but printed no such spec. retry-log-fails: GitHub will not give the retry log.
+// elsewhere: a green merge-group run on the commit ran it; elsewhere-pr: only a pull_request run did.
+// context: a red run before the window already failed the spec, which the judged run inherits.
   writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
 const mode = ${JSON.stringify(mode)};
 const a = process.argv.slice(3); const url = a[0];
 const out = (...v) => { for (const x of v) console.log(JSON.stringify(x)); };
 const retried = mode === 'retry' ? ['e2e/a.spec.ts'] : [];
-if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'push', conclusion: 'failure' }, ...(mode === 'elsewhere' ? [{ id: 12, event: 'merge_group', conclusion: 'success' }] : []));
-else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out({ id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
+if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'push', conclusion: 'failure' }, ...(mode === 'elsewhere' ? [{ id: 12, event: 'merge_group', conclusion: 'success' }] : mode === 'elsewhere-pr' ? [{ id: 12, event: 'pull_request', conclusion: 'success' }] : []));
+else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out(...(mode === 'context' ? [{ id: 10, head_sha: 'e'.repeat(40), conclusion: 'failure', created_at: '${before}' }] : []), { id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' });
+else if (/runs\\/10\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' });
+else if (/jobs\\/22\\/logs/.test(url) && mode === 'retry-log-fails') { process.stderr.write('HTTP 500'); process.exit(1); }
 else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' }, ...(mode.startsWith('retry') ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'success' }] : []));
 else if (/check-runs\\/21\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
 else if (/jobs\\/22\\/logs/.test(url)) process.stdout.write('2026-12-13T00:00:00Z ' + JSON.stringify({ specs: retried, filters: [], unreported: [], unreportedFilters: [] }) + '\\n');
@@ -440,6 +445,21 @@ test('end to end, rerun rule: a spec that passed on a rerun of the same commit i
   assert.equal(elsewhere.status.unknown, 0);
   // RR9: the budget runs out reading the other run's plan: unread, never excused or unknown.
   assert.deepEqual(verdicts(auditWithFakeGh(5, 'elsewhere')), [['e2e/a.spec.ts', 'unread']]);
+  // A pull_request run tests a merge ref, not the commit: no evidence.
+  assert.deepEqual(verdicts(auditWithFakeGh(100, 'elsewhere-pr')), [['e2e/a.spec.ts', 'unknown']]);
+  // RR8: a retry log GitHub will not give is no evidence, and the run's failure set still stands.
+  assert.deepEqual(verdicts(auditWithFakeGh(100, 'retry-log-fails')), [['e2e/a.spec.ts', 'unknown']]);
+});
+
+test('end to end, RR9: rerun evidence the budget stopped on the last context run leaves the window incomplete, never clean', posix, () => {
+  // 5 calls: the runs list, both red runs' jobs and annotations; the context run's rerun evidence is not read.
+  const spent = auditWithFakeGh(5, 'context');
+  assert.deepEqual(verdicts(spent), [['e2e/a.spec.ts', 'unread']]);
+  assert.equal(spent.rows[0].runId, 10);
+  assert.equal(spent.status.unread, 1);
+  // With the evidence read (none), the judged run only inherited the spec: nothing to judge.
+  const full = auditWithFakeGh(100, 'context');
+  assert.deepEqual([verdicts(full), full.status.unread], [[], 0]);
 });
 
 test('offline reads only the newest culprit plan, which alone decides; configured still reads every candidate', () => {
@@ -522,6 +542,9 @@ test('RR4: another green run counts only when it ran the spec', () => {
   assert.equal(ranElsewhere(spec, { kind: 'offline', plan: subset(['a.spec.ts'], { quarantined: [spec] }) }), false);
   assert.equal(ranElsewhere(spec, { kind: 'offline', plan: { mode: 'full', specs: [], quarantined: [spec] } }), false);
   assert.equal(ranElsewhere(spec, { kind: 'offline', plan: null }), false);
+  const full = { mode: 'full', specs: [], quarantined: [] };
+  assert.equal(ranElsewhere('e2e/catalog/calibration.spec.ts', { kind: 'offline', plan: full }), false, 'the shards never run a catalog spec');
+  assert.equal(ranElsewhere('e2e/catalog/a.spec.ts', { kind: 'offline', plan: subset(['a.spec.ts']) }), false, 'a same-named file is not the selected spec');
   const c = 'e2e/configured/b.spec.ts';
   assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: new Set(), quarantined: new Set() }), true);
   assert.equal(ranElsewhere(c, { kind: 'configured', allowedSkips: new Set(['b.spec.ts']), quarantined: new Set() }), false);

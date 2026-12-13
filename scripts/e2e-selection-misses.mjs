@@ -13,8 +13,10 @@
 // out leaves the rest of the window unread: the status is then `incomplete` and the report names
 // the calls used and what was left, never an `unknown`, which is kept for a plan GitHub could not
 // give. The cost grows with red runs, not days: each red run costs its jobs list, one annotations
-// read per failing job and, for the configured suite, its verdict log; each judged failure adds
-// three calls per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
+// read per failing job and, for the configured suite, its verdict log; a ci.yml run whose retry
+// passed adds the retry log. A spec its run's retry did not excuse adds one read of the runs on its
+// commit and, for ci.yml, two per other green run there; a spec still not excused adds three calls
+// per culprit plan (one culprit offline). Measured on main on 2026-12-13, a 14-day
 // window with the publish-guard timeout reds of 2026-12-07 to 12-09 needed 728 calls, so a
 // 14-day verdict is read with `--days 14 --calls 1000`; a lower budget reports itself incomplete.
 //
@@ -303,7 +305,8 @@ export function configuredRetryPassed(log) {
 export function ranElsewhere(spec, { kind, plan, allowedSkips, quarantined }) {
   const name = spec.split('/').pop();
   if (kind === 'configured') return !!allowedSkips && !!quarantined && !allowedSkips.has(name) && !quarantined.has(spec);
-  if (!plan || (plan.quarantined ?? []).includes(spec)) return false;
+  // Only an offline shard spec: a catalog spec or a same-named file elsewhere is not what the shards ran.
+  if (!plan || !/^e2e\/[^/]+\.spec\.ts$/.test(spec) || (plan.quarantined ?? []).includes(spec)) return false;
   return plan.mode === 'full' || plan.specs.includes(name);
 }
 
@@ -469,7 +472,7 @@ function incompleteWhat(rows) {
   const lists = unread.filter((r) => r.runId === '-').map((r) => `the ${r.workflow} runs list`);
   const sets = unread.filter((r) => r.runId !== '-' && r.spec === SET_UNREAD).length;
   const specs = unread.filter((r) => r.runId !== '-' && r.spec !== SET_UNREAD).length;
-  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])];
+  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`${specs} failing item(s)`] : [])];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
 }
 
@@ -637,8 +640,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             const printed = shardItems.length ? retriedSpecs(rawLog(retry.id)) : null;
             for (const spec of retryPassed({ retry, shardItems, printed })) excused.get(r.id).add(spec);
           } catch (e) {
-            if (!(e instanceof BudgetSpent)) throw e;
-            for (const spec of shardItems) unreadAt.get(r.id).add(spec);
+            // A retry log GitHub will not give is no evidence (RR8); a spent budget is not read (RR9).
+            if (e instanceof BudgetSpent) for (const spec of shardItems) unreadAt.get(r.id).add(spec);
           }
         }
         failing.set(r.id, items.length ? items : 'unknown');
@@ -677,19 +680,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     };
     const passedElsewhere = (r, spec) => (othersOf(r) ?? []).some((o) => {
       if (kind === 'configured') return ['push', 'schedule', 'workflow_dispatch'].includes(o.event) && ranElsewhere(spec, { kind, ...manifestAt(r.head_sha) });
+      // A pull_request run tests a merge ref, not the commit; these three test the commit itself.
+      if (!['push', 'merge_group', 'workflow_dispatch'].includes(o.event)) return false;
       if (!otherPlans.has(o.id)) otherPlans.set(o.id, printedPlanOf(o.id, { repo, gh, rawLog }));
       return ranElsewhere(spec, { kind, plan: otherPlans.get(o.id) });
     });
     const asRuns = () => all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r), excused: excused.get(r.id) }));
     // An excusal takes the spec out of the run's set (RR7), which can make a later run introduce
     // it; that run's evidence is read in turn, until nothing changes. Each run and spec is read once.
+    // RR4 is read for what a judged run introduces, and for a spec it inherits only when the next
+    // run with a read set fails it too: only then can an excusal change what is judged. The last
+    // context run's items are all read, since each one decides what the first judged run inherits.
     const asked = new Set();
+    const withSets = all.filter((r) => r.conclusion === 'success' || setOf(r));
+    const nextFails = (r, spec) => { const next = withSets[withSets.indexOf(r) + 1]; return !!next && next.conclusion === 'failure' && setOf(next).includes(spec); };
     let introduced;
     for (;;) {
       introduced = new Map(newlyFailing(asRuns()).map((x) => [x.sha, x.specs]));
       let changed = false;
       for (const r of [lastContext, ...red].filter((x) => x && setOf(x))) {
-        const want = r === lastContext ? setOf(r) : introduced.get(r.head_sha) ?? [];
+        const fresh = introduced.get(r.head_sha) ?? [];
+        const want = r === lastContext ? setOf(r) : setOf(r).filter((x) => fresh.includes(x) || nextFails(r, x));
         for (const spec of want.filter((x) => isSpec(x) && !excused.get(r.id).has(x) && !unreadAt.get(r.id).has(x))) {
           if (asked.has(`${r.id}:${spec}`)) continue;
           asked.add(`${r.id}:${spec}`);
@@ -703,6 +714,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       if (!changed) break;
     }
+    // What the budget stopped on the last context run decides what the first judged run inherits,
+    // so it is listed as unread too: the window is then incomplete, never clean.
+    for (const spec of lastContext ? unreadAt.get(lastContext.id) ?? [] : []) rows.push({ runId: lastContext.id, workflow, spec, verdict: 'unread', flake: false, culprits: [] });
     for (const run of red) {
       const set = failing.get(run.id);
       if (!Array.isArray(set)) {
