@@ -56,9 +56,10 @@ async function writeJournal(journal: Journal): Promise<void> {
 /** The set as "the same set": where it goes, by which key, its content without the ids and
  *  timestamps the bridge mints on every build, and the production it asks for - the same graphics
  *  for the library alone and as a production are two deliveries. */
-export function setFingerprint(origin: string, key: string, docs: Array<Record<string, unknown>>, production?: unknown): string {
+export function setFingerprint(origin: string, key: string, docs: Array<Record<string, unknown>>, production?: unknown, replace?: string): string {
   const records = docs.map(({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest);
-  const content = production ? { graphics: records, production } : records;
+  // A new version of a graphic is its own operation, never a plain save's of the same content.
+  const content = replace ? { replace, graphics: records } : production ? { graphics: records, production } : records;
   const keyHash = createHash('sha256').update(key).digest('hex');
   return createHash('sha256').update(`${origin}\n${keyHash}\n${canonicalJson(content)}`).digest('hex');
 }

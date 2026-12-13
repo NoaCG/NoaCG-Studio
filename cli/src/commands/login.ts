@@ -13,8 +13,9 @@
 //
 // The key it asks for may also MAKE PRODUCTIONS of the graphics it saves (`productions:create`,
 // `noacg save a b c --production <new name>`) and ADD them to an existing production as new cues,
-// Off (`productions:edit`, `--production <existing name or id>`), asked once in one consent
-// (`scopes=productions:create,productions:edit`): the consent card lists each as its own line, so
+// Off (`productions:edit`, `--production <existing name or id>`), and SAVE NEW VERSIONS of library
+// graphics (`graphics:update`, `noacg save ./g --replace <graphic id>`), asked once in one consent
+// (`scopes=productions:create,productions:edit,graphics:update`): the consent card lists each as its own line, so
 // the person allowing it sees them. A deployment that does not offer one mints the key without it,
 // and the success line says what the key can do.
 //
@@ -169,7 +170,7 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
   consent.searchParams.set('name', name);
   consent.searchParams.set('challenge', challengeFor(verifier));
   consent.searchParams.set('deny', '1');
-  consent.searchParams.set('scopes', 'productions:create,productions:edit');
+  consent.searchParams.set('scopes', 'productions:create,productions:edit,graphics:update');
 
   // The consent page hands its code to 127.0.0.1 on THIS computer, so any browser here will do.
   // Said every time: the default browser opening is no help to somebody signed in to NoaCG in
@@ -202,8 +203,10 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
     const who = account ? ` as ${accountLabel(account)}` : '';
     const makes = scopes.includes('productions:create');
     const adds = scopes.includes('productions:edit');
-    const can = makes || adds
-      ? `save graphics to that account's library${makes ? ' and make productions of them' : ''}${adds ? `${makes ? ',' : ' and'} add them to its productions as new cues, Off` : ''}; it cannot publish or play anything`
+    const versions = scopes.includes('graphics:update');
+    const more = [makes ? 'make productions of them' : '', adds ? 'add them to its productions as new cues, Off' : '', versions ? 'save new versions of its graphics' : ''].filter(Boolean);
+    const can = more.length
+      ? `save graphics to that account's library and ${more.length > 1 ? `${more.slice(0, -1).join(', ')} and ${more[more.length - 1]}` : more[0]}; it cannot publish or play anything`
       : "only save graphics to that account's library";
     out.say(`Logged in to ${origin}${who} - key "${stored.name}" (${stored.prefix}). The key can ${can}; revoke it any time in Settings → Account → Agent access, or with \`noacg logout\`.`);
     return EXIT_OK;

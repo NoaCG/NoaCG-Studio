@@ -18,7 +18,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from './me/deliveryReceipt.js';
-import type { GraphicDocBase } from '../../src/model/graphicDoc.js';
+import type { GraphicDocBase, GraphicOrigin } from '../../src/model/graphicDoc.js';
+import type { SpxTemplate } from '../../src/model/types.js';
 import type { DeliveredCueRow, DeliveredPoolEntry, DeliveredShow } from '../../src/model/productionDelivery.js';
 
 export interface AgentKeyRow {
@@ -128,7 +129,42 @@ export interface AgentAccessStore {
    *  `ProductionMoved` when the record changed since that read, and `ProductionMissing` when it is
    *  not the caller's live personal production. */
   deliverIntoProduction(set: NewGraphicSet & { into: ProductionInsert | null }): Promise<GraphicSetOutcome>;
+  /** Save a NEW VERSION of one of the caller's library graphics (migration 0145,
+   *  `agent_replace_graphic`): its design replaced in place, and the copies of it in the caller's own
+   *  productions brought to that design, in one transaction under the operation's claim. Throws
+   *  `GraphicMissing` (not the caller's live library graphic), `GraphicLocked` (from a community
+   *  pack) or `GraphicTypeChanged`; a database without 0145 throws `SetDoorUnavailable`. */
+  replaceGraphic(replace: GraphicReplace): Promise<GraphicReplaceOutcome>;
 }
+
+/** A new version of a library graphic, as the API built it. */
+export interface GraphicReplace {
+  userId: string;
+  keyId: string | null;
+  operationId: string;
+  payloadHash: string;
+  graphicId: string;
+  design: { template: SpxTemplate; baseline?: SpxTemplate; origin?: GraphicOrigin | null };
+  /** The API's clock; the stored stamp moves past it when a clock ran ahead. */
+  at: string;
+}
+
+export interface GraphicReplaceOutcome {
+  outcome: 'replaced' | 'replayed' | 'conflict';
+  /** The library record's name, which it keeps (absent on a conflict). */
+  name?: string;
+  /** The record's stamp now (absent on a conflict). */
+  updatedAt?: string;
+  /** The caller's productions whose copies hold the new version. */
+  productions: Array<{ id: string; name: string }>;
+}
+
+/** Not the caller's live library graphic. */
+export class GraphicMissing extends Error {}
+/** Installed from a community pack: its design is locked (community-packs D7). */
+export class GraphicLocked extends Error {}
+/** The new version is another type of graphic. */
+export class GraphicTypeChanged extends Error {}
 
 /** A personal production the caller owns, as stored. */
 export interface StoredProduction {
@@ -607,6 +643,33 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         added: answer.added === true,
       };
     },
+    async replaceGraphic(r) {
+      const { data, error } = await (await serviceRoleDb()).rpc('agent_replace_graphic', {
+        p_user_id: r.userId,
+        p_key_id: r.keyId,
+        p_operation_id: r.operationId,
+        p_payload_hash: r.payloadHash,
+        p_graphic_id: r.graphicId,
+        p_design: r.design,
+        p_at: r.at,
+      });
+      if (error) {
+        // PGRST202: a database 0145 has not reached yet. Nothing was written.
+        if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
+        if (error.code === 'NC404') throw new GraphicMissing(error.message);
+        if (error.code === 'NC423') throw new GraphicLocked(error.message);
+        if (error.code === 'NC422') throw new GraphicTypeChanged(error.message);
+        throw new Error(error.message);
+      }
+      const answer = (data ?? {}) as { outcome?: string; name?: unknown; updatedAt?: unknown; productions?: unknown };
+      if (answer.outcome !== 'replaced' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
+        throw new Error(`agent_replace_graphic answered ${JSON.stringify(data)}`);
+      }
+      const productions = Array.isArray(answer.productions)
+        ? answer.productions.map((p) => ({ id: String((p as { id?: unknown }).id), name: String((p as { name?: unknown }).name ?? '') }))
+        : [];
+      return { outcome: answer.outcome, ...(typeof answer.name === 'string' ? { name: answer.name } : {}), ...(typeof answer.updatedAt === 'string' ? { updatedAt: answer.updatedAt } : {}), productions };
+    },
     async insertPackage(userId, row) {
       // INSERT, never upsert, and the id is the database's own - the same rule as insertGraphic.
       const { data, error } = await (await serviceRoleDb())
@@ -660,6 +723,8 @@ export interface MemoryAgentAccessStore extends AgentAccessStore {
   teamProductions: Array<{ id: string; name: string; members: string[] }>;
   /** When set, the database has no add function yet (0144 not applied). */
   noAddFunction: boolean;
+  /** When set, the database has no replace function yet (0145 not applied). */
+  noReplaceFunction: boolean;
   /** Failure injection: this many adds find the record moved since it was read (a device saved in
    *  between), as 0144's compare-and-swap would; each such add writes nothing. */
   movesBeforeAdd: number;
@@ -696,6 +761,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     noProductionFunction: false,
     teamProductions: [],
     noAddFunction: false,
+    noReplaceFunction: false,
     movesBeforeAdd: 0,
     refuseCommunityPack: null,
     now,
@@ -884,6 +950,39 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         }
       }
       return { ...made, productionId: into.id, added: true };
+    },
+    async replaceGraphic(r) {
+      if (store.noReplaceFunction) throw new SetDoorUnavailable('Could not find the function public.agent_replace_graphic');
+      const claim = `${r.userId}:${r.operationId}`;
+      const known = store.operations.get(claim);
+      const linked = () => store.productions
+        .filter((p) => p.userId === r.userId && !store.deletedProductions.has(p.id) && !store.teamProductions.some((t) => t.id === p.id)
+          && p.body.graphics.some((g) => g.graphicId === r.graphicId))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const record = store.graphics.find((g) => g.userId === r.userId && g.doc.id === r.graphicId && !store.deletedGraphics.has(r.graphicId));
+      if (!known && store.deliveries.some((d) => d.userId === r.userId && d.operationId === r.operationId)) return { outcome: 'conflict', productions: [] };
+      if (known) {
+        if (known.payloadHash !== r.payloadHash || known.keyId !== r.keyId) return { outcome: 'conflict', productions: [] };
+        return { outcome: 'replayed', ...(record ? { name: record.doc.name, updatedAt: record.doc.updatedAt } : {}), productions: linked().map((p) => ({ id: p.id, name: p.name })) };
+      }
+      if (!record) throw new GraphicMissing('no such graphic of the caller\'s');
+      if (record.doc.fromPack) throw new GraphicLocked('a community pack graphic');
+      if (record.doc.type !== r.design.template.type) throw new GraphicTypeChanged('another type');
+      const shows = linked();
+      const stamps = [record.doc.updatedAt, ...shows.map((p) => p.body.updatedAt)].map((s) => Date.parse(s) + 1).filter(Number.isFinite);
+      const at = new Date(Math.max(Date.parse(r.at), ...stamps)).toISOString();
+      store.operations.set(claim, { keyId: r.keyId, payloadHash: r.payloadHash });
+      const doc = record.doc;
+      doc.template = { ...structuredCopy(r.design.template), name: doc.name };
+      if (r.design.baseline) doc.baseline = structuredCopy(r.design.baseline);
+      else delete doc.baseline;
+      if (r.design.origin !== undefined) doc.origin = r.design.origin;
+      doc.updatedAt = at;
+      for (const p of shows) {
+        p.body.graphics = p.body.graphics.map((g) => (g.graphicId === r.graphicId ? { ...g, template: { ...structuredCopy(r.design.template), name: g.name }, savedAt: at, designAt: at } : g));
+        p.body.updatedAt = at;
+      }
+      return { outcome: 'replaced', name: doc.name, updatedAt: at, productions: shows.map((p) => ({ id: p.id, name: p.name })) };
     },
     async submitCommunityPack(userId, row) {
       if (store.refuseCommunityPack) throw new CommunityPackRefusal(store.refuseCommunityPack);

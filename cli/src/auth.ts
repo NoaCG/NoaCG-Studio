@@ -267,6 +267,20 @@ export function saveGraphicSet(
   return postAsAgent(origin, key, 'graphic-sets', { graphics: docs, ...(production ? { production } : {}) }, operationId);
 }
 
+/** What the replace door answers (api/_lib/me/graphicReplace.ts). */
+export interface ReplaceResult {
+  operationId: string;
+  replayed: boolean;
+  graphic: { id: string; name: string; url: string };
+  productions: Array<{ id: string; name: string; url: string }>;
+}
+
+/** POST a new version of one library graphic (`noacg save ./g --replace <id>`). A deployment without
+ *  the door answers 404: never read that as leave to save a copy instead. */
+export function replaceGraphic(origin: string, key: string, graphicId: string, doc: Record<string, unknown>, operationId: string): Promise<ReplaceResult> {
+  return postAsAgent(origin, key, 'graphic-replace', { replace: graphicId, graphic: doc }, operationId);
+}
+
 /** POST a JSON body to one of the agent doors under /api/me as this key, naming the CLI version. */
 async function postAsAgent<T>(origin: string, key: string, door: string, body: unknown, operationId?: string): Promise<T> {
   const response = await fetch(`${origin}/api/me/${door}`, {

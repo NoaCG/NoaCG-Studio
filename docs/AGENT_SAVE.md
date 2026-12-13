@@ -23,7 +23,8 @@ on air.
 - **Scope.** A key carries a list of permissions (`src/entitlements/permissions.ts`). Every key
   carries `graphics:create` - it can put a graphic in the library - and, when its consent listed
   it, `productions:create`, which lets a set delivery make a new production of its graphics, and
-  `productions:edit`, which lets it add them to an existing production as new cues, Off (§11).
+  `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
+  `graphics:update`, which lets it save a new version of a graphic in the library (§12).
   Nothing else: not read the library, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
@@ -516,3 +517,49 @@ are unchanged apart from the identity reuse.
 | 400 | `invalid` | `production` without a name, two graphics with one name, a layer outside 1-100, or a cue naming no graphic of the set |
 | 403 | `forbidden` | the key lacks `productions:create` |
 | 404 | `not_found` | the deployment's database has no 0094 yet: nothing was saved |
+
+## 12. A new version of a graphic: `POST /api/me/graphic-replace`
+
+`noacg save ./graphic --replace <graphic id>` (#3432) saves one graphic as a NEW VERSION of a graphic
+in the account's library instead of a second copy. Body `{ replace: <id>, graphic: <record> }`,
+under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the consent card's
+"Save new versions of graphics" line, which `noacg login` asks for with the production lines).
+
+`agent_replace_graphic` (0145) does it in one transaction:
+
+- **The library record** keeps its id, name, entries, selected entry, folder and createdAt. Its
+  `template` (named with the record's name), `baseline` and `origin` are the new version's, and
+  `updatedAt` moves.
+- **The copies** of it in the caller's own productions (pool entries whose `graphicId` is the id)
+  take the new template under their pool name, with `savedAt` = `designAt` = the new stamp: what the
+  studio's Update writes (`updateCopyFromLibrary`), stamped so the send-time settle keeps it, and
+  equal to the library stamp so the studio offers no Update. Cues are not touched: same ids, values,
+  layers and places. Each production's `updatedAt` moves.
+- **One stamp** for all of it: the API's clock, or one millisecond after the latest stamp it writes
+  over. The 0107 and 0117 triggers move `body_updated_at` and `rev`, so a device's stale write is
+  refused and merged from its kept base on its next sync (#2562). A device holding an unsynced edit
+  of the same library graphic meets a true conflict and keeps its edit as a conflicted copy, as for
+  two devices.
+- **Idempotent** under 0093's operation claim (`agent_operations`, one item): the same operation,
+  payload and key answers `replayed` and writes nothing; anything else under it is a 409. No
+  `agent_deliveries` row, since that table holds one row per resource.
+
+**What reaches air.** No publication, live cue or `control_*` row is written. The outputs show the
+new version when the production is next published: with automatic updates off, at the operator's
+Publish changes; with them on, an open production page publishes the newer revision as it does any
+save. A graphic already on air keeps its frame until its next Take (`src/output/swapPlan.ts`).
+
+**Not written:** team productions (their compare-and-swap is `team_production_save`'s); the studio
+offers its own Update there. Its own path, not a member of the set door's body, so a deployment
+without it answers 404 and a CLI never has a replace read as a save that makes a copy.
+
+**Rollback.** Revert the code: the route answers 404, which a CLI reports as `no-replace` with
+nothing saved. 0145 is one function; left in place it costs nothing. New versions already saved
+stay as ordinary library records and copies.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid` | no operation id, a bad id or record, an id that is not the caller's live library graphic, a community pack graphic, or another type |
+| 403 | `forbidden` | the key lacks `graphics:update` |
+| 404 | `not_found` | the deployment has no route or no 0145 yet: nothing was saved |
+| 409 | `conflict` | the operation was used for something else, or by another credential |

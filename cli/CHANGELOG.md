@@ -12,6 +12,19 @@ internal names.
 
 ## Unreleased
 
+- `noacg save ./graphic --replace <graphic id>` saves a new version of a graphic already in your
+  library instead of a second copy. Until now, fixing a graphic that was in a production meant
+  saving a copy, swapping the cue by hand, setting its layer again and deleting the old graphic.
+  Now the graphic keeps its id, name and saved entries, and your productions that use it take the
+  new version: every cue keeps its values, layer and place. Nothing on air changes: the outputs
+  show the new version when you next publish the production (at once when automatic updates are
+  on), and a graphic already on air keeps its look until its next Take. A team production that
+  uses it offers Update in the studio. A graphic that is not in your library, one from a community
+  pack, or a new version of another type is refused and nothing is saved. Running the same command
+  again never applies it twice.
+  What you have to do: run `noacg login` once more and allow "Save new versions of graphics in
+  your library". A key from an earlier login is refused for `--replace` and told so.
+
 - `noacg save ./graphic --production "<name or id>"` now adds the graphic to a production you
   already have, as a new cue at the end of its rundown (`--first` puts it at the top). Until now
   it could only make a new production, so a graphic made during a show had to be added by hand.

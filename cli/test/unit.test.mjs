@@ -2109,3 +2109,68 @@ test('validate names the line behind an engine requirement, not only the engines
   const why = text.split('\n').filter((l) => l.includes('inset'));
   assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
 });
+
+test('save --replace sends one new version to its own door, says where it shows, and never falls back to a copy (#3432)', async (t) => {
+  const { savePackages, describeSave, saveArgsProblem } = await import('../dist/commands/save.js');
+  const GRAPHIC = '2d9e5f60-7182-4c93-8db4-c5d6e7f8091a';
+  const seen = [];
+  let mode = 'ok';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      seen.push({ path: req.url, op: req.headers['x-noacg-operation'], body: body ? JSON.parse(body) : null });
+      const answer = (status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
+      if (mode === 'absent') return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+      if (mode === 'foreign') return answer(400, { error: { code: 'invalid', message: 'No graphic in your library has that id: it is another account\'s, deleted, or not a graphic. Save without --replace for a new graphic. Nothing was saved.' } });
+      const replayed = seen.filter((s) => s.op === req.headers['x-noacg-operation']).length > 1;
+      return answer(replayed ? 200 : 201, {
+        operationId: req.headers['x-noacg-operation'], replayed,
+        graphic: { id: GRAPHIC, name: 'Strap', url: `https://noacg.test/app#/graphic/${GRAPHIC}` },
+        productions: [{ id: 'p1', name: 'Evening', url: 'https://noacg.test/app#/production/p1' }],
+      });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const inputs = await productionWorld(t, `http://127.0.0.1:${server.address().port}`);
+
+  const outcome = await savePackages([inputs[0]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(outcome.id, GRAPHIC);
+  assert.deepEqual(outcome.replaced.productions.map((p) => p.name), ['Evening']);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].path, '/api/me/graphic-replace');
+  assert.equal(seen[0].body.replace, GRAPHIC);
+  assert.equal(seen[0].body.graphic.template.name, 'N0');
+  const text = describeSave(outcome).join('\n');
+  assert.match(text, /Saved a new version of "Strap" - the same graphic, no new copy:/);
+  assert.match(text, /- production "Evening" -> https:\/\/noacg\.test\/app#\/production\/p1/);
+  assert.match(text, /Nothing on air changed\. The outputs show the new version when the production is next published/);
+  assert.ok(!/[–—]/.test(text), 'no dashes');
+
+  // The same command again resumes its operation: answered, nothing applied twice.
+  const again = await savePackages([inputs[0]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(again.replayed, true);
+  assert.equal(seen[1].op, seen[0].op);
+
+  // A deployment without the door: refused, and no plain save was tried in its place.
+  mode = 'absent';
+  const absent = await savePackages([inputs[1]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(absent.ok, false);
+  assert.equal(absent.reason, 'no-replace');
+  assert.match(absent.error, /cannot save a new version of a graphic yet\. Nothing was saved, and no copy was made\./);
+  assert.ok(seen.every((s) => s.path === '/api/me/graphic-replace'), 'never the save or set door');
+
+  mode = 'foreign';
+  const foreign = await savePackages([inputs[2]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
+  assert.equal(foreign.reason, 'refused');
+  assert.match(foreign.error, /No graphic in your library has that id/);
+
+  // Usage: one graphic, an id, no production, name or folder.
+  assert.match(saveArgsProblem(['a', 'b'], { replace: GRAPHIC }), /give one package/);
+  assert.match(saveArgsProblem(['a'], { replace: 'Strap' }), /needs the id/);
+  assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, production: { name: 'Evening' } }), /does not take --production/);
+  assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, folder: 'x' }), /leave out --name and --folder/);
+  assert.equal(saveArgsProblem(['a'], { replace: GRAPHIC }), null);
+});
