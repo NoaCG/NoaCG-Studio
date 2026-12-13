@@ -385,7 +385,7 @@ else if (/jobs\\/41\\/logs/.test(url)) process.stdout.write('no plan printed\\n'
   chmodSync(path.join(dir, 'gh'), 0o755);
   try {
     const res = spawnSync(process.execPath, [new URL('./e2e-selection-misses.mjs', import.meta.url).pathname, '--days', '7', '--calls', String(calls), '--workflow', 'ci.yml', '--landings', '1', '--json'],
-      { encoding: 'utf8', timeout: 60_000, env: { ...env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_REPO: 'o/r' } });
+      { encoding: 'utf8', timeout: 60_000, windowsHide: true, env: { ...env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_REPO: 'o/r' } });
     assert.equal(res.status, 0, res.stderr);
     return JSON.parse(res.stdout);
   } finally { rmSync(dir, { recursive: true, force: true }); }

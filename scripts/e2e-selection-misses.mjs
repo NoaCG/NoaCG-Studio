@@ -65,8 +65,11 @@ export const SELECTION_CODE = [
   'scripts/catalog-affected.mjs',
 ];
 
-/** A failure set the call budget did not reach (null is one GitHub could not give). */
-const UNREAD = Symbol('unread');
+/** The row for a red run whose failure set was not read. */
+const SET_UNREAD = 'failure set unread';
+
+/** A failing item that names a spec; anything else (a job item) is judged without a plan. */
+const isSpec = (item) => /\.spec\.ts$/.test(item);
 
 /** The commit trailer that declares a reset the files alone do not show. */
 export const RESET_TRAILER = 'Selection-audit-reset';
@@ -164,7 +167,7 @@ function verdictOf(spec, kind, plan) {
  */
 export function classifyAgainst(spec, plans, { kind = 'offline', flaky = new Set() } = {}) {
   const flake = flaky.has(spec.split('/').pop());
-  if (!/\.spec\.ts$/.test(spec)) return { spec, verdict: 'not-a-spec', flake, answers: [] };
+  if (!isSpec(spec)) return { spec, verdict: 'not-a-spec', flake, answers: [] };
   const answers = plans.length ? plans.map((p) => verdictOf(spec, kind, p)) : ['unknown'];
   const named = (a) => (a === 'not-selected' ? 'miss' : a);
   const verdict = kind === 'offline'
@@ -389,8 +392,8 @@ export function summarize({ rows, status, reset, calls }) {
 function incompleteWhat(rows) {
   const unread = rows.filter((r) => r.verdict === 'unread');
   const lists = unread.filter((r) => r.runId === '-').map((r) => `the ${r.workflow} runs list`);
-  const sets = unread.filter((r) => r.runId !== '-' && r.spec === 'failure set unread').length;
-  const specs = unread.filter((r) => r.runId !== '-' && r.spec !== 'failure set unread').length;
+  const sets = unread.filter((r) => r.runId !== '-' && r.spec === SET_UNREAD).length;
+  const specs = unread.filter((r) => r.runId !== '-' && r.spec !== SET_UNREAD).length;
   const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
 }
@@ -515,7 +518,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // context runs are skipped (`null`), so their reads do not spend the budget.
     const firstJudged = all.findIndex(judged);
     const lastContext = firstJudged > 0 ? all[firstJudged - 1] : null;
-    // A failure set is null when GitHub could not give it, UNREAD when the budget ran out first.
+    // A run's failing items, or the verdict of a set not read: `unknown` when GitHub could not give
+    // it, `unread` when the budget ran out first.
     const failing = new Map();
     for (const r of all.filter((x) => x.conclusion === 'failure' && (judged(x) || x === lastContext))) {
       try {
@@ -528,14 +532,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           const job = jobs.find((j) => String(j?.name ?? '').startsWith('Configured E2E ('))?.id;
           items = mergeConfigured(items, job ? configuredFailures(rawLog(job), { allowedSkips }) : []);
         }
-        failing.set(r.id, items.length ? items : null);
-      } catch (e) { failing.set(r.id, e instanceof BudgetSpent ? UNREAD : null); }
+        failing.set(r.id, items.length ? items : 'unknown');
+      } catch (e) { failing.set(r.id, e instanceof BudgetSpent ? 'unread' : 'unknown'); }
     }
-    const setOf = (r) => { const f = failing.get(r.id); return f === UNREAD ? null : f ?? null; };
+    const setOf = (r) => { const f = failing.get(r.id); return Array.isArray(f) ? f : null; };
     const introduced = new Map(newlyFailing(all.map((r) => ({ sha: r.head_sha, conclusion: r.conclusion, specs: r.conclusion === 'success' ? [] : setOf(r) }))).map((r) => [r.sha, r.specs]));
     for (const run of red) {
-      if (failing.get(run.id) === UNREAD || failing.get(run.id) === null) {
-        rows.push({ runId: run.id, workflow, spec: 'failure set unread', verdict: failing.get(run.id) === UNREAD ? 'unread' : 'unknown', flake: false, culprits: [run.head_sha] });
+      const set = failing.get(run.id);
+      if (!Array.isArray(set)) {
+        rows.push({ runId: run.id, workflow, spec: SET_UNREAD, verdict: set, flake: false, culprits: [run.head_sha] });
         continue;
       }
       const specs = introduced.get(run.head_sha) ?? [];
@@ -558,7 +563,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (culprits.length === 0) culprits = [run.head_sha];
       const read = (sha) => (kind === 'configured' ? planOf(prHeadOf(sha), 'pull_request') : planOf(sha, 'merge_group'));
       // Job items are judged without a plan, so a run that failed no spec spends no plan reads.
-      const got = specs.some((s) => /\.spec\.ts$/.test(s)) ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
+      const got = specs.some(isSpec) ? plansToJudge(culprits, { kind, rangeRead, read }) : { plans: [], complete: true };
       for (const spec of specs) rows.push({ ...judge(spec, got, { kind, flaky }), runId: run.id, workflow, culprits });
     }
   }
