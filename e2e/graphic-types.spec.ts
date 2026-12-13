@@ -450,9 +450,10 @@ test('a paused countdown takes a new duration without un-pausing itself', async 
   test.setTimeout(90_000);
   await toApp(page);
   // The other half of the 2026-08-29 clock fix (src/templates/shared/clock.ts): a new length
-  // re-derives while the clock is HELD too, because the operator asking for eight minutes has
+  // applies while the clock is HELD too, because the operator asking for eight minutes has
   // not asked for the clock to start. Pause is a state; the length is data, and the two must
-  // not be able to move each other.
+  // not be able to move each other. Since #3427 a new length moves the time left by the
+  // difference (eight minutes less what was already counted), never back to the whole length.
   const result = await page.evaluate(`(async () => {
     ${TYPE_HARNESS}
     const { w } = await bootType('countdown');
@@ -465,9 +466,11 @@ test('a paused countdown takes a new duration without un-pausing itself', async 
     // f1 is the countdown type's minutes field (templates/gameTimers/shared.ts).
     w.update(JSON.stringify({ f1: '8' }));
     const afterNewDuration = clock();
-    await sleep(1200);                       // still held: eight minutes, not seven fifty-nine
+    await sleep(1200);                       // still held
+    const secs = (t) => t.split(':').reduce((n, p) => n * 60 + Number(p), 0);
     return {
       state: w.noacgMachineState().groups.clock,
+      addedFive: secs(afterNewDuration) - secs(atPause),
       changed: afterNewDuration !== atPause,
       afterNewDuration,
       stillHeld: clock() === afterNewDuration,
@@ -476,7 +479,7 @@ test('a paused countdown takes a new duration without un-pausing itself', async 
   expect(result).toMatchObject({
     state: 'paused',
     changed: true,
-    afterNewDuration: '8:00',
+    addedFive: 300,
     stillHeld: true,
   });
 });
