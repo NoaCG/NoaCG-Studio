@@ -210,6 +210,7 @@ test('+1 min and -1 min move a running countdown\'s time left and never restart 
   // A minute more than it had, never the length (3:00) and never the length plus one (4:00).
   await expect.poll(left).toBeGreaterThan(before + 55);
   expect(await left()).toBeLessThanOrEqual(before + 60);
+  if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/countdown-add-minute.png` });
   await page.getByTestId('control-event-removeMinute').click();
   await expect.poll(left).toBeLessThanOrEqual(before);
   expect(await left()).toBeGreaterThan(before - 10);
