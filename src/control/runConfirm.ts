@@ -277,7 +277,7 @@ function settledLines(lines: ConfirmLine[], out: ConfirmOutput, owed: readonly O
       lines.push(
         age >= PLACING_AMBER_MS
           ? { tone: 'warn', output: out.name, graphic: null, short: 'Updating outputs', label: `${what}: loading on ${out.name}` }
-          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}`, ...(Object.keys(run.h).some((g) => takeWait(owed, run.p, now, { graphic: g, held: run.h[g][0], from: Math.max(mark.since, mark.settled ?? 0) })) ? QUIET : {}) },
+          : { tone: 'idle', output: out.name, graphic: null, short: 'Confirming…', label: `${what}: placing on ${out.name}`, ...(placingTake(run, owed, now, Math.max(mark.since, mark.settled ?? 0)) ? QUIET : {}) },
       );
     } else {
       const label = k === 'late' ? `${what}: loading on ${out.name}, it will appear without its entrance` : `${what}: loading on ${out.name}`;
@@ -298,6 +298,13 @@ function settledLines(lines: ConfirmLine[], out: ConfirmOutput, owed: readonly O
     if (!worst || TONE_RANK[line.tone] > TONE_RANK[worst.tone] || (line.tone === worst.tone && worst.quiet && !line.quiet)) worst = line;
   }
   if (worst) lines.push(worst);
+}
+
+/** A combined placing line is quiet only when every graphic it waits on is a fresh Take: one
+ *  redraw beside a press keeps the header grey (E1). */
+function placingTake(run: RunReport, owed: readonly Owed[], now: number, from: number): boolean {
+  const held = Object.keys(run.h);
+  return held.length > 0 && held.every((g) => takeWait(owed, run.p, now, { graphic: g, held: run.h[g][0], from }));
 }
 
 const TONE_RANK: Record<ConfirmTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };

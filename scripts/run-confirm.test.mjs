@@ -194,3 +194,12 @@ test('a quiet wait needs a fresh press behind it: no restart, no unreached seed,
     assert.equal(lines(o, [marked(settled, {})], 2_000)[0].quiet, undefined);
   }
 });
+
+test('a placing wait over a fresh Take and a redraw together is not quiet (#3417, E1)', () => {
+  const placing = { ...run(12, { Bug: [12, 'placing'], Clock: [3, 'placing'] }), b: 'B', n: 1, w: 't', k: 'placing' };
+  const both = lines([owed(12, 'Bug', 1_000)], [out(placing, { mark: { since: 0, wait: 1_000 } })], 2_000)[0];
+  assert.equal(both.tone, 'idle');
+  assert.equal(both.quiet, undefined);
+  const alone = { ...placing, h: { Bug: [12, 'placing'] } };
+  assert.equal(lines([owed(12, 'Bug', 1_000)], [out(alone, { mark: { since: 0, wait: 1_000 } })], 2_000)[0].quiet, true);
+});
