@@ -164,6 +164,32 @@ test('a count that ran out while held comes back held on +1 min; before the Take
   assert.equal(p.shows, '0:59');
 });
 
+test('Pause and Resume after the count ran out decide whether +1 min counts', () => {
+  const p = page();
+  at210(p);
+  p.run('pauseClock()');
+  p.advance(1000);
+  p.run('addClockTime(-200)');
+  assert.ok(p.done);
+  p.run('resumeClock()');           // the operator presses Resume on 0:00: the panel says Running
+  p.run('addClockMinute()');
+  p.advance(1000);
+  assert.equal(p.shows, '0:59', 'it counts, as the panel says');
+  p.advance(60_000);
+  assert.ok(p.done);
+  p.run('pauseClock()');            // and Pause on 0:00: the panel says Paused
+  p.run('addClockMinute()');
+  p.advance(1000);
+  assert.equal(p.shows, '1:00', 'it holds, as the panel says');
+});
+
+test('a deadline that is a typo counts the length, and a length edit still moves it', () => {
+  const p = page({ target: '2026-11-31T12:04:00Z' });
+  at210(p);
+  p.update('f1', '5');
+  assert.equal(p.shows, '3:10');
+});
+
 test('Out drops the added time; a length typed into a blank field starts afresh', () => {
   const p = page();
   at210(p);

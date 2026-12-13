@@ -71,7 +71,10 @@ function clockTargetSeconds() {
 // for anything else: a date with no offset is not a deadline (no zone is guessed), and an
 // impossible date ("11-31") is a typo, read as an empty field like any other.
 function clockDeadlineAt() {
-  var m = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})$/.exec(clockFieldText('${targetFieldId}'));
+  return clockDeadlineOf(clockFieldText('${targetFieldId}'));
+}
+function clockDeadlineOf(text) {
+  var m = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})$/.exec(text);
   if (!m) return NaN;
   var y = +m[1], mo = +m[2], d = +m[3], h = +m[4], mi = +m[5], s = m[6] ? +m[6] : 0;
   var days = new Date(Date.UTC(y, mo, 0)).getUTCDate();    // the month's own length
@@ -145,12 +148,13 @@ function clockTypedSeconds(text) {
 // Whether a count derived from these field texts counts the LENGTH (and not a start time or a
 // deadline in the second field, which win when filled).
 function clockCountsLength(signature) {${targetFieldId ? `
-  // Read off the text alone (the field may already hold a newer value). A deadline that is a typo
-  // ("11-31") counts as one here, so such an edit re-anchors as it always did.
+  // Read off the text alone (the field may already hold a newer value), by the same rules the
+  // count uses: a typo ("25:99", an "11-31" deadline) is an empty field, so the length counts.
   var target = String(signature).split('|')[1] || '';
   var time = /^(\\d{1,2})[:.](\\d{2})$/.exec(target);
   if (time && +time[1] <= 23 && +time[2] <= 59) return false;
-  return !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(target);` : `
+  var at = clockDeadlineOf(target);
+  return !(at === at);` : `
   return true;`}
 }
 
@@ -344,7 +348,8 @@ function removeClockMinute() { addClockTime(-60); }
 // stopClock()/startClock() these keep the remaining time, which is what an operator means by
 // pausing a game clock. The countdown type's machine drives them from a parallel state group.
 function pauseClock() {
-  if (!clockTimer) return;
+  // A count that has run out has nothing to hold, but +1 min must bring it back held.
+  if (!clockTimer) { if (clockFinished) clockHeldOut = true; return; }
   clearInterval(clockTimer);
   clockTimer = null;
   clockPaused = true;             // held, not stopped: clockDataUpdated() reads the difference
@@ -353,6 +358,7 @@ function pauseClock() {
 }
 
 function resumeClock() {
+  clockHeldOut = false;           // the operator said go: +1 min on a run-out count counts
   if (clockTimer || clockSecondsLeft <= 0) return;
   clockPaused = false;
   clockDeadline = Date.now() + clockSecondsLeft * 1000;   // re-anchor from where it was paused
