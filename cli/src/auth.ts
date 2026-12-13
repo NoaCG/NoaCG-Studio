@@ -273,6 +273,8 @@ export interface ReplaceResult {
   replayed: boolean;
   graphic: { id: string; name: string; url: string };
   productions: Array<{ id: string; name: string; url: string }>;
+  /** Fields the earlier version had and this one lacks (absent from a deployment before it). */
+  dropped?: string[];
 }
 
 /** POST a new version of one library graphic (`noacg save ./g --replace <id>`). A deployment without

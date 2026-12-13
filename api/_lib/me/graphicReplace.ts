@@ -36,6 +36,8 @@ export interface ReplaceResponse {
   graphic: { id: string; name: string; url: string };
   /** The caller's productions whose copies now hold the new version. */
   productions: Array<{ id: string; name: string; url: string }>;
+  /** Fields the earlier version had and this one lacks: cue values for them no longer show. */
+  dropped: string[];
 }
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
@@ -117,6 +119,7 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
           replayed: answer.outcome === 'replayed',
           graphic: { id: graphicId, name: answer.name ?? record.name, url: graphicLink(origin, graphicId) },
           productions: answer.productions.map((p) => ({ ...p, url: productionLink(origin, p.id) })),
+          dropped: answer.dropped ?? [],
         };
         return json(response, response.replayed ? 200 : 201);
       } catch (e) {

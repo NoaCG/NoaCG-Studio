@@ -47,7 +47,7 @@ import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, sav
 import { sourceDigest } from '../digest.js';
 import { readRundown } from './pack.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
-import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, type DeliveryReceipt } from '../receipt.js';
+import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
 import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
@@ -92,7 +92,7 @@ export interface SaveOutcome {
   reason?: 'not-logged-in' | 'invalid' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace';
   /** With `--replace`: the graphic got a new version (`id` is the graphic's own), and these are the
    *  account's productions whose copies now hold it. */
-  replaced?: { productions: Array<{ id: string; name: string; url: string }> };
+  replaced?: { productions: Array<{ id: string; name: string; url: string }>; dropped: string[] };
   /** The delivery receipt (docs/AGENT_SAVE.md §9): account, deployment, state, and whether a
    *  readback confirmed it. */
   receipt?: DeliveryReceipt;
@@ -120,12 +120,12 @@ export function notLoggedIn(origin: string): string {
 /** The usage problem with these arguments, or null - checked before any browser starts. */
 export function saveArgsProblem(
   inputs: string[],
-  opts: Pick<SaveOptions, 'name' | 'production'> & Pick<SaveOptions, 'replace' | 'folder'>,
+  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder'>,
   names = { name: '--name', production: '--production', layer: '--layer' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
   if (opts.replace !== undefined) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opts.replace.trim())) return '--replace needs the id of the library graphic to save a new version of (the id an earlier save printed).';
+    if (!isUuid(opts.replace.trim())) return '--replace needs the id of the library graphic to save a new version of (the id an earlier save printed).';
     if (inputs.length > 1) return '--replace saves one graphic as a new version; give one package.';
     if (opts.production) return '--replace updates the productions that already use the graphic; it does not take --production.';
     if (opts.name || opts.folder) return '--replace keeps the graphic\'s name and folder in the library; leave out --name and --folder.';
@@ -263,8 +263,6 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   return outcome.production && (!outcome.production.added || opts.player) ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
 }
 
-/** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes
- *  it on the library record and `pack` on the package entry, so the two name one graphic alike. */
 /** How long `replaceOne` waits before sending the same new version again after no answer. */
 export const REPLACE_RETRY_MS = [1000, 3000];
 
@@ -280,7 +278,7 @@ export async function replaceOne(
   log: (line: string) => void,
   delays = REPLACE_RETRY_MS,
 ): Promise<SaveOutcome> {
-  if (Buffer.byteLength(JSON.stringify(doc)) > MAX_SET_BYTES) {
+  if (Buffer.byteLength(JSON.stringify({ replace: graphicId, graphic: doc })) > MAX_SET_BYTES) {
     return { ok: false, reason: 'too-large', error: `Not saved - the graphic is over ${MAX_SET_BYTES / 1e6} MB. Keep inline assets small (a logo, not a video).`, ...reports };
   }
   const fingerprint = setFingerprint(origin, key, [doc], undefined, graphicId);
@@ -292,10 +290,14 @@ export async function replaceOne(
     try {
       const done = await replaceGraphic(origin, key, graphicId, doc, operationId);
       const g = done.graphic;
-      return { ok: true, id: g.id, url: g.url, name: g.name, graphics: [{ input, id: g.id, name: g.name, url: g.url }], operationId, replayed: done.replayed, replaced: { productions: done.productions }, ...reports };
+      // Landed: forgotten, so the same content sent later (an undo to this version) is a new
+      // version, not this operation's replay. An answer to this run's own resend is this run's write.
+      await forgetOperation(fingerprint, operationId);
+      const replayed = done.replayed && attempt === 0;
+      return { ok: true, id: g.id, url: g.url, name: g.name, graphics: [{ input, id: g.id, name: g.name, url: g.url }], operationId, replayed, replaced: { productions: done.productions, dropped: done.dropped ?? [] }, ...reports };
     } catch (e) {
-      const answered = e instanceof ApiError && e.failure.status >= 400 && e.failure.status < 500;
-      if (e instanceof ApiError && answered) {
+      // A refusal the server SENT is an answer, and so is a deployment with no account backend.
+      if (e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'))) {
         const { status, code, message } = e.failure;
         // A refusal is final for this content under this operation: the next run starts afresh.
         await forgetOperation(fingerprint, operationId);
@@ -312,6 +314,8 @@ export async function replaceOne(
   return { ok: false, reason: 'unverified', operationId, error: `Unconfirmed: ${why}. Run the same command again: it resumes operation ${operationId} and cannot apply the new version twice.`, ...reports };
 }
 
+/** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes
+ *  it on the library record and `pack` on the package entry, so the two name one graphic alike. */
 export function itemIdentity(template: Parameters<typeof sourceDigest>[0]): string {
   return sourceDigest(template).slice('sha256:'.length);
 }
@@ -407,12 +411,12 @@ export function describeReplace(outcome: SaveOutcome): string[] {
   const productions = outcome.replaced?.productions ?? [];
   const lines = [
     outcome.replayed
-      ? `Already saved under this operation - nothing new was written. "${outcome.name}" holds this version:`
+      ? `Already saved under this operation - nothing new was written. This version of "${outcome.name}" was saved by it:`
       : `Saved a new version of "${outcome.name}" - the same graphic, no new copy:`,
     `- "${outcome.name}" -> ${outcome.url}`,
   ];
   if (productions.length) {
-    lines.push(`${productions.length === 1 ? 'This production uses it and now holds' : 'These productions use it and now hold'} the new version, every cue with its values, layer and place:`);
+    lines.push(`${productions.length === 1 ? 'This production uses it and now holds' : 'These productions use it and now hold'} the new version, every cue with its values, layer and place kept:`);
     for (const p of productions) lines.push(`- production "${p.name}" -> ${p.url}`);
     lines.push(
       'Nothing on air changed. The outputs show the new version when the production is next published: Publish changes, or at once when automatic updates are on. A graphic already on air keeps its frame until its next Take.',
@@ -420,6 +424,8 @@ export function describeReplace(outcome: SaveOutcome): string[] {
   } else {
     lines.push('None of your own productions uses it yet.');
   }
+  const dropped = outcome.replaced?.dropped ?? [];
+  if (dropped.length) lines.push(`The new version has no field ${dropped.map((f) => `"${f}"`).join(', ')}: values cues hold for ${dropped.length === 1 ? 'it' : 'them'} no longer show.`);
   lines.push('A team production that uses it offers Update in the studio.', `Operation ${outcome.operationId}.`);
   return lines;
 }

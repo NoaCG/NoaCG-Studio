@@ -12,7 +12,9 @@
 -- entries, the selected entry, folder, createdAt and every other member. In each production: the
 -- linked pool entries' `template`, `savedAt`, `designAt`, and the record's `updatedAt`. Refused: a
 -- graphic that is not the caller's live library record (NC404), one installed from a community pack,
--- whose design is locked (NC423), and a new version of another type (NC422).
+-- whose design is locked (NC423), and a new version of another type (NC422). The answer names the
+-- fields the stored version had and the new one lacks (`dropped`): cue values for them stay in the
+-- record but no longer show, as after the studio's Update.
 --
 -- ONE STAMP. The new `updatedAt` is the API's clock, or one millisecond after the latest stamp among
 -- the records it writes when a clock ran ahead, formatted as JavaScript's toISOString. The 0107 and
@@ -51,8 +53,9 @@ declare
   v_stamp   text;
   v_tpl     jsonb;
   v_shows   jsonb := '[]'::jsonb;
-  v_show    record;
+  v_latest  timestamptz;
   v_link    jsonb := jsonb_build_array(jsonb_build_object('graphicId', p_graphic_id::text));
+  v_dropped jsonb;
 begin
   if p_user_id is null or p_operation_id is null or p_graphic_id is null
      or jsonb_typeof(p_design) is distinct from 'object'
@@ -84,7 +87,10 @@ begin
      where d.user_id = p_user_id and d.kind = 'show' and not d.deleted
        and jsonb_typeof(d.body -> 'graphics') = 'array' and d.body -> 'graphics' @> v_link;
     select d.body into v_body from public.documents d
-     where d.id = p_graphic_id and d.user_id = p_user_id and d.kind = 'graphic';
+     where d.id = p_graphic_id and d.user_id = p_user_id and d.kind = 'graphic' and not d.deleted;
+    if v_body is null or (v_body -> 'deleted') = 'true'::jsonb then
+      raise exception using errcode = 'NC404', message = 'agent_replace_graphic: the graphic is gone since';
+    end if;
     return jsonb_build_object('outcome', 'replayed', 'graphic', p_graphic_id, 'name', v_body -> 'name',
       'updatedAt', v_body -> 'updatedAt', 'productions', v_shows);
   end if;
@@ -103,25 +109,33 @@ begin
     raise exception using errcode = 'NC422', message = 'agent_replace_graphic: a new version of another type';
   end if;
   v_name := coalesce(v_body ->> 'name', v_name, '');
+  -- The fields the stored version has and the new one does not: cue values for them stop showing.
+  select coalesce(jsonb_agg(distinct o.f ->> 'field'), '[]'::jsonb) into v_dropped
+    from jsonb_array_elements(case when jsonb_typeof(v_body -> 'template' -> 'fields') = 'array' then v_body -> 'template' -> 'fields' else '[]'::jsonb end) as o (f)
+   where o.f ->> 'field' is not null
+     and not exists (
+       select 1 from jsonb_array_elements(case when jsonb_typeof(p_design -> 'template' -> 'fields') = 'array' then p_design -> 'template' -> 'fields' else '[]'::jsonb end) as n (f)
+        where n.f ->> 'field' = o.f ->> 'field');
 
   -- The stamp: the API's, or after every stamp this writes over.
   v_at := p_at::timestamptz;
   if (v_body ->> 'updatedAt') ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$' then
     v_at := greatest(v_at, (v_body ->> 'updatedAt')::timestamptz + interval '1 millisecond');
   end if;
-  for v_show in
-    select d.id, d.body
-      from public.documents d
-     where d.user_id = p_user_id and d.kind = 'show' and not d.deleted
-       and jsonb_typeof(d.body -> 'graphics') = 'array' and d.body -> 'graphics' @> v_link
-       and not exists (select 1 from public.team_productions t where t.id = d.id)
-     order by d.id
-       for update
-  loop
-    if (v_show.body ->> 'updatedAt') ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$' then
-      v_at := greatest(v_at, (v_show.body ->> 'updatedAt')::timestamptz + interval '1 millisecond');
-    end if;
-  end loop;
+  -- The productions written: locked once, their ids, names and stamps kept for the update below.
+  select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name) order by l.id), '[]'::jsonb),
+         max(case when l.stamp ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$' then l.stamp::timestamptz end)
+    into v_shows, v_latest
+    from (select d.id, coalesce(d.name, d.body ->> 'name', '') as name, d.body ->> 'updatedAt' as stamp
+            from public.documents d
+           where d.user_id = p_user_id and d.kind = 'show' and not d.deleted
+             and jsonb_typeof(d.body -> 'graphics') = 'array' and d.body -> 'graphics' @> v_link
+             and not exists (select 1 from public.team_productions t where t.id = d.id)
+           order by d.id
+             for update) as l;
+  if v_latest is not null then
+    v_at := greatest(v_at, v_latest + interval '1 millisecond');
+  end if;
   v_stamp := to_char(date_trunc('milliseconds', v_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 
   v_tpl := (p_design -> 'template') || jsonb_build_object('name', v_name);
@@ -133,31 +147,22 @@ begin
        || case when p_design ? 'origin' then jsonb_build_object('origin', p_design -> 'origin') else '{}'::jsonb end
    where d.id = p_graphic_id and d.user_id = p_user_id;
 
-  for v_show in
-    select d.id, coalesce(d.name, d.body ->> 'name', '') as name, d.body
-      from public.documents d
-     where d.user_id = p_user_id and d.kind = 'show' and not d.deleted
-       and jsonb_typeof(d.body -> 'graphics') = 'array' and d.body -> 'graphics' @> v_link
-       and not exists (select 1 from public.team_productions t where t.id = d.id)
-     order by d.id
-  loop
-    update public.documents d
-       set body = v_show.body || jsonb_build_object(
-             'graphics', (
-               select jsonb_agg(
-                        case when g.e ->> 'graphicId' = p_graphic_id::text
-                             then g.e || jsonb_build_object(
-                                    'template', (p_design -> 'template') || jsonb_build_object('name', coalesce(g.e ->> 'name', v_name)),
-                                    'savedAt', v_stamp, 'designAt', v_stamp)
-                             else g.e end
-                        order by g.ord)
-                 from jsonb_array_elements(v_show.body -> 'graphics') with ordinality as g (e, ord)),
-             'updatedAt', v_stamp)
-     where d.id = v_show.id and d.user_id = p_user_id;
-    v_shows := v_shows || jsonb_build_array(jsonb_build_object('id', v_show.id, 'name', v_show.name));
-  end loop;
+  update public.documents d
+     set body = d.body || jsonb_build_object(
+           'graphics', (
+             select jsonb_agg(
+                      case when g.e ->> 'graphicId' = p_graphic_id::text
+                           then g.e || jsonb_build_object(
+                                  'template', (p_design -> 'template') || jsonb_build_object('name', coalesce(g.e ->> 'name', v_name)),
+                                  'savedAt', v_stamp, 'designAt', v_stamp)
+                           else g.e end
+                      order by g.ord)
+               from jsonb_array_elements(d.body -> 'graphics') with ordinality as g (e, ord)),
+           'updatedAt', v_stamp)
+   where d.user_id = p_user_id and d.id in (select (r ->> 'id')::uuid from jsonb_array_elements(v_shows) as r);
 
-  return jsonb_build_object('outcome', 'replaced', 'graphic', p_graphic_id, 'name', v_name, 'updatedAt', v_stamp, 'productions', v_shows);
+  return jsonb_build_object('outcome', 'replaced', 'graphic', p_graphic_id, 'name', v_name, 'updatedAt', v_stamp,
+    'productions', v_shows, 'dropped', v_dropped);
 end;
 $$;
 revoke execute on function public.agent_replace_graphic(uuid, uuid, uuid, text, uuid, jsonb, text) from public, anon, authenticated;
@@ -191,7 +196,7 @@ declare
   v_op2     uuid := '00000000-0145-4000-8000-000000000002';
   v_op3     uuid := '00000000-0145-4000-8000-000000000003';
   v_hash    text := repeat('f', 64);
-  v_design  jsonb := jsonb_build_object('template', jsonb_build_object('name', 'Built name', 'type', 'lowerthird', 'html', '<p>v2</p>', 'fields', '[]'::jsonb),
+  v_design  jsonb := jsonb_build_object('template', jsonb_build_object('name', 'Built name', 'type', 'lowerthird', 'html', '<p>v2</p>', 'fields', jsonb_build_array(jsonb_build_object('field', 'kept'))),
                                         'baseline', jsonb_build_object('name', 'Built name', 'type', 'lowerthird', 'html', '<p>v2</p>'),
                                         'origin', jsonb_build_object('tool', 'noacg-cli', 'version', '9.9.9'));
   v_lib     jsonb;
@@ -207,7 +212,8 @@ begin
   end if;
   begin
     v_lib := jsonb_build_object('version', 1, 'id', v_g, 'name', 'Strap', 'type', 'lowerthird',
-      'template', jsonb_build_object('name', 'Strap', 'type', 'lowerthird', 'html', '<p>v1</p>', 'fields', '[]'::jsonb),
+      'template', jsonb_build_object('name', 'Strap', 'type', 'lowerthird', 'html', '<p>v1</p>',
+        'fields', jsonb_build_array(jsonb_build_object('field', 'kept'), jsonb_build_object('field', 'gone'))),
       'entries', jsonb_build_array(jsonb_build_object('id', 'e1', 'label', 'Kept')), 'activeEntryId', 'e1', 'folder', 'Kept folder',
       'createdAt', '2026-12-01T09:00:00.000Z', 'updatedAt', '2026-12-01T10:00:00.000Z');
     insert into public.documents (id, user_id, kind, name, body, deleted) values (v_g, v_owner, 'graphic', 'Strap', v_lib, false);
@@ -227,7 +233,8 @@ begin
     -- The API's clock is behind the production's stamp: the new stamp moves past it.
     v_answer := public.agent_replace_graphic(v_owner, null, v_op, v_hash, v_g, v_design, '2026-12-01T10:30:00.000Z');
     if v_answer ->> 'outcome' is distinct from 'replaced' or v_answer ->> 'name' is distinct from 'Strap' or v_answer ->> 'updatedAt' is distinct from '2026-12-01T11:00:00.001Z'
-       or v_answer -> 'productions' is distinct from jsonb_build_array(jsonb_build_object('id', v_p, 'name', '0145 self-check')) then
+       or v_answer -> 'productions' is distinct from jsonb_build_array(jsonb_build_object('id', v_p, 'name', '0145 self-check'))
+       or v_answer -> 'dropped' is distinct from '["gone"]'::jsonb then
       raise exception '0145: a replace was not answered whole: %', v_answer;
     end if;
     select count(*) into v_count from public.documents d where d.user_id = v_owner and d.kind = 'graphic' and d.name = 'Strap';
@@ -259,6 +266,15 @@ begin
     if v_answer ->> 'outcome' is distinct from 'conflict' then
       raise exception '0145: another payload under the operation was not a conflict: %', v_answer;
     end if;
+
+    -- The graphic deleted since: its replay is refused rather than answered as there.
+    update public.documents d set deleted = true where d.id = v_g;
+    begin
+      perform public.agent_replace_graphic(v_owner, null, v_op, v_hash, v_g, v_design, '2026-12-01T12:00:00.000Z');
+      raise exception '0145: the replay of a deleted graphic was answered';
+    exception when sqlstate 'NC404' then null;
+    end;
+    update public.documents d set deleted = false where d.id = v_g;
 
     -- Refusals leave no claim.
     begin

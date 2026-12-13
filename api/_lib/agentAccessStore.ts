@@ -157,6 +157,9 @@ export interface GraphicReplaceOutcome {
   updatedAt?: string;
   /** The caller's productions whose copies hold the new version. */
   productions: Array<{ id: string; name: string }>;
+  /** Fields the stored version had and the new one lacks (a new version only): cue values for them
+   *  stay but no longer show. */
+  dropped?: string[];
 }
 
 /** Not the caller's live library graphic. */
@@ -661,14 +664,20 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         if (error.code === 'NC422') throw new GraphicTypeChanged(error.message);
         throw new Error(error.message);
       }
-      const answer = (data ?? {}) as { outcome?: string; name?: unknown; updatedAt?: unknown; productions?: unknown };
+      const answer = (data ?? {}) as { outcome?: string; name?: unknown; updatedAt?: unknown; productions?: unknown; dropped?: unknown };
       if (answer.outcome !== 'replaced' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
         throw new Error(`agent_replace_graphic answered ${JSON.stringify(data)}`);
       }
       const productions = Array.isArray(answer.productions)
         ? answer.productions.map((p) => ({ id: String((p as { id?: unknown }).id), name: String((p as { name?: unknown }).name ?? '') }))
         : [];
-      return { outcome: answer.outcome, ...(typeof answer.name === 'string' ? { name: answer.name } : {}), ...(typeof answer.updatedAt === 'string' ? { updatedAt: answer.updatedAt } : {}), productions };
+      return {
+        outcome: answer.outcome,
+        ...(typeof answer.name === 'string' ? { name: answer.name } : {}),
+        ...(typeof answer.updatedAt === 'string' ? { updatedAt: answer.updatedAt } : {}),
+        productions,
+        ...(Array.isArray(answer.dropped) ? { dropped: answer.dropped.map(String) } : {}),
+      };
     },
     async insertPackage(userId, row) {
       // INSERT, never upsert, and the id is the database's own - the same rule as insertGraphic.
@@ -963,7 +972,8 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       if (!known && store.deliveries.some((d) => d.userId === r.userId && d.operationId === r.operationId)) return { outcome: 'conflict', productions: [] };
       if (known) {
         if (known.payloadHash !== r.payloadHash || known.keyId !== r.keyId) return { outcome: 'conflict', productions: [] };
-        return { outcome: 'replayed', ...(record ? { name: record.doc.name, updatedAt: record.doc.updatedAt } : {}), productions: linked().map((p) => ({ id: p.id, name: p.name })) };
+        if (!record) throw new GraphicMissing('the graphic is gone since');
+        return { outcome: 'replayed', name: record.doc.name, updatedAt: record.doc.updatedAt, productions: linked().map((p) => ({ id: p.id, name: p.name })) };
       }
       if (!record) throw new GraphicMissing('no such graphic of the caller\'s');
       if (record.doc.fromPack) throw new GraphicLocked('a community pack graphic');
@@ -973,6 +983,8 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const at = new Date(Math.max(Date.parse(r.at), ...stamps)).toISOString();
       store.operations.set(claim, { keyId: r.keyId, payloadHash: r.payloadHash });
       const doc = record.doc;
+      const kept = new Set(r.design.template.fields.map((f) => f.field));
+      const dropped = [...new Set(doc.template.fields.map((f) => f.field).filter((f) => !kept.has(f)))].sort();
       doc.template = { ...structuredCopy(r.design.template), name: doc.name };
       if (r.design.baseline) doc.baseline = structuredCopy(r.design.baseline);
       else delete doc.baseline;
@@ -982,7 +994,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         p.body.graphics = p.body.graphics.map((g) => (g.graphicId === r.graphicId ? { ...g, template: { ...structuredCopy(r.design.template), name: g.name }, savedAt: at, designAt: at } : g));
         p.body.updatedAt = at;
       }
-      return { outcome: 'replaced', name: doc.name, updatedAt: at, productions: shows.map((p) => ({ id: p.id, name: p.name })) };
+      return { outcome: 'replaced', name: doc.name, updatedAt: at, productions: shows.map((p) => ({ id: p.id, name: p.name })), dropped };
     },
     async submitCommunityPack(userId, row) {
       if (store.refuseCommunityPack) throw new CommunityPackRefusal(store.refuseCommunityPack);

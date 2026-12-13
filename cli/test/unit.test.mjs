@@ -2128,6 +2128,7 @@ test('save --replace sends one new version to its own door, says where it shows,
         operationId: req.headers['x-noacg-operation'], replayed,
         graphic: { id: GRAPHIC, name: 'Strap', url: `https://noacg.test/app#/graphic/${GRAPHIC}` },
         productions: [{ id: 'p1', name: 'Evening', url: 'https://noacg.test/app#/production/p1' }],
+        dropped: ['f1'],
       });
     });
   });
@@ -2147,12 +2148,15 @@ test('save --replace sends one new version to its own door, says where it shows,
   assert.match(text, /Saved a new version of "Strap" - the same graphic, no new copy:/);
   assert.match(text, /- production "Evening" -> https:\/\/noacg\.test\/app#\/production\/p1/);
   assert.match(text, /Nothing on air changed\. The outputs show the new version when the production is next published/);
+  assert.match(text, /The new version has no field "f1": values cues hold for it no longer show\./);
   assert.ok(!/[–—]/.test(text), 'no dashes');
 
-  // The same command again resumes its operation: answered, nothing applied twice.
+  // Landed, so the same content later is a new version under a new operation (an undo to it), never
+  // a replay of the first.
   const again = await savePackages([inputs[0]], { bench: false, replace: GRAPHIC }, fakeBridge, () => undefined);
-  assert.equal(again.replayed, true);
-  assert.equal(seen[1].op, seen[0].op);
+  assert.equal(again.ok, true);
+  assert.equal(again.replayed, false);
+  assert.notEqual(seen[1].op, seen[0].op);
 
   // A deployment without the door: refused, and no plain save was tried in its place.
   mode = 'absent';

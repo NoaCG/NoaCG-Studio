@@ -125,6 +125,7 @@ test('a new version replaces the graphic in place and its copy in the production
   assert.equal(copy.designAt, lib.updatedAt, 'stamped, so the send-time settle keeps it');
   assert.deepEqual(after.graphics[1], before.graphics[1], 'another graphic is untouched');
   assert.equal(after.updatedAt, lib.updatedAt);
+  assert.deepEqual(body.dropped, [], 'the new version keeps the one field');
   assert.doesNotMatch(store.productions[1].body.graphics[0].template.html, /v2 fixed/, 'the team production keeps its copy');
 });
 
@@ -141,6 +142,16 @@ test('the same new version sent again replays and writes nothing; another under 
   const other = newGraphicDoc(template('Strap', '<p>v3</p>'), { name: 'Strap' });
   assert.equal((await send({ replace: GRAPHIC, graphic: other })).status, 409);
   assert.equal((await send({ replace: GRAPHIC, graphic: other }, { op: OTHER_OP })).status, 201);
+  // Deleted since: the first operation's resend is refused, not answered as there.
+  store.deletedGraphics.add(GRAPHIC);
+  assert.equal((await send({ replace: GRAPHIC, graphic: fixed() })).status, 400);
+});
+
+test('the answer names the fields the new version drops', async () => {
+  const { send } = await world();
+  const renamed = newGraphicDoc({ ...template('Strap', '<p>v2</p>'), fields: [{ field: 'f1', ftype: 'textfield', title: 'Name', value: '' }] } as SpxTemplate, { name: 'Strap' });
+  const body = (await (await send({ replace: GRAPHIC, graphic: renamed })).json()) as ReplaceResponse;
+  assert.deepEqual(body.dropped, ['f0']);
 });
 
 test('a graphic the account does not own, a deleted one, or no graphic at all is refused with nothing written', async () => {

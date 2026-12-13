@@ -542,7 +542,13 @@ under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the
   two devices.
 - **Idempotent** under 0093's operation claim (`agent_operations`, one item): the same operation,
   payload and key answers `replayed` and writes nothing; anything else under it is a 409. No
-  `agent_deliveries` row, since that table holds one row per resource.
+  `agent_deliveries` row, since that table holds one row per resource.  A replay of a graphic deleted since is
+  refused. The CLI forgets the operation once a new version has landed, so sending an earlier
+  version again later (an undo) is a new version, not a replay.
+- **Dropped fields.** The answer names the fields the stored version had and the new one lacks:
+  values cues hold for them stay in the record and no longer show, as after the studio's Update.
+- **Every personal copy** takes the new version, as the studio's Update would write each one
+  (Update also replaces a copy's own script change, such as Connect data's own-reader removal).
 
 **What reaches air.** No publication, live cue or `control_*` row is written. The outputs show the
 new version when the production is next published: with automatic updates off, at the operator's
