@@ -21,7 +21,7 @@ import { useDeferredEdits, type DeferredEdits } from './useDeferredEdits';
 export default function CueAdjust({
   graphicName,
   cueCount,
-  exceptions,
+  kept,
   scope,
   setOnlyThisCue,
   measured,
@@ -39,8 +39,8 @@ export default function CueAdjust({
   graphicName: string;
   /** How many cues the graphic has. */
   cueCount: number;
-  /** How many of its OTHER cues keep their own place and size. */
-  exceptions: number;
+  /** What its OTHER cues keep of their own place and size, in words ('' for none). */
+  kept: string;
   /** What the block writes: the cue's own record, or the graphic's default. */
   scope: 'cue' | 'graphic';
   setOnlyThisCue: (on: boolean) => void;
@@ -90,7 +90,7 @@ export default function CueAdjust({
   const ownCue = eff.own.length > 0;
   const words = adjustWords(eff);
   const where = scope === 'cue' ? 'only this cue' : cueCount > 1 ? `all ${cueCount} ${graphicName} cues` : graphicName;
-  const kept = scope === 'graphic' && exceptions > 0 ? ` · ${exceptions === 1 ? '1 cue keeps its own' : `${exceptions} cues keep their own`}` : '';
+  const keptSum = scope === 'graphic' && kept ? ` · ${kept}` : '';
   const floor = floorEstimate(m?.minText, limit === 'spans' ? 1 : s, category);
   const pivot = state.pivot;
   const locked = eff.readOnly;
@@ -154,7 +154,7 @@ export default function CueAdjust({
         Adjust
         <span className="pd-advanced-sum" data-testid="cue-adjust-summary">
           {where} · {[words, styleSum].filter(Boolean).join(', ') || 'as designed'}
-          {kept}
+          {keptSum}
         </span>
       </button>
       {open && (
@@ -176,7 +176,7 @@ export default function CueAdjust({
               ) : (
                 <span className="pd-adjust-weights">
                   <button type="button" className={scope === 'graphic' ? 'on' : ''} aria-pressed={scope === 'graphic'} disabled={locked} onClick={() => setOnlyThisCue(false)} data-testid="adjust-scope-all">
-                    {exceptions > 0 ? `${cueCount - exceptions} of ${cueCount} cues` : `All ${cueCount} cues`}
+                    All {cueCount} cues
                   </button>
                   <button type="button" className={scope === 'cue' ? 'on' : ''} aria-pressed={scope === 'cue'} disabled={locked} onClick={() => setOnlyThisCue(true)} data-testid="adjust-only-this-cue">
                     Only this cue

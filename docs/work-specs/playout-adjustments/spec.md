@@ -578,8 +578,9 @@ PREP · EDITING PREVIEW CUE · Presenter strap (2)
   bottom-left", or "ADJUST · as designed"), so a moved graphic is never a mystery. The rundown
   row carries a small glyph when a cue or its graphic is adjusted.
 - **Scope:** the block edits the graphic's default and says how many cues that is. Its first row,
-  "Moves", is the choice, named before any change (issue #3421): "All 3 cues" (or "2 of 3 cues"
-  while one keeps its own) and "Only this cue". The choice is kept per cue while the page is open,
+  "Moves", is the choice, named before any change (issue #3421): "All 3 cues" and "Only this cue".
+  Each member folds on its own, so the summary names what other cues keep ("1 cue keeps its own
+  size": that cue still follows a new place) rather than a count that holds for one member only. The choice is kept per cue while the page is open,
   and a copy made by Duplicate or paste starts on "Only this cue", so moving it leaves the cue it
   was copied from where it is. That is page state: another operator's page opens the copy on the
   graphic, and the copy follows the graphic's default until its first own change. "Only this

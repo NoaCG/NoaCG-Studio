@@ -3025,8 +3025,8 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
 
   // The original edits the graphic: it moves every cue without its own, and the copy keeps its own.
   await first.click();
-  await expect(all).toHaveText('2 of 3 cues');
-  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-right · 1 cue keeps its own/);
+  await expect(all).toHaveText('All 3 cues');
+  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-right · 1 cue keeps its own place$/);
   await page.getByTestId('adjust-place-bl').click();
   await settleDurableWrites(page);
   expect(await places()).toEqual({ graphic: 'bl', cues: [copied.cues[0], copied.cues[1], ['Second guest', null]] });
@@ -3055,6 +3055,27 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await page.getByTestId('adjust-colour-accent').fill('#00aaff');
   await first.click();
   await expect(all).toHaveText('All 3 cues');
+
+  // Each member folds on its own: a cue with only its own size still follows a new place, so the
+  // block counts it among the cues a change moves and names what it keeps.
+  await page.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const s = shows.loadShows().find((x) => x.id === id)!;
+    const second = s.cues!.find((c) => c.label === 'Second guest')!;
+    shows.setCueAdjust(id, second.id, null);
+    shows.setCueAdjust(id, second.id, { scale: 0.9 });
+    const copy = s.cues!.find((c) => / copy$/.test(c.label))!;
+    shows.setCueAdjust(id, copy.id, null);
+    await new Promise((r) => setTimeout(r));
+  }, showId);
+  await first.click();
+  await expect(all).toHaveText('All 3 cues');
+  await expect(summary).toHaveText(/all 3 Hairline cues · bottom-left · 1 cue keeps its own size$/);
+  await page.getByTestId('adjust-place-tr').click();
+  await settleDurableWrites(page);
+  expect((await places()).cues.map((c) => c[1]), 'the sized cue keeps no place of its own').toEqual([null, null, null]);
+  await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
+  await expect(summary).toHaveText(/only this cue · top-right, 90 %/);
 
   // A copy left as its graphic's only cue edits the graphic: there is nothing for it to differ from.
   await page.getByTestId('cue-menu').first().click();

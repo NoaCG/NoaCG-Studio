@@ -179,7 +179,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { keepsOwnPlace, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD } from '../../control/livePath';
@@ -5925,7 +5925,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 <CueAdjust
                   graphicName={g.name}
                   cueCount={mine.length}
-                  exceptions={mine.filter((c) => c.id !== editingCue.id && keepsOwnPlace(c.adjust)).length}
+                  kept={keptWords(mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust))}
                   scope={scope}
                   setOnlyThisCue={(on) => scopeOwn(editingCue.id, on)}
                   measured={session.geometry as StorePart<unknown>}
