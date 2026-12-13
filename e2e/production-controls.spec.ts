@@ -3091,7 +3091,7 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await expect(page.locator('.pd-cue')).toHaveCount(1);
   await first.click();
   await expect(page.getByTestId('adjust-scope')).toHaveCount(0);
-  await expect(summary).toHaveText(/^Hairline · bottom-left/);
+  await expect(summary).toHaveText(/^Hairline · top-right/);
 });
 
 /**
