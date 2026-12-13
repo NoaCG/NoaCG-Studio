@@ -1831,9 +1831,10 @@ test.describe('the control area is the one scroller', () => {
     expect(steppers[0].height + steppers[1].height).toBeLessThanOrEqual(2 * text!.height + 1);
 
     // Pressing and typing work as before: + and − bump by one, the arrow keys step the box.
-    await editor.getByRole('button', { name: '+' }).nth(1).click();
+    const stepper = (name: RegExp) => editor.locator('.ctl-stepper').filter({ has: page.getByRole('spinbutton', { name }) });
+    await stepper(/Seconds/).getByRole('button', { name: '+', exact: true }).click();
     await expect(seconds).toHaveValue('31');
-    await editor.getByRole('button', { name: '−' }).first().click();
+    await stepper(/Minutes/).getByRole('button', { name: '−', exact: true }).click();
     await expect(minutes).toHaveValue('2');
     await seconds.focus();
     await page.keyboard.press('ArrowUp');
