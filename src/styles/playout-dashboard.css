@@ -1349,9 +1349,10 @@ span.pd-mv-name { cursor: default; }
    next to a text box. `minmax(<fixed>, 1fr)` gives the track a HARD minimum, so a control whose
    own min-content is wider does not widen the track and does not shrink - it OVERFLOWS, and the
    next column paints on top of it. That is what put F2's box across F1's step size on a wide
-   window (owner, 2026-08-21): a number control is −(40) + value(64) + +(40) + the captioned step
-   size(77) + three 6px gaps = 245px against a 210px floor, so every number field on the surface
-   was 35px into its neighbour. Measured, not guessed - `.ctl-*` widths are a few lines up, and
+   window (owner, 2026-08-21): a number control was then −(40) + value(64) + +(40) + the captioned
+   step size(77) + three 6px gaps = 245px against a 210px floor, so every number field on the
+   surface was 35px into its neighbour. Since #3428 it is the − value + box (128) + the step size
+   (77) + one 8px gap = 213px. Measured, not guessed - `.ctl-*` widths are a few lines up, and
    `.pd-fields .row` below is the structural backstop for the control this arithmetic misses. */
 /* THE EDITOR IS A STACK OF BANDS, and the grid above is what a band's FIELDS lay out in
    (control/cueFieldGroups.ts). One band per side on a two-sided board, one for what both sides
