@@ -3,7 +3,7 @@
 // delivery's package again would repeat (spec AC-8, AC-9). Pure: no storage, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveredCopy, deliveredProduction, deliveryOverlap } from '../src/model/productionDelivery.ts';
+import { addedToProduction, deliveredCopy, deliveredProduction, deliveryOverlap, nextUpdatedAt } from '../src/model/productionDelivery.ts';
 
 const template = (name, fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: `${name} default` }]) => ({
   name, type: 'lower-third', resolution: { width: 1920, height: 1080, label: '1920×1080' }, fps: 50,
@@ -97,4 +97,100 @@ test('installing again names the production the delivery became, or the graphics
   assert.deepEqual(deliveryOverlap([item('Lower', 'g')], library, []).unidentified, ['Lower']);
   // Both carry identities and they differ: different work, however alike the names.
   assert.deepEqual(deliveryOverlap([item('Strap', 'f')], library, []).unidentified, []);
+});
+
+// ── Added to an existing production (#3429) ────────────────────────────────────────────────
+
+const existing = (extra = {}) => ({
+  id: 'prod-9', name: 'Morning show', version: 2, updatedAt: '2026-12-01T10:00:00.000Z',
+  hostedSlug: 'morning', publishedRecord: { digest: 'x' },
+  graphics: [{ id: 'pool-a', name: 'Strap', layer: 20 }, { id: 'pool-b', name: 'Score', layer: 21 }],
+  cues: [{ id: 'cue-a', sourceId: 'pool-a', label: 'Host', values: {} }, { id: 'cue-b', sourceId: 'pool-b', label: '0-0', values: {} }],
+  ...extra,
+});
+
+test('an add pools each graphic under a free name and layer, stamped, with one seeded cue each, last', () => {
+  const added = addedToProduction({ show: existing(), at: '2026-12-02T08:00:00.000Z', request: { name: 'Morning show' }, graphics, mintId: minted() });
+  assert.equal(added.ok, true);
+  assert.equal(added.first, false);
+  assert.equal(added.updatedAt, '2026-12-02T08:00:00.000Z');
+  // "Strap" and "Score" are taken by other graphics of the production, so the new ones take free names.
+  assert.deepEqual(added.graphics.map((g) => [g.name, g.template.name, g.graphicId, g.layer, g.savedAt, g.designAt]), [
+    ['Strap 2', 'Strap 2', 'lib-0', 22, added.updatedAt, added.updatedAt],
+    ['Score 2', 'Score 2', 'lib-1', 23, added.updatedAt, added.updatedAt],
+    ['Clock', 'Clock', 'lib-2', 24, added.updatedAt, added.updatedAt],
+  ]);
+  assert.deepEqual(added.cues.map((c) => [c.sourceId, c.label, c.values.f0]), [
+    [added.graphics[0].id, 'Strap 2', 'Strap default'],
+    [added.graphics[1].id, 'Score 2', 'Score default'],
+    [added.graphics[2].id, 'Clock', 'Clock default'],
+  ]);
+});
+
+test('an add takes the rundown it is given, names a free layer it is given, and goes first only when asked', () => {
+  const added = addedToProduction({
+    show: existing(), at: AT, mintId: minted(), graphics: graphics.slice(2),
+    request: { name: 'x', layers: [40], cues: [{ graphic: 'Clock', label: 'Countdown', values: { f0: '10:00' } }], first: true },
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.first, true);
+  assert.deepEqual(added.graphics.map((g) => g.layer), [40]);
+  assert.deepEqual(added.cues.map((c) => [c.label, c.values.f0]), [['Countdown', '10:00']]);
+});
+
+test('an add counts each pool entry on the layer the studio airs it on, a missing or odd layer as 20', () => {
+  const legacy = existing({ graphics: [{ id: 'old', name: 'Old' }, { id: 'odd', name: 'Odd', layer: '21.4' }] });
+  const added = addedToProduction({ show: legacy, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.deepEqual(added.graphics.map((g) => g.layer), [22]);
+  const asked = addedToProduction({ show: legacy, at: AT, request: { name: 'x', layers: [20] }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.equal(asked.ok, false, 'layer 20 is the legacy entry\'s');
+});
+
+test('an add refuses when the production has too few free layers for the delivery', () => {
+  const full = existing({ graphics: Array.from({ length: 99 }, (_, i) => ({ id: `p${i}`, name: `G${i}`, layer: i + 1 })) });
+  const two = addedToProduction({ show: full, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 2), mintId: minted() });
+  assert.equal(two.ok, false);
+  assert.match(two.reason, /has 1 free layer and the delivery needs 2 more/);
+  const one = addedToProduction({ show: full, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.deepEqual(one.ok && one.graphics.map((g) => g.layer), [100]);
+});
+
+test('an add refuses a layer the production already uses, or one given twice', () => {
+  const taken = addedToProduction({ show: existing(), at: AT, request: { name: 'x', layers: [21] }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.equal(taken.ok, false);
+  assert.match(taken.reason, /Layer 21 is already taken in this production: two graphics on one layer/);
+  const twice = addedToProduction({ show: existing(), at: AT, request: { name: 'x', layers: [30, 30] }, graphics: graphics.slice(0, 2), mintId: minted() });
+  assert.equal(twice.ok, false);
+  assert.match(twice.reason, /Layer 30 is already taken in this production by another graphic of this delivery/);
+});
+
+test('an add after a timed cue that takes the next one is refused, since it would go on air by itself; first is not', () => {
+  const timed = existing({
+    cues: [
+      { id: 'cue-a', sourceId: 'pool-a', label: 'Host', values: {}, auto: { after: 8, then: 'next' } },
+      // A server cue after it does not count: a timed end looks past it to the next graphic cue.
+      { id: 'cue-s', sourceId: '', label: 'Clip', values: {}, source: 'playout' },
+    ],
+  });
+  const last = addedToProduction({ show: timed, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.equal(last.ok, false);
+  assert.match(last.reason, /last graphic cue "Host" takes the next cue by itself when its timer ends/);
+  assert.match(last.reason, /--first/);
+  for (const then of ['out-next']) {
+    const t = existing({ cues: [{ id: 'c', sourceId: 'pool-a', label: 'Host', values: {}, auto: { after: 3, then } }] });
+    assert.equal(addedToProduction({ show: t, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() }).ok, false);
+  }
+  // A timed end that only plays its own layer off takes nothing.
+  const out = existing({ cues: [{ id: 'c', sourceId: 'pool-a', label: 'Host', values: {}, auto: { after: 3, then: 'out' } }] });
+  assert.equal(addedToProduction({ show: out, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() }).ok, true);
+  assert.equal(addedToProduction({ show: timed, at: AT, request: { name: 'x', first: true }, graphics: graphics.slice(0, 1), mintId: minted() }).ok, true);
+});
+
+test('the stamp is the server clock, or one millisecond after a stored stamp from a clock running ahead', () => {
+  assert.equal(nextUpdatedAt('2026-12-01T10:00:00.000Z', '2026-12-02T08:00:00.000Z'), '2026-12-02T08:00:00.000Z');
+  assert.equal(nextUpdatedAt('2026-12-03T00:00:00.000Z', '2026-12-02T08:00:00.000Z'), '2026-12-03T00:00:00.001Z');
+  assert.equal(nextUpdatedAt(undefined, '2026-12-02T08:00:00Z'), '2026-12-02T08:00:00.000Z');
+  // An empty production (no pool, no rundown) takes graphics as any other.
+  const empty = addedToProduction({ show: { name: 'e' }, at: AT, request: { name: 'e' }, graphics: graphics.slice(0, 1), mintId: minted() });
+  assert.deepEqual(empty.ok && empty.graphics.map((g) => [g.name, g.layer]), [['Strap', 20]]);
 });

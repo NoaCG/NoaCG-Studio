@@ -12,6 +12,18 @@ internal names.
 
 ## Unreleased
 
+- `noacg save ./graphic --production "<name or id>"` now adds the graphic to a production you
+  already have, as a new cue at the end of its rundown (`--first` puts it at the top). Until now
+  it could only make a new production, so a graphic made during a show had to be added by hand.
+  The new cue starts Off: the save takes, publishes and airs nothing. A name that matches none of
+  your productions still makes a new one. A name several of your productions share, a team
+  production, or a production whose last cue is timed to take the next one by itself is refused
+  and nothing is saved, with the reason and what to do instead.
+  What you have to do: run `noacg login` once more and allow "Add the graphics it saves to your
+  productions". A key from an earlier login is refused for an existing production and told so.
+  Note that the same `--production "<name>"` that used to make a second production of that name
+  now adds to the one you have.
+
 - `noacg preview`: on the Tune tab, a small value (a grain of `0.035`, a letter-spacing of
   `-0.02em`) gets a slider of its own size. It used to get the same slider as a value near 1,
   which passed it in two steps and could not hold its third decimal.
