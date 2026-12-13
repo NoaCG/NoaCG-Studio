@@ -17,6 +17,7 @@
 // no VITE_ fallback (the same reasoning adminAuth.ts records).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isUuid } from './me/deliveryReceipt.js';
 import type { GraphicDocBase } from '../../src/model/graphicDoc.js';
 import type { DeliveredCueRow, DeliveredPoolEntry, DeliveredShow } from '../../src/model/productionDelivery.js';
 
@@ -226,8 +227,6 @@ export function productionKey(name: string): string {
 }
 
 const structuredCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-
-const isUuidText = (v: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim());
 
 /** The submit gate said no: the sentence is the database's own, written for the maker. */
 export class CommunityPackRefusal extends Error {}
@@ -539,29 +538,33 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
     },
     async findProductions(userId, nameOrId) {
       const db = await serviceRoleDb();
+      const id = nameOrId.trim().toLowerCase();
       const wanted = productionKey(nameOrId);
+      const matches = (r: { id: string; name: string | null }) => r.id === id || productionKey(r.name ?? '') === wanted;
       // Names only (the `name` column, never the body), then the matches' records: an account holds
       // tens of productions, not thousands, and a match is chosen by the rule in one place.
       const { data, error } = await db.from('documents').select('id, name').eq('user_id', userId).eq('kind', 'show').eq('deleted', false).limit(2000);
       if (error) throw new Error(error.message);
-      const ids = ((data ?? []) as Array<{ id: string; name: string | null }>).filter((r) => r.id === nameOrId.trim().toLowerCase() || productionKey(r.name ?? '') === wanted).map((r) => r.id);
+      const ids = ((data ?? []) as Array<{ id: string; name: string | null }>).filter(matches).map((r) => r.id);
       // Several matches are named by id alone; only a single match is read whole.
       const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
       const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
-      const teams = await db.from('team_members').select('team_id').eq('user_id', userId);
-      if (teams.error) throw new Error(teams.error.message);
-      const teamIds = ((teams.data ?? []) as Array<{ team_id: string }>).map((t) => t.team_id);
-      const team: ProductionMatches['team'] = [];
       // The id is looked up in every team, not only the caller's: a production moved to a team keeps
       // its id, and its personal row stays live until a device syncs the move (an add would revive it).
-      const byId = await db.from('team_productions').select('id, name:doc->>name').eq('id', isUuidText(nameOrId) ? nameOrId.trim().toLowerCase() : '00000000-0000-0000-0000-000000000000');
+      const [byId, teams] = await Promise.all([
+        isUuid(id) ? db.from('team_productions').select('id, name:doc->>name').eq('id', id) : Promise.resolve({ data: [], error: null }),
+        db.from('team_members').select('team_id').eq('user_id', userId),
+      ]);
       if (byId.error) throw new Error(byId.error.message);
+      if (teams.error) throw new Error(teams.error.message);
+      const teamIds = ((teams.data ?? []) as Array<{ team_id: string }>).map((t) => t.team_id);
       const own = teamIds.length ? await db.from('team_productions').select('id, name:doc->>name').in('team_id', teamIds).limit(2000) : { data: [], error: null };
       if (own.error) throw new Error(own.error.message);
+      const team = new Map<string, { id: string; name: string }>();
       for (const r of [...(byId.data ?? []), ...(own.data ?? [])] as Array<{ id: string; name: string | null }>) {
-        if ((r.id === nameOrId.trim().toLowerCase() || productionKey(r.name ?? '') === wanted) && !team.some((t) => t.id === r.id)) team.push({ id: r.id, name: r.name ?? '' });
+        if (matches(r)) team.set(r.id, { id: r.id, name: r.name ?? '' });
       }
-      return { personal, team };
+      return { personal, team: [...team.values()] };
     },
     async readProduction(userId, id) {
       const { data, error } = await (await serviceRoleDb())

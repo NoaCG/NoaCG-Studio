@@ -100,6 +100,34 @@ function seedValues(template: SpxTemplate): Record<string, string> {
   return values;
 }
 
+/**
+ * The cues a delivery brings for its pool entries (`entries[i]` is `graphics[i]`'s): the request's
+ * rundown rows in order, each over its graphic's field defaults (`setShowCues`), then a default row
+ * for a graphic the rundown never names; without a rundown, one seeded cue per graphic in order.
+ * The rundown names graphics by the names they are saved under, whatever name their pool entry
+ * took. A row naming none of them is answered as its reason.
+ */
+function rundownCues(entries: DeliveredPoolEntry[], graphics: DeliveredGraphic[], request: ProductionRequest, mintId: () => string): DeliveredCueRow[] | string {
+  const cue = (i: number, label: string, values?: Record<string, string>, note?: string): DeliveredCueRow => ({
+    id: mintId(),
+    sourceId: entries[i].id,
+    label,
+    values: { ...seedValues(graphics[i].template), ...(values ?? {}) },
+    ...(note ? { note } : {}),
+  });
+  const cues: DeliveredCueRow[] = [];
+  for (const c of request.cues ?? []) {
+    const i = graphics.findIndex((g) => g.name === c.graphic);
+    if (i < 0) return `The cue "${c.label}" names "${c.graphic}", which is not in this delivery.`;
+    cues.push(cue(i, c.label.trim() || entries[i].name, c.values, c.note));
+  }
+  const covered = new Set((request.cues ?? []).map((c) => c.graphic));
+  graphics.forEach((g, i) => {
+    if (!covered.has(g.name)) cues.push(cue(i, entries[i].name));
+  });
+  return cues;
+}
+
 /** The lowest layer not in `used`, from the default upward (model/shows.ts `nextFreeLayer`). */
 function freeLayer(used: Set<number>): number {
   for (let n = DEFAULT_LAYER; n <= MAX_LAYER; n++) if (!used.has(n)) return n;
@@ -138,28 +166,8 @@ export function deliveredProduction(input: {
     };
   });
 
-  const byName = new Map(pool.map((p, i) => [p.name, { entry: p, template: graphics[i].template }]));
-  const cue = (sourceId: string, template: SpxTemplate, label: string, values?: Record<string, string>, note?: string): DeliveredCueRow => ({
-    id: mintId(),
-    sourceId,
-    label,
-    values: { ...seedValues(template), ...(values ?? {}) },
-    ...(note ? { note } : {}),
-  });
-  let cues: DeliveredCueRow[];
-  if (request.cues?.length) {
-    cues = request.cues.map((c) => {
-      const source = byName.get(c.graphic);
-      if (!source) throw new Error(`The cue "${c.label}" names "${c.graphic}", which is not in this delivery.`);
-      return cue(source.entry.id, source.template, c.label.trim() || source.entry.name, c.values, c.note);
-    });
-    const covered = new Set(request.cues.map((c) => c.graphic));
-    pool.forEach((p, i) => {
-      if (!covered.has(p.name)) cues.push(cue(p.id, graphics[i].template, p.name));
-    });
-  } else {
-    cues = pool.map((p, i) => cue(p.id, graphics[i].template, p.name));
-  }
+  const cues = rundownCues(pool, graphics, request, mintId);
+  if (typeof cues === 'string') throw new Error(cues);
 
   return {
     id: input.id,
@@ -274,25 +282,8 @@ export function addedToProduction(input: {
       layer,
     };
   });
-  // The rundown names graphics by the names they are saved under, which a taken pool name changed.
-  const byName = new Map(graphics.map((g, i) => [g.name, { entry: entries[i], template: graphics[i].template }]));
-  const cue = (sourceId: string, template: SpxTemplate, label: string, values?: Record<string, string>, note?: string): DeliveredCueRow => ({
-    id: mintId(),
-    sourceId,
-    label,
-    values: { ...seedValues(template), ...(values ?? {}) },
-    ...(note ? { note } : {}),
-  });
-  const cues: DeliveredCueRow[] = [];
-  for (const c of request.cues ?? []) {
-    const source = byName.get(c.graphic);
-    if (!source) return { ok: false, reason: `The cue "${c.label}" names "${c.graphic}", which is not in this delivery.` };
-    cues.push(cue(source.entry.id, source.template, c.label.trim() || source.entry.name, c.values, c.note));
-  }
-  const covered = new Set((request.cues ?? []).map((c) => c.graphic));
-  graphics.forEach((g, i) => {
-    if (!covered.has(g.name)) cues.push(cue(entries[i].id, g.template, entries[i].name));
-  });
+  const cues = rundownCues(entries, graphics, request, mintId);
+  if (typeof cues === 'string') return { ok: false, reason: cues };
   return { ok: true, graphics: entries, cues, first, updatedAt: at };
 }
 

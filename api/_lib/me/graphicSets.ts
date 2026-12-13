@@ -165,6 +165,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           wantsProduction = true;
         }
         const mint = deps.uuid ?? randomUUID;
+        const delivering = docs.map((d) => ({ id: d.id, name: d.name, template: d.template }));
         const store = storeOf();
         const keyId = principal.keyId ?? null;
         const hash = payloadHash(docs, request);
@@ -212,7 +213,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             let attempt = 0;
             for (;;) {
               const production = target!;
-              const addition = addedToProduction({ show: production.body, at: now().toISOString(), request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
+              const addition = addedToProduction({ show: production.body, at: now().toISOString(), request, graphics: delivering, mintId: mint });
               if (!addition.ok) return refusedSet(addition.reason);
               try {
                 const expected = production.body.updatedAt ?? null;
@@ -229,7 +230,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           const production = request
             ? (() => {
                 const id = mint();
-                const record = deliveredProduction({ id, at, request, graphics: docs.map((d) => ({ id: d.id, name: d.name, template: d.template })), mintId: mint });
+                const record = deliveredProduction({ id, at, request, graphics: delivering, mintId: mint });
                 return { id, name: record.name, body: record };
               })()
             : undefined;
