@@ -382,7 +382,8 @@ function auditWithFakeGh(calls, mode = 'plain') {
   // the retry passed but printed no such spec. retry-log-fails: GitHub will not give the retry log.
 // elsewhere: a green merge-group run on the commit ran it; elsewhere-pr: only a pull_request run did.
 // context: a red run before the window already failed the spec, which the judged run inherits;
-// context2: and a second judged run fails it again after that.
+// context2: and a second judged run fails it again after that. miss: the retry failed the spec
+// again and the culprit's readable plan left it out.
   writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
 const mode = ${JSON.stringify(mode)};
 const a = process.argv.slice(3); const url = a[0];
@@ -392,7 +393,9 @@ if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'p
 else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out(...(mode.startsWith('context') ? [{ id: 10, head_sha: 'e'.repeat(40), conclusion: 'failure', created_at: '${before}' }] : []), { id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' }, ...(mode === 'context2' ? [{ id: 13, head_sha: 'd'.repeat(40), conclusion: 'failure', created_at: '${later}' }] : []));
 else if (/runs\\/1[03]\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' });
 else if (/jobs\\/22\\/logs/.test(url) && mode === 'retry-log-fails') { process.stderr.write('HTTP 500'); process.exit(1); }
-else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' }, ...(mode.startsWith('retry') ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'success' }] : []));
+else if (/runs\\/11\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' }, ...(mode.startsWith('retry') ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'success' }] : mode === 'miss' ? [{ id: 22, name: 'E2E retry (failed specs, same commit)', conclusion: 'failure' }] : []));
+else if (/check-runs\\/22\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
+else if (/jobs\\/41\\/logs/.test(url) && mode === 'miss') process.stdout.write('plan: {"mode":"subset","specs":["b.spec.ts"],"quarantined":[]}\\n');
 else if (/check-runs\\/21\\/annotations/.test(url)) out({ path: 'e2e/a.spec.ts', annotation_level: 'failure' });
 else if (/jobs\\/22\\/logs/.test(url)) process.stdout.write('2026-12-13T00:00:00Z ' + JSON.stringify({ specs: retried, filters: [], unreported: [], unreportedFilters: [] }) + '\\n');
 else if (/actions\\/runs\\?head_sha=/.test(url)) out(31);
@@ -449,6 +452,9 @@ test('end to end, rerun rule: a spec that passed on a rerun of the same commit i
   assert.deepEqual(verdicts(auditWithFakeGh(5, 'elsewhere')), [['e2e/a.spec.ts', 'unread']]);
   // A pull_request run tests a merge ref, not the commit: no evidence.
   assert.deepEqual(verdicts(auditWithFakeGh(100, 'elsewhere-pr')), [['e2e/a.spec.ts', 'unknown']]);
+  // Failed on every attempt (the retry failed it again) and the culprit's plan left it out: a miss, as before.
+  const miss = auditWithFakeGh(100, 'miss');
+  assert.deepEqual([verdicts(miss), miss.status.misses], [[['e2e/a.spec.ts', 'miss']], 1]);
   // RR8: a retry log GitHub will not give is no evidence, and the run's failure set still stands.
   assert.deepEqual(verdicts(auditWithFakeGh(100, 'retry-log-fails')), [['e2e/a.spec.ts', 'unknown']]);
 });

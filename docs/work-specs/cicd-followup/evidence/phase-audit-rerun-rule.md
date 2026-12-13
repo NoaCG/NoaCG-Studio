@@ -129,7 +129,7 @@ rerun).
 
 ## Tests
 
-`scripts/e2e-selection-misses.test.mjs` (24 pass): RR7 inheritance (an excused spec at run N, a
+`scripts/e2e-selection-misses.test.mjs` (25 pass): RR7 inheritance (an excused spec at run N, a
 real failure at N+1 is introduced there); RR2 needs a green retry and the spec among its printed
 `specs` (never `unreported`, never a load error the retry did not run, never an unreadable log);
 RR3 counts duplicate titles, refuses past the cap, without the exact block and for `timedOut`;
