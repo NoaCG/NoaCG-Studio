@@ -351,7 +351,7 @@ test('a window the budget did not finish is incomplete: never clean, never a bar
   assert.equal(auditStatus({ rows, incidents: [{ spec: 'e2e/q.spec.ts' }], reset, today: '2026-11-08' }).status, 'blocked');
   const text = summarize({ rows, status, reset, calls: { used: 100, limit: 100 } });
   assert.match(text, /^### Selection miss audit: incomplete$/m);
-  assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\), the culprit plans of 1 failing item\(s\) were left unread\./);
+  assert.match(text, /Incomplete: the call budget of 100 ran out after 100 call\(s\), so the configured-suite\.yml runs list, 1 red run failure set\(s\) and the culprit plans of 1 failing item\(s\) were left unread\./);
   assert.doesNotMatch(text, /could not be read|could not give/, 'nothing the budget left is reported as unreadable');
   const whole = summarize({ rows: rows.slice(0, 1), status: auditStatus({ rows: rows.slice(0, 1), incidents: [], reset, today: '2026-11-08' }), reset, calls: { used: 40, limit: 100 } });
   assert.doesNotMatch(whole, /Incomplete/);

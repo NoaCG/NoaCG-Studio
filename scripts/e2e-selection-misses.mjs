@@ -367,7 +367,8 @@ function incompleteWhat(rows) {
   const lists = unread.filter((r) => r.runId === '-').map((r) => `the ${r.workflow} runs list`);
   const sets = unread.filter((r) => r.runId !== '-' && r.spec === 'failure set unread').length;
   const specs = unread.filter((r) => r.runId !== '-' && r.spec !== 'failure set unread').length;
-  return [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])].join(', ');
+  const parts = [...lists, ...(sets ? [`${sets} red run failure set(s)`] : []), ...(specs ? [`the culprit plans of ${specs} failing item(s)`] : [])];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
 }
 
 /** `gh api` for the audit: a failed call throws, so an unread answer is `unknown`, never "nothing red". */
