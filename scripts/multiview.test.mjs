@@ -222,18 +222,24 @@ test('#3379: the cards take the space there is, sized by how many there are', as
 test('the tab reads the published output again when the topic says the stored version moved (#3389)', async () => {
   const { publishedMoved } = await import('../src/control/multiview.ts');
   const held = { n: 5, h: 'a' };
+  // The topic as the tab hears it: every entry an output here; the operator pages apart below.
+  const topic = (peers) => ({ peers, operators: [] });
   // Nothing newer said: no read.
-  assert.deepEqual(publishedMoved([], held), []);
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'a' } } }, { pub: { n: 4, h: 'z' } }], held), [], 'the same or an older version');
+  assert.deepEqual(publishedMoved(topic([]), held), []);
+  assert.deepEqual(publishedMoved(topic([{ ready: { v: { n: 5, h: 'a' } } }, { pub: { n: 4, h: 'z' } }]), held), [], 'the same or an older version');
   // A page's prepare request or newest known version, or an output's READY or the one it prepares.
-  assert.deepEqual(publishedMoved([{ prep: { id: 'r', n: 6, h: 'b' } }], held), ['6:b']);
-  assert.deepEqual(publishedMoved([{ pub: { n: 6, h: 'b' } }, { ready: { v: { n: 6, h: 'b' } } }], held), ['6:b'], 'one key per version');
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'a' }, chg: { s: 'preparing', v: { n: 7, h: 'c' } } } }, { ready: { v: { n: 6, h: 'b' } } }], held), ['6:b', '7:c'], 'every version said');
+  assert.deepEqual(publishedMoved(topic([{ prep: { id: 'r', n: 6, h: 'b' } }]), held), ['6:b']);
+  assert.deepEqual(publishedMoved(topic([{ pub: { n: 6, h: 'b' } }, { ready: { v: { n: 6, h: 'b' } } }]), held), ['6:b'], 'one key per version');
+  assert.deepEqual(publishedMoved(topic([{ ready: { v: { n: 5, h: 'a' }, chg: { s: 'preparing', v: { n: 7, h: 'c' } } } }, { ready: { v: { n: 6, h: 'b' } } }]), held), ['6:b', '7:c'], 'every version said');
   // Numbers start again after an unpublish: the same number of another publication is newer, and a
   // stale entry of the old publication (n 9) does not hide a later publish (n 3) once read for.
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'x' } } }], held), ['5:x']);
-  assert.deepEqual(publishedMoved([{ pub: { n: 9, h: 'old' } }, { prep: { id: 'r', n: 3, h: 'new' } }], { n: 2, h: 'now' }), ['3:new', '9:old']);
+  assert.deepEqual(publishedMoved(topic([{ ready: { v: { n: 5, h: 'x' } } }]), held), ['5:x']);
+  assert.deepEqual(publishedMoved(topic([{ pub: { n: 9, h: 'old' } }, { prep: { id: 'r', n: 3, h: 'new' } }]), { n: 2, h: 'now' }), ['3:new', '9:old']);
   // Nothing held (a payload without a stamp): any version said.
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 1, h: 'q' } } }], null), ['1:q']);
-  assert.deepEqual(publishedMoved([{ ready: { v: null } }, {}], held), []);
+  assert.deepEqual(publishedMoved(topic([{ ready: { v: { n: 1, h: 'q' } } }]), null), ['1:q']);
+  assert.deepEqual(publishedMoved(topic([{ ready: { v: null } }, {}]), held), []);
+  // No output open: the operator page that wrote the publish says it, and that alone moves the tab
+  // (the configured journey of #3389 has no output open).
+  assert.deepEqual(publishedMoved({ peers: [], operators: [{ pub: { n: 6, h: 'b' } }] }, held), ['6:b']);
+  assert.deepEqual(publishedMoved({ peers: [{ ready: { v: { n: 5, h: 'a' } } }], operators: [{ pub: { n: 5, h: 'a' } }] }, held), []);
 });
