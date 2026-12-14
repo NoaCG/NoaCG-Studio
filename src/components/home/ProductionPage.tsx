@@ -1445,8 +1445,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  knows are published, and again against the stored row by the attempt. */
   const publishedG = publishedStamp?.g;
   const sceneMoves = useMemo(
-    () => (show && hostedSlug && publishedScenes && publishedG && !autoPublish.active ? sceneAdditions(obsScenesOf(show), publishedScenes, publishedG) : null),
-    [show, hostedSlug, publishedScenes, publishedG, autoPublish.active],
+    () => (hostedSlug && publishedScenes && publishedG && !autoPublish.active ? sceneAdditions(obsSceneList, publishedScenes, publishedG) : null),
+    [obsSceneList, hostedSlug, publishedScenes, publishedG, autoPublish.active],
   );
   /** The join of an add that put a graphic in an OBS scene, run once the page has drawn the add's
    *  stamp: a Take sent before that would still find the graphic "not on the outputs yet". */
@@ -1478,7 +1478,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       setPublishedStamp((cur) => stampAfterAdd(cur, ver, from));
       // Written or read, the stored scenes: the multiview draws them, and a scene move already
       // published elsewhere is not tried again.
-      if (scenes) setPublishedScenes(scenes.after);
+      if (scenes) setPublishedScenes((cur) => (cur && JSON.stringify(cur) === JSON.stringify(scenes.after) ? cur : scenes.after));
       if (!output) return;
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
@@ -1499,9 +1499,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const addsWhileSigningIn = !!hostedSlug && autoPublish.switchOn !== true && backendConfigured && authoringAllowed && (authStatus === 'loading' || (authStatus === 'signed-in' && autoPublish.switchOn === null));
   const newGraphicsAdds = newGraphics.enabled ? { refusal: newGraphics.refusal } : addsWhileSigningIn ? { refusal: null } : null;
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
-  const addsByItself = !!newGraphicsAdds && !newGraphicsAdds.refusal;
-  // A scene move this page cannot send by itself is Publish changes' to send, as a new graphic is.
-  const requiresPreparation = publishChangesDue(publishDue, addsByItself) || (!!sceneMoves?.length && !addsByItself);
+  const requiresPreparation = publishChangesDue({ ...publishDue, moved: !!sceneMoves?.length }, !!newGraphicsAdds && !newGraphicsAdds.refusal);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
   const relevanceSettings = loadPlayoutSettings();
   const casparTarget = casparOutputTarget(relevanceSettings);

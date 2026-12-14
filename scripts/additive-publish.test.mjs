@@ -322,6 +322,9 @@ test('new cues go after the nearest earlier published cue, or first', () => {
 });
 
 test('Publish changes is due only for what the add cannot send: never for graphics the page adds itself (configured playout-status AC-5, PR #2741)', () => {
+  // A scene move (#3528) is like an add: due only where this page does not send it by itself.
+  assert.equal(publishChangesDue({ drift: false, added: false, moved: true, removed: false, unstamped: false }, true), false);
+  assert.equal(publishChangesDue({ drift: false, added: false, moved: true, removed: false, unstamped: false }, false), true);
   const none = { drift: false, added: false, removed: false, unstamped: false };
   // A graphic added, and this page adds it: no press offered, so none is left disabled and then
   // taken away when the add lands.
