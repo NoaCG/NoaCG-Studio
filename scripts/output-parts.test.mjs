@@ -139,6 +139,7 @@ test('R13: no current head answers whole; two failed answers to one request fail
   srv2.fail.control_output_head = 2;
   const failed = await worker(srv2)();
   assert.equal(failed.ok, false);
+  assert.equal(failed.quiet, false, 'refused answers are not a quiet cloud (#3557)');
   const srv3 = server();
   srv3.head = { graphics: [], ver: { n: 1 } };
   srv3.fail.control_output_head = 1;
@@ -185,6 +186,7 @@ test("#1063: a read the server never answers ends at the first-byte bound, and i
   const started = Date.now();
   const answer = await ask();
   assert.equal(answer.ok, false);
+  assert.equal(answer.quiet, true, 'the failure says the cloud went quiet (#3557)');
   assert.ok(Date.now() - started < 1000, 'it ended at the bound');
   assert.equal(signals.length, 1, 'an unanswered read is not repeated: the caller reads next');
   assert.ok(signals[0].aborted, 'the request itself was ended');
