@@ -21,6 +21,7 @@ const { LIVE_POLL_MACHINE, livePollType } = await import('../src/templates/types
 const { resultBoardType } = await import('../src/templates/types/resultBoard.ts');
 const { parseAnimData } = await import('../src/blocks/animData.ts');
 const { prepareOutRuntime } = await import('../src/blocks/animMigration.ts');
+const { upgradeFieldWriter } = await import('../src/model/fieldWriterUpgrade.ts');
 
 const edges = (machine) => (machine.main?.branches ?? []).flatMap((b) => b.edges).concat(machine.main?.edges ?? []);
 
@@ -51,13 +52,16 @@ test('a saved imported vote board walks the arc with no window', () => {
 });
 
 test('an off-shape animation block passes through untouched, never a crash', () => {
-  const at = board.indexOf('var NOACG_ANIM = ') + 'var NOACG_ANIM = '.length;
-  const end = board.indexOf('\n};', at) + 2;
+  // The saved board predates the guarded field writer, which prepareOutRuntime swaps in (#3285):
+  // start from the swapped code so everything else must come back byte for byte.
+  const current = upgradeFieldWriter(board);
+  const at = current.indexOf('var NOACG_ANIM = ') + 'var NOACG_ANIM = '.length;
+  const end = current.indexOf('\n};', at) + 2;
   for (const literal of [
     '{"version":2,"machine":{"groups":{}}}',
     '{"version":2,"machine":{"groups":[{"id":"main","states":{},"transitions":[{"to":"closed","trigger":"operator","event":"close"}]}]}}',
   ]) {
-    const js = board.slice(0, at) + literal + board.slice(end);
+    const js = current.slice(0, at) + literal + current.slice(end);
     assert.equal(prepareOutRuntime(js), js, literal);
   }
 });
