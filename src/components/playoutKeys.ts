@@ -157,6 +157,11 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
   return useMemo(() => cueShortcutBindings(cues), [cues]);
 }
 
+/** An open popover that holds the rundown's keys as a menu does: a menu, or a small editor marked
+ *  `data-holds-keys` (the legend chip's colour, #2302), so Delete and Ctrl+Z there never edit the
+ *  rundown behind it. */
+const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
+
 /**
  * Bind the verb keys while the playout surface is the one ON SCREEN. Never while typing - the
  * cue title and the fields live on these same surfaces, and SPACE inside a name must stay a
@@ -192,7 +197,7 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       // a shortcut saved before positions were (`v`, `shift+f`).
       let verb = e.ctrlKey || e.metaKey || e.altKey ? undefined : KEY_MAP[e.key.toLowerCase()];
       if (!verb) {
-        if (document.querySelector('[role="menu"]')) return;
+        if (document.querySelector(HOLDS_KEYS)) return;
         // Ctrl+K by the letter the layout prints, or by position where that is not a Latin letter.
         const k = e.key.toLowerCase() === 'k' || (e.code === 'KeyK' && !/^[a-z]$/i.test(e.key));
         const find = !e.altKey && (e.ctrlKey || e.metaKey ? k && !e.shiftKey : e.key === FIND_KEY);
@@ -206,7 +211,7 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       if (e.shiftKey && verb === 'select-prev') verb = 'extend-prev';
       if (e.shiftKey && verb === 'select-next') verb = 'extend-next';
       // Escape belongs to an open menu or dialog first: one that handled it has marked it so.
-      if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector('[role="menu"], [aria-modal="true"]'))) return;
+      if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector(`${HOLDS_KEYS}, [aria-modal="true"]`))) return;
       e.preventDefault();
       if (e.repeat && NO_REPEAT.has(verb)) return;
       onKey(verb, { repeat: e.repeat });
@@ -222,7 +227,7 @@ export function useRundownEditKeys(onKey: (key: RundownEditKey) => boolean, enab
   useEffect(() => {
     if (!enabled) return;
     const press = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.getModifierState('AltGraph') || typingInto(e.target) || document.querySelector('[aria-modal="true"], [role="menu"]')) return;
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.getModifierState('AltGraph') || typingInto(e.target) || document.querySelector(`[aria-modal="true"], ${HOLDS_KEYS}`)) return;
       const key = e.key.toLowerCase(), modified = e.ctrlKey || e.metaKey;
       const action: RundownEditKey | null = modified
         ? key === 'z' ? e.shiftKey ? 'redo' : 'undo' : key === 'y' && e.ctrlKey && !e.shiftKey ? 'redo' : null
