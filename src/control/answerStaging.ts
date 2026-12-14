@@ -292,8 +292,10 @@ function wallCardsOf<R extends ReadAnswer>(
   const lines = text ? text.split('\n') : [];
   const written = cue?.stagedFrom?.cards;
   const aligned = written && written.length === lines.length ? written : null;
-  // A slot is trusted unless its line is another slot's card as written (lines moved by hand).
-  const trusted = (line: string, i: number) => !!aligned && (aligned[i].card === line || !aligned.some((w) => w.card === line));
+  // A slot is trusted while its line is its card as written. A retyped line is trusted by its place
+  // only while no line moved: once one line is another slot's card, places say nothing (#3522).
+  const moved = !!aligned && lines.some((line, i) => aligned[i].card !== line && aligned.some((w) => w.card === line));
+  const trusted = (line: string, i: number) => !!aligned && (aligned[i].card === line || (!moved && !aligned.some((w) => w.card === line)));
   const used = new Set<string>(aligned ? aligned.filter((_, i) => trusted(lines[i], i)).map((w) => w.id) : []);
   return lines.map((line, i) => {
     if (aligned && trusted(line, i)) return { line, id: aligned[i].id, wrote: aligned[i].card, known: true };
@@ -309,12 +311,21 @@ function wallCardsOf<R extends ReadAnswer>(
   });
 }
 
+/** The name a card line ends with (` | name`), or null. */
+const cardName = (line: string): string | null => {
+  const at = line.lastIndexOf(' | ');
+  return at < 0 ? null : line.slice(at + 3).trim();
+};
+
 /** The card an approved answer gets on a rewrite (#3513): the line the wall holds for it when the
- *  operator retyped it (an emptied line is not a card) and its words and name are as written;
- *  else its card now. So a reworded or anonymised answer is rebuilt, and a rejected one has none. */
+ *  operator retyped it (an emptied line is not a card), its words and name are as written, and the
+ *  line still carries that name; else its card now. So a reworded or anonymised answer is rebuilt,
+ *  a rejected one has none, and a line that may be another answer's is never kept under this one. */
 function wallCardFor(want: AnswerAir & { id: string }, held: { line: string; wrote: string } | undefined): WallCard {
   const fresh = wallLines([want]);
-  return held && held.line.trim() && held.line !== held.wrote && held.wrote === fresh ? { ...want, card: held.line } : want;
+  return held && held.line.trim() && held.line !== held.wrote && held.wrote === fresh && cardName(held.line) === cardName(fresh)
+    ? { ...want, card: held.line }
+    : want;
 }
 
 /**
