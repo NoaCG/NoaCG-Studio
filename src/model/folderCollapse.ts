@@ -48,6 +48,18 @@ export function withCollapse(folders: readonly ShowFolder[], ids: ReadonlySet<st
   });
 }
 
+/** The record a toggle writes over the one stored now (`raw`): only this folder's change, so another
+ *  tab's toggles survive. `fallback` stands in for a production with no record yet. Null when the
+ *  stored record is a newer build's, which is never written over, whatever this page read at first. */
+export function toggledRecord(raw: string | null, fallback: ReadonlySet<string>, folderId: string, closed: boolean): string | null {
+  const read = readFolderCollapse(raw);
+  if (!read.writable) return null;
+  const ids = new Set(read.ids ?? fallback);
+  if (closed) ids.add(folderId);
+  else ids.delete(folderId);
+  return encodeFolderCollapse(ids);
+}
+
 /** This browser's record for a production, or the read of none when storage refuses. */
 export function loadFolderCollapse(showId: string): FolderCollapseRead {
   try {
@@ -57,9 +69,11 @@ export function loadFolderCollapse(showId: string): FolderCollapseRead {
   }
 }
 
-export function saveFolderCollapse(showId: string, ids: Iterable<string>): void {
+/** Save one folder's toggle over the record as it stands now (`toggledRecord`). */
+export function saveFolderToggle(showId: string, fallback: ReadonlySet<string>, folderId: string, closed: boolean): void {
   try {
-    localStorage.setItem(FOLDER_COLLAPSE_KEY + showId, encodeFolderCollapse(ids));
+    const next = toggledRecord(localStorage.getItem(FOLDER_COLLAPSE_KEY + showId), fallback, folderId, closed);
+    if (next !== null) localStorage.setItem(FOLDER_COLLAPSE_KEY + showId, next);
   } catch {
     // A browser that refuses storage keeps the folder as toggled until the page closes.
   }

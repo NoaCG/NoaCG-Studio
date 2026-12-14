@@ -1971,6 +1971,14 @@ test('the find reaches into a collapsed folder by the folder\'s name, and Escape
   await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
   await expect(page.getByTestId('rundown-find')).toHaveValue('');
   await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  // A match's ⋯ menu is not a match: pressing it leaves the find too, so the arrows that follow walk
+  // the whole list.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await list(page).getByTestId('rundown-find-match').getByTestId('cue-menu').click();
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
 });
 
 test('a cue that already had `/` as its shortcut keeps it; Ctrl+K still opens the find', async ({ page }) => {

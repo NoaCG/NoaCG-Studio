@@ -476,11 +476,12 @@ export default function CueRundown({
     findInput.current?.blur();
     closing.current = false;
   };
-  /** Focus left the box for anything but a match: the list goes back as Escape leaves it, so the
-   *  keys never walk rows that are not drawn. */
+  /** Focus left the box for anything but a match's own label (a row's ⋯ menu counts as leaving):
+   *  the list goes back as Escape leaves it, so the keys never walk rows that are not drawn. */
   const leaveFind = (e: ReactFocusEvent<HTMLInputElement>) => {
     if (closing.current || !finding) return;
-    if (e.relatedTarget instanceof Node && list.current?.contains(e.relatedTarget)) return;
+    const to = e.relatedTarget;
+    if (to instanceof Element && list.current?.contains(to) && to.closest('[data-testid="select-cue"]')) return;
     closeFind(null);
   };
   const chooseMatch = (cueId: string) => {

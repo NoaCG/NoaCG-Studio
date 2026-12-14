@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { encodeFolderCollapse, readFolderCollapse, storedCollapse, withCollapse } = await import('../src/model/folderCollapse.ts');
+const { encodeFolderCollapse, readFolderCollapse, storedCollapse, toggledRecord, withCollapse } = await import('../src/model/folderCollapse.ts');
 const { DEVICE_IDS_VERSION } = await import('../src/model/deviceIds.ts');
 
 test('a record reads back what was written, stamped with the version', () => {
@@ -41,4 +41,15 @@ test('the drawn folders carry this browser\'s state, and an unchanged folder is 
   assert.equal(withCollapse([a, b], new Set(['a']))[1], b);
   // The stored record is never touched.
   assert.equal(a.collapsed, true);
+});
+
+test('a toggle writes only its own folder over the record as stored now, and never over a newer build\'s', () => {
+  const ids = (raw) => [...readFolderCollapse(raw).ids];
+  // Another tab closed b since this page read its record: both survive.
+  assert.deepEqual(ids(toggledRecord(encodeFolderCollapse(['b']), new Set(), 'a', true)), ['a', 'b']);
+  assert.deepEqual(ids(toggledRecord(encodeFolderCollapse(['a', 'b']), new Set(['a']), 'a', false)), ['b']);
+  // No record yet: the page's starting state stands in for it.
+  assert.deepEqual(ids(toggledRecord(null, new Set(['c']), 'a', true)), ['a', 'c']);
+  // A newer build wrote the record after this page opened: it is left alone.
+  assert.equal(toggledRecord(JSON.stringify({ version: DEVICE_IDS_VERSION + 1, ids: ['z'] }), new Set(), 'a', true), null);
 });
