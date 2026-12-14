@@ -1141,6 +1141,32 @@ test('rows say their channel when the rundown plays on two, and a folder hangs i
   await expect(cue(page, 'CHARLIE').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');
   await expect(cue(page, 'ALPHA').locator('.pd-fold-guide')).toHaveCount(1);
   await expect(cue(page, 'CHARLIE').locator('.pd-fold-guide')).toHaveCount(0);
+
+  // A chip sets its channel's colour (#2302), and every cue on that channel wears it until a
+  // more specific level says otherwise: its graphic's, then its own.
+  const tone = (name: string) => cue(page, name).evaluate((el) => getComputedStyle(el).getPropertyValue('--pd-cue-accent').trim());
+  const hairline = await tone('Hairline');
+  const chip = page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Inserts' });
+  await chip.click();
+  const chipMenu = page.getByTestId('channel-color-menu');
+  await chipMenu.locator('input[type=color]').fill('#22aa44');
+  await expect.poll(() => tone('CHARLIE')).toBe('#22aa44');
+  await expect(chip).toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('Hairline'), 'a cue on another route keeps its colour').toBe(hairline);
+  await page.screenshot({ path: test.info().outputPath('channel-chip-colour.png') });
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await cue(page, 'CHARLIE').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').getByLabel('Colour for all CHARLIE cues').fill('#aa2244');
+  await expect.poll(() => tone('CHARLIE')).toBe('#aa2244');
+  await page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color').fill('#4422aa');
+  await expect.poll(() => tone('CHARLIE')).toBe('#4422aa');
+  await page.keyboard.press('Escape');
+  // Reset on the chip takes the channel back to its own tone; the cue keeps its own colour.
+  await chip.click();
+  await chipMenu.getByRole('button', { name: 'Reset' }).click();
+  await expect(chip).not.toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('CHARLIE')).toBe('#4422aa');
 });
 
 test('single-route cues retain restrained route accents without a redundant channel legend', async ({ page }) => {

@@ -85,7 +85,7 @@ export default function ProductionShell({
   panel: PanelAnswerState;
   onPanel: () => void;
   panelDialog?: React.ReactNode;
-  onPlayoutSettings: () => void;
+  onPlayoutSettings?: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
   onNormalize?: () => void;
   onLinks?: () => void;

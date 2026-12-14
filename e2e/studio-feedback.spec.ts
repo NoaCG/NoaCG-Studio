@@ -55,17 +55,38 @@ test('a browser production hides every CasparCG control, and its panel names the
   await page.getByTestId('rundown-add').click();
   await expect(page.getByTestId('add-from-server')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // The output is no longer chosen or named in Playout settings (playout-workflow-simplification
-  // AC-3, AC-4): the dialog holds the rundown colours, and the CasparCG form only with the switch on.
+  // With no playout system on there are no Playout settings to offer, in the Setup menu or the
+  // panel (#2302): the dialog holds a playout system's setup only. Each of the three brings it.
+  await page.getByTestId('production-setup').click();
+  await expect(page.getByTestId('production-setup-menu')).toBeVisible();
+  await expect(page.getByTestId('setup-playout-settings')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('setup-menu-browser.png') });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('production-status').click();
+  const bridgePanel = page.getByTestId('production-status-panel');
+  await expect(bridgePanel.getByTestId('panel-playout-settings')).toHaveCount(0);
+  for (const system of ['caspar-switch', 'vmix-switch', 'obs-scenes-switch']) {
+    await bridgePanel.getByTestId(system).click();
+    await expect(bridgePanel.getByTestId(system)).toBeChecked();
+    await expect(bridgePanel.getByTestId('panel-playout-settings'), `${system} offers Playout settings`).toBeVisible();
+    await bridgePanel.getByTestId(system).click();
+    await expect(bridgePanel.getByTestId(system)).not.toBeChecked();
+    await expect(bridgePanel.getByTestId('panel-playout-settings')).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');
+  await setCasparSwitch(page, true);
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-playout-settings').click();
   const dialog = page.getByTestId('playout-settings');
-  await expect(dialog.getByTestId('rundown-colors')).toBeVisible();
+  // The output is no longer chosen or named here (playout-workflow-simplification AC-4), and the
+  // rundown's colours live on the rundown.
+  await expect(dialog.getByTestId('caspar-host')).toBeVisible();
+  await expect(dialog.getByTestId('rundown-colors')).toHaveCount(0);
   await expect(dialog.getByTestId('output-profile')).toHaveCount(0);
   await expect(dialog.getByTestId('settings-production-output')).toHaveCount(0);
-  await expect(dialog.getByTestId('caspar-host')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/studio-feedback-browser-settings.png' });
   await dialog.getByTestId('playout-settings-close').click();
+  await setCasparSwitch(page, false);
   // The panel names the current output instead: the browser source, with CasparCG switched off.
   await page.getByTestId('production-status').click();
   const panel = page.getByTestId('production-status-panel');
@@ -121,6 +142,45 @@ test('color picker previews every event and persists one settled edit', async ({
   expect(await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues![0].accentColor, id)).toBe('#556677');
   await page.reload();
   await expect(input).toHaveValue('#556677');
+});
+
+test('a cue\'s colour: the graphic\'s for all its cues, the cue\'s own over it, and Reset goes back', async ({ page }) => {
+  // #2302: the most specific level wins - cue, then graphic, then channel.
+  const id = await production(page);
+  const rows = page.locator('.pd-cue');
+  const tone = (i: number) => rows.nth(i).evaluate(el => getComputedStyle(el).getPropertyValue('--pd-cue-accent').trim());
+  const routeTone = await tone(1);
+  await rows.nth(0).getByTestId('cue-menu').click();
+  const menu = page.getByTestId('cue-actions-menu');
+  // Beside the graphic's pin, and named for it.
+  const graphicColor = menu.getByTestId('graphic-color');
+  await expect(menu.getByTestId('cue-pin-live').locator('xpath=following-sibling::*[1]')).toHaveAttribute('data-testid', 'graphic-color');
+  const graphicName = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].name, id);
+  await expect(graphicColor).toContainText(`Colour for all ${graphicName} cues`);
+  await page.screenshot({ path: test.info().outputPath('cue-menu-colours.png') });
+  await graphicColor.locator('input[type=color]').fill('#aa3300');
+  await expect.poll(() => tone(3)).toBe('#aa3300');
+  for (const i of [0, 1, 2, 3]) expect(await tone(i)).toBe('#aa3300');
+  // The cue's own colour wins over its graphic's, for that cue only.
+  await menu.getByLabel('Cue highlight color').fill('#0033aa');
+  await expect.poll(() => tone(0)).toBe('#0033aa');
+  expect(await tone(1)).toBe('#aa3300');
+  await settleDurableWrites(page);
+  const stored = await page.evaluate(async id => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!;
+    return { graphicColors: show.graphicColors, cue: show.cues![0].accentColor, others: show.cues!.slice(1).map(c => c.accentColor ?? null) };
+  }, id);
+  expect(Object.values(stored.graphicColors ?? {})).toEqual(['#aa3300']);
+  expect(stored).toMatchObject({ cue: '#0033aa', others: [null, null, null] });
+  // Reset the cue: back to its graphic's. Reset the graphic: back to the route's.
+  await menu.getByTestId('cue-highlight').getByRole('button', { name: 'Reset to default' }).click();
+  await expect.poll(() => tone(0)).toBe('#aa3300');
+  await graphicColor.getByRole('button', { name: 'Reset' }).click();
+  await expect.poll(() => tone(0)).toBe(routeTone);
+  expect(await tone(3)).toBe(routeTone);
+  await page.keyboard.press('Escape');
+  await settleDurableWrites(page);
+  expect(await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphicColors ?? null, id)).toBeNull();
 });
 
 test('CasparCG setup can return to browser output without changing sources or links', async ({ page }) => {
