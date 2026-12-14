@@ -1913,6 +1913,17 @@ test('a reject or anonymise made elsewhere rewrites the answer wall cue of its r
 
 test('a wall card the operator retyped keeps its text when another answer is anonymised elsewhere or rejected here (#3513)', async ({ page }) => {
   const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Tidied');
+  // The wall cue is written in the Interaction tab: wait for its save, then for this tab to hear of it.
+  expect((await cues()).wall).toContain('Answer 1 from the desk | Ana');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
+        return !!show?.cues.some((c: { label: string; stagedFrom?: unknown }) => c.label.startsWith('Answers:') && c.stagedFrom);
+      }),
+    )
+    .toBe(true);
   // The operator tidies Ana's card on the wall cue, as the cue editor writes it.
   await page.evaluate(async () => {
     const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
