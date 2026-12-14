@@ -490,6 +490,10 @@ export interface Show {
   /** Absent is legacy; an empty destination list is a new, unchosen output. */
   outputSetup?: ProductionOutputSetup;
   rundownColors?: RundownColors;
+  /** ADDITIVE OPTIONAL (#2302). One highlight colour per graphic, keyed by the cues' `sourceId`
+   *  (a pool graphic or a playout item): every cue of it wears it unless the cue sets its own.
+   *  Read through outputSetup.ts `cueColor`. */
+  graphicColors?: Record<string, string>;
   id: string;
   name: string;
   /** Format stamp. Absent = a pre-stamp record, normalized to 2 on read and written on every
@@ -997,6 +1001,7 @@ export function removeShowGraphicChecked(showId: string, graphicId: string): { s
     show.graphics = show.graphics.filter((g) => g.id !== graphicId);
     // Cues over a removed pool graphic have nothing left to drive — they go with it.
     if (show.cues?.length) show.cues = show.cues.filter((c) => c.sourceId !== graphicId);
+    dropGraphicColor(show, graphicId);
     pruneShowFolders(show);
     return true;
   });
@@ -1837,6 +1842,7 @@ export function removePlayoutItemChecked(showId: string, itemId: string): { show
     if (!show.playoutItems?.some((i) => i.id === itemId)) return false;
     show.playoutItems = show.playoutItems.filter((i) => i.id !== itemId);
     show.cues = (show.cues ?? []).filter((c) => c.sourceId !== itemId);
+    dropGraphicColor(show, itemId);
     pruneShowFolders(show);
     return true;
   });
@@ -3789,6 +3795,25 @@ export function setCueAccentColor(showId: string, cueId: string, color: string |
     else delete cue.accentColor;
     return true;
   });
+}
+/** The colour of every cue of one graphic or playout item (`sourceId`); null clears it. */
+export function setGraphicColor(showId: string, sourceId: string, color: string | null): Show[] {
+  return patchShow(showId, show => {
+    const colors = { ...show.graphicColors };
+    const value = accentColor(color);
+    if (colors[sourceId] === value) return false;
+    if (value) colors[sourceId] = value;
+    else delete colors[sourceId];
+    if (Object.keys(colors).length) show.graphicColors = colors;
+    else delete show.graphicColors;
+    return true;
+  });
+}
+function dropGraphicColor(show: Show, sourceId: string): void {
+  if (!show.graphicColors || !(sourceId in show.graphicColors)) return;
+  const { [sourceId]: _gone, ...rest } = show.graphicColors;
+  if (Object.keys(rest).length) show.graphicColors = rest;
+  else delete show.graphicColors;
 }
 export function setRundownColor(showId: string, key: string, color: string | null): Show[] {
   return patchShow(showId, show => {

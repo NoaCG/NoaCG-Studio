@@ -124,6 +124,11 @@ export function accentColor(value: unknown): string | undefined {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 const CHANNEL_COLORS = ['#7dd3fc', '#c4b5fd', '#5eead4', '#a5b4fc'];
+/** THE CUE'S COLOUR (#2302): the most specific level that is set wins - the cue's own, then its
+ *  graphic's (`Show.graphicColors`), then the channel's (`routeColor`). Highlight only, never air. */
+export function cueColor(cue: { accentColor?: string }, graphic: string | undefined, route: string): string {
+  return accentColor(cue.accentColor) ?? accentColor(graphic) ?? route;
+}
 export function routeColor(colors: RundownColors | undefined, channel?: number): string {
   const key = channel === undefined ? 'output' : `channel:${channel}`;
   return accentColor(colors?.[key]) ?? CHANNEL_COLORS[channel === undefined ? 0 : (Math.max(1, channel) - 1) % CHANNEL_COLORS.length];

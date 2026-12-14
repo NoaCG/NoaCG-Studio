@@ -352,7 +352,8 @@ test('shared route confirmation, highlights and palette remain independent of pl
   const current=await record(page,id);expect(current.cues!.filter(c=>c.accentColor==='#aabbcc')).toHaveLength(2);
   await page.getByTestId('control-area').getByRole('button',{name:'Reset to default',exact:true}).click();
   const fresh=await page.evaluate(async({id,item})=>(await __noacgImport('/src/model/shows.ts')).addShowCue(id,item).cueId!,{id,item:refs.item});expect((await record(page,id)).cues!.find(c=>c.id===fresh)?.accentColor).toBeUndefined();
-  const settings=await openSettings(page);await settings.getByTestId('rundown-colors').getByLabel('Channel 1 color').fill('#123456');await settings.getByTestId('playout-settings-close').click();expect(bridge.actions).toEqual([]);
+  await cue.getByTestId('cue-menu').click();await page.getByTestId('cue-actions-menu').getByLabel('Colour for all POSTER cues').fill('#123456');await page.keyboard.press('Escape');
+  await expect.poll(async()=> (await record(page,id)).graphicColors?.[refs.item]).toBe('#123456');expect(bridge.actions).toEqual([]);
   for(const theme of ['dark','light']){await page.emulateMedia({colorScheme:theme as 'dark'|'light'});await page.setViewportSize({width:1024,height:768});await page.screenshot({path:test.info().outputPath(`rundown-${theme}.png`)});}
 });
 

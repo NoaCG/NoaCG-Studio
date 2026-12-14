@@ -1,33 +1,47 @@
-import { accentColor, routeColor } from '../../model/outputSetup';
-import { setCueAccentColor, setRundownColor, type Show, type ShowCue } from '../../model/shows';
-import type { PlayoutSettings } from '../../control/playoutLink';
+import { accentColor } from '../../model/outputSetup';
+import { setCueAccentColor, setGraphicColor, setRundownColor, type Show, type ShowCue } from '../../model/shows';
 import { useDeferredEdits } from './useDeferredEdits';
 
-export function CueAccentControl({ show, cue, setShows, fallback, onPreview }: { show: Show; cue: ShowCue; setShows: (s: Show[]) => void; fallback: string; onPreview: (color: string | null) => void }) {
-  const custom = accentColor(cue.accentColor);
-  const edits = useDeferredEdits((key, value) => {
-    const [showId, cueId] = JSON.parse(key) as [string, string];
-    setShows(setCueAccentColor(showId, cueId, value));
-    onPreview(null);
+/** One colour of the rundown (#2302): a swatch that writes once per settled edit, and Reset while
+ *  this level has its own colour. `fallback` is what the level below would show. */
+function ColorRow({ label, aria, testid, resetLabel, own, fallback, write, onPreview }: {
+  label: string;
+  aria: string;
+  testid: string;
+  resetLabel: string;
+  own: string | undefined;
+  fallback: string;
+  write: (color: string | null) => void;
+  onPreview?: (color: string | null) => void;
+}) {
+  const edits = useDeferredEdits((_key, value) => {
+    write(value);
+    onPreview?.(null);
   });
-  const key = JSON.stringify([show.id, cue.id]);
-  return <div className="pd-cue-highlight-control" data-testid="cue-highlight">
-    <label>Highlight <input type="color" aria-label="Cue highlight color" value={edits.text(key, custom ?? fallback)} onChange={e => { edits.type(key, e.target.value); onPreview(e.target.value); }} onBlur={edits.flush} /></label>
-    <button disabled={!custom && !edits.dirty(key)} onClick={() => { edits.flush(); setShows(setCueAccentColor(show.id, cue.id, null)); }}>Reset to default</button>
+  const key = 'color';
+  return <div className="pd-cue-highlight-control" data-testid={testid}>
+    <label>{label} <input type="color" aria-label={aria} value={edits.text(key, own ?? fallback)} onChange={e => { edits.type(key, e.target.value); onPreview?.(e.target.value); }} onBlur={edits.flush} /></label>
+    <button disabled={!own && !edits.dirty(key)} onClick={() => { edits.flush(); write(null); }}>{resetLabel}</button>
   </div>;
 }
-/** One swatch per route: the NoaCG output, and each CasparCG channel while CasparCG is on. A route
- *  with its own colour offers Reset; nothing here needs explaining. */
-export default function RundownColors({ show, settings, casparOn, setShows }: { show: Show; settings: PlayoutSettings; casparOn: boolean; setShows: (s: Show[]) => void }) {
-  const edits = useDeferredEdits((key, value) => {
-    const [showId, route] = JSON.parse(key) as [string, string];
-    setShows(setRundownColor(showId, route, value));
-  });
-  const routes = [{ key: 'output', label: 'NoaCG output', channel: undefined }, ...(casparOn ? settings.channels.map(c => ({ key: `channel:${c.channel}`, label: `Channel ${c.channel}`, channel: c.channel })) : [])];
-  return <div className="pd-rundown-colors" data-testid="rundown-colors">
-    {routes.map(r => <div className="pd-cue-highlight-control" key={r.key}>
-      <label>{r.label} <input type="color" aria-label={`${r.label} color`} value={edits.text(JSON.stringify([show.id, r.key]), routeColor(show.rundownColors, r.channel))} onChange={e => edits.type(JSON.stringify([show.id, r.key]), e.target.value)} onBlur={edits.flush} /></label>
-      {show.rundownColors?.[r.key] && <button onClick={() => { edits.flush(); setShows(setRundownColor(show.id, r.key, null)); }}>Reset</button>}
-    </div>)}
-  </div>;
+
+/** The cue's own colour: the override for the one special cue. */
+export function CueAccentControl({ show, cue, setShows, fallback, onPreview }: { show: Show; cue: ShowCue; setShows: (s: Show[]) => void; fallback: string; onPreview: (color: string | null) => void }) {
+  return <ColorRow key={`${show.id}:${cue.id}`} label="Colour for this cue" aria="Cue highlight color" testid="cue-highlight" resetLabel="Reset to default"
+    own={accentColor(cue.accentColor)} fallback={fallback} onPreview={onPreview}
+    write={color => setShows(setCueAccentColor(show.id, cue.id, color))} />;
+}
+
+/** Every cue of one graphic (or server item), unless a cue sets its own. */
+export function GraphicColorControl({ show, sourceId, name, setShows, fallback }: { show: Show; sourceId: string; name: string; setShows: (s: Show[]) => void; fallback: string }) {
+  return <ColorRow key={`${show.id}:${sourceId}`} label={`Colour for all ${name} cues`} aria={`Colour for all ${name} cues`} testid="graphic-color" resetLabel="Reset"
+    own={accentColor(show.graphicColors?.[sourceId])} fallback={fallback}
+    write={color => setShows(setGraphicColor(show.id, sourceId, color))} />;
+}
+
+/** A route's colour (`rundownColors`, `output` or `channel:<n>`), from its chip in the legend. */
+export function RouteColorControl({ show, route, name, setShows, fallback }: { show: Show; route: string; name: string; setShows: (s: Show[]) => void; fallback: string }) {
+  return <ColorRow key={`${show.id}:${route}`} label={name} aria={`${name} color`} testid="route-color" resetLabel="Reset"
+    own={accentColor(show.rundownColors?.[route])} fallback={fallback}
+    write={color => setShows(setRundownColor(show.id, route, color))} />;
 }
