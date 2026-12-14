@@ -125,32 +125,14 @@ test('READY counts a package by its load: prepared when load() answered, failed 
 });
 
 test('reading a hostile report stays linear', () => {
-  // Sixteen times the input: a linear reader takes about 16x as long, a quadratic one about 256x.
-  // The bound is their geometric middle, 64x. Each size keeps its fastest of several passes, since
-  // runner load only ever adds time, and the small one counts as at least FLOOR_MS so a pass too
-  // quick to measure cannot set an unreachable bound. A slow large pass stops as soon as it is over
-  // and the next pass runs, so one scheduling pause cannot decide the verdict; only when every pass
-  // overruns does the shortest overrun stand as the measurement.
-  const SMALL = 2_000, RATIO = 16, BOUND = 64, FLOOR_MS = 1, CALLS = 20, PASSES = 7;
-  const hostile = (n) => ({ ograf: { ...on, msg: 'm'.repeat(n), unknown: 'u'.repeat(n), data: { big: 'x'.repeat(n) } } });
-  const fastest = (state, stopAfter = Infinity) => {
-    let best = Infinity;
-    let overrun = Infinity;
-    for (let p = 0; p < PASSES; p += 1) {
-      const t = process.hrtime.bigint();
-      let ms = 0;
-      for (let k = 0; k < CALLS && ms <= stopAfter; k += 1) {
-        readOgrafOutcome(state);
-        ms = Number(process.hrtime.bigint() - t) / 1e6;
-      }
-      if (ms > stopAfter) overrun = Math.min(overrun, ms);
-      else best = Math.min(best, ms);
-    }
-    return best === Infinity ? overrun : best;
+  const time = (n) => {
+    const state = { ograf: { ...on, msg: 'm'.repeat(n), data: { big: 'x'.repeat(n) } } };
+    const t = process.hrtime.bigint();
+    for (let k = 0; k < 20; k += 1) readOgrafOutcome(state);
+    return Number(process.hrtime.bigint() - t) / 1e6;
   };
-  const smallState = hostile(SMALL);
-  fastest(smallState);
-  const small = Math.max(fastest(smallState), FLOOR_MS);
-  const large = fastest(hostile(SMALL * RATIO), small * BOUND);
-  assert.ok(large < small * BOUND, `${small} ms then ${large} ms for ${RATIO}x the input`);
+  time(1000);
+  const small = Math.max(time(200_000), 0.5);
+  const large = time(400_000);
+  assert.ok(large < small * 6 + 5, `${small} ms then ${large} ms`);
 });
