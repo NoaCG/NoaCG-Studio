@@ -73,9 +73,6 @@ export function readNoacgVendorBlock(manifest: Record<string, unknown>): NoacgVe
     ...(source ? { source } : {}),
     sourceHash: typeof v.sourceHash === 'string' ? v.sourceHash : '',
     generator: typeof v.generator === 'string' ? v.generator : '',
-    ...(isRecord(v.playout) && typeof v.playout.playlayer === 'string' && typeof v.playout.webplayout === 'string'
-      ? { playout: { playlayer: v.playout.playlayer, webplayout: v.playout.webplayout } }
-      : {}),
   };
 }
 

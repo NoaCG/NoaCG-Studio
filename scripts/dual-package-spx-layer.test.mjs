@@ -15,7 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -35,7 +35,11 @@ async function load(entries) {
     code = code.replaceAll('from "jszip"', `from ${JSON.stringify(import.meta.resolve('jszip'))}`);
     writeFileSync(path.join(dir, chunk.fileName), code);
   }
-  return Promise.all(input.map((e) => import(path.join(dir, output.find((c) => c.isEntry && c.facadeModuleId === e).fileName))));
+  try {
+    return await Promise.all(input.map((e) => import(path.join(dir, output.find((c) => c.isEntry && c.facadeModuleId === e).fileName))));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const [R, I, D, S] = await load([
