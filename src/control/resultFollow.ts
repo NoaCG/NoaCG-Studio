@@ -19,14 +19,18 @@
 // browser's tabs, the one holding the production's lock, which a tab out of view hands to one in
 // view (control/webLockLead.ts `handOffLead`), since a background tab's timers are slowed; of the
 // browsers, the one `followSends` picks from the production's Presence. A send that did not land is
-// tried again on the next reading, and a reading with fewer votes than one already sent is never
-// sent, so the counts on air do not step back to an older reading.
+// tried again on the next reading. Each send carries its round and total (./voteMark.ts): a reading
+// with fewer votes than this page has shown, or than any page has sent to the layer as far as this
+// page has heard, is not sent, so the counts on air do not step back to an older reading.
 //
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
 import type { Show } from '../model/shows';
 import type { StorePart } from './storePart';
+import type { VoteMark } from './voteMark';
 import { storePart } from './storePart.ts';
+import { handOffLead } from './webLockLead.ts';
+import type { Lead } from './bridgeWatch';
 import { pollFieldMap, resultCueMap, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
@@ -63,8 +67,11 @@ export interface ResultFollowIo {
   onAir: (cueId: string) => string | null;
   /** Whether this page is the one in this browser that sends the counts to air. */
   airs: () => boolean;
-  /** Send `values` to the cue on air as a fields-only update; true once it reached the output. */
-  air: (cueId: string, values: Record<string, string>) => Promise<boolean>;
+  /** Send `values` to the cue on air as a fields-only update, with the round and its vote total;
+   *  true once it reached the output. */
+  air: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
+  /** After each reading, its send included (`createFollowLead` `look`). */
+  read?: () => void;
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (handle: unknown) => void;
 }
@@ -119,12 +126,51 @@ export interface FollowPeer {
  * no page anywhere offers, so the counts keep moving when every operator's tab is in the
  * background. Presence that has not joined lists nobody, and each browser's holder sends, as before.
  * Every page reads the same entries, so they agree on one, but for the moment an entry takes to
- * reach the others; the vote-total guard keeps that moment from stepping the counts back.
+ * reach the others. Meanwhile no page sends fewer votes than it has sent or heard sent to the layer
+ * (graphicVerbs.ts `followFigures`), so a page taking over does not step the counts back.
  */
 export function followSends(self: { id: string; holds: boolean; offers: boolean }, others: readonly FollowPeer[]): boolean {
   if (!self.holds) return false;
   const offering = others.filter((p) => p.surface === 'production' && p.fol === 1 && p.id !== self.id);
   return self.offers ? offering.every((p) => p.id > self.id) : offering.length === 0;
+}
+
+export interface FollowLeadIo {
+  /** Ask for the production's lock in this browser (webLockLead.ts), calling `granted` on its grant. */
+  ask: (granted: () => void) => Lead;
+  hidden: () => boolean;
+  /** Run on every visibility change; returns the unsubscribe. */
+  onVisibility: (run: () => void) => () => void;
+  /** This page's Presence id, and the other pages on the production's live topic. */
+  id: () => string;
+  others: () => readonly FollowPeer[];
+  /** Whether this page offers (announced on Presence as `fol`). */
+  offered: (offers: boolean) => void;
+}
+
+/** THE SENDER CHOICE'S LIFETIME (#3467): the lock, handed to a tab in view, and the offer, announced
+ *  at the grant, at each visibility change and after each reading (`look`). */
+export function createFollowLead(io: FollowLeadIo): { sends: () => boolean; look: () => void; dispose: () => void } {
+  // A grant can run while the lead is still being made (a lock manager that grants at once).
+  let lead: ReturnType<typeof handOffLead> | null = null;
+  const holds = () => !!lead?.held();
+  const offers = () => holds() && !io.hidden();
+  const tell = () => io.offered(offers());
+  lead = handOffLead(io.ask, io.hidden, tell);
+  const look = () => {
+    lead?.offer();
+    tell();
+  };
+  const stop = io.onVisibility(look);
+  return {
+    sends: () => followSends({ id: io.id(), holds: holds(), offers: offers() }, io.others()),
+    look,
+    dispose: () => {
+      stop();
+      lead?.release();
+      io.offered(false);
+    },
+  };
 }
 
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
@@ -196,7 +242,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       return true;
     }
     if (io.airs() && !same(aired.get(target.cueId), values)) {
-      const landed = await io.air(target.cueId, values).catch(() => false);
+      const landed = await io.air(target.cueId, values, { round: target.round.id, total: tally.total }).catch(() => false);
       if (landed && alive) aired.set(target.cueId, values);
     }
     return true;
@@ -217,6 +263,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
   const finish = (live: boolean) => {
     running = false;
     if (!alive) return;
+    io.read?.();
     if (again) {
       again = false;
       poke();

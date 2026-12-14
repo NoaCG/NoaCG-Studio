@@ -98,7 +98,7 @@ import { createServerPlayoutStore, type ServerPlayoutStore } from '../../control
 import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type PlayoutSession } from '../../control/playoutSession';
 import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueText } from '../../control/cueDraft';
 import { storePart, type StorePart } from '../../control/storePart';
-import { createResultFollow, followSends, type FollowFigures } from '../../control/resultFollow';
+import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -117,7 +117,7 @@ import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../co
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
-import { handOffLead, webLockLead } from '../../control/webLockLead';
+import { webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
@@ -3450,25 +3450,26 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   followOperators.current = livePresence.operators;
   useEffect(() => {
     if (!messages || !followShowId) return;
-    const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    const lead = handOffLead(() => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, `noacg-result-follow-${followShowId}`), hidden);
-    const offers = () => lead.held() && !hidden();
-    const looked = () => {
-      lead.offer();
-      setFollowOffers(offers());
-    };
-    document.addEventListener('visibilitychange', looked);
+    const lead = createFollowLead({
+      ask: (granted) => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, `noacg-result-follow-${followShowId}`, granted),
+      hidden: () => document.visibilityState === 'hidden',
+      onVisibility: (run) => {
+        document.addEventListener('visibilitychange', run);
+        return () => document.removeEventListener('visibilitychange', run);
+      },
+      id: liveInstanceId,
+      others: () => followOperators.current,
+      offered: setFollowOffers,
+    });
     const follow = createResultFollow(
       {
-        rounds: () => {
-          looked();
-          return messages.rounds();
-        },
+        rounds: () => messages.rounds(),
         tally: (roundId) => messages.tally(roundId),
         show: () => latestShow.current ?? null,
         onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
-        airs: () => !verbSender.current?.published || followSends({ id: liveInstanceId(), holds: lead.held(), offers: offers() }, followOperators.current),
-        air: (cueId, values) => verbs.followFigures(cueId, values),
+        airs: () => !verbSender.current?.published || lead.sends(),
+        air: (cueId, values, mark) => verbs.followFigures(cueId, values, mark),
+        read: lead.look,
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
       },
@@ -3478,9 +3479,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     return () => {
       off();
       follow.dispose();
-      document.removeEventListener('visibilitychange', looked);
-      lead.release();
-      setFollowOffers(false);
+      lead.dispose();
       followPart.set({});
     };
   }, [messages, followShowId, session, verbs, followPart]);

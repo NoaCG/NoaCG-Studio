@@ -17,6 +17,8 @@ const { withLiveCue } = await import('../src/control/liveCue.ts');
 const { OGRAF_STANDARD } = await import('../src/model/ografTyped.ts');
 const { beginBootRead } = await import('../src/control/sessionWire.ts');
 const { MIN_ATTEMPT_MS, RESEND_WINDOW_MS } = await import('../src/control/failedSends.ts');
+/** A vote follow's mark: its round and vote total (#3467). */
+const VOTE = { round: 'r1', total: 3 };
 
 /** A promise the test settles. */
 function held() {
@@ -4483,22 +4485,22 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   const cue = graphicCue('v1', 'Score', { f0: 'Encore?', f1: 'Yes | 0\nNo | 0', f2: '0 votes · voting open', f3: 'open' });
   const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1', 'f2', 'f3'] }, bound: { Score: { f2: 'vote/count' } }, ioWith: { now: () => clock } });
   r.page.cueById = (id) => (id === 'v1' ? cue : undefined);
-  const going = r.verbs.followFigures('v1', { f0: 'Not a figure', f1: 'Yes | 2\nNo | 1', f2: '3 votes · voting open' });
+  const going = r.verbs.followFigures('v1', { f0: 'Not a figure', f1: 'Yes | 2\nNo | 1', f2: '3 votes · voting open' }, VOTE);
   await settle();
   // Only the board's figures, and never a bound one; no event goes with it.
-  assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 2\nNo | 1' }, vote: 1 } }]]);
+  assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 2\nNo | 1' }, vote: VOTE } }]]);
   // While it is out, another reading does not queue behind it.
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }), false);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }, VOTE), false);
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.equal(await going, true);
   assert.deepEqual(r.notes, [], 'quiet');
 
   // Not on air here, or another cue on its layer: nothing is sent.
-  assert.equal(await r.verbs.followFigures('v2', { f1: 'Yes | 9' }), false);
+  assert.equal(await r.verbs.followFigures('v2', { f1: 'Yes | 9' }, VOTE), false);
   assert.equal(r.sends.length, 1);
 
   // A failed send says so to the follow, which tries again.
-  const failing = r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' });
+  const failing = r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }, VOTE);
   await settle();
   r.sends[1].answer.reject(new Error('down'));
   assert.equal(await failing, false);
@@ -4509,7 +4511,7 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   r.sends[2].answer.resolve({ ...noneLeft });
   await pressing;
   clock += 60_000;
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }), false);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }, VOTE), false);
   assert.equal(r.sends.length, 3);
 
   // A new Take hands the figures back to the vote, once its entrance has played.
@@ -4517,9 +4519,9 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   await settle();
   r.sends[3].answer.resolve({ ...noneLeft });
   await taking;
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }), false, 'inside the entrance');
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }, VOTE), false, 'inside the entrance');
   clock += 2_000;
-  const after = r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' });
+  const after = r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }, VOTE);
   await settle();
   assert.equal(r.sends.length, 5);
   r.sends[4].answer.resolve({ ...noneLeft });
@@ -4528,8 +4530,31 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   // A cue with typed data is never sent native figures.
   const typed = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, typedAiring: ['Score'] });
   typed.page.cueById = () => cue;
-  assert.equal(await typed.verbs.followFigures('v1', { f1: 'Yes | 1' }), false);
+  assert.equal(await typed.verbs.followFigures('v1', { f1: 'Yes | 1' }, VOTE), false);
   assert.equal(typed.sends.length, 0);
+});
+
+test("a page that starts sending a vote's counts never sends fewer votes than the layer was sent, by it or another screen (#3467)", async () => {
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] } });
+  r.page.cueById = () => cue;
+  // Another operator's page sent 8 votes; its row is heard here.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 5\nNo | 3' }, vote: { round: 'r1', total: 8 } } }], () => false);
+  // This page takes over with a reading that started before the 8: it is not sent.
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 3' }, { round: 'r1', total: 7 }), false);
+  assert.equal(r.sends.length, 0);
+  // The same count, or more, goes; and so does a new round's first count.
+  const same = r.verbs.followFigures('v1', { f1: 'Yes | 5\nNo | 3' }, { round: 'r1', total: 8 });
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await same, true);
+  const fresh = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, { round: 'r2', total: 1 });
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal(await fresh, true);
+  // Its own landed send counts too: an older reading of r2 after it is not sent.
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 0\nNo | 0' }, { round: 'r2', total: 0 }), false);
+  assert.equal(r.sends.length, 2);
 });
 
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {
@@ -4540,15 +4565,15 @@ test("a board moved or taken on another screen stops or restarts a vote's counts
   // Show result pressed in another tab, heard here: the counts stop.
   r.verbs.heard([{ graphic: 'Score', msg: { t: 'event', event: 'result' } }], () => false);
   clock += 60_000;
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE), false);
   // One already applied here (this page's own echo) is not folded twice.
   r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => true);
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE), false);
   // A Take heard from another screen hands the figures back, after its entrance.
   r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false, 'inside the entrance');
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE), false, 'inside the entrance');
   clock += 2_000;
-  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' });
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE);
   await settle();
   assert.equal(r.sends.length, 1);
   r.sends[0].answer.resolve({ ...noneLeft });
