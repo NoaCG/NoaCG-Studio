@@ -289,7 +289,8 @@ begin
 
     -- The add to the split record.
     perform set_config('request.headers', '', true);
-    if public.team_designs_on() then
+    -- The switch as team_designs_on reads it, read here and never written.
+    if coalesce((select (s.value ->> 'on')::boolean from public.system_settings s where s.key = 'team_designs'), false) then
       v_answer := public.agent_deliver_into_team_production(v_owner, null, v_op2, v_hash,
         jsonb_build_array(jsonb_build_object('id', v_b, 'name', '0147 self-check B', 'body', jsonb_build_object('id', v_b))),
         jsonb_build_object('id', v_p, 'expected', to_jsonb(v_at)#>>'{}', 'updatedAt', '2026-12-01T10:00:00.002Z',
