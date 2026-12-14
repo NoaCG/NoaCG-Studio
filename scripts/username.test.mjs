@@ -48,3 +48,11 @@ test('the migration is additive and off the live path, which 0148 joins later', 
   assert.deepEqual(verdict.findings, []);
   assert.equal(verdict.livePath.is, false);
 });
+
+test('0148 declares usernames live-path as an add, and passes every gate', () => {
+  const declared = readFileSync(new URL('../supabase/migrations/0148_usernames_live_path.sql', import.meta.url), 'utf8');
+  const verdict = classifyMigration('0148', 'usernames_live_path', declared);
+  assert.deepEqual(verdict.findings, []);
+  assert.equal(verdict.livePath.kind, 'add');
+  assert.deepEqual(verdict.livePath.statements.flatMap((s) => s.names), ['usernames']);
+});

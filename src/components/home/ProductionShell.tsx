@@ -123,12 +123,12 @@ export default function ProductionShell({
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
-  // Teammates by the username each chose, as Home names them (#3283).
-  const members = useNamedMembers(teamState.members);
   // A TEAM production says so in the header: its team's chip (the door to the team), who saved
   // it last, and whether this tab's own edit has reached the server yet (TEAMS_PLAN §6).
   const team = show.teamId ? teamState.teams.find((t) => t.id === show.teamId) ?? null : null;
   const head = teamState.heads[show.id];
+  // This team's members by the username each chose, as Home names them (#3283); none off a team.
+  const members = useNamedMembers(teamState.members.filter((m) => m.teamId === show.teamId));
   const saving = teamState.saving[show.id];
   const teamNote = teamState.notes[show.id];
   // A personal production another device of this account saved meanwhile (backend/sync.ts, #2562).

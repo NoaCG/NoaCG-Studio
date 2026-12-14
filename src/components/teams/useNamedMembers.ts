@@ -6,18 +6,21 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TeamMember } from '../../backend/teams';
 import { namedMembers, usernamesOf } from '../../backend/username';
 
-/** `members` with usernames applied. Asked again whenever the team store refreshes its members;
- *  the last answer stays applied while it asks. */
+/** `members` with usernames applied. Asked again whenever the set of members changes; the last
+ *  answer stays applied while it asks. */
 export function useNamedMembers(members: TeamMember[]): TeamMember[] {
   const [usernames, setUsernames] = useState<Map<string, string>>(() => new Map());
+  // The team store hands over a new array on every poll; the read is asked again only when the
+  // set of members changes, so a page held open through a show is not reading every 15 s.
+  const ids = [...new Set(members.map((m) => m.userId))].sort().join(',');
   useEffect(() => {
     let current = true;
-    void usernamesOf(members.map((m) => m.userId)).then((answer) => {
+    void usernamesOf(ids ? ids.split(',') : []).then((answer) => {
       if (current) setUsernames(answer);
     });
     return () => {
       current = false;
     };
-  }, [members]);
+  }, [ids]);
   return useMemo(() => namedMembers(members, usernames), [members, usernames]);
 }

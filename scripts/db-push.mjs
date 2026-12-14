@@ -1611,6 +1611,7 @@ function checkoutTablesBefore(version) {
  * (0148 for `usernames`, created by 0141). The file that created it was off the live path when it
  * shipped and stays so: it does not count that table. Every other file on the table counts it as
  * usual, and with no declaring file the creating one counts it too, so the declaration is owed.
+ * Files before FIRST_LIVE_SAFE_MIGRATION keep their class as it was.
  *
  * Returns each client table's join: the first of `migrations` that declares the live-path class
  * and names it.
@@ -1655,7 +1656,8 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   const header = livePathKind(text);
   // A table this file creates and a later file declares live (liveJoins) is not live here.
   const joined = joins ?? checkoutLiveJoins();
-  const joinsLater = (n) => created.has(n) && joined.has(n) && version < joined.get(n);
+  // Older files keep their class: the hold counts both halves there (livePathProblem).
+  const joinsLater = (n) => version >= FIRST_LIVE_SAFE_MIGRATION && created.has(n) && joined.has(n) && version < joined.get(n);
   const livePath = {
     declared: header?.what ?? null,
     kind: header?.kind ?? null,
