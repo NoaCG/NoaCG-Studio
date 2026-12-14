@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
-import { alignWidth, roomsOf, type RoomAlign, type RoomLine } from './stageRoom';
+import { drawnStep, roomAlignOf, roomsOf, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
@@ -40,13 +40,14 @@ import type { FillLayer } from './fieldAutoMap';
  * so a line is measured in the face and the WEIGHT it airs in. Illustrator names a face
  * "Archivo-Bold" and states no weight, and the template pins that name to the one weight it
  * states; a stage without the rule measured that text in a fallback face, and every width, centre
- * and room read off it was another font's. Served from the app's own `/fonts/` (`base`). A
- * fetched or uploaded face is left out: it is registered with the document under the same name
- * when it arrives (`registerAppFont`), and its asset path is not served here.
+ * and room read off it was another font's. Served from the app's own `/fonts/` (`base`). A bundled
+ * face wins where one resolves, as in `svgFontCss`. A fetched or uploaded face with none is left
+ * out: it is registered with the document under its name when it arrives (`registerAppFont`),
+ * and its asset path is not served here.
  */
 export function stageFontCss(fonts: SvgFontDraft[], base = '/fonts/'): string {
   const bundled = fonts
-    .filter((f) => f.fontId && !f.customFont)
+    .filter((f) => f.fontId)
     .map((f) => ({ family: f.family, fontId: f.fontId ?? undefined, ...(f.weight !== null ? { weight: f.weight } : {}) }));
   if (!bundled.length) return '';
   return svgFontCss({ fonts: bundled } as Pick<DesignSvg, 'fonts'> as DesignSvg).replace(/url\("fonts\//g, `url("${base}`);
@@ -747,7 +748,7 @@ interface FitParts {
   mirrorInsetY: number;
 }
 
-function fitParts(stage: HTMLElement, textId: string, boxId: string): FitParts | null {
+function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: SaidAlign, setBox = false): FitParts | null {
   const textEl = markerEl(stage, textId) as SVGGraphicsElement | null;
   const boxEl = markerEl(stage, boxId) as SVGGraphicsElement | null;
   if (!textEl?.getBBox || !textEl.getScreenCTM || !boxEl?.getBBox || !boxEl.getScreenCTM) return null;
@@ -788,25 +789,24 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string): FitParts |
   const r = textEl.getBoundingClientRect();
   const b = boxEl.getBoundingClientRect();
   const trim = emTrim(textEl);
-  const loose = !(b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + trim + 1 && b.bottom >= r.bottom - trim - 1
+  const loose = !setBox && !(b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + trim + 1 && b.bottom >= r.bottom - trim - 1
     && b.width * b.height > r.width * r.height);
-  // The runtime's own words for the alignment, and where the line grows from sideways: a
-  // centred line snaps to the box's middle when it was drawn there, an end line grows from its
-  // drawn right edge, a start line from where it stands (`svgAlignOf`).
+  // How the runtime aligns it and where it grows from, the author's own answer included
+  // (`svgAlignOf`), so the room drawn is the room that airs whatever the grid says.
   const word = { left: 'start', centred: 'middle', right: 'end' } as const;
-  const h = word[align.h];
-  const anchor = h === 'end' ? own.x + own.width : h === 'middle' ? (align.h === placed ? boxCx : cx) : null;
-  const local = { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
-  const roomAlign: RoomAlign = {
-    h,
-    v: align.v,
-    box: local,
+  const roomAlign = roomAlignOf({
+    stated: stated === 'middle' || stated === 'end' || stated === 'start' ? stated : null,
+    placed: word[placed],
+    placedV: align.v,
+    own,
+    box: { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height },
     band,
-    anchor,
-    width: alignWidth(h, anchor, local, own, type, svgFitValueOf(textEl)),
-    boxCy: loose ? cy : boxCy,
+    type,
+    value: svgFitValueOf(textEl),
     loose,
-  };
+    step: drawnStep(textEl),
+    said,
+  });
   /** The margin kept on one axis: the tighter of the two gaps, and no wider than the typographic
    *  one where that axis is centring rather than margin. `cap` is null on an axis where the gap
    *  really is a margin, and the mirror is the whole answer. */
@@ -857,15 +857,22 @@ export function boxFitsOf(
   stage: HTMLElement,
   pairs: [string, string][],
   boundIds: string[],
-  skip: (o: Element) => boolean = () => false,
+  opts: {
+    /** Layers the built graphic will not draw, so they bound nothing. */
+    skip?: (o: Element) => boolean;
+    /** What the author declared per line on the grid, which the runtime aligns by. */
+    said?: Record<string, SaidAlign>;
+    /** Lines whose box the author set rather than the geometry found. */
+    setBoxes?: Set<string>;
+  } = {},
 ): Record<string, BoxFit> {
   const parts = new Map<string, FitParts>();
   for (const [lineId, boxId] of pairs) {
-    const p = fitParts(stage, lineId, boxId);
+    const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false);
     if (p) parts.set(lineId, p);
   }
   const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el);
-  const rooms = roomsOf(stage, [...parts.values()].map((p) => p.line), bound, skip);
+  const rooms = roomsOf(stage, [...parts.values()].map((p) => p.line), bound, opts.skip);
   const out: Record<string, BoxFit> = {};
   for (const [lineId, p] of parts) {
     const room = rooms.get(p.line.el);

@@ -39,6 +39,8 @@ export interface RoomAlign {
   boxCy: number;
   /** Found by the loose sits-on test rather than held outright (`svgFitLoose`). */
   loose: boolean;
+  /** How far a line the author sent to its box's top or bottom stands from where it was drawn. */
+  stand: number;
 }
 
 /** What one line is measured as. `el` and `boxEl` are on the step's stage. */
@@ -88,7 +90,7 @@ function blockWidth(el: SVGGraphicsElement): number {
 }
 
 /** The leading the designer drew between a block's first two lines (`svgFitStep`), or 0. */
-function drawnStep(el: Element): number {
+export function drawnStep(el: Element): number {
   const kids = [...el.children];
   if (!kids.length || !kids[0].hasAttribute(SVG_WRAPPED_LINE_ATTR)) return 0;
   let prevY: number | null = null;
@@ -249,6 +251,13 @@ export function roomsOf(
   for (const { el, boxEl, align } of lines) {
     const box = rectOf(el);
     if (!(box.width > 0)) continue;
+    // An OUTLINED row airs as a placed line, whose room is its own slot: one line, the width it
+    // was drawn at (`svgFitSlot`), never wrapping.
+    if (!(el instanceof SVGTextContentElement)) {
+      const own = el.getBBox();
+      out.set(el, { width: own.width, height: own.height, top: own.y, penned: false });
+      continue;
+    }
     const scale = 1 / frameScale(el);
     const panel = rectOf(boxEl);
     const own = el.getBBox();
@@ -284,7 +293,9 @@ export function roomsOf(
       }
     }
     room.height = Math.max(box.height * scale, (ceiling(root, el, panel, panelTopPad(panel, bound), align.loose, skip) - box.top) * scale);
-    room.top = own.y;
+    // A line the author sent to an edge stands the snap away from where it was drawn.
+    room.height = Math.max(box.height * scale, room.height - align.stand);
+    room.top = own.y + align.stand;
     const band = align.band;
     if (align.v !== 'top') {
       const half = (drawnStep(el) || size * SVG_LINE_HEIGHT) / 2;
@@ -326,24 +337,84 @@ export function roomsOf(
   return out;
 }
 
-/** `align.width` for a middle or end line (`svgAlignOf`): the box's own inside, spent from the
- *  anchor, with the margin the designer left - or half the type where the line is centred. */
-export function alignWidth(
-  h: RoomAlign['h'],
-  anchor: number | null,
-  box: RoomAlign['box'],
-  own: DOMRect,
-  type: number,
-  value: string,
-): number {
-  if (anchor == null) return 0;
-  const reach = (m: number) =>
-    h === 'middle' ? 2 * Math.min(anchor - (box.left + m), (box.right - m) - anchor) : h === 'end' ? anchor - (box.left + m) : (box.right - m) - anchor;
+/** What the author said about a line (`NOACG_LAYOUT.lines`, `svgSaidAlign`), or nothing. */
+export interface SaidAlign {
+  h?: RoomAlign['h'];
+  v?: RoomAlign['v'];
+  nudge?: boolean;
+}
+
+/**
+ * HOW THE RUNTIME ALIGNS ONE LINE IN ITS BOX (`svgAlignOf`), in the line's own units: the anchor
+ * a longer value grows from, the room the box gives it sideways, the middle a centred block is put
+ * on, and how far a line the author sent to an edge stands from where it was drawn. `stated` is
+ * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band.
+ */
+export function roomAlignOf(p: {
+  stated: RoomAlign['h'] | null;
+  placed: RoomAlign['h'];
+  placedV: RoomAlign['v'];
+  own: DOMRect;
+  box: RoomAlign['box'];
+  band: RoomAlign['band'];
+  type: number;
+  value: string;
+  loose: boolean;
+  step: number;
+  said?: SaidAlign;
+}): RoomAlign {
+  const { own, box, band, type, said } = p;
+  const read = p.stated ?? p.placed;
+  const h = said?.h ?? read;
+  const v = said?.v ?? p.placedV;
+  const keepNudge = !!said?.nudge;
+  const landmark = !!said?.h && said.h !== read;
+  const halfType = type * 0.5;
   const pad = Math.min(own.x - box.left, box.right - (own.x + own.width));
-  let width = pad > 0 ? reach(pad) : 0;
-  if (h === 'middle') {
-    const open = reach(isSvgFigure(value) ? 0 : type * 0.5);
-    if (open > width) width = open;
+  const cx = own.x + own.width / 2;
+  const cy = own.y + own.height / 2;
+  const boxCx = (box.left + box.right) / 2;
+  const reach = (anchor: number, m: number) =>
+    h === 'middle' ? 2 * Math.min(anchor - (box.left + m), (box.right - m) - anchor) : h === 'end' ? anchor - (box.left + m) : (box.right - m) - anchor;
+  let anchor: number | null = null;
+  if (landmark) {
+    const side = p.placed === 'middle' ? halfType : Math.max(0, pad);
+    anchor = h === 'middle' ? boxCx : h === 'end' ? box.right - side : box.left + side;
+  } else if (h !== 'start') {
+    anchor = h === 'end' ? own.x + own.width : h === p.placed ? boxCx : cx;
   }
-  return width;
+  let width = 0;
+  if (anchor != null) {
+    const nudge = own.x + (h === 'middle' ? own.width / 2 : h === 'end' ? own.width : 0) - anchor;
+    if (keepNudge) anchor += nudge;
+    if (pad > 0) width = reach(anchor, pad);
+    if (h === 'middle' || (landmark && p.placed === 'middle')) {
+      const open = reach(anchor, isSvgFigure(p.value) ? 0 : halfType);
+      if (open > width) width = open;
+    }
+  }
+  // Where the block's centre goes: the band's middle for a middle line, the other edge for a line
+  // the author sent there, else where it was drawn.
+  let target: number | null = null;
+  if (v === 'middle') target = (band.top + band.bottom) / 2;
+  else if (v !== p.placedV) {
+    const gap = p.placedV === 'middle'
+      ? (p.step || type * SVG_LINE_HEIGHT) / 2
+      : Math.max(0, Math.min(own.y - band.top, band.bottom - (own.y + own.height)));
+    target = v === 'top' ? band.top + gap + own.height / 2 : band.bottom - gap - own.height / 2;
+  }
+  // A line hanging over its bar's edge stays at the height it was drawn, as a kept nudge does.
+  const keepY = keepNudge || (p.loose && !said?.v);
+  const snapY = target == null || keepY ? 0 : target - cy;
+  return {
+    h,
+    v,
+    box,
+    band,
+    anchor,
+    width,
+    boxCy: keepY ? cy : (band.top + band.bottom) / 2,
+    loose: p.loose,
+    stand: v !== 'middle' ? snapY : 0,
+  };
 }

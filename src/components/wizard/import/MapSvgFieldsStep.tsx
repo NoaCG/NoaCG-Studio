@@ -31,6 +31,7 @@ import {
   type FillLayer,
 } from './fieldAutoMap';
 import { SVG_CANDIDATE_ATTR } from '../../../assets/svgImport';
+import type { SaidAlign } from './stageRoom';
 import { svgMarkupWithAreas, type SvgArea } from '../../../assets/svgAreas';
 import FontsSection from './FontsSection';
 import BehaviourSection from './BehaviourSection';
@@ -430,6 +431,13 @@ export default function MapSvgFieldsStep({
     ...draft.svgOutlines.filter((f) => f.box).map((f) => f.candidateId),
   ].join('|');
   const allMarkerIds = useMemo(() => (allLineKey ? allLineKey.split('|') : []), [allLineKey]);
+  // What the author declared on each row's grid, which the runtime aligns that line by - so the
+  // room the preview draws follows the grid (`svgSaidAlign`).
+  const saidAlignKey = JSON.stringify(
+    draft.svgFields
+      .filter((f) => f.align || f.keepNudge)
+      .map((f) => [f.candidateId, { ...(f.align ?? {}), ...(f.keepNudge ? { nudge: true } : {}) }]),
+  );
   // The rows the built graphic will not draw at all (`takenOff`): they bound no other line's room.
   const goneKey = draft.svgFields
     .filter((f) => takenOff(f, pollDrivenLayers(draft.svgBehaviour)))
@@ -586,11 +594,17 @@ export default function MapSvgFieldsStep({
       return !!id && gone.has(id);
     };
     setRoomBoxOfRow(holders);
-    setBoxFits(boxFitsOf(stage, Object.entries(holders), boundMarkerIds, skip));
+    setBoxFits(
+      boxFitsOf(stage, Object.entries(holders), boundMarkerIds, {
+        skip,
+        said: Object.fromEntries(JSON.parse(saidAlignKey) as [string, SaidAlign][]),
+        setBoxes: new Set(said.keys()),
+      }),
+    );
     // Asked with the line's HOLDER, a backplate included: that is the room the runtime wraps into,
     // even though the checklist does not group by a backplate.
     setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds))));
-  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup, goneKey]);
+  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup, goneKey, saidAlignKey]);
 
   // ── WHERE EVERY LAYER SITS, FOR THE UNMATCHED COUNT (fieldAutoMap.ts, `isPlate`) ──
   // The notice says how many layers nothing is using, and without geometry it counts the board's

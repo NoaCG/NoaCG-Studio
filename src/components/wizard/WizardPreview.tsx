@@ -993,17 +993,20 @@ export default function WizardPreview({
     f: CanvasFrame,
     x: number,
     y: number,
-    place: 'under' | 'left-of' | 'above' = 'under',
+    place: 'under' | 'left-of' | 'right-of' | 'above' = 'under',
   ) => ({
     left: f.m[0] * x + f.m[2] * y + f.m[4],
     top: f.m[1] * x + f.m[3] * y + f.m[5],
     transform:
       place === 'left-of'
         ? `translate(calc(-100% - 5px), -50%) scale(${1 / z})`
-        : place === 'above'
+        : place === 'right-of'
+          ? `translate(5px, -50%) scale(${1 / z})`
+          : place === 'above'
           ? `translate(-50%, calc(-100% - 5px)) scale(${1 / z})`
           : `translate(-50%, 3px) scale(${1 / z})`,
-    transformOrigin: place === 'left-of' ? 'right center' : place === 'above' ? 'bottom center' : 'top center',
+    transformOrigin:
+      place === 'left-of' ? 'right center' : place === 'right-of' ? 'left center' : place === 'above' ? 'bottom center' : 'top center',
   });
 
   return (
@@ -1051,19 +1054,29 @@ export default function WizardPreview({
                     0,
                   )}
                 />
-                {/* The two figures, each just outside the edge it measures, level and the same
-                    size at any zoom - a number turned three degrees is a number nobody reads. */}
+                {/* The two figures, each just outside the edge it measures - the side a longer
+                    value fills - level and the same size at any zoom: a number turned three
+                    degrees is a number nobody reads. Under the box the figure stands at three
+                    quarters across, clear of the caret at the start, middle or end. */}
                 <div
                   className="wz-stage-figure"
                   data-testid="wz-preview-inset-x"
-                  style={atPoint(room.frame, room.box.x, room.box.y + room.box.height / 2, 'left-of')}
+                  style={
+                    room.align.h === 'left'
+                      ? atPoint(room.frame, room.box.x + room.box.width, room.box.y + room.box.height / 2, 'right-of')
+                      : atPoint(room.frame, room.box.x, room.box.y + room.box.height / 2, 'left-of')
+                  }
                 >
                   {Math.round(room.insetX)}
                 </div>
                 <div
                   className="wz-stage-figure"
                   data-testid="wz-preview-inset-y"
-                  style={atPoint(room.frame, room.box.x + room.box.width / 2, room.box.y, 'above')}
+                  style={
+                    room.align.v === 'top'
+                      ? atPoint(room.frame, room.box.x + (room.box.width * 3) / 4, room.box.y + room.box.height, 'under')
+                      : atPoint(room.frame, room.box.x + room.box.width / 2, room.box.y, 'above')
+                  }
                 >
                   {Math.round(room.insetY)}
                 </div>
