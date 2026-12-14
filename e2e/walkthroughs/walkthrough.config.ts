@@ -5,7 +5,8 @@
 //
 //   npm run queue -- "npx playwright test --config=e2e/walkthroughs/walkthrough.config.ts" --cap 12
 //
-// It writes its receipt to WALKTHROUGH_OUT (default: walkthrough-output/receipt.json).
+// It writes receipt.md and receipt.json into the folder WALKTHROUGH_OUT names (default:
+// walkthrough-output/), or receipt-incomplete.* when a test failed.
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import base from '../../playwright.config';
