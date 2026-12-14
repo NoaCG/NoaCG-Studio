@@ -517,8 +517,9 @@ test('an add is refused, with nothing written, for an unknown id, a shared name,
   assert.match(await refused({ name: '9e8d7c6b-5a49-4382-9716-a5b4c3d2e1f0' }), /No production of yours has the id/);
   w.store.productions.push({ userId: USER, id: 'b0c1d2e3-f4a5-4b6c-8d7e-8f9a0b1c2d3e', name: 'morning show', body: liveProduction({ id: 'y' }) as never });
   assert.match(await refused({ name: 'Morning Show' }), /2 of your productions are named "Morning Show" \(.*\)\. Name the one to add to by its id/);
-  w.store.teamProductions.push({ id: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5', name: 'Team night', members: [USER] });
-  assert.match(await refused({ name: 'team night' }), /is a team production/);
+  // A team production of a team the caller is not in (#3451: a member adds to it, below).
+  w.store.teamProductions.push({ id: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5', name: 'Team night', members: [OTHER_USER] });
+  assert.match(await refused({ name: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5' }, 403), /is a team production of a team you are not in/);
   assert.deepEqual(footprint(w), NOTHING);
 
   const timed = await withLive({ cues: [{ id: 'cue-host', sourceId: 'pool-host', label: 'Host', values: {}, auto: { after: 10, then: 'next' } }] });
@@ -571,4 +572,138 @@ test('first joins the hash only when true, so every request journaled before it 
   const a = threeRecords();
   assert.equal(payloadHash(a, { name: 'News' }), payloadHash(a, { name: 'News', first: undefined } as never));
   assert.notEqual(payloadHash(a, { name: 'News' }), payloadHash(a, { name: 'News', first: true }));
+});
+
+// ── A team production (#3451, migration 0146) ────────────────────────────────────────────────────
+
+const TEAM_ID = 'd2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60';
+/** Microseconds, as Postgres stores a token: a Date round trip would lose them and never match. */
+const TOKEN = '2026-12-01T10:00:00.123456+00:00';
+
+async function withTeam(extra: Record<string, unknown> = {}, members = [USER]) {
+  const w = await world();
+  w.store.teamProductions.push({ id: TEAM_ID, name: 'Team Night', members, body: { ...liveProduction(extra), id: TEAM_ID, name: 'Team Night' } as never, token: TOKEN });
+  const row = () => w.store.teamProductions.find((t) => t.id === TEAM_ID)!;
+  const stored = () => row().body as unknown as ReturnType<typeof liveProduction> & { cues: Array<{ id: string; sourceId: string; label: string }>; graphics: Array<{ id: string; name: string; layer: number; graphicId: string }> };
+  return { ...w, row, stored };
+}
+
+test('a member adds to a team production through its compare-and-swap: the last cue, Off, nothing else moves, no personal row', async () => {
+  const w = await withTeam();
+  const before = JSON.parse(JSON.stringify(w.stored()));
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'team night' } });
+  assert.equal(res.status, 201, await res.clone().text());
+  const body = (await res.json()) as SetResponse;
+  assert.deepEqual(body.production, { id: TEAM_ID, name: 'Team Night', url: `${ORIGIN}/app#/production/${TEAM_ID}`, added: true });
+  // Written to the team record, by its token, with the caller as author; never a personal row.
+  assert.equal(w.store.productions.length, 0, 'no personal production was made or written');
+  assert.notEqual(w.row().token, TOKEN, 'the team token moved');
+  assert.equal(w.row().updatedBy, USER);
+  const after = w.stored();
+  assert.deepEqual(after.graphics.slice(0, 1), before.graphics);
+  assert.deepEqual(after.cues.map((c) => c.label), ['Host', 'Lower third']);
+  assert.deepEqual([after.graphics[1].layer, after.graphics[1].graphicId], [21, body.graphics[0].id]);
+  const untouched = (r: Record<string, unknown>) => { const { graphics: _g, cues: _c, updatedAt: _u, ...rest } = r; return rest; };
+  assert.deepEqual(untouched(after as never), untouched(before));
+  assert.deepEqual(body.receipt.resources[body.receipt.resources.length - 1], { kind: 'production', id: TEAM_ID, state: 'saved', link: body.production!.url, added: true });
+});
+
+test('a team add replays as it was made, with the same name, even asked by id; it never adds twice', async () => {
+  const w = await withTeam();
+  const ask = { name: TEAM_ID, first: true };
+  const first = (await (await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: ask })).json()) as SetResponse;
+  assert.deepEqual(first.production, { id: TEAM_ID, name: 'Team Night', url: `${ORIGIN}/app#/production/${TEAM_ID}`, added: true });
+  assert.deepEqual(w.stored().cues.map((c) => c.label), ['Lower third', 'Host']);
+  const again = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: ask });
+  assert.equal(again.status, 200);
+  const replay = (await again.json()) as SetResponse;
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(replay.production, first.production, 'the name the first answer gave, not the id asked by');
+  assert.equal(w.stored().cues.length, 2);
+  assert.deepEqual(footprint(w), { graphics: 1, receipts: 1, claims: 1 });
+  // After the caller leaves the team, a replay says the production is no longer theirs to see.
+  w.row().members = [OTHER_USER];
+  const gone = (await (await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: ask })).json()) as SetResponse;
+  assert.equal(gone.receipt.resources.find((r) => r.kind === 'production')?.state, 'missing');
+});
+
+test('a team add refuses a taken layer, a timed cue before it, a non-member, a suspended member and a split record, writing nothing', async () => {
+  const w = await withTeam();
+  const send = (production: unknown) => w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production });
+  let res = await send({ name: 'Team Night', layers: [20] });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), /Layer 20 is already taken/);
+
+  const timed = await withTeam({ cues: [{ id: 'cue-host', sourceId: 'pool-host', label: 'Host', values: {}, auto: { after: 10, then: 'next' } }] });
+  res = await timed.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), /takes the next cue by itself when its timer ends/);
+  assert.deepEqual(footprint(timed), NOTHING);
+
+  const outside = await withTeam({}, [OTHER_USER]);
+  res = await outside.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: TEAM_ID } });
+  assert.equal(res.status, 403);
+  assert.match(await errorOf(res), /a team you are not in/);
+  assert.deepEqual(footprint(outside), NOTHING);
+
+  w.store.suspended.add(USER);
+  res = await send({ name: 'Team Night' });
+  assert.equal(res.status, 403);
+  assert.match(await errorOf(res), /may not save there/);
+  w.store.suspended.clear();
+
+  w.row().split = true;
+  res = await send({ name: 'Team Night' });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), /keeps its designs apart.*add the graphics in the studio/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal(w.row().token, TOKEN, 'the team record was never written');
+  assert.equal(w.stored().cues.length, 1);
+
+  // A key without the add line is refused a team production as it is a personal one.
+  w.row().split = false;
+  assert.equal((await w.send(threeRecords(['Lower third']), { token: PRODUCTION_KEY, production: { name: 'Team Night' } })).status, 403);
+  assert.deepEqual(footprint(w), NOTHING);
+});
+
+test('a team record a teammate saves in between is read again and added to once; one that keeps moving is refused', async () => {
+  const w = await withTeam();
+  w.store.movesBeforeAdd = 2;
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(res.status, 201, await res.clone().text());
+  assert.equal(w.stored().cues.length, 2);
+  assert.deepEqual(footprint(w), { graphics: 1, receipts: 1, claims: 1 });
+
+  const busy = await withTeam();
+  busy.store.movesBeforeAdd = 5;
+  const refused = await busy.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(refused.status, 503);
+  assert.match(await errorOf(refused), /kept changing.*Send the same request again/);
+  assert.deepEqual(footprint(busy), NOTHING);
+  assert.equal(busy.stored().cues.length, 1, 'never an overwrite');
+
+  // A database without 0146 says it cannot add yet, and writes nothing.
+  const old = await withTeam();
+  old.store.noTeamAddFunction = true;
+  const missing = await old.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(missing.status, 404);
+  assert.match(await errorOf(missing), /cannot add graphics to an existing production yet/);
+  assert.deepEqual(footprint(old), NOTHING);
+});
+
+test('a team production and a personal one of the same name are refused as ambiguous; a moved personal row is the team one', async () => {
+  const w = await withTeam();
+  w.store.productions.push({ userId: USER, id: LIVE_ID, name: 'Team Night', body: liveProduction({ name: 'Team Night' }) as never });
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), new RegExp(`2 of your productions are named "Team Night" \\(${LIVE_ID}, ${TEAM_ID}\\)`));
+  assert.deepEqual(footprint(w), NOTHING);
+
+  // The personal row of a production moved into the team (not yet synced away) is not a second match.
+  const moved = await withTeam();
+  moved.store.productions.push({ userId: USER, id: TEAM_ID, name: 'Team Night', body: liveProduction({ id: TEAM_ID, name: 'Team Night' }) as never });
+  const added = await moved.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(added.status, 201, await added.clone().text());
+  assert.equal(moved.stored().cues.length, 2);
+  assert.equal((moved.store.productions[0].body as unknown as { cues: unknown[] }).cues.length, 1, 'the stale personal row is not written');
 });
