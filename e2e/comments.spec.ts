@@ -107,15 +107,20 @@ test('the mode survives a model swap, a manual edit, pane remount and reload', a
     const { monaco } = await __noacgImport('/src/monacoSetup.ts');
     const editor = monaco.editor.getEditors()[0], original = editor.getModel()!;
     const replacement = monaco.editor.createModel('// replacement model note\nconst value = 1;\n', 'typescript');
+    let decorated = false;
     try {
       editor.setModel(replacement);
       editor.setPosition({ lineNumber: 2, column: 1 });
       const until = performance.now() + 5000;
-      while (!replacement.getAllDecorations().some(d => d.options.inlineClassName === 'comment-hidden') && performance.now() < until) {
-        await new Promise(resolve => setTimeout(resolve, 50));
+      while (!decorated && performance.now() < until) {
+        decorated = replacement.getAllDecorations().some(d => d.options.inlineClassName === 'comment-hidden');
+        if (!decorated) await new Promise(resolve => setTimeout(resolve, 50));
       }
-      return replacement.getAllDecorations().some(d => d.options.inlineClassName === 'comment-hidden');
     } finally { editor.setModel(original); replacement.dispose(); }
+    // Answer from a later task: restoring the model re-renders the editor, and a garbage collection
+    // in that work's microtasks drops the answer (rule e2e/async-whose-last-act-starts-work, #3143).
+    await new Promise(resolve => setTimeout(resolve));
+    return decorated;
   });
   expect(swapped).toBe(true);
   await page.locator('.monaco-editor').click();
