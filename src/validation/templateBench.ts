@@ -9,7 +9,7 @@
 // publish-blocking errors.
 
 import { inlineScripts, isAllowedExternal } from './validateTemplate';
-import { SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
+import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
 import { SOUND_RUNTIME_V1_JS } from '../assets/graphicSoundRuntimeV1';
 import { isSoundAssetRef, AUDIO_REF_PREFIX } from '../assets/soundAssets';
 import type { SpxTemplate } from '../model/types';
@@ -88,7 +88,7 @@ function bytesOf(s: string): number {
 export function unsafeJsConstructs(js: string): { rule: string; note: string }[] {
   // Only the exact shipped decoder is exempt: its URLs come from validated packaged sounds.
   // Modified helpers and any authored network code still meet the ordinary safety screen.
-  js = js.replace(/\r\n/g, '\n').replace(SOUND_RUNTIME_JS, '').replace(SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, '').replace(SOUND_RUNTIME_V1_JS, '');
+  js = [SOUND_RUNTIME_JS, ...EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_V1_JS].reduce((text, exact) => text.replace(exact, ''), js.replace(/\r\n/g, '\n'));
   return UNSAFE_JS.filter(({ re }) => re.test(js)).map(({ rule, note }) => ({ rule, note }));
 }
 
