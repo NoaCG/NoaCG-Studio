@@ -1928,7 +1928,8 @@ test('a wall card the operator retyped keeps its text when another answer is ano
   await page.evaluate(async () => {
     const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
-    const cue = show.cues.find((c: { label: string }) => c.label.startsWith('Answers:'));
+    // The same cue the wait above saw, so the edit never reads one this tab has not heard of yet.
+    const cue = show.cues.find((c: { label: string; stagedFrom?: unknown }) => c.label.startsWith('Answers:') && c.stagedFrom);
     const cards = cue.stagedFrom.fields[1];
     updateShowCue(show.id, cue.id, { values: { ...cue.values, [cards]: cue.values[cards].replace('Answer 1 from the desk | Ana', 'Answer 1, tidied | Ana') } });
     window.dispatchEvent(new Event('spx-data-changed'));

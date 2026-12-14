@@ -104,7 +104,10 @@ finding that was meant. A spec this branch does not touch that fails, then passe
 jobs re-run on the same commit (`gh run rerun <run> --failed`), is a flake: quarantine it
 (`node scripts/e2e-quarantine.mjs enter <spec> --run <url> --queue`; in a cloud session, whose gh
 refuses GraphQL, drop `--queue`, enter it on its own branch from `origin/main`, never this one, and
-land that branch through the cloud path below). A whole re-run (`gh run rerun <run>` without
+land that branch through the cloud path below). A spec that is a coverage proof
+(`docs/template-library/coverage.json`) is never quarantined: `enter` refuses it and, with
+`--queue`, opens or updates its `Flaky coverage proof: <spec>` issue; without `--queue` open that
+issue yourself (`gh api repos/<owner>/<repo>/issues`) and fix the race. A whole re-run (`gh run rerun <run>` without
 `--failed`) of a push run on `main` is no verdict: it plans the shards again and can end red on
 abandoned shards or missing blob reports (#2325). Ask the owner only when the
 fix needs a product decision or a change well outside the pull request's scope.
