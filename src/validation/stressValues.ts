@@ -90,9 +90,10 @@ function stressNumber(value: string): string {
 const widest = (digits: number) => '1'.padEnd(digits, '8');
 
 /** A list cell that is a number ("42", "4.5", "1,250,000", "42%", "$5", "5 €", "3.5 km"): sign or
- *  currency, digits (grouped in thousands or not), decimals, unit or currency. An ordinal ("1st",
- *  "2nd") is a word, not a figure with a unit: "18st" is nothing an operator types. */
-const CELL_NUMBER = /^([-+\u2212]?[$€£¥]?)(\d{1,3}(?:([,.\u00a0 ])\d{3})+(?!\d)|\d+)((?:[.,]\d+)?)((?:\s?(?:%|‰|°[CF]?|[$€£¥]|(?!(?:st|nd|rd|th)$)\p{L}{1,12}\.?))?)$/u;
+ *  currency, digits (grouped in thousands with one separator throughout, so "1,250.500" keeps
+ *  ".500" as its decimals), decimals, unit or currency. An ordinal ("1st", "2nd") is a word,
+ *  not a figure with a unit: "18st" is nothing an operator types. */
+const CELL_NUMBER = /^([-+\u2212]?[$€£¥]?)(\d{1,3}([,.\u00a0 ])\d{3}(?:\3\d{3})*(?!\d)|\d+)((?:[.,]\d+)?)((?:\s?(?:%|‰|°[CF]?|[$€£¥]|(?!(?:st|nd|rd|th)$)\p{L}{1,12}\.?))?)$/u;
 
 /** A list cell's number one digit wider, in its own format: the same sign, currency, grouping,
  *  decimals and unit, so it is the graphic's number formatting that gets stressed ("42%" to

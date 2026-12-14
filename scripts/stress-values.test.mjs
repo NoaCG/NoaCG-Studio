@@ -95,6 +95,9 @@ test('a number in the last cell gets a digit more in its own format, never "42 4
   assert.equal(linesOf('Price | 5 €'), 'Price | 18 €');
   assert.equal(linesOf('Raised | 1,250,000'), 'Raised | 18,888,888');
   assert.equal(linesOf('Raised | 1 250.50'), 'Raised | 18 888.88');
+  // One separator groups the thousands; a different one after them is the decimal point.
+  assert.equal(linesOf('Price | 1,250.500'), 'Price | 18,888.888');
+  assert.equal(linesOf('Price | 1.250,50'), 'Price | 18.888,88');
   assert.equal(linesOf('Waited | 42 minutes'), 'Waited | 188 minutes');
 });
 
