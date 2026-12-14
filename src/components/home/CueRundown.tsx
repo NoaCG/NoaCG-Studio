@@ -18,7 +18,7 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
-import { cueColor, routeColor } from '../../model/outputSetup';
+import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
@@ -418,9 +418,18 @@ export default function CueRundown({
    *  two or more to tell apart (plan §20.3). */
   const channelsUsed = playoutConfigured(playoutSettings) ? [...new Set(cues.map(channelOfCue))].sort((a, b) => a - b) : [];
   const toneChannels = channelsUsed.length > 1;
+  /** The channel NoaCG's own graphics air on, when a server is set up. */
+  const graphicsChannel = playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined;
+  // A chip per channel the rows tell apart, and one for any route with its own colour, so an older
+  // production's colour can always be changed or reset (#2302).
+  const chipChannels = new Set<number>(toneChannels ? channelsUsed : []);
+  for (const key of Object.keys(show.rundownColors ?? {})) {
+    const n = /^channel:(\d+)$/.exec(key)?.[1];
+    if (n && accentColor(show.rundownColors?.[key])) chipChannels.add(Number(n));
+  }
   const legendChips = [
-    ...(show.rundownColors?.output ? [{ route: 'output', channel: undefined, label: 'Output', title: 'NoaCG output', tone: routeColor(show.rundownColors) }] : []),
-    ...(toneChannels ? channelsUsed.map((ch) => ({ route: `channel:${ch}`, channel: ch as number | undefined, label: channelLabel(playoutSettings, ch), title: channelTitle(playoutSettings, ch), tone: routeColor(show.rundownColors, ch) })) : []),
+    ...(accentColor(show.rundownColors?.output) ? [{ route: 'output', channel: undefined as number | undefined, label: 'Output', title: 'NoaCG output', tone: routeColor(show.rundownColors) }] : []),
+    ...[...chipChannels].sort((a, b) => a - b).map((ch) => ({ route: `channel:${ch}`, channel: ch as number | undefined, label: channelLabel(playoutSettings, ch), title: channelTitle(playoutSettings, ch), tone: routeColor(show.rundownColors, ch) })),
   ];
   const openChip = legendChips.find((chip) => chip.route === chipOpen);
   const serverOnAir = serverOwnership.onAir;
@@ -876,7 +885,7 @@ export default function CueRundown({
           const carrier = `${playoutSettings.channel}-${playoutSettings.layer}`;
           const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
           const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
-          const routeTone = routeColor(show.rundownColors, playoutItem && !vmixItem ? channelOfCue(cue) : undefined);
+          const routeTone = playoutItem && !vmixItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsRouteColor(show.rundownColors, graphicsChannel);
           // THE DIM SUMMARY after the name: what tells two cues of one graphic apart at a glance -
           // a graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with
           // no words (a logo, a picture) falls back to its name, as the old second line did.
