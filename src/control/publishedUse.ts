@@ -59,11 +59,20 @@ export function stopRefusal(outputSeenAt: string | null | undefined, now: number
   return 'Its output reported in the last day, so it may still be on air.';
 }
 
-/** The list's words for a last use: "Last used today", "Last used 3 days ago". */
+/** Calendar days between `iso` and `now` in this browser's time zone: yesterday at 23:00 is
+ *  "yesterday" at 08:00 today, though fewer than 24 hours have passed. */
+function calendarDaysSince(iso: string, now: number): number {
+  const startOf = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  return Math.max(0, Math.round((startOf(now) - startOf(Date.parse(iso))) / DAY_MS));
+}
+
+/** The list's words for a last use: "Last used today", "Last used 3 days ago", or the quiet mark's
+ *  "Not used for 45 days" (elapsed days, as `isUnused` counts them). */
 export function lastUseText(last: string | null | undefined, now: number): string | null {
-  const days = daysSince(last, now);
-  if (days === null) return null;
-  if (days >= UNUSED_DAYS) return `Not used for ${days} days`;
+  const elapsed = daysSince(last, now);
+  if (elapsed === null || !last) return null;
+  if (elapsed >= UNUSED_DAYS) return `Not used for ${elapsed} days`;
+  const days = calendarDaysSince(last, now);
   if (days === 0) return 'Last used today';
   return days === 1 ? 'Last used yesterday' : `Last used ${days} days ago`;
 }

@@ -17,15 +17,17 @@ export interface PublishedRow {
 }
 
 /**
- * The account's published productions, by id. The SERVER decides what is published: a local
+ * Which of `ids` are published, by id: only the productions on screen are asked, so the answer
+ * never depends on how many other rows the account can read. The SERVER decides what is published: a local
  * `hostedSlug` can be stale, because a republish writes the same slug back (migration 0040) and a
  * sync merge cannot tell a stop on one device from a republish on another. Null signed out or when
  * the read failed, and the list then falls back to the local record.
  */
-export async function publishedRows(): Promise<Map<string, PublishedRow> | null> {
+export async function publishedRows(ids: string[]): Promise<Map<string, PublishedRow> | null> {
   const sb = await getSignedInSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.from('control_shows').select('id, output_seen_at').limit(500);
+  if (!ids.length) return new Map();
+  const { data, error } = await sb.from('control_shows').select('id, output_seen_at').in('id', ids);
   if (error || !Array.isArray(data)) return null;
   const rows = data as { id: string; output_seen_at: string | null }[];
   return new Map(rows.map((r) => [r.id, { id: r.id, outputSeenAt: r.output_seen_at ?? null }]));

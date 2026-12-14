@@ -7,6 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+// The day words are calendar days in the browser's zone: pinned so the test reads the same anywhere.
+process.env.TZ = 'UTC';
+
 const { lastUse, isUnused, stopRefusal, lastUseText, daysSince } = await import('../src/control/publishedUse.ts');
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
@@ -48,4 +51,9 @@ test('the list words', () => {
   assert.equal(lastUseText(ago(45 * DAY), NOW), 'Not used for 45 days');
   assert.equal(lastUseText(null, NOW), null);
   assert.equal(daysSince(new Date(NOW + DAY).toISOString(), NOW), 0, 'a future time reads as today');
+  // Calendar days, not 24-hour buckets: 23:00 yesterday read at 08:00 is yesterday, 01:00 today is today.
+  const at8 = Date.parse('2026-12-14T08:00:00Z');
+  assert.equal(lastUseText('2026-12-13T23:00:00Z', at8), 'Last used yesterday');
+  assert.equal(lastUseText('2026-12-14T01:00:00Z', at8), 'Last used today');
+  assert.equal(lastUseText('2026-12-12T09:00:00Z', at8), 'Last used 2 days ago');
 });
