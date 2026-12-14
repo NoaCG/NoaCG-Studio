@@ -1395,7 +1395,7 @@ test('a pasted message airs exactly as prepared; a second message, an edit and a
   expect((await record(messages, showId)).cues.filter((c) => c.values[question] === 'A late arrival')).toHaveLength(2);
 });
 
-test('an Open question\'s approved answers reach a lower third from its own row, one at a time with Next and Previous; an unapproved one never does (#3425)', async ({ page }, info) => {
+test('an Open question\'s approved answers reach a lower third one at a time and a card wall all at once, from its own row; an unapproved one never does (#3425)', async ({ page }, info) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Open Answers');
   const ws = await openWorkspace(page, 'audience');
@@ -1433,7 +1433,8 @@ test('an Open question\'s approved answers reach a lower third from its own row,
 
   // Nothing aired; the operator takes the one cue in Playout.
   await settleDurableWrites(ws);
-  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  // One monitor frame per graphic on air: the card's, and later the wall's.
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await page.locator('.pd-cue', { hasText: 'Answer: What should we ask the panel?' }).first().click();
   await page.getByTestId('verb-take').click();
@@ -1455,17 +1456,49 @@ test('an Open question\'s approved answers reach a lower third from its own row,
   await answer(5).getByTestId('answer-show').click();
   await expect(panel.getByTestId('answers-strip-next')).toBeDisabled();
 
-  // Rejecting the answer the lower third holds empties its cue rather than leaving it there.
+  // All approved answers on a full-screen wall, from the same row: the first press asks where.
+  await panel.getByTestId('answers-wall-stage').click();
+  await panel.getByTestId('wall-choose-board').filter({ hasText: 'House Answer Wall' }).click();
+  await expect(ws.getByTestId('audience-note')).toContainText('Added an answer wall cue on “House Answer Wall” with 4 approved answers');
+  await expect(panel.getByTestId('answers-wall-stage')).toHaveText('Add answer wall to rundown on House Answer Wall');
+  await settleDurableWrites(ws);
+  await page.locator('.pd-cue', { hasText: 'Answers: What should we ask the panel?' }).first().click();
+  await page.getByTestId('verb-take').click();
+  const wallProgram = page.frameLocator('[data-testid="program-stage"] iframe[title="House Answer Wall"]');
+  const wall = wallProgram.locator('.audience-wall');
+  await expect(wall.locator('.audience-card')).toHaveCount(4);
+  for (const n of [1, 2, 4, 5]) await expect(wall).toContainText(`Answer ${n} from the room`);
+  await expect(wall).not.toContainText('Answer 3 from the room');
+  await expect(wall).not.toContainText('Answer 6 not approved');
+  await page.screenshot({ path: info.outputPath('open-answer-wall.png') });
+
+  // Rejecting the answer the lower third holds empties its cue rather than leaving it there, and
+  // the wall cue is written again without it.
   await answer(5).getByTestId('answer-reject').click();
   await expect(ws.getByTestId('audience-note')).toContainText('empty now');
   await settleDurableWrites(ws);
   const rec = await record(ws, showId);
   const strips = rec.cues.filter((c) => c.label.startsWith('Answer:'));
   expect(strips).toHaveLength(1);
-  const values = Object.values(strips[0].values).join('\n');
+  const walls = rec.cues.filter((c) => c.label.startsWith('Answers:'));
+  expect(walls).toHaveLength(1);
+  expect(Object.values(walls[0].values).join('\n')).toContain('Answer 4 from the room');
+  const values = [...Object.values(strips[0].values), ...Object.values(walls[0].values)].join('\n');
   for (const never of ['Answer 3 from the room', 'Answer 5 from the room', 'Answer 6 not approved']) expect(values).not.toContain(never);
-  await expect(program.locator('body')).not.toContainText('Answer 3 from the room');
-  await expect(program.locator('body')).not.toContainText('Answer 6 not approved');
+  // A moderation fix to the wording of an answer on the wall reaches the wall cue once typing stops.
+  await ws.getByTestId('audience-filter-all').click();
+  await ws.locator('.pd-aud-row', { has: ws.locator('.pd-aud-author', { hasText: /^Dan$/ }) }).getByTestId('audience-edit-body').fill('Answer 4, tidied for air');
+  await expect
+    .poll(async () => {
+      await settleDurableWrites(ws);
+      const now = await record(ws, showId);
+      return Object.values(now.cues.find((c) => c.label.startsWith('Answers:'))!.values).join('\n');
+    })
+    .toContain('Answer 4, tidied for air');
+  for (const frame of [program, wallProgram]) {
+    await expect(frame.locator('body')).not.toContainText('Answer 3 from the room');
+    await expect(frame.locator('body')).not.toContainText('Answer 6 not approved');
+  }
 });
 
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {

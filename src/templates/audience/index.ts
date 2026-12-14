@@ -2,8 +2,8 @@
 // Q&A card, the chat highlight, the moderator's question queue, and the community or prayer
 // request. Family-consistent with the rest of the package (docs/DESIGN_LANGUAGE.md §8).
 //
-// Twenty-three designs: five forms in four style families each, the two Join cards and the one
-// word cloud. Every one of them is fully usable by
+// Twenty-four designs: five forms in four style families each, the two Join cards, the one
+// word cloud and the one answer wall. Every one of them is fully usable by
 // hand: an operator types the message, the name and the source into ordinary SPX fields. No
 // chat integration exists, and none is assumed.
 
@@ -15,6 +15,7 @@ import { qq01, qq02, qq03, qq04 } from './questionQueue';
 import { rq01, rq02, rq03, rq04 } from './communityRequest';
 import { jc01, jc02 } from './joinCard';
 import { wc01 } from './wordCloud';
+import { ow01 } from './answerWall';
 
 export const AUDIENCE: TemplateVariant[] = [
   // Viewer questions — the workhorse.
@@ -31,6 +32,8 @@ export const AUDIENCE: TemplateVariant[] = [
   jc01, jc02,
   // The word cloud: a Word question's words, sized by how many sent each.
   wc01,
+  // The answer wall: an Open question's approved answers, one card each.
+  ow01,
 ];
 
 export function audienceById(id: string): TemplateVariant | undefined {

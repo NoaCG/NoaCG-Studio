@@ -62,7 +62,7 @@ import { stageFitRuntimeJs } from '../shared/stageFit';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import { audiencePresetById } from './audiencePresets';
-import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
+import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_WALL_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -76,7 +76,7 @@ export interface AudienceLine {
 }
 
 export interface AudienceForm {
-  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words';
+  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words' | 'wall';
   /** The fields, in emission order — they compile to f0…fN positionally. */
   lines: AudienceLine[];
   /** One-line comment describing the root in the generated HTML. */
@@ -253,6 +253,36 @@ export const WORDS_FORM: AudienceForm = {
   ],
 };
 
+/** ANSWER WALL: an Open question's approved answers as cards on a full-screen wall
+ *  (templates/audience/answerWall.ts; issue #3425). Its titles are its own (Heading, Answer cards)
+ *  so it is never taken for a vote board, a word cloud or a message card. */
+export const WALL_FORM: AudienceForm = {
+  id: 'wall',
+  rootComment: 'Answer wall: the question, and the answers the operator approved, one card each.',
+  hiddenSourceField: 'f2',
+  hiddenSourceComment:
+    'Hidden answers source: SPX writes field f2 here, one "answer | name" line each; the runtime draws them as cards. Empty draws nothing.',
+  repaint: 'audienceWallPaint();',
+  repaintNote: '                  // what the form draws from its fields',
+  runtimeJs: AUDIENCE_WALL_JS,
+  lines: [
+    { title: 'Label', sample: 'YOUR ANSWERS' },
+    { title: 'Heading', sample: 'What should we ask the panel?' },
+    {
+      title: 'Answer cards',
+      ftype: 'textarea',
+      sample: [
+        'How do you pick the stories for the top of the show? | Priya N.',
+        'What is the one tool you could not work without? | Marcus T.',
+        'Will there be a second season? | Ana R.',
+        'Who writes the questions for the quiz round? | Sam',
+        'Any advice for someone starting out today? | Lee',
+        'What was the hardest interview you ever did? | Jo',
+      ].join('\n'),
+    },
+  ],
+};
+
 /** COMMUNITY REQUEST — a prayer or community request, with who sent it and from where. */
 export const REQUEST_FORM: AudienceForm = {
   id: 'request',
@@ -422,7 +452,7 @@ export function assembleAudience(
   const scale = computeScale(o);
   // A quoted message reads best on a measure wider than a strap and narrower than a full card.
   // A word cloud is a board: it needs the width of one.
-  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : 0.44));
+  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : form.id === 'wall' ? 0.86 : 0.44));
   const fields = audienceFields(form, o);
   const hidden = form.hiddenSourceField
     ? fields.find((f) => f.field === form.hiddenSourceField)
