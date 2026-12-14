@@ -1376,8 +1376,8 @@ export default function BehaviourSection({
                 {timer.manualStart
                   ? 'The Take shows the full length, and the count starts when you press Start. A playout that can only Take and Out never starts it.'
                   : 'The count starts when you Take the graphic.'}{' '}
-                It holds at 0:00 until you take it out. The control page gets Start, Pause and
-                Reset, and the length in minutes is a field you can correct on air.
+                It holds at 0:00 until you take it out. The control page gets Start, Pause,
+                Reset, +1 min and −1 min, and the length in minutes is a field you can correct on air.
               </p>
               <label className="save-field">
                 <input
