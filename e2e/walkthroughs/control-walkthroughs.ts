@@ -44,6 +44,8 @@ interface Fold {
 }
 interface Run {
   show: string;
+  /** Distinct moments outside the planned order the show's tasks needed one press for. */
+  triggers?: number;
   size: string;
   operator: Who;
   tasks: TaskResult[];
@@ -121,15 +123,16 @@ async function air(op: Operator, page: Page, plan: Plan, label: string, slips: s
   await expectUp(page, label);
 }
 
-/** Take a cue off: its pinned chip's Out, its pinned block's Out, or select it and Out. */
+/** Take a cue off: its pinned live-controls block's Out (where the hand already is for that
+ *  graphic), its pinned chip's Out, or select it and Out. */
 async function off(op: Operator, page: Page, plan: Plan, label: string, slips: string[], opts: { graphic?: string; query?: string } = {}) {
   op.decide();
-  if (await offered(chip(page, label))) {
-    op.way('pin chip');
-    await op.click(chip(page, label).getByTestId('pin-out'));
-  } else if (opts.graphic && (await offered(blockOut(page, opts.graphic)))) {
+  if (opts.graphic && (await offered(blockOut(page, opts.graphic)))) {
     op.way('pinned block Out');
     await op.click(blockOut(page, opts.graphic));
+  } else if (await offered(chip(page, label))) {
+    op.way('pin chip');
+    await op.click(chip(page, label).getByTestId('pin-out'));
   } else {
     if ((await selectedLabel(page)) !== label) await select(op, page, plan, label, opts.query ?? label, slips);
     if (op.pointerOnly) await op.click(page.getByTestId('verb-out'));
@@ -211,6 +214,9 @@ async function fold(page: Page, controls: Record<string, string>): Promise<{ fol
   return { fold, rowsInView };
 }
 
+/** The pin strip joins the fold check once the page draws one. */
+const strip = async (page: Page): Promise<Record<string, string>> => ((await offered(page.getByTestId('pin-strip'))) ? { 'Pin strip': '[data-testid="pin-strip"]' } : {});
+
 const COMMON = {
   Take: '[data-testid="verb-take"]',
   Out: '[data-testid="verb-out"]',
@@ -246,7 +252,7 @@ for (const size of SIZES) {
         const kept = await page.getByTestId('cue-field-f1').inputValue();
         if (kept !== draft) slips.push(`the prepared title edit was lost (reads "${kept}")`);
       });
-      runs.push({ show: `Routine rundown (${labels.length} cues)`, size: `${size.width}x${size.height}`, operator: who, tasks: op.results, ...folded });
+      runs.push({ show: `Routine rundown (${labels.length} cues)`, size: `${size.width}x${size.height}`, operator: who, triggers: 1, tasks: op.results, ...folded });
     });
   }
 }
@@ -273,7 +279,7 @@ for (const size of SIZES) {
       await op.task('Run six candidates in order', () => runInOrder(op, page, cues.slice(3, 9)));
       const planned = cues[10];
       await page.getByTestId('select-cue').filter({ hasText: planned }).first().click();
-      const folded = await fold(page, { ...COMMON, 'Candidate menu of the selected cue': '[data-testid="cue-candidate-pick"]' });
+      const folded = await fold(page, { ...COMMON, ...(await strip(page)), 'Candidate menu of the selected cue': '[data-testid="cue-candidate-pick"]' });
       const plan: Plan = { planned };
       await op.rest();
 
@@ -331,7 +337,7 @@ for (const size of SIZES) {
         await off(op, page, plan, 'Count status', slips, { query: 'count' });
         await back(op, page, plan, slips, 'leo virta');
       });
-      runs.push({ show: `Election night (${cues.length} cues, ${people.length} candidates)`, size: `${size.width}x${size.height}`, operator: who, tasks: op.results, ...folded });
+      runs.push({ show: `Election night (${cues.length} cues, ${people.length} candidates)`, size: `${size.width}x${size.height}`, operator: who, triggers: 3, tasks: op.results, ...folded });
     });
   }
 }
@@ -353,6 +359,7 @@ for (const size of SIZES) {
       await page.getByTestId('select-cue').filter({ hasText: PLANNED_PLAYER }).click();
       const folded = await fold(page, {
         ...COMMON,
+        ...(await strip(page)),
         'Pinned scorebug block': '[data-testid="live-block"]',
         'Goal button (pinned scorebug)': '[data-testid="cue-action-goalA"]',
         'Score +1 (pinned scorebug)': '[data-testid="live-number-f1-up"]',
@@ -384,15 +391,38 @@ for (const size of SIZES) {
         op.decide();
         await select(op, page, plan, PLANNED_SUB, 'aino', slips);
       });
-      runs.push({ show: `Sports show (${SPORTS.cues.length} cues, pinned scorebug)`, size: `${size.width}x${size.height}`, operator: who, tasks: op.results, ...folded });
+      runs.push({ show: `Sports show (${SPORTS.cues.length} cues, pinned scorebug)`, size: `${size.width}x${size.height}`, operator: who, triggers: 4, tasks: op.results, ...folded });
     });
   }
+}
+
+// ── The strip's capacity (the dashboard gate's first test) ──────────────────────────────────
+
+const CAPACITY = 16;
+interface Capacity {
+  size: string;
+  asked: number;
+  pinned: number;
+  fold: Fold[];
+}
+const capacity: Capacity[] = [];
+for (const size of SIZES) {
+  test(`pin strip capacity, ${size.width}x${size.height}`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    await openElection(page, info.outputDir);
+    // More one-press moments than the gate allows: the standing cues and thirteen candidates.
+    for (const label of electionCues().slice(0, CAPACITY)) await pinCue(page, label);
+    const pinned = await page.getByTestId('pin-strip').getByTestId('pin-chip').count();
+    await page.getByTestId('select-cue').nth(10).click();
+    const { fold: read } = await fold(page, { Take: COMMON.Take, Out: COMMON.Out, ...(await strip(page)) });
+    capacity.push({ size: `${size.width}x${size.height}`, asked: CAPACITY, pinned, fold: read });
+  });
 }
 
 // ── The receipt ──────────────────────────────────────────────────────────────────────────────
 
 test.afterAll(async ({ browser }) => {
-  if (!runs.length) return;
+  if (!runs.length && !capacity.length) return;
   mkdirSync(OUT, { recursive: true });
   let revision = 'unknown';
   try {
@@ -403,11 +433,11 @@ test.afterAll(async ({ browser }) => {
   const order = (r: Run) => `${r.show}|${r.size === '1366x768' ? 0 : 1}|${r.operator}`;
   runs.sort((a, b) => order(a).localeCompare(order(b)));
   const meta = { revision, date: new Date().toISOString().slice(0, 10), browser: `Chromium ${browser.version()}`, script: 'e2e/walkthroughs/control-walkthroughs.ts' };
-  writeFileSync(`${OUT}/receipt.json`, `${JSON.stringify({ ...meta, runs }, null, 2)}\n`);
-  writeFileSync(`${OUT}/receipt.md`, markdown(meta, runs));
+  writeFileSync(`${OUT}/receipt.json`, `${JSON.stringify({ ...meta, runs, capacity }, null, 2)}\n`);
+  writeFileSync(`${OUT}/receipt.md`, markdown(meta, runs, capacity));
 });
 
-function markdown(meta: { revision: string; date: string; browser: string; script: string }, all: Run[]): string {
+function markdown(meta: { revision: string; date: string; browser: string; script: string }, all: Run[], caps: Capacity[]): string {
   const lines = [
     `Revision ${meta.revision}, ${meta.date}, ${meta.browser}, offline production page, \`${meta.script}\`.`,
     '',
@@ -426,8 +456,16 @@ function markdown(meta: { revision: string; date: string; browser: string; scrip
       const total = r.tasks.reduce((s, t) => ({ presses: s.presses + t.presses, moves: s.moves + t.moves, scrolls: s.scrolls + t.scrolls + t.modelledScrolls, est: s.est + t.estimateS, slips: s.slips + t.slips.length }), { presses: 0, moves: 0, scrolls: 0, est: 0, slips: 0 });
       lines.push(`| **Total** | ${total.presses} | ${total.moves} | ${total.scrolls} | | ${Math.round(total.est * 10) / 10} | | | ${total.slips} |`, '');
       const missing = r.fold.filter((f) => !f.above).map((f) => `${f.control} (${f.below} px below)`);
-      lines.push(`Above the fold with nothing scrolled: ${r.fold.filter((f) => f.above).length} of ${r.fold.length} essential controls${missing.length ? `; below it: ${missing.join(', ')}` : ''}. Rundown rows in view: ${r.rowsInView}.`, '');
+      lines.push(`Above the fold with nothing scrolled: ${r.fold.filter((f) => f.above).length} of ${r.fold.length} essential controls${missing.length ? `; below it: ${missing.join(', ')}` : ''}. Rundown rows in view: ${r.rowsInView}. One-press moments outside the order: ${r.triggers ?? 0}.`, '');
     }
+  }
+  if (caps.length) {
+    lines.push('### Pin strip capacity (election night, the dashboard gate\'s first test)', '');
+    for (const c of caps) {
+      const fit = c.fold.map((f) => `${f.control} ${f.above ? 'above the fold' : `${f.below} px below`}`).join(', ');
+      lines.push(`- ${c.size}: ${c.asked} cues asked to be pinned, ${c.pinned} chips drawn${c.pinned ? '' : ' (the page offers no "Pin cue")'}; ${fit}.`);
+    }
+    lines.push('');
   }
   return `${lines.join('\n')}\n`;
 }
