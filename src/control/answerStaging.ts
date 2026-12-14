@@ -244,8 +244,8 @@ export async function stageAnswerStrip(
 //
 // All of a question's approved answers as cards on one full-screen graphic, its one wall cue kept
 // under `wallKey(questionId)`. Written from the approved answers at the press, at most
-// `WALL_MAX`, oldest first; a reject or an anonymise of one of its answers on this page rewrites
-// it from the approved answers then. Its fields are titled Heading and Answer cards, titles no
+// `WALL_MAX`, oldest first; a reject or an anonymise of one of its answers rewrites it from the
+// approved answers then, made on this page or elsewhere (`staleWalls`, `clearedQuestions`). Its fields are titled Heading and Answer cards, titles no
 // vote board, word cloud or message card uses, so none of those ever takes it.
 
 /** The catalog answer walls offered when the production has none (src/templates/audience). */
@@ -264,6 +264,78 @@ export function wallRoundOf(show: Pick<Show, 'cues' | 'resultCues'>, questionId:
   const receipt = cueId ? (show.cues ?? []).find((c) => c.id === cueId)?.stagedFrom?.candidateId : undefined;
   const prefix = `${wallKey(questionId)}@`;
   return receipt?.startsWith(prefix) ? receipt.slice(prefix.length) || null : null;
+}
+
+/**
+ * The answer walls a refreshed answer list makes stale (#3499), the wall's half of `staleStrips`:
+ * a reject, an anonymise or a rewording made elsewhere reaches this page only as a new reading,
+ * so the caller rewrites each wall returned the way its own reject does (`rewriteWall`).
+ *
+ * Only answers of the round the wall was written from (`wallRoundOf`) count, and only by what the
+ * wall SHOWS, so a card the operator retyped by hand is never rewritten by a refresh:
+ *  - an answer no longer approved whose card is on the wall: stale;
+ *  - an anonymised answer whose card still carries its real name: stale, on any reading;
+ *  - an approved answer whose words moved since `before`, its old card on the wall: stale.
+ * A missing answer is left alone (a reading is capped at a page of rows); a clear made elsewhere is
+ * `clearedQuestions`. `skip` holds answers this page is about to follow itself.
+ */
+export function staleWalls<R extends ReadAnswer>(
+  show: Pick<Show, 'cues' | 'resultCues'>,
+  before: readonly R[] | null,
+  after: readonly R[],
+  air: (r: R) => AnswerAir,
+  skip: ReadonlySet<string> = new Set(),
+): { questionId: string; key: string }[] {
+  const out: { questionId: string; key: string }[] = [];
+  const card = (a: AnswerAir) => wallLines([a]);
+  for (const [key, cueId] of Object.entries(show.resultCues ?? {})) {
+    if (!key.endsWith('#wall')) continue;
+    const questionId = key.slice(0, -'#wall'.length);
+    const roundId = wallRoundOf(show, questionId);
+    const cue = (show.cues ?? []).find((c) => c.id === cueId);
+    const cards = cue?.stagedFrom?.fields[1];
+    if (!roundId || !cue || !cards) continue;
+    const shown = new Set(String(cue.values?.[cards] ?? '').split('\n'));
+    const changed: string[] = [];
+    for (const now of after) {
+      if (now.roundId !== roundId || skip.has(now.id)) continue;
+      const want = air(now);
+      const prev = before?.find((r) => r.id === now.id);
+      const had = prev ? air(prev) : null;
+      const onWall = shown.has(card(want)) || (had !== null && shown.has(card(had)));
+      if (now.status !== 'approved') {
+        // Only one that could be on it: approved at the last reading, or the first reading.
+        if (onWall && (!prev || prev.status === 'approved')) changed.push(`${now.id}:${now.status}`);
+        continue;
+      }
+      const real = now.broadcastAuthor.trim();
+      const bodies = had ? [want.body, had.body] : [want.body];
+      if (now.anonymize && real && real !== want.author && bodies.some((body) => shown.has(card({ body, author: real })))) {
+        changed.push(`${now.id}:anonymous`);
+        continue;
+      }
+      if (had && card(had) !== card(want) && shown.has(card(had)) && !shown.has(card(want))) changed.push(`${now.id}:${card(want)}`);
+    }
+    if (changed.length) out.push({ questionId, key: JSON.stringify([cue.stagedFrom?.at, changed]) });
+  }
+  return out;
+}
+
+/**
+ * The questions cleared since the last reading of the rounds (#3499). A Clear made elsewhere only
+ * makes its answers go missing from the answer list, which proves nothing (a reading is capped at
+ * a page of rows), so the round's revision moving on is the signal: it moves on a Clear, and on an
+ * edit going live, which only a round with no answers can take. Nothing on the first reading.
+ */
+export function clearedQuestions(
+  before: readonly { id: string; questionId: string | null; revision: number }[] | null,
+  after: readonly { id: string; questionId: string | null; revision: number }[],
+): { questionId: string; roundId: string; revision: number }[] {
+  if (!before) return [];
+  return after.flatMap((r) => {
+    const was = before.find((x) => x.id === r.id);
+    return r.questionId && was && r.revision > was.revision ? [{ questionId: r.questionId, roundId: r.id, revision: r.revision }] : [];
+  });
 }
 
 /** The LAST field titled one of `wanted`, as the other matchers read imported artwork. */
