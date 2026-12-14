@@ -11,7 +11,8 @@ import type { SpxTemplate } from '../../model/types';
 import { projectFormatReadme } from '../common';
 import { slug } from '../../model/slug';
 import type { ExportTarget } from '../registry';
-import { addOgrafPackage, timedOutMs } from './ograf';
+import { timedOutMs } from '../../model/spxDefinition';
+import { addOgrafPackage } from './ograf';
 
 function liveosReadme(template: SpxTemplate): string {
   const name = slug(template.name);
