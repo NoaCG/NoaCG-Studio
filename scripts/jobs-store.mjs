@@ -387,7 +387,7 @@ export const FLOOR_MIN_MB = 1816 + 1024;
 export const FLOOR_MIN_GB = Math.ceil(FLOOR_MIN_MB / 102.4) / 10;
 
 /** A declaration stands this long unless `--for` says less, and never longer than this. */
-export const FLOOR_TTL_MS = 12 * 60 * 60 * 1000;
+export const FLOOR_TTL_MS = PRESENCE_TTL_MS;
 
 function floorPath(dir) {
   return join(dir, 'floor.json');
@@ -461,9 +461,12 @@ export function writeFloor(dir, mb, { now = Date.now(), by = null, ttlMs = FLOOR
 
 /** End a declaration early. Returns whether there was one to end. */
 export function clearFloor(dir) {
-  if (!existsSync(floorPath(dir))) return false;
-  rmSync(floorPath(dir), { force: true });
-  return true;
+  try {
+    rmSync(floorPath(dir));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1064,6 +1067,9 @@ export function schedule(jobs, {
   // a cloud run sizes its browser workers from the memory it has when it starts.
   const cloud = execution?.kind === 'cloud';
   const freeMemFloorMb = cloud ? 0 : freeMemFloorFor(presence, policy, awayFloorMb);
+  // Whether naming `npm run jobs -- floor` could help: only on the laptop, away, with nothing
+  // declared yet and no NOACG_JOBS_FREE_MB pinning the floors.
+  const floorCanLower = !cloud && presence === 'away' && !Number.isFinite(awayFloorMb) && overrideFloorMb() === null;
   const byId = new Map(jobs.map((j) => [j.id, j]));
   const running = jobs.filter((j) => j.state === 'running');
   const budget = cloud ? { mode: 'cloud', slots: 1, why: `${execution.provider} worker resources; laptop schedule does not apply` } : budgetMode({ now, alone, policy });
@@ -1185,8 +1191,7 @@ export function schedule(jobs, {
       const awayWouldStart = !cloud && presence !== 'away' && budgetedMb >= awayNeedsMb;
       // AWAY ALREADY, AND THE ONLY THING LEFT IS THE FLOOR ITSELF: name the command that lowers it
       // for the window, which is what the jobs rule says to do (#3403).
-      const lowerWouldStart = !cloud && presence === 'away' && !Number.isFinite(awayFloorMb)
-        && overrideFloorMb() === null && budgetedMb >= FLOOR_MIN_MB * cost;
+      const lowerWouldStart = floorCanLower && budgetedMb >= FLOOR_MIN_MB * cost;
       waiting.push({
         job,
         // BOTH FIGURES, because they answer different questions and only one of them is the
