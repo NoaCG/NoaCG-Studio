@@ -71,26 +71,29 @@ const WRITER_UPDATE = `${UPDATE_HEAD}setFieldValue(el, fields[key]);
 /** A declaration of either name, or an assignment to it: code that has its own writer or guard. */
 const OWN_WRITER = /\b(?:function|var|let|const|class)\s+(?:setFieldValue|pictureAddress)\b|\b(?:setFieldValue|pictureAddress)\s*=(?!=)/;
 
+/** Every old text the swap replaces. */
+const OLD_TEXTS = [...OLD_WRITERS, OLD_HTML_UPDATE];
+
 /** `js` with every exact old field writer swapped for the guarded one; `js` itself when none. */
 export function upgradeFieldWriter(js: string): string {
-  const out = swapWriters(js);
-  if (out !== js || !js.includes('\r\n')) return out;
-  // A file saved on Windows: matched with Unix line breaks and handed back with its own.
-  const unix = js.replace(/\r\n/g, '\n');
+  // Every old text names the writer or writes innerHTML; most code is done after these two scans.
+  if (!js.includes('function setFieldValue(') && !js.includes('el.innerHTML = fields[key];')) return js;
+  // A file saved on Windows is matched with Unix line breaks and handed back with its own.
+  const windows = js.includes('\r\n');
+  const unix = windows ? js.replace(/\r\n/g, '\n') : js;
   const upgraded = swapWriters(unix);
-  return upgraded === unix ? js : upgraded.replace(/\n/g, '\r\n');
+  if (upgraded === unix) return js;
+  return windows ? upgraded.replace(/\n/g, '\r\n') : upgraded;
 }
 
-/** Where `text` starts in `js`, each time; null when one is not whole lines at the left margin,
- *  so it is part of a statement or a scope the author wrote around it. */
-function placesOf(js: string, text: string): number[] | null {
-  const places: number[] = [];
+/** Whether every place `text` occurs is whole lines at the left margin, not part of a statement
+ *  or a scope the author wrote around it. */
+function standsAlone(js: string, text: string): boolean {
   for (let at = js.indexOf(text); at !== -1; at = js.indexOf(text, at + text.length)) {
     const end = at + text.length;
-    if ((at > 0 && js[at - 1] !== '\n') || (end < js.length && js[end] !== '\n')) return null;
-    places.push(at);
+    if ((at > 0 && js[at - 1] !== '\n') || (end < js.length && js[end] !== '\n')) return false;
   }
-  return places;
+  return true;
 }
 
 /** The start of the comment lines right above the line at `at`, so they stay with their code. */
@@ -104,12 +107,10 @@ function commentStart(js: string, at: number): number {
 }
 
 function swapWriters(js: string): string {
-  const old = [...OLD_WRITERS, OLD_HTML_UPDATE];
-  const places = old.map((text) => placesOf(js, text));
-  if (places.some((p) => p === null) || places.every((p) => p!.length === 0)) return js;
+  if (!OLD_TEXTS.some((text) => js.includes(text)) || !OLD_TEXTS.every((text) => standsAlone(js, text))) return js;
   // Code that declares a writer or a guard of its own anywhere else is someone's own work: a
   // second declaration could break it, or the swapped loop could call their writer. Left alone.
-  if (OWN_WRITER.test(old.reduce((rest, text) => rest.split(text).join(''), js))) return js;
+  if (OWN_WRITER.test(OLD_TEXTS.reduce((rest, text) => rest.split(text).join(''), js))) return js;
   let out = js;
   for (const text of OLD_WRITERS) out = out.split(text).join(fieldWriterJs);
   if (out.includes(OLD_HTML_UPDATE)) {
