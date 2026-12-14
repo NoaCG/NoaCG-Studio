@@ -14,7 +14,7 @@ export interface KnockLine {
 /** The browser's: a BroadcastChannel, whose messages arrive as ordinary tasks. The browser slows a
  *  background tab's timers (to about one wake-up a minute after five minutes), not the messages
  *  it is sent; and Chrome does not freeze a tab that holds a Web Lock. */
-export function broadcastLine(name: string): KnockLine | null {
+function broadcastLine(name: string): KnockLine | null {
   if (typeof BroadcastChannel === 'undefined') return null;
   const channel = new BroadcastChannel(name);
   return {
