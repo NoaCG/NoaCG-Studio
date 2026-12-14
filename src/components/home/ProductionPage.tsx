@@ -347,7 +347,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
-import { newGraphicNames, notOnOutputsWhy, publishChangesDue, stampAfterAdd } from '../../control/additivePublish';
+import { newGraphicNames, notOnOutputsWhy, publishChangesDue, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1441,9 +1441,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** Graphics the published payload does not carry, so the outputs cannot play them yet (studio
    *  session, 2026-11-23): the status names them and their cues are marked in the rundown. */
   const notOnOutputs = show && publishedStamp?.g && !autoPublish.active ? newGraphicNames(show.graphics.map((g) => g.name), publishedStamp.g) : null;
+  /** The join of an add that put a graphic in an OBS scene, run once the page has drawn the add's
+   *  stamp: a Take sent before that would still find the graphic "not on the outputs yet". */
+  const [addedJoins, setAddedJoins] = useState<{ showId: string; version: PayloadVersion; scenes: SceneChange }[]>([]);
   // NEW GRAPHICS WITHOUT A PUBLISH (live-production-reliability P2, AC-2): with automatic updates
-  // off, a graphic added to the published production goes out by itself, alone, with its cues;
-  // everything already published stays as it is. Then the outputs are asked to take it in.
+  // off, a graphic added to the published production goes out by itself, alone, with its cues (and
+  // into a published OBS scene, #3389); everything already published stays as it is. Then the
+  // outputs are asked to take it in.
   const newGraphics = usePublishNewGraphics({
     show,
     // Only while automatic updates are switched off: with the switch on they are the designed path,
@@ -1455,13 +1459,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     busy: () => publishing || prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing' || !!autoPublish.view?.running,
     appearanceFor: appearanceForRef,
     held: publishedStamp,
-    onStamp: (ver, output, record, from) => {
+    onStamp: (ver, output, record, from, scenes) => {
+      // A graphic this write put in an OBS scene is taken there, as a publish's is (#3389): even under
+      // a newer press's stamp, whose publish read this row as before and so joins nothing of it.
+      if (output && scenes && show) setAddedJoins((prev) => [...prev, { showId: show.id, version: ver, scenes }]);
       // Never back over a newer stamp a press's publish set meanwhile, nor its readers and request.
       // Numbers start again after an unpublish, so the add's own stamp stands while the page still
       // holds the one the add started from (#3345).
       if (stampAfterAdd(publishedStamp, ver, from) !== ver) return;
       setPublishedStamp((cur) => stampAfterAdd(cur, ver, from));
       if (!output) return;
+      if (scenes) setPublishedScenes(scenes.after);
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
       if (record && at?.outputSlug) setShows(setShowOutputSlug(at.id, at.outputSlug, record));
@@ -1470,6 +1478,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       setPrepRequest({ id: requestId(), n: ver.n, h: ver.h });
     },
   });
+  useEffect(() => {
+    if (!addedJoins.length || !show) return;
+    setAddedJoins([]);
+    for (const j of addedJoins) if (j.showId === show.id) sceneJoinRef.current?.(j);
+  }, [addedJoins, show]);
   /** Whether this page adds them by itself, and why it will not when it will not. While only the
    *  account or the automatic updates switch is still being read, it will as far as anything else
    *  says: the status, the cue and the header agree on that, so no press appears and then goes. */
