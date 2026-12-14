@@ -1,6 +1,6 @@
 // THE CUE'S COLOUR (#2302): three levels, the most specific wins - the cue's own, then its graphic's
 // (`Show.graphicColors`), then the channel's (`Show.rundownColors`). Old productions read as before,
-// a removed graphic takes its colour with it, a copy keeps it, and a pack carries it.
+// a removed graphic's colour stays for an undo, a copy keeps it, and a pack carries it.
 // guards: src/model/outputSetup.ts, src/model/shows.ts, src/packs/graphicsPack.ts
 
 import assert from 'node:assert/strict';
@@ -62,6 +62,7 @@ async function withStore(run) {
   writeFileSync(entry, [
     `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
     `export { copyClip, pasteCopies } from ${JSON.stringify(path.join(root, 'src/model/cueClipboard.ts'))};`,
+    `export { rundownSlice, replaceRundown } from ${JSON.stringify(path.join(root, 'src/model/rundownHistory.ts'))};`,
     `export { buildPack, parsePack } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
   ].join('\n'));
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
@@ -87,7 +88,7 @@ async function withStore(run) {
 
 const read = (store, id) => store.loadShows().find((s) => s.id === id);
 
-test('a graphic colour is set and reset, and goes with its graphic', async () => {
+test('a graphic colour is set and reset, and stays when its graphic is removed', async () => {
   await withStore(async (store) => {
     const show = store.createShowNamed('P');
     store.addGraphicToShow(show.id, template('Strap'));
@@ -98,20 +99,10 @@ test('a graphic colour is set and reset, and goes with its graphic', async () =>
     assert.deepEqual(read(store, show.id).graphicColors, { [strap.id]: '#aa0000', [bug.id]: '#00aa00' });
     store.setGraphicColor(show.id, bug.id, 'not a colour');
     assert.deepEqual(read(store, show.id).graphicColors, { [strap.id]: '#aa0000' }, 'an unreadable colour clears');
+    // Removing a graphic keeps its colour, so an undo that brings it back brings the colour too.
     store.removeShowGraphic(show.id, strap.id);
-    assert.equal(read(store, show.id).graphicColors, undefined, 'the last one gone leaves no field');
-    // Removing a graphic's last cue removes the graphic, and its colour with it.
-    store.setGraphicColor(show.id, bug.id, '#00aa00');
-    for (const c of read(store, show.id).cues.filter((c) => c.sourceId === bug.id)) store.removeShowCue(show.id, c.id);
-    assert.equal(read(store, show.id).graphics.length, 0);
-    assert.equal(read(store, show.id).graphicColors, undefined);
-    store.addGraphicToShow(show.id, template('Bug'));
-    const again = read(store, show.id).graphics[0];
-    store.setGraphicColor(show.id, again.id, '#00aa00');
-    store.removeShowCues(show.id, read(store, show.id).cues.map((c) => c.id));
-    assert.equal(read(store, show.id).graphicColors, undefined, 'and through a removal of several cues');
-    store.addGraphicToShow(show.id, template('Bug'));
-    const [bugAgain] = read(store, show.id).graphics;
+    assert.equal(read(store, show.id).graphicColors[strap.id], '#aa0000');
+    const bugAgain = bug;
     // Every cue of a graphic wears its colour, and the cue's own still wins.
     store.setGraphicColor(show.id, bugAgain.id, '#00aa00');
     const record = read(store, show.id);
@@ -120,6 +111,24 @@ test('a graphic colour is set and reset, and goes with its graphic', async () =>
     store.setCueAccentColor(show.id, cue.id, '#0000aa');
     const cued = read(store, show.id);
     assert.equal(cueColor(cued.cues.find((c) => c.id === cue.id).accentColor, cued.graphicColors[cue.sourceId], routeColor(cued.rundownColors)), '#0000aa');
+  });
+});
+
+test('undoing the removal of a graphic\'s last cue brings its colour back', async () => {
+  await withStore(async (store) => {
+    const show = store.createShowNamed('P');
+    store.addGraphicToShow(show.id, template('Strap'));
+    const [strap] = read(store, show.id).graphics;
+    store.setGraphicColor(show.id, strap.id, '#abcdef');
+    const before = store.rundownSlice(read(store, show.id));
+    for (const c of read(store, show.id).cues) store.removeShowCue(show.id, c.id);
+    const removed = read(store, show.id);
+    assert.equal(removed.graphics.length, 0, 'the last cue took its graphic with it');
+    const undone = store.replaceRundown(removed, store.rundownSlice(removed), before);
+    assert.equal(undone.refused, null);
+    const cue = undone.show.cues[0];
+    assert.equal(cue.sourceId, strap.id);
+    assert.equal(cueColor(cue.accentColor, undone.show.graphicColors?.[cue.sourceId], routeColor(undone.show.rundownColors)), '#abcdef');
   });
 });
 

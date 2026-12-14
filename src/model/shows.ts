@@ -492,7 +492,8 @@ export interface Show {
   rundownColors?: RundownColors;
   /** ADDITIVE OPTIONAL (#2302). One highlight colour per graphic, keyed by the cues' `sourceId`
    *  (a pool graphic or a playout item): every cue of it wears it unless the cue sets its own.
-   *  Read through outputSetup.ts `cueColor`. */
+   *  Read through outputSetup.ts `cueColor`. Removing a graphic keeps its key: undo restores the
+   *  graphic under the same id but not this map (rundownHistory.ts), and a key nobody uses does nothing. */
   graphicColors?: Record<string, string>;
   id: string;
   name: string;
@@ -1001,7 +1002,6 @@ export function removeShowGraphicChecked(showId: string, graphicId: string): { s
     show.graphics = show.graphics.filter((g) => g.id !== graphicId);
     // Cues over a removed pool graphic have nothing left to drive — they go with it.
     if (show.cues?.length) show.cues = show.cues.filter((c) => c.sourceId !== graphicId);
-    dropGraphicColor(show, graphicId);
     pruneShowFolders(show);
     return true;
   });
@@ -1842,7 +1842,6 @@ export function removePlayoutItemChecked(showId: string, itemId: string): { show
     if (!show.playoutItems?.some((i) => i.id === itemId)) return false;
     show.playoutItems = show.playoutItems.filter((i) => i.id !== itemId);
     show.cues = (show.cues ?? []).filter((c) => c.sourceId !== itemId);
-    dropGraphicColor(show, itemId);
     pruneShowFolders(show);
     return true;
   });
@@ -2352,7 +2351,6 @@ export function removeShowCuesChecked(showId: string, cueIds: readonly string[])
     const orphaned = new Set(removed.map((c) => c.sourceId).filter((id) => !used.has(id)));
     show.graphics = show.graphics.filter((g) => !orphaned.has(g.id));
     if (show.playoutItems) show.playoutItems = show.playoutItems.filter((i) => !orphaned.has(i.id));
-    for (const id of orphaned) dropGraphicColor(show, id);
     pruneShowFolders(show);
     return true;
   });
@@ -2381,7 +2379,6 @@ export function removeShowCue(showId: string, cueId: string): Show[] {
       show.graphics = show.graphics.filter((g) => g.id !== cue.sourceId);
       // A playout item is pruned by the same rule: nothing survives out of sight of the rundown.
       if (show.playoutItems) show.playoutItems = show.playoutItems.filter((i) => i.id !== cue.sourceId);
-      dropGraphicColor(show, cue.sourceId);
     }
     // And a folder by the same rule again: its last cue gone, it goes too.
     pruneShowFolders(show);
@@ -3814,9 +3811,6 @@ function putColor(show: Show, field: 'graphicColors' | 'rundownColors', key: str
 /** The colour of every cue of one graphic or playout item (`sourceId`); null clears it. */
 export function setGraphicColor(showId: string, sourceId: string, color: string | null): Show[] {
   return patchShow(showId, show => putColor(show, 'graphicColors', sourceId, color));
-}
-function dropGraphicColor(show: Show, sourceId: string): void {
-  putColor(show, 'graphicColors', sourceId, null);
 }
 export function setRundownColor(showId: string, key: string, color: string | null): Show[] {
   return patchShow(showId, show => putColor(show, 'rundownColors', key, color));
