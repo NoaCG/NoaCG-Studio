@@ -2744,3 +2744,69 @@ test('an All-together folder previews all its graphics; in preview-then-take mod
   await page.keyboard.press(' ');
   await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });
+
+// ── THE PIN STRIP'S FOLDERS (docs/work-specs/show-control-surfaces/spec.md AC-2) ─────────────────
+
+test('a pinned All together folder airs and clears with one press each while a cue elsewhere stays selected; a One by one folder offers Out only; a removed folder greys (AC-2)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [
+      { name: 'Strap B', layer: 21 },
+      { name: 'Strap C', layer: 22 },
+      { name: 'Ticker', layer: 23 },
+      { name: 'Weather', layer: 24 },
+    ],
+    folders: [
+      { labels: ['Hairline', 'Strap B', 'Strap C'], name: 'Results', mode: 'together' },
+      { labels: ['Ticker'], name: 'Steps' },
+    ],
+  });
+  const strip = page.getByTestId('pin-strip');
+  const chip = (name: string) => strip.getByTestId('pin-chip').filter({ hasText: name });
+  // Nothing pinned takes no room (D4).
+  await expect(strip).toHaveCount(0);
+  // A lower third has no live controls, so its menu offers no "Pin live controls" (AC-1).
+  await cue(page, 'Weather').getByTestId('cue-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Pin cue' })).toBeVisible();
+  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  for (const name of ['Results', 'Steps']) {
+    await folder(page, name).getByTestId('folder-menu').click();
+    await page.getByRole('menuitem', { name: 'Pin folder' }).click();
+  }
+  await expect(chip('Results')).toHaveAttribute('data-kind', 'folder');
+  await expect(chip('Results').getByTestId('pin-play')).toBeVisible();
+  await expect(chip('Results').getByTestId('pin-out')).toBeDisabled();
+  // One by one takes nothing by itself, so its chip is Out only.
+  await expect(chip('Steps').getByTestId('pin-play')).toHaveCount(0);
+  await expect(chip('Steps').getByTestId('pin-out')).toBeVisible();
+
+  await selectCue(page, 'Weather');
+  await chip('Results').getByTestId('pin-play').click();
+  for (const name of ['Hairline', 'Strap B', 'Strap C']) await expect(cue(page, name).getByTestId('cue-up-here')).toBeVisible();
+  await expect(chip('Results')).toHaveAttribute('data-live', 'true');
+  await expect(cue(page, 'Weather')).toHaveClass(/\bselected\b/);
+  await expect(cue(page, 'Weather').getByTestId('cue-up-here')).toHaveCount(0);
+
+  await chip('Results').getByTestId('pin-out').click();
+  for (const name of ['Hairline', 'Strap B', 'Strap C']) await expect(cue(page, name).getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(chip('Results')).not.toHaveAttribute('data-live', 'true');
+  await expect(cue(page, 'Weather')).toHaveClass(/\bselected\b/);
+
+  // The menu says it is pinned, and the pin survives a reload.
+  await folder(page, 'Results').getByTestId('folder-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Unpin folder' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(chip('Results')).toBeVisible();
+
+  // Removing the folder greys its chip with why; Play sends nothing, and the chip can still be unpinned.
+  await folder(page, 'Results').getByTestId('folder-menu').click();
+  await page.getByTestId('remove-folder').click();
+  const gone = strip.locator('[data-testid="pin-chip"][data-kind="folder"]').filter({ hasText: 'This folder was removed' });
+  await expect(gone).toBeVisible();
+  await expect(gone.getByTestId('pin-play')).toBeDisabled();
+  await gone.getByTestId('pin-unpin').click();
+  await expect(strip.getByTestId('pin-chip')).toHaveCount(1);
+});

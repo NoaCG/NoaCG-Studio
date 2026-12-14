@@ -95,6 +95,20 @@ export interface ShowProfile {
    * leaves the key out when nothing is pinned. Presentation only, never command authority.
    */
   pinnedGraphics?: string[];
+  /**
+   * PINNED CUES AND FOLDERS (docs/work-specs/show-control-surfaces/spec.md D1): what the production
+   * page's pin strip draws, in pin order, each a chip with its own Play and Out. An id, never a
+   * copy: the chip reads the cue's or folder's current name and presses the rundown's own paths.
+   * Additive optional inside v1, left out when empty. Not pruned when its target goes: a deleted
+   * cue's chip is drawn greyed until it is unpinned (D3).
+   */
+  pinnedItems?: PinnedItem[];
+}
+
+/** One pin of the strip: a cue or a folder of this production, by id. */
+export interface PinnedItem {
+  kind: 'cue' | 'folder';
+  id: string;
 }
 
 /** A profile that changes nothing. Serializes to the same bytes every time, so an untouched
@@ -140,10 +154,31 @@ export function readShowProfile(value: unknown): ProfileRead {
   // the newest one this build understands fall through to read-only.
   if (v !== PROFILE_VERSION) return { status: 'read-only', version: v, raw: value };
   const pinned = readPinned((value as { pinnedGraphics?: unknown }).pinnedGraphics);
+  const items = readPinnedItems((value as { pinnedItems?: unknown }).pinnedItems);
   return {
     status: 'ok',
-    profile: { v: PROFILE_VERSION, arrange: readArrange((value as { arrange?: unknown }).arrange), ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}) },
+    profile: {
+      v: PROFILE_VERSION,
+      arrange: readArrange((value as { arrange?: unknown }).arrange),
+      ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}),
+      ...(items.length > 0 ? { pinnedItems: items } : {}),
+    },
   };
+}
+
+/** The pinned cues and folders, degraded: a value that is not a list is dropped whole; an entry
+ *  needs a known kind and a non-empty id, anything else on it is dropped, and a repeat is dropped.
+ *  Built in one key order, so the read is already canonical. Order is kept. */
+function readPinnedItems(value: unknown): PinnedItem[] {
+  if (!Array.isArray(value)) return [];
+  const out: PinnedItem[] = [];
+  for (const raw of value) {
+    if (!isObject(raw)) continue;
+    const { kind, id } = raw;
+    if ((kind !== 'cue' && kind !== 'folder') || typeof id !== 'string' || !id) continue;
+    if (!out.some((p) => p.kind === kind && p.id === id)) out.push({ kind, id });
+  }
+  return out;
 }
 
 /** The pinned list, degraded: a value that is not a list is dropped whole, and within a list
@@ -233,13 +268,36 @@ export function serializeShowProfile(profile: ShowProfile, pool?: readonly strin
   // Pins keep the order they were made in: it is the order the blocks are drawn (D2). Given the
   // pool, a pin naming a graphic no longer in it is dropped here (D7), and nothing else is.
   const pinned = (read.profile.pinnedGraphics ?? []).filter((name) => !pool || pool.includes(name));
-  return { v: PROFILE_VERSION, arrange: orderArrange(read.profile.arrange), ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}) };
+  // Cue and folder pins are not filtered by the pool: their targets are not pool graphics, and a
+  // gone target keeps its greyed chip until it is unpinned (D3).
+  const items = read.profile.pinnedItems ?? [];
+  return {
+    v: PROFILE_VERSION,
+    arrange: orderArrange(read.profile.arrange),
+    ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}),
+    ...(items.length > 0 ? { pinnedItems: items } : {}),
+  };
 }
 
 /** A profile that arranges nothing and pins nothing: what a surface deletes rather than stores,
  *  so "no profile" stays one state. */
 export function profileIsEmpty(profile: ShowProfile): boolean {
-  return Object.keys(profile.arrange).length === 0 && !profile.pinnedGraphics?.length;
+  return Object.keys(profile.arrange).length === 0 && !profile.pinnedGraphics?.length && !profile.pinnedItems?.length;
+}
+
+/** The pinned cues and folders a surface may draw, in pin order: none for no profile or one this
+ *  build cannot read. */
+export function pinnedItemsOf(value: unknown): PinnedItem[] {
+  return readPublishedProfile(value)?.pinnedItems ?? [];
+}
+
+/** A profile with ONE cue or folder pinned or unpinned, canonical. A pin is appended, so chips keep
+ *  the order they were pinned in; unpinning a pin that is not there changes nothing. */
+export function withPinnedItem(profile: ShowProfile | undefined, item: PinnedItem, pinned: boolean): ShowProfile {
+  const read = readShowProfile(profile);
+  const base = read.status === 'ok' ? read.profile : emptyProfile();
+  const others = (base.pinnedItems ?? []).filter((p) => !(p.kind === item.kind && p.id === item.id));
+  return serializeShowProfile({ ...base, pinnedItems: pinned && item.id ? [...others, { kind: item.kind, id: item.id }] : others });
 }
 
 /** The pinned graphics a surface may draw from, in pin order: none for no profile or one this
@@ -327,7 +385,7 @@ export function withGraphicArrange(
   // Canonical on the way out, so the caller cannot store two spellings of one arrangement — and
   // so an entry that says nothing, a `hidden: false`, and a graphic whose every entry was
   // cleared all disappear by the format's own rules rather than by the surface remembering to.
-  return serializeShowProfile({ v: PROFILE_VERSION, arrange, pinnedGraphics: base.pinnedGraphics }, pool);
+  return serializeShowProfile({ ...base, arrange }, pool);
 }
 
 // ── Validating (the refusing half) ───────────────────────────────────────────────────────────
@@ -388,7 +446,25 @@ export function validateShowProfile(value: unknown, pool: ProfilePool): ProfileF
 
   validateArrange(row.arrange, pool, error, warn);
   validatePinned((row as { pinnedGraphics?: unknown }).pinnedGraphics, pool, error, warn);
+  validatePinnedItems((row as { pinnedItems?: unknown }).pinnedItems, error);
   return findings;
+}
+
+/** A cue or folder pin is `{ kind, id }` and nothing else. Whether its target still exists is not
+ *  asked here: a gone target is a greyed chip, never a refusal (D3). */
+function validatePinnedItems(value: unknown, error: Report): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    error('pinnedItems', '`pinnedItems` must be a list of `{ kind, id }` pins.');
+    return;
+  }
+  value.forEach((item, i) => {
+    const at = `pinnedItems[${i}]`;
+    if (!isObject(item)) return error(at, 'A pin is `{ kind, id }`.');
+    for (const key of Object.keys(item)) if (key !== 'kind' && key !== 'id') error(`${at}.${key}`, `A pin carries only kind and id. "${key}" is not one of them.`);
+    if (item.kind !== 'cue' && item.kind !== 'folder') error(`${at}.kind`, 'A pin is of a `cue` or a `folder`.');
+    if (typeof item.id !== 'string' || !item.id) error(`${at}.id`, 'A pin names its cue or folder by id.');
+  });
 }
 
 /** A pin is a pool graphic's name. One naming no graphic in the pool is a WARNING, never a refusal:
