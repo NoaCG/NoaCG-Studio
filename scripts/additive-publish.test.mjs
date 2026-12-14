@@ -14,7 +14,7 @@ const {
   newGraphicNames, planAdditive, mergeCues, notOnOutputsWhy, createAdditivePublisher,
   UNREADABLE, TOUCHES_PUBLISHED, BIGGER_STAGE, IN_SCENE, GONE, SETTLE_MS, WAIT_MS,
   OTHER_OWNER_SOUNDS, SOUND_NOT_UPLOADED, SOUND_REFUSED, SOUND_NOT_SENT, soundsStayFetchable, uploadSounds, additiveRefusal,
-  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd, SCENE_NOT_PUBLISHED, sceneAdditions,
+  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd, SCENE_NOT_PUBLISHED, sceneAdditions, soundsOrHold,
 } = await import('../src/control/additivePublish.ts');
 const { joinedScenes } = await import('../src/model/obsScenes.ts');
 const { graphicDigest, stampPayload } = await import('../src/control/payloadVersion.ts');
@@ -312,6 +312,23 @@ test('a scene move already stored, or no longer one against the stored row, writ
   const owned = await stored();
   owned.output.soundAssets = [{ hash: 'h0', name: 'old', storageKey: 'u2/audio-h0' }];
   assert.deepEqual(await additiveRefusal(owned.output, [], 'u1', [moved]), { kind: 'refused', reason: OTHER_OWNER_SOUNDS });
+});
+
+test('a refused sound upload does not hold back a scene move: the new graphics wait, the move goes alone (#3528 review)', async () => {
+  const withSound = [spec('Join', '.j{}', { assets: [{ path: 'sfx.mp3', data: 'x', audio: { hash: 'h1', name: 'sfx' } }] })];
+  const refuse = async () => { throw new Error('Invalid sound file'); };
+  const fail = async () => { throw new Error('the server did not answer'); };
+  // With a move pending, a refusal of the sound itself is held for the new graphics, and nothing is uploaded for the move.
+  assert.deepEqual(await soundsOrHold(withSound, refuse, true), { graphics: [], sounds: [], held: SOUND_REFUSED });
+  // Without one, it is the attempt's refusal, as before.
+  assert.deepEqual(await soundsOrHold(withSound, refuse, false), { kind: 'refused', reason: SOUND_REFUSED });
+  // A failed send stays a retry either way: the next attempt carries both.
+  assert.deepEqual(await soundsOrHold(withSound, fail, true), { kind: 'transient', reason: SOUND_NOT_SENT });
+  // An upload that works hands back the keyed graphics and sounds.
+  const ok = async (body) => ({ graphics: body.graphics, soundAssets: body.soundAssets.map((a) => ({ ...a, storageKey: `u1/audio-${a.hash}` })) });
+  const up = await soundsOrHold(withSound, ok, true);
+  assert.equal(up.held, undefined);
+  assert.deepEqual(up.sounds, [{ hash: 'h1', name: 'sfx', storageKey: 'u1/audio-h1' }]);
 });
 
 test('new cues go after the nearest earlier published cue, or first', () => {

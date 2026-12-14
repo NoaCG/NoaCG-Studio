@@ -300,6 +300,19 @@ export async function uploadSounds<G extends { assets: { audio?: SoundAssetRef }
   }
 }
 
+/** `uploadSounds` for an attempt that may also carry scene moves (`movesPending`): a refusal of the
+ *  new graphics' sound is held for them (`held`, nothing to upload) so the moves still go out alone,
+ *  as a refused gate or plan is. A failed send stays a retry of the whole attempt. */
+export async function soundsOrHold<G extends { assets: { audio?: SoundAssetRef }[] }>(
+  specs: G[],
+  upload: (body: { graphics: G[]; soundAssets: SoundAssetRef[] }) => Promise<{ graphics: G[]; soundAssets: SoundAssetRef[] }>,
+  movesPending: boolean,
+): Promise<{ graphics: G[]; sounds: SoundAssetRef[]; held?: string } | { kind: 'refused' | 'transient'; reason: string }> {
+  const uploaded = await uploadSounds(specs, upload);
+  if (!('kind' in uploaded) || uploaded.kind !== 'refused' || !movesPending) return uploaded;
+  return { graphics: [], sounds: [], held: uploaded.reason };
+}
+
 /**
  * The additive publication over the stored row (`output` and `panel` as read), or why there is none.
  * `added` are the saved pool's graphics the stored stamp does not name; `cues` the saved rundown's
