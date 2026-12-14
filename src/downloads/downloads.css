@@ -2,11 +2,11 @@
    (src/site-chrome.css); the headings, command blocks and copy button are the docs'
    (src/docs/docs.css); this file adds only the tool cards. */
 
-/* The tools side by side, so none reads as the main one: they are for different people. Two
-   columns that stack their cards independently: the Bridge runs long, so the SVG templates card
-   sits under it on the left, with the Companion module and the CLI on the right (both columns are
-   about the same height). One column on a phone or a narrow window, where the SVG card goes last:
-   it is files to edit, not a tool, so it must not come before one. */
+/* The tools side by side, in two columns that stack their cards independently: the Bridge and
+   the SVG templates on the left, the CLI and the Companion module on the right. The Bridge and the
+   CLI head their columns so both show without scrolling (owner, 2026-12-13, #3407). One column on
+   a phone or a narrow window: Bridge, CLI, Companion module, then the SVG card last, because it is
+   files to edit, not a tool, so it must not come before one. */
 .dl-grid.doc-body {
   max-width: none;
   display: grid;

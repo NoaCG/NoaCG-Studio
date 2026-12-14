@@ -557,14 +557,18 @@ Every channel below ships the same one artifact; what differs is which entrance 
 the CLI through `npx -y @noacg/cli@<cli/package.json version>` in the session already open, so it
 needs no plugin; it connects the account before the brief and asks for every graphic to be saved
 to the library with its link. The build renders it into Downloads (`/tools#cli-prompt`) and the
-docs (`/docs#agent-install`), and `scripts/agent-prompt.test.mjs` holds it to 80 words.
+docs (`/docs#agent-install`) inside the agent routes, the studio card shows it from the same
+words (`src/docs/agentRoutes.ts`), and `scripts/agent-prompt.test.mjs` holds it to 80 words.
 
-**Two hand-kept copies of the install lines exist outside `build-skill.mjs`'s reach** - the docs
-page's Reference (`docs.html#agent-setup`) and the studio's own
-steer, `src/components/wizard/ai/AgentRouteCard.tsx` (the AI step's *Recommended* block, which
-shows Claude Code's one-command install, the Codex pair and `/noacg:graphic`). A change to the marketplace
-name, the plugin name or the command updates both in the same commit; nothing measures the drift
-yet, and `e2e/ai-tiers.spec.ts` pins only the studio copy's current text.
+**One way in per agent, one source** (since 2026-12-14, #3407): `src/docs/agentRoutes.ts` holds
+the short steps a newcomer reads after picking Claude Code, Codex or another agent - the plugin
+install for the first two, the paste-in prompt for the third and one click from the others. The
+Tools page (`/tools#cli`) and the docs (`/docs#agent-install`) render it at build, and the studio's
+Create with AI card (`AgentRouteCard.tsx`) maps the same data, so the three show the same steps.
+`scripts/agent-routes.test.mjs` fails when one of its commands is not in the table above, or when
+a page or the card writes a command of its own. The docs' Reference (`docs.html#agent-setup`)
+still lists every command one by one; a change to the marketplace name, the plugin name or a
+command updates it and the routes in the same commit.
 
 **Every guide a person reads leads with the one-command install** (since 2026-10-02):
 `/plugin install noacg --marketplace NoaCG/NoaCG-Studio`, typed in a Claude Code session, adds the

@@ -8,3 +8,6 @@ declare module '*?raw' {
   const content: string;
   export default content;
 }
+
+/** cli/package.json's version, set by vite.config.ts for the paste-in agent prompt. */
+declare const __NOACG_CLI_VERSION__: string | undefined;

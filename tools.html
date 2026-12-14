@@ -2,6 +2,10 @@
 <!--
   THE TOOLS PAGE (/tools, called Downloads until 2026-12; /downloads redirects here): the three things NoaCG ships that you install.
 
+  THE BRIDGE AND THE CLI COME FIRST (owner, 2026-12-13, #3407): they are the two most important
+  tools, so on a wide screen they open side by side, the CLI at the top of the right column and in
+  the first viewport. On a narrow screen the order is Bridge, CLI, Companion module, SVG templates.
+
   NoaCG itself runs in the browser and needs nothing installed. Optional tools sit beside it, and
   a new visitor could not find them: NoaCG Bridge was linked only from Settings -> Playout, the
   CLI only from one landing section, and the Companion module nowhere. This page names each, says
@@ -34,7 +38,8 @@
   searched for its name, never releases/latest, which is the Bridge's, and the versions read
   "latest". The voice is the docs page's (src/docs/AGENTS.md): plain information,
   no em-dashes, and every command is one that has been run. The commands here are the
-  distribution table's (docs/AGENT_CLI.md, docs.html #agent-setup), never new ones. The button
+  distribution table's (docs/AGENT_CLI.md, docs.html #agent-setup), never new ones; the CLI card's
+  per-agent steps are rendered from src/docs/agentRoutes.ts. The button
   and field names quoted in the Bridge steps are the app's own (BridgePairPage.tsx,
   PlayoutSettingsDialog.tsx, PlayoutSettingsPanel.tsx); rename one there and here together.
 -->
@@ -213,6 +218,43 @@
       </section>
       </div>
       <div class="dl-col">
+      <!-- THE NoaCG CLI. `id="cli"` is an address too. It sits at the top of the right column,
+           beside the Bridge, so it shows without scrolling on a wide screen (owner, 2026-12-13,
+           #3407), and straight after the Bridge on a narrow one. A newcomer picks their agent and
+           reads only its steps: src/docs/agentRoutes.ts renders them into the marker at build,
+           the same steps the docs (#agent-install) and the studio's Create with AI card show. -->
+      <section class="dl-card" id="cli" data-testid="download-cli">
+        <p class="kicker">For AI coding agents</p>
+        <h2>NoaCG CLI</h2>
+        <p class="dl-what">
+          Lets your AI coding agent make NoaCG graphics. The CLI checks that each one plays, then
+          saves it to your NoaCG library.
+        </p>
+        <span id="cli-prompt" aria-hidden="true"></span>
+        <!--agent:routes-->
+        <p class="dl-meta" data-testid="cli-needs">Needs Node.js 20 or newer, and Chrome or Edge for the check.</p>
+        <p class="dl-meta">
+          npm package <code>@noacg/cli</code> &middot; version
+          <span data-version="cli" data-testid="cli-version">latest</span>
+        </p>
+
+        <h3>From a terminal</h3>
+        <p class="dl-note">
+          Saving a graphic needs a free NoaCG account. Sign in once on each computer and approve
+          it in the browser:
+        </p>
+        <pre><code>npx @noacg/cli login</code></pre>
+        <p class="dl-note">Every command runs through npx with nothing installed. To install it once instead:</p>
+        <pre><code>npm i -g @noacg/cli</code></pre>
+        <p class="dl-more">
+          <a href="/docs#claude-code">The coding agent guide in the docs</a>
+          &middot;
+          <a href="/docs#agent-setup">Every install command, MCP included</a>
+          &middot;
+          <a href="https://www.npmjs.com/package/@noacg/cli">@noacg/cli on npm</a>
+        </p>
+      </section>
+
       <!-- THE COMPANION MODULE. `id="companion"` and `id="companion-setup"` are addresses: the
            production page's Stream Deck panel dialog links both. It has no fixed file link either,
            and releases/latest is the Bridge's, so with no JavaScript or no API answer its links
@@ -262,61 +304,7 @@
         <p class="dl-more"><a href="https://github.com/NoaCG/NoaCG-Studio/blob/main/companion-module/companion/HELP.md" data-testid="companion-guide">The full guide</a></p>
       </section>
 
-      <!-- THE NoaCG CLI. `id="cli"` is an address too. -->
-      <section class="dl-card" id="cli" data-testid="download-cli">
-        <p class="kicker">For AI coding agents</p>
-        <h2>NoaCG CLI</h2>
-        <p class="dl-what">
-          A command-line tool that lets your AI coding agent, such as Claude Code or Codex, make
-          NoaCG graphics. The agent builds the graphic, and the CLI checks that it plays and saves
-          it to your NoaCG library.
-        </p>
-        <p class="dl-meta">
-          npm package <code>@noacg/cli</code> &middot; version
-          <span data-version="cli" data-testid="cli-version">latest</span>
-        </p>
-        <p class="dl-meta" data-testid="cli-needs">Needs Node.js 20 or newer, and Chrome or Edge for the check.</p>
 
-        <!-- THE PROMPT LEADS (owner, 2026-10-15): one paste starts the current session with
-             nothing installed. Its text is scripts/agent-prompt.mjs, rendered into the marker at
-             build, so this page and the docs (#agent-install) show the same one. -->
-        <h3 id="cli-prompt">Paste this into your agent</h3>
-        <p class="dl-note">
-          It works in the session you have open, with nothing to install first. To save to your
-          library, approve the sign-in it opens in your browser.
-        </p>
-        <!--agent:prompt-->
-
-        <h3>Optional: install the plugin</h3>
-        <p class="dl-note">
-          The plugin adds the NoaCG skill to your agent from its next session on. In Claude Code,
-          it also gives you <code>/noacg:graphic</code>.
-        </p>
-        <p class="dl-note"><strong>Claude Code.</strong> Type this in a session (version 2.1.275 or newer):</p>
-        <pre><code>/plugin install noacg --marketplace NoaCG/NoaCG-Studio</code></pre>
-        <p class="dl-note"><strong>Codex.</strong> Run these in a terminal:</p>
-        <pre><code>codex plugin marketplace add NoaCG/NoaCG-Studio</code></pre>
-        <pre><code>codex plugin add noacg@noacg-studio</code></pre>
-        <p class="dl-note">
-          <strong>Another agent that supports MCP.</strong> Add a local (stdio) MCP server with the
-          command <code>npx</code> and the arguments <code>-y @noacg/cli mcp</code>:
-        </p>
-        <pre><code>npx -y @noacg/cli mcp</code></pre>
-
-        <h3>From a terminal</h3>
-        <p class="dl-note">
-          Saving a graphic needs a free NoaCG account. Sign in once on each computer and approve
-          it in the browser:
-        </p>
-        <pre><code>npx @noacg/cli login</code></pre>
-        <p class="dl-note">Every command runs through npx with nothing installed. To install it once instead:</p>
-        <pre><code>npm i -g @noacg/cli</code></pre>
-        <p class="dl-more">
-          <a href="/docs#claude-code">The coding agent guide in the docs</a>
-          &middot;
-          <a href="https://www.npmjs.com/package/@noacg/cli">@noacg/cli on npm</a>
-        </p>
-      </section>
       </div>
     </div>
 

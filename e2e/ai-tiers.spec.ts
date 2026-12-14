@@ -3,9 +3,12 @@
 // The shared provider/model/key surface. The tier door is where its WORDING is pinned - the
 // one defect class (a mislabelled tier, a transport offered as a choice) that builds green.
 // covers: src/components/AiProviderSettings.tsx
+// The coding-agent card maps the shared per-agent steps and shows the same paste-in prompt.
+// covers: src/docs/agentRoutes.ts, scripts/agent-prompt.mjs, src/styles/wizard-describe.css
 
 import { test, expect, type Page } from '@playwright/test';
 import { chooseNoacgAgent } from './_ai-step';
+import { AGENT_PROMPT } from '../scripts/agent-prompt.mjs';
 
 // THE CREATE-WITH-AI DOOR: one hosted route, plus the secondary switch to the user's own
 // account. There is no tier or model choice on the hosted route.
@@ -101,8 +104,9 @@ test("the user's own coding agent is the recommended route, first and above the 
   await openAiSettings(page);
   const route = page.getByTestId('ai-agent-route');
   await expect(route).not.toContainText('Recommended');
-  await expect(route).toContainText('Claude Code, Codex or another compatible coding agent');
-  await expect(route).toContainText('ready for a rundown');
+  // One way in per agent, the same steps the Tools page and the docs show (src/docs/agentRoutes.ts).
+  await expect(route.getByRole('radio')).toHaveCount(3);
+  await expect(route.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
   await expect(page.getByTestId('ai-builtin')).toContainText('NoaCG agent');
   const routeFirst = await page.evaluate(() => {
     const card = document.querySelector('[data-testid="ai-agent-route"]');
@@ -112,11 +116,20 @@ test("the user's own coding agent is the recommended route, first and above the 
   expect(routeFirst).toBe(true);
   const body = page.getByTestId('ai-agent-route-body');
   // The commands are docs/AGENT_CLI.md's Distribution table: Claude Code's documented one-command
-  // install (a session command since 2.1.275), and Codex's two terminal commands.
+  // install (a session command since 2.1.275), and Codex's two terminal commands. Only the picked
+  // agent's steps show.
   await expect(body).toContainText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio');
+  await expect(body).not.toContainText('codex plugin');
+  await route.getByRole('radio', { name: 'Codex' }).check();
   await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio');
   await expect(body).toContainText('codex plugin add noacg@noacg-studio');
-  await expect(body.getByRole('link')).toHaveAttribute('href', '/docs#agent-install');
+  await expect(body).not.toContainText('/plugin install');
+  // From a plugin route, one click to the paste-in prompt, on the reviewed CLI version.
+  await route.getByTestId('ai-agent-no-install').click();
+  await expect(route.getByRole('radio', { name: 'Other' })).toBeChecked();
+  await expect(body.getByTestId('ai-agent-prompt')).toHaveText(AGENT_PROMPT);
+  await expect(route.getByRole('link')).toHaveAttribute('href', '/docs#agent-install');
+  await route.getByRole('radio', { name: 'Claude Code' }).check();
   // Honest about what it needs. Somebody with no agent is answered by the button under the card
   // they have just pressed, so the card no longer carries a "No coding agent?" line of its own.
   await expect(route).toContainText('a terminal');
@@ -164,6 +177,7 @@ test('each install block copies its lines whole, and says so', async ({ page, co
   // The confirmation fades back, so the next press can say it again.
   await expect(claude).toHaveText('Copy', { timeout: 4_000 });
 
+  await page.getByTestId('ai-agent-route').getByRole('radio', { name: 'Codex' }).check();
   await body.getByTestId('ai-agent-cmd-codex-copy').click();
   expect(await clipboard()).toBe('codex plugin marketplace add NoaCG/NoaCG-Studio\ncodex plugin add noacg@noacg-studio');
 });

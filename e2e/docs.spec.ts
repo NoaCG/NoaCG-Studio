@@ -15,7 +15,8 @@
 // zip the page links (scripts/svg-files.mjs), and downloads.spec.ts fetches it.
 // covers: {tools.html,src/downloads/**}
 //
-// The coding-agent prompt both pages render at build (scripts/agent-prompt.mjs).
+// The coding-agent routes and prompt both pages render at build (src/docs/agentRoutes.ts,
+// scripts/agent-prompt.mjs).
 // covers: scripts/agent-prompt.mjs
 //
 // The public docs home: the guides students and operators follow to get on air at all.
@@ -400,10 +401,11 @@ test('the four guides carry their load-bearing content', async ({ page }) => {
   // (a) Coding agents: the one install command that has to work when copied cold, plus the
   // loop's verbs.
   const agents = page.locator('#claude-code');
-  // The lead is one paste-to-agent prompt that needs no install (owner, 2026-10-15), and what
-  // the user does during it, approving the account connection, is said beside it.
-  await expect(agents).toContainText('Paste this to your agent');
-  await expect(agents).toContainText('with nothing to install first');
+  // It opens with one way in for each agent (src/docs/agentRoutes.ts, #3407), the prompt that
+  // needs no install among them, and what the user does during it, approving the account
+  // connection, is said beside it.
+  await expect(agents.getByTestId('agent-routes')).toHaveCount(1);
+  await expect(agents).toContainText('It needs nothing installed');
   await expect(agents).toContainText('connect your NoaCG account in the browser');
   await expect(agents).toContainText('npm i -g @noacg/cli');
   await expect(agents).toContainText('scaffold');
@@ -688,8 +690,8 @@ test('every command block is one copy-paste, with a copy button', async ({ page 
   // writes the whole prompt to the clipboard, not a truncated first line. It is the one
   // the Tools page shows, from the same source.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  const bootstrap = page.locator('#claude-code .cmd').first();
-  await expect(bootstrap.locator('pre')).toHaveClass(/prompt/);
+  await page.locator('#claude-code').getByTestId('agent-pick-other').click();
+  const bootstrap = page.locator('#claude-code .cmd', { has: page.getByTestId('agent-prompt') });
   await bootstrap.locator('.cmd-copy').click();
   await expect(bootstrap.locator('.cmd-copy')).toHaveText('Copied');
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
@@ -761,12 +763,16 @@ test('the agent guide offers both install routes, and they are the real ones', a
   await expect(agents).toContainText('codex plugin add noacg@noacg-studio');
   // The server on its own stays documented for people who do not want the skill.
   await expect(agents).toContainText('claude mcp add noacg -- npx -y @noacg/cli mcp');
-  // Owner, 2026-08-28: the one bootstrap prompt leads and the per-agent commands move down into
-  // Reference, deleted nowhere. Both halves are pinned, because the value of the move is that
-  // nothing was lost - a reader who wants to run the commands by hand still finds them.
+  // Owner, 2026-08-28: every command, one by one, stays in Reference, deleted nowhere; the guide
+  // opens with the short per-agent routes (#3407) above it.
   const reference = page.locator('#claude-code h3#agent-setup');
   await expect(reference).toHaveText('Reference');
-  await expect(page.locator('#claude-code .cmd').first().locator('pre')).toHaveClass(/prompt/);
+  const routesFirst = await page.evaluate(() => {
+    const routes = document.querySelector('#claude-code [data-testid="agent-routes"]');
+    const ref = document.querySelector('#claude-code h3#agent-setup');
+    return Boolean(routes && ref && routes.compareDocumentPosition(ref) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(routesFirst).toBe(true);
 });
 
 test('Getting started points a coding-agent owner at the CLI', async ({ page }) => {
@@ -800,12 +806,11 @@ test('Getting started points a coding-agent owner at the CLI', async ({ page }) 
   await expect(start.locator('a[href="#browser-source"]')).toHaveCount(1);
   await expect(start.locator('a[href="/tools#bridge"]')).toHaveCount(1);
 
-  // The agent guide opens with the same steps the studio's Create with AI card shows
-  // (AgentRouteCard.tsx), before any of the explanation, so the two never tell it differently.
-  const opening = page.locator('#claude-code > ol').first();
-  await expect(opening.locator('li')).toHaveCount(4);
-  await expect(opening).toContainText('Install the NoaCG CLI for your agent');
-  await expect(opening).toContainText('It appears in your NoaCG library');
+  // The agent guide opens with the same steps the studio's Create with AI card and the Tools page
+  // show (src/docs/agentRoutes.ts), before any of the explanation, so they never tell it differently.
+  const opening = page.locator('#claude-code h3#agent-install + p + [data-testid="agent-routes"]');
+  await expect(opening).toHaveCount(1);
+  await expect(opening.getByTestId('agent-steps-claude')).toContainText('In a Claude Code session');
 });
 
 // PRINTING. The page is a dark one and a browser drops backgrounds by default, so without the

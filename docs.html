@@ -2342,18 +2342,25 @@ CG 1-20 STOP</code></pre>
         <!-- ═══════════════════════ AGENTS ═══════════════════════ -->
         <section id="claude-code">
           <h2>Make graphics with Claude Code, Codex or any coding agent</h2>
-          <!-- The same four steps the studio's Create with AI step shows
-               (src/components/wizard/ai/AgentRouteCard.tsx), so a reader who met them there
-               finds them here unchanged. The commands themselves stay below, in one place. -->
-          <ol>
-            <li>Use Claude Code, Codex or another compatible coding agent.</li>
-            <li>Install the NoaCG CLI for your agent, or start without installing:
-              <a href="#agent-install">one prompt</a> runs it in the session you have open. The
-              install commands are under <a href="#agent-setup">Reference</a>.</li>
-            <li>Prompt the graphic you want. In Claude Code you can also type
-              <code>/noacg:graphic</code>.</li>
-            <li>It appears in your NoaCG library, ready for a rundown.</li>
-          </ol>
+          <!-- The same steps the Tools page (#cli) and the studio's Create with AI card show
+               (src/docs/agentRoutes.ts, rendered into the marker at build). Every install command,
+               one by one, stays below in Reference. -->
+          <h3 id="agent-install">Set up your agent</h3>
+          <p>Pick your agent and follow its steps. Each graphic it finishes goes into your library.</p>
+          <!--agent:routes-->
+          <p>You need:</p>
+          <ul>
+            <li>Node.js 20 or newer.</li>
+            <li>Chrome or Edge installed on the system. The validator runs it in the background,
+              with no window.</li>
+            <li>An account, but only when you save a graphic into a library.</li>
+          </ul>
+          <p>
+            With the prompt, the agent checks its setup and, if this computer is not connected yet,
+            asks you to connect your NoaCG account in the browser. Then it asks what to make, and it
+            gives you a link to each graphic it saves. If you do not connect, it works locally and
+            says that nothing was saved.
+          </p>
           <p>
             HTML an agent writes on its own has no operator controls and no promise about how it
             behaves in a playout system. The <strong>NoaCG CLI</strong> adds them:
@@ -2367,28 +2374,6 @@ CG 1-20 STOP</code></pre>
             The result is an ordinary NoaCG graphic: put it in a
             <a href="#dashboard">production</a>, operate it with its
             <a href="#behaviour">buttons</a>, and feed it <a href="#data">live data</a>.
-          </p>
-
-          <h3 id="agent-install">Paste this to your agent and start building</h3>
-          <p>
-            It works in the session you have open, with nothing to install first. The agent checks
-            its setup and, if this computer is not connected yet, asks you to connect your NoaCG
-            account in the browser. Then it asks what to make. Each graphic it finishes goes into
-            your library, and it gives you the links. If you do not connect, it works locally and
-            says that nothing was saved.
-          </p>
-          <!-- The same prompt the Tools page shows: scripts/agent-prompt.mjs, rendered at build. -->
-          <!--agent:prompt-->
-          <p>You need:</p>
-          <ul>
-            <li>Node.js 20 or newer.</li>
-            <li>Chrome or Edge installed on the system. The validator runs it in the background,
-              with no window.</li>
-            <li>An account, but only when you save a graphic into a library.</li>
-          </ul>
-          <p>
-            To install the plugin as well, see <a href="#agent-setup">Reference</a>. It brings the
-            NoaCG skill from your next session on.
           </p>
 
           <h3 id="agent-loop">Then describe the graphic you want</h3>

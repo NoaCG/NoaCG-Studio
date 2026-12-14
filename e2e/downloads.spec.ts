@@ -17,9 +17,9 @@
 // landing change planned landing.spec.ts alone and broke main here (PR #477, reverted by #479).
 // covers: src/landing/**, index.html
 //
-// THE CODING-AGENT PROMPT (scripts/agent-prompt.mjs) is rendered into this page at build, so a
-// change to its text or to the CLI version it names rides along here.
-// covers: scripts/agent-prompt.mjs, cli/package.json
+// THE CODING-AGENT ROUTES (src/docs/agentRoutes.ts) and their prompt (scripts/agent-prompt.mjs) are
+// rendered into this page at build, so a change to a step, the prompt or the CLI version rides along.
+// covers: scripts/agent-prompt.mjs, cli/package.json, src/docs/agentRoutes.ts, src/docs/docs.css
 // covers: scripts/site-nav.mjs, src/site-chrome.css, scripts/app-clean-url.mjs, vercel.json
 
 import { test, expect, type Page } from '@playwright/test';
@@ -132,13 +132,14 @@ test('each card resolves its own channel: the newest bridge-v* exe, and npm late
   // which can be newer than the release the button offers.
   await expect(bridge.locator('pre')).toHaveCount(0);
   await expect(cli).toContainText('Claude Code');
-  // The install lines are the distribution table's (docs/AGENT_CLI.md), each its own block.
-  // Claude Code's is the one-command form a session accepts since 2.1.275 (Codex has none).
+  // The install lines are the distribution table's (docs/AGENT_CLI.md), each its own block, in
+  // its agent's panel (scripts/agent-routes.test.mjs holds them to the table). Claude Code's is
+  // the one-command form a session accepts since 2.1.275 (Codex has none). The MCP line and the
+  // rest are in the docs' Reference, which the card links.
   for (const command of [
     '/plugin install noacg --marketplace NoaCG/NoaCG-Studio',
     'codex plugin marketplace add NoaCG/NoaCG-Studio',
     'codex plugin add noacg@noacg-studio',
-    'npx -y @noacg/cli mcp',
     'npm i -g @noacg/cli',
     'npx @noacg/cli login',
   ]) {
@@ -146,6 +147,7 @@ test('each card resolves its own channel: the newest bridge-v* exe, and npm late
   }
   // The docs page's copy button rides along on every command block.
   await expect(cli.locator('.cmd-copy').first()).toBeVisible();
+  await expect(cli.locator('a[href="/docs#agent-setup"]')).toBeVisible();
 });
 
 test('a Bridge release whose exe carries its version is the one offered, with its own checksum', async ({ page }) => {
@@ -249,22 +251,36 @@ test('with GitHub not answering the module links its own releases, never the Bri
   await expect(download).toHaveAttribute('href', 'https://github.com/NoaCG/NoaCG-Studio/releases?q=companion&expanded=true');
 });
 
-test('the tools sit side by side on a desktop, the module beside the Bridge, and stack on a phone', async ({ page }) => {
+// THE CLI SHOWS WITHOUT SCROLLING (owner, 2026-12-13, #3407): on a wide screen its card is the top
+// of the right column, beside the Bridge, with its heading and first step in the first viewport.
+// On a phone the cards stack in the issue's order: Bridge, CLI, Companion module, SVG templates.
+test('the CLI card sits beside the Bridge in the first viewport, and follows it on a phone', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/tools');
   const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
-  const [bridge, companion, cli] = [await box('download-bridge'), await box('download-companion'), await box('download-cli')];
-  expect(companion.x).toBeGreaterThan(bridge.x + bridge.width - 1);
-  expect(companion.y).toBe(bridge.y);
-  expect(cli.x).toBe(companion.x);
-  expect(cli.y).toBeGreaterThan(companion.y + companion.height - 1);
+  for (const [width, height] of [[1280, 800], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/tools');
+    const [bridge, cli, companion] = [await box('download-bridge'), await box('download-cli'), await box('download-companion')];
+    expect(cli.x, `beside the Bridge at ${width}`).toBeGreaterThan(bridge.x + bridge.width - 1);
+    expect(cli.y, `level with the Bridge at ${width}`).toBe(bridge.y);
+    expect(companion.x).toBe(cli.x);
+    expect(companion.y).toBeGreaterThan(cli.y + cli.height - 1);
+    const heading = (await page.getByTestId('download-cli').getByRole('heading', { level: 2 }).boundingBox())!;
+    const firstStep = (await page.getByTestId('agent-steps-claude').locator('pre').first().boundingBox())!;
+    for (const [what, b] of [['heading', heading], ['first step', firstStep]] as const) {
+      expect(b.y, `${what} at ${width}x${height}`).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.height, `${what} inside the first viewport at ${width}x${height}`).toBeLessThanOrEqual(height);
+    }
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const [phoneBridge, phoneCompanion, phoneCli] = [await box('download-bridge'), await box('download-companion'), await box('download-cli')];
-  expect(phoneCompanion.y).toBeGreaterThan(phoneBridge.y + phoneBridge.height - 1);
-  expect(phoneCli.y).toBeGreaterThan(phoneCompanion.y + phoneCompanion.height - 1);
-  expect(phoneCompanion.y - (phoneBridge.y + phoneBridge.height)).toBeLessThan(40);
+  const [bridge, cli, companion, svg] = [
+    await box('download-bridge'), await box('download-cli'), await box('download-companion'), await box('download-svg-templates'),
+  ];
+  expect(cli.y).toBeGreaterThan(bridge.y + bridge.height - 1);
+  expect(cli.y - (bridge.y + bridge.height)).toBeLessThan(40);
+  expect(companion.y).toBeGreaterThan(cli.y + cli.height - 1);
+  expect(svg.y).toBeGreaterThan(companion.y + companion.height - 1);
 });
 
 test('the Bridge card says which browsers work, and what to do about one that keeps asking', async ({ page }) => {
@@ -425,29 +441,44 @@ for (const width of [320, 390]) {
   });
 }
 
-// THE PROMPT LEADS THE CLI CARD (docs/work-specs/agent-delivery/spec.md AC-2). Owner, 2026-10-15:
-// one short prompt a person pastes into the agent session they already have open, with nothing
-// installed first; the plugin is optional, below it. The words, the 80-word limit and the pinned
-// version are scripts/agent-prompt.test.mjs's; this is what a reader gets: the block before the
-// plugin lines, readable at every width, and a Copy button that puts the whole prompt on the
-// clipboard.
-test('the CLI card leads with one short prompt that copies whole and reads at every width', async ({ page, context }) => {
+// ONE WAY IN FOR EACH AGENT (#3407). The reader picks Claude Code, Codex or another agent and sees
+// only its steps; with no pick, Claude Code. This works without JavaScript (radios and CSS). The
+// prompt (docs/work-specs/agent-delivery/spec.md AC-2) is the Other route and one click from the
+// others; it reads at every width and its Copy button puts the whole prompt on the clipboard.
+for (const javaScriptEnabled of [true, false]) {
+  test(`the CLI card shows only the picked agent's steps${javaScriptEnabled ? '' : ', with JavaScript off'}`, async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled });
+    const page = await context.newPage();
+    await fakeChannels(page, 'down');
+    await page.goto('/tools#cli');
+    const cli = page.getByTestId('download-cli');
+    const only = async (id: string) => {
+      for (const other of ['claude', 'codex', 'other']) {
+        await expect(cli.getByTestId(`agent-steps-${other}`)).toBeVisible({ visible: other === id });
+      }
+    };
+    await only('claude');
+    await expect(cli.getByText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio')).toBeVisible();
+    await cli.getByTestId('agent-pick-codex').click();
+    await only('codex');
+    await expect(cli.getByText('codex plugin add noacg@noacg-studio')).toBeVisible();
+    // From a plugin route, one click to the prompt.
+    await cli.getByText('Rather not install anything? Paste a prompt instead.').filter({ visible: true }).click();
+    await only('other');
+    await expect(cli.getByTestId('agent-prompt')).toHaveText(AGENT_PROMPT);
+    await expect(cli.getByTestId('cli-needs')).toContainText('Node.js 20 or newer, and Chrome or Edge');
+    await context.close();
+  });
+}
+
+test('the prompt copies whole and reads at every width', async ({ page, context }) => {
   await fakeChannels(page, 'down');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/tools#cli-prompt');
   const cli = page.getByTestId('download-cli');
+  await cli.getByTestId('agent-pick-other').click();
   const prompt = cli.getByTestId('agent-prompt');
   await expect(prompt).toHaveText(AGENT_PROMPT);
-  // What it needs stays on the card, and the plugin is the optional route after the prompt.
-  await expect(cli.getByTestId('cli-needs')).toContainText('Node.js 20 or newer, and Chrome or Edge');
-  const before = (a: string, b: string) =>
-    cli.evaluate((card, [x, y]) => {
-      const first = card.querySelector(x);
-      const second = Array.from(card.querySelectorAll('pre')).find((pre) => pre.textContent?.includes(y));
-      return Boolean(first && second && first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }, [a, b]);
-  expect(await before('[data-testid="agent-prompt"]', '/plugin install noacg')).toBe(true);
-  expect(await before('[data-testid="agent-prompt"]', 'codex plugin add')).toBe(true);
 
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });

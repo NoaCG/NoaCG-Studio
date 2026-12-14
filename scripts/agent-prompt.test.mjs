@@ -1,10 +1,10 @@
 // The coding-agent prompt is one short text, on the reviewed CLI version, rendered where it is shown.
-// guards: scripts/agent-prompt.mjs, tools.html, docs.html, cli/package.json, vite.config.ts
+// guards: scripts/agent-prompt.mjs, src/docs/agentRoutes.ts, tools.html, docs.html, cli/package.json
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { AGENT_PROMPT, AGENT_PROMPT_MARKER, CLI_VERSION, renderAgentPrompt } from './agent-prompt.mjs';
+import { AGENT_PROMPT, CLI_VERSION, renderAgentPrompt } from './agent-prompt.mjs';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const count = (text, needle) => text.split(needle).length - 1;
@@ -31,27 +31,14 @@ test('the prompt connects before the brief and asks for every graphic in the lib
   assert.doesNotMatch(AGENT_PROMPT, /—/);
 });
 
-test('Downloads and the docs each render the one prompt, and carry no copy of their own', () => {
+test('Tools and the docs carry no copy of the prompt of their own', () => {
+  // They render it inside the agent routes (src/docs/agentRoutes.ts, scripts/agent-routes.test.mjs).
   for (const file of ['tools.html', 'docs.html']) {
     const html = read(file);
-    assert.equal(count(html, AGENT_PROMPT_MARKER), 1, `${file} holds the marker once`);
+    assert.ok(!html.includes('<!--agent:prompt-->'), `${file} has no old prompt marker`);
     assert.ok(!html.includes('npx -y @noacg/cli@'), `${file} has no hand-written versioned command`);
     assert.ok(!html.includes('Set up NoaCG Studio so you can build'), `${file} has no old setup prompt`);
   }
-  assert.ok(read('vite.config.ts').includes('[AGENT_PROMPT_MARKER]: () => renderAgentPrompt()'));
-});
-
-test('on Downloads the prompt leads the CLI card, the requirements beside it and the plugin after it', () => {
-  const html = read('tools.html');
-  const card = html.slice(html.indexOf('id="cli"'), html.indexOf('</section>', html.indexOf('id="cli"')));
-  const at = (needle) => {
-    const i = card.indexOf(needle);
-    assert.ok(i >= 0, `the CLI card holds ${needle}`);
-    return i;
-  };
-  assert.ok(at('Node.js 20 or newer, and Chrome or Edge') < at(AGENT_PROMPT_MARKER));
-  assert.ok(at(AGENT_PROMPT_MARKER) < at('Optional: install the plugin'));
-  assert.ok(at(AGENT_PROMPT_MARKER) < at('/plugin install noacg'));
 });
 
 test('the rendered block is a wrapping prompt whose markup carries the exact text', () => {
