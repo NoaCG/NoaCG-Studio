@@ -973,6 +973,9 @@ export default function ProductionAudienceWorkspace({
   const [rows, setRows] = useState<AudienceSubmission[]>([]);
   /** True once a list reading has landed: the empty start is no reading. */
   const readRows = useRef(false);
+  /** The reading before the latest, and each held cue's last rewrite tried (#3448, `staleStrips`). */
+  const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
+  const stripTried = useRef(new Map<string, string>());
   const [filter, setFilter] = useState<'inbox' | 'approved' | 'shortlist' | 'all'>('inbox');
   /** Which question's messages the list shows: all, none, one question (`q:<id>`) or the
    *  questions no longer in the list. */
@@ -1146,6 +1149,9 @@ export default function ProductionAudienceWorkspace({
 
   useEffect(() => {
     let alive = true;
+    // Another provider (a production just published) starts its readings afresh.
+    readRows.current = false;
+    lastReading.current = null;
     const refresh = () => {
       void backend.list().then(
         (list) => {
@@ -1529,15 +1535,22 @@ export default function ProductionAudienceWorkspace({
   /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
    *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
    *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
-  const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
   useEffect(() => {
     if (!readRows.current) return;
     const before = lastReading.current;
     lastReading.current = rows;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys()));
+    // Each change is tried once: a cue the rewrite cannot clear (a bound field, a graphic that no
+    // longer takes messages) says so once rather than on every reading.
+    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys())).filter((s) => {
+      const r = rows.find((x) => x.id === s.answerId)!;
+      const key = JSON.stringify([s.answerId, r.status, broadcastValues(r)]);
+      if (stripTried.current.get(s.questionId) === key) return false;
+      stripTried.current.set(s.questionId, key);
+      return true;
+    });
     if (!stale.length) return;
-    void Promise.all(stale.map((s) => rewriteStrip(s.questionId, s.answerId))).then((said) => {
+    void Promise.all(stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`))).then((said) => {
       const words = said.filter(Boolean).join(' ');
       if (words) setNote(words);
     });
