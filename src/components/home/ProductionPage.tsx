@@ -5993,6 +5993,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   graphicName={g.name}
                   cueCount={mine.length}
                   kept={keptWords(mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust))}
+                  graphicAdjusted={g.adjust !== undefined}
                   scopes={scopes}
                   setOnlyThisCue={(row, on) => scopeOwn(editingCue.id, [row], on)}
                   measured={session.geometry as StorePart<unknown>}

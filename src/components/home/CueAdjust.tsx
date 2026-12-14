@@ -23,6 +23,7 @@ export default function CueAdjust({
   graphicName,
   cueCount,
   kept,
+  graphicAdjusted,
   scopes,
   setOnlyThisCue,
   measured,
@@ -43,6 +44,8 @@ export default function CueAdjust({
   cueCount: number;
   /** What its OTHER cues keep of their own place and size, in words ('' for none). */
   kept: string;
+  /** The graphic's default holds a record: its reset has something to remove. */
+  graphicAdjusted: boolean;
   /** What each part writes: the cue's own record, or the graphic's default (control/cueAdjust.ts). */
   scopes: AdjustScopes;
   setOnlyThisCue: (row: AdjustRow, on: boolean) => void;
@@ -124,7 +127,7 @@ export default function CueAdjust({
     nudge(d[0], d[1]);
   };
   const why = whyWords(limit, m, fresh, measures);
-  const canReset = (scopes.place === 'graphic' || scopes.style === 'graphic') && eff.any && !locked;
+  const canReset = (scopes.place === 'graphic' || scopes.style === 'graphic') && graphicAdjusted && !locked;
   const styleSum = style ? styleWords(eff.vars, eff.font, style.bundled) : '';
   // One part's scope differs from the other's: the summary names each with its own.
   const summary =

@@ -395,6 +395,11 @@ Rules, each one line:
   bottom-right"). One exception (issue #3421): a cue just made by Duplicate or paste starts on
   "Only this cue", because an operator reads a copy as a separate cue; the block says so before
   the first change.
+- **Scope is decided per part (issue #3442).** Place and size follow the cue's own place, x, y
+  and scale; type and colour follow its own variables, face and "as designed". A cue with only
+  its own colour still moves with its graphic, and a cue with only its own place still restyles
+  with it. The anchor is the pivot, written with a first place or size change, and never makes a
+  cue own a place. Use for all and Stop act on one part and leave the other part's exception.
 - **Promotion is one saved operation.** Making a cue's exception the graphic's default writes the
   pool entry's record and clears the same properties from the cue's record in one show write,
   through one mutator. The team merge is per whole item and can split those halves (the probe
@@ -567,6 +572,7 @@ PREP · EDITING PREVIEW CUE · Presenter strap (2)
            ├·┼·┼·┤
            └·┴●┴·┘
    Size    [ − ]  95 %  [ + ]                                 ← smallest text 22 px
+   Restyles [ All 3 cues | Only this cue ]
    Type    [ Inter ▾ ]  [ Regular | Medium | Bold | Black ]  [ As designed ]
    Colour  Accent ■  Text ■  Panel ■                          [ As designed ]
    Reset ▾ · Reset Presenter strap to as designed
@@ -586,7 +592,10 @@ PREP · EDITING PREVIEW CUE · Presenter strap (2)
   graphic, and the copy follows the graphic's default until its first own change. "Only this
   cue" turns the block into this cue's exception and names what the other cues keep; pressing it
   again offers "Use for all Presenter strap cues", the one-operation promotion, with the count of
-  cues it will move and of exceptions that stay.
+  cues it will move and of exceptions that stay. Type and colour have the same choice of their
+  own, "Restyles", above the Type row (issue #3442): each part's choice and exception is its own,
+  and when the two differ the summary names each ("all 3 Presenter strap cues · bottom-right ·
+  only this cue: accent").
 - **Place:** a nine-point grid sets the preset (a translate resolved against the qualified box;
   text alignment does not change, and the summary says "placed right, left-aligned" for a
   left-aligned strap). Arrow buttons and keys nudge 1 px, Shift 10 px; the boxes take typed
