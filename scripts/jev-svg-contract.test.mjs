@@ -557,7 +557,13 @@ test('a saved countdown compiles exactly as before: its recipe, engine, field, p
   assert.deepEqual(group.states.map((s) => s.id), ['running', 'paused', 'armed']);
   assert.deepEqual(anim.steps[0].calls.map((c) => c.call).slice(0, 1), ['noacgClockReset']);
   assert.ok(!machine.groups.flatMap((g) => g.states.flatMap((s) => (s.timeline?.calls ?? []).map((c) => c.call))).some((c) => /MatchClock$/.test(c)));
-  assert.deepEqual(type.controls.map((c) => c.event), ['start', 'pause', 'reset']);
+  // #3443: the catalog clocks' +1 min / -1 min, as their own one-state groups beside the clock.
+  assert.deepEqual(type.controls.map((c) => c.event), ['start', 'pause', 'reset', 'removeMinute', 'addMinute']);
+  for (const [id, call] of [['addTime', 'addClockMinute'], ['removeTime', 'removeClockMinute']]) {
+    const minute = machine.groups.find((g) => g.id === id);
+    assert.deepEqual(minute.states.map((s) => s.id), [id]);
+    assert.deepEqual(minute.states[0].timeline.calls.map((c) => c.call), [call, 'noacgRepaint']);
+  }
   assert.equal(type.id, 'imported-countdown');
 });
 

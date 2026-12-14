@@ -60,7 +60,8 @@ test('the calls the rule knows are the builders\' own names', () => {
   assert.match(source('src/templates/importedDesign/behaviourRuntime.ts'), /function noacgClockReset\(\)/);
   // Every call the countdown recipe keeps beside its repaint.
   const countdown = /\[('\w+'(?:, '\w+')*)\],\s*\);\s*\}\s*export const countdownRecipe/.exec(source('src/templates/behaviours/countdown.ts'))[1].match(/'(\w+)'/g).map(s => s.slice(1, -1));
-  assert.deepEqual(countdown.sort(), ['noacgClockReset', 'pauseClock', 'resumeClock']);
+  assert.deepEqual(countdown.sort(), ['addClockMinute', 'noacgClockReset', 'pauseClock', 'removeClockMinute', 'resumeClock']);
+  assert.match(source('src/templates/shared/clock.ts'), /function addClockMinute\(\)/); assert.match(source('src/templates/shared/clock.ts'), /function removeClockMinute\(\)/);
   for (const call of countdown) assert.ok(KNOWN_CALLS.includes(call), call);
   assert.match(source('src/templates/behaviours/credits.ts'), /export const CREDITS_ROLL_CALL = 'noacgCreditsRoll';/);
   assert.match(svg, /call: 'stopCreditsRoll'/);
