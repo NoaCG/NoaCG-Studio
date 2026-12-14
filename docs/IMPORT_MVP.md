@@ -565,7 +565,7 @@ editor.
 "I already have this graphic" is the same errand as "I already have this picture", so the
 Import graphic drop zone takes an `.html` or `.zip` as well as artwork and the FILE decides the
 walk (`isTemplateFile` → `importTemplateFile`, both already in `model/importTemplate.ts`; the
-AI step's "Open as code" uses the same parse).
+AI step's "Use it unchanged" uses the same parse).
 
 - It becomes wizard mode **`file`**: a two-stop rail (`Template file` → `Finish`) rather than a
   branch inside design mode, so the rail never shows four steps that cannot apply to it.
