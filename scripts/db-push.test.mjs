@@ -1503,7 +1503,7 @@ test('a table an ordinary file created joins the live surface with a later decla
     const touched = `${timeouts}grant select on table public.late_names to authenticated;\n`;
     const joins = liveJoins([{ version: '0901', text: created }, { version: '0903', text: declared }]);
     assert.deepEqual([...joins], [['late_names', '0903']]);
-    const classify = (version, text, j = joins) => classifyMigration(version, 'fixture', text, { joins: j, earlierTables: new Set(['late_names']), earlierState: undefined });
+    const classify = (version, text, j = joins) => classifyMigration(version, 'fixture', text, { joins: j, earlierTables: new Set(['late_names']) });
     // The creating file stays off the live path; the declaring file is a live-path add.
     assert.equal(classify('0901', created).livePath.is, false);
     assert.equal(livePathProblem(classify('0901', created)), null);
