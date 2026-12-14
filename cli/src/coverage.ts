@@ -337,13 +337,17 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
   // at the end of the path, where a reveal graphic shows them (#3582).
-  const live = dataKeys.filter((k) => k !== first && (byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n'))));
+  // A first text that is a list of numbers (a poll result's options) is in it too: its update
+  // above only grows the labels.
+  const live = dataKeys
+    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n')))
+    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(sample[key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
+    .filter(({ key, value }) => key !== first || value !== long[key]);
   const room = MAX_UPDATES - (first ? 1 : 0);
-  for (const key of live.slice(0, room)) {
-    const field = byKey.get(key);
-    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${field?.title || key}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value: updated(sample[key] ?? '', field?.ftype ?? '', long[key] ?? '') }], offsets: strip });
+  for (const { key, value, title } of live.slice(0, room)) {
+    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
   }
-  if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((k) => byKey.get(k)?.title || k).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
+  if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((u) => u.title).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
