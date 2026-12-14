@@ -2162,6 +2162,7 @@ test('a declared away floor is re-read, bounded below, and expires on its own (#
 
   // Never longer than twelve hours, whatever the caller asks.
   assert.equal(writeFloor(dir, 3000, { now: night, ttlMs: 48 * 60 * 60 * 1000 }).until, night + FLOOR_TTL_MS);
+  assert.equal(declaredAwayFloorMb(dir, night + FLOOR_TTL_MS - 60_000), 3000);
 
   // `off` ends it at once.
   assert.equal(clearFloor(dir), true);
@@ -2175,11 +2176,16 @@ test('the away floor never goes below what one browser job needs, by command or 
   assert.match(floorProblem(2.5 * 1024), /under the lowest floor, 2\.8 GB.*#855/);
   assert.throws(() => writeFloor(dir, 2.5 * 1024, { now }), /under the lowest floor/);
   assert.equal(floorProblem(FLOOR_MIN_MB), null);
-  assert.match(floorProblem(POLICY.freeMemFloorMb.present + 1), /over the at-the-desk floor/);
+  assert.match(floorProblem(POLICY.freeMemFloorMb.away + 1), /over the default away floor.*only lowers/);
+  assert.match(floorProblem(2836), /^2\.77 GB is under/, 'the refusal never rounds up to the bound it refuses');
   assert.match(floorProblem(Number.NaN), /number of gigabytes/);
 
   // A hand-edited file is held to the same bound, and junk is no declaration.
-  for (const junk of [{ mb: 1024, until: now + 1e6 }, { mb: 'low', until: now + 1e6 }, { mb: 3000 }, null, [], 7]) {
+  for (const junk of [
+    { mb: 1024, until: now + 1e6 }, { mb: 'low', until: now + 1e6 }, { mb: 3000 }, null, [], 7,
+    { mb: 20000, until: now + 1e6 }, // over the default: no command would write it
+    { mb: 3000, setAt: now, until: now + 365 * 24 * 60 * 60 * 1000 }, // a year: past the twelve hours
+  ]) {
     writeFileSync(join(dir, 'floor.json'), JSON.stringify(junk));
     assert.equal(declaredAwayFloorMb(dir, now), null, `${JSON.stringify(junk)} must not move the floor`);
   }

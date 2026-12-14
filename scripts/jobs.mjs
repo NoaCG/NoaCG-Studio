@@ -82,8 +82,8 @@ import {
   FLOOR_MIN_GB,
   FLOOR_TTL_MS,
   clearFloor,
+  awayFloorDeclaration,
   declaredAwayFloorMb,
-  readFloor,
   writeFloor,
   readJobs,
   presenceAt,
@@ -747,7 +747,8 @@ async function cmdList() {
   // Nothing auto-resets it: this listing is read by agents far more often than by him, and a read
   // that changed scheduling would be a worse surprise than a stale floor.
   const machine = presenceAt(dir);
-  const awayFloor = declaredAwayFloorMb(dir);
+  const floorRecord = awayFloorDeclaration(dir);
+  const awayFloor = floorRecord.mb;
   if (budget.mode !== 'cloud' && machine.state === 'away' && machine.source === 'declared') {
     console.log(`Machine marked AWAY until ${new Date(machine.until).toISOString()}${machine.setBy ? ` (set by ${machine.setBy})` : ''}`
       + ` - the RAM floor is ${(freeMemFloorFor(machine.state, POLICY, awayFloor) / 1024).toFixed(1)} GB. \`npm run jobs -- presence present\` if you are at it.`);
@@ -766,7 +767,7 @@ async function cmdList() {
   } else {
     console.log(`Schedule: ${budget.mode} budget, ${budget.slots} suite-equivalent${budget.slots === 1 ? '' : 's'} - ${budget.why}${sessionNote}`
       + `; RAM floor ${(freeMemFloorFor(machine.state, POLICY, awayFloor) / 1024).toFixed(1)} GB (${machine.state}, ${machine.source === 'schedule' ? 'by the schedule' : 'declared'}`
-      + `${awayFloor === null ? '' : `; away floor lowered until ${new Date(readFloor(dir).until).toISOString()}`})`
+      + `${awayFloor === null ? '' : `; away floor lowered until ${new Date(floorRecord.until).toISOString()}`})`
       + `; launch no more sessions or rows under ${(launchFloorFor(machine.state) / 1024).toFixed(1)} GB free`);
   }
 
@@ -1104,14 +1105,14 @@ function cmdFloor() {
   const asked = args[1];
   const machine = presenceAt(dir);
   const sayInForce = () => {
-    const declared = readFloor(dir);
-    const awayFloor = declaredAwayFloorMb(dir);
+    const declared = awayFloorDeclaration(dir);
+    const awayFloor = declared.mb;
     const floor = freeMemFloorFor(machine.state, POLICY, awayFloor);
     console.log(`RAM floor in force: ${(floor / 1024).toFixed(1)} GB for one suite-equivalent (${machine.state}, ${machine.source === 'schedule' ? 'by the schedule' : 'declared'}).`);
     if (awayFloor !== null) {
       console.log(`  away floor lowered to ${(awayFloor / 1024).toFixed(1)} GB until ${new Date(declared.until).toISOString()}${declared.setBy ? ` by ${declared.setBy}` : ''}`
         + (machine.state === 'away' ? '' : ' - it applies once nobody is at the machine'));
-    } else if (declared.mb === null && declared.until !== null && process.env.NOACG_JOBS_FREE_MB) {
+    } else if (declared.pinned) {
       console.log('  NOACG_JOBS_FREE_MB pins this runner\'s floors, so floor.json is not read');
     } else if (declared.ignored) {
       console.log(`  floor.json holds no floor of at least ${FLOOR_MIN_GB} GB, so it is ignored`);
