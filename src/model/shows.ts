@@ -71,7 +71,7 @@ import {
   type Place,
 } from './showFolders.ts';
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
-import { patchAdjust, promotedMembers, readAdjust, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord } from './adjust.ts';
+import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 
@@ -1067,18 +1067,29 @@ export function setCueAdjust(showId: string, cueId: string, patch: AdjustPatch |
 
 /** Make a cue's exception its graphic's default, in ONE write: the members the cue sets move onto
  *  the graphic's record and leave the cue's. The other cues' own exceptions stay. */
-export function promoteCueAdjust(showId: string, cueId: string): { shows: Show[]; error: string | null } {
+export function promoteCueAdjust(showId: string, cueId: string, row?: AdjustRow): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);
     const graphic = cue && show.graphics.find((g) => g.id === cue.sourceId);
     if (!cue || !graphic) return 'This cue is no longer in the production.';
-    const members = promotedMembers(graphic.adjust, cue.adjust);
+    const members = promotedMembers(graphic.adjust, cue.adjust, row);
     if (typeof members === 'string') return members;
     if (!members) return false;
     const moved = writeAdjust(graphic, members);
     if (typeof moved === 'string') return moved;
-    delete cue.adjust;
+    if (row) writeAdjust(cue, rowClearPatch(cue.adjust, row));
+    else delete cue.adjust;
     return true;
+  });
+}
+
+/** Stop one row of a cue's exception (issue #3442): its place and size, or its type and colour, go
+ *  back to the graphic's default; the other row stays the cue's. */
+export function clearCueAdjustRow(showId: string, cueId: string, row: AdjustRow): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    if (!isGraphicCue(cue)) return 'This cue is no longer in the production.';
+    return writeAdjust(cue, rowClearPatch(cue.adjust, row));
   });
 }
 

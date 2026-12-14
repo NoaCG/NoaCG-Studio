@@ -1,10 +1,10 @@
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
-import { ZONES, type AdjustPatch, type FontRef, type Zone9 } from '../../model/adjust';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { ZONES, type AdjustPatch, type AdjustRow, type FontRef, type Zone9 } from '../../model/adjust';
 import { formatCssColor, parseCssColor, pickerHex } from '../../model/cssVars';
 import { styleTerm } from '../../model/styleVocabulary';
 import { reachesAny, weightsFor, type ImportedFace, type StyleReach } from '../../control/cueStyle';
 import { pickableFaces } from '../../control/productionLook';
-import { adjustWords, floorEstimate, zoneWords, type GeometryLimit } from '../../control/cueAdjust';
+import { adjustWords, floorEstimate, zoneWords, type AdjustScopes, type GeometryLimit } from '../../control/cueAdjust';
 import type { CueAdjustState } from '../../control/adjustGeometry';
 import type { StorePart } from '../../control/storePart';
 import { useStorePart } from './useStorePart';
@@ -13,16 +13,18 @@ import { useDeferredEdits, type DeferredEdits } from './useDeferredEdits';
 /**
  * THE ADJUST BLOCK (docs/work-specs/playout-adjustments/spec.md, "What the operator sees", phase 1):
  * the cue's place and size, in the cue-settings strip, closed by default with its state in the
- * summary. Props only: what it edits, what the fold and the measurement say, and the writes. It
- * edits the graphic's default unless the cue has its own exception or "Only this cue" is chosen; its
- * first row names which, before any change (issue #3421).
+ * summary. Props only: what it edits, what the fold and the measurement say, and the writes. Each
+ * of its two parts, place and size and type and colour, edits the graphic's default unless the cue
+ * has its own exception there or "Only this cue" is chosen for it, and names which before any
+ * change: "Moves" over place and size (issue #3421), "Restyles" over type and colour (issue #3442).
  * Nothing here reaches air: Take or ✎ Update carries it.
  */
 export default function CueAdjust({
   graphicName,
   cueCount,
   kept,
-  scope,
+  graphicAdjusted,
+  scopes,
   setOnlyThisCue,
   measured,
   stateOf,
@@ -32,6 +34,7 @@ export default function CueAdjust({
   write,
   step,
   reset,
+  stop,
   promote,
   style = null,
   measures = true,
@@ -41,9 +44,11 @@ export default function CueAdjust({
   cueCount: number;
   /** What its OTHER cues keep of their own place and size, in words ('' for none). */
   kept: string;
-  /** What the block writes: the cue's own record, or the graphic's default. */
-  scope: 'cue' | 'graphic';
-  setOnlyThisCue: (on: boolean) => void;
+  /** The graphic's default holds a record: its reset has something to remove. */
+  graphicAdjusted: boolean;
+  /** What each part writes: the cue's own record, or the graphic's default (control/cueAdjust.ts). */
+  scopes: AdjustScopes;
+  setOnlyThisCue: (row: AdjustRow, on: boolean) => void;
   /** The session's measurements: subscribed here, so a measurement redraws this block, not the page. */
   measured: StorePart<unknown>;
   /** The cue's fold, measurement and resolution as they stand (control/adjustGeometry.ts). */
@@ -52,13 +57,15 @@ export default function CueAdjust({
   category: string;
   open: boolean;
   setOpen: (open: boolean) => void;
-  write: (patch: AdjustPatch) => void;
+  write: (patch: AdjustPatch, row: AdjustRow) => void;
   /** Add to x, y or the scale, from the record as it stands when the write runs. */
   step: (by: { x?: number; y?: number; scale?: number }) => void;
-  /** Remove the record at a scope. */
-  reset: (scope: 'cue' | 'graphic') => void;
-  /** Make the cue's exception the graphic's default. */
-  promote: () => void;
+  /** Remove the graphic's default. */
+  reset: () => void;
+  /** Stop one part of the cue's exception, or all of it (null). */
+  stop: (row: AdjustRow | null) => void;
+  /** Make one part of the cue's exception the graphic's default. */
+  promote: (row: AdjustRow) => void;
   /** A measurement can still come (false on the hosted page, which measures nothing: with no
    *  published box the block reads "no measurement", never "measuring"). */
   measures?: boolean;
@@ -89,8 +96,9 @@ export default function CueAdjust({
   const y = eff.y ?? 0;
   const ownCue = eff.own.length > 0;
   const words = adjustWords(eff);
-  const where = scope === 'cue' ? 'only this cue' : cueCount > 1 ? `all ${cueCount} ${graphicName} cues` : graphicName;
-  const keptSum = scope === 'graphic' && kept ? ` · ${kept}` : '';
+  const whereOf = (at: 'cue' | 'graphic') => (at === 'cue' ? 'only this cue' : cueCount > 1 ? `all ${cueCount} ${graphicName} cues` : graphicName);
+  const where = whereOf(scopes.place);
+  const keptSum = scopes.place === 'graphic' && kept ? ` · ${kept}` : '';
   const floor = floorEstimate(m?.minText, limit === 'spans' ? 1 : s, category);
   const pivot = state.pivot;
   const locked = eff.readOnly;
@@ -119,13 +127,15 @@ export default function CueAdjust({
     nudge(d[0], d[1]);
   };
   const why = whyWords(limit, m, fresh, measures);
-  const canReset = scope === 'graphic' && eff.any && !locked;
-  const stopException = (
-    <button type="button" disabled={locked} onClick={() => reset('cue')} data-testid="adjust-stop-exception">
-      Stop this cue’s exception
-    </button>
-  );
+  const canReset = (scopes.place === 'graphic' || scopes.style === 'graphic') && graphicAdjusted && !locked;
   const styleSum = style ? styleWords(eff.vars, eff.font, style.bundled) : '';
+  // One part's scope differs from the other's: the summary names each with its own.
+  const summary =
+    scopes.style === scopes.place || (!styleSum && !scopes.own.style)
+      ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}`
+      : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}`;
+  const scopeRow = (row: AdjustRow) =>
+    cueCount > 1 && <ScopeRow row={row} scopes={scopes} cueCount={cueCount} graphicName={graphicName} locked={locked} setOnlyThisCue={setOnlyThisCue} promote={promote} stop={stop} />;
   // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause:
   // 8 on the way to 84 would size the graphic), and a second operator's change to the same record
   // never replaces what is being typed (./useDeferredEdits.ts).
@@ -135,8 +145,8 @@ export default function CueAdjust({
       const n = Number(text.replace('−', '-'));
       if (text.trim() === '' || !Number.isFinite(n) || n === shown[key]) return;
       if (key === 'size') {
-        if (n > 0) write({ scale: n / 100 });
-      } else write({ [key]: n });
+        if (n > 0) write({ scale: n / 100 }, 'place');
+      } else write({ [key]: n }, 'place');
     },
     { settle: false },
   );
@@ -153,38 +163,13 @@ export default function CueAdjust({
         <span className="pd-advanced-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
         Adjust
         <span className="pd-advanced-sum" data-testid="cue-adjust-summary">
-          {where} · {[words, styleSum].filter(Boolean).join(', ') || 'as designed'}
-          {keptSum}
+          {summary}
         </span>
       </button>
       {open && (
         <div className="pd-adjust-body" onKeyDown={onKey} data-testid="cue-adjust-body">
           {locked && <p className="status-warn">Set by a later version of NoaCG: read-only here.</p>}
-          {cueCount > 1 && (
-            // WHAT A CHANGE MOVES, first and named (issue #3421): the graphic's cues that have no
-            // place and size of their own, or this cue alone. A cue with its own offers its two ways out.
-            <div className="pd-adjust-row" role="group" aria-labelledby="adjust-scope-label" data-testid="adjust-scope">
-              <span className="pd-adjust-label" id="adjust-scope-label">Moves</span>
-              {ownCue ? (
-                <>
-                  <span data-testid="adjust-only-this-cue">Only this cue</span>
-                  <button type="button" disabled={locked} onClick={promote} data-testid="adjust-promote">
-                    Use for all {cueCount} {graphicName} cues
-                  </button>
-                  {stopException}
-                </>
-              ) : (
-                <span className="pd-adjust-weights">
-                  <button type="button" className={scope === 'graphic' ? 'on' : ''} aria-pressed={scope === 'graphic'} disabled={locked} onClick={() => setOnlyThisCue(false)} data-testid="adjust-scope-all">
-                    All {cueCount} cues
-                  </button>
-                  <button type="button" className={scope === 'cue' ? 'on' : ''} aria-pressed={scope === 'cue'} disabled={locked} onClick={() => setOnlyThisCue(true)} data-testid="adjust-only-this-cue">
-                    Only this cue
-                  </button>
-                </span>
-              )}
-            </div>
-          )}
+          {scopeRow('place')}
           <div className="pd-adjust-row">
             <span className="pd-adjust-label">Place</span>
             <div className="pd-adjust-grid" role="group" aria-label="Place" data-testid="adjust-place">
@@ -197,7 +182,7 @@ export default function CueAdjust({
                   aria-pressed={eff.place === z}
                   title={zoneWords(z)}
                   disabled={presetsOff}
-                  onClick={() => write({ place: z as Zone9 })}
+                  onClick={() => write({ place: z as Zone9 }, 'place')}
                   data-testid={`adjust-place-${z}`}
                 />
               ))}
@@ -249,18 +234,77 @@ export default function CueAdjust({
               </span>
             )}
           </div>
-          {style && <StyleRows style={style} vars={eff.vars ?? {}} font={eff.font} locked={locked} write={write} />}
+          {style && <StyleRows style={style} vars={eff.vars ?? {}} font={eff.font} locked={locked} write={(patch) => write(patch, 'style')} scopeRow={scopeRow('style')} />}
           {(canReset || (cueCount === 1 && ownCue)) && (
             <div className="pd-adjust-row">
-              {cueCount === 1 && ownCue && stopException}
+              {cueCount === 1 && ownCue && (
+                <button type="button" disabled={locked} onClick={() => stop(null)} data-testid="adjust-stop-exception">
+                  Stop this cue’s exception
+                </button>
+              )}
               {canReset && (
-                <button type="button" onClick={() => reset('graphic')} data-testid="adjust-reset">
+                <button type="button" onClick={() => reset()} data-testid="adjust-reset">
                   Reset {graphicName} to as designed
                 </button>
               )}
             </div>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * WHAT A CHANGE REACHES, named before it is made, once per part (issues #3421, #3442): "Moves" over
+ * place and size, "Restyles" over type and colour. The graphic's cues with nothing of their own in
+ * that part, or this cue alone; a cue that holds the part offers its two ways out, for that part.
+ */
+function ScopeRow({
+  row,
+  scopes,
+  cueCount,
+  graphicName,
+  locked,
+  setOnlyThisCue,
+  promote,
+  stop,
+}: {
+  row: AdjustRow;
+  scopes: AdjustScopes;
+  cueCount: number;
+  graphicName: string;
+  locked: boolean;
+  setOnlyThisCue: (row: AdjustRow, on: boolean) => void;
+  promote: (row: AdjustRow) => void;
+  stop: (row: AdjustRow | null) => void;
+}) {
+  const id = row === 'place' ? '' : '-style';
+  const scope = scopes[row];
+  return (
+    <div className="pd-adjust-row" role="group" aria-labelledby={`adjust-scope-label${id}`} data-testid={`adjust-scope${id}`}>
+      <span className="pd-adjust-label" id={`adjust-scope-label${id}`}>
+        {row === 'place' ? 'Moves' : 'Restyles'}
+      </span>
+      {scopes.own[row] ? (
+        <>
+          <span data-testid={`adjust-only-this-cue${id}`}>Only this cue</span>
+          <button type="button" disabled={locked} onClick={() => promote(row)} data-testid={`adjust-promote${id}`}>
+            Use for all {cueCount} {graphicName} cues
+          </button>
+          <button type="button" disabled={locked} onClick={() => stop(row)} data-testid={`adjust-stop-exception${id}`}>
+            Stop this cue’s exception
+          </button>
+        </>
+      ) : (
+        <span className="pd-adjust-weights">
+          <button type="button" className={scope === 'graphic' ? 'on' : ''} aria-pressed={scope === 'graphic'} disabled={locked} onClick={() => setOnlyThisCue(row, false)} data-testid={`adjust-scope-all${id}`}>
+            All {cueCount} cues
+          </button>
+          <button type="button" className={scope === 'cue' ? 'on' : ''} aria-pressed={scope === 'cue'} disabled={locked} onClick={() => setOnlyThisCue(row, true)} data-testid={`adjust-only-this-cue${id}`}>
+            Only this cue
+          </button>
+        </span>
       )}
     </div>
   );
@@ -297,12 +341,15 @@ function StyleRows({
   font,
   locked,
   write,
+  scopeRow,
 }: {
   style: NonNullable<Parameters<typeof CueAdjust>[0]['style']>;
   vars: Record<string, string>;
   font: FontRef | 'designed' | undefined;
   locked: boolean;
   write: (patch: AdjustPatch) => void;
+  /** What a type or colour change restyles, drawn only where there is a choice to make. */
+  scopeRow: ReactNode;
 }) {
   const { reach } = style;
   if (!reachesAny(reach)) {
@@ -324,6 +371,7 @@ function StyleRows({
   };
   return (
     <>
+      {scopeRow}
       {(reach.family || reach.weight) && (
         <div className="pd-adjust-row" data-testid="adjust-type">
           <span className="pd-adjust-label">Type</span>

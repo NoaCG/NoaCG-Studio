@@ -3108,10 +3108,26 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await expect(summary).toHaveText(/all 3 Hairline cues · bottom-left/);
   await expect(all).toHaveAttribute('aria-pressed', 'true');
 
-  // A colour of its own is not a place of its own: such a cue still moves with the graphic.
+  // A colour of its own is not a place of its own (issue #3442): each part decides its scope, so
+  // such a cue still moves with the graphic, and a place press on it moves the graphic's default.
+  const onlyStyle = page.getByTestId('adjust-only-this-cue-style');
   await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
-  await only.click();
+  await expect(page.getByTestId('adjust-scope-all-style')).toHaveAttribute('aria-pressed', 'true');
+  await onlyStyle.click();
   await page.getByTestId('adjust-colour-accent').fill('#00aaff');
+  await expect(page.getByTestId('adjust-stop-exception-style')).toBeVisible();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(summary).toHaveText(/^all 3 Hairline cues · bottom-left · only this cue: accent$/);
+  await page.getByTestId('adjust-place-tc').click();
+  await expect(summary).toHaveText(/^all 3 Hairline cues · top · only this cue: accent$/);
+  await settleDurableWrites(page);
+  expect(await places()).toEqual({ graphic: 'tc', cues: [copied.cues[0], [copied.cues[1][0], null], ['Second guest', null]] });
+  expect(await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const c = loadShows().find((x) => x.id === id)!.cues!.find((x) => x.label === 'Second guest')!;
+    return ((c.adjust ?? {}) as { vars?: Record<string, string> }).vars ?? null;
+  }, showId), 'the cue keeps its own colour').toEqual({ accent: '#00aaff' });
+  await page.getByTestId('adjust-place-bl').click();
   await first.click();
   await expect(all).toHaveText('All 3 cues');
 
@@ -3236,18 +3252,18 @@ test('Adjust retypes and recolours a lower third: a cue colour overrides the gra
 
   // The second cue's own accent overrides the graphic's and keeps its face.
   await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
-  await page.getByTestId('adjust-only-this-cue').click();
+  await page.getByTestId('adjust-only-this-cue-style').click();
   await page.getByTestId('adjust-colour-accent').fill('#00aaff');
   await expect.poll(() => rootVar('preview', '--accent')).toBe('#00aaff');
   await expect.poll(() => rootVar('preview', '--font-heading')).toContain('Archivo');
-  await expect(summary).toHaveText(/only this cue · Archivo Bold accent/);
+  await expect(summary).toHaveText(/all 2 Hairline cues · as designed · only this cue: Archivo Bold accent/);
   // As designed on its Colour row: the design's own accent, while the graphic's stays orange.
   await page.getByTestId('adjust-colour-designed').click();
   await expect.poll(() => rootVar('preview', '--accent')).toBe('');
   await expect(page.getByTestId('adjust-colour-designed')).toHaveAttribute('aria-pressed', 'true');
   expect(designAccent).toBeTruthy();
   // Stop the exception: the graphic's orange is back.
-  await page.getByTestId('adjust-stop-exception').click();
+  await page.getByTestId('adjust-stop-exception-style').click();
   await expect.poll(() => rootVar('preview', '--accent')).toBe('#ff7a00');
 
   // AC-8 for style: a change to the cue on air waits; ✎ Update airs it with no replay.
@@ -3405,7 +3421,7 @@ test('Setup ▾ Look turns a production look on and off, counts its reach, keeps
 
   // One cue set "As designed": an exception, kept out of the look; "Clear exceptions" clears it.
   await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
-  await page.getByTestId('adjust-only-this-cue').click();
+  await page.getByTestId('adjust-only-this-cue-style').click();
   await page.getByTestId('adjust-colour-designed').click();
   await expect.poll(() => rootVar('preview', '--accent')).toBe('');
   await expect(page.getByTestId('look-exceptions')).toContainText('Exceptions (1): Hairline · Second guest');
