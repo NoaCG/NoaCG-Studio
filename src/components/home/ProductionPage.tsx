@@ -347,7 +347,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
-import { newGraphicNames, notOnOutputsWhy, publishChangesDue, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
+import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1443,6 +1443,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** Graphics the published payload does not carry, so the outputs cannot play them yet (studio
    *  session, 2026-11-23): the status names them and their cues are marked in the rundown. */
   const notOnOutputs = show && publishedStamp?.g && !autoPublish.active ? newGraphicNames(show.graphics.map((g) => g.name), publishedStamp.g) : null;
+  /** Published graphics put into a published OBS scene (#3528): read against the scenes the page
+   *  knows are published, and again against the stored row by the attempt. */
+  const publishedG = publishedStamp?.g;
+  const sceneMoves = useMemo(
+    () => (hostedSlug && publishedScenes && publishedG && !autoPublish.active ? sceneAdditions(obsSceneList, publishedScenes, publishedG) : null),
+    [obsSceneList, hostedSlug, publishedScenes, publishedG, autoPublish.active],
+  );
   /** The join of an add that put a graphic in an OBS scene, run once the page has drawn the add's
    *  stamp: a Take sent before that would still find the graphic "not on the outputs yet". */
   const [addedJoins, setAddedJoins] = useState<{ showId: string; version: PayloadVersion; scenes: SceneChange }[]>([]);
@@ -1456,6 +1463,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // and a page whose publisher does not run yet keeps Publish changes (live-publishing G3 section 8).
     enabled: !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     names: notOnOutputs,
+    moves: sceneMoves,
     // A readiness run waits for the outputs to settle on the version it read: a publish in between
     // would move them off it and the run would wait out its time, so the add waits for the run.
     busy: () => publishing || prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing' || !!autoPublish.view?.running,
@@ -1470,8 +1478,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       // holds the one the add started from (#3345).
       if (stampAfterAdd(publishedStamp, ver, from) !== ver) return;
       setPublishedStamp((cur) => stampAfterAdd(cur, ver, from));
+      // Written or read, the stored scenes: the multiview draws them, and a scene move already
+      // published elsewhere is not tried again.
+      if (scenes) setPublishedScenes((cur) => (cur && JSON.stringify(cur) === JSON.stringify(scenes.after) ? cur : scenes.after));
       if (!output) return;
-      if (scenes) setPublishedScenes(scenes.after);
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
       if (record && at?.outputSlug) setShows(setShowOutputSlug(at.id, at.outputSlug, record));
@@ -1491,7 +1501,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const addsWhileSigningIn = !!hostedSlug && autoPublish.switchOn !== true && backendConfigured && authoringAllowed && (authStatus === 'loading' || (authStatus === 'signed-in' && autoPublish.switchOn === null));
   const newGraphicsAdds = newGraphics.enabled ? { refusal: newGraphics.refusal } : addsWhileSigningIn ? { refusal: null } : null;
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
-  const requiresPreparation = publishChangesDue(publishDue, !!newGraphicsAdds && !newGraphicsAdds.refusal);
+  const requiresPreparation = publishChangesDue({ ...publishDue, moved: !!sceneMoves?.length }, !!newGraphicsAdds && !newGraphicsAdds.refusal);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
   const relevanceSettings = loadPlayoutSettings();
   const casparTarget = casparOutputTarget(relevanceSettings);
