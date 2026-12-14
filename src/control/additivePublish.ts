@@ -182,8 +182,10 @@ function storedScene(raw: { scenes?: unknown }, id: string): (ObsScene & Record<
  *  (else after them), and its on-demand ones. */
 export function scenesWithAdded(stored: readonly unknown[], added: readonly Pick<AddedGraphic, 'name' | 'scenes' | 'onDemand' | 'sceneOrder'>[]): unknown[] {
   return stored.map((entry) => {
+    // An entry that is not a scene is left as stored: readers drop it.
+    if (!readObsScenes([entry])) return entry;
     const s = entry as ObsScene & Record<string, unknown>;
-    const joining = added.filter((a) => a.scenes[0] === s?.id);
+    const joining = added.filter((a) => a.scenes[0] === s.id);
     if (!joining.length) return entry;
     const names = new Set(joining.map((a) => a.name));
     const kept = new Set([...s.graphics, ...names]);

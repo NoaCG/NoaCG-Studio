@@ -10,7 +10,7 @@
 // another account a plain refusal. A graphic added to the published scene reaches both cards with no
 // Publish press (#3389). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
-// covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx
+// covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';

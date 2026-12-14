@@ -51,7 +51,8 @@ export function usePublishNewGraphics(o: {
         if (!record) return { kind: 'gone' };
         const measure = latest.current.appearanceFor.current;
         const result = await publishNewGraphics(record, measure ? (base) => measure(record, base) : undefined);
-        if (result.ver) latest.current.onStamp(result.ver, result.output, result.record, from, result.scenes);
+        // Answered after the page moved to another production: not that page's stamp or scenes.
+        if (result.ver && latest.current.show?.id === showId) latest.current.onStamp(result.ver, result.output, result.record, from, result.scenes);
         return result;
       },
       changed: setView,
