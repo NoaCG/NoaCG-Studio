@@ -1,11 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { loadFolderCollapse, saveFolderCollapse, storedCollapse } from '../../model/folderCollapse';
+import { loadFolderCollapse, saveFolderToggle, storedCollapse } from '../../model/folderCollapse';
 import type { Show } from '../../model/shows';
 
 interface CollapseState {
   showId: string;
   ids: ReadonlySet<string>;
-  writable: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -21,7 +20,7 @@ export function useFolderCollapse(show: Pick<Show, 'id' | 'folders'> | null | un
   let current = state;
   if (show && current?.showId !== show.id) {
     const read = loadFolderCollapse(show.id);
-    current = { showId: show.id, ids: read.ids ?? storedCollapse(show.folders), writable: read.writable };
+    current = { showId: show.id, ids: read.ids ?? storedCollapse(show.folders) };
     setState(current);
   }
   const latest = useRef(current);
@@ -32,13 +31,9 @@ export function useFolderCollapse(show: Pick<Show, 'id' | 'folders'> | null | un
     const ids = new Set(s.ids);
     const closed = !ids.delete(folderId);
     if (closed) ids.add(folderId);
-    // Saved as this one change over the record as it stands now, so another tab's toggles survive.
-    if (s.writable) {
-      const stored = new Set(loadFolderCollapse(s.showId).ids ?? s.ids);
-      if (closed) stored.add(folderId);
-      else stored.delete(folderId);
-      saveFolderCollapse(s.showId, stored);
-    }
+    // Saved as this one change over the record as it stands now: another tab's toggles survive,
+    // and a newer build's record written since this page opened is left alone.
+    saveFolderToggle(s.showId, s.ids, folderId, closed);
     latest.current = { ...s, ids };
     setState(latest.current);
   }, []);
