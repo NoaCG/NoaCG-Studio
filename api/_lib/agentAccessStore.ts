@@ -626,14 +626,9 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       for (const r of [...(byId.data ?? []), ...(own.data ?? [])] as Array<{ id: string; team_id: string; name: string | null }>) {
         if (matches(r)) team.set(r.id, { id: r.id, name: r.name ?? '', member: teamIds.includes(r.team_id) });
       }
-      // A personal row of a production now in a team is the team's.
-      const movedIds = isUuid(id) ? new Set(((byId.data ?? []) as Array<{ id: string }>).map((r) => r.id)) : new Set<string>();
-      if (named.length && !isUuid(id)) {
-        const { data: moved, error: movedError } = await db.from('team_productions').select('id').in('id', named);
-        if (movedError) throw new Error(movedError.message);
-        for (const r of (moved ?? []) as Array<{ id: string }>) movedIds.add(r.id);
-      }
-      const ids = named.filter((n) => !movedIds.has(n));
+      // A personal row of a production now in a team is that team match (when there is one; a row
+      // whose team the caller has left stays a personal match, which the add then refuses as gone).
+      const ids = named.filter((n) => !team.has(n));
       // Several matches are named by id alone; only a single match is read whole.
       const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
       const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
@@ -998,13 +993,14 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const wanted = productionKey(nameOrId);
       const id = nameOrId.trim().toLowerCase();
       const matches = (p: { id: string; name: string }) => p.id === id || productionKey(p.name) === wanted;
+      const team = store.teamProductions
+        .filter((t) => (t.id === id || t.members.includes(userId)) && matches(t))
+        .map((t) => ({ id: t.id, name: t.name, member: t.members.includes(userId) }));
       return {
         personal: store.productions
-          .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && matches(p) && !store.teamProductions.some((t) => t.id === p.id))
+          .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && matches(p) && !team.some((t) => t.id === p.id))
           .map((p) => ({ id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> })),
-        team: store.teamProductions
-          .filter((t) => (t.id === id || t.members.includes(userId)) && matches(t))
-          .map((t) => ({ id: t.id, name: t.name, member: t.members.includes(userId) })),
+        team,
       };
     },
     async readProduction(userId, id) {

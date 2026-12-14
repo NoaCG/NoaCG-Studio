@@ -519,7 +519,7 @@ test('an add is refused, with nothing written, for an unknown id, a shared name,
   assert.match(await refused({ name: 'Morning Show' }), /2 of your productions are named "Morning Show" \(.*\)\. Name the one to add to by its id/);
   // A team production of a team the caller is not in (#3451: a member adds to it, below).
   w.store.teamProductions.push({ id: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5', name: 'Team night', members: [OTHER_USER] });
-  assert.match(await refused({ name: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5' }, 403), /is a team production of a team you are not in/);
+  assert.match(await refused({ name: 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5' }), /No production of yours has the id/);
   assert.deepEqual(footprint(w), NOTHING);
 
   const timed = await withLive({ cues: [{ id: 'cue-host', sourceId: 'pool-host', label: 'Host', values: {}, auto: { after: 10, then: 'next' } }] });
@@ -642,9 +642,11 @@ test('a team add refuses a taken layer, a timed cue before it, a non-member, a s
 
   const outside = await withTeam({}, [OTHER_USER]);
   res = await outside.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: TEAM_ID } });
-  assert.equal(res.status, 403);
-  assert.match(await errorOf(res), /a team you are not in/);
-  assert.deepEqual(footprint(outside), NOTHING);
+  assert.equal(res.status, 400, 'to an outsider, as in the studio, it is no production of theirs');
+  assert.match(await errorOf(res), /No production of yours has the id/);
+  // By name it is not even found: a new production of that name is made, as for any free name.
+  assert.equal((await outside.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } })).status, 201);
+  assert.equal(outside.stored().cues.length, 1, 'the team record was never written');
 
   w.store.suspended.add(USER);
   res = await send({ name: 'Team Night' });
@@ -706,4 +708,11 @@ test('a team production and a personal one of the same name are refused as ambig
   assert.equal(added.status, 201, await added.clone().text());
   assert.equal(moved.stored().cues.length, 2);
   assert.equal((moved.store.productions[0].body as unknown as { cues: unknown[] }).cues.length, 1, 'the stale personal row is not written');
+
+  // That stale row, once the caller has left the team, is refused as gone: never a second production.
+  moved.row().members = [OTHER_USER];
+  const left = await moved.send(threeRecords(['Lower third']), { token: EDIT_KEY, op: OTHER_OP, production: { name: 'Team Night' } });
+  assert.equal(left.status, 400, await left.clone().text());
+  assert.match(await errorOf(left), /no longer one you can add to/);
+  assert.equal(moved.store.productions.length, 1);
 });

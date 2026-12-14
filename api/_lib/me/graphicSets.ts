@@ -37,7 +37,7 @@
 // writes the saved record only; nothing is taken, published or put on air by it.
 //
 // A TEAM PRODUCTION (#3451, migration 0146) is added to by the same rules, by a member of its team
-// (as in the studio; anyone else is refused), through the team record's own compare-and-swap with
+// (as in the studio; to anyone else its id is no production of theirs), through the team record's own compare-and-swap with
 // the caller as its author, over the row's token as read: a teammate who saved in between moves the
 // token, and the add is built again over the newer record. A record that keeps its designs apart
 // (0126) is refused, pointing at the studio, until an add can write those. An operation that already
@@ -192,10 +192,14 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
               return apiError('duplicate', `${all.length} of your productions are named "${request.name}" (${all.join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
             }
             const teamMatch = found.team[0];
+            if (teamMatch && !teamMatch.member) {
+              // As in the studio, which neither lists nor opens it: to an outsider it is no production.
+              return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
+            }
             if (teamMatch) {
-              // As in the studio: a team production is edited by the members of its team.
-              team = teamMatch.member ? await store.readTeamProduction(principal.userId, teamMatch.id) : null;
-              if (!team) return apiError('forbidden', `"${request.name}" is a team production of a team you are not in. Ask its owner to invite you, or name a production of your own. Nothing was saved.`, 403);
+              if (!permits(principal, 'productions:edit')) return apiError('forbidden', NO_EDIT_SCOPE, 403);
+              team = await store.readTeamProduction(principal.userId, teamMatch.id);
+              if (!team) throw new ProductionMissing('gone since it was found');
               if (team.split) return refusedSet(`"${team.name || request.name}" is a team production that keeps its designs apart, and an agent cannot add to one of those yet: add the graphics in the studio.`);
               target = team;
             }
@@ -239,7 +243,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
                 if (!(e instanceof ProductionMoved) || ++attempt >= ADD_ATTEMPTS) throw e;
                 if (team) {
                   team = await store.readTeamProduction(principal.userId, production.id);
-                  if (!team) throw new NotTeamMember('no longer in its team');
+                  if (!team) throw new ProductionMissing('gone, or the caller left its team, since it was read');
                   if (team.split) throw new TeamRecordSplit('split since it was read');
                   target = team;
                 } else {
@@ -268,9 +272,10 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         }
         // The production's own name, as stored, when the delivery added to it.
         if (delivered.added && delivered.productionId) {
+          // The team record first: a moved production's personal row may linger under an older name.
           productionName = target?.name
-            || (await store.readProduction(principal.userId, delivered.productionId))?.name
             || (await store.readTeamProduction(principal.userId, delivered.productionId))?.name
+            || (await store.readProduction(principal.userId, delivered.productionId))?.name
             || productionName;
         }
         const replayed = delivered.outcome === 'replayed';
@@ -301,7 +306,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         // The code is here before its migration: answer as a deployment without the door, which a
         // CLI saving one graphic meets by using the single save door instead.
         if (e instanceof ProductionMissing) {
-          return apiError('invalid', 'That production is no longer one of yours to add to: it was deleted or moved to a team since. Nothing was saved.', 400);
+          return apiError('invalid', 'That production is no longer one you can add to: it was deleted, moved to a team, or you left its team since. Nothing was saved.', 400);
         }
         if (e instanceof NotTeamMember) {
           return apiError('forbidden', 'That team production is not yours to add to: you are not in its team, or your account may not save there. Nothing was saved.', 403);

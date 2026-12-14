@@ -475,10 +475,11 @@ cue (the new cue would air when that timer ends: `--first` is offered).
 A team production (#3451, migration 0146 `agent_deliver_into_team_production`) takes the same add
 by the same rules, written through the team record's own compare-and-swap (`team_production_save_v2`)
 with the caller as its author, over the row's token as read; a teammate's save in between moves the
-token and the add is built again (three tries, then 503, never an overwrite). Refused with nothing
-written as well: a team production of a team the caller is not in, or by a suspended account (403,
-as the studio, which neither lists nor saves it for them), and a record that keeps its designs
-apart (0126's split form: 400, add in the studio).
+token and the add is built again (three tries, then 503, never an overwrite). To someone outside
+its team it is no production of theirs, as in the studio, which neither lists nor opens it for them:
+its id is answered as an unknown id, and its name finds nothing. Refused with nothing written as
+well: a suspended account (403), and a record that keeps its designs apart (0126's split form: 400,
+add in the studio).
 
 ```
  -> POST /api/me/graphic-sets { graphics: [...], production: { name: <existing name or id>, layers?, cues?, first?: true } }

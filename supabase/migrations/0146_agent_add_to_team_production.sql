@@ -127,7 +127,14 @@ begin
   v_sub := current_setting('request.jwt.claim.sub', true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_user_id, 'role', 'service_role')::text, true);
   perform set_config('request.jwt.claim.sub', p_user_id::text, true);
-  v_saved := public.team_production_save_v2(v_production, v_expected, v_doc);
+  begin
+    v_saved := public.team_production_save_v2(v_production, v_expected, v_doc);
+  exception when others then
+    -- Put the claims back before the error leaves, so no caller that catches it acts as this one.
+    perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+    perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
+    raise;
+  end;
   perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
   perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
   if v_saved ->> 'saved' is distinct from 'true' then
@@ -187,9 +194,12 @@ declare
   v_add    jsonb;
   v_one    jsonb;
 begin
-  select id into v_owner from auth.users order by created_at limit 1;
+  -- An account that may save: the function refuses a suspended one, as the studio does.
+  select u.id into v_owner from auth.users u
+   where not exists (select 1 from public.user_accounts a where a.user_id = u.id and a.state = 'suspended')
+   order by u.created_at limit 1;
   if v_owner is null then
-    raise notice '0146 add self-check skipped: no account on this instance';
+    raise notice '0146 add self-check skipped: no account that may save on this instance';
     return;
   end if;
   begin
