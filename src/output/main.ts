@@ -724,7 +724,8 @@ async function boot(): Promise<void> {
       await recovered;
       // The payload a demand just read, when it is the version asked for: read once, not twice.
       const fresh = demanded;
-      if (fresh && fresh.ver && prep && fresh.ver.h === prep.h) {
+      // Its number too: a scene move publishes the same graphics (same `h`) with other scenes.
+      if (fresh && fresh.ver && prep && fresh.ver.h === prep.h && fresh.ver.n === prep.n) {
         demanded = null;
         return fresh;
       }
