@@ -490,3 +490,94 @@ test('an exported graphic releases its sound on navigation away, with no blocked
     await host.close();
   }
 });
+
+// #3554: a page the browser keeps in its back-forward cache comes back with Back. Dispose ran on
+// every pagehide, so it came back silent. Playwright starts Chromium with the cache off, so the
+// page transition events are dispatched as the browser would send them.
+test('an exported graphic restored from the back-forward cache plays later cues; a page that leaves still releases (#3554)', async ({ page, context }) => {
+  await page.goto('/app');
+  const built = await page.evaluate(`(async()=>{ ${HARNESS}
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const { SOUND_RUNTIME_JS, SOUND_RUNTIME_BEFORE_BFCACHE_JS } = await __noacgImport('/src/assets/graphicSoundRuntime.ts');
+    const current=tpl(linear());
+    // Not an exact earlier body, so only the export's sound runtime upgrade can bring it up to date.
+    const saved={...current,js:current.js.replace(SOUND_RUNTIME_JS,()=>SOUND_RUNTIME_BEFORE_BFCACHE_JS+'\\n// saved before #3554')};
+    const html=async(t)=>{const zip=await EXPORT_TARGETS.find(x=>x.id==='html-overlay').build(t);
+      return zip.file(/\\.html$/).find(f=>!/controlpanel/.test(f.name)).async('string');};
+    return {current:await html(current),saved:await html(saved),wasSaved:saved.js.includes('saved before #3554')&&!saved.js.includes("'pageshow'")};
+  })()`) as { current: string; saved: string; wasSaved: boolean };
+  expect(built.wasSaved, 'the saved fixture has no pageshow listener').toBe(true);
+  for (const [name, html] of [['current', built.current], ['saved', built.saved]] as const) {
+    const { serve } = relayServe(new Map([['sound-proof.html', html], ['host.html', '<!doctype html><body></body>']]));
+    const origin = `http://bfcache-${name}.local`;
+    const host = await context.newPage();
+    const errors: string[] = [];
+    host.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await routeOrigin(host, origin, serve);
+    await host.goto(`${origin}/host.html`, { waitUntil: 'load' });
+    const r = await host.evaluate(async () => {
+      const f = document.createElement('iframe');
+      f.src = '/sound-proof.html';
+      await new Promise((resolve) => { f.onload = resolve; document.body.append(f); });
+      type W = Window & typeof globalThis & { noacgStepsPlayed: number; noacgSoundContext: AudioContext | null; noacgSoundDisposed: boolean; noacgSoundCached: boolean;
+        noacgSoundPlaying: Record<string, { sound: { id: string } }>; noacgSoundStats: () => { n: number; of: number }; next: () => void; stop: () => void };
+      const w = f.contentWindow as W;
+      const wait = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)); return ok(); };
+      await wait(() => !!(w.noacgStepsPlayed && w.noacgSoundContext && w.noacgSoundContext.state === 'running' && w.noacgSoundStats().n === w.noacgSoundStats().of));
+      const ctx = w.noacgSoundContext;
+      if (!ctx) return 'no context';
+      const started: string[] = [], raw = w.AudioBufferSourceNode.prototype.start;
+      w.AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: [number?]) { started.push(String(this.loop)); return raw.apply(this, args); };
+      const send = (type: string, persisted: boolean) => w.dispatchEvent(new w.PageTransitionEvent(type, { persisted }));
+      const ids = () => Object.values(w.noacgSoundPlaying).map((p) => p.sound.id).join(',');
+      const out: string[] = [];
+      // Back at once: the suspend begun on pagehide may land after the page is shown again.
+      send('pagehide', true); send('pageshow', true);
+      await wait(() => !w.noacgSoundCached && ctx.state === 'running');
+      w.next();
+      out.push(`quick: ${ctx.state} next=[${ids()}] started=${started.length}`);
+      // Kept in the cache for a while: audio pauses, the graphic and its decoded sounds stay.
+      send('pagehide', true);
+      await wait(() => ctx.state === 'suspended');
+      out.push(`cached: ${ctx.state} playing=[${ids()}] disposed=${w.noacgSoundDisposed}`);
+      send('pageshow', true);
+      await wait(() => !w.noacgSoundCached && ctx.state === 'running');
+      w.stop();
+      out.push(`shown: ${ctx.state} stop=[${ids()}] started=${started.length}`);
+      // A page that really leaves still releases its audio.
+      let closed = 0;
+      const close = ctx.close.bind(ctx);
+      ctx.close = () => { closed++; return close(); };
+      send('pagehide', false);
+      await wait(() => ctx.state === 'closed');
+      out.push(`left: ${ctx.state} released=${closed} disposed=${w.noacgSoundDisposed}`);
+      return out.join('\n');
+    });
+    expect(r, `the ${name} export`).toBe([
+      'quick: running next=[reveal] started=1',
+      'cached: suspended playing=[] disposed=false',
+      'shown: running stop=[out] started=2',
+      'left: closed released=1 disposed=true',
+    ].join('\n'));
+    expect(errors, `the ${name} export logs nothing`).toEqual([]);
+    await host.close();
+  }
+});
+
+test('a loop playing when the page enters the back-forward cache stops, and comes back once on restore (#3554)', async ({ page }) => {
+  await page.goto('/app');
+  const r = await page.evaluate(`(async()=>{ ${HARNESS}
+    const d=countdown();d.machine.groups[0].transitions=d.machine.groups[0].transitions.filter(t=>t.trigger!=='timer');
+    const b=await boot(tpl(d));b.w.play();b.w.noacgDispatch('start');
+    const send=(type,persisted)=>b.w.dispatchEvent(new b.w.PageTransitionEvent(type,{persisted}));
+    const until=ok=>new Promise(resolve=>{const end=performance.now()+3000,id=setInterval(()=>{if(ok()||performance.now()>end){clearInterval(id);resolve();}},5)});
+    const playing=b.ids().includes('tick'),before=b.starts.length;
+    send('pagehide',true);const hidden=b.ids().join(',');
+    await until(()=>b.w.noacgSoundContext.state==='suspended');
+    send('pageshow',true);await until(()=>b.ids().includes('tick'));
+    await new Promise(r=>setTimeout(r,150));
+    const restored=b.starts.length-before;
+    b.w.noacgSoundDispose();b.f.remove();return{playing,hidden,restored};
+  })()`);
+  expect(r).toEqual({ playing: true, hidden: '', restored: 1 });
+});
