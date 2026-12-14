@@ -10,6 +10,8 @@
 // refused Blob URL, an error in the worker) answers null and the caller reads on its main thread as
 // before.
 
+import { RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
+
 /**
  * The body of the worker. Two asks:
  *
@@ -24,7 +26,7 @@
  */
 export function readerMain(): void {
   const scope = self as unknown as { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: unknown) => void };
-  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[] };
+  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs?: number };
   type Asset = { path: string; h?: string; data?: string };
   type Body = { assets?: Asset[] };
   type Ref = { key: string; p: string };
@@ -33,15 +35,38 @@ export function readerMain(): void {
   let lastRefs: string[] = [];
 
   function call(ask: Ask, fn: string, args: object): Promise<unknown> {
-    const once = () =>
-      fetch(ask.url + '/rest/v1/rpc/' + fn, {
+    let unanswered = false;
+    const once = () => {
+      // A server that sends nothing by `firstByteMs` is given up on (#1063); once its headers are
+      // in, the body takes as long as it takes.
+      const limit = new AbortController();
+      const timer = setTimeout(() => {
+        unanswered = true;
+        limit.abort();
+      }, ask.firstByteMs || 20000);
+      return fetch(ask.url + '/rest/v1/rpc/' + fn, {
         method: 'POST',
         headers: { apikey: ask.key, authorization: 'Bearer ' + ask.key, 'content-type': 'application/json' },
         body: JSON.stringify(args),
         cache: 'no-store',
-      }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))));
-    // Two failed answers to one request: the caller reads whole.
-    return once().catch(() => once());
+        signal: limit.signal,
+      }).then(
+        (r) => {
+          clearTimeout(timer);
+          return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status));
+        },
+        (err) => {
+          clearTimeout(timer);
+          throw err;
+        },
+      );
+    };
+    // Two failed answers to one request: the caller reads whole. One the server never answered is
+    // not asked again here: the caller's own reads follow.
+    return once().catch((err) => {
+      if (unanswered) throw err;
+      return once();
+    });
   }
 
   function readWhole(ask: Ask): Promise<unknown> {
@@ -205,7 +230,7 @@ function ask(message: Record<string, unknown>): Promise<WorkerAnswer | undefined
 }
 
 export function readPublishedOffThread(url: string, key: string, slug: string): Promise<unknown | null | undefined> {
-  return ask({ url: url, key: key, slug: slug }).then((answer) => (answer ? answer.output : undefined));
+  return ask({ url: url, key: key, slug: slug, firstByteMs: RESOLVE_FIRST_BYTE_MS }).then((answer) => (answer ? answer.output : undefined));
 }
 
 /** The graphic specs this page holds, by part digest: those of the version it holds and of the one
@@ -219,7 +244,7 @@ let heldSpecs = new Map<string, unknown>();
  * or undefined when the worker could not answer (read on the main thread instead).
  */
 export function readPublishedInParts(url: string, key: string, slug: string): Promise<unknown | null | 'whole' | undefined> {
-  return ask({ url: url, key: key, slug: slug, mode: 'parts', hold: Array.from(heldSpecs.keys()) }).then((answer) => {
+  return ask({ url: url, key: key, slug: slug, mode: 'parts', hold: Array.from(heldSpecs.keys()), firstByteMs: RESOLVE_FIRST_BYTE_MS }).then((answer) => {
     if (!answer) return undefined;
     if (answer.whole) return 'whole';
     const head = answer.head;

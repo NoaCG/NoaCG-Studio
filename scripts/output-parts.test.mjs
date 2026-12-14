@@ -166,3 +166,42 @@ test('R13: it keeps only what the head it read and the one before name', async (
   await ask();
   assert.equal(count(srv, 'control_output_parts'), 0);
 });
+
+test("#1063: a read the server never answers ends at the first-byte bound, and is not asked again", async () => {
+  const pending = [];
+  const scope = { onmessage: null, postMessage: (m) => pending.find((p) => p.id === m.id)?.resolve(m) };
+  globalThis.self = scope;
+  const calls = [];
+  globalThis.fetch = (url, init) => {
+    calls.push(init.signal);
+    return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  };
+  readerMain();
+  const started = Date.now();
+  const answer = await new Promise((resolve) => {
+    pending.push({ id: 1, resolve });
+    scope.onmessage({ data: { id: 1, url: 'http://x', key: 'k', slug: 's', firstByteMs: 30 } });
+  });
+  assert.equal(answer.ok, false);
+  assert.ok(Date.now() - started < 1000, 'it ended at the bound');
+  assert.equal(calls.length, 1, 'an unanswered read is not repeated: the caller reads next');
+  assert.ok(calls[0].aborted, 'the request itself was ended');
+});
+
+test('#1063: headers in time and a slow body: the read is not cut off', async () => {
+  const pending = [];
+  const scope = { onmessage: null, postMessage: (m) => pending.find((p) => p.id === m.id)?.resolve(m) };
+  globalThis.self = scope;
+  globalThis.fetch = (url, init) =>
+    new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+      resolve({ ok: true, status: 200, json: () => new Promise((r) => setTimeout(() => r({ output: { whole: true } }), 120)) });
+    });
+  readerMain();
+  const answer = await new Promise((resolve) => {
+    pending.push({ id: 1, resolve });
+    scope.onmessage({ data: { id: 1, url: 'http://x', key: 'k', slug: 's', firstByteMs: 30 } });
+  });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(answer.output, { whole: true });
+});
