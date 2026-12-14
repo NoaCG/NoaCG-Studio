@@ -11,6 +11,7 @@ import HomePage from './components/home/HomePage';
 import ExportWindow from './components/ExportWindow';
 import CreationWizard from './components/wizard/CreationWizard';
 import GraphicControlPage from './components/home/GraphicControlPage';
+import { PanelBoundary } from './components/PanelBoundary';
 import ProductionPage from './components/home/ProductionPage';
 import MultiviewPage from './components/home/MultiviewPage';
 import DockHome from './components/home/DockHome';
@@ -38,6 +39,9 @@ import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
 import AccountSaveNotice from './components/AccountSaveNotice';
+
+/** The production page's own fault (components/PanelBoundary): the outputs never depend on this page. */
+const PAGE_FAULT = 'This page stopped working. The outputs keep what is on air.';
 
 /** The page's own query string. Read once: only a document load can change it (the router writes
  *  the HASH, and carries the search along unchanged), so re-parsing it per render was the same
@@ -411,10 +415,12 @@ export default function App() {
     // production showed the last one's layers as its own (production-page refactor S4,
     // e2e/configured/playout-switch-mid-flight.spec.ts). A new production mounts a fresh page, as
     // opening it from Home does; its Data and Audience views keep the same one.
-    : route.view === 'production' ? <ProductionPage key={route.id} id={route.id} sub={route.sub ?? null} />
+    // A crash in the page's own body ends here, not in a blank studio (#2317): the outputs keep
+    // what they hold, and Try again opens the page afresh, as opening it from Home does.
+    : route.view === 'production' ? <PanelBoundary key={route.id} name="production" note={PAGE_FAULT}><ProductionPage id={route.id} sub={route.sub ?? null} /></PanelBoundary>
     // THE LIVE DOCK is the same page drawn as a 300 px column (obs-scenes OS6 K1): its own key, so
     // moving between the dock and the full page mounts a fresh session, as a new production does.
-    : route.view === 'dock' && route.id ? <ProductionPage key={`dock:${route.id}`} id={route.id} dock />
+    : route.view === 'dock' && route.id ? <PanelBoundary key={`dock:${route.id}`} name="production" note={PAGE_FAULT}><ProductionPage id={route.id} dock /></PanelBoundary>
     // THE PERMANENT DOCK LINK, bare `#/dock` (obs-scene-operations AC-9): the production this profile
     // picked for the account. An offline build has no account and no published production, so it
     // keeps landing on the productions list.
