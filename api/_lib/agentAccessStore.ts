@@ -117,8 +117,9 @@ export interface AgentAccessStore {
   deliverGraphicSet(set: NewGraphicSet): Promise<GraphicSetOutcome>;
   /** The caller's productions a delivery's `--production` may name: their own live personal
    *  productions whose id is `nameOrId` or whose name is it (trimmed, ignoring case), with each
-   *  record, and the team productions of their teams that match the same way (named only: an add
-   *  never writes a team record). */
+   *  record, and the team productions that match the same way (any team's by id, their own teams'
+   *  by name), each saying whether the caller is in its team. A personal row whose id is a team
+   *  production's is that team production (moved, its personal row not yet synced away). */
   findProductions(userId: string, nameOrId: string): Promise<ProductionMatches>;
   /** One live personal production of the caller's, with its record; null when there is none. */
   readProduction(userId: string, id: string): Promise<StoredProduction | null>;
@@ -129,6 +130,15 @@ export interface AgentAccessStore {
    *  `ProductionMoved` when the record changed since that read, and `ProductionMissing` when it is
    *  not the caller's live personal production. */
   deliverIntoProduction(set: NewGraphicSet & { into: ProductionInsert | null }): Promise<GraphicSetOutcome>;
+  /** One team production, with its record and its compare-and-swap token, when the caller is in
+   *  its team; null otherwise. */
+  readTeamProduction(userId: string, id: string): Promise<StoredTeamProduction | null>;
+  /** Deliver a set INTO a team production (migration 0146, `agent_deliver_into_team_production`):
+   *  as `deliverIntoProduction`, the record written through the team's compare-and-swap with the
+   *  caller as its author, over the token (`expected`) the caller read. Throws `ProductionMoved`
+   *  when the token moved, `ProductionMissing` when the record is gone, `NotTeamMember` when the
+   *  caller is not in its team (or may not save), and `TeamRecordSplit` for a split record. */
+  deliverIntoTeamProduction(set: NewGraphicSet & { into: ProductionInsert }): Promise<GraphicSetOutcome>;
   /** Save a NEW VERSION of one of the caller's library graphics (migration 0145,
    *  `agent_replace_graphic`): its design replaced in place, and the copies of it in the caller's own
    *  productions brought to that design, in one transaction under the operation's claim. Throws
@@ -178,7 +188,15 @@ export interface StoredProduction {
 
 export interface ProductionMatches {
   personal: StoredProduction[];
-  team: Array<{ id: string; name: string }>;
+  team: Array<{ id: string; name: string; member: boolean }>;
+}
+
+/** A team production the caller is in the team of, as stored. */
+export interface StoredTeamProduction extends StoredProduction {
+  /** The row's compare-and-swap token (`updated_at`), as the database answered it. */
+  token: string;
+  /** The record keeps its designs apart (migration 0126); an add does not write those yet. */
+  split: boolean;
 }
 
 /** What an add appends to a stored production, and the stamps it builds over and writes. */
@@ -196,6 +214,10 @@ export interface ProductionInsert {
 export class ProductionMoved extends Error {}
 /** Not the caller's live personal production (gone, a team's, or never theirs). */
 export class ProductionMissing extends Error {}
+/** The caller is not in the team that holds the production, or may not save there. */
+export class NotTeamMember extends Error {}
+/** A team record that keeps its designs apart (0126): an add does not write those yet. */
+export class TeamRecordSplit extends Error {}
 
 /** A set of library records, ids already minted, in the order they were sent. */
 export interface NewGraphicSet {
@@ -529,6 +551,8 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
           ? await db.from('agent_packages').select('id').eq('id', id).eq('user_id', userId).maybeSingle()
           : await db.from('documents').select('id').eq('id', id).eq('user_id', userId).eq('kind', kind === 'graphic' ? 'graphic' : 'show').eq('deleted', false).maybeSingle();
       if (error) throw new Error(error.message);
+      // A production a set was added to may be a team's: there while the caller is in its team.
+      if (!data && kind === 'production') return (await this.readTeamProduction(userId, id)) !== null;
       return Boolean(data);
     },
     async productionDeleted(userId, productionId) {
@@ -586,25 +610,33 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       // tens of productions, not thousands, and a match is chosen by the rule in one place.
       const { data, error } = await db.from('documents').select('id, name').eq('user_id', userId).eq('kind', 'show').eq('deleted', false).limit(2000);
       if (error) throw new Error(error.message);
-      const ids = ((data ?? []) as Array<{ id: string; name: string | null }>).filter(matches).map((r) => r.id);
-      // Several matches are named by id alone; only a single match is read whole.
-      const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
-      const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
+      const named = ((data ?? []) as Array<{ id: string; name: string | null }>).filter(matches).map((r) => r.id);
       // The id is looked up in every team, not only the caller's: a production moved to a team keeps
       // its id, and its personal row stays live until a device syncs the move (an add would revive it).
       const [byId, teams] = await Promise.all([
-        isUuid(id) ? db.from('team_productions').select('id, name:doc->>name').eq('id', id) : Promise.resolve({ data: [], error: null }),
+        isUuid(id) ? db.from('team_productions').select('id, team_id, name:doc->>name').eq('id', id) : Promise.resolve({ data: [], error: null }),
         db.from('team_members').select('team_id').eq('user_id', userId),
       ]);
       if (byId.error) throw new Error(byId.error.message);
       if (teams.error) throw new Error(teams.error.message);
       const teamIds = ((teams.data ?? []) as Array<{ team_id: string }>).map((t) => t.team_id);
-      const own = teamIds.length ? await db.from('team_productions').select('id, name:doc->>name').in('team_id', teamIds).limit(2000) : { data: [], error: null };
+      const own = teamIds.length ? await db.from('team_productions').select('id, team_id, name:doc->>name').in('team_id', teamIds).limit(2000) : { data: [], error: null };
       if (own.error) throw new Error(own.error.message);
-      const team = new Map<string, { id: string; name: string }>();
-      for (const r of [...(byId.data ?? []), ...(own.data ?? [])] as Array<{ id: string; name: string | null }>) {
-        if (matches(r)) team.set(r.id, { id: r.id, name: r.name ?? '' });
+      const team = new Map<string, { id: string; name: string; member: boolean }>();
+      for (const r of [...(byId.data ?? []), ...(own.data ?? [])] as Array<{ id: string; team_id: string; name: string | null }>) {
+        if (matches(r)) team.set(r.id, { id: r.id, name: r.name ?? '', member: teamIds.includes(r.team_id) });
       }
+      // A personal row of a production now in a team is the team's.
+      const movedIds = isUuid(id) ? new Set(((byId.data ?? []) as Array<{ id: string }>).map((r) => r.id)) : new Set<string>();
+      if (named.length && !isUuid(id)) {
+        const { data: moved, error: movedError } = await db.from('team_productions').select('id').in('id', named);
+        if (movedError) throw new Error(movedError.message);
+        for (const r of (moved ?? []) as Array<{ id: string }>) movedIds.add(r.id);
+      }
+      const ids = named.filter((n) => !movedIds.has(n));
+      // Several matches are named by id alone; only a single match is read whole.
+      const one = ids.length === 1 ? await this.readProduction(userId, ids[0]) : null;
+      const personal: StoredProduction[] = ids.length === 1 ? [one ?? { id: ids[0], name: '', body: {} }] : ids.map((id) => ({ id, name: '', body: {} }));
       return { personal, team: [...team.values()] };
     },
     async readProduction(userId, id) {
@@ -640,6 +672,49 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
       if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
         throw new Error(`agent_deliver_into_production answered ${JSON.stringify(data)}`);
+      }
+      return {
+        outcome: answer.outcome,
+        ids: Array.isArray(answer.ids) ? answer.ids.map(String) : [],
+        productionId: typeof answer.production === 'string' ? answer.production : null,
+        added: answer.added === true,
+      };
+    },
+    async readTeamProduction(userId, id) {
+      if (!isUuid(id)) return null;
+      const db = await serviceRoleDb();
+      const { data, error } = await db.from('team_productions').select('id, team_id, doc, updated_at, doc_form').eq('id', id).maybeSingle();
+      if (error) throw new Error(error.message);
+      const row = data as { id: string; team_id: string; doc: unknown; updated_at: string; doc_form: number | null } | null;
+      if (!row || !row.doc || typeof row.doc !== 'object' || Array.isArray(row.doc)) return null;
+      const member = await db.from('team_members').select('team_id').eq('team_id', row.team_id).eq('user_id', userId).maybeSingle();
+      if (member.error) throw new Error(member.error.message);
+      if (!member.data) return null;
+      const body = row.doc as Record<string, unknown>;
+      // The token stays the text the database answered: a Date would drop its microseconds.
+      return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at, split: row.doc_form != null };
+    },
+    async deliverIntoTeamProduction(set) {
+      const { data, error } = await (await serviceRoleDb()).rpc('agent_deliver_into_team_production', {
+        p_user_id: set.userId,
+        p_key_id: set.keyId,
+        p_operation_id: set.operationId,
+        p_payload_hash: set.payloadHash,
+        p_graphics: set.docs.map((doc) => ({ id: doc.id, name: doc.name, body: doc })),
+        p_production: set.into,
+      });
+      if (error) {
+        // PGRST202: a database 0146 has not reached yet. Nothing was written.
+        if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
+        if (error.code === 'NC409') throw new ProductionMoved(error.message);
+        if (error.code === 'NC404') throw new ProductionMissing(error.message);
+        if (error.code === 'NC403') throw new NotTeamMember(error.message);
+        if (error.code === 'NC422') throw new TeamRecordSplit(error.message);
+        throw new Error(error.message);
+      }
+      const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
+      if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
+        throw new Error(`agent_deliver_into_team_production answered ${JSON.stringify(data)}`);
       }
       return {
         outcome: answer.outcome,
@@ -730,8 +805,13 @@ export interface MemoryAgentAccessStore extends AgentAccessStore {
   productions: Array<{ userId: string; id: string; name: string; body: DeliveredShow }>;
   /** When set, the database has no production function yet (0094 not applied). */
   noProductionFunction: boolean;
-  /** Team productions, with the accounts that are members of their team. */
-  teamProductions: Array<{ id: string; name: string; members: string[] }>;
+  /** Team productions, with the accounts that are members of their team. `body` and `token` are
+   *  the record and its compare-and-swap token; `split` a record that keeps its designs apart. */
+  teamProductions: Array<{ id: string; name: string; members: string[]; body?: DeliveredShow; token?: string; split?: boolean; updatedBy?: string }>;
+  /** Accounts suspended: the team save refuses them as it refuses an outsider. */
+  suspended: Set<string>;
+  /** When set, the database has no team add function yet (0146 not applied). */
+  noTeamAddFunction: boolean;
   /** When set, the database has no add function yet (0144 not applied). */
   noAddFunction: boolean;
   /** When set, the database has no replace function yet (0145 not applied). */
@@ -771,6 +851,8 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     productions: [],
     noProductionFunction: false,
     teamProductions: [],
+    suspended: new Set(),
+    noTeamAddFunction: false,
     noAddFunction: false,
     noReplaceFunction: false,
     movesBeforeAdd: 0,
@@ -847,7 +929,10 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         .sort(byDeliveryOrder);
     },
     async resourcePresent(userId, kind, id) {
-      if (kind === 'production') return store.productions.some((p) => p.userId === userId && p.id === id && !store.deletedProductions.has(id));
+      if (kind === 'production') {
+        return store.productions.some((p) => p.userId === userId && p.id === id && !store.deletedProductions.has(id))
+          || store.teamProductions.some((t) => t.id === id && t.members.includes(userId));
+      }
       return kind === 'graphic'
         ? store.graphics.some((g) => g.userId === userId && g.doc.id === id && !store.deletedGraphics.has(id))
         : store.packages.some((p) => p.userId === userId && p.id === id);
@@ -915,9 +1000,11 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const matches = (p: { id: string; name: string }) => p.id === id || productionKey(p.name) === wanted;
       return {
         personal: store.productions
-          .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && matches(p))
+          .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && matches(p) && !store.teamProductions.some((t) => t.id === p.id))
           .map((p) => ({ id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> })),
-        team: store.teamProductions.filter((t) => (t.id === id || t.members.includes(userId)) && matches(t)).map((t) => ({ id: t.id, name: t.name })),
+        team: store.teamProductions
+          .filter((t) => (t.id === id || t.members.includes(userId)) && matches(t))
+          .map((t) => ({ id: t.id, name: t.name, member: t.members.includes(userId) })),
       };
     },
     async readProduction(userId, id) {
@@ -954,6 +1041,44 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       body.graphics = [...(Array.isArray(body.graphics) ? body.graphics : []), ...into.graphics];
       body.cues = into.first ? [...into.cues, ...cues] : [...cues, ...into.cues];
       body.updatedAt = into.updatedAt;
+      for (const d of store.deliveries) {
+        if (d.userId === set.userId && d.operationId === set.operationId && d.position != null) {
+          d.productionId = into.id;
+          d.productionAdded = true;
+        }
+      }
+      return { ...made, productionId: into.id, added: true };
+    },
+    async readTeamProduction(userId, id) {
+      const t = store.teamProductions.find((x) => x.id === id && x.members.includes(userId));
+      if (!t || !t.body) return null;
+      return { id: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '', split: t.split === true };
+    },
+    async deliverIntoTeamProduction(set) {
+      if (store.noTeamAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_team_production');
+      const claim = `${set.userId}:${set.operationId}`;
+      if (store.operations.has(claim)) return store.deliverIntoProduction({ ...set, into: null });
+      const into = set.into;
+      const target = store.teamProductions.find((t) => t.id === into.id);
+      if (!target || !target.body) throw new ProductionMissing('no such team production');
+      if (!target.members.includes(set.userId) || store.suspended.has(set.userId)) throw new NotTeamMember('not a member of its team');
+      if (target.split) throw new TeamRecordSplit('a split record');
+      if (store.movesBeforeAdd > 0) {
+        // A teammate saved in between: the token moves on, and this add writes nothing.
+        store.movesBeforeAdd -= 1;
+        target.token = new Date(Date.parse(target.token ?? store.now()) + 5).toISOString();
+        throw new ProductionMoved('the production moved');
+      }
+      if (into.expected !== target.token) throw new ProductionMoved('the production moved');
+      const made = await store.deliverGraphicSet({ ...set, production: undefined });
+      if (made.outcome !== 'created') return made;
+      const body = target.body as unknown as Record<string, unknown>;
+      const cues = Array.isArray(body.cues) ? body.cues : [];
+      body.graphics = [...(Array.isArray(body.graphics) ? body.graphics : []), ...into.graphics];
+      body.cues = into.first ? [...into.cues, ...cues] : [...cues, ...into.cues];
+      body.updatedAt = into.updatedAt;
+      target.token = new Date(Date.parse(target.token ?? store.now()) + 1).toISOString();
+      target.updatedBy = set.userId;
       for (const d of store.deliveries) {
         if (d.userId === set.userId && d.operationId === set.operationId && d.position != null) {
           d.productionId = into.id;
