@@ -74,7 +74,7 @@ import { airWhenSettled } from './catchUp';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
-import { createCheckin, outputProgram, outputSessionId, watchHost } from './checkin';
+import { createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedInParts, readPublishedOffThread } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
@@ -770,6 +770,19 @@ async function boot(): Promise<void> {
   // ── THE OUTPUT'S OWN CHECK OF THE PUBLISHED VERSION (live-publishing G3 section 6): after the boot
   // recovery, every 30 s, on a rejoin and when the browser is back online, with no page needed. ──
   let versionCheck: VersionCheck | null = null;
+  /** The check-in's pace (./checkin.ts): set once the beats start, at the end of the boot. */
+  let pace: CheckinPace | null = null;
+  /** A command the live follow delivered before the pace existed: it starts from then. */
+  let heardEarly = 0;
+  /** A row the live follow delivered (either road, either log), heard after it is applied: a
+   *  command wakes a parked output. History (the boot catch-up, a boot gap's read-past rows) does
+   *  not count. The version check keeps its 30 s: a publish with no production page open reaches
+   *  an output only through it, and a Take right after must air the new version. */
+  const heard = (t: unknown) => {
+    if (!wakesOutput(t)) return;
+    if (pace) pace.commanded();
+    else heardEarly = Date.now();
+  };
   void recovered.then(() => {
     if (OLD_BUILD_FOR_SPECS) return;
     versionCheck = createVersionCheck({
@@ -2163,6 +2176,7 @@ async function boot(): Promise<void> {
           if (readPast.has(row)) apply(row, 'tail', true, false);
           else apply(row, replayed ? 'tail' : 'log', !quiet?.has(row.seq));
         }
+        for (const row of rows) if (!readPast.has(row)) heard(row.msg.t);
         markHeld(mark);
         if (replayed && rows.length) stage.setSoundQuiet(false);
       },
@@ -2233,12 +2247,16 @@ async function boot(): Promise<void> {
         if (readPast) apply(row, 'tail', true, false);
         else apply(row, read ? 'tail' : 'log');
         markHeld(mark);
+        if (!readPast) heard(row.msg.t);
       },
       onHole: () => live.hole(),
       // THE FAST ROAD, on the surface it matters most for: the audience's picture. Every command
       // here also arrives as a durable row a few hundred milliseconds later, and `applyCommand`
       // drops whichever copy is second.
-      onCommand: (items) => items.forEach((item) => applyCommand(item.graphic, item.msg, undefined, 'fast')),
+      onCommand: (items) => items.forEach((item) => {
+        applyCommand(item.graphic, item.msg, undefined, 'fast');
+        heard(item.msg.t);
+      }),
       // THE FAST ROAD, on the debug overlay, because it is the only place its absence can be seen.
       // A command channel that never joins costs no correctness - every command still arrives as a
       // durable row - so nothing goes red and air simply goes back to being a few hundred
@@ -2254,7 +2272,8 @@ async function boot(): Promise<void> {
   }
 
   // ── Heartbeat: operator surfaces read output_seen_at staleness as "renderer connected". With
-  // migration 0140 the same call carries this page's session and what its host says (./checkin.ts). ──
+  // migration 0140 the same call carries this page's session and what its host says, every minute,
+  // or every 5 minutes once no command has reached it for 24 hours (./checkin.ts). ──
   const session = outputSessionId();
   const program = outputProgram();
   const beat = createCheckin({
@@ -2262,8 +2281,15 @@ async function boot(): Promise<void> {
     checkin: (info) => controlOutputCheckin(outputSlug, session, info),
     seen: () => controlOutputSeen(outputSlug),
   });
-  void beat();
-  setInterval(() => void beat(), 60_000);
+  pace = createCheckinPace({
+    now: () => Date.now(),
+    setTimer: (ms, run) => {
+      const t = setTimeout(run, ms);
+      return () => clearTimeout(t);
+    },
+    beat,
+    since: Math.max(keptActivity(Date.now()), heardEarly),
+  });
 }
 
 void boot();

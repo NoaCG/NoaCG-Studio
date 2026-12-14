@@ -717,8 +717,12 @@ export function joinLivePresence(opts: {
 
 // ── THE ONE HEALTH LINE (both operator surfaces, so the phone too) ───────────────────────────
 
-/** How long a heartbeat counts as fresh: the renderer beats every 60 s (output/main.ts). */
-export const OUTPUT_FRESH_MS = 90_000;
+/** How long a heartbeat counts as fresh. The renderer beats every minute, and every 5 minutes once
+ *  it has had no command for 24 hours (output/checkin.ts, #3226); a page cannot tell which, so this
+ *  is 1.5 of the slow interval, as it was 1.5 of the minute. Read only where Presence cannot answer
+ *  (this page's own Presence down, or an output not in it): there a closed output reads as gone
+ *  after this long. */
+export const OUTPUT_FRESH_MS = 7.5 * 60_000;
 
 export interface OutputHealth {
   tone: 'ok' | 'warn' | 'idle';
@@ -896,7 +900,7 @@ export function describeOutputHealth(input: {
       tone: 'idle',
       label: '○ output not answering',
       short: '○ no output',
-      why: 'The output URL was loading, but nothing has reported in for over a minute. Check the browser source (OBS, vMix, CasparCG) is still open on it.',
+      why: 'The output URL was loading, but nothing has reported in for several minutes. Check the browser source (OBS, vMix, CasparCG) is still open on it.',
       outputs: 0,
       source: 'heartbeat',
       show,
