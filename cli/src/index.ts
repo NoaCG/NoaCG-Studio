@@ -61,8 +61,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
-                                 One frame; --event runs operator presses after the Take, and
-                                 --at is how long after the last one: 1.5s, 800ms, 2m or 1:30.
+                                 One frame. --event runs ops after the Take, in order: an event's
+                                 name, take, next, out, field=value (an update, e.g. "f1=Popcorn")
+                                 or wait:<time>; --at is how long after the last one: 1.5s, 800ms, 2m or 1:30.
   preview <dir> [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
@@ -71,7 +72,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   preview status <dir>           What the person did on that page: the element they clicked, the
                                  values they tuned since the last status, field values, on air or not.
   preview stop <dir>             Stop it. It also stops by itself after 30 minutes with no page open.
-  coverage <dir|zip> --out <dir> [--stress <brief.json>] [--frames]
+  coverage <dir|zip> --out <dir> [--stress <values.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
                                  and a second Take after Out as timed strips (one picture of its
@@ -83,6 +84,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
                                  set per frame. --frames writes a frame per moment instead.
+                                 --stress adds a value set: a JSON object of field id = value
+                                 ({"f0": "A long question"}), or a brief holding one as "stress".
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
