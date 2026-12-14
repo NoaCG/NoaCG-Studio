@@ -124,7 +124,6 @@ import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
-import { directCue } from '../../model/cueShortcuts';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
@@ -132,7 +131,7 @@ import { createDockPresses, type DockAction, type DockOutcome } from '../../cont
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
-import { decideVerb } from '../../control/verbDispatch';
+import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
@@ -325,7 +324,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { pinChips, type PinChip } from '../../control/pinChips';
+import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
 import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -5121,7 +5120,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
-  const liveGraphics = new Set([...poolMachines].filter(([, m]) => m.buttons.length > 0 || liveNumbersOf(m.descriptors, m.buttons, []).length > 0).map(([name]) => name));
+  /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
+  const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
 
 
   /** THE ONE PLAYOUT STATUS (control/playoutStatus.ts): whether this production can air, worst
@@ -5254,17 +5254,22 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
    *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
    *  Out its own take and out. A gone target's chip sends nothing (D3). */
-  /** Why a press would not go now, judged as the press itself judges it (D3: greyed with why). A
-   *  cue's Play is the shortcut's direct take; a folder's, its own Take. */
-  const bridgeRefusal = 'NoaCG Bridge is not connected.';
-  const cuePlayRefusal = (original: ShowCue): string | null => {
-    const c = directCue(original);
-    return directBlocker(c) ?? (isServerCue(c) && bridgeDown && !(bridgeAnswers && playsOnObs(c, playoutItemFor)) ? bridgeRefusal : null);
+  /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
+   *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
+   *  Take's (control/pinChips.ts `folderPlayRefusal`). */
+  const cuePlayRefusal = (c: ShowCue): string | null => {
+    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, playsOnObs: (x) => bridgeAnswers && playsOnObs(x, playoutItemFor), taking: serverTakes.has });
+    return judged.held ? TAKE_STILL_OUT : judged.blocked;
   };
-  const folderPlayRefusal = (folder: ShowFolder): string | null => {
+  const folderRefusal = (folder: ShowFolder): string | null => {
     const members = (rundown.members.get(folder.id) ?? []).filter((c) => !serverCueAdapterMismatch(c, takeContext));
-    if (members.length === 0) return 'This folder has no cues yet.';
-    return takeBlockerFor(folder) ?? (members.some(isServerCue) && bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)) ? bridgeRefusal : null);
+    return folderPlayRefusal({
+      up: folderUp(folder.id),
+      members: members.length,
+      takeBlocked: members.length ? takeBlockerFor(folder) : null,
+      serverMembers: members.some(isServerCue),
+      serverDown: bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)),
+    });
   };
   const chips = pinChips(pinnedItemsOf(show.profile), {
     cues,
@@ -5274,7 +5279,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // A Take still being sent counts: its Out is the press that stops it.
     folderOnAir: (f) => folderUp(f.id),
     playRefusal: cuePlayRefusal,
-    folderRefusal: folderPlayRefusal,
+    folderRefusal,
   });
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
@@ -5288,8 +5293,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const cue = cues.find((c) => c.id === chip.id);
     if (!cue) return;
     if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
-    // The graphic's own Out, the Live dock's bound press (D2); a failure says itself in the note.
-    else if (isGraphicCue(cue)) void verbs.press(cue, 'out');
+    // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
+    else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };
   const pinStrip = chips.length > 0 && (
     <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />

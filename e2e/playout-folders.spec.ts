@@ -19,6 +19,7 @@
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
+// covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
 // focus
 //
 // A RUNDOWN'S FOLDERS (docs/CLIP_PLAYBACK_PLAN.md §6.2, §6.5, §6.6 and §7, phase 4). The rundown half:
@@ -2785,6 +2786,8 @@ test('a pinned All together folder airs and clears with one press each while a c
   await chip('Results').getByTestId('pin-play').click();
   for (const name of ['Hairline', 'Strap B', 'Strap C']) await expect(cue(page, name).getByTestId('cue-up-here')).toBeVisible();
   await expect(chip('Results')).toHaveAttribute('data-live', 'true');
+  // Up, its Play is refused, so a second press never sends the whole folder again.
+  await expect(chip('Results').getByTestId('pin-play')).toBeDisabled();
   await expect(cue(page, 'Weather')).toHaveClass(/\bselected\b/);
   await expect(cue(page, 'Weather').getByTestId('cue-up-here')).toHaveCount(0);
 

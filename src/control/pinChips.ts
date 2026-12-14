@@ -42,6 +42,8 @@ export interface PinChipInput {
 }
 
 export const CUE_GONE = 'This cue was deleted';
+export const TAKE_STILL_OUT = 'Its Take is still being sent.';
+export const FOLDER_UP = 'On air. Out takes it off.';
 export const FOLDER_GONE = 'This folder was removed';
 
 export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinChip[] {
@@ -57,4 +59,14 @@ export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinC
     const play = folderMode(folder) !== 'manual';
     return { ...pin, name: folder.name, live: input.folderOnAir(folder), play, out: true, gone: null, refused: play ? input.folderRefusal(folder) : null };
   });
+}
+
+/** Why a pinned folder's Play would not go now, as its own Take judges it (control/verbView.ts
+ *  `folderBlocked` and `folderCanTake`, for a held folder): while any of it is up or still being sent
+ *  it is refused, so a second press never sends the whole folder again; with no cues it has nothing
+ *  to take; then its Take's own refusal; and a folder with a server cue waits for NoaCG Bridge. */
+export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked: string | null; serverMembers: boolean; serverDown: boolean }): string | null {
+  if (f.up) return FOLDER_UP;
+  if (f.members === 0) return 'This folder has no cues yet.';
+  return f.takeBlocked ?? (f.serverMembers && f.serverDown ? 'NoaCG Bridge is not connected.' : null);
 }

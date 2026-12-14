@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { pinChips, CUE_GONE, FOLDER_GONE } = await import('../src/control/pinChips.ts');
+const { pinChips, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP } = await import('../src/control/pinChips.ts');
 
 const cues = [
   { id: 'sponsor', sourceId: 'g-sponsor', label: 'Sponsor', values: {} },
@@ -67,4 +67,14 @@ test('a folder whose Take would be refused says so on its Play; a One by one fol
   assert.deepEqual(chips.map((c) => c.refused), ['This folder has no cues yet.', null]);
   assert.deepEqual(asked, ['all']);
   assert.ok(chips[0].out, 'its Out stays offered');
+});
+
+test('a folder\'s Play is refused while any of it is up, so a second press never sends it all again; then for no cues, its Take, and a server cue with NoaCG Bridge down', () => {
+  const f = (over = {}) => folderPlayRefusal({ up: false, members: 3, takeBlocked: null, serverMembers: false, serverDown: false, ...over });
+  assert.equal(f(), null);
+  assert.equal(f({ up: true, takeBlocked: 'x' }), FOLDER_UP);
+  assert.equal(f({ members: 0 }), 'This folder has no cues yet.');
+  assert.equal(f({ takeBlocked: 'Strap B and Strap C both air on layer 21.' }), 'Strap B and Strap C both air on layer 21.');
+  assert.equal(f({ serverMembers: true, serverDown: true }), 'NoaCG Bridge is not connected.');
+  assert.equal(f({ serverMembers: false, serverDown: true }), null);
 });
