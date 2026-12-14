@@ -67,14 +67,14 @@ Derived (mine, open to the owner's overrule):
   are never included, even after it is turned on.
 - **D3. The brief comes from the agent, only when allowed.** NoaCG never sees the user's prompt to
   their agent today. `noacg whoami` already answers the account (cli/src/commands/whoami.ts:27);
-  it gains the setting, and the skill sends a short brief with `noacg save` only when the setting
-  is on. The server also drops any brief from an account with the setting off, so an old CLI or a
+  it gains the setting, and the skill sends the brief (the user's request as the agent received
+  it, shortened) with `noacg save` only when the setting is on. The server also drops any brief from an account with the setting off, so an old CLI or a
   wrong skill cannot leak one. The skill tells the agent to leave out names, contact details and
   anything private.
 - **D4. Turning it off removes the user from the review.** Their briefs, review items and the
   feedback text about their graphics are deleted within a day; their graphics stay in their
   library untouched. Recipe and skill changes already written stay, because D7 keeps user content
-  out of them.
+  out of them. A shared graphic (O4) is its own consent, per graphic, and is withdrawn per graphic.
 - **D5. Kept, edited and aired are read from what already exists**, for consenting accounts only:
   kept is the library row not deleted, edited is a later `body_updated_at`, installed is the
   receipt state, and aired is the first Take of a production copy. Because `control_events` is
@@ -99,7 +99,7 @@ A signed-in account sees the setting under Settings, Privacy, off. Turning it on
 across reload and another browser, and each change is recorded with its time. Signed out and on a
 self-hosted copy without the backend, the setting is absent. privacy.html describes the purpose,
 what is collected, who sees it, retention and how to withdraw, and its date changes. Check layer:
-a journey in `e2e/analytics.spec.ts` for the toggle; the migration's self-check for the default
+a journey in `e2e/configured/account.spec.ts` (signed in) for the toggle; the migration's self-check for the default
 and the change record; `e2e/legal.spec.ts` for the policy text.
 
 ### AC-2: A brief is stored only for an account with the setting on
