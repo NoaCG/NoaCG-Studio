@@ -384,10 +384,14 @@ export function ografGraphicId(name: string): string {
  *  - `sourceHash`: the sources' content hash at generation time, so a reader can tell a fresh
  *    package from one whose sources were edited after the generated half was written (a stale
  *    `graphic.mjs` is the one way the two halves can disagree);
- *  - `generator`: who wrote the package.
+ *  - `generator`: who wrote the package;
+ *  - `playout`: the template's OWN layer (`playlayer`, `webplayout`). The dual package's SPX
+ *    half declares the SPX layer instead (`spxLayerFor`, #1048), and the importer restores this
+ *    one while the sources still declare the layer `v_spx` says was written.
  *
  * Everything else a round trip needs already lives in the sources themselves (the definition
- * with its DataFields and playout settings, the NOACG_ANIM machine) or in standard fields.
+ * with its DataFields and the rest of its playout settings, the NOACG_ANIM machine) or in
+ * standard fields.
  * Deliberately NOT a manifest of its own: the format IS OGraf, this is a sticker on it.
  */
 export interface NoacgVendorBlock {
@@ -397,6 +401,8 @@ export interface NoacgVendorBlock {
   source?: { html: string; css: string; js: string };
   sourceHash: string;
   generator: string;
+  /** The template's own layer, when the package's SPX half declares another (noacgPackage.ts). */
+  playout?: { playlayer: string; webplayout: string };
 }
 
 /** The SPX-layout source paths a dual package writes (export/noacgPackage.ts). */
@@ -413,7 +419,7 @@ export function noacgSourcePaths(template: SpxTemplate): NonNullable<NoacgVendor
  */
 export function noacgVendorBlock(
   template: SpxTemplate,
-  opts: { source?: NoacgVendorBlock['source']; sourceHash?: string } = {},
+  opts: { source?: NoacgVendorBlock['source']; sourceHash?: string; playout?: NoacgVendorBlock['playout'] } = {},
 ): NoacgVendorBlock {
   return {
     format: 'noacg-graphic',
@@ -422,6 +428,7 @@ export function noacgVendorBlock(
     ...(opts.source ? { source: opts.source } : {}),
     sourceHash: opts.sourceHash ?? sourceHash(template),
     generator: 'noacg-studio',
+    ...(opts.playout ? { playout: opts.playout } : {}),
   };
 }
 

@@ -27,7 +27,7 @@ import JSZip from 'jszip';
 import type { SpxTemplate } from '../model/types';
 import type { ControlEntry } from '../model/library';
 import { sourceHash } from '../model/contentHash';
-import { buildStarterInto } from './targets/spxStarter';
+import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './targets/spxStarter';
 import { withGoogleFontLicences } from './googleFontLicences';
 import {
   addOgrafPackage,
@@ -61,7 +61,11 @@ export async function addGraphicPackage(
 ): Promise<void> {
   // The bridge's package door does not go through target.build: a Google font picked before
   // #3080 gains its licence here too (#3104).
-  template = await withGoogleFontLicences(template);
+  const own = await withGoogleFontLicences(template);
+  // The SPX half plays on the layer the SPX export gives the same graphic (spxLayerFor), so two
+  // packages in one SPX 1.4 rundown no longer all land on Solo's layer 5 (#1048). The template's
+  // own layer travels in the NoaCG half (`v_noacg.playout`), which the importer reads back.
+  template = withPlayoutLayer(own, spxLayerFor(own));
   await buildStarterInto(root, template, { entries: opts.entries });
   const source = noacgSourcePaths(template);
   const [html, css, js] = await Promise.all(
@@ -69,7 +73,11 @@ export async function addGraphicPackage(
   );
   await addOgrafPackage(root, template, 'live', {
     lib: SHARED_LIB,
-    noacg: noacgVendorBlock(template, { source, sourceHash: sourceHash({ html, css, js }) }),
+    noacg: noacgVendorBlock(template, {
+      source,
+      sourceHash: sourceHash({ html, css, js }),
+      playout: { playlayer: own.settings.playlayer, webplayout: own.settings.webplayout },
+    }),
     thumbnail: opts.thumbnail,
   });
   // One README for both doors (each half wrote its own; the last writer wins the name).
