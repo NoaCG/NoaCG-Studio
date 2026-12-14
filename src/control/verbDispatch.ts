@@ -103,16 +103,29 @@ const FOLDER_KEYS = new Set<VerbKey>(['take', 'retake', 'update', 'next', 'out',
 /** The second click of a double-click on the Take button: it would take off what the first just took. */
 const bounced = (press: Press | undefined, view: DispatchView, target: string) => !!press?.pointer && !!view.justTook?.(target);
 /** A server cue whose Take is still out: another Take of it would restart the clip. */
-const stillTaking = (view: DispatchView, cue: ShowCue) => !!view.taking?.(cue.id);
+const stillTaking = (view: Pick<DispatchView, 'taking'>, cue: ShowCue) => !!view.taking?.(cue.id);
+
+/** What a direct trigger (`trigger-cue`: a cue shortcut, a panel key, a pin chip's Play) would do
+ *  with this cue now: `held` while its Take is still out, when the press does nothing; else the cue
+ *  it sends and why that would be refused, or null when it goes. */
+export function judgeTrigger(
+  original: ShowCue,
+  view: Pick<DispatchView, 'directBlocked' | 'bridgeDown' | 'playsOnObs' | 'taking'>,
+): { held: true } | { held: false; cue: ShowCue; blocked: string | null } {
+  const cue = directCue(original);
+  if (stillTaking(view, original) || stillTaking(view, cue)) return { held: true };
+  const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown && !view.playsOnObs?.(cue) ? 'NoaCG Bridge is not connected.' : null);
+  return { held: false, cue, blocked };
+}
 
 export function decideVerb(key: VerbKey, press: Press | undefined, view: DispatchView): VerbDecision {
   if (key === 'trigger-cue') {
     if (press?.repeat) return NONE;
     const original = view.cues.find((c) => c.id === press?.cue);
     if (!original) return NONE;
-    const cue = directCue(original);
-    if (stillTaking(view, original) || stillTaking(view, cue)) return NONE;
-    const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown && !view.playsOnObs?.(cue) ? 'NoaCG Bridge is not connected.' : null);
+    const judged = judgeTrigger(original, view);
+    if (judged.held) return NONE;
+    const { cue, blocked } = judged;
     // Named as the deck names the key (panelFeedback.ts VERB_WORDS), with the cue, so every note
     // the press writes says which cue it was.
     const label = `Play now ${cue.label}`;
