@@ -12,6 +12,15 @@ internal names.
 
 ## Unreleased
 
+- `noacg screenshot --help` now lists everything `--event` takes: an event's name, `take`,
+  `next`, `out`, `field=value` (an update, such as `"f1=Popcorn"`) and `wait:<time>`. It used to
+  say only "operator presses", so checking that an update moves the graphic meant guessing.
+  `noacg coverage --help` now says what the `--stress` file holds: a JSON object of field id =
+  value (plus `logo` and `background`), or a brief holding one as `"stress"`; they set the long values coverage shoots. `noacg scaffold --type live-poll` now says
+  `(live-poll)` on its success line instead of the type's category (`(poll)`). The skill says the
+  stress frame widens number fields and doubles a list line's last cell, rather than "every
+  number". Nothing to do.
+
 - `noacg save ./graphic --production <name or id>` now adds to a team production of a team you
   are in, as it adds to your own: a cue per graphic, Off, last in the rundown (or first with
   `--first`), on a free layer. Until now a team production was refused and you added the graphic
