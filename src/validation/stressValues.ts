@@ -123,16 +123,36 @@ function stressLines(value: string): string {
   return value.replace(/\r\n?/g, '\n').split('\n').map(stressLine).join('\n');
 }
 
+/** Where a line's trailing run of whitespace and "|" starts. A scan, not a regex: `\t` is both
+ *  whitespace and markup, so a pattern for "markup and spaces at the end" backtracks
+ *  exponentially on a run of tabs, and a run that does not reach the end is retried from every
+ *  start. */
+function trailingRunStart(line: string): number {
+  let i = line.length;
+  while (i > 0 && (line[i - 1] === '|' || /\s/.test(line[i - 1]))) i--;
+  return i;
+}
+
+/** A line's markup before its last cell: a "# " heading marker, or everything up to its last
+ *  "|" or tab and the space after it. */
+function leadOf(line: string): string {
+  if (line.startsWith('#')) return /^#\s*/.exec(line)![0];
+  let end = Math.max(line.lastIndexOf('|'), line.lastIndexOf('\t')) + 1;
+  if (end === 0) return '';
+  while (end < line.length && /\s/.test(line[end])) end++;
+  return line.slice(0, end);
+}
+
 function stressLine(line: string): string {
   if (!line.trim()) return line;
   // Markup with nothing after it ("Popcorn |", an option with no value yet): stress what comes
   // before it and keep the markup once. A line of markup alone stays as it is.
-  const tail = /(?:\s*[|\t])+\s*$/.exec(line)?.[0] ?? '';
-  if (tail) {
-    const body = line.slice(0, -tail.length);
-    return body.replace(/^#\s*/, '').trim() ? `${stressLine(body)}${tail}` : line;
+  const run = line.slice(trailingRunStart(line));
+  if (/[|\t]/.test(run)) {
+    const body = line.slice(0, -run.length);
+    return body.replace(/^#\s*/, '').trim() ? `${stressLine(body)}${run}` : line;
   }
-  const lead = /^(?:#\s*|[^]*[|\t]\s*)/.exec(line)?.[0] ?? '';
+  const lead = leadOf(line);
   const cell = line.slice(lead.length);
   if (!cell.trim()) return line;
   const wider = /[|\t]/.test(lead) ? widenCellNumber(cell) : null;
