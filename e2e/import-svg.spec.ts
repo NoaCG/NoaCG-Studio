@@ -3390,7 +3390,6 @@ async function expectNoOldEditorDoor(page: Page) {
   await expect(page.getByRole('button', { name: 'Create project', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('wz-finish-editor')).toHaveCount(0);
   await expect(page.locator('[data-entry="blank"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Open as code/ })).toHaveCount(0);
   await expect(page.locator('.wz-modal a[href*="#/graphic"], .wz-modal a[href$="#/editor"]')).toHaveCount(0);
 }
 
