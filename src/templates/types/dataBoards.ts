@@ -128,7 +128,7 @@ export const agendaType: GraphicType = {
 export const pollType: GraphicType = {
   id: 'poll',
   name: 'Poll result',
-  description: 'A question and its answers as bars — the vote, the survey, the count.',
+  description: 'A question and its answers as bars — the vote, the survey, the count. Each typed figure is its bar\'s percent, shown at once; a line with no figure is left out.',
   frequency: 13,
   structure: {
     prefix: 'infographic',
