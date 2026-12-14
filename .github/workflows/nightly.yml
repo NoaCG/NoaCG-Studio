@@ -89,7 +89,8 @@ jobs:
           DEADLINE=$(( $(date +%s) + 45 * 60 ))
           # ci.yml leaves quarantined specs out of its shards and quarantine.yml runs them on the
           # same push, so both have to finish on this commit before the shards here can be skipped.
-          # That run concludes green whatever its specs do; each spec's verdict is its
+          # That run concludes green whatever its specs do, unless a failure could not be posted
+          # (then it is red and the shards run); each spec's verdict is its
           # `noacg/quarantine/<spec>` commit status, read below.
           while :; do
             read -r RUN STATUS _ <<< "$(runs ci.yml)"
