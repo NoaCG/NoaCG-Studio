@@ -1585,8 +1585,26 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
     await page.getByTestId(`cue-action-${event}`).click();
     await expect.poll(async () => { const now = await left(); return now >= before + by - 2 && now <= before + by; }).toBe(true);
   };
+  // THE BAR MEASURES THE ADJUSTED WHOLE (#3518), as the catalog clocks paint it: after +1 min the
+  // count is 6:00 long, so within a few seconds the bar reads the time left against 6:00 rather
+  // than holding 520 until the time left drops under the old 5:00, and against 5:00 again after
+  // -1 min. Read SETTLED, two reads 300 ms apart that agree: the bar tweens on each repaint, and a
+  // width caught mid-tween can pass any number on its way. A few pixels of slack for the tick.
+  const barMeasures = async (whole: number) => {
+    await expect
+      .poll(async () => {
+        const first = await barWidth();
+        await page.waitForTimeout(300);
+        const width = await barWidth();
+        const want = (520 * (await left())) / whole;
+        return Math.abs(width - first) <= 2 && Math.abs(width - want) <= 4 ? 'matches' : `${width} px, want ${Math.round(want)} of ${whole} s`;
+      }, { timeout: 3000 })
+      .toBe('matches');
+  };
   await moved('addMinute', 60);
+  await barMeasures(360);
   await moved('removeMinute', -60);
+  await barMeasures(300);
   for (let i = 0; i < 5; i += 1) await page.getByTestId('cue-action-removeMinute').click();
   await expect(readout).toHaveText('0:00');
   await lit('expired');
