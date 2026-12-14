@@ -332,15 +332,60 @@ export function passHistories({ repo, specs, store, gh = ghJsonLines, limit = HI
       if (previous?.run !== entry.run || previous?.count !== entry.count || previous?.since !== entry.since) active.delete(spec);
     }
     if (active.size === 0) break;
-    const statuses = gh([`repos/${repo}/commits/${run.head_sha}/status`, '--jq', '.statuses[] | {context, state}']);
+    const statuses = gh([`repos/${repo}/commits/${run.head_sha}/status?per_page=100`, '--jq', '.statuses[] | {context, state}']);
+    // A failure whose status could not be posted fails one named step of its spec job (postVerdict),
+    // so on a red run a spec with no status is read off that step. Only that step counts: a lost
+    // runner, a cancelled job or a run from before the step existed stays no verdict, as before.
+    // Unreadable jobs stop the walk.
+    let jobs = null;
+    if (run.conclusion === 'failure' && [...active].some((spec) => !statuses.some((s) => s?.context === statusContext(spec)))) {
+      jobs = run.id ? gh([`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, '--jq', '.jobs[] | {name, steps: [.steps[]? | {name, conclusion}]}']) : [];
+      if (!jobs.length) break;
+    }
     for (const spec of active) {
       const status = statuses.find((s) => s?.context === statusContext(spec));
-      const verdict = status?.state === 'success' ? 'success' : status?.state === 'failure' || status?.state === 'error' ? 'failure' : null;
+      const unposted = !status && jobs?.find((j) => j?.name === `Quarantine (${spec})`)?.steps?.some((st) => st?.name === UNPOSTED_FAILURE_STEP && st?.conclusion === 'failure');
+      const verdict = status?.state === 'success' ? 'success' : status?.state === 'failure' || status?.state === 'error' || unposted ? 'failure' : null;
       histories.get(spec).push(verdict);
       if (verdict !== null) answered.set(spec, answered.get(spec) + 1);
     }
   }
   return histories;
+}
+
+/** The quarantine.yml step that fails a spec job whose failure could not be posted as a status. */
+export const UNPOSTED_FAILURE_STEP = 'Record the failure whose verdict was not posted';
+
+/**
+ * Post one spec's verdict as its commit status (issue #2137). A post GitHub refuses or answers with
+ * anything but the status it wrote is reported on its own, as a warning and a job-summary line
+ * naming the spec, the outcome and the API error, never retried, and `unposted=<state>` goes to the
+ * step's outputs. The step itself exits 0 so the job follows the spec: a pass (or no verdict) stays
+ * green, and for a failure UNPOSTED_FAILURE_STEP fails the job, the record passHistories reads.
+ */
+export function postVerdict({ repo, sha, spec, outcome, runUrl = '', gh, log = console.log, summary = appendTo('GITHUB_STEP_SUMMARY'), output = appendTo('GITHUB_OUTPUT') }) {
+  const state = outcome === 'success' ? 'success' : outcome === 'failure' ? 'failure' : 'error';
+  const description = state === 'error' ? `no verdict (${outcome})` : `${state === 'success' ? 'passed' : 'failed'} in quarantine`;
+  const context = statusContext(spec);
+  const res = gh(['api', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])], { allowFailure: true });
+  let answer = null;
+  try { answer = JSON.parse(res.out); } catch { /* an empty or cut-off answer is not a posted status */ }
+  if (res.status === 0 && answer?.context === context && answer?.state === state) {
+    log(`::notice title=Quarantine::${specPath(spec)}: ${description}`);
+    return 0;
+  }
+  const error = String(res.err || res.out || `exit ${res.status}`).trim().split('\n')[0] || 'an empty answer';
+  const why = res.status === 0 ? `GitHub answered without the status: ${error}` : error;
+  const red = state === 'failure' ? ' The job is red so the failure is still on record.' : '';
+  log(`::warning title=Quarantine verdict not posted::${specPath(spec)}: ${description} was not posted as ${context} (${why}).${red}`.replace(/%/g, '%25').replace(/\r/g, '%0D'));
+  summary(`- Quarantine verdict not posted: \`${specPath(spec)}\` ${description}, as \`${context}\` (${why}).${red}`);
+  output(`unposted=${state}`);
+  return 0;
+}
+
+/** Appends a line to the file the workflow names in env var `name`; outside a workflow, nothing. */
+function appendTo(name) {
+  return (line) => { if (process.env[name]) appendFileSync(process.env[name], `${line}\n`); };
 }
 
 function today(now = new Date()) {
@@ -704,20 +749,15 @@ function main(argv) {
 
   if (command === 'status') {
     // quarantine.yml's verdict for one spec on the commit under test: `success` and `failure` are
-    // the two answers, anything else (a cancelled step) is `error`, which the history reads as no
-    // verdict. GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA come from the workflow.
+    // the two answers, anything else (a cancelled step) is `error`, which the history counts as a
+    // failure, so it can only delay a release. GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA come from the workflow.
     const [spec, outcome] = rest;
     const sha = process.env.GITHUB_SHA ?? '';
     if (!spec || !outcome || !repo || !sha) {
       console.error('status: needs <spec> <outcome> and GITHUB_REPOSITORY + GITHUB_SHA in the environment.');
       return 2;
     }
-    const state = outcome === 'success' ? 'success' : outcome === 'failure' ? 'failure' : 'error';
-    const description = state === 'error' ? `no verdict (${outcome})` : `${state === 'success' ? 'passed' : 'failed'} in quarantine`;
-    const gh = spawnRunner('gh');
-    gh(['api', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${statusContext(spec)}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])]);
-    console.log(`::notice title=Quarantine::${specPath(spec)}: ${description}`);
-    return 0;
+    return postVerdict({ repo, sha, spec, outcome, runUrl, gh: spawnRunner('gh') });
   }
 
   if (command === 'enter') {
