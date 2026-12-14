@@ -162,6 +162,20 @@ export function loadMatrix(root = ROOT) {
   return JSON.parse(read(root, MATRIX_FILE));
 }
 
+/**
+ * The specs a covered row names as its proof, each with the rows it proves: what the check below
+ * refuses to see quarantined, and so what scripts/e2e-quarantine.mjs never enters (#3605).
+ * @returns {Map<string, string[]>} spec path -> rowKey of each row it proves
+ */
+export function proofSpecs(matrix) {
+  const proofs = new Map();
+  for (const row of matrix?.rows ?? []) {
+    const test = row.status === 'covered' ? row.proof?.test : '';
+    if (test) proofs.set(test, [...new Set([...(proofs.get(test) ?? []), rowKey(row)])]);
+  }
+  return proofs;
+}
+
 function quarantined(root) {
   const file = path.join(root, 'e2e/quarantine.json');
   return existsSync(file) ? new Set(Object.keys(JSON.parse(readFileSync(file, 'utf8')).specs ?? {})) : new Set();

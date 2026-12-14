@@ -1814,7 +1814,10 @@ jobs:
         if: ${{ needs.gate.result == 'success' && needs.e2e-retry.result == 'success' && needs.e2e-retry.outputs.specs != '[]' }}
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          # The workflow token for a coverage proof's flake issue (the App token holds no issues
+          # scope); the entry itself queues with the App token (NOACG_BOT_GH_TOKEN).
+          GH_TOKEN: ${{ github.token }}
+          NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
           SPECS: ${{ needs.e2e-retry.outputs.specs }}
