@@ -707,6 +707,10 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
     item: { kind: 'media', name: 'GIORNO' },
     fadeOut: 0.5,
   });
+  // The Bridge has the Out; wait until the page has its answer too. Until then the cue still reads
+  // ON AIR, the button still means TAKE OFF, and a click within TAKE_BOUNCE_MS of the last Take is
+  // dropped as a double-click (control/takeBounce.ts): the one failure of issue #3480.
+  await expect(cue).not.toContainText('ON AIR');
 
   // A fade is any length in seconds: the box shows what Short and Long are, and takes the rest.
   await expect(page.getByTestId('clip-fade-in-seconds')).toHaveValue('1');
@@ -729,6 +733,7 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
     item: { kind: 'media', name: 'GIORNO' },
     fadeOut: 3,
   });
+  await expect(cue).not.toContainText('ON AIR');
   // Empty is a cut, as the Cut button is.
   await fadeOut.fill('');
   await fadeOut.press('Enter');
