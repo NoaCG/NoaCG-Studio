@@ -32,3 +32,54 @@ test('folder packages retain their real path contract, while production single-f
   const empty = fieldTableMd({ ...template, fields: [{ ...template.fields[1], value: '' }] }, { inlineAssets: true });
   assert.match(empty, /_\(empty\)_/);
 });
+
+// The "Sending values" examples are what an operator or agent pastes into a playout client, so
+// they must parse and carry the real values (#3580): no table escaping, line breaks kept, an
+// empty default sent empty.
+const awkward = { name: 'Poll', settings: {}, fields: [
+  { field: 'f0', title: 'Question', ftype: 'textfield', value: 'Which "snack" wins? <A & B>' },
+  { field: 'f1', title: 'Options', ftype: 'textarea', value: 'Popcorn | Nachos\nChocolate\r\n\tFruit |' },
+  { field: 'f2', title: 'Footer', ftype: 'textfield', value: '' },
+  { field: 'f3', title: 'Logo', ftype: 'filelist', value: 'images/logo.png' },
+  { field: 'f4', title: 'Call', ftype: 'textfield', value: 'VOTE NOW' },
+] };
+const expected = { f0: awkward.fields[0].value, f1: awkward.fields[1].value, f2: '', f4: 'VOTE NOW' };
+
+function codeBlockAfter(md, heading) {
+  const lines = md.slice(md.indexOf(heading) + heading.length).split('\n').slice(1);
+  while (lines[0] === '') lines.shift();
+  const block = [];
+  for (const line of lines) { if (!line.startsWith('    ')) break; block.push(line.slice(4)); }
+  return block.join('\n');
+}
+
+test('the JSON example parses and carries every value as it is', () => {
+  const md = fieldReferenceMd(awkward);
+  const json = codeBlockAfter(md, 'JSON (SPX, most CasparCG clients, the bundled control panel):');
+  assert.deepEqual(JSON.parse(json), expected);
+  assert.doesNotMatch(json, /…|\\\|/);
+});
+
+test('the XML example parses and carries the same values', async () => {
+  const md = fieldReferenceMd(awkward);
+  const xml = codeBlockAfter(md, 'the same fields, same ids:');
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const parsed = await page.evaluate((source) => {
+      const doc = new DOMParser().parseFromString(source, 'application/xml');
+      if (doc.getElementsByTagName('parsererror').length) return doc.documentElement.textContent;
+      return Object.fromEntries([...doc.getElementsByTagName('componentData')].map((c) => [c.getAttribute('id'), c.querySelector('data').getAttribute('value')]));
+    }, xml);
+    assert.deepEqual(parsed, expected);
+  } finally { await browser.close(); }
+});
+
+test('the examples sit in code blocks while the table keeps its cell escaping', () => {
+  const md = fieldReferenceMd(awkward);
+  assert.match(md, /\| `f1` \| Options \| text \(multi-line\) \| `Popcorn \\\| Nachos Chocolate/);
+  assert.match(md, /\| `f2` \| Footer \| text \| _\(empty\)_ \|/);
+  assert.match(md, /\n {4}\{"f0": /);
+  assert.match(md, /\n {4}<templateData>\n {6}<componentData id="f0">/);
+});

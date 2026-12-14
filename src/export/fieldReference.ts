@@ -31,8 +31,17 @@ function cell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
+/** An XML attribute value. Line breaks and tabs become character references, because a parser
+ *  folds a literal one inside an attribute into a space and a list field would arrive as one row. */
 function xmlAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\r/g, '&#13;')
+    .replace(/\n/g, '&#10;')
+    .replace(/\t/g, '&#9;');
 }
 
 /** The fields an operator can actually send values to — the definition's data ftypes, in the
@@ -84,15 +93,17 @@ export function fieldTableMd(template: SpxTemplate, opts: FieldReferenceOptions 
 }
 
 /** The two payload shapes every playout client sends, spelled out with THIS graphic's own ids
- *  and defaults — so the example can be pasted rather than adapted. */
+ *  and defaults — so the example can be pasted rather than adapted. They sit in code blocks, so
+ *  the values are written in each format's own escaping, never the table's `cell()` (#3580): an
+ *  empty default is sent empty, and a list field keeps its line breaks. */
 function payloadExamplesMd(template: SpxTemplate): string {
   const fields = dataFields(template).filter((f) => f.ftype !== 'filelist').slice(0, 4);
   if (fields.length === 0) return '';
-  const json = `{${fields.map((f) => `"${f.field}": "${cell(f.value) || '…'}"`).join(', ')}}`;
+  const json = `{${fields.map((f) => `${JSON.stringify(f.field)}: ${JSON.stringify(f.value ?? '')}`).join(', ')}}`;
   const xml = [
     '<templateData>',
     ...fields.map(
-      (f) => `  <componentData id="${f.field}"><data id="text" value="${xmlAttr(f.value) || '…'}" /></componentData>`,
+      (f) => `  <componentData id="${xmlAttr(f.field)}"><data id="text" value="${xmlAttr(f.value ?? '')}" /></componentData>`,
     ),
     '</templateData>',
   ].join('\n');
