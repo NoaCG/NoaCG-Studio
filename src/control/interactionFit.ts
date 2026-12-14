@@ -82,7 +82,7 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
 ];
 
 /** A title as a person writes it: `vote count` -> `Vote count`. */
-export const displayTitle = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+const displayTitle = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 export interface InteractionFit {
   /** The pickers that offer this graphic, by name. */
@@ -91,19 +91,15 @@ export interface InteractionFit {
   near: { picker: string; missing: string[] }[];
 }
 
-/** The LAST field titled one of `titles`, the matchers' own rule. */
-function lastTitled(fields: readonly Field[], titles: readonly string[]): string | null {
-  let found: string | null = null;
-  for (const f of fields) if (titles.includes((f.title ?? '').trim().toLowerCase())) found = f.field;
-  return found;
-}
+/** Whether a field carries one of `titles`, compared as the matchers compare. */
+const hasTitle = (fields: readonly Field[], titles: readonly string[]): boolean => fields.some((f) => titles.includes((f.title ?? '').trim().toLowerCase()));
 
 export function interactionFit(fields: readonly Field[]): InteractionFit {
   const fits = INTERACTION_PICKERS.filter((p) => fitsPicker(p.kind, fields));
   const near: InteractionFit['near'] = [];
   for (const p of INTERACTION_PICKERS) {
-    if (fits.includes(p) || !p.fields.some((f) => f.signal && lastTitled(fields, f.titles))) continue;
-    const missing = p.fields.filter((f) => f.needed && !lastTitled(fields, f.titles)).map((f) => displayTitle(f.titles[0]));
+    if (fits.includes(p) || !p.fields.some((f) => f.signal && hasTitle(fields, f.titles))) continue;
+    const missing = p.fields.filter((f) => f.needed && !hasTitle(fields, f.titles)).map((f) => displayTitle(f.titles[0]));
     if (missing.length) near.push({ picker: p.name, missing });
   }
   return { fits: fits.map((p) => p.name), near };
