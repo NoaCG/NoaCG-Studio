@@ -186,6 +186,11 @@ live: the waiting text.
   link name changes, Interaction offers to update cues that carry the old link. A layer named
   `QR` in imported SVG, the editor or the CLI becomes this QR (phase 5). An empty Join link draws
   nothing.
+- **A question beside its code** (#3422): a vote board with a QR layer (Question, Options and
+  Join link) gets the link with its result cue, from "Add results to rundown" (S31). A Join card
+  with a Question field and no Options field gets the question selected on Interaction with its
+  link, from "Add Join card to rundown", on its one Join cue. A card with no Question field gets
+  the link only. A question's result cue is never taken as a Join cue.
 
 ## Joining
 
@@ -772,6 +777,10 @@ missing rule was about the end state, not about when to read. S26 to S30 replace
 - S30 (residual, stated): on a team production, a Stop in a copy that has not yet synced the link,
   landing after the stager's re-check, leaves the cue open until the next Stop, Go live or Add
   results on that production.
+- S31 (#3422, amends S9): where the result graphic also has a Join link field, the operator's Add
+  results press writes the production's link into the same cue, for the join name as stored when
+  the write runs. The closing write and the follow never write it, so a renamed link moves only by
+  the relink offer, and with no join name the field is left as it is.
 
 Found in the Codex review of `6e258ef` (a defect in building S29, not a new rule: S26 already
 says the counts are read after the close):
