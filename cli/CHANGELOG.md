@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage --json`, and the `coverage.json` it writes, now say where each `--stress` value
+  went, under `placement`: the field id and the rule that put it there (`id`, `position` for an
+  `f0`, `f1`... key, counting hidden fields; `picture` for a `bright:` or `dark:` picture moved to
+  a free picture field; `logo`), or `null` and why (`unmapped`, `no image field`, `not a
+  picture`). Until now only the notes named the values that went nowhere, so a tool that wanted
+  to know which field showed a value had to work it out again, and could get it wrong for a
+  video file field or a hidden field. Nothing to do.
+
 - `noacg coverage` now also shoots an update of each list and number field, not only of the first
   text. A poll's options move their numbers a line (so every bar moves and the lead changes), a
   list with no numbers goes to its long lines, and a number goes up by one, each as its own

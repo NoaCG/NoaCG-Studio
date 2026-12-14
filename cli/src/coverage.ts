@@ -74,7 +74,18 @@ export interface CoveragePlan {
   renders: CoverageRender[];
   /** What the plan had to decide that a reader should know (an unmapped stress key, a picture). */
   notes: string[];
+  /** Where each stress key's value went in the long frames, keyed as the stress gave it. */
+  placement: Record<string, StressPlacement>;
 }
+
+/** Where a stress value went: the field id and the rule that put it there (`id`: the key is that
+ *  field's id; `position`: an `fN` key, the Nth data field, hidden ones counted; `picture`: a
+ *  test picture moved to the next free picture field; `logo`: the brief's logo), or no field and
+ *  why (`unmapped`: no field of that id or position; `no image field`: a picture with no picture
+ *  field free; `not a picture`: an image field's value or a logo that is not `bright:` or `dark:`). */
+export type StressPlacement =
+  | { to: string; by: 'id' | 'position' | 'picture' | 'logo' }
+  | { to: null; by: 'unmapped' | 'no image field' | 'not a picture' };
 
 export interface CoverageInput {
   fields: SpxTemplate['fields'];
@@ -203,27 +214,39 @@ export function sidesOf(fields: SpxTemplate['fields']): [string[], string[]] | n
  *  never a text: when its place is not a picture field, it goes to the next free one in field
  *  order, or is left out (`homeless`) when none is free (#1435). `imageKeys`: the fields that
  *  hold pictures. A text that happens to start `Dark:` is read as a picture too. */
-export function mapStress(stress: Record<string, string>, dataKeys: string[], imageKeys: string[] = []): { values: Record<string, string>; unmapped: string[]; homeless: string[] } {
+export function mapStress(stress: Record<string, string>, dataKeys: string[], imageKeys: string[] = []): { values: Record<string, string>; unmapped: string[]; homeless: string[]; placement: Record<string, StressPlacement> } {
   const values: Record<string, string> = {};
   const unmapped: string[] = [];
   const moving: string[] = [];
+  const placement: Record<string, StressPlacement> = {};
   for (const [key, value] of Object.entries(stress)) {
     if (key === 'logo' || key === 'background') continue;
     const m = /^f(\d+)$/.exec(key);
-    const target = dataKeys.includes(key) ? key : m ? dataKeys[Number(m[1])] : undefined;
-    if (!target) unmapped.push(key);
-    else if (isPicture(value) && !imageKeys.includes(target)) moving.push(key);
-    else values[target] = value;
+    const byId = dataKeys.includes(key);
+    const target = byId ? key : m ? dataKeys[Number(m[1])] : undefined;
+    if (!target) {
+      unmapped.push(key);
+      placement[key] = { to: null, by: 'unmapped' };
+    } else if (isPicture(value) && !imageKeys.includes(target)) moving.push(key);
+    else {
+      values[target] = value;
+      placement[key] = { to: target, by: byId ? 'id' : 'position' };
+    }
   }
   const homeless: string[] = [];
   const free = imageKeys.filter((k) => values[k] === undefined);
   const position = (key: string) => { const i = dataKeys.indexOf(key); return i >= 0 ? i : Number(/^f(\d+)$/.exec(key)?.[1] ?? 0); };
   for (const key of moving.sort((a, b) => position(a) - position(b))) {
     const to = free.shift();
-    if (to) values[to] = stress[key];
-    else homeless.push(key);
+    if (to) {
+      values[to] = stress[key];
+      placement[key] = { to, by: 'picture' };
+    } else {
+      homeless.push(key);
+      placement[key] = { to: null, by: 'no image field' };
+    }
   }
-  return { values, unmapped, homeless };
+  return { values, unmapped, homeless, placement };
 }
 
 const isPicture = (value: string) => /^(bright|dark)\s*:/i.test(value.trim());
@@ -241,7 +264,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
-  const { values: stress, unmapped, homeless } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
+  const { values: stress, unmapped, homeless, placement } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
   if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
 
@@ -253,7 +276,10 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     if (kind === IMAGE) {
       const pic = given ? picture(given) : null;
       if (pic) long[key] = pic;
-      else if (given) notes.push(`${key}: "${given.slice(0, 40)}" is not a bright: or dark: picture, so the sample image stays`);
+      else if (given) {
+        for (const [k, p] of Object.entries(placement)) if (p.to === key) placement[k] = { to: null, by: 'not a picture' };
+        notes.push(`${key}: "${given.slice(0, 40)}" is not a bright: or dark: picture, so the sample image stays`);
+      }
     } else if (given !== undefined) long[key] = given;
     else if (TEXT.has(kind)) long[key] = longer(sample[key] ?? '');
   }
@@ -262,8 +288,13 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const logo = input.stress?.logo ? picture(input.stress.logo) : null;
   const logoKey = imageKeys.find((k) => stress[k] === undefined && holdsPictures(byKey.get(k)?.extension));
   if (input.stress?.logo) {
-    if (logo && logoKey) long[logoKey] = logo;
-    else notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);
+    if (logo && logoKey) {
+      long[logoKey] = logo;
+      placement.logo = { to: logoKey, by: 'logo' };
+    } else {
+      placement.logo = { to: null, by: logo ? 'no image field' : 'not a picture' };
+      notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);
+    }
   }
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
@@ -351,7 +382,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes };
+  return { valueSets, grounds, renders, notes, placement };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

@@ -103,7 +103,7 @@ import { coverageFrames, judgePair, judgeSingle, loadJudge } from '../benchmarks
 import { admit, appendEntry, DEFAULT_OVERSHOOT_CENTS, dollars, examPending, holdFor, HOLD_KINDS, isLadder, LEDGER_FILE, openTuning, PHASE, phaseCompleted, phaseNumber, phaseSpentCents, readLedger, remainingCents, RESERVING_PHASE, reservation, reserveTerms, setHold, summary, writeLedger, ZERO_CREDIT_PHASES } from '../benchmarks/harness/lib/ledger.mjs';
 import { ladderBriefs, ladderJudge, LADDER_JUDGED, LADDER_SET, refuseLadderBuild, rungMarkdown, rungRule, SINGLE_READINGS, tallyRung, tuningOrder } from '../benchmarks/harness/lib/ladder.mjs';
 import { packagesEnvironment, PROOFS } from '../benchmarks/harness/lib/feasibility.mjs';
-import { runCell } from '../benchmarks/harness/lib/pipeline.mjs';
+import { recordPlacement, runCell } from '../benchmarks/harness/lib/pipeline.mjs';
 import { examSkill, pinnedPlugin } from '../benchmarks/harness/lib/skill-pin.mjs';
 import { checkSubscriptionAuth, claudeExecutable, pauseMs, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 import { readAgentDefinition } from '../benchmarks/harness/lib/agent-def.mjs';
@@ -803,13 +803,14 @@ export async function recaptureCells({ runDir, rekey, cli, log = console.log }) 
       const moves = Object.entries(byArm[cell.arm] ?? {}).map(([key, to]) => {
         const was = file.stressMap?.[key];
         if (!was) throw new Error(`--recapture: ${d} has no stress key "${key}"`);
-        return { key, to, from: was.to };
+        // A file written before #3573 named the key it carried `to`.
+        return { key, to, from: 'key' in was ? was.key : was.to };
       });
       for (const m of moves) delete file.stress[m.from];
       for (const m of moves) {
         // `null`: the package has no field this value was written for, so it is shown nowhere.
         if (m.to !== null && m.from !== null) file.stress[m.to] = original[m.from];
-        file.stressMap[m.key] = { to: m.to, by: m.to === null ? 'dropped' : 'rekeyed', from: m.from, label: null };
+        file.stressMap[m.key] = { key: m.to, matched: m.to === null ? 'dropped' : 'rekeyed', from: m.from };
       }
       writeFileSync(stressPath, `${JSON.stringify(file, null, 2)}\n`);
       const frames = path.join(dir, 'frames');
@@ -817,6 +818,7 @@ export async function recaptureCells({ runDir, rekey, cli, log = console.log }) 
       if (!existsSync(before)) cpSync(frames, before, { recursive: true });
       rmSync(frames, { recursive: true, force: true });
       const coverage = await cli(['coverage', zip, '--out', frames, '--stress', stressPath, '--frames', '--json'], { cwd: dir });
+      recordPlacement(stressPath, coverage.json?.placement);
       cell.capture = { ...cell.capture, exit: coverage.code, frames: coverage.json?.frames ?? 0, crops: coverage.json?.crops ?? 0, findings: coverage.json?.findings ?? [], failures: coverage.json?.failures ?? [coverage.stderr.slice(-300)], digest: coverage.json?.digest ?? null, rekeyed: Object.keys(byArm[cell.arm] ?? {}) };
       writeFileSync(path.join(dir, 'cell.json'), `${JSON.stringify(cell, null, 2)}\n`);
       log(`  ${d.padEnd(48)} re-captured: ${cell.capture.frames} frame(s)${cell.capture.rekeyed.length ? `, re-keyed ${cell.capture.rekeyed.join(', ')}` : ''}`);
