@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -430,8 +430,10 @@ export default function CueRundown({
   const [query, setQuery] = useState('');
   const [activeMatch, setActiveMatch] = useState(0);
   const findInput = useRef<HTMLInputElement>(null);
-  /** Where the list was scrolled when the find opened, for Escape. */
-  const scrollBefore = useRef(0);
+  /** Where the list was scrolled when the find started filtering, for Escape; null when it has not. */
+  const scrollBefore = useRef<number | null>(null);
+  /** Set while the find closes itself, so the blur that follows is not read as leaving it. */
+  const closing = useRef(false);
   /** The cue Enter chose, revealed once the rows are drawn again. */
   const reveal = useRef<string | null>(null);
   const finding = query.trim() !== '';
@@ -453,16 +455,29 @@ export default function CueRundown({
       })
     : rundown.rows;
   const typeFind = (text: string) => {
-    if (!finding && text.trim()) scrollBefore.current = list.current?.scrollTop ?? 0;
+    if (!finding && text.trim() && scrollBefore.current === null) scrollBefore.current = list.current?.scrollTop ?? 0;
     setQuery(text);
     setActiveMatch(0);
   };
+  /** Close the find: on a chosen cue, reveal it; else put the scroll back. Focus leaves the box for
+   *  the page, so SPACE takes and the list follows the air again. */
   const closeFind = (chosen: string | null) => {
     reveal.current = chosen;
-    if (!chosen) requestAnimationFrame(() => { if (list.current) list.current.scrollTop = scrollBefore.current; });
+    const back = scrollBefore.current;
+    scrollBefore.current = null;
+    if (!chosen && back !== null) requestAnimationFrame(() => { if (list.current) list.current.scrollTop = back; });
     setQuery('');
     setActiveMatch(0);
-    list.current?.focus({ preventScroll: true });
+    closing.current = true;
+    findInput.current?.blur();
+    closing.current = false;
+  };
+  /** Focus left the box for anything but a match: the list goes back as Escape leaves it, so the
+   *  keys never walk rows that are not drawn. */
+  const leaveFind = (e: ReactFocusEvent<HTMLInputElement>) => {
+    if (closing.current || !finding) return;
+    if (e.relatedTarget instanceof Node && list.current?.contains(e.relatedTarget)) return;
+    closeFind(null);
   };
   const chooseMatch = (cueId: string) => {
     setRundownNote(null);
@@ -520,7 +535,7 @@ export default function CueRundown({
   // a row being dragged, a menu open, focus in the rundown, or ten seconds after they scrolled
   // it by hand. Only the list scrolls - never the page, which on a phone is the column the verbs
   // are pinned to. A cue hidden in a collapsed folder is followed to its header, and the folder
-  // never opens by itself: that would move rows under the operator and write the record.
+  // never opens by itself: that would move rows under the operator.
   /** The row being dragged, by row id. An id and not a flag: a row removed mid-drag (a teammate's
    *  save) never gets its dragend, and a flag would then hold the list still for good. */
   const draggingRow = useRef<string | null>(null);
@@ -747,6 +762,7 @@ export default function CueRundown({
             value={query}
             onChange={(e) => typeFind(e.target.value)}
             onKeyDown={onFindKey}
+            onBlur={leaveFind}
             data-testid="rundown-find"
           />
         ) : (
@@ -822,8 +838,6 @@ export default function CueRundown({
 
       <div
         ref={list}
-        // Enter in the find hands focus here, so SPACE then takes the cue it chose.
-        tabIndex={-1}
         className={`pd-cues${timed ? ' pd-cues--timed' : ''}`}
         data-testid="cue-list"
         // A HAND on the list, not the list moving: the follow's own scrolling fires `scroll` too,

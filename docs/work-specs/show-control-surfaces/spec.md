@@ -303,7 +303,7 @@ dashboard stays on paper.
 - **AC-4 and AC-5.** While the find holds words, the list draws only the matching cue rows, each with
   test id `rundown-find-match` in place of its `cue-<id>`, and folder headers are not drawn. The keymap
   has a `find` verb; `/` (by character, so Shift+7 on a Nordic keyboard) and Ctrl+K reach it only
-  when no cue shortcut holds that press, and the shortcut dialog now refuses a new `/`. The exported
+  when no cue shortcut holds that press, and the shortcut dialog now refuses a new `/` or Ctrl+K. The exported
   controller keeps its own keymap and has no find. Folder collapse is read through
   `src/model/folderCollapse.ts` (`spx-gfx-folder-collapse:<production id>`, per device like the
   rundown width, not per account); AC-2's folder chip and AC-6's pack folders must not write

@@ -25,13 +25,13 @@ test('direct cue keeps its own output settings and cannot launch a folder or nex
 test('cue shortcuts: physical keys with Ctrl, Alt and Shift, Nordic letters, and the refusals', () => {
   const verbs = new Set([' ', 'r', 'u', 'n', '0', 'p', 'h', 'arrowup', 'arrowdown', 'escape']);
   const press = (code, key, mods = {}) => shortcutFromPress({ code, key, ctrl: false, alt: false, shift: false, ...mods }, verbs);
-  // Captured: Å, Ä, Ö, Shift+1, Ctrl+K, Ctrl+Shift+K, Alt+K and F2.
+  // Captured: Å, Ä, Ö, Shift+1, Ctrl+J, Ctrl+Shift+K, Alt+K and F2. Plain Ctrl+K is the rundown's find.
   const captured = [
     [press('BracketLeft', 'å'), '@BracketLeft:Å', 'Å'],
     [press('Quote', 'ä'), '@Quote:Ä', 'Ä'],
     [press('Semicolon', 'ö'), '@Semicolon:Ö', 'Ö'],
     [press('Digit1', '!', { shift: true }), 'shift+@Digit1:1', 'Shift+1'],
-    [press('KeyK', 'k', { ctrl: true }), 'ctrl+@KeyK:K', 'Ctrl+K'],
+    [press('KeyJ', 'j', { ctrl: true }), 'ctrl+@KeyJ:J', 'Ctrl+J'],
     [press('KeyK', 'K', { ctrl: true, shift: true }), 'ctrl+shift+@KeyK:K', 'Ctrl+Shift+K'],
     [press('KeyK', 'k', { alt: true }), 'alt+@KeyK:K', 'Alt+K'],
     [press('F2', 'F2'), '@F2:F2', 'F2'],
@@ -54,7 +54,7 @@ test('cue shortcuts: physical keys with Ctrl, Alt and Shift, Nordic letters, and
     assert.match(press(code, code.slice(-1).toLowerCase(), { ctrl: true }).refused, /browser/);
     assert.match(press(code, code.slice(-1), { ctrl: true, shift: true }).refused, /browser/);
   }
-  for (const code of ['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY']) assert.match(press(code, code.slice(-1).toLowerCase(), { ctrl: true }).refused, /rundown/);
+  for (const code of ['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY', 'KeyK']) assert.match(press(code, code.slice(-1).toLowerCase(), { ctrl: true }).refused, /rundown/);
   assert.match(press('KeyZ', 'Z', { ctrl: true, shift: true }).refused, /rundown/);
   for (const [code, key] of [['Space', ' '], ['KeyR', 'r'], ['KeyU', 'u'], ['KeyN', 'n'], ['Digit0', '0'], ['KeyP', 'p'], ['KeyH', 'h']]) {
     assert.match(press(code, key).refused, /operator key/);
