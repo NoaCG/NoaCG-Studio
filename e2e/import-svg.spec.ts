@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
 import { editorPreview, mountWorkingDocument, updateWorkingDocument } from './_frame';
-import { boxGrow, boxGrows, dropSvg as dropSvg2, intoProduction, untickTextRow, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
+import { boxGrow, boxGrows, offeredModes, dropSvg as dropSvg2, intoProduction, untickTextRow, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 
 // The SVG import road, door to export (docs/SVG_IMPORT_PLAN.md P1): a layered
 // Illustrator-shaped SVG dropped on the Import door becomes a playable template whose text
@@ -1692,13 +1692,11 @@ test('svg import: a band as wide as the frame is not offered "gets wider"', asyn
   await dropSvgMarkup(page, BAND_AND_PANEL_SVG, 'band-and-panel.svg');
   await page.locator('.wz-next').click();
   await expect(boxGrows(page)).toHaveCount(2);
-  const offers = (n: number) =>
-    boxGrow(page, n).evaluate((s) => [...(s as HTMLSelectElement).options].map((o) => o.value));
   // The panel: every rung, and the measured default it always had.
-  expect(await offers(0)).toEqual(['grow-x', 'grow-xy', 'grow-y', 'shrink']);
+  expect(await offeredModes(boxGrow(page, 0))).toEqual(['grow-x', 'grow-xy', 'grow-y', 'shrink']);
   await expect(boxGrow(page, 0)).toHaveValue('grow-xy');
   // The band: only the rungs that can still show, and not defaulted to widening.
-  expect(await offers(1)).toEqual(['grow-y', 'shrink']);
+  expect(await offeredModes(boxGrow(page, 1))).toEqual(['grow-y', 'shrink']);
   await expect(boxGrow(page, 1)).toHaveValue('shrink');
 });
 

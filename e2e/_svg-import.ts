@@ -303,6 +303,11 @@ export function boxGrow(page: Page, n = 0): Locator {
   return page.getByTestId('map-svg-fields').locator('[data-testid^="map-svg-box-grow-"]').nth(n);
 }
 
+/** The rungs one box's select OFFERS, in its own order. */
+export async function offeredModes(select: Locator): Promise<string[]> {
+  return select.evaluate((s) => [...(s as HTMLSelectElement).options].map((o) => o.value));
+}
+
 /** Every box's answer at once, for a claim about all of them ("this board must not move"). */
 export function boxGrows(page: Page): Locator {
   return page.getByTestId('map-svg-fields').locator('[data-testid^="map-svg-box-grow-"]');
