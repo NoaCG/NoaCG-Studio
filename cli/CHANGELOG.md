@@ -12,6 +12,17 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` now also shoots an update of each list and number field, not only of the first
+  text. A poll's options move their numbers a line (so every bar moves and the lead changes), a
+  list with no numbers goes to its long lines, and a number goes up by one, each as its own
+  `update-<field>` strip. Until now the one update frame changed the first text field, so the
+  values that change on air in a poll, a score or a ticker were never shot changing. Coverage
+  shoots at most four updates and says which fields it left out. Nothing to do.
+
+- `noacg types live-poll` now says that each option's number is a vote count shown as its share,
+  that bars and figures stay hidden until Show result, and that an option with no count airs as
+  0%. `noacg types poll` says that its figure is the bar's percent, shown at once. Nothing to do.
+
 - `noacg screenshot --help` now lists everything `--event` takes: an event's name, `take`,
   `next`, `out`, `field=value` (an update, such as `"f1=Popcorn"`) and `wait:<time>`. It used to
   say only "operator presses", so checking that an update moves the graphic meant guessing.
