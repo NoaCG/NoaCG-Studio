@@ -38,7 +38,7 @@ rendered page:
 - **Folder collapse is shared.** `ShowFolder.collapsed` is saved on the show (src/model/shows.ts
   200; src/components/home/useRundownAuthoring.ts 407-411), so one operator opening a folder opens
   it for everyone and writes the production. Folders do not travel to the exported controller or in
-  packs (src/model/shows.ts 529-531; cli/src/commands/pack.ts 35-57).
+  packs (src/model/shows.ts 529-531; cli/src/commands/pack.ts 43-57).
 - **Fit is not the problem today.** At 1366x768 every essential control (Take, Out, All out,
   PROGRAM, the selected cue, the pinned scorebug block) is above the fold in all three shows.
 
@@ -82,108 +82,152 @@ it before and after.
 
 - **D1. A pin is an id, not a copy.** A production's profile keeps `pinnedItems: { kind: 'cue' |
   'folder'; id: string }[]` beside `pinnedGraphics` (src/model/profile.ts), in pin order. It is
-  additive and optional inside profile v1 (no version bump), dropped from the canonical form when
-  empty, and travels wherever the profile does: duplicate, team save, the exported controller.
-- **D2. A pin presses the same path as the rundown, never the selection.** Play on a cue chip is the
-  cue's Play now (the `trigger-cue` decision in src/control/verbDispatch.ts, the path a cue shortcut
-  takes); Out is that cue's graphic's Out (`press(cue, 'out')` in graphicVerbs.ts, as the Live dock
-  does). A folder chip's Play and Out are the folder's own Take and Out under its mode. Neither
-  changes the selected cue or touches a PREP draft.
+  additive and optional inside profile v1 (no version bump), left out of the canonical form when
+  empty, and travels wherever the profile does: duplicate (which keeps cue ids, src/model/shows.ts
+  875), team save, the exported controller. Builder note: profile.ts rebuilds a profile from its
+  known fields, so `readShowProfile`, `serializeShowProfile`, the ARRANGE write
+  (`withGraphicArrange`), `profileIsEmpty` (a profile holding only pins is not empty) and
+  `validateShowProfile` must all learn the field. A build without the field drops pins when it
+  rewrites the profile; that is the accepted cost of an additive field, and the reason all of these
+  change in the same step.
+- **D2. A pin presses the rundown's own paths, never the selection.** A cue chip's Play is the cue's
+  Play now, the `trigger-cue` decision in src/control/verbDispatch.ts 109-120 that a cue shortcut
+  takes, so its command log rows read "Play now <cue>" exactly as a shortcut's do. A graphic cue
+  chip's Out is that graphic's Out through the Live dock's bound press (`press(cue, 'out')`,
+  src/control/graphicVerbs.ts ~1176), with the dock's rows. A cue of another kind (server media, OSC,
+  HTTP) shows Play only. A folder chip calls the folder's own take and out (src/control/folderAir.ts,
+  src/control/folderPlayout.ts) directly, not the held-folder verbs, which act only on a selected
+  folder: Play through and All together folders have Play and Out; a One-by-one folder, which takes
+  nothing by itself, shows Out only. No chip changes the selected cue or touches a PREP draft.
 - **D3. Broken pins are greyed, never redirected.** A pin whose cue or folder is gone, or whose
   target cannot air now, is drawn greyed with one short reason and sends nothing. It can still be
   unpinned.
-- **D4. Nothing pinned takes no room.** The strip is not rendered at all with no pins.
+- **D4. Nothing pinned takes no room.** With no pins the strip is not rendered at all.
 - **D5. The walkthroughs are the before and after check.** Every phase A step reruns
   `e2e/walkthroughs/control-walkthroughs.ts` unchanged and commits its receipt. The script already
-  takes each phase A way when the page offers it, by the names below, so no step edits it to be
-  measured.
+  takes each phase A way when the page offers it, by the names below (a pinned block's Out before a
+  chip, so AC-3 shows whichever lands first), so no step edits it to be measured.
 - **D6. The rest of the profile is unchanged.** ARRANGE keeps exposing pin to top, rename and hide;
   this spec adds no ordering or sections editor.
 
 ## Phase A: acceptance criteria
 
-Each criterion lands as its own pull request and leaves the product working. Order: AC-1, AC-2,
-AC-3 and AC-4 in any order; AC-5 and AC-6 after AC-1; AC-7 after AC-1 to AC-4. Every step's pull
-request runs the walkthroughs before and after (D5) and names what moved. The names in `code` are
-the contract the walkthrough script and the later steps rely on.
+#3604's five steps, with the pin step split into cues and folders and the exported controller as
+its own step. Each criterion lands as its own pull request and leaves the product working. Order:
+AC-1, AC-3, AC-4 and AC-5 in any order; AC-2, AC-6 and AC-7 after AC-1; AC-8 after AC-1 to AC-5.
+Every step's pull request runs the walkthroughs before and after (D5) and names what moved. The
+names in `code` are the contract the walkthrough script and the later steps rely on.
 
-### AC-1: A pinned cue or folder airs and clears with one press, and the selection stays
+### AC-1: A pinned cue airs and clears with one press, and the selection stays
 
-The cue's ⋯ menu offers **Pin cue** / **Unpin cue**, a folder's ⋯ menu **Pin folder** / **Unpin
-folder** (role `menuitem`, those exact names). A pinned item appears as a compact chip
-(`pin-chip`, `data-kind`, `data-id`) in one wrapping strip (`pin-strip`) at the top of the LIVE
-region, in pin order, with the item's current name, a visible on-air state, **Play** (`pin-play`)
-and **Out** (`pin-out`). Pressing either sends through D2's path: the command log shows the same rows
-as the same action from the rundown, the selected cue does not change and a PREP draft survives.
-A deleted target greys its chip with one reason ("This cue was deleted") and Play and Out send
-nothing (D3). "Pin live controls" in a cue's menu is offered only when its graphic has live
-controls. Pins survive reload, duplicate and team save; with nothing pinned the page is exactly as
-today (D4). All out keeps its current rules.
+A cue's ⋯ menu offers **Pin cue** or **Unpin cue** (role `menuitem`, those exact names). A pinned
+cue appears as a compact chip (`pin-chip`, `data-kind="cue"`, `data-id`) in one wrapping strip
+(`pin-strip`) at the top of the LIVE region, in pin order, with the cue's current name, a visible
+on-air state, **Play** (`pin-play`) and, for a graphic cue, **Out** (`pin-out`), pressing through
+D2's paths. A deleted cue greys its chip with "This cue was deleted" and Play and Out send nothing
+(D3). "Pin live controls" in the menu is offered only when the cue's graphic has live controls.
+Pins survive reload, duplicate and team save; with nothing pinned the page is exactly as today
+(D4). All out keeps its current rules.
 
-Scenarios: the walkthroughs' set-up pins the count bug (election) and the scorebug, the sponsor and
-halftime (sports); a second operator fires each and pins a new cue in two clicks.
-Check layer: a Node test of `pinnedItems` read, write, canonical form and target resolution
-(scripts/, beside the profile tests); a journey in `e2e/dashboard-operator-walk.spec.ts` (pin from
-the menu, Play, Out, selection and draft kept, a deleted target greyed and silent).
+Scenarios: with a strap selected and a title edit typed, Play on a pinned sponsor airs it, Out takes
+it off, and the strap is still selected with the edit intact. A second operator who did not set the
+show up fires every pin and pins a new cue in two clicks. Deleting a pinned cue greys its chip and a
+press adds no row to the log. The walkthroughs: the election's count bug and the sports show's
+scorebug, sponsor and halftime are pinned at set-up and taken off with no lost selection.
+Check layer: a Node test of `pinnedItems` read, write, canonical form, emptiness and target
+resolution (scripts/, beside the profile tests); a journey in `e2e/dashboard-operator-walk.spec.ts`.
 
-### AC-2: A pinned live-controls block takes its own graphic off
+### AC-2: A pinned folder airs and clears with one press
 
-Each pinned block (`live-block`) has a compact **Out** in its header (`live-block-out`), enabled
-while that graphic is live and greyed otherwise. Pressing it takes that graphic off through its Out
-(graphicVerbs.ts `clearOne`) and leaves the selection where it was.
-Check layer: a journey in `e2e/dashboard-operator-walk.spec.ts` (scorebug pinned, a strap selected,
-Out on the block: the scorebug is off, the strap still selected).
+A folder's ⋯ menu offers **Pin folder** or **Unpin folder**. Its chip (`data-kind="folder"`) sits in
+the same strip, with Play and Out as D2 says for its mode. A removed folder greys its chip.
 
-### AC-3: Typing finds any cue, and Enter selects it without airing it
+Scenarios: a pinned All together folder of three graphics airs all three with Play and takes them
+off with Out while a cue elsewhere stays selected; a One-by-one folder's chip offers Out only.
+Check layer: the Node test of AC-1 extended to folders; a journey in `e2e/playout-folders.spec.ts`.
+
+### AC-3: A pinned live-controls block takes its own graphic off
+
+Each pinned block (`live-block`, with its existing `data-graphic`) has a compact **Out** in its
+header (`live-block-out`), enabled while that graphic is live and greyed otherwise. Pressing it takes
+that graphic off (graphicVerbs.ts `clearOne`) and leaves the selection where it was.
+
+Scenarios: the scorebug pinned and live, a player strap selected: Out on the block takes the
+scorebug off and the strap is still selected; with the scorebug off, the block's Out is greyed.
+Check layer: a journey in `e2e/dashboard-operator-walk.spec.ts`.
+
+### AC-4: Typing finds any cue, and Enter selects it without airing it
 
 A find box (`rundown-find`) sits at the head of the rundown. `/` or Ctrl+K, with focus outside a
-text field, focuses it; both keys are added to src/components/playoutKeys.ts, the one keymap. Typing
-filters the rows to those whose label, field summary, note or folder name contains the words, case-
-and accent-insensitive, including cues inside collapsed folders (shown open while filtering, without
-changing their stored state). Matching rows carry `rundown-find-match`; the first is active
-(`aria-current="true"`), Up and Down move the active match. Enter selects the active match (preview
-only, never airs), closes the filter, scrolls the list to it and returns focus to the rundown so
-Space takes it. Escape clears the filter and restores the previous selection and scroll. Auto-follow
-pauses while the filter is open.
-Check layer: a blank-page browser spec of the matching rule, or a Node test if it is pure; a journey
-in `e2e/playout-folders.spec.ts` (find into a collapsed folder, Enter selects, Space takes, Escape
-restores).
+text field, focuses it; both keys go into src/components/playoutKeys.ts, the one keymap. That makes
+`/` a reserved key for cue shortcuts; a production that already saved `/` as a cue's shortcut keeps
+it firing that cue, and there only Ctrl+K opens the find. Typing filters the rows to those whose
+label, field summary, note or folder name contains every typed word, case- and accent-insensitive,
+including cues inside collapsed folders (shown open while filtering, their stored state unchanged).
+Matching rows carry `rundown-find-match`; the first is active (`aria-current="true"`) and Up and
+Down move the active match. Enter selects the active match (preview only, never airs), closes the
+filter, scrolls the list to it and returns focus to the rundown, so Space takes it. Escape clears
+the filter and restores the previous selection and scroll. Auto-follow pauses while the filter is
+open.
 
-### AC-4: Opening or closing a folder is personal and writes nothing
+Scenarios: on the 60-cue election, `/`, "aino example", four Downs and Enter select the fifth Aino
+Example and nothing airs; Space then takes it. A cue in a collapsed folder is found and the folder
+stays collapsed after Escape. Typing in a cue's field never opens the find.
+Check layer: a Node test of the matching rule if it is pure, else a blank-page browser spec; a
+journey in `e2e/playout-folders.spec.ts`.
+
+### AC-5: Opening or closing a folder is personal and writes nothing
 
 Folder collapse moves out of the shared show into per-browser storage keyed by production, beside
 the panel sizes. Toggling a folder does not save the production, does not change what a teammate or
 another tab sees, and survives a reload in the same browser. A production whose stored folders carry
 `collapsed` is read once as the starting state for a browser with no record of its own; the field is
 no longer written (additive change, no version bump).
-Check layer: a Node test of the storage read and the starting state; a journey in
-`e2e/playout-folders.spec.ts` (collapse, reload, still collapsed; no production write recorded).
 
-### AC-5: An agent hands over a show with its folders and pins
+Scenarios: collapse a folder, reload: still collapsed, and no production write was made. A second
+browser context on the same production sees the folder as it was stored.
+Check layer: a Node test of the storage read and the starting state; a journey in
+`e2e/playout-folders.spec.ts`.
+
+### AC-6: An agent hands over a show with its folders and pins
 
 `noacg save --production` with `--rundown`, `noacg pack`, and the MCP save and pack verbs accept
 optional `folders` (`{ name, cues: [cue labels], mode? }`) and `pins` (`{ cue: label }` or
-`{ folder: name }`) beside the rundown, as additive optional pack fields. An unknown cue label or
-folder name is refused, naming it; `noacg validate` says the same and `noacg inspect` prints both. A
-production installed from such a pack opens with its folders and pins, and a second operator can
-fire every pin and pin a new cue in two clicks without any agent tool.
-Check layer: Node tests in cli/test (save, pack, MCP verbs, refusal by name) and of the pack install
-(src/packs/graphicsPack.ts); the AC-1 journey covers the second operator.
+`{ folder: name }`) beside the rundown, as additive optional pack fields. A label or folder name that
+matches nothing, or matches more than one, is refused, naming it (and both matches). `noacg validate`
+says the same and `noacg inspect` prints both. A production installed from such a pack opens with
+its folders and pins.
 
-### AC-6: The exported controller carries the pin strip where its targets work there
+Scenarios: a pack with two folders and three pins installs and opens with them; a pin naming a
+missing cue is refused by name before anything is saved; a pin naming a label two cues share is
+refused naming both.
+Check layer: Node tests in cli/test (save, pack, the MCP verbs, refusals) and of the pack install
+(src/packs/graphicsPack.ts); AC-1's journey covers the second operator.
 
-The exported production controller (src/export/showExport.ts) draws the same strip, in the same
-order, for pinned graphic cues it can air. Pins it cannot honour there (folders, which do not travel,
-and live candidate cues, which it excludes, showExport.ts 419-426) are left out and said once under
-the strip, never redirected. Companion keeps its own targets; this changes nothing there.
-Check layer: a Node test of the export's pin list; a journey in `e2e/exports.spec.ts` (exported
-controller, Play and Out on a pinned cue).
+### AC-7: The exported controller carries the pin strip where its targets work there
 
-### AC-7: The after receipt is measured and the dashboard gate is read
+The exported production controller (src/export/showExport.ts, which already bakes pinned graphics,
+`pinnedFor` ~455) draws the same strip, in the same order, for pinned graphic cues it can air. Pins
+it cannot honour there (folders, which do not travel, and live candidate cues, which it excludes,
+showExport.ts 419-426) are left out and said once under the strip, never redirected. Companion keeps
+its own targets; this changes nothing there.
 
-With AC-1 to AC-4 landed, the walkthroughs run unchanged on main and their receipt is committed
-beside the baseline with a short comparison per task, and the gate below is read against it: open
-or not open, with the numbers.
+Scenarios: a production with a pinned cue, a pinned folder and a pinned live candidate cue exports
+a controller whose strip holds the cue alone and says the other two are left out; Play and Out on it
+air and clear the cue.
+Check layer: a Node test of the export's pin list; a journey in `e2e/exports.spec.ts`.
+
+### AC-8: The after receipt is measured and the dashboard gate is read
+
+With AC-1 to AC-5 landed, the walkthroughs run unchanged on main and their receipt is committed
+beside the baseline with a short comparison per task, and the gate below is read from it: open or
+not open, with the numbers. Gate 1 reads the receipt's strip-capacity probe (16 election cues pinned,
+Take, Out and the strip checked against the fold at 1366x768) and each show's count of one-press
+moments outside the order; gate 2 needs a prototype only if gate 1 is not met and the owner asks
+for one.
+
+Scenarios: the after receipt shows, per task, presses, moves, scrolls, the estimate and slips
+beside the baseline's, and states the gate's reading in one line.
 Check layer: the receipt itself, read by the owner; no automated check.
 
 ## Measure
@@ -205,7 +249,8 @@ decisions, the scripted wall clock from the request to the right graphic up on P
 to the planned rundown, and slips (a selection or prepared edit lost or changed). A keystroke-level
 estimate of a person's time is computed from the counts (the constants are in
 e2e/walkthroughs/_operator.ts). The receipt also says which essential controls fit above the fold at each size
-with nothing scrolled, and how many rundown rows are in view. It writes
+with nothing scrolled, how many rundown rows are in view, and, for the gate, how a strip of 16
+pinned election cues sits against the fold at each size. It writes
 `walkthrough-output/receipt.md` and `.json`; a step commits them to this folder's `evidence/`.
 
 Limits, said in every receipt: nobody was timed (the estimate stands in), the second operator scrolls
@@ -232,7 +277,7 @@ The gate: a dashboard build is opened only if, after phase A, either holds:
    a show the owner names) needs more than 15 one-press triggers at once, and its pin strip with
    them pushes Take, Out or the strip itself below the fold at 1366x768.
 2. **A measured gain.** A throwaway prototype of the dashboard, measured with the same walkthroughs
-   against the after receipt (AC-7), shows at least 25% less estimated time on two demanding
+   against the after receipt (AC-8), shows at least 25% less estimated time on two demanding
    workflows, in two runs in a row, with no more slips.
 
 The prototype is a measurement, not a product: it is not merged. Until one of the two holds, the
@@ -247,8 +292,9 @@ dashboard stays on paper.
 
 ## Evidence
 
-- evidence/walkthrough-baseline-2026-12-14.md and .json: the BEFORE receipt, main's product code at
-  8b2836363, all twelve runs green.
+- evidence/walkthrough-baseline-2026-12-14.md and .json: the BEFORE receipt, product code as on main
+  at 8b2836363 (the receipt's revision differs only in this spec, the script and its config), all
+  runs green.
 
 ## Phase notes
 
