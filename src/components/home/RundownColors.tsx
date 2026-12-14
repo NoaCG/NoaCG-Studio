@@ -41,7 +41,8 @@ export function GraphicColorControl({ show, sourceId, name, setShows, fallback }
 
 /** A route's colour (`rundownColors`, `output` or `channel:<n>`), from its chip in the legend. */
 export function RouteColorControl({ show, route, name, setShows, fallback }: { show: Show; route: string; name: string; setShows: (s: Show[]) => void; fallback: string }) {
-  return <ColorRow key={`${show.id}:${route}`} label={name} aria={`${name} color`} testid="route-color" resetLabel="Reset"
+  const label = name.charAt(0).toUpperCase() + name.slice(1);
+  return <ColorRow key={`${show.id}:${route}`} label={label} aria={`${label} color`} testid="route-color" resetLabel="Reset"
     own={accentColor(show.rundownColors?.[route])} fallback={fallback}
     write={color => setShows(setRundownColor(show.id, route, color))} />;
 }
