@@ -24,4 +24,3 @@ test('newest first by updatedAt, as times, on a copy', () => {
   assert.deepEqual(newestFirst(stored).map((s) => s.id), ['newest', 'team', 'oldest', 'broken']);
   assert.deepEqual(stored.map((s) => s.id), before, 'the stored list keeps its order');
 });
-

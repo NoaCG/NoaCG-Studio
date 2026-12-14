@@ -119,7 +119,7 @@ export default function HomePage({ route }: { route: Route }) {
     };
   }, [readAt]);
   /* eslint-disable react-hooks/exhaustive-deps */
-  const graphics = useMemo(() => loadGraphics().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [rev]);
+  const graphics = useMemo(() => newestFirst(loadGraphics()), [rev]);
   const looks = useMemo(() => loadLooks(), [rev]);
   // NEWEST FIRST, like the graphics: the work you were just on is the upper-left card, and the
   // dashboard's five are the five most recent rather than the five oldest. Compared as

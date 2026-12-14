@@ -80,8 +80,7 @@ export default function ProductionPicker({
   useEffect(() => { if (!open) setArmed(null); }, [open]);
 
   // Read the productions only while the menu is open: this component renders once per library
-  // row, and a closed picker must cost nothing to have on screen. NEWEST FIRST, as Home lists
-  // them, so the production just made or changed is the first entry.
+  // row, and a closed picker must cost nothing to have on screen.
   const productions = open ? newestFirst(loadShows()) : [];
   const containing = open && markGraphicId
     ? new Set(productionsContaining(markGraphicId).map((s) => s.id))

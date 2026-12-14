@@ -363,8 +363,7 @@ export default function CueRundown({
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
-  // NEWEST FIRST, as Home lists the library: a graphic just saved (the CLI too) is the first
-  // option, not the last. A copy: `library` itself feeds the credits and the pool in stored order.
+  // NEWEST FIRST (a copy): `library` itself feeds the credits and the pool in stored order.
   const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
