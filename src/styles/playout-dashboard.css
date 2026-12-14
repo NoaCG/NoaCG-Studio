@@ -236,7 +236,7 @@
 /* The follow's "server not answering" and "not joined" line gives way with the name when the
    header is full (at 1280 it was pushing ■ All out off the screen); its title says it whole. */
 .pd-header > .pd-mode.pd-follow { flex-shrink: 1; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
-.pd-status { font-family: var(--mono, monospace); font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.pd-status { font-family: var(--mono); font-size: 12px; color: var(--text-dim); white-space: nowrap; }
 .pd-status.ok { color: #4ade80; }
 /* A header status host (the playout status, the data chip) anchors its panel and gives way
    before ■ All out does. */
@@ -785,7 +785,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.1em;
   font-weight: 700;
@@ -800,7 +800,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   display: flex;
   align-items: baseline;
   gap: 0.25em;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-weight: 700;
   line-height: 1;
   color: var(--clk);
@@ -814,7 +814,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
    the number rather than a state, and is smaller still, never under a readable 9px. */
 .pd-clipclock-label { font-size: 0.42em; letter-spacing: 0.08em; }
 .pd-clipclock-label--small { font-size: max(9px, 0.28em); }
-.pd-clipclock-then { font-family: var(--mono, monospace); font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-clipclock-then { font-family: var(--mono); font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The last ten seconds turn it red, the last five pulse it. The digits count either way, so the
    colour is never the only thing saying so. */
 .pd-clipclock--warning,
@@ -854,7 +854,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-frame-length {
   position: absolute;
   z-index: 2;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   line-height: 1;
   padding: 3px 6px;
   border-radius: 4px;
@@ -873,7 +873,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -927,7 +927,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   font-size: 10px;
   letter-spacing: 0.06em;
   color: var(--text-dim);
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   flex: none;
 }
 /* What is known of the last command (C6), in PROGRAM's bottom-left corner like PREVIEW's length
@@ -942,7 +942,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -1153,7 +1153,7 @@ span.pd-mv-name { cursor: default; }
 }
 /* One key chip for everything in the bar - the buttons and the SPACE-mode checkbox alike. */
 .pd-verbs kbd {
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.06em;
   padding: 2px 5px;
@@ -1240,7 +1240,7 @@ span.pd-mv-name { cursor: default; }
 .pd-editor.up { border-color: rgba(255, 255, 255, 0.32); }
 .pd-editor-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
 .pd-editor-kicker {
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.14em;
   color: var(--amber);
@@ -1513,6 +1513,10 @@ span.pd-mv-name { cursor: default; }
 @container (max-width: 620px) {
   .pd-band { grid-template-columns: minmax(0, 1fr); }
   .pd-cue-meta { grid-template-columns: minmax(0, 1fr); }
+  /* A server cue keeps its channel and layer side by side under a full-width note: they are one
+     address (`2-10`), and stacked they made moving a clip to another channel slower (#782). */
+  .pd-cue-meta--slot { grid-template-columns: minmax(0, 1fr) 96px; }
+  .pd-cue-meta--slot > .pd-field-note { grid-column: 1 / -1; }
 }
 
 /* GRAPHIC ACTIONS (docs/PLAYOUT_DASHBOARD.md §8) — the machine's ⚡ buttons, straight under the
@@ -2391,7 +2395,7 @@ span.pd-mv-name { cursor: default; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -2435,7 +2439,7 @@ span.pd-mv-name { cursor: default; }
   /* Room for a running clip's remaining time, `-12:34`, as well as its length. */
   width: 46px;
   text-align: right;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11.5px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
@@ -2444,7 +2448,7 @@ span.pd-mv-name { cursor: default; }
   flex: none;
   min-width: 34px;
   text-align: right;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   color: var(--text-dim);
 }
@@ -2867,7 +2871,7 @@ span.pd-mv-name { cursor: default; }
   border-top: 1px solid var(--border);
 }
 .prod-log-row:first-child { border-top: none; }
-.prod-log-time { flex: 0 0 auto; font-family: var(--mono, monospace); font-size: 11px; color: var(--text-dim); }
+.prod-log-time { flex: 0 0 auto; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
 .prod-log-text { flex: 1 1 auto; min-width: 0; }
 .prod-log-graphic { flex: 0 0 auto; white-space: nowrap; font-size: 12px; }
 /* Only the two verbs that change what is ON AIR earn a colour; everything else is a step. */
@@ -2876,7 +2880,7 @@ span.pd-mv-name { cursor: default; }
 /* A NOTE is the feed saying something did NOT happen. It reads warmer than a command row because it is the one
    line in the feed the operator may need to act on. */
 .prod-log-note .prod-log-text { color: #fbbf24; }
-.prod-status { font-family: var(--mono, monospace); font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.prod-status { font-family: var(--mono); font-size: 12px; color: var(--text-dim); white-space: nowrap; }
 .prod-status.ok { color: #4ade80; }
 /* A cue on air: a row that must be findable at a glance. There can be SEVERAL — one per layer
    that is up — so this reads as a per-row mark, never as "the" live row. RED is the broadcast
@@ -3107,18 +3111,18 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-clip-pair { display: inline-flex; align-items: center; gap: 6px; }
 .pd-clip-sub { font-size: 11px; color: var(--text-dim); }
 .pd-clip-fade-s { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-dim); }
-.pd-clip-fade-s input { width: 44px; text-align: right; font-family: var(--mono, monospace); font-size: 12px; }
+.pd-clip-fade-s input { width: 44px; text-align: right; font-family: var(--mono); font-size: 12px; }
 .pd-clip-fade-s input[aria-invalid] { border-color: var(--danger); }
 .pd-clip-problem { color: var(--danger); font-weight: 600; }
 .pd-clip-level { width: 220px; max-width: 100%; accent-color: var(--accent); }
-.pd-clip-db { min-width: 52px; font-family: var(--mono, monospace); font-size: 12px; }
+.pd-clip-db { min-width: 52px; font-family: var(--mono); font-size: 12px; }
 @container (max-width: 620px) {
   .pd-clip-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .pd-clip-label { width: auto; }
 }
 /* PLAY from ... to ...: the start and end in the file, a short clock box each. */
 .pd-clip-at { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-dim); }
-.pd-clip-at input { width: 72px; font-family: var(--mono, monospace); font-size: 12px; }
+.pd-clip-at input { width: 72px; font-family: var(--mono); font-size: 12px; }
 .pd-clip-trim-note { margin: 6px 0 0; font-size: 12px; }
 .pd-clip-settings .pd-clip-trim-note { margin: 0; }
 .pd-clip-row .pd-clip-kind { flex: none; width: auto; max-width: 260px; }
@@ -3133,7 +3137,7 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-timeline-handle:focus-visible::before { width: 4px; left: 4px; box-shadow: 0 0 0 2px var(--bg); }
 .pd-timeline-handle[aria-disabled='true'] { cursor: not-allowed; }
 .pd-timeline-handle[aria-disabled='true']::before { background: var(--text-dim); }
-.pd-timeline-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; font-family: var(--mono, monospace); }
+.pd-timeline-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; font-family: var(--mono); }
 /* A FOLDER'S PANEL (home/FolderEditor): the clip settings' rows, then what airs where, one line a cue. */
 .pd-folder-editor .pd-tag.part { color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.8); }
 .pd-folder-editor .pd-tag.miss { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
@@ -3152,7 +3156,7 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-folder-editor .pd-folder-where li { display: flex; align-items: baseline; gap: 10px; min-width: 0; counter-increment: where; }
 .pd-folder-editor .pd-folder-where li::before { content: counter(where); min-width: 16px; text-align: right; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .pd-folder-editor .pd-folder-where-cue { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-folder-editor .pd-folder-where .pd-cue-layer { flex: none; font-family: var(--mono, monospace); font-size: 11px; color: var(--text-dim); }
+.pd-folder-editor .pd-folder-where .pd-cue-layer { flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
 /* Each child's outcome (C6): the tags sit beside its address; why a Take missed it takes its own
    line under the name, and a collision on one address reads in the clash amber of the rundown. */
 .pd-folder-editor .pd-folder-where li { flex-wrap: wrap; }
@@ -3177,7 +3181,7 @@ p.pd-picker-warn { margin: 4px 0 0; }
   min-width: 36px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
@@ -3208,7 +3212,7 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
   letter-spacing: 0.04em;
   color: var(--text);
 }
-.pd-auto-chip-count { font-family: var(--mono, monospace); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.pd-auto-chip-count { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11.5px; }
 .pd-auto-chip.warn .pd-auto-chip-count { color: var(--amber); }
 .pd-auto-chip.held .pd-auto-chip-what { color: var(--text-dim); }
 .pd-auto-chip button { font-size: 10.5px; letter-spacing: 0.02em; padding: 1px 7px; font-weight: 600; }

@@ -218,6 +218,9 @@
   font-size: 13px;
   color: var(--text-mid);
 }
+/* A hint line anywhere in a dialog is small and grey. Zero specificity, so a status colour
+   (.status-warn, .status-ok) on the same line still wins. */
+:where(.dlg-hint) { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
 .dlg-row > .dlg-hint { grid-column: 2; margin: 0; font-size: 12px; color: var(--text-dim); }
 /* An input+button pair nests its own grid so the button can never wrap under the field.
    `stretch` keeps the button the same height as the field beside it — a shorter button
