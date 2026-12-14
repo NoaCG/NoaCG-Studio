@@ -187,8 +187,9 @@ const VOTE = async ({ markup, shares, from, lean = 0 }) => {
   };
 };
 
-/** Runs in the browser: land a round where the first bar has no votes, then one where it has
- *  them all, and give its drawn length along `axis` (in px) after each. */
+/** Runs in the browser: land a round where the first bar has no votes, one where it has half and
+ *  one where it has them all, and give its drawn length along `axis` (in px) after each, and where
+ *  its start edge was each time (its bottom for a column, its left end for a bar across). */
 const EMPTIED = async ({ markup, axis }) => {
   const svg = window.NOACG_SVG.importSvgMarkup(markup);
   const draft = window.__importDraft(svg);
@@ -199,6 +200,8 @@ const EMPTIED = async ({ markup, axis }) => {
   const bar = w.document.querySelector('[data-name="Bar 1"], #Bar_x20_1');
   if (!bar) return { error: 'no Bar 1' };
   const length = () => Math.round(bar.getBoundingClientRect()[axis]);
+  const start = () => Math.round(bar.getBoundingClientRect()[axis === 'height' ? 'bottom' : 'left']);
+  const starts = [start()];
   const round = (shares) => JSON.stringify({ [options.field]: shares.map((s, i) => `Option ${i + 1} | ${s}`).join('\n') });
   const drawn = length();
   w.update(round([0, 25, 25, 25, 25]));
@@ -207,17 +210,24 @@ const EMPTIED = async ({ markup, axis }) => {
   w.update(round([0, 25, 25, 25, 25]));
   w.__advance(4000);
   const emptied = length();
+  starts.push(start());
+  w.update(round([50, 50, 0, 0, 0]));
+  w.__advance(4000);
+  const half = length();
+  starts.push(start());
   w.update(round([100, 0, 0, 0, 0]));
   w.__advance(4000);
   const full = length();
+  starts.push(start());
   document.getElementById('fx')?.remove();
-  return { drawn, emptied, full };
+  return { drawn, emptied, half, full, starts };
 };
 
 const KINDS = ['square', 'rounded', 'turned', 'turnedRight', 'flippedColumn'];
 /** Bars lying across, measured along their screen width from their screen left edge. */
 const LAID = ['laid', 'laidRounded', 'laidGroup', 'flipped'];
-const STROKES = { strokeUp: 'height', strokeAcross: 'width' };
+/** Emptied, halved and filled again: stroked bars both ways, and the drawn square and rounded columns. */
+const STROKES = { strokeUp: 'height', strokeAcross: 'width', square: 'height', rounded: 'height' };
 const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
@@ -249,12 +259,15 @@ for (const kind of KINDS) {
 }
 
 for (const kind of Object.keys(STROKES)) {
-  test(`a ${kind} bar emptied by a round comes back to full length on the next`, () => {
+  test(`a ${kind} bar at 0, 50 and 100% of the vote keeps its start edge and comes back to full length`, () => {
     const run = emptied[kind];
     assert.equal(run.error, undefined);
     assert.ok(run.drawn > 100, `drawn ${run.drawn}px`);
     assert.ok(run.emptied <= 1, `emptied to ${run.emptied}px`);
+    assert.ok(Math.abs(run.half - run.drawn / 2) <= 3, `half is ${run.half}px of ${run.drawn}px`);
     assert.ok(Math.abs(run.full - run.drawn) <= 3, `back to ${run.full}px of ${run.drawn}px`);
+    const moved = run.starts.filter((at) => Math.abs(at - run.starts[0]) > 1);
+    assert.deepEqual(moved, [], `its start edge was drawn at ${run.starts[0]}px`);
   });
 }
 
