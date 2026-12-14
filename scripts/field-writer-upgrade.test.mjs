@@ -1,24 +1,23 @@
-// needs: browser
-// guards: src/model/fieldWriterUpgrade.ts, src/model/graphicSourceContract.ts, src/blocks/animMigration.ts, src/render/composeRenderDocument.ts, src/templates/blank.ts, cli/skill/noacg-graphic/references/contract.md
+// guards: src/model/fieldWriterUpgrade.ts, src/model/graphicSourceContract.ts, src/blocks/animMigration.ts, src/render/composeRenderDocument.ts, src/templates/blank.ts, src/ai/presets.ts, src/export/registry.ts, src/export/selfContained.ts, src/export/targets/spxStarter.ts, src/export/targets/htmlOverlay.ts, src/export/targets/casparcg.ts, cli/skill/noacg-graphic/references/contract.md, cli/plugin/skills/noacg-graphic/references/contract.md, e2e/fixtures/field-writer-pre-bh.js, e2e/fixtures/scorebug-before-3196.json, e2e/fixtures/agent-made/vote-show.noacgpack.json, scripts/fixtures/show-saved-before-c1a.json
 //
 // A GRAPHIC SAVED BEFORE THE PICTURE GUARD GOES ON AIR WITH THE GUARDED WRITER (issue #3285).
 // A graphic's code is stored in the graphic, so one saved before the guard keeps an unguarded
 // setFieldValue, or an update() that writes fields with innerHTML. upgradeFieldWriter swaps the
 // exact old texts for the current writer wherever a graphic is composed, saved or exported
 // (prepareOutRuntime). These tests take real saved graphics from the fixtures, run the writer
-// they end up with against a hostile value, export them through two targets, and hold a graphic
-// someone edited, a graphic already on the guard and every catalog design made today unchanged.
+// they end up with against a hostile value, export them through three targets, and hold a graphic
+// someone edited and a graphic already on the guard unchanged. Every catalog design made today
+// is held unchanged by scripts/field-writer-catalog.test.mjs.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
 import { rawSuffix } from './rolldown-raw.mjs';
 import { loadWizardModule } from './wizard-load.mjs';
-import { withBundledPage } from './catalog-emit.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const load = (entry) => loadWizardModule(path.join(root, entry));
@@ -193,12 +192,25 @@ test('code with its own writer or guard is left alone, so the swap cannot break 
     `var pictureAddress = function (v) { return v; };\n${createBlankTemplate().js}`,
   ];
   for (const js of own) assert.equal(upgradeFieldWriter(js), js);
+  // An old text inside a statement or a scope the author wrote around it is theirs too.
+  const wrapped = [
+    createBlankTemplate().js.replace('function update(data) {', 'window.update = function update(data) {'),
+    `export ${CONTRACT_COPY}`,
+    `(function () {\n  ${CONTRACT_COPY.replace(/\n/g, '\n  ')}\n})();`,
+  ];
+  for (const js of wrapped) assert.equal(upgradeFieldWriter(js), js);
+});
+
+test('the swapped blank keeps the comment above update() with update()', () => {
+  const up = upgradeFieldWriter(createBlankTemplate().js);
+  assert.match(up, /\/\/ Each value is written into the element whose id matches the field name \(f0 -> id="f0"\)\.\nfunction update\(data\) \{/);
+  assert.ok(up.indexOf(pictureAddressJs) < up.indexOf('// update(data): SPX sends'));
 });
 
 test('a graphic saved with Windows line breaks gets the guarded writer too', () => {
   for (const js of [BEFORE_SVG_SLOTS, SCOREBUG.js, createBlankTemplate().js]) {
     const windows = js.replace(/\n/g, '\r\n');
-    assert.equal(upgradeFieldWriter(windows), upgradeFieldWriter(js));
+    assert.equal(upgradeFieldWriter(windows), upgradeFieldWriter(js).replace(/\n/g, '\r\n'), 'only the writer changes');
   }
   const current = runtimeJs('Lower third', '').replace(/\n/g, '\r\n');
   assert.equal(upgradeFieldWriter(current), current, 'current code keeps its own line breaks');
@@ -223,11 +235,16 @@ async function loadRegistry() {
       .replaceAll('from "jszip"', `from ${JSON.stringify(import.meta.resolve('jszip'))}`);
     writeFileSync(path.join(dir, chunk.fileName), code);
   }
-  return import(path.join(dir, output.find((c) => c.isEntry).fileName));
+  try {
+    return await import(path.join(dir, output.find((c) => c.isEntry).fileName));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 const { EXPORT_TARGETS } = await loadRegistry();
 // The single-file targets read the bundled fonts the app serves at /fonts.
 const realFetch = globalThis.fetch;
+test.after(() => { globalThis.fetch = realFetch; });
 globalThis.fetch = async (url) => {
   const file = /^\/fonts\/([\w.-]+)$/.exec(String(url));
   if (!file) return realFetch(url);
@@ -251,27 +268,6 @@ for (const id of ['spx', 'html-overlay', 'casparcg']) {
     }
   });
 }
-
-// Every catalog design made today already has the guarded writer, so the swap leaves its code
-// alone and every export of it is the same bytes it was before the swap existed.
-const catalogUntouched = await withBundledPage([
-  { entry: path.join(root, 'src/templates/catalog.ts'), globalName: 'NOACG_CATALOG' },
-  { entry: path.join(root, 'src/model/fieldWriterUpgrade.ts'), globalName: 'NOACG_UPGRADE' },
-], (page) => page.evaluate(() => {
-  const changed = [];
-  let count = 0;
-  for (const v of Object.values(window.NOACG_CATALOG.CATALOG).flat().filter(Boolean)) {
-    const js = v.create({}).js;
-    count++;
-    if (window.NOACG_UPGRADE.upgradeFieldWriter(js) !== js) changed.push(v.id);
-  }
-  return { count, changed };
-}));
-
-test('the swap leaves every catalog design made today exactly as it is', () => {
-  assert.ok(catalogUntouched.count > 400, `only ${catalogUntouched.count} designs were swept`);
-  assert.deepEqual(catalogUntouched.changed, []);
-});
 
 test('the agent contract shows the guarded writer the product ships, in both copies', () => {
   for (const file of ['cli/skill/noacg-graphic/references/contract.md', 'cli/plugin/skills/noacg-graphic/references/contract.md']) {

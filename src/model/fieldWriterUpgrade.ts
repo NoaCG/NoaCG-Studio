@@ -75,24 +75,48 @@ const OWN_WRITER = /\b(?:function|var|let|const|class)\s+(?:setFieldValue|pictur
 export function upgradeFieldWriter(js: string): string {
   const out = swapWriters(js);
   if (out !== js || !js.includes('\r\n')) return out;
-  // A file saved on Windows: upgraded with Unix line breaks, only when that finds an old writer.
+  // A file saved on Windows: matched with Unix line breaks and handed back with its own.
   const unix = js.replace(/\r\n/g, '\n');
   const upgraded = swapWriters(unix);
-  return upgraded === unix ? js : upgraded;
+  return upgraded === unix ? js : upgraded.replace(/\n/g, '\r\n');
+}
+
+/** Where `text` starts in `js`, each time; null when one is not whole lines at the left margin,
+ *  so it is part of a statement or a scope the author wrote around it. */
+function placesOf(js: string, text: string): number[] | null {
+  const places: number[] = [];
+  for (let at = js.indexOf(text); at !== -1; at = js.indexOf(text, at + text.length)) {
+    const end = at + text.length;
+    if ((at > 0 && js[at - 1] !== '\n') || (end < js.length && js[end] !== '\n')) return null;
+    places.push(at);
+  }
+  return places;
+}
+
+/** The start of the comment lines right above the line at `at`, so they stay with their code. */
+function commentStart(js: string, at: number): number {
+  while (at > 0) {
+    const above = js.lastIndexOf('\n', at - 2) + 1;
+    if (!js.slice(above, at - 1).startsWith('//')) break;
+    at = above;
+  }
+  return at;
 }
 
 function swapWriters(js: string): string {
   const old = [...OLD_WRITERS, OLD_HTML_UPDATE];
-  if (!old.some((text) => js.includes(text))) return js;
+  const places = old.map((text) => placesOf(js, text));
+  if (places.some((p) => p === null) || places.every((p) => p!.length === 0)) return js;
   // Code that declares a writer or a guard of its own anywhere else is someone's own work: a
   // second declaration could break it, or the swapped loop could call their writer. Left alone.
   if (OWN_WRITER.test(old.reduce((rest, text) => rest.split(text).join(''), js))) return js;
   let out = js;
   for (const text of OLD_WRITERS) out = out.split(text).join(fieldWriterJs);
   if (out.includes(OLD_HTML_UPDATE)) {
-    // The writer goes in front of the first loop that now calls it, unless an old one was swapped.
+    // The writer goes above the first loop that now calls it and that loop's comment, unless an
+    // old writer was swapped in already.
+    const at = commentStart(out, out.indexOf(OLD_HTML_UPDATE));
     const writer = out.includes(fieldWriterJs) ? '' : `${fieldWriterJs}\n\n`;
-    const at = out.indexOf(OLD_HTML_UPDATE);
     out = out.slice(0, at) + writer + out.slice(at).split(OLD_HTML_UPDATE).join(WRITER_UPDATE);
   }
   // The guard ships once, in front of the first writer.
