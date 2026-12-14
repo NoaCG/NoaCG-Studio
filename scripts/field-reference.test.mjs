@@ -60,20 +60,25 @@ test('the JSON example parses and carries every value as it is', () => {
   assert.doesNotMatch(json, /…|\\\|/);
 });
 
-test('the XML example parses and carries the same values', async () => {
+// Script tests launch no browser and the repo carries no XML parser, so the XML is read strictly
+// here: every line must be one known element, and no raw `<`, `&` or `"` may sit in a value.
+function decodeXmlAttr(raw) {
+  assert.doesNotMatch(raw, /[<"]|&(?!(?:amp|lt|gt|quot|apos|#9|#10|#13);)/, `unescaped character in ${raw}`);
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  return raw.replace(/&(amp|lt|gt|quot|apos|#9|#10|#13);/g, (_, e) => named[e] ?? String.fromCharCode(Number(e.slice(1))));
+}
+
+test('the XML example is well formed and carries the same values', () => {
   const md = fieldReferenceMd(awkward);
-  const xml = codeBlockAfter(md, 'the same fields, same ids:');
-  const { chromium } = await import('@playwright/test');
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage();
-    const parsed = await page.evaluate((source) => {
-      const doc = new DOMParser().parseFromString(source, 'application/xml');
-      if (doc.getElementsByTagName('parsererror').length) return doc.documentElement.textContent;
-      return Object.fromEntries([...doc.getElementsByTagName('componentData')].map((c) => [c.getAttribute('id'), c.querySelector('data').getAttribute('value')]));
-    }, xml);
-    assert.deepEqual(parsed, expected);
-  } finally { await browser.close(); }
+  const lines = codeBlockAfter(md, 'the same fields, same ids:').split('\n');
+  assert.equal(lines.shift(), '<templateData>');
+  assert.equal(lines.pop(), '</templateData>');
+  const parsed = Object.fromEntries(lines.map((line) => {
+    const m = /^ {2}<componentData id="([^"]*)"><data id="text" value="([^"]*)" \/><\/componentData>$/.exec(line);
+    assert.ok(m, `not a componentData line: ${line}`);
+    return [decodeXmlAttr(m[1]), decodeXmlAttr(m[2])];
+  }));
+  assert.deepEqual(parsed, expected);
 });
 
 test('the examples sit in code blocks while the table keeps its cell escaping', () => {
