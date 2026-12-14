@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { fieldListNotes, mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { fieldListNotes, mappingLines, scaffoldedLine, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -2253,4 +2253,33 @@ test('save --replace sends one new version to its own door, says where it shows,
   assert.equal(seen[sent].body.replace, GRAPHIC);
   assert.match(viaMcp.content.at(-1).text, /Saved a new version of "Strap" - the same graphic, no new copy:/);
   assert.match(viaMcp.content.at(-1).text, /- production "Evening" -> https:\/\/noacg\.test\/app#\/production\/p1/);
+});
+
+test('screenshot --help names every op --event takes, not only presses (#769)', async () => {
+  // The help said "--event runs operator presses", so an agent checking that an update moves its
+  // bars found `--event "f1=..."` only by guessing from coverage.json.
+  const shot = await run(['screenshot', '--help']);
+  const text = shot.stdout.replace(/\s+/g, ' ');
+  for (const op of ['take', 'next', 'out', 'field=value', 'wait:<time>']) assert.ok(text.includes(op), `--help does not name ${op}`);
+});
+
+test('coverage --help says what the --stress file holds (#769)', async () => {
+  // The format was only in the error a wrong file drew.
+  const cov = await run(['coverage', '--help']);
+  assert.match(cov.stdout.replace(/\s+/g, ' '), /--stress .*JSON object of field id = value/);
+});
+
+test('scaffold names the type it was asked for, not its SPX category (#769)', () => {
+  // `scaffold --type live-poll` printed `Scaffolded "Snack poll" (poll)`.
+  const template = { name: 'Snack poll', type: 'poll' };
+  assert.match(scaffoldedLine('live-poll', template, '/x'), /^Scaffolded "Snack poll" \(live-poll\) into /);
+  assert.match(scaffoldedLine(undefined, template, '/x'), /^Scaffolded "Snack poll" into /);
+});
+
+test('the skill says the stress frame widens number fields, and what it does to list lines (#769)', async () => {
+  // "widens every number" read as covering the numbers inside a list line ("Popcorn | 42"),
+  // which the stress frame doubles with their line instead.
+  const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
+  assert.match(skill, /widens every number field/);
+  assert.match(skill, /doubles a list line's last cell/);
 });
