@@ -434,6 +434,31 @@ test('one save adds a graphic to an existing production by name: the last cue, O
   assert.equal(readBack[readBack.length - 1]?.added, true);
 });
 
+test('by the production id, the readback answers the latest delivery into it: the add, not the make', async () => {
+  const w = await world();
+  let tick = Date.parse('2026-12-01T10:00:00.000Z');
+  w.store.now = () => new Date((tick += 1000)).toISOString();
+  const made = (await (await w.send(threeRecords(), { token: EDIT_KEY, production: RUNDOWN })).json()) as SetResponse;
+  const productionId = made.production!.id;
+  const add = await w.send(threeRecords(['Extra']), { token: EDIT_KEY, op: OTHER_OP, production: { name: 'Evening news' } });
+  assert.equal(add.status, 201, await add.clone().text());
+  const added = (await add.json()) as SetResponse;
+  assert.equal(added.production?.added, true);
+  const read = (id: string) => createDeliveriesHandler({ store: w.store, configured: () => true }).fetch(req(`/api/me/deliveries?id=${id}`, { token: EDIT_KEY }));
+
+  const byProduction = ((await (await read(productionId)).json()) as { receipt: DeliveryReceipt }).receipt;
+  assert.equal(byProduction.operationId, OTHER_OP, 'the add, made later, is the answer');
+  assert.deepEqual(byProduction.resources.map((r) => [r.kind, r.id, r.added ?? false]), [
+    ['graphic', added.graphics[0].id, false],
+    ['production', productionId, true],
+  ]);
+  assert.equal(byProduction.link, `${ORIGIN}/app#/production/${productionId}`);
+  // By the operation or the graphic, each delivery still answers as itself.
+  assert.equal(((await (await read(OP)).json()) as { receipt: DeliveryReceipt }).receipt.resources.length, 4, 'the make: three graphics and the production');
+  assert.equal(((await (await read(made.graphics[0].id)).json()) as { receipt: DeliveryReceipt }).receipt.operationId, OP);
+  assert.equal(((await (await read(added.graphics[0].id)).json()) as { receipt: DeliveryReceipt }).receipt.operationId, OTHER_OP);
+});
+
 test('an add by id, first, replays as it was made, and never adds twice', async () => {
   const w = await withLive();
   const ask = { name: LIVE_ID.toUpperCase(), first: true };

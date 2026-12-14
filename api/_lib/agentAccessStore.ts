@@ -516,7 +516,9 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         .eq('user_id', userId)
         .or(`operation_id.eq.${id},resource_id.eq.${id},production_id.eq.${id}`);
       if (keyId !== null) query = query.eq('key_id', keyId);
-      const { data, error } = await query.order('created_at', { ascending: true }).limit(100);
+      // Newest first under the cap, so a production with many deliveries keeps its latest; an
+      // operation (at most one set) fits whole either way. Answered oldest first below.
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(100);
       if (error) throw new Error(error.message);
       return ((data ?? []) as DeliveryRowDb[]).map(toDeliveryRow).sort(byDeliveryOrder);
     },
