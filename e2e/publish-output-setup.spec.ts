@@ -352,7 +352,8 @@ test('shared route confirmation, highlights and palette remain independent of pl
   const current=await record(page,id);expect(current.cues!.filter(c=>c.accentColor==='#aabbcc')).toHaveLength(2);
   await page.getByTestId('control-area').getByRole('button',{name:'Reset to default',exact:true}).click();
   const fresh=await page.evaluate(async({id,item})=>(await __noacgImport('/src/model/shows.ts')).addShowCue(id,item).cueId!,{id,item:refs.item});expect((await record(page,id)).cues!.find(c=>c.id===fresh)?.accentColor).toBeUndefined();
-  const settings=await openSettings(page);await settings.getByTestId('rundown-colors').getByLabel('Channel 1 color').fill('#123456');await settings.getByTestId('playout-settings-close').click();expect(bridge.actions).toEqual([]);
+  await cue.getByTestId('cue-menu').click();await page.getByTestId('cue-actions-menu').getByLabel('Colour for all POSTER cues').fill('#123456');await page.keyboard.press('Escape');
+  await expect.poll(async()=> (await record(page,id)).graphicColors?.[refs.item]).toBe('#123456');expect(bridge.actions).toEqual([]);
   for(const theme of ['dark','light']){await page.emulateMedia({colorScheme:theme as 'dark'|'light'});await page.setViewportSize({width:1024,height:768});await page.screenshot({path:test.info().outputPath(`rundown-${theme}.png`)});}
 });
 
@@ -479,18 +480,15 @@ test('a native cue Take goes to the Bridge while the save of its edit still hang
   await page.unrouteAll({behavior:'ignoreErrors'});
 });
 
-// AC-3 item 4: the panel's CasparCG section ends in Playout settings, with the switch on or off,
-// since the rundown colours live there too.
-test('the panel opens Playout settings with CasparCG off and on',async({page})=>{
+// The panel's CasparCG section ends in Playout settings while CasparCG is on, and has none with it
+// off: the rundown colours left the dialog for the rundown (#2302).
+test('the panel opens Playout settings with CasparCG on, and offers none with it off',async({page})=>{
   const b=backend();await account(page,b);await seed(page);
   const panel=page.getByTestId('production-status-panel');const dialog=page.getByTestId('playout-settings');
   await page.getByTestId('production-status').click();
   await expect(panel.getByTestId('caspar-switch')).not.toBeChecked();
-  await panel.getByTestId('panel-playout-settings').click();
-  await expect(panel).toBeHidden();
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('settings-playout')).toHaveCount(0);
-  await page.getByTestId('playout-settings-close').click();
+  await expect(panel.getByTestId('panel-playout-settings')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await setCasparSwitch(page,true);
   await page.getByTestId('production-status').click();
   await panel.getByTestId('panel-playout-settings').click();
