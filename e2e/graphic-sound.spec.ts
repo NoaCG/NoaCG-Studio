@@ -519,7 +519,7 @@ test('an exported graphic restored from the back-forward cache plays later cues;
       const f = document.createElement('iframe');
       f.src = '/sound-proof.html';
       await new Promise((resolve) => { f.onload = resolve; document.body.append(f); });
-      type W = Window & typeof globalThis & { noacgStepsPlayed: number; noacgSoundContext: AudioContext | null; noacgSoundDisposed: boolean;
+      type W = Window & typeof globalThis & { noacgStepsPlayed: number; noacgSoundContext: AudioContext | null; noacgSoundDisposed: boolean; noacgSoundCached: boolean;
         noacgSoundPlaying: Record<string, { sound: { id: string } }>; noacgSoundStats: () => { n: number; of: number }; next: () => void; stop: () => void };
       const w = f.contentWindow as W;
       const wait = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)); return ok(); };
@@ -533,8 +533,7 @@ test('an exported graphic restored from the back-forward cache plays later cues;
       const out: string[] = [];
       // Back at once: the suspend begun on pagehide may land after the page is shown again.
       send('pagehide', true); send('pageshow', true);
-      await wait(() => ctx.state === 'running');
-      await new Promise((r) => setTimeout(r, 100));
+      await wait(() => !w.noacgSoundCached && ctx.state === 'running');
       w.next();
       out.push(`quick: ${ctx.state} next=[${ids()}] started=${started.length}`);
       // Kept in the cache for a while: audio pauses, the graphic and its decoded sounds stay.
@@ -542,7 +541,7 @@ test('an exported graphic restored from the back-forward cache plays later cues;
       await wait(() => ctx.state === 'suspended');
       out.push(`cached: ${ctx.state} playing=[${ids()}] disposed=${w.noacgSoundDisposed}`);
       send('pageshow', true);
-      await wait(() => ctx.state === 'running');
+      await wait(() => !w.noacgSoundCached && ctx.state === 'running');
       w.stop();
       out.push(`shown: ${ctx.state} stop=[${ids()}] started=${started.length}`);
       // A page that really leaves still releases its audio.
@@ -571,7 +570,7 @@ test('a loop playing when the page enters the back-forward cache stops, and come
     const d=countdown();d.machine.groups[0].transitions=d.machine.groups[0].transitions.filter(t=>t.trigger!=='timer');
     const b=await boot(tpl(d));b.w.play();b.w.noacgDispatch('start');
     const send=(type,persisted)=>b.w.dispatchEvent(new b.w.PageTransitionEvent(type,{persisted}));
-    const until=ok=>new Promise(resolve=>{const id=setInterval(()=>{if(ok()){clearInterval(id);resolve();}},5)});
+    const until=ok=>new Promise(resolve=>{const end=performance.now()+3000,id=setInterval(()=>{if(ok()||performance.now()>end){clearInterval(id);resolve();}},5)});
     const playing=b.ids().includes('tick'),before=b.starts.length;
     send('pagehide',true);const hidden=b.ids().join(',');
     await until(()=>b.w.noacgSoundContext.state==='suspended');
