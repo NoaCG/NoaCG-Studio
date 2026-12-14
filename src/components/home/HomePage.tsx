@@ -3,6 +3,7 @@ import { useRouter, type Route } from '../../app/router';
 import { loadGraphics, type GraphicDoc } from '../../model/library';
 import { loadLooks } from '../../model/packets';
 import { loadShows } from '../../model/shows';
+import { newestFirst } from '../../model/newestFirst';
 import {
   listSavedVideoProjects,
   saveCurrentVideoProject,
@@ -118,12 +119,12 @@ export default function HomePage({ route }: { route: Route }) {
     };
   }, [readAt]);
   /* eslint-disable react-hooks/exhaustive-deps */
-  const graphics = useMemo(() => loadGraphics().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [rev]);
+  const graphics = useMemo(() => newestFirst(loadGraphics()), [rev]);
   const looks = useMemo(() => loadLooks(), [rev]);
   // NEWEST FIRST, like the graphics: the work you were just on is the upper-left card, and the
   // dashboard's five are the five most recent rather than the five oldest. Compared as
   // times, since a team row's stamp can be Postgres-formatted rather than ISO `Z`.
-  const productions = useMemo(() => loadShows().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)), [rev]);
+  const productions = useMemo(() => newestFirst(loadShows()), [rev]);
   const videos = useMemo(() => listSavedVideoProjects(), [rev]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const personalCount = productions.filter((p) => !p.teamId).length;

@@ -253,6 +253,25 @@ test('picking another kit brings back its own starter', async ({ page }) => {
   for (let i = 0; i < esports; i++) await expect(boxes.nth(i)).toBeChecked();
 });
 
+test('the kit hub lists productions newest first and still defaults to a new one (#3460)', async ({ page }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Older Show');
+    await new Promise((r) => setTimeout(r, 5));
+    createShowNamed('Newer Show');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await pickShortKit(page, 2);
+  await buildKit(page, 2);
+  const pick = page.getByTestId('kit-finish-production');
+  await expect(pick.locator('option')).toHaveText([/New production/, /^Newer Show/, /^Older Show/]);
+  // A kit usually IS a show, so a new production stays the default (KitFinishStep).
+  await expect(pick).toHaveValue('new');
+});
+
 test('Next builds the whole kit and lands on its hub, ready to save untouched', async ({ page }) => {
   await pickShortKit(page, 3);
   await buildKit(page, 3);

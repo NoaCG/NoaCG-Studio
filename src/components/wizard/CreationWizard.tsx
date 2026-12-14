@@ -70,6 +70,7 @@ import { captureLookFromTemplate } from '../../model/packets';
 import { saveTemplateSetToProduction, setPoolItems } from '../../model/templateSet';
 import { dropsOnAdd } from '../../control/addAgainDrops';
 import { createShowNamedChecked, loadShows, setShowLook, type Show } from '../../model/shows';
+import { newestFirst } from '../../model/newestFirst';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { publishGate } from '../../validation/publishGate';
 import { commitDurableWrites } from '../../model/durableStore';
@@ -419,10 +420,11 @@ export default function CreationWizard() {
   // The productions the Finish step offers - read fresh each time Finish shows (another tab
   // may have made one), never while it doesn't (localStorage churn for nothing). MUST sit
   // above the closed-wizard early return: a hook after it changes the hook count between
-  // open and closed renders, which React refuses mid-transition.
+  // open and closed renders, which React refuses mid-transition. NEWEST FIRST, as Home lists
+  // them: both Finish steps preselect the first, so that is the production touched last (#3460).
   const onFinish = open && step === finishStep;
   const finishProductions: Show[] = useMemo(
-    () => (onFinish ? loadShows() : []),
+    () => (onFinish ? newestFirst(loadShows()) : []),
     [onFinish],
   );
   // WHAT THE FINISH STEP HAS TO RE-READ, and why it is not a one-shot snapshot.
