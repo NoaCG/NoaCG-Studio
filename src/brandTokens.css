@@ -21,8 +21,10 @@
   --warn: #f2b84b;
   --ok: #43c59e;
   --radius: 8px;
-  /* The name the app stylesheets read for code-style type, as site-chrome.css does for the site. */
-  --mono: var(--font-mono);
+  /* The name the app stylesheets read for code-style type: the system mono every one of them
+     fell back to before it was defined, so defining it moves no screen (the playout baselines
+     are the shipped look). The brand face is --font-mono; moving to it is a visual change. */
+  --mono: ui-monospace, monospace;
 
   /* ── The redesign's surface + line scale (re-design/handoff.md §1) ────────────────────
      The six brand colours (brandCore.css) say what the product IS; these say how a FLAT
