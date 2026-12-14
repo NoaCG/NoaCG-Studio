@@ -199,7 +199,9 @@ export interface ShowFolder {
   /** Play through only: the one slot its clips play on. A part left out is the clip default: layer
    *  10 (PLAYOUT_CLIP_LAYER) on the studio's clip channel. */
   slot?: { channel?: number; layer?: number };
-  /** Its cues are hidden in the rundown. */
+  /** Its cues are hidden in the rundown, as an older build saved it. Since show-control-surfaces AC-5
+   *  collapse is per browser (model/folderCollapse.ts) and this is only where a browser with no record
+   *  of its own starts. Nothing in the product writes it any more. */
   collapsed?: boolean;
   /** ADDITIVE OPTIONAL (docs/work-specs/obs-scenes/spec.md D1, OS1a R1): this folder is an OBS
    *  scene, with its own output link `&scene=<folder id>`. Kept while the production's OBS scenes
@@ -2526,7 +2528,8 @@ export function setFolderPlayback(
   });
 }
 
-/** Hide or show a folder's cues in the rundown. Kept on the record, so it follows the production. */
+/** Set the stored starting state of a folder's collapse (see `ShowFolder.collapsed`). The product no
+ *  longer calls it; specs seed an older production's record with it. */
 export function setFolderCollapsed(showId: string, folderId: string, collapsed: boolean): Show[] {
   return patchShow(showId, (show) => {
     const folder = folderOf(show, folderId);
