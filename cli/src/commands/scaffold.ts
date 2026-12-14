@@ -152,6 +152,12 @@ export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
   };
 }
 
+/** The success line. A --type scaffold names the type asked for: the template's own `type` is its
+ *  SPX category, and `--type live-poll` printing "(poll)" named a different type (#769). */
+export function scaffoldedLine(type: string | undefined, template: { name: string }, outDir: string): string {
+  return `Scaffolded "${template.name}"${type ? ` (${type})` : ''} into ${path.resolve(outDir)}`;
+}
+
 export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
   const outDir = flagString(args, 'out');
   if (!outDir) throw new UsageError('scaffold needs --out <dir> (an empty or new directory).');
@@ -167,7 +173,7 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     const fieldList = flagString(args, 'fields');
     const allNotes = [...(fieldList ? fieldListNotes(fieldList) : []), ...notes];
     out.result({ ok: true, dir: path.resolve(outDir), name: template.name, type: template.type, fields: template.fields, files, notes: allNotes, ...(mapping ? { mapping } : {}) });
-    out.say(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(outDir)}`);
+    out.say(scaffoldedLine('type' in req ? req.type : undefined, template, outDir));
     out.say('');
     for (const n of allNotes) out.say(`- ${n}`);
     if (mapping?.boxes.length) {

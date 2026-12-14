@@ -90,9 +90,10 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
    doubles every text, gives a field titled as a name or team a long real name
    (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`) when its doubled default
-   is still shorter than that name, and widens every number, which is what a real operator will
-   type, and the values `bench-stress` measured. A long default is doubled instead, so if your
-   design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
+   is still shorter than that name, widens every number field by a digit, and doubles a list
+   line's last cell (a number inside a line, "Popcorn | 42", doubles with it rather than
+   widening), which is what a real operator will type, and the values `bench-stress` measured.
+   A long default is doubled instead, so if your design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
