@@ -375,13 +375,11 @@ export default function CreationWizard() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // A dialog opened over the wizard (Settings from the header) owns Escape while it is up.
-      if (!escapeTurn()) return;
-      // A confirmation over the wizard owns Escape while it is up: both listeners sit on
-      // `window`, so this is how the two are separated rather than by propagation. The
-      // wizard's listener was registered first (it opened first), so it runs first and stands
-      // down here before the dialog's own handler closes the dialog.
-      if (wizardConfirmOpen()) return;
+      // A confirmation over the wizard owns Escape while it is up, and so does a dialog opened
+      // over it (Settings from the header, `useEscapeTurn`): both listeners sit on `window`, so
+      // this is how they are separated rather than by propagation. The wizard stands down here
+      // before the dialog's own handler closes the dialog.
+      if (wizardConfirmOpen() || !escapeTurn()) return;
       if (e.key === 'Escape') leaveStepRef.current();
     };
     window.addEventListener('keydown', onKey);
