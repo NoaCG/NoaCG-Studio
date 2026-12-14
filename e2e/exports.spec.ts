@@ -252,7 +252,8 @@ test('html overlay: a timed graphic whose entrance loops forever still holds for
   });
   const view = await page.context().newPage();
   await view.setContent(html, { waitUntil: 'load' });
-  const opacity = () => view.locator('.ticker').evaluate((el) => Number(getComputedStyle(el).opacity));
+  // The strip that fades in, so "on air" means the entrance has settled.
+  const opacity = () => view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity));
   await expect.poll(opacity).toBe(1); // on air…
   await view.waitForTimeout(1000);
   expect(await opacity(), 'still on air halfway through the hold').toBe(1);
