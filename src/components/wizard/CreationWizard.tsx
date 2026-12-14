@@ -417,14 +417,10 @@ export default function CreationWizard() {
     ['lower-third', 'info-card', 'scoreboard', 'corner-bug', 'imported-design'].includes(variant.category) &&
     draft.animation.direction !== 'in';
 
-  // The productions the Finish step offers - read when Finish shows and again on every
-  // `spx-data-changed` while it does (another tab may make one meanwhile, #3488; the listener
-  // is the library's, below), never while it doesn't (localStorage churn for nothing). Read
-  // during render rather than from an effect, so Finish never paints an empty picker first.
-  // MUST sit above the closed-wizard early return: a hook after it changes the hook count
-  // between open and closed renders, which React refuses mid-transition. NEWEST FIRST, as Home
-  // lists them: both Finish steps preselect the first, so that is the production touched last
-  // (#3460).
+  // The productions Finish offers: read while it shows and again on each `spx-data-changed`
+  // (another tab may make one, #3488), during render so no empty picker paints first. MUST sit
+  // above the closed-wizard early return (React refuses a hook count change mid-transition).
+  // NEWEST FIRST, as Home lists them: Finish preselects the first (#3460).
   const onFinish = open && step === finishStep;
   const [finishDataRev, setFinishDataRev] = useState(0);
   const finishProductions: Show[] = useMemo(
@@ -446,10 +442,7 @@ export default function CreationWizard() {
   // stays cheap enough to re-read on every change while the step is on screen.
   const [finishLibrary, setFinishLibrary] = useState<LibraryNameEntry[]>([]);
   /** Re-read it now: after a door press, which moves the library AND the ref together. */
-  const rereadFinish = useCallback(() => {
-    setFinishLibrary(graphicNameIndex());
-    setFinishDataRev((n) => n + 1);
-  }, []);
+  const rereadFinish = useCallback(() => { setFinishLibrary(graphicNameIndex()); setFinishDataRev((n) => n + 1); }, []);
   useEffect(() => {
     if (!onFinish) {
       setFinishLibrary([]);
