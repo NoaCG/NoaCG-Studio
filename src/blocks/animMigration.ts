@@ -2,7 +2,6 @@ import { locateAnimData, losslessAnimData, parseAnimData, serializeAnimData, typ
 import { STOP_AGAIN_GUARD_JS, writeOutData } from '../templates/shared/animRuntime';
 import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
 import { upgradeDebateEngine } from '../templates/scoreboards/debateEngineUpgrade';
-import { upgradeFieldWriter } from '../model/fieldWriterUpgrade';
 
 // Output composers opt into the raster-fit correction; save/import/equivalence do not.
 export { preparePlacedTextOutput } from '../templates/shared/textFit';
@@ -89,7 +88,6 @@ export function prepareOutRuntime(js: string): string {
   js = js.split(OLD_STRETCH_EDGE_WALK).join(STRETCH_EDGE_WALK);
   js = upgradeSvgFitRuntime(js);
   js = upgradeDebateEngine(js);
-  js = upgradeFieldWriter(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
   js = dropVotingWindow(js);
   const data = losslessAnimData(js);
