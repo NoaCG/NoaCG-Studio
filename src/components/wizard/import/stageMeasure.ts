@@ -1237,7 +1237,7 @@ export function boxLooksOf(
  * Outlines carry no type, but the glyph SHAPES still say where the text sat: most glyphs of
  * a line sit ON the baseline, so the most populated cluster of shape bottoms is the baseline
  * (ties go to the top line of a multi-line object), and the tallest shape on that line is
- * its cap/ascender top. That run is what a font size derives from (~0.72 em) — the same
+ * its cap/ascender top. That run is what a font size derives from (~0.72 em), the same
  * reasoning the raster erase uses (draft.ts withEraseSeedFields), measured here from vector
  * shapes instead of ink pixels. A group of fewer than two shapes (or one whose children
  * cannot be measured) falls back to ~78% of the box height, between a caps-only run (0.72)
@@ -1270,7 +1270,7 @@ export function measureOutline(
       if (last && b - last[0] <= tol) last.push(b);
       else clusters.push([b]);
     }
-    // Most members wins; a tie goes to the earlier (higher) cluster — the first line.
+    // Most members wins; a tie goes to the earlier (higher) cluster, the first line.
     const best = clusters.reduce((a, c) => (c.length > a.length ? c : a), clusters[0]);
     baseline = best[Math.floor(best.length / 2)];
     // The shapes ON that line: the ones whose vertical span reaches the baseline (a
@@ -1288,8 +1288,8 @@ export function measureOutline(
   const fill = first ? getComputedStyle(first).fill : '';
   const color = fill && fill !== 'none' && !fill.startsWith('url(') ? fill : null;
 
-  // DOES IT READ AS A LINE OF TYPE? The markup cannot say — a logo, an icon and a word are all
-  // "a group of paths" — but the measured shapes can. A word is several glyphs, most of them
+  // DOES IT READ AS A LINE OF TYPE? The markup cannot say: a logo, an icon and a word are all
+  // "a group of paths". The measured shapes can. A word is several glyphs, most of them
   // standing ON one baseline, in a box wider than it is tall. An icon is two or three shapes
   // nested inside each other with nothing in common. This only RANKS the rows (and badges the
   // rest); nothing is hidden, because the one file where a two-letter logotype really was text
