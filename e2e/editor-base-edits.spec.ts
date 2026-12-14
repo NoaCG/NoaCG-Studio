@@ -478,10 +478,12 @@ for (const name of ['catalog', 'svg']) test('B04 edited ' + name + ' survives sa
   await settleDurableWrites(page); await page.reload(); await ready(page);
   const reopened = await source(page);
   expect(reopened.html).toBe(edited.html); expect(reopened.css).toBe(edited.css);
-  // Saving upgrades a known legacy interpreter, and the SVG fit an older import carried (this
-  // fixture predates #2355). Artwork edits, animation data and all other source must still
-  // round-trip without changes.
-  const preserved = await page.evaluate(async ({ before, after }) => {
+  // Saving upgrades a known legacy interpreter, the SVG fit an older import carried (this
+  // fixture predates #2355) and the unguarded field writer (#3285). Artwork edits, animation
+  // data and all other source must still round-trip without changes.
+  const preserved = await page.evaluate(async ({ before: saved, after }) => {
+    const { upgradeFieldWriter } = await __noacgImport('/src/model/fieldWriterUpgrade.ts');
+    const before = upgradeFieldWriter(saved);
     const { losslessAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const { ANIMATION_MARK_OPEN: open, ANIMATION_MARK_CLOSE: close } = await __noacgImport('/src/templates/lowerThirds/animPresets.ts');
     const { ANIM_INTERPRETER_JS } = await __noacgImport('/src/templates/shared/animRuntime.ts');
