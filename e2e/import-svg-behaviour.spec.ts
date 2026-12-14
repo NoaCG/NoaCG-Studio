@@ -1508,6 +1508,8 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await expect(actions).toContainText('Start');
   await expect(actions).toContainText('Pause');
   await expect(actions).toContainText('Reset');
+  await expect(actions).toContainText('+1 min');
+  await expect(actions).toContainText('−1 min');
 
   // …and the LENGTH is an ordinary number field beside them, so an operator can correct it on air
   // with the same stepper every other number gets. That is the whole reason the clock stayed the
@@ -1569,6 +1571,26 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await dark('paused');
   await expect(readout).not.toHaveText(heldAt ?? '', { timeout: 4000 });
 
+  // ── +1 MIN AND -1 MIN MOVE THE TIME LEFT (#3443) ────────────────────────────────────────────
+  //
+  // The catalog clocks' own buttons: a press moves the count under way by a minute and never
+  // restarts it, so a count at 4:5x reads 5:5x and then 4:5x again, with a second's drift for
+  // the tick between the read and the press. -1 min past the end runs it out at 0:00, never below.
+  const left = async () => {
+    const [m, s] = (await readout.textContent() ?? '').split(':').map(Number);
+    return m * 60 + s;
+  };
+  const moved = async (event: string, by: number) => {
+    const before = await left();
+    await page.getByTestId(`cue-action-${event}`).click();
+    await expect.poll(async () => { const now = await left(); return now >= before + by - 2 && now <= before + by; }).toBe(true);
+  };
+  await moved('addMinute', 60);
+  await moved('removeMinute', -60);
+  for (let i = 0; i < 5; i += 1) await page.getByTestId('cue-action-removeMinute').click();
+  await expect(readout).toHaveText('0:00');
+  await lit('expired');
+
   // ── RESET PUTS IT BACK TO THE TOP, AND STOPS IT THERE ───────────────────────────────────────
   //
   // This is why `armed` had to be a third state rather than a second way into `running`: an
@@ -1586,6 +1608,12 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   // board that ever ran down could never fill again.
   await expect.poll(barWidth).toBe(520);
   await shot(page, '23-timer-armed');
+  // ARMED, a minute press does nothing: no count is under way to move, and Start counts the length
+  // the field says, so the field stays the one place that sets it (countdown.ts).
+  await page.getByTestId('cue-action-addMinute').click();
+  await page.getByTestId('cue-action-removeMinute').click();
+  await page.waitForTimeout(600);
+  await expect(readout).toHaveText('5:00');
 
   // ── THE LAST STRETCH AND THE TIME-UP PLATE ARE DATA, NOT STATES ──────────────────────────────
   //
