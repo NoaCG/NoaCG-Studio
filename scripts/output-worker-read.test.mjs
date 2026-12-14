@@ -18,12 +18,20 @@ const settle = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r));
 };
 
+/** Moves the clock a second at a time, letting each second's messages arrive. */
+const pass = async (t, ms) => {
+  for (; ms > 0; ms -= 1000) {
+    t.mock.timers.tick(Math.min(ms, 1000));
+    await settle();
+  }
+};
+
 /**
  * A fresh reader module with a Worker that runs `readerMain` here, and a cloud the test answers by
  * hand: each request is kept with its signal, and answered with headers and a body sent in chunks.
  */
 async function page(t, { deadWorker = false } = {}) {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const kept = { self: globalThis.self, fetch: globalThis.fetch, Worker: globalThis.Worker, window: globalThis.window };
   t.after(() => Object.assign(globalThis, kept));
   const asked = [];
@@ -85,7 +93,7 @@ test('a slow body that keeps arriving past the minute is read once, and not star
   const text = JSON.stringify({ output: OUTPUT });
   const chunks = text.match(/.{1,8}/g);
   for (const chunk of chunks) {
-    t.mock.timers.tick(20_000);
+    await pass(t, 20_000);
     asked[0].send(chunk);
     await settle();
   }
@@ -107,8 +115,7 @@ test('a body that goes silent is given up at the silence bound, and not asked ag
   await settle();
   asked[0].send('{"output":');
   await settle();
-  t.mock.timers.tick(NO_ANSWER_MS - 1);
-  await settle();
+  await pass(t, NO_ANSWER_MS - 1);
   assert.equal(answer, 'pending', 'a silence shorter than the bound is waited out');
   t.mock.timers.tick(2);
   await settle();
@@ -126,8 +133,9 @@ test('no headers within the first-byte bound ends the read', async (t) => {
   let answer = 'pending';
   reader.readPublishedOffThread('http://x', 'k', 's').then((a) => (answer = a));
   await settle();
-  t.mock.timers.tick(NO_ANSWER_MS + 1);
-  await settle();
+  await pass(t, NO_ANSWER_MS - 1);
+  assert.equal(answer, 'pending', 'a live worker waiting on a quiet cloud is not taken for dead');
+  await pass(t, 2);
   assert.equal(answer, undefined);
   assert.ok(asked[0].signal.aborted);
   assert.equal(asked.length, 1);
@@ -169,11 +177,9 @@ test('a worker that shows no sign of life is dropped, and the page reads on its 
   let answer = 'pending';
   reader.readPublishedOffThread('http://x', 'k', 's').then((a) => (answer = a));
   await settle();
-  t.mock.timers.tick(NO_ANSWER_MS);
-  await settle();
-  assert.equal(answer, 'pending', 'its own limits get their time first');
-  t.mock.timers.tick(5_001);
-  await settle();
+  await pass(t, 14_000);
+  assert.equal(answer, 'pending', 'a few missed beats are not enough');
+  await pass(t, 1_001);
   assert.equal(answer, undefined);
   assert.ok(workers[0].dead, 'the worker was ended');
   assert.equal(await reader.readPublishedOffThread('http://x', 'k', 's'), undefined);
