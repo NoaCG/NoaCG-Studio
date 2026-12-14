@@ -164,9 +164,9 @@ export async function openProductionWithCurrent(page: Page, name: string): Promi
 }
 
 /** Add a catalog graphic to a production through the same model call the rundown's "+ Add" makes. */
-export async function addCatalogGraphic(page: Page, showId: string, name: string): Promise<void> {
+export async function addCatalogGraphic(page: Page, showId: string, name: string, into?: string): Promise<void> {
   await page.evaluate(
-    async ([id, wanted]) => {
+    async ([id, wanted, folder]) => {
       const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
       const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
       const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
@@ -184,11 +184,11 @@ export async function addCatalogGraphic(page: Page, showId: string, name: string
         customPalette: null,
         fontId: null,
       });
-      const { error } = addGraphicToShow(id, await formatTemplate(buildDraftTemplate(variant, draft)), {});
+      const { error } = addGraphicToShow(id, await formatTemplate(buildDraftTemplate(variant, draft)), folder ? { into: folder } : {});
       const failure = error ?? (await commitDurableWrites());
       if (failure) throw new Error(failure);
     },
-    [showId, name] as const,
+    [showId, name, into] as const,
   );
 }
 

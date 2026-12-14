@@ -16,7 +16,7 @@ import {
   type ControlSendItem,
   type OutputPayload,
 } from '../../control/hostedControl';
-import { multiviewCards, poseClock } from '../../control/multiview';
+import { multiviewCards, poseClock, publishedMoved } from '../../control/multiview';
 import { notReadyWords, sceneReadyViews } from '../../control/sceneReady';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
@@ -163,13 +163,17 @@ export default function MultiviewPage({ id }: { id: string }) {
     [fold, session, poses],
   );
 
+  /** The published output the cards draw, with the clocks its graphics run. */
+  const draw = (next: OutputPayload | null) => {
+    specs.current = clockSpecsFrom((next?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
+    setOutput(next);
+  };
   const page = useRef<SessionWirePage | null>(null);
   page.current = {
     resolveWaiting: nothing,
     starting: nothing,
     resolved: (r) => {
-      specs.current = clockSpecsFrom((r.output?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
-      setOutput(r.output);
+      draw(r.output);
       setResolved(true);
     },
     // No published production by this link (unpublished since this browser last synced): say so
@@ -228,6 +232,38 @@ export default function MultiviewPage({ id }: { id: string }) {
     setNow(at);
     setWatch((w) => watchScenes(w, presence.peers, at));
   }, [joined, presence.peers]);
+
+  // A publish after the resolve (a press, an automatic one or a graphic added by itself, #3389)
+  // reaches the tab when the topic says the stored version moved: the published output is read
+  // again, once for each version said, and the cards draw it. A failed read is asked again a few
+  // seconds later. A read: the tab still writes nothing.
+  const moved = output && joined ? publishedMoved(presence, output.ver ?? null) : [];
+  const readFor = useRef(new Set<string>());
+  const reading = useRef(false);
+  const [retry, setRetry] = useState(0);
+  const unread = moved.filter((k) => !readFor.current.has(k));
+  const unreadKey = unread.join(' ');
+  const viewing = useRef(id);
+  viewing.current = id;
+  useEffect(() => {
+    if (!unreadKey || !slug || reading.current) return;
+    const keys = unreadKey.split(' ');
+    const at = id;
+    reading.current = true;
+    void controlShowBySlug(slug).then((answer) => {
+      reading.current = false;
+      if (viewing.current !== at) return;
+      const next = answer.ok ? answer.value?.output : null;
+      if (!next) {
+        setTimeout(() => setRetry((n) => n + 1), 5_000);
+        return;
+      }
+      for (const k of keys) readFor.current.add(k);
+      draw(next);
+      // A version said while this read was out is read for next.
+      setRetry((n) => n + 1);
+    });
+  }, [unreadKey, slug, id, retry]);
 
   const scenes = useMemo(() => output?.scenes ?? [], [output]);
   const rows = sceneRows({ scenes, peers: presence.peers, presence: joined ? 'joined' : presence.status, watch, expected: [], published: output?.ver ?? null, now }).rows;
