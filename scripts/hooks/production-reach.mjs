@@ -22,11 +22,15 @@
 //   REFUSED    a simple command, or a heredoc it is fed, names an armed credential, and either it
 //              is not a text tool (TEXT_TOOLS, without the flags that run code), or the shell
 //              expands the credential in it (`$NAME`, an unquoted heredoc; `test`/`[` excepted).
-//              Also: a script file it runs that is not tracked in git reads an armed credential,
-//              or a Supabase CLI command acts on a hosted project (the CLI sends the token unasked).
+//              Also: a script file it runs that is not tracked in git reads an armed credential, or
+//              imports (relative static imports, followed file to file) any file that reads one
+//              (#3547: a one-off imported a tracked store whose key fell back to production), or
+//              a Supabase CLI command acts on a hosted project (the CLI sends the token unasked).
 //   ALLOWED    that simple command runs one of PRODUCTION_TOOLS, or sets or unsets the credentials
 //              it names for itself (`env -u NAME cmd`, `NAME=local-value cmd`; `NAME=$NAME` is not
-//              setting it). An `unset` in one command does not cover another.
+//              setting it). An `unset` in one command does not cover another. For a file a one-off
+//              imports, pointing the command at a local stack (`SUPABASE_URL=http://127.0.0.1:54321`)
+//              also sets the admin key's target, unless an imported file loads an env file.
 //
 // A tracked file was reviewed and is not read here; a one-off was not. It is a seatbelt against an
 // accident, not a wall against someone set on getting through: a name built at run time, or a
@@ -34,7 +38,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { KEY_VARS, URL_VARS, isLocalStackUrl } from '../configured-target.mjs';
 import { gitOutput } from './lib.mjs';
 
@@ -96,6 +100,10 @@ const INLINE_CODE = /^(?:-e|--eval|-p|--print|-c)$/;
 /** Interpreter flags that run code other than the file it is given: inline code, or a preloaded file. */
 const RUNS_OTHER_CODE = /^(?:-e|--eval|-p|--print|-c|-r|--require|--import|--loader|--experimental-loader)(?:=|$)/;
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/** Code that loads an env file itself, which can put the key back after any unset or local value. */
+const LOADS_ENV_FILE = /\bdotenv\b|\bloadEnvFile\b|read-dotenv|--env-file/;
+/** How far a one-off's imports are followed; a graph past it is refused, not guessed at. */
+export const IMPORT_LIMITS = { files: 2000, depth: 60 };
 const TOOL_FILES = new Set(PRODUCTION_TOOLS.map((path) => path.split('/').pop()));
 
 const base = (word) => word.split(/[\\/]/).pop();
@@ -308,6 +316,58 @@ function isFile(file) {
   }
 }
 
+/** Relative specifiers a file imports at run time (`import type` is erased, so it is skipped). */
+function relativeImports(text) {
+  const out = [];
+  const spec = String.raw`['"]((?:\.{1,2}|)\/[^'"\n]+)['"]`;
+  const forms = [
+    new RegExp(String.raw`\b(import|export)(\s+type\b)?[^;'"]*?\bfrom\s*` + spec, 'g'),
+    new RegExp(String.raw`\b()()import\s*` + spec, 'g'),
+    new RegExp(String.raw`\b()()(?:import|require)\s*\(\s*` + spec, 'g'),
+  ];
+  for (const form of forms) for (const m of text.matchAll(form)) if (!m[2]) out.push(m[3]);
+  return out;
+}
+
+const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
+/** The file a relative specifier loads, as node, tsx or bun would find it, or null. */
+function resolveImport(from, spec) {
+  const target = resolve(dirname(from), spec);
+  const ext = extname(target);
+  const stem = target.slice(0, target.length - ext.length);
+  const swapped = { '.js': ['.ts', '.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'], '.jsx': ['.tsx'] }[ext] ?? [];
+  const candidates = [target, ...swapped.map((e) => stem + e), ...SOURCE_EXTS.map((e) => target + e), ...SOURCE_EXTS.map((e) => join(target, `index${e}`))];
+  return candidates.find(isFile) ?? null;
+}
+
+/**
+ * Every file an entry script reaches through relative imports, the entry excluded: `{ files, over }`,
+ * each file with its text. Packages and anything under node_modules are not followed (they are not
+ * this repository's code). `over` names the bound that stopped the walk.
+ */
+function importGraph(entry, entryText) {
+  const seen = new Set([entry]);
+  const files = [];
+  let frontier = [{ file: entry, text: entryText }];
+  for (let depth = 0; frontier.length > 0; depth += 1) {
+    if (depth >= IMPORT_LIMITS.depth) return { files, over: `${IMPORT_LIMITS.depth} imports deep` };
+    const next = [];
+    for (const { file, text } of frontier) {
+      for (const spec of relativeImports(text)) {
+        const found = resolveImport(file, spec);
+        if (!found || seen.has(found) || found.split(sep).includes('node_modules')) continue;
+        if (seen.size > IMPORT_LIMITS.files) return { files, over: `${IMPORT_LIMITS.files} files` };
+        seen.add(found);
+        const item = { file: found, text: safeRead(found) };
+        files.push(item);
+        next.push(item);
+      }
+    }
+    frontier = next;
+  }
+  return { files, over: null };
+}
+
 /** The repository-relative path of a tracked file, or null for a one-off (untracked, or outside any repository). One git call. */
 function trackedPath(file) {
   const listed = gitOutput(dirname(file), ['ls-files', '--full-name', '--error-unmatch', '--', base(file)]);
@@ -386,7 +446,9 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
       const named = live.filter((name) => text.includes(name));
       const tool = TOOL_FILES.has(base(file)) && CREDENTIALS.some((name) => text.includes(name));
       const oneOff = named.length > 0 && READS_ENV.test(text);
-      return { file, named, oneOff, rel: tool || oneOff ? trackedPath(file) : null };
+      const imports = importReach(file, text, words, own, armed, envFile);
+      const ask = tool || oneOff || imports.readers.length > 0 || imports.over;
+      return { file, named, oneOff, imports, rel: ask ? trackedPath(file) : null };
     });
     // Only when the tool IS the program: the first file the interpreter is given, with no code of
     // its own beside it (`node -e '...' scripts/admin.mjs` runs the `-e` code, not the tool).
@@ -402,8 +464,14 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     if (named.length > 0 && !text) reasons.push(`\`${name}\` names ${named.join(' and ')} and is not plain text work`);
     else if (expanded.length > 0 && !TESTS.has(name)) reasons.push(`\`${name}\` expands ${[...new Set(expanded)].join(' and ')}`);
 
-    for (const { file, named: reads, oneOff, rel } of files) {
-      if (oneOff && !rel) reasons.push(`${relative(cwd, file) || file} is a script not in the repository, and it reads ${reads.join(' and ')}`);
+    for (const { file, named: reads, oneOff, imports, rel } of files) {
+      if (rel) continue;
+      const shown = relative(cwd, file) || file;
+      if (oneOff) reasons.push(`${shown} is a script not in the repository, and it reads ${reads.join(' and ')}`);
+      for (const reader of imports.readers) {
+        reasons.push(`${shown} is a script not in the repository, and it imports ${relative(cwd, reader.file) || reader.file}, which reads ${reader.reads.join(' and ')}`);
+      }
+      if (imports.over) reasons.push(`${shown} is a script not in the repository, and its imports go past what this check follows (${imports.over}), so they could not be checked`);
     }
     // The CLI is the one tool that sends the access token without being handed it.
     if (live.includes(ACCESS_TOKEN) && hostedSupabaseCli(words)) {
@@ -422,6 +490,34 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     '  - Searching or writing text that names a credential: keep it in its own command (grep, git commit, cat <<\'EOF\'), apart from a command that runs a program.\n' +
     `  - Deliberate production work: run the tool made for it (${PRODUCTION_TOOLS.map((p) => p.replace(/^scripts\//, '')).join(', ')} in scripts/), or ask the owner.`
   );
+}
+
+/**
+ * The files a run file reaches through its imports that read a credential the command leaves live
+ * (#3547): `{ readers: [{ file, reads }], over }`. The command sets the admin key's target itself
+ * when it points SUPABASE_URL at a local stack and sets no backend variable to a remote one (the
+ * api/ stores take SUPABASE_URL first), and also sets VITE_SUPABASE_URL for any reader that names
+ * only that one. An imported file that loads an env file undoes any of that, as an env file does.
+ */
+function importReach(file, text, words, own, armed, envFile) {
+  if (!/\b(?:import|export|require)\b/.test(text)) return { readers: [], over: null };
+  const { files, over } = importGraph(file, text);
+  const assigned = new Map(words.flatMap((w) => {
+    const m = w.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s);
+    return m ? [[m[1], m[2]]] : [];
+  }));
+  const local = (name) => (assigned.has(name) ? isLocalStackUrl(assigned.get(name)) : false);
+  const reloads = envFile || files.some((f) => LOADS_ENV_FILE.test(f.text));
+  const remoteSet = URL_VARS.some((name) => assigned.has(name) && !local(name));
+  const pointedLocal = !reloads && !remoteSet && local(URL_VARS[0]);
+  const readers = [];
+  for (const f of files) {
+    if (!READS_ENV.test(f.text)) continue;
+    const ownsUrl = pointedLocal && (new RegExp(`\\b${URL_VARS[0]}\\b`).test(f.text) || !f.text.includes(URL_VARS[1]) || local(URL_VARS[1]) || own.has(URL_VARS[1]));
+    const reads = armed.filter((name) => (reloads || !own.has(name)) && !(ownsUrl && KEY_VARS.includes(name)) && f.text.includes(name));
+    if (reads.length > 0) readers.push({ file: f.file, reads });
+  }
+  return { readers, over };
 }
 
 function safeRead(file) {

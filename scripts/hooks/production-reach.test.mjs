@@ -3,13 +3,13 @@
 // here is run, so nothing reaches any network, let alone production.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { runHook } from './test-lib.mjs';
-import { PRODUCTION_TOOLS, productionReachRefusal } from './production-reach.mjs';
+import { IMPORT_LIMITS, PRODUCTION_TOOLS, productionReachRefusal } from './production-reach.mjs';
 
 const GUARD = new URL('./guard-command.mjs', import.meta.url);
 const CODEX = new URL('./codex-guard-command.mjs', import.meta.url);
@@ -159,6 +159,98 @@ test('a one-off script file that reads the key is refused; the same script witho
     [`node oneoff.mjs; node ${join(process.cwd(), 'scripts/db-push.mjs')} --help`, dir],
   ]) {
     assert.equal(runHook(GUARD, bash(command, cwd), HOSTED).status, 2, command);
+  }
+});
+
+/**
+ * A throwaway repository shaped like this one (#3547): a tracked store whose key and address fall
+ * back to the session's (fake) production ones, tracked harmless code, and one-off scripts beside
+ * them that are not tracked. Files are `[path, text, tracked]`.
+ */
+function fixtureRepo(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'noacg-reach-imports-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A git hook running these tests exports its own repository; the fixture is a repository of its own.
+  for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete process.env[name];
+  const git = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true });
+  assert.equal(git('init', '-q').status, 0);
+  for (const [path, text, tracked] of files) {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), text);
+    if (tracked) assert.equal(git('add', '--', path).status, 0);
+  }
+  return dir;
+}
+
+const STORE = [
+  "import { isUuid } from './receipt.js';",
+  'const serviceUrl = () => (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? "").trim();',
+  `const serviceKey = () => (process.env.SUPABASE_SECRET_KEY ?? process.env.${KEY} ?? "").trim();`,
+  'export const store = () => ({ url: serviceUrl(), key: serviceKey(), isUuid });',
+].join('\n');
+const REPO = [
+  ['api/_lib/agentAccessStore.ts', STORE, true],
+  ['api/_lib/receipt.ts', 'export const isUuid = (s: string) => s.length === 36;\n', true],
+  ['api/_lib/handler.ts', "import { store } from './agentAccessStore.js';\nexport default () => store();\n", true],
+  ['api/_lib/env-loader.ts', 'export const loadEnvFile = (p: string) => p;\n', true],
+  ['src/harmless/index.ts', "export * from '../util.js';\n", true],
+  ['src/util.ts', 'export const twice = (n: number) => n * 2;\n', true],
+  ['scripts/tracked-check.mts', "import { store } from '../api/_lib/agentAccessStore.js';\nstore();\n", true],
+  ['oneoff.mts', "import handler from './api/_lib/handler.js';\nawait handler();\n", false],
+  ['dynamic.mjs', "const { store } = await import('./api/_lib/agentAccessStore.ts');\nstore();\n", false],
+  ['required.cjs', "const { store } = require(\n  './api/_lib/agentAccessStore'\n);\n", false],
+  ['harmless.mts', "import { twice } from './src/harmless';\nimport type { Store } from './api/_lib/agentAccessStore.js';\nconsole.log(twice(2));\n", false],
+  ['reloads.mts', "import handler from './api/_lib/handler.js';\nimport { loadEnvFile } from './api/_lib/env-loader.js';\nloadEnvFile(process.argv[2]);\nawait handler();\n", false],
+];
+const LOCAL_STACK = 'SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=local-key';
+
+test('a one-off that imports a tracked store reading the admin key is refused, unless the command points it at a local stack (#3547)', (t) => {
+  const dir = fixtureRepo(t, REPO);
+  const run = (command) => runHook(GUARD, bash(command, dir), HOSTED);
+  const refused = run('npx tsx oneoff.mts');
+  assert.equal(refused.status, 2, refused.message);
+  assert.match(refused.message, /oneoff\.mts is a script not in the repository, and it imports api\/_lib\/agentAccessStore\.ts, which reads SUPABASE_SERVICE_ROLE_KEY/);
+  for (const command of [
+    'tsx oneoff.mts',
+    'node --import tsx oneoff.mts',
+    'bun oneoff.mts',
+    'deno run -A oneoff.mts',
+    `timeout 60 npx tsx ${join(dir, 'oneoff.mts')}`,
+    'node dynamic.mjs',
+    'node required.cjs',
+    // Pointing at a remote backend, or only the browser's variable at a local one, is not local work.
+    `SUPABASE_URL=https://fake-other.supabase.example.test SUPABASE_SECRET_KEY=local-key npx tsx oneoff.mts`,
+    'VITE_SUPABASE_URL=http://127.0.0.1:54321 npx tsx oneoff.mts',
+    // An imported file that loads an env file can put the key back after any local value or unset.
+    `${LOCAL_STACK} npx tsx reloads.mts`,
+    `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx reloads.mts`,
+  ]) {
+    assert.equal(run(command).status, 2, command);
+  }
+  for (const command of [
+    `${LOCAL_STACK} npx tsx oneoff.mts`,
+    `SUPABASE_URL=http://127.0.0.1:54321 ${KEY}=local-key npx tsx oneoff.mts`,
+    `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx oneoff.mts`,
+    // Harmless tracked code, and a type-only import of the store, which never runs.
+    'npx tsx harmless.mts',
+    // A tracked script was reviewed, as before.
+    'npx tsx scripts/tracked-check.mts',
+  ]) {
+    const allowed = run(command);
+    assert.equal(allowed.status, 0, `${command}: ${allowed.message}`);
+  }
+});
+
+test('a one-off whose imports go past the bound is refused rather than guessed at; a tracked one is not', (t) => {
+  const chain = Array.from({ length: 5 }, (_, i) => [`chain/${i}.mjs`, i < 4 ? `import './${i + 1}.mjs';\n` : 'export {};\n', true]);
+  const dir = fixtureRepo(t, [...chain, ['deep.mjs', "import './chain/0.mjs';\n", false], ['scripts/deep.mjs', "import '../chain/0.mjs';\n", true]]);
+  const saved = { ...IMPORT_LIMITS };
+  t.after(() => Object.assign(IMPORT_LIMITS, saved));
+  assert.equal(productionReachRefusal('node deep.mjs', { env: HOSTED, cwd: dir }), null, 'within the bound, harmless code runs');
+  for (const limits of [{ files: 3, depth: 60 }, { files: 2000, depth: 3 }]) {
+    Object.assign(IMPORT_LIMITS, limits);
+    assert.match(productionReachRefusal('node deep.mjs', { env: HOSTED, cwd: dir }) ?? '', /could not be checked/, JSON.stringify(limits));
+    assert.equal(productionReachRefusal('node scripts/deep.mjs', { env: HOSTED, cwd: dir }), null, JSON.stringify(limits));
   }
 });
 
