@@ -41,11 +41,10 @@ function pictureAddress(value) {
 /**
  * The teachable field writer shared by every category's update(): text into text elements,
  * image PATHS into <img id="fN"> elements (SPX image fields — ftype "filelist" — send the
- * picked file's path, e.g. "images/logo.png"). A picture address goes through pictureAddress().
+ * picked file's path, e.g. "images/logo.png"). A picture address goes through pictureAddress(),
+ * so this text never ships without pictureAddressJs before it (setFieldValueJs below).
  */
-export const setFieldValueJs = `${pictureAddressJs}
-
-// Write one field value into its element. Text fields get plain
+export const fieldWriterJs = `// Write one field value into its element. Text fields get plain
 // text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
   if (el.tagName === 'IMG') {
@@ -63,6 +62,11 @@ function setFieldValue(el, value) {
     el.textContent = value;
   }
 }`;
+
+/** The guard and the writer, as every generated runtime ships them. */
+export const setFieldValueJs = `${pictureAddressJs}
+
+${fieldWriterJs}`;
 
 
 /** The JS runtime scaffold: SPX entry points around the marked ANIMATION region. */
