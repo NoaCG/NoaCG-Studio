@@ -85,10 +85,8 @@ const MIRROR_FINDINGS = [
   'inkscape-text-on-path-bumper f1: box: the step and the runtime choose different boxes',
 ];
 const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors'];
-/** The corpus files on which the runtime breaks a rung today (D10), by rung: room #1144. */
-const RUNG_FINDINGS = {
-  room: ['illustrator-rotated-sidebar-strip'],
-};
+/** The corpus files on which the runtime breaks a rung today (D10), by rung. */
+const RUNG_FINDINGS = {};
 
 const SPECS = [
   ['assets/svgImport.ts', 'NOACG_SVG'],
