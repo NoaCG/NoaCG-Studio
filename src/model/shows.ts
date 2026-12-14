@@ -631,7 +631,8 @@ export interface Show {
   joinPage?: { title?: string; waiting?: string };
   /** The hosted control page's capability slug, once published (control/hostedControl.ts).
    *  Kept on the record so the URL survives reloads and the show export can bake the hosted
-   *  receiver into its graphics. Rotating/unpublishing clears it. */
+   *  receiver into its graphics. Unpublishing clears it here; the server keeps the slug for this
+   *  production (migration 0040), so publishing again restores the same value. */
   hostedSlug?: string;
   /** Graphics whose own Sheet reader was stopped here while published (data-sources C6), by name,
    *  until a Playout page has positive evidence that no output runs the old frame (off air, the
@@ -3493,10 +3494,9 @@ export function setShowOutputSlug(showId: string, slug: string | undefined, reco
       delete show.outputSlug;
       delete show.publishedAt;
       delete show.publishedRecord;
-      // The URL somebody set their browser source to is gone with the slug, so the record that
-      // one was ever set up goes with it - a re-publish mints a NEW slug, and the old source
-      // will never report in again.
-      delete show.outputOpenedAt;
+      // `outputOpenedAt` stays: the URL somebody set their browser source to outlives the
+      // publication (control_show_identity, migration 0040), so a re-publish hands the same slug
+      // back and that source reports in again.
     }
     return true;
   });
@@ -3655,7 +3655,8 @@ export function setShowHostedSlug(showId: string, slug: string | undefined): Sho
     if (slug) show.hostedSlug = slug;
     else {
       delete show.hostedSlug;
-      // Unpublished, no output follows this production again (a re-publish mints a new slug).
+      // Unpublished, no output follows this production, so its reader stops go with it. A re-publish
+      // hands the same slugs back (migration 0040) and publishes the current graphics afresh.
       delete show.ownReaderStops;
     }
     show.updatedAt = nowIso();
