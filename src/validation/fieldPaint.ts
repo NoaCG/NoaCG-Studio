@@ -389,8 +389,6 @@ export async function unreachableFields(
         const own = doc.getElementById(d.field.field);
         if (await paintsPlausibleNumber(d, defaults, drive, () => visibleText(doc, win, own))) missing = missing.filter((m) => m !== d);
       }
-      if (!missing.length) continue;
-      if (!(await drive(probing(missing)))) break;
       // The second proof: the field is DRAWN or REFORMATTED rather than written verbatim - a
       // cursor's colour, a QR code's path, a count of `1096` painted as "1 096 votes", a clock's
       // `180` painted as "3:00" (#1244). No sentinel can survive a runtime that turns the value
@@ -399,8 +397,14 @@ export async function unreachableFields(
       // with an empty default cannot give it: that would only ask whether the field is empty,
       // which a divider that appears for any value answers without drawing it.
       const drawable = missing.filter((d) => defaults[d.field.field].trim());
+      if (!drawable.length) continue;
+      // The words count only in a frame whose words hold still at the defaults: a running clock or
+      // a ticker changes them by itself, and would spend the budget on every pose proving nothing.
+      if (!(await drive(defaults))) break;
+      const steadyWords = frame().words === d1.words;
+      if (!(await drive(probing(missing)))) break;
       const moved = frame();
-      if (!drawable.length || (moved.marks === d1.marks && moved.words === d1.words)) continue;
+      if (moved.marks === d1.marks && (!steadyWords || moved.words === d1.words)) continue;
       // Something moved. It counts only if both readings of each value agree - a frame that
       // changes on every update, or by itself, proves nothing - and only for the field that moved
       // it, so each is asked alone (the common case is one).
@@ -414,7 +418,7 @@ export async function unreachableFields(
         }
         const [p1, p2, d2] = readings;
         const follows = (k: 'marks' | 'words') => p1[k] === p2[k] && d2[k] === d1[k] && p1[k] !== d1[k];
-        if (readings.length === 3 && (follows('marks') || follows('words'))) missing = missing.filter((m) => m !== d);
+        if (readings.length === 3 && (follows('marks') || (steadyWords && follows('words')))) missing = missing.filter((m) => m !== d);
       }
     }
   } catch {

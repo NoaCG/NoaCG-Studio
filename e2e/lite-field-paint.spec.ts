@@ -724,6 +724,9 @@ test.describe('a value the runtime reformats is a field that paints (#1244)', ()
           { label: 'Time left', kind: 'text', value: '180' },
         ],
       } as Parameters<typeof api.scaffold>[0]);
+      // The injected runtime writes #f0 and #f1: without them it would throw, the drive would stop
+      // at once, and the quiet case would pass while proving nothing.
+      if (!/id="f0"/.test(template.html) || !/id="f1"/.test(template.html)) return ['the spine no longer has #f0 and #f1'];
       const target = (id: string) => `document.getElementById('${id}')`;
       const js = `${template.js}
 ;(function () {
@@ -758,6 +761,7 @@ test.describe('a value the runtime reformats is a field that paints (#1244)', ()
   });
 
   test('the shipped poll designs, scaffolded as the CLI does, raise nothing', async ({ page }) => {
+    test.setTimeout(150_000); // four full benches in a row
     // A `Label | 47` lines field: the number column must stay a number, or the poll runtime skips
     // the row and nothing paints (#929 fixed it for the catalog; this pins the CLI's path).
     const out = await page.evaluate(async () => {
