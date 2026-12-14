@@ -262,6 +262,75 @@ test('html overlay: a timed graphic whose entrance loops forever still holds for
   await view.close();
 });
 
+test('html overlay: a timed ticker keeps its live speed control (#3534)', async ({ page }) => {
+  await page.goto('/app');
+  // The out timer used to measure the entrance by building it a second time after play(). On a
+  // ticker that rebuild pointed the live speed control at its own throwaway tween and killed it,
+  // so a speed change on air reached nothing while the strip kept its old pace.
+  const { html, speedField } = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('tk01')!.create({});
+    template.settings = { ...template.settings, out: '60000' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    const file = Object.keys(zip.files).find((n) => /\/[^/]+\.html$/.test(n) && !n.endsWith('controlpanel.html'))!;
+    const speed = template.fields.find((f: { title?: string }) => /speed/i.test(f.title ?? ''))!;
+    return { html: await zip.file(file)!.async('string'), speedField: speed.field as string };
+  });
+  const view = await page.context().newPage();
+  // A paused clock, so the travel is timed on virtual time only.
+  await view.clock.install({ time: new Date('2026-10-11T12:00:00Z') });
+  await view.clock.pauseAt(new Date('2026-10-11T12:00:01Z'));
+  await view.setContent(html, { waitUntil: 'load' });
+  await view.clock.runFor(1_000);
+  expect(await view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  // Pixels the track travels in half a second, read off its live transform.
+  const trackX = () => view.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('ticker-track')!).transform).m41);
+  const travel = async () => {
+    const from = await trackX();
+    await view.clock.runFor(500);
+    return Math.abs((await trackX()) - from);
+  };
+  const before = await travel();
+  expect(before).toBeGreaterThan(10);
+  await view.evaluate((id) => (window as unknown as { update(d: string): void }).update(JSON.stringify({ [id]: '400' })), speedField);
+  const after = await travel();
+  expect(after, `travel per half second: ${before.toFixed(0)}px before, ${after.toFixed(0)}px after 400%`).toBeGreaterThan(before * 2.5);
+  await view.close();
+});
+
+test('html overlay: a timed lower third leaves after its entrance plus the hold, its entrance built once (#3534)', async ({ page }) => {
+  await page.goto('/app');
+  const html = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('lt01')!.create({});
+    template.settings = { ...template.settings, out: '1500' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    return zip.file('hairline/hairline.html')!.async('string');
+  });
+  const view = await page.context().newPage();
+  // A paused clock, so the hold is timed on virtual time only.
+  await view.clock.install({ time: new Date('2026-10-11T12:00:00Z') });
+  await view.clock.pauseAt(new Date('2026-10-11T12:00:01Z'));
+  // Count the entrance builds and the exits, and keep the length of the entrance on air.
+  await view.setContent(html.replace(/<\/body>/i, `<script>
+window.counts = { builds: 0, stops: 0, entrance: 0 };
+var countedBuild = window.buildInTimeline, countedStop = window.stop;
+window.buildInTimeline = function () { var tl = countedBuild.apply(this, arguments); counts.builds++; if (tl) counts.entrance = tl.duration(); return tl; };
+window.stop = function () { counts.stops++; return countedStop.apply(this, arguments); };
+</script></body>`), { waitUntil: 'load' });
+  const counts = () => view.evaluate(() => (window as unknown as { counts: { builds: number; stops: number; entrance: number } }).counts);
+  await expect.poll(async () => (await counts()).builds).toBe(1);
+  const entranceMs = (await counts()).entrance * 1000;
+  expect(entranceMs, 'lt01 has an entrance, so the hold visibly starts after it').toBeGreaterThan(200);
+  await view.clock.runFor(entranceMs + 1500 - 100);
+  expect(await counts(), 'still on air before entrance plus hold').toMatchObject({ builds: 1, stops: 0 });
+  await view.clock.runFor(200);
+  expect(await counts(), 'left by itself after entrance plus hold').toMatchObject({ builds: 1, stops: 1 });
+  await view.close();
+});
+
 test('html overlay under OBS: the entrance waits for program and plays again on the next cut', async ({ page }) => {
   // OBS loads a browser source when the scene collection opens, so a load-time entrance ran off
   // air (docs/OBS_ON_A_REAL_HOST.md §2). Under OBS the overlay follows obsSourceActiveChanged, and

@@ -471,12 +471,14 @@ function ografStepCount(template: SpxTemplate): number {
  * `ografOffAir` is the machine's answer to "has it left": every group back at its initial state.
  *
  * `ografEntranceMs` is the entrance's length when the export could not read it (`entranceMs`):
- * read off a paused throwaway copy of the entrance timeline as the HTML overlay reads it, 0 when
- * there is none or GSAP reports one that loops forever. Called AFTER play(), as the overlay calls
- * it: building the copy renders a from() tween's start values, which the running entrance then
- * paints over, where before play() the entrance would take them as its end values and never show.
- * `ografExitDelay` is entrance plus hold, the entrance measured from `build` when the export could
- * not read it, held under setTimeout's limit (about 24.8 days), past which a browser fires at once.
+ * read off the entrance timeline play() built, as the HTML overlay reads it, 0 when there is none
+ * or GSAP reports one that loops forever. A second copy built to be measured re-ran the template's
+ * builders after play(), and on a ticker it took over the live marquee, so speed and items changes
+ * reached a dead tween (#3534). Only when play() built nothing it could keep (a template that
+ * builds its entrance elsewhere, or a const builder) is a paused copy from `build` measured, as
+ * before, so such a graphic still holds after its entrance.
+ * `ografExitDelay` is entrance plus hold, held under setTimeout's limit (about 24.8 days), past
+ * which a browser fires at once.
  */
 const STEP_WALK_JS = `function ografPlayStep(step, params, count, graphic) {
   var target = params.goto != null && params.goto >= 0 ? params.goto : step + (params.delta != null ? params.delta : 1);
@@ -492,17 +494,17 @@ const STEP_WALK_JS = `function ografPlayStep(step, params, count, graphic) {
 function ografOffAir(groups, offStates) {
   return Object.keys(groups).every(function (id) { return groups[id] === offStates[id]; });
 }
-function ografEntranceMs(build) {
-  if (typeof build !== 'function') return 0;
-  var probe = build();
-  if (!probe || typeof probe.duration !== 'function') return 0;
-  probe.pause();
-  var seconds = probe.duration();
-  probe.kill();
+function ografEntranceMs(entrance, build) {
+  var copy = !entrance && typeof build === 'function';
+  if (copy) entrance = build();
+  if (!entrance || typeof entrance.duration !== 'function') return 0;
+  if (copy) entrance.pause();
+  var seconds = entrance.duration();
+  if (copy) entrance.kill();
   return seconds >= 1e7 ? 0 : seconds * 1000;
 }
-function ografExitDelay(entranceMs, build, holdMs) {
-  return Math.min((entranceMs !== null ? entranceMs : ografEntranceMs(build)) + holdMs, 2147483647);
+function ografExitDelay(entranceMs, entrance, build, holdMs) {
+  return Math.min((entranceMs !== null ? entranceMs : ografEntranceMs(entrance, build)) + holdMs, 2147483647);
 }`;
 
 /**
@@ -669,8 +671,13 @@ window.__noacgScheduledAction = function (entry) {
   if (action.type !== 'playAction') return;
   clearTimeout(__ografExit); __ografExit = null;
   if (__ografOutMs !== null) {
-    play(); __ografStep = 0;
-    var wait = ografExitDelay(${liveTiming ? 'noacgLiveFiniteEnd() * 1000' : '__ografEntranceMs'}, typeof buildInTimeline === 'function' ? buildInTimeline : null, __ografOutMs);
+    // Keep the entrance play() builds, so the hold is measured off the timeline on air.
+    var entrance = null, build = window.buildInTimeline;
+    if (typeof build === 'function') window.buildInTimeline = function () { var tl = build.apply(this, arguments); if (!entrance) entrance = tl; return tl; };
+    try { play(); } finally { if (typeof build === 'function') window.buildInTimeline = build; }
+    __ografStep = 0;
+    var wait = ografExitDelay(${liveTiming ? 'noacgLiveFiniteEnd() * 1000' : '__ografEntranceMs'}, entrance, typeof buildInTimeline === 'function' ? buildInTimeline : null, __ografOutMs);
+    entrance = null; // the exit below need not keep the timeline alive
     __ografExit = setTimeout(function () { __ografExit = null; stop(); __ografStep = -1; }, wait);
     return;
   }
@@ -1832,8 +1839,22 @@ ${
   // DISPATCH the operator events the manifest declares as custom actions.
   return {
     play: play, stop: stop, update: update, next: next,
-    // The entrance timeline's builder, which a graphic set to leave by itself measures its wait by.
-    entrance: (typeof buildInTimeline === 'function') ? buildInTimeline : null,${liveTiming ? '\n    liveFiniteEnd: noacgLiveFiniteEnd,' : ''}
+    // The entrance timeline's builder, measured only when play() built nothing it could keep.
+    entrance: (typeof buildInTimeline === 'function') ? buildInTimeline : null,
+    // play(), answering the entrance timeline it built, which a graphic set to leave by itself
+    // measures its wait by. The builder is swapped for the one call and put back: a const one
+    // cannot be, and then nothing is measured. A name the template does not declare is the
+    // renderer page's own, which is left alone.
+    playKeepingEntrance: function () {
+      if (typeof buildInTimeline !== 'function' || buildInTimeline === globalThis.buildInTimeline) { play(); return null; }
+      var build = buildInTimeline, entrance = null, swapped = false;
+      try {
+        buildInTimeline = function () { var tl = build.apply(this, arguments); if (!entrance) entrance = tl; return tl; };
+        swapped = true;
+      } catch (e) { /* a const builder */ }
+      try { play(); } finally { if (swapped) buildInTimeline = build; }
+      return entrance;
+    },${liveTiming ? '\n    liveFiniteEnd: noacgLiveFiniteEnd,' : ''}
     machineState: (typeof noacgMachineState === 'function') ? noacgMachineState : null,
     dispatch: (typeof noacgDispatch === 'function') ? noacgDispatch : null,
     // How a skipAnimation action lands instantly: noacgSnap() composes a state's settled pose
@@ -2167,8 +2188,8 @@ class Graphic extends HTMLElement {
   // stepCount 0 may never send stopAction, so the graphic would stay on air for good. A custom
   // action that took the graphic off air leaves nothing to exit.
   _playTimed(runtime, params) {
-    runtime.play();
-    const wait = ografExitDelay(params.skipAnimation ? 0 : ${liveTiming ? 'runtime.liveFiniteEnd() * 1000' : 'ENTRANCE_MS'}, runtime.entrance, OUT_MS);
+    const entrance = runtime.playKeepingEntrance();
+    const wait = ografExitDelay(params.skipAnimation ? 0 : ${liveTiming ? 'runtime.liveFiniteEnd() * 1000' : 'ENTRANCE_MS'}, entrance, runtime.entrance, OUT_MS);
     this._step = 0;
     if (params.skipAnimation) this._settle();
     const exit = setTimeout(() => this._serial(() => {
