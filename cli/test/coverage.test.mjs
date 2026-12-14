@@ -26,7 +26,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
-import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
+import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
@@ -130,7 +130,7 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(plan.valueSets['long-side-1'].f2, 'Tigers', 'one side at a time');
   const names = plan.renders.map((r) => r.name);
   for (const set of Object.keys(plan.valueSets)) for (const g of plan.grounds) assert.ok(names.includes(`${set}-${g}`), `${set} on ${g}`);
-  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'out', 'out-end', 'take-2']);
+  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'update-f1', 'update-f3', 'out', 'out-end', 'take-2']);
   const take = plan.renders.find((r) => r.name === 'take');
   assert.deepEqual(take.offsets, [...STRIP_MS, LATER_MS], 'the entrance strip, settled, and a frame after time has passed');
   assert.deepEqual(plan.renders.find((r) => r.name === 'event-final').ops, [{ kind: 'event', event: 'final' }]);
@@ -139,7 +139,7 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(frameFile(take, 20, 'jpg'), 'take-00020ms.jpg');
   assert.equal(frameFile(plan.renders[0], 1500, 'jpg'), 'sample-video.jpg');
   const ownState = plan.renders.slice(15).filter(settlesOwnState).map((r) => r.name);
-  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'take-2'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
+  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'update-f1', 'update-f3', 'take-2'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
 });
 
 test('the brief logo goes into the first image field it gave no picture of, or is said not drawn', () => {
@@ -225,6 +225,44 @@ test('a list is shot at its most items too, a decimal leader first (#1251)', () 
   assert.equal(fullest('a\nb\nc\nd\ne'), null);
   const single = [{ field: 'f0', ftype: 'textarea', title: 'Body', value: 'A paragraph of body text' }];
   assert.ok(!('most' in coveragePlan({ fields: single, defaults: defaultsOf(single), buttons: [], stepCount: 1 }).valueSets));
+});
+
+test('an update is shot for each list and number the operator fills, not only the first text (#3582)', () => {
+  // A poll's live values are its options' numbers, and a scoreboard's are its scores: coverage
+  // updated only the first text, so the values that change on air were never shot changing.
+  const poll = [
+    { field: 'f0', ftype: 'textfield', title: 'Question', value: 'How do you watch?' },
+    { field: 'f1', ftype: 'textarea', title: 'Options', value: 'Live on TV | 41\nStreaming | 35\nOn demand | 24' },
+    { field: 'f2', ftype: 'number', title: 'Votes', value: '1840' },
+    { field: 'f3', ftype: 'textarea', title: 'Note', value: 'One paragraph only' },
+  ];
+  const plan = coveragePlan({ fields: poll, defaults: defaultsOf(poll), buttons: [], stepCount: 1 });
+  const updates = plan.renders.filter((r) => r.name.startsWith('update'));
+  assert.deepEqual(updates.map((r) => r.name), ['update', 'update-f1', 'update-f2'], 'a one-line text box is no list');
+  const by = (name) => updates.find((r) => r.name === name);
+  assert.deepEqual(by('update').ops, [{ kind: 'set', key: 'f0', value: plan.valueSets.long.f0 }], 'the first text as before');
+  assert.deepEqual(by('update-f1').ops, [{ kind: 'set', key: 'f1', value: 'Live on TV | 24\nStreaming | 41\nOn demand | 35' }], 'the numbers move a line, so every bar moves and the lead changes');
+  assert.deepEqual(by('update-f2').ops, [{ kind: 'set', key: 'f2', value: '1841' }]);
+  for (const r of updates) {
+    assert.equal(r.values, 'sample');
+    assert.deepEqual(r.offsets, [...STRIP_MS], 'each update is the same strip as the first');
+    assert.ok(settlesOwnState(r), 'and keeps its settled state as a full frame');
+  }
+  assert.match(by('update-f1').state, /Options/);
+  // A list without numbers (a ticker) goes to its long lines; an empty number gets its first value.
+  const ticker = [{ field: 'f0', ftype: 'textarea', title: 'Items', value: 'Roads closed\nTrains late' }, { field: 'f1', ftype: 'number', title: 'Score', value: '' }];
+  const t = coveragePlan({ fields: ticker, defaults: defaultsOf(ticker), buttons: [], stepCount: 1 });
+  assert.deepEqual(t.renders.find((r) => r.name === 'update').ops, [{ kind: 'set', key: 'f0', value: t.valueSets.long.f0 }], 'the first text box is today\'s update');
+  assert.deepEqual(t.renders.find((r) => r.name === 'update-f1').ops, [{ kind: 'set', key: 'f1', value: '1' }]);
+  // The budget: at most MAX_UPDATES update strips, the rest named in the notes.
+  const many = [{ field: 'f0', ftype: 'textfield', title: 'Title', value: 'Judges' }, ...[1, 2, 3, 4, 5].map((i) => ({ field: `f${i}`, ftype: 'number', title: `Judge ${i}`, value: String(i) }))];
+  const m = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
+  assert.deepEqual(m.renders.filter((r) => r.name.startsWith('update')).map((r) => r.name), ['update', 'update-f1', 'update-f2', 'update-f3'].slice(0, MAX_UPDATES));
+  assert.match(m.notes.join(' '), /no update shot of Judge 4, Judge 5/);
+  // A vote that shows its bars only after Next is updated there, where the bars are on air.
+  const stepped = coveragePlan({ fields: poll, defaults: defaultsOf(poll), buttons: [], stepCount: 2 });
+  assert.deepEqual(stepped.renders.find((r) => r.name === 'update-f1').ops, [{ kind: 'next' }, { kind: 'set', key: 'f1', value: 'Live on TV | 24\nStreaming | 41\nOn demand | 35' }]);
+  assert.deepEqual(stepped.renders.find((r) => r.name === 'update').ops, [{ kind: 'set', key: 'f0', value: stepped.valueSets.long.f0 }], 'the first text is updated from the Take, as before');
 });
 
 test('a reveal graphic is shot at the end of its path: long and empty values, Out from there and a second Take (#3213)', () => {
