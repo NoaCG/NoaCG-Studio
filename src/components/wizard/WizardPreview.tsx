@@ -52,11 +52,13 @@ export interface PreviewBoxOverlay {
   selector: string;
   /** That shape's room, in the LINE's own units. */
   box: { x: number; y: number; width: number; height: number };
-  /** The margin the fit keeps on each axis, in the same units - the gap the designer left,
-   *  mirrored, except on an axis the block is centred on, where that gap is half the centring
-   *  rather than a margin and a typographic one stands in for it (`MapSvgFieldsStep.boxFitOf`). */
+  /** The margin the fit's room leaves on each axis, in the same units, on the side a longer
+   *  value fills (`stageMeasure.boxFitsOf`). */
   insetX: number;
   insetY: number;
+  /** The room itself: the rectangle a longer value may fill, as the runtime measures it - it
+   *  stops at a neighbour and keeps the gap to a line drawn under it (`stageRoom.roomsOf`). */
+  room: { x: number; y: number; width: number; height: number };
   /** How they aligned the block in that box, in the words the reader is shown. */
   align: { h: 'left' | 'centred' | 'right'; v: 'top' | 'middle' | 'bottom' };
 }
@@ -1033,8 +1035,8 @@ export default function WizardPreview({
             className="wz-stage-overlay"
             style={{ width, height, transform: `translate(-50%, -50%) scale(${z}) translate(${tx}px, ${ty}px)` }}
           >
-            {/* THE INSIDE: the room the designer left, at the drawn insets mirrored, with the
-                two figures. Drawn in the LINE's own frame, which is the frame the ladder measures
+            {/* THE INSIDE: the room the fit gives the line, as the runtime measures it, with the
+                two margins it leaves. Drawn in the LINE's own frame, which is the frame the ladder measures
                 the fit in - so on a plate turned three degrees under text turned with it, this is
                 the plate's inside rather than a rectangle around it. The gap between this line
                 and the text bounds below is how much room is left. */}
@@ -1045,12 +1047,7 @@ export default function WizardPreview({
                   data-testid="wz-preview-inside"
                   style={inFrame(
                     room.frame,
-                    {
-                      x: room.box.x + room.insetX,
-                      y: room.box.y + room.insetY,
-                      w: Math.max(0, room.box.width - 2 * room.insetX),
-                      h: Math.max(0, room.box.height - 2 * room.insetY),
-                    },
+                    { x: room.room.x, y: room.room.y, w: room.room.width, h: room.room.height },
                     0,
                   )}
                 />

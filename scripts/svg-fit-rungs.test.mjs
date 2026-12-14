@@ -40,9 +40,9 @@
 // pull request and never here; the test fails when that list changes.
 //
 // THE MIRROR GATE. The mapping step measures each line's box, alignment and insets on its own
-// render of the artwork (`stageMeasure.ts`: `panelOfEachLine`, `withoutBackplates`, `boxFitOf`),
-// and the runtime measures the same things in the graphic (`svgFitContainer`, `svgAlignOf`,
-// `measureSvgRoom`). The two cannot share code, so this compares them for every bound line of every
+// render of the artwork (`stageMeasure.ts`: `panelOfEachLine`, `boxFitsOf`, and `stageRoom.ts`, the
+// port of the runtime's room), and the runtime measures the same things in the graphic
+// (`svgFitPanel`, `svgAlignOf`, `measureSvgRoom`). The two cannot share code, so this compares them for every bound line of every
 // corpus file, twice: which BOX each side chose, and, on the runtime's box, what each side READS
 // (the box in the line's own units, the alignment, the nudge and the inset on each axis). A
 // disagreement is a finding (docs/work-specs/svg-import-engine/spec.md D10): listed in
@@ -74,81 +74,15 @@ const MIN_FILES = 10;
  *  differences listed in the skip message, not compared - the pass harness's RUNTIME_PINNED rule. */
 const MIRROR_PINNED = process.platform === 'linux';
 /** What the step and the runtime were last recorded disagreeing about (D10). Re-recorded on purpose,
- *  with the reason in the pull request: SVG_FIT_RUNGS_SHOW=1 prints the list as code. Issue #1145. */
+ *  with the reason in the pull request: SVG_FIT_RUNGS_SHOW=1 prints the list as code. Issue #1145.
+ *  Every entry left is a DELIBERATE difference, argued beside it (#2622). */
 const MIRROR_FINDINGS = [
-  'affinity-point-sized-nameplate f0: law: inset y',
-  'effects-css-import-webfont f0: box: the step groups it under no box, the runtime measures it in one',
-  'effects-css-import-webfont f1: box: the step groups it under no box, the runtime measures it in one',
-  'effects-css-import-webfont f1: law: inset y',
-  'effects-external-ref-and-script f0: box: the step groups it under no box, the runtime measures it in one',
-  'effects-external-ref-and-script f1: box: the step groups it under no box, the runtime measures it in one',
-  'effects-external-ref-and-script f1: law: inset y',
-  'effects-figma-masked-reveal f0: law: inset y',
-  'effects-gradient-shadow-lower-third f0: law: inset y',
-  'effects-smil-animated-bug f0: law: inset x (penned by a neighbour)',
-  'effects-symbol-library-ticker f0: law: inset x (penned by a neighbour)',
-  'effects-symbol-library-ticker f1: law: inset x (penned by a neighbour)',
-  'figma-centred-title-card f0: law: inset y',
-  'figma-duplicate-ids-scorebug f0: law: inset x (penned by a neighbour)',
-  'figma-duplicate-ids-scorebug f2: law: inset x (penned by a neighbour)',
-  'figma-embedded-raster-card f0: law: inset y',
-  'figma-frame-export-lower-third f0: law: inset y',
-  'figma-offset-centred-endboard f0: law: inset y',
-  'figma-photo-strap-backplate f0: law: inset y',
-  'geometry-optimized-no-ids f1: law: inset y',
-  'geometry-optimized-no-ids f2: law: inset y',
-  'geometry-percent-viewport-strap f0: law: inset x (penned by a neighbour), inset y',
-  'geometry-percent-viewport-strap f1: law: inset y',
-  'illustrator-embedded-image-card f0: law: inset y',
-  'illustrator-four-team-scoreboard f1: law: inset x, inset y',
-  'illustrator-four-team-scoreboard f2: law: inset y',
-  'illustrator-four-team-scoreboard f3: law: inset x, inset y',
-  'illustrator-four-team-scoreboard f4: law: inset y',
-  'illustrator-four-team-scoreboard f5: law: inset x',
-  'illustrator-four-team-scoreboard f7: law: inset x',
-  'illustrator-internal-css-lower-third f0: law: inset y',
-  'illustrator-kerned-headline f0: box: the step groups it under no box, the runtime measures it in one',
-  'illustrator-kerned-headline f1: box: the step groups it under no box, the runtime measures it in one',
-  'illustrator-live-badge-strap f0: law: inset x (penned by a neighbour)',
-  'illustrator-mixed-outlines f0: law: nudge x, inset x (penned by a neighbour), inset y',
-  'illustrator-owner-quiz-board-rotated f1: law: inset y',
-  'illustrator-owner-quiz-board-rotated f3: law: inset y',
-  'illustrator-owner-quiz-board-rotated f4: law: inset y',
-  'illustrator-question-timer-board f2: law: inset y',
-  'illustrator-quiz-board-multiline f0: law: nudge x, inset y',
-  'illustrator-rotated-sidebar-strip f0: law: inset x, inset y',
-  'illustrator-save-as-foreignobject f0: law: inset y',
-  'illustrator-save-as-quiz-board f0: law: inset x (penned by a neighbour), inset y',
-  'illustrator-scoreboard-lower-third f1: law: inset x (penned by a neighbour)',
-  'illustrator-scoreboard-lower-third f2: law: inset x (penned by a neighbour)',
-  'illustrator-scoreboard-lower-third f3: law: inset x (penned by a neighbour)',
-  'inkscape-flowed-text-card f0: law: inset y',
-  'inkscape-flowed-text-card f1: law: inset y',
-  'inkscape-lower-third-layers f0: law: inset y',
-  'inkscape-millimetre-scorebug f0: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f1: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f2: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f3: law: inset x (penned by a neighbour)',
-  'inkscape-player-number-strap f0: law: inset x (penned by a neighbour)',
-  'inkscape-text-on-path-bumper f1: box: the step groups it under no box, the runtime measures it in one',
-  'logo-square-badge f0: law: inset y',
-  'logo-tall-crest f0: law: inset x (penned by a neighbour)',
-  'logo-tall-crest f1: law: inset x (penned by a neighbour)',
-  'logo-transparent-ground f0: law: inset x (penned by a neighbour)',
-  'nested-svg-sub-artboard f0: box: the step groups it under no box, the runtime measures it in one',
-  'nested-svg-sub-artboard f1: box: the step groups it under no box, the runtime measures it in one',
-  'nested-svg-sub-artboard f1: law: inset y',
-  'no-viewbox-px-and-pt f0: law: inset y',
-  'no-viewbox-px-and-pt f2: law: inset y',
-  'origin-shifted-quiz-board f0: box: the step groups it under no box, the runtime measures it in one',
-  'student-illustrator-scoreboard f0: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f1: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f2: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f3: law: inset x (penned by a neighbour)',
-  'ticker-strip-3840 f1: box: the step groups it under no box, the runtime measures it in one',
-  'ticker-strip-3840 f1: law: inset x (penned by a neighbour)',
-  'ticker-strip-3840 f2: box: the step groups it under no box, the runtime measures it in one',
-  'ticker-strip-3840 f2: law: inset x (penned by a neighbour)',
+  // A stroked CIRCLE holds this subtitle, and the runtime measures in any drawn shape. The step's
+  // boxes are the importer's shape inventory (assets/svgImport.ts), which offers rects, paths and
+  // polygons only, so the step falls back to the backplate. Widening that inventory changes the
+  // box picker and the growth offers on every file, so it is its own change. The law agrees: on
+  // the runtime's circle the step reads the same room.
+  'inkscape-text-on-path-bumper f1: box: the step and the runtime choose different boxes',
 ];
 const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors'];
 /** The corpus files on which the runtime breaks a rung today (D10), by rung: room #1144. */
@@ -215,8 +149,10 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
   const inter = FONTS.fontById('inter').file;
   const face = (family, file) =>
     `@font-face{font-family:"${family}";src:url("${origin}/fonts/${file}") format("woff2");font-weight:100 900;}`;
-  const stageFaces = draft.svgFonts.map((f) => face(f.family, f.fontId ? FONTS.fontById(f.fontId).file : inter)).join('\n');
+  // A family nothing resolves is drawn in Inter on both sides, so the two renders agree on it.
   const unresolvedFaces = draft.svgFonts.filter((f) => !f.fontId).map((f) => face(f.family, inter)).join('\n');
+  // The step's stage declares the faces the template ships (`stageFontCss`), pinned weights included.
+  const stageFaces = `${S.stageFontCss(draft.svgFonts, `${origin}/fonts/`)}\n${unresolvedFaces}`;
 
   // ── THE STEP'S STAGE, as `MapSvgFieldsStep.tsx` renders and reads it (and as the pass harness
   // does): text outside the frame taken off, the growth default its effect proposes.
@@ -254,7 +190,15 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     ...draft.svgFields.map((f) => f.candidateId),
     ...draft.svgOutlines.filter((f) => f.box).map((f) => f.candidateId),
   ];
-  const grouped = S.withoutBackplates(stage, S.panelOfEachLine(stage, dsvg, allMarkerIds));
+  // The box the step measures a line's room in is its HOLDER, a full-frame backplate included,
+  // because that is the box the runtime measures in. The checklist GROUPS by the holder less
+  // the backplate (`withoutBackplates`): a deliberate difference of headings, not of room - a
+  // backplate is a heading over every row rather than a grouping of any - so it is not compared.
+  const grouped = S.panelOfEachLine(stage, dsvg, allMarkerIds);
+  const boundIds = [
+    ...draft.svgFields.filter((f) => f.on).map((f) => f.candidateId),
+    ...draft.svgOutlines.filter((f) => f.on && f.box).map((f) => f.candidateId),
+  ];
   const SHAPES = 'rect, path, polygon, ellipse, circle';
   const stageShapes = [...stage.querySelector('svg').querySelectorAll(SHAPES)];
   const shapeIndex = (el) => (el ? stageShapes.indexOf(el) : -1);
@@ -263,18 +207,29 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     box: { x: fit.box.x, y: fit.box.y, w: fit.box.width, h: fit.box.height },
     h: fit.drawn.h, v: fit.drawn.v, nudgeX: fit.nudge.x, nudgeY: fit.nudge.y, insetX: fit.insetX, insetY: fit.insetY, type: fit.type,
   };
-  // The runtime's own box is offered to `boxFitOf` under a marker of its own, which is how the
-  // step names a box: the law is then compared on one box, whichever box each side would choose.
-  const stepOn = (lineId, shapeIdx) => {
-    const el = stageShapes[shapeIdx];
-    if (!el) return null;
-    const was = el.getAttribute('data-noacg-candidate');
-    el.setAttribute('data-noacg-candidate', '__mirror__');
+  // The runtime's own box is offered to `boxFitsOf` under its marker, or a marker of its own,
+  // which is how the step names a box: the law is then compared on one box, whichever box each
+  // side would choose. Every line at once, as the step measures them, so two lines facing each
+  // other share their gap here as they do there.
+  const stepOn = (lineToShape) => {
+    const temp = [];
+    const pairs = [];
+    for (const [lineId, shapeIdx] of lineToShape) {
+      const el = stageShapes[shapeIdx];
+      if (!el) continue;
+      let id = el.getAttribute('data-noacg-candidate');
+      if (id == null) {
+        id = `__mirror_${shapeIdx}__`;
+        el.setAttribute('data-noacg-candidate', id);
+        temp.push(el);
+      }
+      pairs.push([lineId, id]);
+    }
     try {
-      return fitWords(S.boxFitOf(stage, lineId, '__mirror__'));
+      const fits = S.boxFitsOf(stage, pairs, boundIds);
+      return Object.fromEntries(Object.entries(fits).map(([k, v]) => [k, fitWords(v)]));
     } finally {
-      if (was == null) el.removeAttribute('data-noacg-candidate');
-      else el.setAttribute('data-noacg-candidate', was);
+      for (const el of temp) el.removeAttribute('data-noacg-candidate');
     }
   };
   const options = D.svgDesignOptions(draft);
@@ -410,10 +365,16 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
         insetX,
         insetY,
       },
-      // The step's law on the runtime's own box.
-      stepLaw: shapeIdx >= 0 && sameShapes ? stepOn(stepSide[el.id]?.candidateId, shapeIdx) : null,
+      stepLaw: null,
     };
   }
+  // The step's law on the runtime's own box, for every line the runtime measured in a shape.
+  const lawOn = [];
+  for (const [id, side] of Object.entries(runtimeSide)) {
+    if (side.measured && side.boxIndex >= 0 && sameShapes && stepSide[id]) lawOn.push([stepSide[id].candidateId, side.boxIndex, id]);
+  }
+  const stepLaws = stepOn(lawOn.map(([c, i]) => [c, i]));
+  for (const [c, , id] of lawOn) runtimeSide[id].stepLaw = stepLaws[c] ?? null;
   // THE NEIGHBOUR THAT PENS EACH LINE, read off the artwork at rest by this test alone: the nearest
   // thing drawn inside the line's box, on the line's own rows, to its right - and for a line
   // centred or anchored at its end, which grows leftwards, the nearest to its left too. Not the box
