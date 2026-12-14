@@ -55,7 +55,7 @@ const DERIVED_JOBS = new Set(['CI gate', 'Re-run (failed Build or Factory job, s
 export function mainPushRuns({ repo, workflow = 'ci.yml', limit = 40, gh = ghJsonLines }) {
   const seen = new Set();
   const runs = [];
-  for (const run of gh([`repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=push&status=completed&per_page=${limit}`, '--jq', '.workflow_runs[] | {head_sha, conclusion}'])) {
+  for (const run of gh([`repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=push&status=completed&per_page=${limit}`, '--jq', '.workflow_runs[] | {id, head_sha, conclusion}'])) {
     if (!run?.head_sha || seen.has(run.head_sha)) continue;
     seen.add(run.head_sha);
     runs.push(run);

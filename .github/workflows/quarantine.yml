@@ -128,7 +128,10 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: npm run test:e2e -- "$(node scripts/e2e-quarantine.mjs filter "$SPEC")"
 
-      # The context string is written and read by scripts/e2e-quarantine.mjs alone.
+      # The context string is written and read by scripts/e2e-quarantine.mjs alone. A post GitHub
+      # refuses or answers with nothing (issue #2137) is a warning and a job-summary line, never
+      # retried, and the job follows the spec: a pass stays green, a failure the status could not
+      # record turns the job red, the only record of it left, which `release-due` reads.
       - name: Post the verdict on the commit
         if: ${{ always() }}
         env:
