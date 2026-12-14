@@ -295,6 +295,11 @@ dashboard stays on paper.
 - evidence/walkthrough-baseline-2026-12-14.md and .json: the BEFORE receipt, product code as on main
   at 8b2836363 (the receipt's revision differs only in this spec, the script and its config), all
   runs green.
+- evidence/walkthrough-ac4-ac5-2026-12-14.md and .json: after AC-4 and AC-5, all 14 runs green. The
+  election's two find tasks now take the find in every run, and the wheel scrolls go to 0 (14 and 11
+  at 1366x768 before). At 1366x768 the election total moves from 46.5 to 42.3 estimated seconds
+  for the operator who set it up, and from 55.1 to 55.3 for the second operator, who types the
+  query instead of scrolling and clicking. The other shows are unchanged.
 
 ## Phase notes
 
