@@ -48,12 +48,18 @@ async function withBridge(adapter, fn, { port = 0, memory } = {}) {
   }
 }
 
-/** A port nothing listens on. */
-async function freePort() {
+/** A port held open until `release()`, so no server started meanwhile (the Bridge's own) can be given it. */
+async function reservePort() {
   const s = createServer();
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
-  const { port } = s.address();
-  await new Promise((r) => s.close(r));
+  let closed;
+  return { port: s.address().port, release: () => (closed ??= new Promise((r) => s.close(r))) };
+}
+
+/** A port nothing listens on, for a process the test starts next to listen on. */
+async function freePort() {
+  const { port, release } = await reservePort();
+  await release();
   return port;
 }
 
@@ -257,14 +263,20 @@ test('AC-1: an older vMix offers four overlay channels and a Basic edition one',
 });
 
 test('AC-1: nothing listening is not-running', async () => {
-  const port = await freePort();
-  await withBridge(createVmixAdapter({ port }), async (post) => {
-    const r = await post('/status', { target: { adapter: 'vmix' } });
-    assert.equal(r.ok, false);
-    assert.equal(r.error.setup, 'not-running');
-    assert.equal(r.error.code, 'unreachable');
-    assert.match(r.error.detail, /vMix is not running on this computer/);
-  });
+  // Closed only once the Bridge listens, so the adapter can never be pointed at the Bridge itself.
+  const closed = await reservePort();
+  try {
+    await withBridge(createVmixAdapter({ port: closed.port }), async (post) => {
+      await closed.release();
+      const r = await post('/status', { target: { adapter: 'vmix' } });
+      assert.equal(r.ok, false);
+      assert.equal(r.error.setup, 'not-running');
+      assert.equal(r.error.code, 'unreachable');
+      assert.match(r.error.detail, /vMix is not running on this computer/);
+    });
+  } finally {
+    await closed.release();
+  }
 });
 
 test('AC-1: a port that never greets is not-vmix within 3 s, and one that greets wrongly at once', async () => {
