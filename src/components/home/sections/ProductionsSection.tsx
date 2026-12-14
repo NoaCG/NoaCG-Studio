@@ -3,7 +3,7 @@ import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows,
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
-import { commitDurableWrites, libraryInUse } from '../../../model/durableStore';
+import { commitDurableWrites, flushDurableStore, libraryInUse } from '../../../model/durableStore';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
 import { trackEvent } from '../../../backend/events';
@@ -520,12 +520,15 @@ export default function ProductionsSection({
               deleteShow(r.id);
               // What this browser kept for its audience goes when the delete is final: now where
               // nothing syncs (no backend, or the signed-out workspace, which never syncs), else
-              // when the tombstone is purged (audience/localAudience.ts).
-              if (!isBackendConfigured() || libraryInUse() === null) void forgetKeptAudience([r.id]).catch(() => undefined);
-              else {
+              // when the tombstone is purged (audience/localAudience.ts). Only once the tombstone
+              // has landed: a refused write rolls the production back, and this cannot be undone.
+              // The flush claims no failure, so the storage dialog still reports one.
+              void flushDurableStore().then(() => {
                 const tombstone = loadAllShows().find((s) => s.id === r.id && s.deleted);
-                if (tombstone) noteProductionDeleted(r.id, tombstone.updatedAt);
-              }
+                if (!tombstone) return;
+                if (!isBackendConfigured() || libraryInUse() === null) return forgetKeptAudience([r.id]);
+                noteProductionDeleted(r.id, tombstone.updatedAt);
+              }).catch(() => undefined);
               setConfirmDelete(null);
               onChanged();
             }}
