@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { cellText, fillList, splitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
+import { cellText, fillList, rowCellSplitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -113,8 +113,8 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
     // A row of cells keeps each cell one cell. A lone value is a whole line in the list's grammar
     // ("SPORT<TAB>United win", "20:00 | News"), as a document line is (contentFormats `fillList`).
     if (row.length > 1) {
-      for (const cell of row) {
-        const split = splitBy(adapter, cellText(cell));
+      for (const [at, cell] of row.entries()) {
+        const split = rowCellSplitBy(adapter, cellText(cell), at);
         if (split) return { problem: splitProblem(`item ${i + 1}`, split) };
       }
     }
@@ -436,11 +436,11 @@ function outputText(
   const rows: string[][] = [];
   for (const item of read.items) {
     const row: string[] = [];
-    for (const column of output.columns) {
+    for (const [at, column] of output.columns.entries()) {
       const cell = cellOf(column, atPath(item, column.from), format);
       if ('problem' in cell) return cell;
       // A cell holding the list's own separator would split into another cell.
-      const split = splitBy(adapter, cell.text);
+      const split = rowCellSplitBy(adapter, cell.text, at);
       if (split) return { problem: splitProblem(column.from, split) };
       row.push(cell.text);
     }
