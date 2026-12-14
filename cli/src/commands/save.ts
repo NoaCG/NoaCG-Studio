@@ -24,6 +24,13 @@
 // key's "add to productions" line (`productions:edit`, which `noacg login` asks for); a name that
 // matches no production makes a new one as above.
 //
+// A NEW VERSION (#3432): `--replace <graphic id>` saves the one graphic given as a new version of that
+// library graphic instead of a copy (POST /api/me/graphic-replace). The graphic keeps its id, name,
+// entries and folder; the copies of it in the account's own productions take the new design, so their
+// cues keep their values, layer and place and show the new version when the production is next
+// published. Nothing is published or played by it. It needs the key's "new versions" line
+// (`graphics:update`). A deployment without the door refuses it: never saved as a copy instead.
+//
 // Every library record carries its ITEM IDENTITY (`origin.item`, the graphic's source digest), the
 // same one `noacg pack` writes on the graphic's package entry, so installing a package of a graphic
 // a save already delivered pools that record instead of saving it twice.
@@ -36,11 +43,11 @@ import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { readDelivery, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
+import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
 import { readRundown } from './pack.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
-import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, type DeliveryReceipt } from '../receipt.js';
+import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
 import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
@@ -82,7 +89,10 @@ export interface SaveOutcome {
   error?: string;
   /** For an agent reading `--json`: which of the documented refusals this was. `unverified`: no
    *  answer came and a readback did not find it - run the same command again, it resumes. */
-  reason?: 'not-logged-in' | 'invalid' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production';
+  reason?: 'not-logged-in' | 'invalid' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace';
+  /** With `--replace`: the graphic got a new version (`id` is the graphic's own), and these are the
+   *  account's productions whose copies now hold it. */
+  replaced?: { productions: Array<{ id: string; name: string; url: string }>; dropped: string[] };
   /** The delivery receipt (docs/AGENT_SAVE.md §9): account, deployment, state, and whether a
    *  readback confirmed it. */
   receipt?: DeliveryReceipt;
@@ -98,6 +108,8 @@ export interface SaveOptions {
   production?: ProductionRequest;
   /** The player the production goes to air in, for the next steps; every route when absent. */
   player?: Player;
+  /** Save the one graphic as a new version of this library graphic, instead of a new copy. */
+  replace?: string;
 }
 
 /** The refusal every entrance gives before it starts a browser. */
@@ -108,10 +120,16 @@ export function notLoggedIn(origin: string): string {
 /** The usage problem with these arguments, or null - checked before any browser starts. */
 export function saveArgsProblem(
   inputs: string[],
-  opts: Pick<SaveOptions, 'name' | 'production'>,
+  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder'>,
   names = { name: '--name', production: '--production', layer: '--layer' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
+  if (opts.replace !== undefined) {
+    if (!isUuid(opts.replace.trim())) return '--replace needs the id of the library graphic to save a new version of (the id an earlier save printed).';
+    if (inputs.length > 1) return '--replace saves one graphic as a new version; give one package.';
+    if (opts.production) return '--replace updates the productions that already use the graphic; it does not take --production.';
+    if (opts.name || opts.folder) return '--replace keeps the graphic\'s name and folder in the library; leave out --name and --folder.';
+  }
   if (inputs.length > MAX_SET_GRAPHICS) return `save takes at most ${MAX_SET_GRAPHICS} graphics in one delivery; save the rest in another.`;
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;
   const production = opts.production;
@@ -160,6 +178,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   // Warnings travel with the outcome, apart from whether it was delivered.
   const reports = inputs.length === 1 ? { validation: prepared[0].validation } : { validations: prepared.map(({ input, validation }) => ({ input, validation })) };
   const docs = prepared.map((p) => p.doc);
+  if (opts.replace) return replaceOne(origin, found.key, opts.replace.trim().toLowerCase(), inputs[0], docs[0], reports, log);
   // The rundown names graphics by the names they are saved under: say a stray one before sending.
   const names = prepared.map((p) => p.name);
   if (opts.production) {
@@ -244,6 +263,63 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   return outcome.production && (!outcome.production.added || opts.player) ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
 }
 
+/** How long `replaceOne` waits before sending the same new version again after no answer. */
+export const REPLACE_RETRY_MS = [1000, 3000];
+
+/** Send one graphic as a new version of the library graphic `graphicId`, under an operation named
+ *  before the write: the same command again after a lost answer is answered, never applied twice. */
+export async function replaceOne(
+  origin: string,
+  key: string,
+  graphicId: string,
+  input: string,
+  doc: Record<string, unknown>,
+  reports: Pick<SaveOutcome, 'validation'>,
+  log: (line: string) => void,
+  delays = REPLACE_RETRY_MS,
+): Promise<SaveOutcome> {
+  if (Buffer.byteLength(JSON.stringify({ replace: graphicId, graphic: doc })) > MAX_SET_BYTES) {
+    return { ok: false, reason: 'too-large', error: `Not saved - the graphic is over ${MAX_SET_BYTES / 1e6} MB. Keep inline assets small (a logo, not a video).`, ...reports };
+  }
+  const fingerprint = setFingerprint(origin, key, [doc], undefined, graphicId);
+  const { operationId, resumed } = await operationFor(fingerprint);
+  log(`${resumed ? 'Resuming' : 'Saving'} a new version of graphic ${graphicId} under operation ${operationId}…`);
+  let lost: unknown = null;
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
+    try {
+      const done = await replaceGraphic(origin, key, graphicId, doc, operationId);
+      const g = done.graphic;
+      // Landed: forgotten, so the same content sent later (an undo to this version) is a new
+      // version, not this operation's replay. An answer to this run's own resend is this run's write.
+      await forgetOperation(fingerprint, operationId);
+      const replayed = done.replayed && attempt === 0;
+      return { ok: true, id: g.id, url: g.url, name: g.name, graphics: [{ input, id: g.id, name: g.name, url: g.url }], operationId, replayed, replaced: { productions: done.productions, dropped: done.dropped ?? [] }, ...reports };
+    } catch (e) {
+      // A refusal the server SENT is an answer, and so is a deployment with no account backend.
+      if (e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'))) {
+        const { status, code, message } = e.failure;
+        // A rate limit or a credential refusal is checked before the operation's claim, so after an
+        // earlier send of it (an answer lost in this run, or a resumed run) it says nothing about
+        // whether that send landed: keep the operation, so the same command again is answered.
+        if ((lost !== null || resumed) && (status === 429 || status === 401 || status === 403)) {
+          return { ok: false, reason: 'unverified', operationId, error: `Unconfirmed: an earlier send of this new version may have landed, and this one was refused: ${explainFailure(e.failure)} Run the same command again: it resumes operation ${operationId} and cannot apply the new version twice.`, ...reports };
+        }
+        // Any other refusal is final for this content under this operation: the next run starts afresh.
+        await forgetOperation(fingerprint, operationId);
+        if (status === 404) {
+          return { ok: false, reason: 'no-replace', operationId, error: `Not saved: the NoaCG at ${origin} cannot save a new version of a graphic yet. Nothing was saved, and no copy was made.`, ...reports };
+        }
+        if (status === 409 && code === 'conflict') return { ok: false, reason: 'conflict', operationId, error: message, ...reports };
+        return { ok: false, reason: 'refused', operationId, error: `Not saved: ${explainFailure(e.failure)}`, ...reports };
+      }
+      lost = e;
+    }
+  }
+  const why = lost instanceof Error ? lost.message : String(lost);
+  return { ok: false, reason: 'unverified', operationId, error: `Unconfirmed: ${why}. Run the same command again: it resumes operation ${operationId} and cannot apply the new version twice.`, ...reports };
+}
+
 /** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes
  *  it on the library record and `pack` on the package entry, so the two name one graphic alike. */
 export function itemIdentity(template: Parameters<typeof sourceDigest>[0]): string {
@@ -284,6 +360,7 @@ export function describeReports(outcome: SaveOutcome): string[] {
 
 /** What a finished save says to a person, in the terminal and in the MCP tool. */
 export function describeSave(outcome: SaveOutcome): string[] {
+  if (outcome.ok && outcome.replaced) return describeReplace(outcome);
   if (!outcome.ok || !outcome.receipt) {
     const lines = (outcome.failures ?? []).map((f) => `${f.input}:\n${describeValidation(f.validation)}`);
     // What did land is named with its link even when the delivery is not what was asked (an older
@@ -335,10 +412,35 @@ export function describeSave(outcome: SaveOutcome): string[] {
   return lines;
 }
 
+/** What a new version says: the graphic, the productions that now hold it, and when it reaches air. */
+export function describeReplace(outcome: SaveOutcome): string[] {
+  const productions = outcome.replaced?.productions ?? [];
+  const lines = [
+    outcome.replayed
+      ? `Already saved under this operation - nothing new was written. This version of "${outcome.name}" was saved by it:`
+      : `Saved a new version of "${outcome.name}" - the same graphic, no new copy:`,
+    `- "${outcome.name}" -> ${outcome.url}`,
+  ];
+  if (productions.length) {
+    lines.push(`${productions.length === 1 ? 'This production uses it and now holds' : 'These productions use it and now hold'} the new version, every cue with its values, layer and place kept:`);
+    for (const p of productions) lines.push(`- production "${p.name}" -> ${p.url}`);
+    lines.push(
+      'Nothing on air changed. The outputs show the new version when the production is next published: Publish changes, or at once when automatic updates are on. A graphic already on air keeps its frame until its next Take.',
+    );
+  } else {
+    lines.push('None of your own productions uses it yet.');
+  }
+  const dropped = outcome.replaced?.dropped ?? [];
+  if (dropped.length) lines.push(`The new version has no field ${dropped.map((f) => `"${f}"`).join(', ')}: values cues hold for ${dropped.length === 1 ? 'it' : 'them'} no longer show.`);
+  lines.push('A team production that uses it offers Update in the studio.', `Operation ${outcome.operationId}.`);
+  return lines;
+}
+
 export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
-  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player']);
+  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace']);
+  const replace = flagString(args, 'replace');
   const first = flagBool(args, 'first', false);
   const productionName = flagString(args, 'production');
   const rundownFile = flagString(args, 'rundown');
@@ -352,6 +454,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     folder: flagString(args, 'folder'),
     bench: flagBool(args, 'bench', true),
     houseContract: flagBool(args, 'house-contract', true),
+    ...(replace !== undefined ? { replace } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
       ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}), ...(first ? { first: true as const } : {}) } }
@@ -383,7 +486,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     for (const report of describeReports(outcome)) out.say(report);
     for (const line of describeSave(outcome)) out.say(line);
     if (outcome.ok) {
-      if (!outcome.production) {
+      if (!outcome.production && !outcome.replaced) {
         out.say(`${(outcome.graphics?.length ?? 1) > 1 ? 'They are' : 'It is'} in Home → Graphics the next time the studio opens (or at once on the link); add ${(outcome.graphics?.length ?? 1) > 1 ? 'them' : 'it'} to a production from there.`);
       }
       return EXIT_OK;

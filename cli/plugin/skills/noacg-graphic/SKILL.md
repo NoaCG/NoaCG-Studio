@@ -164,6 +164,31 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   It adds to an existing rundown at the end only; `--first` is the terminal's.
   It takes no player: its steps name every route, and your report keeps the user's.
 
+## Fixing or changing a graphic you made earlier
+
+When the user asks to fix or change a graphic you saved before ("the strap is cut off", "make the
+bug smaller"), edit the same package folder, validate and inspect it as in steps 3-4, then save it
+as a NEW VERSION of that graphic, never as a new copy:
+
+```
+noacg save ./name-strap --replace <graphic id>
+```
+
+The id is the one the earlier save printed (its `#/graphic/<id>` link, or `id` in `--json`); when
+you no longer have it, ask the user for the graphic's link. One package per `--replace`, without
+`--production`, `--name` or `--folder`: the graphic keeps its id, name, saved entries and folder.
+The productions of the user's own that use it take the new version, every cue with its values,
+layer and place, and the outputs show it when the production is next published (Publish changes,
+or at once when automatic updates are on); a graphic already on air keeps its frame until its next
+Take. Tell the user that. A team production that uses it offers Update in the studio. Not in the
+MCP tool: run it in the terminal.
+
+Refused, nothing saved: the id is not a graphic in their library (another account's, deleted, or
+a production's id), it came from a community pack (its design is locked), the new version is
+another type of graphic, or the key has no "new versions" line (403: run `noacg login` again).
+`no-replace` in `--json`: the deployment cannot save new versions yet, and no copy was made; ask
+before saving it as a new graphic.
+
 ## What the save answered, and what you report
 
 - **Saved, confirmed by reading it back**: report each graphic's link, and the production's

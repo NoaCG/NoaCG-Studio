@@ -14,7 +14,7 @@
 // covers: api/_lib/me/{agentKeys,graphics,graphicShape,communityPacks}.ts, supabase/migrations/0087_community_pack_submit_for.sql
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
-// covers: api/_lib/me/graphicSets.ts, supabase/migrations/0093_agent_graphic_sets.sql
+// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts
 // covers: src/backend/agentPackages.ts, src/components/home/sections/ProductionsSection.tsx, src/app/router.ts
@@ -730,6 +730,43 @@ test.describe('agent access (configured)', () => {
       expect(addedBody.hostedSlug ?? addedBody.outputSlug ?? null, 'still unpublished').toBeNull();
       expect(afterAdd.live, 'no live row: nothing published, taken or on air').toBe(0);
 
+      // A NEW VERSION OF THAT GRAPHIC (#3432): the fixed package saved with `--replace` changes the
+      // graphic in place and its copy in the production. The same cue keeps its values and place, the
+      // library holds no second copy, and nothing is published or live. A key without the line is
+      // refused first.
+      await appendFile(path.join(addPkg, 'css', 'template.css'), '\n.v2-fixed { opacity: 1; }\n');
+      const noUpdate = await noacg(['save', addPkg, '--replace', addedId, '--no-bench', '--json'], { ...env, NOACG_AGENT_KEY: editKey });
+      expect(noUpdate.code).toBe(1);
+      expect(JSON.parse(noUpdate.stdout)).toMatchObject({ ok: false, reason: 'refused' });
+      expect(noUpdate.stdout).toMatch(/may not save new versions of graphics\. Run `noacg login` again/);
+      const updateKey = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update');
+      const replaced = await noacg(['save', addPkg, '--replace', addedId, '--no-bench', '--json'], { ...env, NOACG_AGENT_KEY: updateKey });
+      expect(replaced.code, replaced.stderr).toBe(0);
+      const replaceOutcome = JSON.parse(replaced.stdout) as { ok: boolean; id: string; name: string; replaced: { productions: Array<{ id: string }> } };
+      expect(replaceOutcome).toMatchObject({ ok: true, id: addedId, name: addName });
+      expect(replaceOutcome.replaced.productions.map((p) => p.id)).toEqual([prod.production.id]);
+      const afterReplace = await page.evaluate(async ({ show, graphic }) => {
+        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+        const sb = (await getSupabase())!;
+        const rows = await sb.from('documents').select('id, body').in('id', [show, graphic]);
+        const live = await sb.from('control_shows').select('id').eq('id', show);
+        const by = new Map((rows.data ?? []).map((r) => [r.id as string, r.body as Record<string, unknown>]));
+        return { show: by.get(show)!, graphic: by.get(graphic)!, live: (live.data ?? []).length };
+      }, { show: prod.production.id, graphic: addedId });
+      const replacedShow = afterReplace.show as typeof addedBody;
+      const replacedLib = afterReplace.graphic as { name: string; updatedAt: string; template: { css: string; name: string } };
+      expect(replacedLib.name).toBe(addName);
+      expect(replacedLib.template.css).toContain('.v2-fixed');
+      expect(replacedShow.cues, 'the same cues, with the same values and places').toEqual(addedBody.cues);
+      const copy = replacedShow.graphics[3] as typeof addedPool & { template: { css: string }; savedAt: string; designAt?: string };
+      expect(copy.template.css).toContain('.v2-fixed');
+      expect(copy.layer).toBe(addedPool.layer);
+      expect([copy.savedAt, copy.designAt]).toEqual([replacedLib.updatedAt, replacedLib.updatedAt]);
+      expect(replacedShow.graphics.slice(0, 3), 'the other copies are untouched').toEqual(addedBody.graphics.slice(0, 3));
+      expect(rest(replacedShow as never), 'nothing else of the record moved').toEqual(rest(body as never));
+      expect(afterReplace.live, 'no live row: nothing published, taken or on air').toBe(0);
+      expect(await libraryIds(page, addName), 'no second library copy').toEqual([addedId]);
+
       // The link opens the production, rundown in order with the added cue last, in a fresh signed-in browser.
       const fresh = await browser.newContext();
       await installDoor(fresh);
@@ -841,9 +878,9 @@ test.describe('agent access (configured)', () => {
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
       // The published CLI asks for the production line; this checkout's CLI (before its release) also
-      // for adding to an existing production, in the same consent.
+      // for adding to an existing production and for new versions, in the same consent.
       expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
-      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit')).toBe(true);
+      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit' || s === 'graphics:update')).toBe(true);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
@@ -1177,6 +1214,9 @@ async function mintKey(page: Page, origin: string, name: string, scopes?: string
       await expect(page.getByTestId('agent-consent-permissions')).toContainText('Make new productions with rundowns from the graphics it saves (never publishes or plays them)');
       if (scopes.includes('productions:edit')) {
         await expect(page.getByTestId('agent-consent-permissions')).toContainText('Add the graphics it saves to your productions as new cues, Off (never publishes or plays them)');
+      }
+      if (scopes.includes('graphics:update')) {
+        await expect(page.getByTestId('agent-consent-permissions')).toContainText('Save new versions of graphics in your library; productions using them show the new version when next published (never publishes or plays them)');
       }
       await expect(page.getByTestId('agent-consent-title')).toContainText('to save graphics and productions to your NoaCG account?');
       await shot(page, page.getByTestId('agent-consent'), 'consent-with-productions');
