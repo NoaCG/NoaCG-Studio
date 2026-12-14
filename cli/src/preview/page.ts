@@ -39,10 +39,10 @@ const GROUNDS: Array<{ id: string; label: string; css: string }> = [
   { id: 'black', label: 'Black', css: '#000' },
 ];
 
-/** What a framed package may do that a browser denies a frame from another origin by default. The
- *  NoaCG runtime releases its sound on `unload`, and a graphic with sound plays it on the Take: on
- *  air it is the top document and has both. Without this the console fills with refusals that read
- *  like faults in the graphic. */
+/** What a framed package may do that a browser denies a frame from another origin by default. A
+ *  package exported before #2854 also releases its sound on `unload` (current ones use `pagehide`
+ *  only), and a graphic with sound plays it on the Take. Without this the console fills with
+ *  refusals that read like faults in the graphic. */
 export const FRAME_FEATURES = ['unload', 'autoplay'] as const;
 /** A package's frame runs its scripts and keeps its own origin (the panel and the graphic talk over
  *  a channel of that origin). Everything else a frame can do to the window around it stays off:
