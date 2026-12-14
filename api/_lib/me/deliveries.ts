@@ -104,11 +104,14 @@ export function createDeliveriesHandler(deps: DeliveriesDeps = {}): { fetch(req:
     if (!rows.length) {
       return apiError('not_found', 'Nothing delivered under this id by this credential, in this account.', 404);
     }
-    // An id names one operation (all of its rows), one resource (its row) or the production a set
-    // delivery made (the rows that name it). Keep to one operation
-    // AND one writer: the operation id is client-named, so two keys could share one, and a session
-    // reading it back must not merge their unrelated writes into one receipt.
-    const { operationId, keyId: writer } = rows[0];
+    // An id names one operation (all of its rows), one resource (its row) or a production (the rows
+    // of every delivery that made it or added to it). Answer one operation: the earliest match for
+    // an operation or resource id, the LATEST delivery for a production id, so a graphic added to it
+    // since is what the agent sees (rows come oldest first). Keep to one operation AND one writer:
+    // the operation id is client-named, so two keys could share one, and a session reading it back
+    // must not merge their unrelated writes into one receipt.
+    const byProduction = !rows.some((r) => r.operationId === id || r.resourceId === id);
+    const { operationId, keyId: writer } = byProduction ? rows[rows.length - 1] : rows[0];
     const own = rows.filter((r) => r.operationId === operationId && r.keyId === writer);
     // A set delivered with a production names it on each graphic's row: asked about once.
     const madeProduction = own.find((r) => r.kind === 'graphic' && r.productionId)?.productionId ?? null;

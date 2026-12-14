@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- `noacg status <production id>` now answers the latest delivery into that production, so a
+  graphic you added to it later shows up, marked as added. Until now it answered the delivery that
+  first made the production, and an agent checking by the production's id could report its add as
+  missing. Reading back by the operation id or the graphic's id is unchanged. A save or status that
+  added graphics to an existing production now says so in its first line. Nothing to do.
+
 - `noacg save ./graphic --replace <graphic id>` saves a new version of a graphic already in your
   library instead of a second copy. Until now, fixing a graphic that was in a production meant
   saving a copy, swapping the cue by hand, setting its layer again and deleting the old graphic.
