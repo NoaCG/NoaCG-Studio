@@ -10,7 +10,6 @@ import { expect, type Page } from '@playwright/test';
 const repoFile = (file: string) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
 const readPack = (name: string) => JSON.parse(readFileSync(repoFile(`public/packs/${name}.noacgpack.json`), 'utf8'));
 
-type PackCue = { graphic: string; label: string; values?: Record<string, string>; selection?: unknown };
 
 /** The routine show: an evening news rundown of 18 cues over the newsroom pack's six graphics. */
 export const NEWS = {
@@ -64,24 +63,24 @@ export function electionCandidates() {
 
 /** The election show: the rehearsal pack with 120 candidates and a 60-cue rundown (three standing
  *  cues, then the 57 candidates the night is planned around, district by district). */
-export const ELECTION = { name: 'Election night rehearsal', cues: 60 };
+export const ELECTION = { cues: 60, standing: ['Party totals', 'Count status', 'Headlines'] };
 export const candidateLabel = (p: { name: string; affiliation: string }) => `${p.name}, ${p.affiliation.split(' · ')[1]}`;
+/** The candidates the night is planned around: the first six (101 to 106) of every district, in
+ *  district order, cut to 57 after the three standing cues, so districts 1 to 9 have six planned cues
+ *  each and district 10 has three. The other 63 are in no cue, reachable only through a cue's
+ *  candidate menu. */
+const plannedCandidates = () => electionCandidates().filter((p) => p.candidate <= 106).slice(0, ELECTION.cues - ELECTION.standing.length);
+
+/** The election rundown's labels, in order: what the pack installs and what the walkthrough reads. */
+export const electionLabels = () => [...ELECTION.standing, ...plannedCandidates().map(candidateLabel)];
+
 function electionPack() {
   const pack = readPack('election-rehearsal');
-  const people = electionCandidates();
-  pack.data.external.election.candidates.items = people;
-  const standing: PackCue[] = [
-    { graphic: 'Party totals', label: 'Party totals' },
-    { graphic: 'Count bug', label: 'Count status' },
-    { graphic: 'Ticker', label: 'Headlines' },
-  ];
-  // Every candidate but the last of each district's twelve, and not the 6th: 10 x 10 = 100 is too
-  // many for a planned night, so keep the 57 the night is planned around (the first 6 of each
-  // district, minus three), and leave the other 63 reachable only through a cue's candidate menu.
-  const planned = people.filter((p) => p.candidate <= 106).slice(0, ELECTION.cues - standing.length);
+  pack.data.external.election.candidates.items = electionCandidates();
+  const graphics: Record<string, string> = { 'Party totals': 'Party totals', 'Count status': 'Count bug', Headlines: 'Ticker' };
   pack.cues = [
-    ...standing,
-    ...planned.map((p) => ({ graphic: 'Candidate card', label: candidateLabel(p), selection: { v: 1, recipe: 'candidates', key: [p.district, p.candidate] } })),
+    ...ELECTION.standing.map((label) => ({ graphic: graphics[label], label })),
+    ...plannedCandidates().map((p) => ({ graphic: 'Candidate card', label: candidateLabel(p), selection: { v: 1, recipe: 'candidates', key: [p.district, p.candidate] } })),
   ];
   return pack;
 }
@@ -149,14 +148,13 @@ export async function openSports(page: Page): Promise<void> {
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async (spec) => {
-    const { CATALOG, variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
     const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
     const m = await __noacgImport('/src/model/shows.ts');
     const { withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const { useRouter } = await __noacgImport('/src/app/router.ts');
-    void CATALOG;
     const { show, error } = m.createShowNamedChecked(spec.name);
     if (error) throw new Error(error);
     const names: Record<string, string> = {};

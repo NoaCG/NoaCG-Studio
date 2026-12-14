@@ -20,7 +20,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export interface Counts {
-  presses: number;
   keys: number;
   clicks: number;
   moves: number;
@@ -33,6 +32,8 @@ export interface Counts {
 
 export interface TaskResult extends Counts {
   task: string;
+  /** Keys plus clicks. */
+  presses: number;
   /** Scripted wall clock from the request to the right graphic on air (or to the task's end). */
   wallMs: number;
   /** Keystroke-level estimate for a person, seconds. */
@@ -41,10 +42,9 @@ export interface TaskResult extends Counts {
   slips: string[];
   /** Which of the page's ways the operator took: today's, or a phase A one once it exists. */
   ways: string[];
-  note?: string;
 }
 
-const zero = (): Counts => ({ presses: 0, keys: 0, clicks: 0, moves: 0, travel: 0, scrolls: 0, modelledScrolls: 0, switches: 0, decisions: 0 });
+const zero = (): Counts => ({ keys: 0, clicks: 0, moves: 0, travel: 0, scrolls: 0, modelledScrolls: 0, switches: 0, decisions: 0 });
 export const estimate = (c: Counts) =>
   Math.round((c.keys * 0.28 + c.clicks * 0.2 + c.moves * 1.1 + (c.scrolls + c.modelledScrolls) * 0.2 + c.switches * 0.4 + c.decisions * 1.35) * 10) / 10;
 
@@ -90,21 +90,26 @@ export class Operator {
     this.counts.decisions += n;
   }
 
-  /** Scroll the nearest scrolling box (or the page) until `target` is fully in view. */
+  /** Where the target sits against the box it scrolls in (its nearest scrolling ancestor, or the
+   *  page): -1 above, 1 below, 0 fully in view, and the middle of that box to wheel over. */
+  private where(target: Locator) {
+    return target.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      let scroller: HTMLElement | null = el.parentElement;
+      while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
+      const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
+      const top = Math.max(view.top, 0);
+      const bottom = Math.min(view.bottom, innerHeight);
+      const dir = box.top < top - 1 ? -1 : box.bottom > bottom + 1 ? 1 : 0;
+      return { dir, x: (Math.max(view.left, 0) + Math.min(view.right, innerWidth)) / 2, y: (top + bottom) / 2 };
+    });
+  }
+
+  /** Scroll until `target` is fully in view, a wheel notch at a time over its scrolling box. */
   async reveal(target: Locator) {
     await target.waitFor({ state: 'attached' });
     for (let i = 0; i < 80; i += 1) {
-      const where = await target.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        let scroller: HTMLElement | null = el.parentElement;
-        while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
-        const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
-        const top = Math.max(view.top, 0);
-        const bottom = Math.min(view.bottom, innerHeight);
-        const dir = box.top < top ? -1 : box.bottom > bottom ? 1 : 0;
-        // Wheel over the scroller's own visible middle, or over the page when the page scrolls.
-        return { dir, x: (Math.max(view.left, 0) + Math.min(view.right, innerWidth)) / 2, y: (top + bottom) / 2 };
-      });
+      const where = await this.where(target);
       if (where.dir === 0) return;
       await this.moveTo(where.x, where.y);
       this.counts.scrolls += 1;
@@ -122,45 +127,26 @@ export class Operator {
     const inside = this.mouse && this.mouse.x >= box.x && this.mouse.x <= box.x + box.width && this.mouse.y >= box.y && this.mouse.y <= box.y + box.height;
     if (!inside) await this.moveTo(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
     this.use('mouse');
-    this.counts.presses += 1;
     this.counts.clicks += 1;
     await this.page.mouse.click(this.mouse!.x, this.mouse!.y);
   }
 
   async key(key: string) {
     this.use('keys');
-    this.counts.presses += 1;
     this.counts.keys += 1;
     await this.page.keyboard.press(key);
-  }
-
-  /** Click into a text field and type over what it holds (select all, then the words). */
-  async typeInto(field: Locator, text: string) {
-    await this.click(field);
-    this.use('keys');
-    this.counts.presses += 1 + text.length;
-    this.counts.keys += 1 + text.length;
-    await this.page.keyboard.press('ControlOrMeta+a');
-    await this.page.keyboard.type(text);
   }
 
   /** Type into whatever has focus, one press per character. */
   async typeKeys(text: string) {
     this.use('keys');
-    this.counts.presses += text.length;
     this.counts.keys += text.length;
     await this.page.keyboard.type(text);
   }
 
   /** Is the target fully in view now, so the operator could just point at it? */
   async inView(target: Locator): Promise<boolean> {
-    return target.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      let scroller: HTMLElement | null = el.parentElement;
-      while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
-      const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
-      return box.height > 0 && box.top >= Math.max(view.top, 0) - 1 && box.bottom <= Math.min(view.bottom, innerHeight) + 1;
-    });
+    return (await this.where(target)).dir === 0;
   }
 
   /** Choose from a native drop-down: open, wheel to the option at five a notch, choose. */
@@ -171,19 +157,18 @@ export class Operator {
     if (index < 0) throw new Error('no such option');
     await this.click(select);
     this.counts.modelledScrolls += Math.ceil(Math.abs(index - Math.max(current, 0)) / 5);
-    this.counts.presses += 1;
     this.counts.clicks += 1;
     await select.selectOption({ index });
   }
 
   /** Run one task and keep its counts. `done` is awaited before the clock stops. */
-  async task(task: string, body: (slips: string[]) => Promise<void>, note?: string): Promise<TaskResult> {
+  async task(task: string, body: (slips: string[]) => Promise<void>): Promise<TaskResult> {
     this.counts = zero();
     this.ways = new Set();
     const slips: string[] = [];
     const started = Date.now();
     await body(slips);
-    const result: TaskResult = { task, ...this.counts, wallMs: Date.now() - started, estimateS: estimate(this.counts), slips, ways: [...this.ways].length ? [...this.ways] : ['today'], ...(note ? { note } : {}) };
+    const result: TaskResult = { task, presses: this.counts.keys + this.counts.clicks, ...this.counts, wallMs: Date.now() - started, estimateS: estimate(this.counts), slips, ways: this.ways.size ? [...this.ways] : ['today'] };
     this.results.push(result);
     return result;
   }

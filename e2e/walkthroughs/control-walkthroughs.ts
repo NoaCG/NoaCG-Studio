@@ -24,8 +24,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { settleDurableWrites, awaitDurableReady } from '../_durable';
 import { Operator, expectDown, expectUp, rowOf, selectOf, selectedLabel, type TaskResult } from './_operator';
-import { ELECTION, NEWS, SPORTS, candidateLabel, electionCandidates, openElection, openNews, openSports } from './_shows';
+import { NEWS, SPORTS, electionCandidates, electionLabels, openElection, openNews, openSports } from './_shows';
 
 const OUT = process.env.WALKTHROUGH_OUT ?? fileURLToPath(new URL('../../walkthrough-output/', import.meta.url));
 const SIZES = [
@@ -53,6 +54,8 @@ interface Run {
   rowsInView: string;
 }
 const runs: Run[] = [];
+/** How many walkthrough tests this file declares: a receipt is complete when each wrote its part. */
+let declared = 0;
 
 test.beforeEach(async ({ page }) => {
   const consent = page.getByTestId('analytics-consent');
@@ -66,13 +69,15 @@ const findBox = (page: Page) => page.getByTestId('rundown-find');
 const blockOut = (page: Page, graphic: string) => page.locator(`[data-testid="live-block"][data-graphic="${graphic}"]`).getByTestId('live-block-out');
 const offered = async (locator: Locator) => (await locator.count()) > 0;
 
-/** A set-up act, uncounted: pin a cue from its ⋯ menu where the page offers "Pin cue". */
-async function pinCue(page: Page, label: string): Promise<void> {
+/** A set-up act, uncounted: pin a cue from its ⋯ menu. Says whether the page offered "Pin cue". */
+async function pinCue(page: Page, label: string): Promise<boolean> {
   await rowOf(page, label).getByTestId('cue-menu').click();
   const item = page.getByRole('menuitem', { name: /^Pin cue$/ });
-  if (await item.count()) await item.click();
+  const offeredHere = (await item.count()) > 0;
+  if (offeredHere) await item.click();
   else await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
+  return offeredHere;
 }
 
 // ── The operator's moves ─────────────────────────────────────────────────────────────────────
@@ -149,21 +154,16 @@ async function back(op: Operator, page: Page, plan: Plan, slips: string[], query
   plan.left = false;
 }
 
-/** Walk the rundown in order: Down and Space, or point and Take. */
+/** Walk the rundown in order: Down and Space, or point and Take. FOCUS: a clicked row leaves its
+ *  select button focused, and the playout keys take Space from there (measured: Space on a focused
+ *  row airs it), so the keyboard operator's Space is the page's Take, not the button's. */
 async function runInOrder(op: Operator, page: Page, labels: readonly string[]) {
   op.decide();
-  await op.click(selectOf(page, labels[0]));
-  if (op.pointerOnly) await op.click(page.getByTestId('verb-take'));
-  else await op.key(' ');
-  await expectUp(page, labels[0]);
-  for (const label of labels.slice(1)) {
-    if (op.pointerOnly) {
-      await op.click(selectOf(page, label));
-      await op.click(page.getByTestId('verb-take'));
-    } else {
-      await op.key('ArrowDown');
-      await op.key(' ');
-    }
+  for (const [i, label] of labels.entries()) {
+    if (i === 0 || op.pointerOnly) await op.click(selectOf(page, label));
+    else await op.key('ArrowDown');
+    if (op.pointerOnly) await op.click(page.getByTestId('verb-take'));
+    else await op.key(' ');
     await expectUp(page, label);
   }
 }
@@ -177,7 +177,10 @@ async function begin(page: Page, size: Size, who: Who) {
 
 /** The second operator comes to a production somebody else set up: a cold open of the same page. */
 async function handOver(page: Page) {
+  // The set-up's writes (the import, any pins) land on disk before the page is torn down.
+  await settleDurableWrites(page);
   await page.reload();
+  await awaitDurableReady(page);
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('select-cue').first()).toBeVisible();
 }
@@ -231,6 +234,7 @@ const PLANNED_STRAP = 'Strap: Jari Laine, doctor';
 const NEWS_INTERRUPT = 'Strap: Liisa Korhonen, meteorologist';
 for (const size of SIZES) {
   for (const who of WHO) {
+    declared += 1;
     test(`routine rundown, ${size.width}x${size.height}, ${who}`, async ({ page }, info) => {
       const op = await begin(page, size, who);
       await openNews(page, info.outputDir);
@@ -260,18 +264,15 @@ for (const size of SIZES) {
 // ── The election night ───────────────────────────────────────────────────────────────────────
 
 const people = electionCandidates();
-const electionCues = () => {
-  const standing = ['Party totals', 'Count status', 'Headlines'];
-  return [...standing, ...people.filter((p) => p.candidate <= 106).slice(0, ELECTION.cues - standing.length).map(candidateLabel)];
-};
 for (const size of SIZES) {
   for (const who of WHO) {
+    declared += 1;
     test(`election night, ${size.width}x${size.height}, ${who}`, async ({ page }, info) => {
       const op = await begin(page, size, who);
       await openElection(page, info.outputDir);
       await pinCue(page, 'Count status');
       if (who === 'second operator') await handOver(page);
-      const cues = electionCues();
+      const cues = electionLabels();
       // On air before the walk: the party totals and the count bug, as for the whole night.
       await prepareUp(page, 'Party totals');
       await prepareUp(page, 'Count status');
@@ -297,22 +298,16 @@ for (const size of SIZES) {
         // Today the only way is a candidate cue's menu: the planned cue is the one selected.
         await op.choose(pick, (t) => t.includes(stranger.name) && t.includes('05 109'));
         await expect(page.locator('.pd-cue.selected .pd-cue-label strong')).not.toHaveText(planned);
-        const label = (await page.locator('.pd-cue.selected .pd-cue-label strong').innerText()).trim();
-        if (op.pointerOnly) await op.click(page.getByTestId('verb-take'));
-        else {
-          await op.key(' ');
-          // Space belongs to the menu while focus is in it: it takes nothing, and the operator
-          // reaches for Take.
-          const took = await expectUp(page, label, 1_500).then(
-            () => true,
-            () => false,
-          );
-          if (!took) {
-            slips.push('Space took nothing: focus was still in the candidate menu');
-            op.decide();
-            await op.click(page.getByTestId('verb-take'));
-          }
+        const label = (await selectedLabel(page))!;
+        // Space belongs to a field while focus is in it (src/components/playoutKeys.ts `typingInto`):
+        // pressed in the menu it takes nothing, and the keyboard operator reaches for Take.
+        const inMenu = await pick.evaluate((el) => el === document.activeElement);
+        if (!op.pointerOnly) await op.key(' ');
+        if (!op.pointerOnly && inMenu) {
+          slips.push('Space took nothing: focus was still in the candidate menu');
+          op.decide();
         }
+        if (op.pointerOnly || inMenu) await op.click(page.getByTestId('verb-take'));
         await expectUp(page, label);
         if (label !== planned) slips.push(`the planned cue ${planned} was rewritten to ${label} to air them`);
       });
@@ -327,7 +322,7 @@ for (const size of SIZES) {
           op.decide();
           await op.choose(pick, (t) => t === original);
         }
-        const label = (await page.locator('.pd-cue.selected .pd-cue-label strong').innerText()).trim();
+        const label = (await selectedLabel(page))!;
         if (label !== planned) slips.push(`the planned cue is now called ${label}, not ${planned}`);
         plan.planned = label;
         plan.left = false;
@@ -350,6 +345,7 @@ const SPONSOR = 'Sponsor: first half';
 const HALFTIME = 'Halftime stats';
 for (const size of SIZES) {
   for (const who of WHO) {
+    declared += 1;
     test(`sports show, ${size.width}x${size.height}, ${who}`, async ({ page }) => {
       const op = await begin(page, size, who);
       await openSports(page);
@@ -407,11 +403,13 @@ interface Capacity {
 }
 const capacity: Capacity[] = [];
 for (const size of SIZES) {
+  declared += 1;
   test(`pin strip capacity, ${size.width}x${size.height}`, async ({ page }, info) => {
     await page.setViewportSize(size);
     await openElection(page, info.outputDir);
     // More one-press moments than the gate allows: the standing cues and thirteen candidates.
-    for (const label of electionCues().slice(0, CAPACITY)) await pinCue(page, label);
+    // Today's page offers no "Pin cue": the first menu says so, and the rest are not opened.
+    for (const label of electionLabels().slice(0, CAPACITY)) if (!(await pinCue(page, label))) break;
     const pinned = await page.getByTestId('pin-strip').getByTestId('pin-chip').count();
     await page.getByTestId('select-cue').nth(10).click();
     const { fold: read } = await fold(page, { Take: COMMON.Take, Out: COMMON.Out, ...(await strip(page)) });
@@ -424,6 +422,9 @@ for (const size of SIZES) {
 test.afterAll(async ({ browser }) => {
   if (!runs.length && !capacity.length) return;
   mkdirSync(OUT, { recursive: true });
+  // A failed test restarts the worker, whose own afterAll would write a partial receipt over the
+  // first one: only a complete run writes the receipt.
+  const name = runs.length + capacity.length === declared ? 'receipt' : 'receipt-incomplete';
   let revision = 'unknown';
   try {
     revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -433,8 +434,8 @@ test.afterAll(async ({ browser }) => {
   const order = (r: Run) => `${r.show}|${r.size === '1366x768' ? 0 : 1}|${r.operator}`;
   runs.sort((a, b) => order(a).localeCompare(order(b)));
   const meta = { revision, date: new Date().toISOString().slice(0, 10), browser: `Chromium ${browser.version()}`, script: 'e2e/walkthroughs/control-walkthroughs.ts' };
-  writeFileSync(`${OUT}/receipt.json`, `${JSON.stringify({ ...meta, runs, capacity }, null, 2)}\n`);
-  writeFileSync(`${OUT}/receipt.md`, markdown(meta, runs, capacity));
+  writeFileSync(`${OUT}/${name}.json`, `${JSON.stringify({ ...meta, runs, capacity }, null, 2)}\n`);
+  writeFileSync(`${OUT}/${name}.md`, markdown(meta, runs, capacity));
 });
 
 function markdown(meta: { revision: string; date: string; browser: string; script: string }, all: Run[], caps: Capacity[]): string {
