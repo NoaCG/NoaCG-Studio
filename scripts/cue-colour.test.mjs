@@ -22,23 +22,23 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 test('the most specific colour wins: cue, then graphic, then channel', () => {
   const channel = routeColor({ 'channel:2': '#222222' }, 2);
   assert.equal(channel, '#222222');
-  assert.equal(cueColor({ accentColor: '#111111' }, '#333333', channel), '#111111');
-  assert.equal(cueColor({}, '#333333', channel), '#333333');
-  assert.equal(cueColor({}, undefined, channel), '#222222');
+  assert.equal(cueColor('#111111', '#333333', channel), '#111111');
+  assert.equal(cueColor(undefined, '#333333', channel), '#333333');
+  assert.equal(cueColor(undefined, undefined, channel), '#222222');
   // An unreadable value at a level is no colour: the next level shows.
-  assert.equal(cueColor({ accentColor: 'red' }, 'nope', channel), '#222222');
-  assert.equal(cueColor({ accentColor: '#ABCDEF' }, undefined, channel), '#abcdef');
+  assert.equal(cueColor('red', 'nope', channel), '#222222');
+  assert.equal(cueColor('#ABCDEF', undefined, channel), '#abcdef');
 });
 
 test('an old production reads exactly as before: cue colour, then route colour', () => {
   // No graphicColors at all, as every production saved before #2302.
   const old = { rundownColors: { output: '#445566', 'channel:1': '#778899' } };
-  assert.equal(cueColor({}, undefined, routeColor(old.rundownColors)), '#445566');
-  assert.equal(cueColor({}, undefined, routeColor(old.rundownColors, 1)), '#778899');
-  assert.equal(cueColor({ accentColor: '#010203' }, undefined, routeColor(old.rundownColors)), '#010203');
+  assert.equal(cueColor(undefined, undefined, routeColor(old.rundownColors)), '#445566');
+  assert.equal(cueColor(undefined, undefined, routeColor(old.rundownColors, 1)), '#778899');
+  assert.equal(cueColor('#010203', undefined, routeColor(old.rundownColors)), '#010203');
   // And with nothing set, the built-in channel tones.
-  assert.equal(cueColor({}, undefined, routeColor(undefined)), '#7dd3fc');
-  assert.equal(cueColor({}, undefined, routeColor(undefined, 2)), '#c4b5fd');
+  assert.equal(cueColor(undefined, undefined, routeColor(undefined)), '#7dd3fc');
+  assert.equal(cueColor(undefined, undefined, routeColor(undefined, 2)), '#c4b5fd');
 });
 
 test('NoaCG graphics follow their server channel\'s own colour, and read as before without one', () => {
@@ -116,10 +116,10 @@ test('a graphic colour is set and reset, and goes with its graphic', async () =>
     store.setGraphicColor(show.id, bugAgain.id, '#00aa00');
     const record = read(store, show.id);
     const cue = record.cues.find((c) => c.sourceId === bugAgain.id);
-    assert.equal(cueColor(cue, record.graphicColors[cue.sourceId], routeColor(record.rundownColors)), '#00aa00');
+    assert.equal(cueColor(cue.accentColor, record.graphicColors[cue.sourceId], routeColor(record.rundownColors)), '#00aa00');
     store.setCueAccentColor(show.id, cue.id, '#0000aa');
     const cued = read(store, show.id);
-    assert.equal(cueColor(cued.cues.find((c) => c.id === cue.id), cued.graphicColors[cue.sourceId], routeColor(cued.rundownColors)), '#0000aa');
+    assert.equal(cueColor(cued.cues.find((c) => c.id === cue.id).accentColor, cued.graphicColors[cue.sourceId], routeColor(cued.rundownColors)), '#0000aa');
   });
 });
 
@@ -135,7 +135,7 @@ test('a pasted copy wears its graphic colour, since it is a cue of the same grap
     const pasted = store.pasteCopies(record, clip, { after: record.cues[0].id }, () => `copy-${++n}`);
     assert.ok(!('refused' in pasted), pasted.refused);
     const copy = pasted.cues.find((c) => c.id === 'copy-1');
-    assert.equal(cueColor(copy, record.graphicColors[copy.sourceId], routeColor(record.rundownColors)), '#123456');
+    assert.equal(cueColor(copy.accentColor, record.graphicColors[copy.sourceId], routeColor(record.rundownColors)), '#123456');
   });
 });
 

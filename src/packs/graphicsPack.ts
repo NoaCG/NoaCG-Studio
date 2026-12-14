@@ -286,7 +286,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     seenNames.add(graphicName);
     const layerNum = Number(entry.layer);
     const color = accentColor(entry.accentColor);
-    const layer = {
+    // Its playout intent: the layer it installs on and the colour of its cues.
+    const intent = {
       ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
       ...(color ? { accentColor: color } : {}),
     };
@@ -295,7 +296,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     if (entry.recipe !== undefined) {
       const recipe = parseRecipe(entry.recipe);
       if (!recipe) return { pack: null, error: `“${graphicName}” has a recipe without a graphic type and a design.` };
-      graphics.push({ template: recipeStub(graphicName), recipe, ...layer, cues });
+      graphics.push({ template: recipeStub(graphicName), recipe, ...intent, cues });
       continue;
     }
 
@@ -314,7 +315,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         html: '', css: '', js: '', fields: [], settings: { ...DEFAULT_SETTINGS, description: graphicName },
         assets: packAssets(entry.assets), layers: [], ...(ograf ? { ograf } : {}), foreign: entry.foreign as SpxTemplate['foreign'],
       };
-      graphics.push({ template, ...layer, cues });
+      graphics.push({ template, ...intent, cues });
       continue;
     }
     const html = asString(entry.html);
@@ -356,7 +357,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(stamp ? { fromPack: stamp } : {}),
       ...(origin ? { origin } : {}),
       ...(entry.sounds ? { sounds: { ...entry.sounds as ProductionSounds, assets: (entry.sounds as ProductionSounds).assets.map(a=>{ const {storageKey:_cloud,...ref}=a; return ref; }) } } : {}),
-      ...layer,
+      ...intent,
       cues,
     });
   }
