@@ -1241,6 +1241,20 @@ test('what other cues keep of their own place and size, member by member (issue 
   assert.equal(A.keptWords([{ v: 1, place: 'bl' }, { v: 1, scale: 0.9 }]), '2 cues keep their own place or size');
 });
 
+test('what other cues keep of their own type and colour (issue #3496)', () => {
+  assert.deepEqual(A.ownStyle(undefined), []);
+  assert.deepEqual(A.ownStyle({ v: 1, place: 'bl', scale: 0.9 }), [], 'a place of its own keeps no type or colour');
+  assert.deepEqual(A.ownStyle({ v: 1, vars: { accent: '#ff0000' } }), ['colour']);
+  assert.deepEqual(A.ownStyle({ v: 1, vars: { accent: '' }, keepStyle: true }), ['colour'], 'an "as designed" accent masks the default too');
+  assert.deepEqual(A.ownStyle({ v: 1, vars: { 'display-weight': '700' } }), ['typeface']);
+  assert.deepEqual(A.ownStyle({ v: 1, font: { fontId: 'inter' }, vars: { accent: '#ff0000' } }), ['typeface', 'colour']);
+  assert.deepEqual(A.ownStyle({ v: 99 }), ['typeface', 'colour'], 'a later version keeps what it holds');
+  assert.equal(A.keptStyleWords([undefined, { v: 1, scale: 0.9 }]), '');
+  assert.equal(A.keptStyleWords([undefined, { v: 1, vars: { accent: '#ff0000' } }]), '1 cue keeps its own colour');
+  assert.equal(A.keptStyleWords([{ v: 1, font: 'designed', vars: { accent: '' } }]), '1 cue keeps its own typeface and colour');
+  assert.equal(A.keptStyleWords([{ v: 1, font: { fontId: 'inter' } }, { v: 1, vars: { accent: '#ff0000' } }]), '2 cues keep their own typeface or colour');
+});
+
 test('each part of the block decides its own scope: place and size, type and colour (issue #3442)', () => {
   const none = { place: false, style: false };
   const colour = { v: 1, vars: { accent: '#ff0000' } };
