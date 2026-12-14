@@ -303,6 +303,11 @@ test('a scene move already stored, or no longer one against the stored row, writ
   // Scorebug is in a stored scene already: moving it is not additive, so it is not written here.
   assert.equal((await planAdditive({ ...before, added: [], moved: [{ ...moved, name: 'Scorebug', scenes: ['scene-new'] }], cues: [], uploader: 'u1' })).kind, 'nothing');
   assert.equal((await planAdditive({ ...before, added: [], moved: [{ ...moved, scenes: ['scene-new'] }], cues: [], uploader: 'u1' })).kind, 'nothing');
+  // A refused new graphic does not hold a move back: the move alone passes, and is written alone
+  // (control/publishNewGraphics.ts writes it and keeps the new graphic's reason).
+  const big = await added('Wide', { spec: { resolution: { width: 3840, height: 2160 } } });
+  assert.deepEqual(await additiveRefusal(before.output, [big], 'u1', [moved]), { kind: 'refused', reason: BIGGER_STAGE });
+  assert.equal(await additiveRefusal(before.output, [], 'u1', [moved]), null);
   // Any write makes the writer the audio owner: another account's sounds hold the move too.
   const owned = await stored();
   owned.output.soundAssets = [{ hash: 'h0', name: 'old', storageKey: 'u2/audio-h0' }];

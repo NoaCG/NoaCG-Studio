@@ -62,18 +62,22 @@ export async function publishNewGraphics(
   const current = (): NewGraphicsResult => ({ kind: 'current', ...(stored ? { ver: stored, scenes: { before: storedScenes, after: storedScenes } } : {}) });
   if (stored && !names.size && !moved.length) return current();
   const library = loadGraphics();
-  const fresh = show.graphics.filter((g) => names.has(g.name));
+  let fresh = show.graphics.filter((g) => names.has(g.name));
   let built: OutputGraphicSpec[];
+  // Why the new graphics are refused while the scene moves go out alone: said as the outcome, so it
+  // holds until they change, as any refusal does.
+  let held: string | null = null;
   try {
     assertProductionGate(fresh, library, 'publish');
     // A stranger's package is checked against its record here (`foreignSpec`), by the same gate.
     built = await Promise.all(fresh.map((g) => graphicSpec(g, templateForSavedGraphic(g, library))));
   } catch (e) {
-    if (e instanceof ProductionGateError) {
-      const first = e.failures[0];
-      return { kind: 'refused', reason: first?.errors[0]?.message.replace(/\.$/, '') ?? 'it does not pass the checks' };
-    }
-    throw e;
+    if (!(e instanceof ProductionGateError)) throw e;
+    const reason = e.failures[0]?.errors[0]?.message.replace(/\.$/, '') ?? 'it does not pass the checks';
+    if (!moved.length) return { kind: 'refused', reason };
+    held = reason;
+    fresh = [];
+    built = [];
   }
   const panels = buildPanelSpec({ ...show, graphics: fresh }, library);
   const added: AddedGraphic[] = [];
@@ -99,8 +103,14 @@ export async function publishNewGraphics(
   };
   const uploader = await signedIn();
   if (!uploader) return { kind: 'transient', reason: 'this page is not signed in' };
-  const early = await additiveRefusal(row.output, added, uploader, moved);
-  if (early?.kind === 'nothing') return current();
+  let early = await additiveRefusal(row.output, added, uploader, moved);
+  // A refused new graphic does not hold back a scene move that is additive on its own.
+  if (early?.kind === 'refused' && added.length && moved.length && !(await additiveRefusal(row.output, [], uploader, moved))) {
+    held = early.reason;
+    added.splice(0);
+    early = null;
+  }
+  if (early?.kind === 'nothing') return held ? { kind: 'refused', reason: held } : current();
   if (early) return early;
   // New sounds uploaded under this account's key; the manifest carries the keys, as a full publish's.
   const uploaded = await uploadSounds(added.map((a) => a.spec), publishAudio);
@@ -132,7 +142,9 @@ export async function publishNewGraphics(
   notePublishedBoxes(show.id, plan.ver, plan.output.cues);
   // The record this publication now matches, when adding was its only change since the last one. A
   // scene move also moved its cue in the rundown, which only Publish changes sends.
-  return { kind: 'published', ver: plan.ver, output: plan.output, record: moved.length ? null : recordAfterAdd(show, names), ...(plan.scenes ? { scenes: plan.scenes } : {}) };
+  const written = { ver: plan.ver, output: plan.output, record: moved.length ? null : recordAfterAdd(show, names), ...(plan.scenes ? { scenes: plan.scenes } : {}) };
+  // The moves went out; refused new graphics stay said until they change.
+  return held ? { kind: 'refused', reason: held, ...written } : { kind: 'published', ...written };
 }
 
 function outcomeOf(e: unknown): NewGraphicsResult {

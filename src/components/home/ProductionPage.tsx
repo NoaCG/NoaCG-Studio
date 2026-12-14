@@ -1441,6 +1441,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** Graphics the published payload does not carry, so the outputs cannot play them yet (studio
    *  session, 2026-11-23): the status names them and their cues are marked in the rundown. */
   const notOnOutputs = show && publishedStamp?.g && !autoPublish.active ? newGraphicNames(show.graphics.map((g) => g.name), publishedStamp.g) : null;
+  /** Published graphics put into a published OBS scene (#3528): read against the scenes the page
+   *  knows are published, and again against the stored row by the attempt. */
+  const publishedG = publishedStamp?.g;
+  const sceneMoves = useMemo(
+    () => (show && hostedSlug && publishedScenes && publishedG && !autoPublish.active ? sceneAdditions(obsScenesOf(show), publishedScenes, publishedG) : null),
+    [show, hostedSlug, publishedScenes, publishedG, autoPublish.active],
+  );
   /** The join of an add that put a graphic in an OBS scene, run once the page has drawn the add's
    *  stamp: a Take sent before that would still find the graphic "not on the outputs yet". */
   const [addedJoins, setAddedJoins] = useState<{ showId: string; version: PayloadVersion; scenes: SceneChange }[]>([]);
@@ -1454,9 +1461,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // and a page whose publisher does not run yet keeps Publish changes (live-publishing G3 section 8).
     enabled: !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     names: notOnOutputs,
-    // A published graphic put into a published OBS scene (#3528): read against the scenes the page
-    // knows are published, and again against the stored row by the attempt.
-    moves: show && hostedSlug && publishedScenes && publishedStamp?.g && !autoPublish.active ? sceneAdditions(obsScenesOf(show), publishedScenes, publishedStamp.g) : null,
+    moves: sceneMoves,
     // A readiness run waits for the outputs to settle on the version it read: a publish in between
     // would move them off it and the run would wait out its time, so the add waits for the run.
     busy: () => publishing || prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing' || !!autoPublish.view?.running,
@@ -1494,7 +1499,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const addsWhileSigningIn = !!hostedSlug && autoPublish.switchOn !== true && backendConfigured && authoringAllowed && (authStatus === 'loading' || (authStatus === 'signed-in' && autoPublish.switchOn === null));
   const newGraphicsAdds = newGraphics.enabled ? { refusal: newGraphics.refusal } : addsWhileSigningIn ? { refusal: null } : null;
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
-  const requiresPreparation = publishChangesDue(publishDue, !!newGraphicsAdds && !newGraphicsAdds.refusal);
+  const addsByItself = !!newGraphicsAdds && !newGraphicsAdds.refusal;
+  // A scene move this page cannot send by itself is Publish changes' to send, as a new graphic is.
+  const requiresPreparation = publishChangesDue(publishDue, addsByItself) || (!!sceneMoves?.length && !addsByItself);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
   const relevanceSettings = loadPlayoutSettings();
   const casparTarget = casparOutputTarget(relevanceSettings);
