@@ -438,6 +438,9 @@ export interface SceneReport {
   obs?: 'program' | 'preview' | 'hidden';
   last?: string;
   seen?: string[];
+  /** The scope it holds (model/obsScenes.ts `sceneScopeDigest`, #3541). Absent from a link built
+   *  before it. */
+  k?: string;
 }
 
 /** OBS scene names a scene report carries at most, the first ones seen (OS3 M5): the link, its
@@ -465,6 +468,7 @@ export function readSceneReport(value: unknown): SceneReport | undefined {
     ...(r.obs === 'program' || r.obs === 'preview' || r.obs === 'hidden' ? { obs: r.obs } : {}),
     ...(typeof r.last === 'string' ? { last: r.last.slice(0, 80) } : {}),
     ...(seen.length > 0 ? { seen } : {}),
+    ...(typeof r.k === 'string' ? { k: r.k.slice(0, 16) } : {}),
   };
 }
 

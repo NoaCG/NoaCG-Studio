@@ -342,7 +342,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useCopyAdoption } from './useCopyAdoption';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
-import { clockWords, unwatchedOutputs, type HeldVersion, type ReadyStamp } from '../../control/readiness';
+import { clockWords, sceneScopeBehind, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
 import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepareLive';
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
@@ -1346,6 +1346,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  publish's. The multiview draws a scene from these, never from saved membership. Null until known. */
   const [publishedScenes, setPublishedScenes] = useState<ObsScene[] | null>(null);
   const publishedVer = useMemo<HeldVersion | null>(() => (hostedSlug && publishedStamp ? { n: publishedStamp.n, h: publishedStamp.h } : null), [hostedSlug, publishedStamp]);
+  /** The published scenes with the version this page holds: set together, by its resolve and its own
+   *  publishes, so only a reading of that version judges a scene link's scope by them. */
+  const publishedScenesAt = useMemo<PublishedScenes | null>(() => (publishedVer && publishedScenes ? { v: publishedVer, list: publishedScenes } : null), [publishedVer, publishedScenes]);
   /** Changed since the last publish: the record itself, or what the outputs would render (a graphic
    *  edited in the library, which never touches the record) - usePublishDrift. */
   const authoringAllowed = useAccountAuthoring();
@@ -1588,6 +1591,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     published: publishedVer,
     expected: expectedOutputs,
     stamp: readyStamp,
+    scenes: publishedScenesAt,
     onForget: forgetOutput,
   });
   /** WHAT THIS PAGE HAS SEEN THE PUBLISHED OUTPUT RUN, for the own-reader gate (C6): the payload's
@@ -1595,8 +1599,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  per-graphic replacement report, `chg.w`). */
   // An output that reports anything still pending (preparing, failed, waiting for clear), or that
   // holds another version than the published one, has not taken it wholly.
+  // A scene link that missed a scene-only publish holds the same graphics in another scope (#3541).
   const outputsBehind = livePresence.peers.some(
-    (p) => p.kind === 'output' && !!p.ready && (!!p.ready.chg || (!!publishedVer && p.ready.v?.h !== publishedVer.h)),
+    (p) => p.kind === 'output' && !!p.ready && (!!p.ready.chg || (!!publishedVer && p.ready.v?.h !== publishedVer.h) || sceneScopeBehind(p, publishedVer, publishedScenesAt)),
   );
   // A stop recorded on the production (`ownReaderStops`, by whichever browser published it) holds
   // here too: this browser may never have seen the reader the output still runs.
@@ -5213,7 +5218,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  outputs they speak for, which leave the generic Outputs list. */
   const scenePresence = sceneWatchJoined ? 'joined' : livePresence.status === 'joined' ? 'joining' : livePresence.status;
   const scenePanel = show.obsScenes
-    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, now })
+    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, publishedScenes: publishedScenesAt, now })
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.

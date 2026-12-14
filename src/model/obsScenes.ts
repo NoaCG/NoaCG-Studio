@@ -10,6 +10,7 @@ import { readShowProfile, withGraphicArrange } from './profile.ts';
 import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
+import { contentHash } from './contentHash.ts';
 
 /** One scene as a publish carries it: the graphics are pool graphic names (the wire key). The two
  *  optional fields are additive (obs-scene-operations "Compatibility"): a reader that predates them
@@ -22,6 +23,13 @@ export interface ObsScene {
   shared?: true;
   /** Its graphics whose role is on demand (AC-8), in its order; the others are base. */
   onDemand?: string[];
+}
+
+/** What a scene link holds, as one short word (#3541): its graphics as a set, so the order a scene
+ *  lists them in and a name listed twice say nothing. A scene link reports it, and the operator's
+ *  page reads it against the published scene's. */
+export function sceneScopeDigest(graphics: Iterable<string>): string {
+  return contentHash([...new Set(graphics)].sort().join('\n'));
 }
 
 /** A scene graphic's role (AC-8, D4): on demand only when it says so; anything else is base. */

@@ -41,6 +41,12 @@ const V12 = { n: 12, h: 'aaaa' };
 const V13 = { n: 13, h: 'bbbb' };
 const entry = (ready, over = {}) => ({ kind: 'output', id: 'o1', engine: 'OBS', build: 'x', proto: 2, surface: 'output', log: true, cmd: null, at: 1, ready, ...over });
 
+test('#3541: under a request, an output on an older number of the same graphics has not settled', () => {
+  const sameH = { n: 13, h: 'aaaa' };
+  assert.equal(outputSettled(entry({ n: 4, of: 4, v: V12, is: [] }, { scene: { id: 'desk', known: true } }), sameH, null, 'r1'), false, 'missed the scene move');
+  assert.equal(outputSettled(entry({ n: 4, of: 4, v: sameH, is: [] }, { scene: { id: 'desk', known: true } }), sameH, null, 'r1'), true);
+});
+
 test('an output has finished preparing when it is ready on the target, or its change failed or waits for air', () => {
   assert.equal(outputSettled(entry({ n: 4, of: 4, v: V13, is: [] }), V13, null), true);
   assert.equal(outputSettled(entry({ n: 3, of: 4, v: V13, is: [] }), V13, null), false, 'still loading');

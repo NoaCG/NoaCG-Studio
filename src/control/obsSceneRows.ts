@@ -4,7 +4,7 @@
 // it in Node against an oracle written from the Rules.
 
 import { SCENE_SEEN_MAX, sceneLinkName, type LiveEntry, type LivePresenceStatus } from './livePath';
-import { NOT_ANSWERING_MS, TONE_RANK, ageWords, oneEntryPerOutput, presentLine, type ExpectedOutput, type HeldVersion, type ReadyTone } from './readiness';
+import { NOT_ANSWERING_MS, TONE_RANK, ageWords, oneEntryPerOutput, presentLine, type ExpectedOutput, type HeldVersion, type PublishedScenes, type ReadyTone } from './readiness';
 
 /** A scene as the rows need it (model/obsScenes.ts `ObsScene`). */
 export interface RowScene {
@@ -123,6 +123,9 @@ export function sceneRows(input: {
   watch: SceneWatch;
   expected: readonly ExpectedOutput[];
   published: HeldVersion | null;
+  /** The published scenes with their version, so a link that missed a scene-only publish reads
+   *  behind here as on the Outputs list (readiness.ts `sceneScopeBehind`). */
+  publishedScenes?: PublishedScenes | null;
   now: number;
 }): { rows: SceneRow[]; claimed: Set<string> } {
   const { scenes, watch, now } = input;
@@ -175,7 +178,7 @@ export function sceneRows(input: {
     /** One loaded link's line: its READY words, or Publish to load. */
     const linkLine = (link: LiveEntry): { tone: ReadyTone; state: string; detail: string[] } => {
       if (!link.scene?.known) return { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] };
-      const line = presentLine(link, scene.name, input.published);
+      const line = presentLine(link, scene.name, input.published, input.publishedScenes);
       return { tone: line.tone, state: line.state === 'Ready for playout' ? 'Ready, connected' : line.state, detail: line.detail };
     };
     if (here.length > 1 && scene.shared) {

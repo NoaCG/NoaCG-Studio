@@ -20,6 +20,7 @@ const {
 } = await import('../src/control/readiness.ts');
 const { loadReadyMemory, saveReadyMemory } = await import('../src/model/readyMemory.ts');
 const { stampPayload, changedGraphics, readPayloadVersion, versionLabel } = await import('../src/control/payloadVersion.ts');
+const sceneDigests = await import('../src/model/obsScenes.ts');
 
 const ok = { done: true, error: null, silent: false, fontsFailed: [], fontsLoading: [], imagesBroken: [] };
 const V12 = { n: 12, h: 'aaaa' };
@@ -179,6 +180,44 @@ test('the stamp crowns an all-ready summary only while it is of the published ve
   assert.equal(read({ stamp }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
   assert.equal(read({ stamp: { ...stamp, warnings: 1 } }).summary.label, '● Ready for playout · 1 of 1 output');
   assert.equal(read({ stamp: { ...stamp, v: { n: 11, h: 'old' } } }).summary.label, '● Ready for playout · 1 of 1 output');
+});
+
+test('#3541: a scene link that missed a scene-only publish reads behind where its scope differs', () => {
+  const { sceneScopeDigest } = sceneDigests;
+  // v13 moved the Bug into the Desk scene: the same graphics (same h), another membership.
+  const V13same = { n: 13, h: 'aaaa' };
+  const scenes = { v: V13same, list: [{ id: 'desk', name: 'Desk', graphics: ['Strap', 'Bug'] }] };
+  const missed = output({ scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [missed] }).summary.label, '▲ Behind: showing v12');
+  // The same membership, in any order: nothing it plays differs.
+  const same = output({ scene: { id: 'desk', known: true, k: sceneScopeDigest(['Bug', 'Strap']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [same] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // A link of a build before the scope report cannot say: on an older number it reads behind.
+  assert.equal(read({ published: V13same, scenes, peers: [output({ scene: { id: 'desk', known: true } })] }).summary.label, '▲ Behind: showing v12');
+  // A scene the publish added: the link held nothing, and it now has graphics.
+  const added = output({ scene: { id: 'desk', known: false, k: sceneScopeDigest([]) } });
+  assert.equal(read({ published: V13same, scenes, peers: [added] }).summary.label, '▲ Behind: showing v12');
+  // A full-program output whose graphics did not change stays current.
+  assert.equal(read({ published: V13same, scenes }).summary.label, '● Ready for playout · 1 of 1 output');
+  // On the published number it is current, whatever it reports; published scenes not known yet: no evidence.
+  assert.equal(read({ published: V12, scenes, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  assert.equal(read({ published: V13same, scenes: null, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // Scenes of another version than the one judged (another page published since): no evidence.
+  assert.equal(read({ published: { n: 14, h: 'aaaa' }, scenes, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // A change it still reports from the publish before, of the same graphics, does not hide it.
+  const stale = output({ scene: missed.scene, ready: { n: 4, of: 4, v: V12, is: [], chg: { s: 'preparing', v: V12, of: 1, n: 0 } } });
+  assert.equal(read({ published: V13same, scenes, peers: [stale] }).summary.label, '▲ Behind: showing v12');
+  // An earlier Ready for Live check does not stand over it.
+  const stamp = { at: new Date(2026, 9, 1, 14, 2).getTime(), v: V12, outputs: 1, ready: 1, warnings: 0, problems: 0 };
+  assert.equal(read({ published: V13same, scenes, peers: [missed], stamp }).summary.label, '▲ Behind: showing v12');
+  assert.equal(read({ published: V13same, scenes, peers: [same], stamp }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
+});
+
+test('#3541: the scope digest is the set of graphic names, in any order', () => {
+  const { sceneScopeDigest } = sceneDigests;
+  assert.equal(sceneScopeDigest(['A', 'B']), sceneScopeDigest(['B', 'A', 'A']));
+  assert.notEqual(sceneScopeDigest(['A', 'B']), sceneScopeDigest(['A']));
+  assert.notEqual(sceneScopeDigest(['A B']), sceneScopeDigest(['A', 'B']));
 });
 
 test('a newer version being prepared reads as the plan words it', () => {
