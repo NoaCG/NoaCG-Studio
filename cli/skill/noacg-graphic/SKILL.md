@@ -182,8 +182,8 @@ you no longer have it, ask the user for the graphic's link. One package per `--r
 The productions of the user's own that use it take the new version, every cue with its values,
 layer and place, and the outputs show it when the production is next published (Publish changes,
 or at once when automatic updates are on); a graphic already on air keeps its frame until its next
-Take. Tell the user that. A team production that uses it offers Update in the studio. Not in the
-MCP tool: run it in the terminal.
+Take. Tell the user that. A team production that uses it offers Update in the studio. As the MCP
+tool: `{ "command": "save", "path": "./name-strap", "replace": "<graphic id>" }`.
 
 Refused, nothing saved: the id is not a graphic in their library (another account's, deleted, or
 a production's id), it came from a community pack (its design is locked), the new version is

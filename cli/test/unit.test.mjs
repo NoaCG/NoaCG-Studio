@@ -2215,4 +2215,17 @@ test('save --replace sends one new version to its own door, says where it shows,
   assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, production: { name: 'Evening' } }), /does not take --production/);
   assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, folder: 'x' }), /leave out --name and --folder/);
   assert.equal(saveArgsProblem(['a'], { replace: GRAPHIC }), null);
+
+  // The MCP tool's "replace" goes through the same savePackages and door, and answers the same text (#3459).
+  const { save: mcpSave } = await import('../dist/mcp.js');
+  const sent = seen.length;
+  // The tool also prints each validation report, so this bridge answers a whole one.
+  const reporting = { ...fakeBridge, validate: async () => ({ ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engines: [], engineHeadline: 'Fine everywhere.' }) };
+  const viaMcp = await mcpSave({ command: 'save', path: inputs[0], replace: GRAPHIC, bench: false }, async () => reporting);
+  assert.notEqual(viaMcp.isError, true, viaMcp.content[0].text);
+  assert.equal(seen.length, sent + 1);
+  assert.equal(seen[sent].path, '/api/me/graphic-replace');
+  assert.equal(seen[sent].body.replace, GRAPHIC);
+  assert.match(viaMcp.content.at(-1).text, /Saved a new version of "Strap" - the same graphic, no new copy:/);
+  assert.match(viaMcp.content.at(-1).text, /- production "Evening" -> https:\/\/noacg\.test\/app#\/production\/p1/);
 });
