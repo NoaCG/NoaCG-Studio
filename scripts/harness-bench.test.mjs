@@ -1146,6 +1146,9 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   // A package that names its own fields: `f2` is its third field, as coverage reads it.
   const named = read({ stress: { f2: 'dark: a leaf' } }, split.map((d, i) => ({ ...d, key: ['event', 'day', 'room', 'logo'][i] })));
   assert.deepEqual([named.stress, named.stressMap.f2.to], [{ logo: 'dark: a leaf' }, 'logo']);
+  // A picture kept by position on an image field holds it: a moved one takes the next (review on #3570).
+  const two = read({ stress: { f0: 'dark: first', f1: 'bright: second' } }, [{ key: 'name', kind: 'text' }, { key: 'crest', kind: 'image' }, { key: 'badge', kind: 'image' }]);
+  assert.deepEqual([two.stressMap.f0.to, two.stress.badge, two.stress.f1], ['badge', 'dark: first', 'bright: second']);
 });
 
 /** Cells and judge answers for an exam tally: `rows` [{ h, r, pair }] per brief. */
