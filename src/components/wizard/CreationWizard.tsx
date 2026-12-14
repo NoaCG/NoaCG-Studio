@@ -55,7 +55,7 @@ import { clearSpecDraft } from '../../model/generationSpec';
 import type { VideoProject } from '../../model/videoTypes';
 import { useVideoProjectStore } from '../../store/videoProjectStore';
 import { useDocKindStore } from '../../store/docKindStore';
-import { useModalGate } from '../spaceKey';
+import { useEscapeTurn, useModalGate } from '../spaceKey';
 import { useIsMobile } from '../useIsMobile';
 import { useRouter, type Route } from '../../app/router';
 import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
@@ -371,9 +371,12 @@ export default function CreationWizard() {
   // the re-subscribe treadmill: leaveStep closes over the step, so binding it directly would
   // tear the listener down and rebuild it on every draft keystroke.
   const leaveStepRef = useRef<() => void>(() => {});
+  const escapeTurn = useEscapeTurn(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      // A dialog opened over the wizard (Settings from the header) owns Escape while it is up.
+      if (!escapeTurn()) return;
       // A confirmation over the wizard owns Escape while it is up: both listeners sit on
       // `window`, so this is how the two are separated rather than by propagation. The
       // wizard's listener was registered first (it opened first), so it runs first and stands
@@ -383,7 +386,7 @@ export default function CreationWizard() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, escapeTurn]);
 
   const variant = importedVariant ?? (draft.variantId && catalog ? catalog.variantById(draft.variantId) : undefined);
 

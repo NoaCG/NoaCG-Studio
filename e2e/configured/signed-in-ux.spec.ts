@@ -14,6 +14,7 @@
 // signed-out lines are pinned in signed-in-ux.spec.ts and anonymous.spec.ts, and offline
 // auth.spec.ts can only pin that it says neither.
 // covers: src/components/save/SaveDialogs.tsx
+// covers: src/components/spaceKey.ts, src/components/teams/useEscapeToClose.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { E2E_EMAIL, E2E_PASSWORD, createGraphicInEditor, haveCreds, settleSync, shot, signIn, signInOnHome, wipeMyGraphics } from './_helpers';
@@ -158,6 +159,23 @@ test.describe('signed-in UX walk (configured)', () => {
     await expect(page.getByTestId('save-where')).not.toContainText('this computer only');
     await page.keyboard.press('Escape');
     await wipeMyGraphics(page);
+  });
+
+  test('Escape in Settings opened from the wizard closes Settings and leaves the wizard on its step', async ({ page }) => {
+    // Both listen for Escape on window; the one opened last owns it (spaceKey.ts useEscapeTurn).
+    await signIn(page);
+    await page.goto('/app#/new/step/browse');
+    const wizard = page.getByTestId('creation-wizard');
+    await expect(wizard.getByTestId('wz-stepcount')).toHaveText(/Step\s*2\s*\/\s*6/);
+    await wizard.getByTestId('account-button').click();
+    await page.getByTestId('menu-settings').click();
+    await expect(page.getByTestId('settings')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('settings')).toHaveCount(0);
+    await expect(wizard.getByTestId('wz-stepcount')).toHaveText(/Step\s*2\s*\/\s*6/);
+    // With Settings gone the wizard has Escape back.
+    await page.keyboard.press('Escape');
+    await expect(wizard.getByTestId('wz-stepcount')).toHaveCount(0);
   });
 
   test('the hosted control page publish surface speaks productions', async ({ page }) => {
