@@ -17,7 +17,7 @@ export async function prepareBring(show: Show, publish: boolean, flush: () => Pr
     if (saveError) return saveError;
     const current = loadShows().find((s) => s.id === show.id) ?? show;
     const token = crypto.randomUUID();
-    const pack = await buildPack(current);
+    const pack = JSON.stringify(await buildPack(current));
     await writeBringSlot(JSON.stringify({ token, pack, settings: bringSettings(current) }));
     const note: BringNote = { id: current.id, token, publish };
     sessionStorage.setItem(BRING_KEY, JSON.stringify(note));
@@ -70,7 +70,7 @@ export function useBroughtProduction(io: {
         const stash = readBringStash(await readBringSlot(), due.token);
         await writeBringSlot(null).catch(() => {});
         if (!stash) throw new Error('its saved copy is no longer on this device');
-        const { pack, error: refused } = parsePack(JSON.stringify(stash.pack));
+        const { pack, error: refused } = parsePack(stash.pack);
         if (!pack) throw new Error(refused ?? 'its saved copy could not be read');
         settings = stash.settings;
         made = await installPack(pack);

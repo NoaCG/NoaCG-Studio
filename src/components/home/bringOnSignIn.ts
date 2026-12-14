@@ -1,5 +1,6 @@
 import type { AuthStatus } from '../../backend/auth';
 import type { Show } from '../../model/shows';
+import { parseRoute } from '../../app/router.ts';
 
 /**
  * "SIGN IN AND BRING THIS PRODUCTION" (#2948, owner decision 2026-12-09). Signing in opens the
@@ -32,8 +33,8 @@ export type BringSettings = Partial<Pick<Show, 'look' | 'lookApplied' | 'outputS
 
 export interface BringStash {
   token: string;
-  /** The package file's object (`buildPack`), as Export would write it. */
-  pack: Record<string, unknown>;
+  /** The package file's text (`buildPack`), as Export would write it: `parsePack` reads it once. */
+  pack: string;
   settings: BringSettings;
 }
 
@@ -55,7 +56,8 @@ export function offersBring(f: {
  *  library's load that comes back to the noted production keeps it; any other load spends it. */
 export function bootBring(f: { note: BringNote | null; library: string | null; hash: string }): BringNote | null {
   if (!f.note || f.library === null) return null;
-  return routeIdOf(f.hash) === f.note.id ? f.note : null;
+  const route = parseRoute(f.hash);
+  return route.view === 'production' && route.id === f.note.id ? f.note : null;
 }
 
 /** The note to install now: the page routes to the noted production, which this library does not
@@ -90,19 +92,15 @@ export function readBringNote(raw: string | null): BringNote | null {
 
 /** The slot's package, only when it is the one this note asked for (another tab may have filled
  *  the one slot since). */
-export function readBringStash(raw: string | null, token: string): BringStash | null {
+export function readBringStash(raw: string | null, token: string): Pick<BringStash, 'pack' | 'settings'> | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<BringStash> | null;
-    if (!v || v.token !== token || !v.pack || typeof v.pack !== 'object') return null;
-    return { token, pack: v.pack, settings: v.settings && typeof v.settings === 'object' ? v.settings : {} };
+    if (!v || v.token !== token || typeof v.pack !== 'string') return null;
+    return { pack: v.pack, settings: v.settings && typeof v.settings === 'object' ? v.settings : {} };
   } catch {
     return null;
   }
-}
-
-function routeIdOf(hash: string): string | null {
-  return /^#\/production\/([^/?#]+)/.exec(hash)?.[1] ?? null;
 }
 
 /** The dialog's reason line for each door: the move is said before the sign-in, never after. */

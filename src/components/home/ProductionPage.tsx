@@ -1356,7 +1356,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
     if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
-  const [bringBusy, setBringBusy] = useState(false);
   const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
@@ -3680,10 +3679,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       // One preparation at a time: the chip and Publish write the same note.
       if (bringBusyRef.current) return;
       bringBusyRef.current = true;
-      setBringBusy(true);
       const error = await prepareBring(show, andPublish, async () => { await flushDraft(); await history.closeGroup(); });
       bringBusyRef.current = false;
-      setBringBusy(false);
       // A bring that could not be prepared still leaves the sign-in itself, as it was before.
       if (error) setNote(error);
       openSignIn(error ? undefined : andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
@@ -5527,7 +5524,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       }}
       renders={renders.current}
       bring={bring && (() => bring(false))}
-      bringBusy={bringBusy}
       sub={sub ?? null}
       onTab={() => navigate({ view: 'production', id: show.id })}
     >

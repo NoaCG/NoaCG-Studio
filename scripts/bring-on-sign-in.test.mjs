@@ -69,8 +69,8 @@ test('an unreadable note or a package for another request is nothing', () => {
   assert.equal(readBringNote('not json'), null);
   assert.equal(readBringNote('{"id":"p1"}'), null);
   assert.deepEqual(readBringNote('{"id":"p1","token":"t-1","publish":true}'), { id: 'p1', token: 't-1', publish: true });
-  const stash = JSON.stringify({ token: 't-1', pack: { format: 'noacg-pack' }, settings: {} });
-  assert.deepEqual(readBringStash(stash, 't-1'), { token: 't-1', pack: { format: 'noacg-pack' }, settings: {} });
+  const stash = JSON.stringify({ token: 't-1', pack: '{"format":"noacg-pack"}', settings: {} });
+  assert.deepEqual(readBringStash(stash, 't-1'), { pack: '{"format":"noacg-pack"}', settings: {} });
   // Another tab filled the one slot since: its token does not match this note's.
   assert.equal(readBringStash(stash, 't-2'), null);
   assert.equal(readBringStash(null, 't-1'), null);

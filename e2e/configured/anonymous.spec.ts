@@ -642,15 +642,31 @@ test.describe('signing up (configured)', () => {
     };
   }));
 
+  /** A throwaway account for one walk, deleted afterwards whatever happens. */
+  async function withAccount(tag: string, walk: (email: string, password: string) => Promise<void>): Promise<void> {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const email = `e2e-${tag}@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
+    const password = `noacg-e2e-${tag}-pw`;
+    await mintAccount(admin, email, password);
+    try {
+      await walk(email, password);
+    } finally {
+      await deleteAccountByEmail(admin, email);
+    }
+  }
+
+  /** Fill and submit the sign-in dialog that is open. */
+  async function signInOnCard(page: Page, email: string, password: string): Promise<void> {
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-pass').fill(password);
+    await page.locator('.auth-card').getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
+
   test('signing in to bring a production that holds work moves that production into the account', async ({ page }, testInfo) => {
     test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     // #2948: a production with work used to be left behind by a sign-in ("This production no longer
     // exists"). The chip now offers the move explicitly, and only this production moves.
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-    const email = `e2e-bring@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
-    const password = 'noacg-e2e-bring-pw';
-    await mintAccount(admin, email, password);
-    try {
+    await withAccount('bring', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Brought Show');
       const before = await contentsOf(page, 'Brought Show');
       expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap'], loudness: -16 }]);
@@ -665,9 +681,7 @@ test.describe('signing up (configured)', () => {
       await action.click();
       const card = page.locator('.auth-card');
       await expect(card.getByTestId('auth-reason')).toContainText('moves into your account');
-      await page.locator('#auth-email').fill(email);
-      await page.locator('#auth-pass').fill(password);
-      await card.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await signInOnCard(page, email, password);
 
       await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
       await expect(page.getByTestId('production-name')).toHaveText('Brought Show', { timeout: 30_000 });
@@ -684,18 +698,12 @@ test.describe('signing up (configured)', () => {
       await page.reload();
       await expect(page.getByTestId('production-name')).toHaveText('Brought Show', { timeout: 30_000 });
       expect((await contentsOf(page, 'Brought Show')).length).toBe(1);
-    } finally {
-      await deleteAccountByEmail(admin, email);
-    }
+    });
   });
 
   test('closing the sign-in a bring opened forgets it, so a plain sign-in brings nothing', async ({ page }) => {
     test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-    const email = `e2e-bring-closed@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
-    const password = 'noacg-e2e-bring-closed-pw';
-    await mintAccount(admin, email, password);
-    try {
+    await withAccount('bring-closed', async (email, password) => {
       await buildSignedOutProduction(page, 'Kept Here');
       await page.getByTestId('sync-status').click();
       await page.getByTestId('sync-panel').getByTestId('sync-action').click();
@@ -708,33 +716,22 @@ test.describe('signing up (configured)', () => {
       await signInOnHome(page, email, password);
       expect(await contentsOf(page, 'Kept Here')).toEqual([]);
       expect(await signedOutNames(page)).toContain('Kept Here');
-    } finally {
-      await deleteAccountByEmail(admin, email);
-    }
+    });
   });
 
   test('pressing Publish while signed out brings the production into the account and publishes it there', async ({ page }) => {
     test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     test.setTimeout(120_000);
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-    const email = `e2e-bring-publish@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
-    const password = 'noacg-e2e-bring-publish-pw';
-    await mintAccount(admin, email, password);
-    try {
+    await withAccount('bring-publish', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Published After Move');
       await page.getByTestId('production-publish').click();
-      const card = page.locator('.auth-card');
-      await expect(card.getByTestId('auth-reason')).toContainText('moves into your account and publishes');
-      await page.locator('#auth-email').fill(email);
-      await page.locator('#auth-pass').fill(password);
-      await card.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('moves into your account and publishes');
+      await signInOnCard(page, email, password);
 
       await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
       await expect(page.getByTestId('production-name')).toHaveText('Published After Move', { timeout: 30_000 });
       await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
       await unpublishForCleanup(page);
-    } finally {
-      await deleteAccountByEmail(admin, email);
-    }
+    });
   });
 });

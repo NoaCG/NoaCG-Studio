@@ -26,14 +26,12 @@ const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine;
  * live in syncReading.ts. `askOnOpen` (an empty personal production) lets the panel open by
  * itself once on this device for a signed-out visitor (home/signInAtOpen.ts, #2128).
  */
-export default function SyncStatus({ team, askOnOpen = false, bring, bringBusy = false }: {
+export default function SyncStatus({ team, askOnOpen = false, bring }: {
   team?: TeamSave;
   askOnOpen?: boolean;
   /** "Sign in and bring this production" in place of a plain Sign in (home/bringOnSignIn.ts, #2948):
    *  given by a signed-out production that holds work. */
   bring?: () => Promise<void>;
-  /** The bring is preparing the production's package. */
-  bringBusy?: boolean;
 } = {}) {
   const [state, setState] = useState(getSyncState);
   const { user, status: authStatus } = useAuthState();
@@ -49,6 +47,8 @@ export default function SyncStatus({ team, askOnOpen = false, bring, bringBusy =
   const [teamSince, setTeamSince] = useState<number | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
+  /** The bring is preparing the production before the sign-in opens. */
+  const [bringBusy, setBringBusy] = useState(false);
 
   useEffect(() => {
     if (!isBackendConfigured()) return;
@@ -100,7 +100,8 @@ export default function SyncStatus({ team, askOnOpen = false, bring, bringBusy =
     if (action === 'sync' && !team && libraryInUse() && !canAuthorAccount()) return;
     // The bring prepares the production first: the panel stays, its button busy, until the sign-in opens.
     if (action === 'sign-in' && bring) {
-      void bring().finally(close);
+      setBringBusy(true);
+      void bring().finally(() => { setBringBusy(false); close(); });
       return;
     }
     setOpen(false);

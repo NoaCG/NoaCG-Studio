@@ -58,7 +58,6 @@ export default function ProductionShell({
   onEditKey,
   renders,
   bring,
-  bringBusy,
   children,
 }: {
   show: Show;
@@ -104,7 +103,6 @@ export default function ProductionShell({
   renders?: number;
   /** The sync chip's "Sign in and bring this production" (home/bringOnSignIn.ts), when offered. */
   bring?: () => Promise<void>;
-  bringBusy?: boolean;
   children: React.ReactNode;
 }) {
   // Whether this production was empty when it opened (#2128): the account question belongs to the
@@ -315,7 +313,6 @@ export default function ProductionShell({
           team={show.teamId ? { productionId: show.id, name: team?.name, saving, note: teamNote, readError: teamState.loadError } : undefined}
           askOnOpen={opened.id === show.id && opened.empty && show.graphics.length === 0}
           bring={bring}
-          bringBusy={bringBusy}
         />
         {/* WHO ANSWERS THE PANEL (panel lease L8), only with a panel paired or answering. Answering
             here, whether Companion is connected (panelChip: green only for "Companion connected"),
