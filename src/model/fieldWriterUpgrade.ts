@@ -9,7 +9,8 @@
  *
  * `upgradeFieldWriter` swaps each of those EXACT texts for the current guarded writer. They are
  * fixed strings the product (or the agent contract's example) emitted, so the swap is exact: a
- * writer someone edited by even one character is left as they wrote it. It runs wherever a
+ * writer someone edited by even one character is left as they wrote it, and so is code that
+ * declares a writer or guard of its own anywhere else. It runs wherever a
  * graphic is composed, saved or exported (`prepareOutRuntime`), so the stored code and every
  * export target carry the guarded writer, and it is idempotent: current code passes unchanged.
  */
@@ -17,7 +18,7 @@ import { fieldWriterJs, pictureAddressJs } from './graphicSourceContract';
 
 /** The unguarded setFieldValue texts graphics were saved with, oldest first. */
 const OLD_WRITERS = [
-  // Generated runtimes, July to December 2026: an <img> took any value as its address.
+  // Generated runtimes, July to August 2026: an <img> took any value as its address.
   `// Write one field value into its element. Text fields get plain
 // text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
@@ -30,7 +31,7 @@ function setFieldValue(el, value) {
     el.textContent = value;
   }
 }`,
-  // Generated runtimes from December 2026 until the guard: the same, plus SVG picture slots.
+  // Generated runtimes from August 2026 until the guard (8 December): the same, plus SVG picture slots.
   `// Write one field value into its element. Text fields get plain
 // text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
@@ -67,21 +68,34 @@ const OLD_HTML_UPDATE = `${UPDATE_HEAD}el.innerHTML = fields[key];
 const WRITER_UPDATE = `${UPDATE_HEAD}setFieldValue(el, fields[key]);
   }`;
 
+/** A declaration of either name, or an assignment to it: code that has its own writer or guard. */
+const OWN_WRITER = /\b(?:function|var|let|const|class)\s+(?:setFieldValue|pictureAddress)\b|\b(?:setFieldValue|pictureAddress)\s*=(?!=)/;
+
 /** `js` with every exact old field writer swapped for the guarded one; `js` itself when none. */
 export function upgradeFieldWriter(js: string): string {
+  const out = swapWriters(js);
+  if (out !== js || !js.includes('\r\n')) return out;
+  // A file saved on Windows: upgraded with Unix line breaks, only when that finds an old writer.
+  const unix = js.replace(/\r\n/g, '\n');
+  const upgraded = swapWriters(unix);
+  return upgraded === unix ? js : upgraded;
+}
+
+function swapWriters(js: string): string {
+  const old = [...OLD_WRITERS, OLD_HTML_UPDATE];
+  if (!old.some((text) => js.includes(text))) return js;
+  // Code that declares a writer or a guard of its own anywhere else is someone's own work: a
+  // second declaration could break it, or the swapped loop could call their writer. Left alone.
+  if (OWN_WRITER.test(old.reduce((rest, text) => rest.split(text).join(''), js))) return js;
   let out = js;
-  for (const old of OLD_WRITERS) out = out.split(old).join(fieldWriterJs);
+  for (const text of OLD_WRITERS) out = out.split(text).join(fieldWriterJs);
   if (out.includes(OLD_HTML_UPDATE)) {
-    // The writer goes in front of the first loop that now calls it, unless the code has one.
-    const writer = /\bfunction setFieldValue\s*\(/.test(out) ? '' : `${fieldWriterJs}\n\n`;
+    // The writer goes in front of the first loop that now calls it, unless an old one was swapped.
+    const writer = out.includes(fieldWriterJs) ? '' : `${fieldWriterJs}\n\n`;
     const at = out.indexOf(OLD_HTML_UPDATE);
     out = out.slice(0, at) + writer + out.slice(at).split(OLD_HTML_UPDATE).join(WRITER_UPDATE);
   }
-  if (out === js) return js;
-  // The guard ships once, in front of the first writer, unless the code already declares it.
-  if (!/\bfunction pictureAddress\s*\(/.test(out)) {
-    const at = out.indexOf(fieldWriterJs);
-    out = out.slice(0, at) + `${pictureAddressJs}\n\n` + out.slice(at);
-  }
-  return out;
+  // The guard ships once, in front of the first writer.
+  const at = out.indexOf(fieldWriterJs);
+  return out.slice(0, at) + `${pictureAddressJs}\n\n` + out.slice(at);
 }

@@ -86,10 +86,10 @@ function sameContent(a: unknown, b: unknown): boolean {
 
 /** Use the same known runtime for preview, save and export; preserve foreign source. */
 export function prepareOutRuntime(js: string): string {
-  js = upgradeFieldWriter(js);
   js = js.split(OLD_STRETCH_EDGE_WALK).join(STRETCH_EDGE_WALK);
   js = upgradeSvgFitRuntime(js);
   js = upgradeDebateEngine(js);
+  js = upgradeFieldWriter(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
   js = dropVotingWindow(js);
   const data = losslessAnimData(js);

@@ -90,7 +90,9 @@ function assertGuarded(js, label) {
 const SAVED = templatesIn(fixture('scripts/fixtures/show-saved-before-c1a.json'));
 const PACK = templatesIn(fixture('e2e/fixtures/agent-made/vote-show.noacgpack.json'));
 const SCOREBUG = templatesIn(fixture('e2e/fixtures/scorebug-before-3196.json'))[0];
-/** A runtime from July to early December 2026: the writer before SVG picture slots. */
+/** The writer from August to December 2026, as recorded before the guard. */
+const RECORDED_WRITER = readFileSync(path.join(root, 'e2e/fixtures/field-writer-pre-bh.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+/** A runtime from July to August 2026: the writer before SVG picture slots. */
 const BEFORE_SVG_SLOTS = runtimeJs('Lower third', '').replace(setFieldValueJs, `// Write one field value into its element. Text fields get plain
 // text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
@@ -124,8 +126,8 @@ test('the fixtures hold each old writer form', () => {
 
 test('a generated runtime saved before the guard comes out exactly as the runtime is made today', () => {
   assert.equal(upgradeFieldWriter(BEFORE_SVG_SLOTS), runtimeJs('Lower third', ''));
-  const start = SCOREBUG.js.indexOf('// Write one field value'), end = SCOREBUG.js.indexOf('\n}', SCOREBUG.js.indexOf('    el.textContent = value;', start)) + 2;
-  const withSlots = runtimeJs('Lower third', '').replace(setFieldValueJs, SCOREBUG.js.slice(start, end));
+  assert.ok(SCOREBUG.js.includes(RECORDED_WRITER), 'the saved scorebug carries the recorded writer');
+  const withSlots = runtimeJs('Lower third', '').replace(setFieldValueJs, RECORDED_WRITER);
   assert.ok(withSlots.includes(OLD_IMG_LINE));
   assert.equal(upgradeFieldWriter(withSlots), runtimeJs('Lower third', ''));
 });
@@ -179,6 +181,27 @@ test('the upgrade is idempotent and leaves current and hand-edited code exactly 
     CONTRACT_COPY.replace("el.src = value || '';", "el.src = value || '#';"),
   ];
   for (const js of edited) assert.equal(upgradeFieldWriter(js), js);
+});
+
+test('code with its own writer or guard is left alone, so the swap cannot break it', () => {
+  const own = [
+    // A second declaration beside a const would be a syntax error that kills the graphic.
+    `const pictureAddress = (v) => v;\n${BEFORE_SVG_SLOTS}`,
+    `let setFieldValue;\n${CONTRACT_COPY}`,
+    // The swapped loop would call this author's writer with arguments it was not written for.
+    `function setFieldValue(id, value) { document.getElementById(id).innerHTML = value; }\n${createBlankTemplate().js}`,
+    `var pictureAddress = function (v) { return v; };\n${createBlankTemplate().js}`,
+  ];
+  for (const js of own) assert.equal(upgradeFieldWriter(js), js);
+});
+
+test('a graphic saved with Windows line breaks gets the guarded writer too', () => {
+  for (const js of [BEFORE_SVG_SLOTS, SCOREBUG.js, createBlankTemplate().js]) {
+    const windows = js.replace(/\n/g, '\r\n');
+    assert.equal(upgradeFieldWriter(windows), upgradeFieldWriter(js));
+  }
+  const current = runtimeJs('Lower third', '').replace(/\n/g, '\r\n');
+  assert.equal(upgradeFieldWriter(current), current, 'current code keeps its own line breaks');
 });
 
 test('preview, save and export prepare a saved graphic with the guarded writer', () => {
