@@ -11,6 +11,7 @@ import { composeSelfContainedHtml } from '../selfContained';
 import { addControlPanel, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { slug } from '../../model/slug';
+import { timedOutMs } from '../../model/spxDefinition';
 import { hasRealtimeControl } from '../../control/realtimeControl';
 import { localReceiverJs } from '../../control/localReceiver';
 import { obsEventReceiverJs } from '../../control/obsEventReceiver';
@@ -35,12 +36,15 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
     } else if (typeof window.buildInTimeline === 'function') {
       var probe = window.buildInTimeline();
       probe.pause();
-      entranceMs = probe.duration() * 1000;
+      // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
+      var seconds = probe.duration();
+      entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
       probe.kill();
     }
+    // setTimeout wraps a delay past its 32-bit limit (about 24.8 days) to an arbitrary time.
     outTimer = setTimeout(function () {
       call('stop');
-    }, entranceMs + ${outMs});`
+    }, Math.min(entranceMs + ${outMs}, 2147483647));`
       : '';
   return `// ── Autoplay for browser sources (OBS / vMix) ────────────────────────────
 // A playout server (SPX, CasparCG) calls update() and play() itself. A plain
@@ -326,7 +330,7 @@ export const htmlOverlayTarget: ExportTarget = {
     const received = withControlReceiver(template);
     // NoaCG Bridge drives this file inside OBS through the `noacg` event; the marker tells it so.
     const withReceiver = { ...received, html: injectGraphicMeta(received.html, template.name) };
-    const outMs = /^\d+$/.test(template.settings.out ?? '') ? Number(template.settings.out) : null;
+    const outMs = timedOutMs(template);
     const baked = ctx?.sampleData ?? {};
     // Two receivers, two transports: the BroadcastChannel one (same-origin tabs) and the
     // LOCAL RELAY one (through the bundled localhost service, the route into a graphic loaded
