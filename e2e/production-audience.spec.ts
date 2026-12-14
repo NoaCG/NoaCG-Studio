@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/voteCountWords.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/voteCountWords.ts, src/control/voteMark.ts, src/control/eventLog.ts, src/control/webLockLead.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
@@ -510,9 +510,14 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(page.getByTestId('cue-candidate-f2').locator('input')).toHaveValue('4 votes · voting open');
   await expect(chip).toHaveText(onAir ?? '');
   await expect(chip).not.toHaveText(/result/i);
-  expect(await log.count()).toBeGreaterThan(taken);
+  // Each reading is an update on air, and they fold into one line of the action log, so the
+  // operator's own presses stay readable (#3467).
+  await expect(log).toHaveCount(taken + 1);
+  await expect(log.first()).toHaveText(/Updated the vote counts/);
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(program.locator('body')).toContainText('8 votes · voting open', { timeout: 10_000 });
+  await expect(log.first()).toHaveText(/Updated the vote counts \d+ times/);
+  await expect(log).toHaveCount(taken + 1);
   expect((await staged())!.values.f2).toBe('0 votes');
 
   // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
@@ -1908,6 +1913,17 @@ test('a reject or anonymise made elsewhere rewrites the answer wall cue of its r
 
 test('a wall card the operator retyped keeps its text when another answer is anonymised elsewhere or rejected here (#3513)', async ({ page }) => {
   const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Tidied');
+  // The wall cue is written in the Interaction tab: wait for its save, then for this tab to hear of it.
+  expect((await cues()).wall).toContain('Answer 1 from the desk | Ana');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
+        return !!show?.cues.some((c: { label: string; stagedFrom?: unknown }) => c.label.startsWith('Answers:') && c.stagedFrom);
+      }),
+    )
+    .toBe(true);
   // The operator tidies Ana's card on the wall cue, as the cue editor writes it.
   await page.evaluate(async () => {
     const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');

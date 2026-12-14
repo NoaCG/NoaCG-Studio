@@ -220,7 +220,8 @@ export function runSimCommand(w: SimWindow, cmd: SimCommand): void {
     clearAutoOut();
     const out = w.SPXGCTemplateDefinition?.out ?? '';
     if (!/^\d+$/.test(out)) return; // 'manual' (until Stop) or 'none' (stays) — no timer
-    w.__simAutoOut = setTimeout(() => runSimCommand(w, { action: 'sim-stop' }), inDurationMs + Number(out));
+    // Held under setTimeout's 32-bit limit, past which the browser wraps the delay.
+    w.__simAutoOut = setTimeout(() => runSimCommand(w, { action: 'sim-stop' }), Math.min(inDurationMs + Number(out), 2147483647));
   }
   /**
    * Hand the run back when its own motion finishes.

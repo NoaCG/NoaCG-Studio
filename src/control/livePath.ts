@@ -423,6 +423,9 @@ export interface LiveEntry {
   /** A scene link's own word (docs/work-specs/obs-scenes/spec.md OS1a R8). Absent on every other
    *  output. */
   scene?: SceneReport;
+  /** A production page offering to send a running vote's counts (control/resultFollow.ts
+   *  `followSends`, #3467): 1 while it holds its browser's lock and is in view. */
+  fol?: number;
 }
 
 /** What a scene link says about itself: its scene id, whether the payload it holds knows that
@@ -473,7 +476,7 @@ export function liveEntry(
   surface: string,
   roads: { log: boolean | null; cmd: boolean | null },
   stats?: LiveEntry['stats'],
-  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au'>,
+  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol'>,
 ): LiveEntry {
   return {
     kind,
@@ -537,6 +540,7 @@ export function readLiveEntry(meta: unknown): LiveEntry | null {
     ...(typeof m.typed === 'number' && Number.isInteger(m.typed) && m.typed > 0 ? { typed: m.typed } : {}),
     ...(m.au === 1 ? { au: 1 } : {}),
     ...(scene ? { scene } : {}),
+    ...(m.fol === 1 ? { fol: 1 } : {}),
   };
 }
 

@@ -14,6 +14,7 @@
 import type { ControlEventRow } from './hostedControl';
 import type { ControlButton } from '../blocks/animMachine';
 import { END_WORDS, countText, readWireArm } from './cueAuto';
+import { readVoteMark } from './voteMark';
 
 /** One readable line of the log. `at` is null when the row's time is genuinely unknown. */
 export interface LogEntry {
@@ -26,6 +27,15 @@ export interface LogEntry {
    *  feed is the only place on the surface that can say them. */
   kind: 'take' | 'out' | 'update' | 'next' | 'play' | 'stop' | 'event' | 'snap' | 'note' | 'auto';
   text: string;
+  /** A running vote's counts following on air (#3467): how many updates this one line stands for.
+   *  Consecutive ones on a graphic fold into it (`appendLogEntries`), so the operator's own presses
+   *  stay readable; the command log the outputs read keeps every row. */
+  votes?: number;
+  /** The vote round the line's updates carry: another round's start a new line. */
+  round?: string;
+  /** The oldest log row id folded into the line: a vote row of its graphic and round between that
+   *  and the line's own id is already in it, so one delivered again is not counted again. */
+  from?: number;
 }
 
 /** How many entries a page keeps. A 24/7 production would otherwise grow this without bound,
@@ -76,6 +86,8 @@ export function describeLogRow(
         ? { ...base, kind: 'take', text: `Took “${cueLabel(msg.cue) ?? 'a cue'}”` }
         : { ...base, kind: 'out', text: 'Out' };
     case 'update': {
+      const vote = readVoteMark(msg.vote);
+      if (vote) return { ...base, kind: 'update', text: voteText(1), votes: 1, round: vote.round };
       const n = Object.keys(msg.data ?? {}).length;
       return { ...base, kind: 'update', text: n === 1 ? 'Updated 1 field' : `Updated ${n} fields` };
     }
@@ -123,12 +135,32 @@ export function autoEntry(id: number, graphic: string, text: string): LogEntry {
   return { id, at: new Date().toISOString(), graphic, kind: 'auto', text };
 }
 
+const voteText = (n: number) => (n === 1 ? 'Updated the vote counts' : `Updated the vote counts ${n} times`);
+
+/** Whether `e` is a vote row already folded into `line`. */
+const foldedInto = (line: LogEntry, e: LogEntry) =>
+  !!line.votes && line.from !== undefined && line.graphic === e.graphic && line.round === e.round && e.id >= line.from && e.id <= line.id;
+
+/** Newest first, capped, and idempotent on row id. A vote's follow update right after another of
+ *  the same round on the same graphic folds into that line, which takes the newer row's id and
+ *  time. A row older than the line (a refill after a gap) is a line of its own, as any late row
+ *  is, so it never folds across a press between. */
 export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): LogEntry[] {
   if (incoming.length === 0) return current;
   const seen = new Set(current.map((e) => e.id));
-  const fresh = incoming.filter((e) => !seen.has(e.id));
+  const fresh = incoming.filter((e) => !seen.has(e.id) && !(e.votes && e.id > 0 && current.some((line) => foldedInto(line, e))));
   if (fresh.length === 0) return current;
-  return [...fresh.reverse(), ...current].slice(0, LOG_LIMIT);
+  let list = current;
+  for (const e of fresh) {
+    const head = list[0];
+    // A page's own lines (negative ids, the newest lowest) come in order; log rows by id.
+    const newer = !!head && (e.id < 0 ? head.id < 0 : head.id > 0 && e.id > head.id);
+    if (e.votes && head?.votes && newer && head.graphic === e.graphic && head.round === e.round) {
+      const votes = head.votes + e.votes;
+      list = [{ ...e, text: voteText(votes), votes, from: head.from }, ...list.slice(1)];
+    } else list = [e.votes ? { ...e, from: e.id } : e, ...list];
+  }
+  return list.slice(0, LOG_LIMIT);
 }
 
 /** The clock an operator reads: local wall time, seconds included, because the question is
