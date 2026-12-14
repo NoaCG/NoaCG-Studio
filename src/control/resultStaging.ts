@@ -271,7 +271,7 @@ export async function stageResults(
       graphic,
       message: input.closed
         ? `✓ The result cue on “${graphic}” now carries the final ${votes}. Take it when you want them on air.`
-        : `✓ Updated the result cue on “${graphic}” with ${votes}. Take or Update it to move the numbers on air.`,
+        : `✓ Updated the result cue on “${graphic}” with ${votes}. While voting runs, its counts follow on air by themselves.`,
     };
   }
   const why = plan.replaced ? `${replacedWords(plan.replaced)} ` : '';

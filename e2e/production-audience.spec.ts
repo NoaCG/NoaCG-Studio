@@ -338,7 +338,8 @@ test('an unknown production workspace degrades to Playout rather than a dead sur
 test('results reach air only as cues the operator takes: one cue per question, nothing sent from Interaction (AC-9)', async ({ page }) => {
   // docs/work-specs/interaction/spec.md AC-9 and the Rules S1 to S16 in its phase 3 notes. Counts
   // become an ordinary cue's field values on the remembered result graphic; the renderer never
-  // learns votes exist, and nothing in Interaction adds a row to the output's command log.
+  // learns votes exist, and nothing in Interaction adds a row to the output's command log. Once the
+  // operator has taken the cue, a running vote's counts follow on air by themselves (#3423).
   await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
   await productionFor(page, 'Derby Night');
   await page.getByTestId('action-log').locator('summary').click();
@@ -397,26 +398,33 @@ test('results reach air only as cues the operator takes: one cue per question, n
   const chip = page.getByTestId('machine-state-chip');
   const onAir = await chip.textContent();
 
-  // With the cue on air, staging changes the cue and not Program (S8).
+  // With the cue on air, the counts follow the vote on Program with no press (#3423), and the board
+  // stays where it was: data never moves its state. The saved cue keeps what was staged.
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(audience.getByTestId('audience-tally-0')).toHaveText('6', { timeout: 10_000 });
+  await expect(program.locator('body')).toContainText('12 votes · voting open', { timeout: 10_000 });
+  await expect(chip).toHaveText(onAir ?? '');
+  expect((await staged())!.values.f2).toBe('8 votes · voting open');
+  await expect.poll(() => log.count()).toBeGreaterThan(taken);
   await stage().click();
+  await expect(note()).toContainText('its counts follow on air by themselves');
   await expect.poll(async () => (await staged())?.values.f2).toBe('12 votes · voting open');
+  const followed = await log.count();
 
   // Stop writes "voting closed" into the cue (S7), sends nothing, and leaves the board where it was.
   await stopLive(audience, 'Who wins the derby?');
   await expect(note()).toContainText('now carries the final counts');
   await expect.poll(async () => (await staged())?.values.f2).toBe('12 votes · voting closed');
   await settleDurableWrites(audience);
-  await expect(log).toHaveCount(taken);
-  await expect(program.locator('body')).toContainText('8 votes · voting open');
+  await expect(log).toHaveCount(followed);
+  await expect(program.locator('body')).toContainText('12 votes · voting open');
   await expect(chip).toHaveText(onAir ?? '');
   await expect(chip).not.toHaveText(/result/i);
 
   // A question edit sends nothing either.
   await addQuestion(audience, 'open', 'Any message for the team?');
   await settleDurableWrites(audience);
-  await expect(log).toHaveCount(taken);
+  await expect(log).toHaveCount(followed);
 
   // A tab change (the Interaction tab closed and opened again) and a reload update the same cue:
   // the link is saved with the production, not held by the page (S1, S4).
@@ -434,12 +442,12 @@ test('results reach air only as cues the operator takes: one cue per question, n
   expect(await staged()).toMatchObject({ id: first.id, count: 1 });
   expect((await staged())!.values.f2).toBe('12 votes · voting closed');
   await settleDurableWrites(audience);
-  await expect(log).toHaveCount(taken);
+  await expect(log).toHaveCount(followed);
 
   // The operator's Update moves the closed numbers on air.
   await page.getByTestId('verb-update').click();
   await expect(program.locator('body')).toContainText('12 votes · voting closed');
-  await expect.poll(() => log.count()).toBeGreaterThan(taken);
+  await expect.poll(() => log.count()).toBeGreaterThan(followed);
 
   // A deleted result cue gets a new one, and the note says so (S3).
   await audience.evaluate(async (id) => {
@@ -456,6 +464,62 @@ test('results reach air only as cues the operator takes: one cue per question, n
   expect(replaced.count).toBe(1);
   expect(replaced.id).not.toBe(first.id);
   expect(replaced.mapped).toContain(replaced.id);
+});
+
+test('a result cue is prepared before the question goes live, and its counts follow the vote on air with no press (#3423)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Derby Night');
+  await page.getByTestId('action-log').locator('summary').click();
+  const log = page.getByTestId('action-log-row');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  const staged = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const results = (show.cues ?? []).filter((c) => c.label.startsWith('Vote —'));
+      return results.length ? { count: results.length, values: results[0].values } : null;
+    });
+
+  // Never live: the cue is added with the question's words and every option at 0.
+  await addQuestion(audience, 'choice', 'Who scores first?', ['Home', 'Away', 'Nobody']);
+  await expect(questionRow(audience, 'Who scores first?').getByTestId('question-live')).toHaveCount(0);
+  await expect(audience.getByTestId('audience-round-stage')).toBeEnabled();
+  await addResults(audience, 'House Vote');
+  await expect(audience.getByTestId('audience-note')).toContainText('Its counts follow the vote once the question is live.');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ f0: 'Who scores first?', f1: 'Home | 0\nAway | 0\nNobody | 0', f2: '0 votes · voting open' });
+
+  // Taken before the stream, it airs at zero.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Who scores first?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('0 votes · voting open');
+  const chip = page.getByTestId('machine-state-chip');
+  const onAir = await chip.textContent();
+  const taken = await log.count();
+
+  // Live and voting: the counts move in the cue and on air within a few seconds, with no press. The
+  // board stays in its state, and the saved cue is not rewritten while the vote runs.
+  await goLive(audience, 'Who scores first?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await expect(program.locator('body')).toContainText('4 votes · voting open', { timeout: 10_000 });
+  await expect(page.getByTestId('cue-candidate-f1').locator('textarea, input')).toHaveValue('Home | 2\nAway | 1\nNobody | 1');
+  await expect(page.getByTestId('cue-candidate-f2').locator('input')).toHaveValue('4 votes · voting open');
+  await expect(chip).toHaveText(onAir ?? '');
+  await expect(chip).not.toHaveText(/result/i);
+  expect(await log.count()).toBeGreaterThan(taken);
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(program.locator('body')).toContainText('8 votes · voting open', { timeout: 10_000 });
+  expect((await staged())!.values.f2).toBe('0 votes · voting open');
+
+  // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
+  await stopLive(audience, 'Who scores first?');
+  await expect(audience.getByTestId('audience-note')).toContainText('now carries the final counts');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ f1: 'Home | 4\nAway | 2\nNobody | 2', f2: '8 votes · voting closed' });
+  expect((await staged())!.count).toBe(1);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
+  await expect(chip).toHaveText(onAir ?? '');
 });
 
 test('a second operator tab updates the same result cue; a graphic without the fields gets a new cue (AC-9)', async ({ page }) => {
@@ -2292,14 +2356,18 @@ test('after Stop, Close voting, Show result and Call the winner air the final co
   await expect(role('total')).toHaveText('3 votes · voting open');
   await expect(role('badge')).toHaveClass(/imported-design-on/);
 
-  // More votes, then Stop: the cue holds the final counts, and air is untouched.
+  // More votes follow on air by themselves (#3423), and the figures still wait for Show result.
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(audience.getByTestId('audience-tally-0')).toHaveText('4', { timeout: 10_000 });
+  await expect(role('total')).toHaveText('6 votes · voting open', { timeout: 10_000 });
+  await expect(role('percent/1')).not.toHaveText('66.7%');
+  await expect(role('badge')).toHaveClass(/imported-design-on/);
+  // Then Stop: the cue holds the final counts, and the board's state is untouched.
   await stopLive(audience, 'Encore?');
   await expect(audience.getByTestId('audience-note')).toContainText('The result cue on “Vote results” now carries the final counts');
   await settleDurableWrites(audience);
   await expect.poll(cueValues, { timeout: 10_000 }).toContain('6 votes · voting closed');
-  await expect(role('total')).toHaveText('3 votes · voting open');
+  await expect(role('total')).toHaveText('6 votes · voting open');
 
   await page.getByTestId('cue-action-close').click();
   await expect(role('badge')).not.toHaveClass(/imported-design-on/);

@@ -1789,10 +1789,28 @@ export default function ProductionAudienceWorkspace({
    * tab or a second operator updates that same cue; a deleted cue or a graphic without the fields
    * gets a new one, and the note says so. With nowhere remembered, the operator chooses (S5): one of
    * the production's result graphics, or a catalog vote board, added with its one cue. Nothing airs.
+   *
+   * BEFORE THE QUESTION GOES LIVE (#3423) the cue is added with the question's own words and every
+   * option at 0, so the show can be prepared before the stream. Whether it has gone live is read
+   * from the provider at the press, never this page's copy: another tab may have opened it, and its
+   * real counts must not be written over with zeros. Once live, the counts follow the vote on the
+   * production page (control/resultFollow.ts).
    */
-  const addResults = async (round: AudienceRound, on: PickOn = {}) => {
-    if (!round.questionId || !takeTurn()) return;
+  const addResults = async (q: ShowQuestion, on: PickOn = {}) => {
+    if (!takeTurn()) return;
     try {
+      const rounds = await backend.rounds().catch(() => null);
+      if (!rounds) {
+        setNote('The counts could not be read, so nothing was written. Try again.');
+        return;
+      }
+      const asked = rounds.filter((r) => r.questionId === q.id);
+      const round = asked[asked.length - 1];
+      if (!round) {
+        await addResultsBeforeLive(q, on);
+        return;
+      }
+      if (!round.questionId) return;
       let chosen = on.graphicId ?? null;
       let adopt: string | null = null;
       const made = await bringIn(show, on);
@@ -1851,6 +1869,44 @@ export default function ProductionAudienceWorkspace({
     } finally {
       endTurn();
     }
+  };
+
+  /** The result cue of a question that has never gone live: its words, every option at 0. */
+  const addResultsBeforeLive = async (q: ShowQuestion, on: PickOn) => {
+    let chosen = on.graphicId ?? null;
+    let adopt: string | null;
+    const made = await bringIn(show, on);
+    if (made) {
+      if (made.shows) setShows(made.shows);
+      if (made.error || !made.graphicId) {
+        setNote(`The vote board was not added: ${made.error}`);
+        return;
+      }
+      chosen = made.graphicId;
+      adopt = made.cueId;
+    } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+    const options = q.options ?? [];
+    const result = await stageResults(
+      show,
+      {
+        questionId: q.id,
+        round: { question: q.text, options },
+        tally: { counts: options.map(() => 0), total: 0 },
+        closed: false,
+        liveFigures,
+        label: resultLabel(q.text),
+        chosen,
+        adopt,
+      },
+      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+    );
+    if (!result.ok && result.choose) {
+      setChoosingResult(q.id);
+      setNote(result.message === 'Choose where results go.' ? null : result.message);
+      return;
+    }
+    setChoosingResult(null);
+    setNote(result.ok && result.kind === 'added' ? `${result.message} Its counts follow the vote once the question is live.` : result.message);
   };
 
   /**
@@ -2323,8 +2379,8 @@ export default function ProductionAudienceWorkspace({
                   <div className="pd-aud-round-actions">
                     <button
                       className="primary"
-                      disabled={!selectedRound || busy}
-                      onClick={() => selectedRound && void addResults(selectedRound)}
+                      disabled={busy}
+                      onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
                       {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
@@ -2383,12 +2439,12 @@ export default function ProductionAudienceWorkspace({
                       </ul>
                     </div>
                   )}
-                  {choosingResult === selected.id && selectedRound && (
+                  {choosingResult === selected.id && (
                     <DesignPicker
                       kind="results"
                       items={pickerItems(show, library, 'results')}
                       busy={busy}
-                      onPick={(on) => void addResults(selectedRound, on)}
+                      onPick={(on) => void addResults(selected, on)}
                       onCancel={() => setChoosingResult(null)}
                     />
                   )}

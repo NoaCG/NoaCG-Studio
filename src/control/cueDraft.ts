@@ -103,6 +103,9 @@ export interface CueDraftIo {
   hasUnstoredDraft?: (cueId: string, fields: CueFields) => boolean;
   /** The newest record of a cue, if the production holds it. */
   record: (cueId: string) => CueRecord | undefined;
+  /** Live values laid over a cue's own wherever it is read and sent (a running vote's counts,
+   *  control/resultFollow.ts): never typed, never saved by the draft. */
+  overlay?: (cueId: string) => Record<string, string> | undefined;
   /** The owed edit kept where a reload cannot drop it (model/owedCueEdit.ts): record it, read it
    *  back (null when none of a known version is there), and remove it. One per production. */
   owed: {
@@ -462,7 +465,11 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     } else finish();
   };
 
-  const view = (cue: CueRecord) => viewOf(part.get(), io.record(cue.id) ?? cue);
+  const view = (cue: CueRecord): CueText => {
+    const text = viewOf(part.get(), io.record(cue.id) ?? cue);
+    const live = io.overlay?.(cue.id);
+    return live ? { ...text, values: { ...text.values, ...live } } : text;
+  };
 
   // The session's end: what is owed is saved now, the idle save never comes, and every answer
   // after this changes nothing (the part takes no fold once the session ended).
