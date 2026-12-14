@@ -313,3 +313,6 @@ cli/dist-ffmpeg
 
 # endurance.yml receipts (scripts/replay-smoke.mjs and later endurance scripts)
 endurance-output/
+
+# The control walkthroughs' receipts and failure screenshots (e2e/walkthroughs/), regenerated on demand.
+walkthrough-output/
