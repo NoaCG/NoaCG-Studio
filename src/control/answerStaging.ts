@@ -330,7 +330,8 @@ function wallCardFor(want: AnswerAir & { id: string }, held: { line: string; wro
 
 /**
  * The cards a rewrite of a question's wall writes: the round's approved answers in wall order,
- * each keeping the line the operator typed on it while the answer is unchanged (#3513). One rule
+ * each keeping the line the operator typed on it while the answer is unchanged (#3513), and the
+ * cards of recorded answers the reading leaves out, which may still be approved (#3521). One rule
  * for this page's own reject, anonymise or edit and for one made elsewhere (`staleWalls`).
  */
 export function wallRewrite<R extends ReadAnswer>(
@@ -340,10 +341,36 @@ export function wallRewrite<R extends ReadAnswer>(
   fresh: readonly R[],
   before: readonly R[] | null,
   air: (r: R) => AnswerAir,
+  keep: (answerId: string) => boolean = () => true,
 ): WallCard[] {
   const round = fresh.filter((r) => r.roundId === roundId);
   const held = wallCardsOf(show, questionId, round, before, air);
-  return approvedAnswers(round, roundId).map((r) => wallCardFor({ ...air(r), id: r.id }, held.find((h) => h.id === r.id)));
+  const out: { card: WallCard; at: number }[] = approvedAnswers(round, roundId).map((r) => {
+    const at = held.findIndex((h) => h.id === r.id);
+    return { card: wallCardFor({ ...air(r), id: r.id }, held[at]), at: at < 0 ? Infinity : at };
+  });
+  // A card the receipt gives an answer missing from the reading stays (#3521): a reading is capped
+  // at a page of rows, so missing is no proof the answer is gone. It keeps its place on the wall.
+  // `keep` says no for an answer the caller knows is gone or changed (a Clear, the answer it follows).
+  // Only the receipt can name an answer the reading lacks (`wallCardsOf`), so `h.id` is recorded.
+  held.forEach((h, at) => {
+    if (!h.id || !keep(h.id) || round.some((r) => r.id === h.id)) return;
+    const kept = keptCard(h.id, h);
+    if (!kept) return;
+    const next = out.findIndex((o) => o.at > at);
+    out.splice(next < 0 ? out.length : next, 0, { card: kept, at });
+  });
+  return out.map((o) => o.card);
+}
+
+/** The card of an answer the reading does not show, from what the wall holds for it: the line,
+ *  while it is not emptied and carries the name its card was written with; else that card. Its
+ *  words are split off the written card so the receipt records the same card again. */
+function keptCard(id: string, held: { line: string; wrote: string }): WallCard | null {
+  const at = held.wrote.lastIndexOf(' | ');
+  if (at < 0) return null;
+  const written = { id, body: held.wrote.slice(0, at), author: held.wrote.slice(at + 3) };
+  return held.line.trim() && held.line !== held.wrote && cardName(held.line) === cardName(held.wrote) ? { ...written, card: held.line } : written;
 }
 
 /**

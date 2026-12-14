@@ -404,6 +404,51 @@ test('wallRewrite and staleWalls: a reject or an anonymise rebuilds only the car
   assert.equal(lines([sub()], s.record), 'Hello | Ana');
 });
 
+test('wallRewrite: a card whose answer a capped reading leaves out stays, in its place; a rejected or anonymised answer the reading shows still wins (#3521)', async () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const ben = (p = {}) => sub({ id: 'a2', createdAt: '2', broadcastAuthor: 'Ben', broadcastBody: 'Second', ...p });
+  const cy = (p = {}) => sub({ id: 'a3', createdAt: '3', broadcastAuthor: 'Cy', broadcastBody: 'Third', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const s = store({ id: 's', graphics: [wall('g-wall')], cues: [], wallTarget: 'g-wall' });
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: [sub(), ben(), cy()].map((r) => ({ ...air(r), id: r.id })), label: 'Answers: Q', at: '1' }, s.deps);
+  const lines = (fresh, show = s.record, keep) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, null, air, keep));
+
+  // Ana's older answer is not in the reading; Ben's reject keeps her card, first as on the wall.
+  assert.equal(lines([ben({ status: 'rejected' }), cy()]), 'Hello | Ana\nThird | Cy');
+  // Missing from the reading entirely, Ben's card stays between the two.
+  assert.equal(lines([sub(), cy()]), 'Hello | Ana\nSecond | Ben\nThird | Cy');
+  // Shown rejected or anonymised, the reading wins.
+  assert.equal(lines([sub({ status: 'rejected' }), cy()]), 'Second | Ben\nThird | Cy');
+  assert.equal(lines([sub({ anonymize: true }), cy()]), 'Hello | Anonymous\nSecond | Ben\nThird | Cy');
+  // The caller can say a missing answer is gone (a Clear, the answer it follows).
+  assert.equal(lines([], s.record, () => false), '');
+  assert.equal(lines([cy()], s.record, (id) => id !== 'a1'), 'Second | Ben\nThird | Cy');
+  // A retyped line is kept as the wall holds it, and the receipt records its card again.
+  s.record.cues[0].values.f2 = s.record.cues[0].values.f2.replace('Hello | Ana', 'Hello, tidied | Ana');
+  const kept = wallRewrite(s.record, 'q1', 'r1', [ben({ status: 'rejected' }), cy()], null, air);
+  assert.equal(wallLines(kept), 'Hello, tidied | Ana\nThird | Cy');
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: kept, label: 'Answers: Q', at: '2', closeOnly: true }, s.deps);
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }, { id: 'a3', card: 'Third | Cy' }]);
+  assert.equal(lines([cy()]), 'Hello, tidied | Ana\nThird | Cy');
+  // A retyped line that now carries another name, or an emptied one, is not kept under this answer.
+  const renamed = structuredClone(s.record);
+  renamed.cues[0].values.f2 = 'Hello | Cy\nThird | Cy';
+  assert.equal(lines([cy()], renamed), 'Hello | Ana\nThird | Cy');
+  const emptied = structuredClone(s.record);
+  emptied.cues[0].values.f2 = '\nThird | Cy';
+  assert.equal(lines([cy()], emptied), 'Hello | Ana\nThird | Cy');
+  // Two cards swapped by hand: each missing card is still its own answer's, in its new place.
+  const swapped = structuredClone(s.record);
+  swapped.cues[0].values.f2 = 'Third | Cy\nHello | Ana';
+  assert.equal(lines([cy({ anonymize: true })], swapped), 'Third | Anonymous\nHello | Ana');
+  // A wall that records no cards keeps nothing it cannot attribute.
+  const bare = structuredClone(s.record);
+  delete bare.cues[0].stagedFrom.cards;
+  assert.equal(lines([cy()], bare), 'Third | Cy');
+  // staleWalls still leaves a missing answer alone.
+  assert.deepEqual(staleWalls(s.record, null, [cy()], air), []);
+});
+
 test('clearedQuestions: a round whose revision moved on is a clear; nothing on the first reading or for another round', () => {
   const round = (p = {}) => ({ id: 'r1', questionId: 'q1', revision: 1, ...p });
   assert.deepEqual(clearedQuestions(null, [round({ revision: 2 })]), []);
