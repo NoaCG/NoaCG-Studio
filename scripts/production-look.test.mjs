@@ -254,6 +254,28 @@ describe('Send to on-air graphics carries the look beside the place and size hel
   });
 });
 
+describe('a replaced imported face on air is warned before Publish (#1777)', () => {
+  const brand = (family, path) => ({ ...LOOK, fontId: null, customFont: { family, format: 'woff2', asset: { path, data: 'x' } } });
+  const holds = (family, src) => ({ v: 1, fonts: [{ family, src, weight: [100, 900] }] });
+  const pool = [{ assets: [{ path: 'fonts/pool-face.woff2' }] }];
+  const now = L.lookImportedFace({ look: brand('New Sans', 'fonts/new.woff2') }).asset.path;
+  const show = { look: brand('New Sans', 'fonts/new.woff2') };
+
+  test('only while a graphic on air holds an imported face the next Publish would not carry', () => {
+    const applied = { Strap: holds('Old Sans', 'fonts/look/old-1234.woff2'), Bug: holds('Old Sans', 'fonts/look/old-1234.woff2') };
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, applied, ['Strap']), ['Old Sans']);
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, applied, []), [], 'off air: a Take sends the new face');
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, {}, ['Strap']), [], 'nothing held');
+  });
+
+  test('never for the current look face, a face a pool graphic ships, or a bundled face', () => {
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, { Strap: holds('New Sans', now) }, ['Strap']), []);
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, { Strap: holds('Pool Face', 'fonts/pool-face.woff2') }, ['Strap']), []);
+    assert.deepEqual(L.replacedFacesOnAir(show, pool, { Strap: holds('Inter', 'fonts/inter.woff2') }, ['Strap']), []);
+    assert.deepEqual(L.replacedFacesOnAir({ look: LOOK }, pool, { Strap: holds('Old Sans', 'fonts/look/old-1234.woff2') }, ['Strap']), ['Old Sans'], 'replaced by a bundled face');
+  });
+});
+
 describe('a light panel is a change of tone', () => {
   test('warned for a light panel, translucent or not, never for a dark one or a colour it cannot read', () => {
     assert.equal(L.lightPanel(LOOK), false);

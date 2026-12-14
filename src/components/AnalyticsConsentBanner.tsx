@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isBackendConfigured } from '../backend/config';
 import {
   ANALYTICS_CONSENT_EVENT,
@@ -10,6 +10,7 @@ import {
 /** Optional, non-blocking product analytics choice for the hosted service. */
 export default function AnalyticsConsentBanner() {
   const [consent, setConsent] = useState(analyticsConsent);
+  const bar = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const refresh = () => setConsent(analyticsConsent());
@@ -17,10 +18,27 @@ export default function AnalyticsConsentBanner() {
     return () => window.removeEventListener(ANALYTICS_CONSENT_EVENT, refresh);
   }, []);
 
-  if (!isBackendConfigured() || analyticsBlockedByBrowser() || consent !== 'undecided') return null;
+  const visible = isBackendConfigured() && !analyticsBlockedByBrowser() && consent === 'undecided';
+  // Docked at the top (#782): reserve its wrapped height, so every full-viewport page starts
+  // below it and its Next and footer stay uncovered (base.css `--consent-notice-height`).
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (!visible || !element) return;
+    const root = document.documentElement.style;
+    const reserve = () => root.setProperty('--consent-notice-height', `${Math.ceil(element.getBoundingClientRect().height)}px`);
+    reserve();
+    const observer = new ResizeObserver(reserve);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.removeProperty('--consent-notice-height');
+    };
+  }, [visible]);
+
+  if (!visible) return null;
 
   return (
-    <aside className="analytics-consent" aria-label="Optional analytics" data-testid="analytics-consent">
+    <aside ref={bar} className="analytics-consent" aria-label="Optional analytics" data-testid="analytics-consent">
       <div>
         <strong>Help improve NoaCG</strong>
         <p>
