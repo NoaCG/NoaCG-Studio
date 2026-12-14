@@ -39,22 +39,36 @@ const WORDS: Readonly<Record<string, Words>> = {
 };
 const ALIAS: Readonly<Record<string, string>> = { no: 'nb', nn: 'nb' };
 
-/** The graphic's declared language: the primary subtag of its document's `<html lang>`, lowercased
- *  (`fi-FI` reads `fi`), or '' when it declares none. */
+/** The graphic's declared language: its document's `<html lang>` as written, lowercased (`fi-fi`),
+ *  or '' when it declares none. Comments are skipped, and so are `data-lang` and `xml:lang`. */
 export function graphicLanguage(html: string | undefined): string {
-  const m = /<html\b[^>]*?\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html ?? '');
-  const tag = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase();
-  return tag.split(/[-_]/)[0] ?? '';
+  const root = /<html\b[^>]*>/i.exec((html ?? '').replace(/<!--[\s\S]*?-->/g, ''))?.[0] ?? '';
+  const m = /\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(root);
+  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase();
+}
+
+/** A language tag Intl accepts (`pt-pt` keeps Portugal's grouping and plurals), else its primary
+ *  subtag. */
+function intlTag(lang: string, code: string): string {
+  try {
+    return Intl.getCanonicalLocales(lang.replace(/_/g, '-'))[0] ?? code;
+  } catch {
+    return code;
+  }
 }
 
 /** The vote count line for `total` votes in `lang`: with "· voting open/closed" after it, or the
  *  count alone for `state` null (a question that has never gone live). */
 export function voteCountLine(total: number, lang: string, state: 'open' | 'closed' | null): string {
-  const code = ALIAS[lang] ?? lang;
+  const primary = lang.split(/[-_]/)[0] ?? '';
+  const code = ALIAS[primary] ?? primary;
   const words = WORDS[code];
   let votes: string;
   if (!words) votes = `${total} ${total === 1 ? ENGLISH.one : ENGLISH.many}`;
-  else votes = `${new Intl.NumberFormat(code).format(total)} ${new Intl.PluralRules(code).select(total) === 'one' ? words.one : words.many}`;
+  else {
+    const tag = intlTag(lang, code);
+    votes = `${new Intl.NumberFormat(tag).format(total)} ${new Intl.PluralRules(tag).select(total) === 'one' ? words.one : words.many}`;
+  }
   return state ? `${votes} · ${(words ?? ENGLISH)[state]}` : votes;
 }
 

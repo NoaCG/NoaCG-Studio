@@ -592,7 +592,7 @@ picker the LAST.
 | --- | --- | --- | --- |
 | Results | Question, Poll question, Prompt | yes | the question text |
 | Results | Options, Answers, Choices | yes | one `Label \| count` line per option, in order, for example `Yes \| 12` |
-| Results | Vote count, Votes, Count, Total | no | a sentence: `12 votes · voting open` |
+| Results | Vote count, Votes, Count, Total | no | a sentence in the graphic's `<html lang>`: `12 votes · voting open`, `12 ääntä · äänestys auki`; read open or closed from Vote status, not from this |
 | Results | Vote status | no | `open` or `closed` |
 | Results | Live figures | no | `live` when the figures show while voting is open, else empty |
 | Join card | Join link | yes | the production's join address, to draw as a QR code or text |

@@ -99,7 +99,13 @@ test('the count line is worded in the graphic\u2019s language, its number groupe
   assert.equal(voteCountLine(1096, 'ja', 'open'), '1096 votes · voting open');
   // The declaration is the document's own <html lang>, region and quotes aside.
   assert.equal(graphicLanguage('<!DOCTYPE html>\n<html lang="en">'), 'en');
-  assert.equal(graphicLanguage("<html class='x' lang='fi-FI'>"), 'fi');
+  assert.equal(graphicLanguage("<html class='x' lang='fi-FI'>"), 'fi-fi');
+  assert.equal(graphicLanguage('<html data-lang="fi" xml:lang="de" lang="en">'), 'en');
+  assert.equal(graphicLanguage('<!-- <html lang="fi"> -->\n<html lang="en">'), 'en');
+  // A region keeps its own grouping and plurals; the words come from the language.
+  assert.equal(voteCountLine(0, 'pt-pt', null), `0 votos`);
+  assert.equal(voteCountLine(1096, 'fi-fi', 'closed'), line(1000, 96, true, 'fi'));
+  assert.equal(voteCountLine(1096, 'en-gb', 'open'), '1096 votes · voting open');
   assert.equal(graphicLanguage('<html LANG=sv>'), 'sv');
   assert.equal(graphicLanguage('<div lang="fi"></div>'), '');
   assert.equal(graphicLanguage(undefined), '');
