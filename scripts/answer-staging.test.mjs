@@ -325,6 +325,8 @@ test('staleWalls: a refreshed reading rewrites a wall only for a card it shows t
   assert.deepEqual(staleWalls(wall('Hello | Ana', 'r0'), [sub()], [sub({ status: 'rejected' })], air), []);
   assert.deepEqual(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1'])), []);
   assert.deepEqual(staleWalls(show, [sub({ id: 'a3', broadcastBody: 'Never shown' })], [sub({ id: 'a3', broadcastBody: 'Never shown', status: 'rejected' })], air), []);
+  // A rejected answer that was not approved at the last reading was never on the wall, whatever its words.
+  assert.deepEqual(staleWalls(show, [sub({ status: 'new' })], [sub({ status: 'rejected' })], air), []);
   // The key moves with the change, so a caller trying each key once tries a new change again.
   const k1 = staleWalls(show, null, [sub({ status: 'rejected' })], air)[0].key;
   const k2 = staleWalls(show, null, [sub({ status: 'new' })], air)[0].key;

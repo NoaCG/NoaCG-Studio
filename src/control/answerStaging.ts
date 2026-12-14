@@ -304,7 +304,8 @@ export function staleWalls<R extends ReadAnswer>(
       const had = prev ? air(prev) : null;
       const onWall = shown.has(card(want)) || (had !== null && shown.has(card(had)));
       if (now.status !== 'approved') {
-        if (onWall) changed.push(`${now.id}:${now.status}`);
+        // Only one that could be on it: approved at the last reading, or the first reading.
+        if (onWall && (!prev || prev.status === 'approved')) changed.push(`${now.id}:${now.status}`);
         continue;
       }
       const real = now.broadcastAuthor.trim();
