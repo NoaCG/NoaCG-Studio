@@ -7,9 +7,9 @@ the owner approves this spec before anything is built (`work.json`, status draft
 ## Why
 
 Real prompts during a show are a line or two, written in a hurry, with no examples: "a winner
-lower third", "a timer in the corner". Today such a prompt gets a plain look, and a finished,
-premium look comes only when the user writes words like "premium" or "impressive". The cause is
-in the skill, which by design sets no quality target:
+lower third", "a timer in the corner". The issue reports that such a prompt gets a plain look,
+and a premium look comes only when the user writes words like "premium" or "impressive". The
+skill, by design, sets no quality target:
 
 - The skill says it "does not tell you how it should look: the look is yours"
   (`cli/skill/noacg-graphic/SKILL.md:15`) and "By default NoaCG asks nothing of the design"
@@ -70,7 +70,8 @@ default now has a stated target; `SKILL.md:15` and `:342` change with it.
   gallery overrides the judge. The sealed exam stays untouched.
 - **D3 One look, then fix.** On a first build the agent renders the graphic once and runs steps
   1 to 3 of `critique.md`, at most three changes, before it reports. This is the "measured
-  review" form of decision 5. The full critique with before and after frames stays opt-in.
+  review" form of decision 5; `critique.md`'s opt-in header changes to say so. The full critique
+  with before and after frames stays opt-in.
 - **D4 Intensity words.** "Subtle", "minimal", "clean" move the look down; "impressive", "bold",
   "premium" up, in any language. Revert: delete the line.
 - **D5 What counts as a question that changes the result.** By default the agent assumes and
@@ -102,14 +103,16 @@ described in words. Layer: Node test for the brief file's shape; bench receipt i
 
 With D1 and D3 in the skill, the frozen judge prefers the new graphics over the AC-1 baseline in
 at least 11 of the 16 short pairs (ties count as not preferred). There are no new basic mistakes
-and no new missing actions. On the 16 long tuning briefs, the old skill is preferred in no more
-than 8 pairs. The owner's gallery verdict overrides the judge. Layer: bench receipt plus the
+and no new missing actions. On the 15 long tuning briefs (the hand-written OGraf one stays out,
+as in the harness), the old skill is preferred in no more than 7 pairs. The owner's gallery verdict overrides the judge. Layer: bench receipt plus the
 owner gallery (owner-accepted rung).
 
 ### AC-3: Intensity words move the look
 
-Three short briefs, each plain, with "subtle" and with "impressive": the judge orders the frames
-as expected in at least 2 of 3, and none of the nine is loud or broken. Layer: bench receipt.
+Three short briefs, each plain, with "subtle" and with "impressive": the frozen judge finds no
+basic mistake in the nine, and in the owner gallery the owner sees the expected order in at least
+2 of 3. The judge has no measure of loudness, so that read is the owner's. Layer: bench receipt
+plus the owner gallery.
 
 ### AC-4: A short prompt is built without questions
 
@@ -139,10 +142,10 @@ plus one receipt.
 ## Open questions for the owner
 
 1. **Should the one look-and-fix pass (D3) run on every first build?** It adds about one to two
-   minutes and one render per graphic. Recommendation: yes, one round, at most three changes. If
-   no, the default rests on the statement of intent alone, and AC-2 is likely to be harder to
-   reach.
-2. **Is the AC-2 bar right?** 11 of 16 short pairs won, and no more than 8 of 16 long pairs lost.
+   minutes per graphic (an estimate), and in Create with AI it spends budget that 8 of 20 exam
+   sessions already ran out of (`benchmarks/harness/exam/REPORT.md`). Recommendation: yes, one
+   round, at most three changes. If no, the default rests on the statement of intent alone.
+2. **Is the AC-2 bar right?** 11 of 16 short pairs won, and no more than 7 of 15 long pairs lost.
    Recommendation: keep it. Sixteen pairs is a pilot, so your gallery verdict is the real gate.
    A higher bar means more tuning rounds; a lower one ships sooner on weaker proof.
 3. **The on-air language: assume or ask?** Recommendation: assume the prompt's language and say so
