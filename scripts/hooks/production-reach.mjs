@@ -328,14 +328,18 @@ function relativeImports(text) {
 }
 
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
-/** The file a relative specifier loads, as node, tsx or bun would find it, or null. */
-function resolveImport(from, spec) {
+/**
+ * Every file a relative specifier could load. Node, tsx and bun choose between `store.ts` and
+ * `store.js` differently, so the guard reads every one that exists rather than guess the runner's
+ * pick: a harmless source must not hide the file that is actually loaded (#3549).
+ */
+function resolveImports(from, spec) {
   const target = resolve(dirname(from), spec);
   const ext = extname(target);
   const stem = target.slice(0, target.length - ext.length);
   const swapped = { '.js': ['.ts', '.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'], '.jsx': ['.tsx'] }[ext] ?? [];
   const candidates = [target, ...swapped.map((e) => stem + e), ...SOURCE_EXTS.map((e) => target + e), ...SOURCE_EXTS.map((e) => join(target, `index${e}`))];
-  return candidates.find(isFile) ?? null;
+  return [...new Set(candidates)].filter(isFile);
 }
 
 /**
@@ -350,9 +354,8 @@ function importGraph(entry, entryText) {
   for (let depth = 1; frontier.length > 0; depth += 1) {
     const next = [];
     for (const { file, text } of frontier) {
-      for (const spec of relativeImports(text)) {
-        const found = resolveImport(file, spec);
-        if (!found || seen.has(found) || found.split(sep).includes('node_modules')) continue;
+      for (const found of relativeImports(text).flatMap((spec) => resolveImports(file, spec))) {
+        if (seen.has(found) || found.split(sep).includes('node_modules')) continue;
         if (depth > IMPORT_LIMITS.depth) return { files, over: `${IMPORT_LIMITS.depth} imports deep` };
         if (seen.size > IMPORT_LIMITS.files) return { files, over: `${IMPORT_LIMITS.files} files` };
         seen.add(found);
