@@ -292,6 +292,11 @@ function DesignPicker({ kind, items, busy, onPick, onCancel }: { kind: PickerKin
             {list.map((item) => (
               <button key={item.id} type="button" disabled={busy} aria-label={item.label} onClick={() => onPick(pickOn(item))} data-testid={testid[group]}>
                 {item.name}
+                {item.noScores && (
+                  <span className="pd-aud-noscores" data-testid="result-no-scores">
+                    No scores
+                  </span>
+                )}
               </button>
             ))}
           </div>

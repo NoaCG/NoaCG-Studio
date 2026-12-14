@@ -608,3 +608,10 @@ or one with a field titled Correct answer or Selected answer (a quiz). Use `text
 fields that receive lines (Options, Words, Answer cards). On air the counts arrive as these
 values on an ordinary cue, so the graphic draws whatever numbers it is given, from a rehearsal or
 a live vote alike.
+
+A graphic shows results when it draws the count after each option's `|`: a bar, a percentage or a
+figure per option. The fields alone do not show scores. A graphic that draws only the labels still
+fits Results, and on air the operator sees the options with no counts. In imported artwork the
+Results picker reads the layers. Artwork with Option layers but no Bar, Percent or Count layer is
+marked "No scores". A hand-written graphic is trusted by its titles, so a card that lists the
+options without their counts should not title that field Options, Answers or Choices.

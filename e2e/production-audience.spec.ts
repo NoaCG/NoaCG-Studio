@@ -629,6 +629,49 @@ test('a question and its join link go on one cue: a vote board with a QR layer, 
     ]);
 });
 
+test('Add results marks the question card that shows no scores before the operator picks; the vote board is not marked (#3426)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  const showId = await productionFor(page, 'Quiz Night');
+  // The issue's two graphics, the card built by the studio's own import: a Question layer, Option
+  // layers and a QR layer, and nothing that draws a count.
+  const titles = await page.evaluate(async (showId) => {
+    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+    const { IMPORTED_SVG } = await __noacgImport('/src/templates/importedDesign/svg.ts');
+    const { initialDraft, mergeDraft, draftToOptions } = await __noacgImport('/src/components/wizard/draft/core.ts');
+    const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const options = [1, 2, 3].map((n) => `<text id="Option ${n}" x="60" y="${170 + n * 90}" font-family="Arial" font-size="32" fill="#fff">Option ${n}</text>`).join('');
+    const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="700" viewBox="0 0 1300 700"><rect id="Plate" width="1300" height="700" fill="#101820"/><text id="Question" x="60" y="120" font-family="Arial" font-size="48" fill="#fff">Which way?</text>${options}<rect id="QR" x="1020" y="400" width="240" height="240" fill="#888"/></svg>`;
+    const svg = importSvgMarkup(markup);
+    const patch = D.svgDraftFromImport(svg, { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+    // With no bar drawn the step proposes no vote; the author picks Live vote and binds the
+    // Question and Option layers, the only ones there are.
+    const id = (label: string) => svg.candidates.find((c: { label: string }) => c.label === label)!.id;
+    patch.svgBehaviour = { kind: 'poll', question: id('Question'), rows: [1, 2, 3].map((n) => ({ ...D.emptyPollRow(), label: id(`Option ${n}`) })), total: '', badge: '' };
+    const card = { ...IMPORTED_SVG.create(draftToOptions(IMPORTED_SVG, mergeDraft(initialDraft(), patch))), name: 'Question card' };
+    const added = shows.addGraphicToShow(showId, card);
+    if (added.error) throw new Error(added.error);
+    return card.fields.map((f: { title?: string }) => f.title);
+  }, showId);
+  expect(titles, 'the card takes the vote fields by title').toEqual(expect.arrayContaining(['Question', 'Options', 'Join link']));
+  await settleDurableWrites(page);
+
+  const audience = await openWorkspace(page, 'audience');
+  await addQuestion(audience, 'choice', 'Which way?', ['Left', 'Right']);
+  await audience.getByTestId('audience-round-stage').click();
+  const here = audience.getByTestId('result-choose-graphic');
+  const card = here.filter({ hasText: 'Question card' });
+  const board = here.filter({ hasText: 'House Vote' });
+  await expect(card.getByTestId('result-no-scores')).toHaveText('No scores');
+  await expect(card).toHaveAccessibleName('Results on Question card, in this production, shows no scores');
+  await expect(board).toBeVisible();
+  await expect(board.getByTestId('result-no-scores')).toHaveCount(0);
+  await expect(audience.getByTestId('result-choose-board').getByTestId('result-no-scores')).toHaveCount(0);
+  // Still a destination: it shows the question and its options (and, since #3422, the link).
+  await card.click();
+  await expect(audience.getByTestId('audience-note').filter({ hasText: /✓.*result cue on “Question card”/ })).toBeVisible();
+});
+
 test('a second operator tab updates the same result cue; a graphic without the fields gets a new cue (AC-9)', async ({ page }) => {
   // Two Interaction tabs of one production stand for two operators of one browser; a synced
   // second operator reads the same saved link (Node: scripts/result-staging.test.mjs).

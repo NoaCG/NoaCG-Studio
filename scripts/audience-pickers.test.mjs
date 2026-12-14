@@ -2,6 +2,7 @@
 // guards: src/model/joinCues.ts
 // guards: src/control/messageStaging.ts
 // guards: src/model/seedCue.ts
+// guards: src/control/resultStaging.ts
 //
 // THE AUDIENCE PICKERS (docs/work-specs/svg-template-library/spec.md D6, "Pickers and targets";
 // phase TL1, AC-4, AC-9, AC-10), in Node. Pinned: the order (production, saved, built-in); a saved
@@ -24,7 +25,7 @@ import './lib/tsResolve.mjs';
 
 const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, catalogLeftover, joinPress } = await import('../src/control/audiencePickers.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
-const { pollFieldMap } = await import('../src/control/resultStaging.ts');
+const { pollFieldMap, drawsScores } = await import('../src/control/resultStaging.ts');
 const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues, joinQuestionField, QA_NAME_TITLES } = await import('../src/model/joinCues.ts');
 const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages, NAME_TITLES } = await import('../src/control/messageStaging.ts');
 
@@ -60,6 +61,30 @@ test('a saved design is offered where staging takes it, never a deleted one, a q
   const items = pickerItems(show, library, 'results');
   assert.deepEqual(items.filter((i) => i.group !== 'built-in').map((i) => [i.group, i.id]), [['production', 'p1']], 'its copy stands for it, once');
   assert.equal(pickerItems(show, library, 'message').some((i) => i.group === 'saved'), false);
+});
+
+// #3426: a card with a Question layer and Option layers takes the vote's fields but draws no
+// counts. Imported artwork carries each bound layer's vote role, so the picker can tell.
+test('a results design that draws no counts is offered, marked, and named so; one with bars, figures or percentages is not marked', () => {
+  const stamp = (roles) => `<svg><text id="f0" data-noacg-role="question">Q</text>${roles.map((r) => `<g data-noacg-role="${r}">x</g>`).join('')}</svg>`;
+  const card = stamp(['option/1', 'option/2']);
+  assert.equal(drawsScores(card), false, 'options only');
+  assert.equal(drawsScores(stamp(['option/1', 'bar/1'])), true, 'a bar');
+  assert.equal(drawsScores(stamp(['option/1', 'percent/1 winner/1'])), true, 'a percentage sharing its layer');
+  assert.equal(drawsScores(stamp(['option/1', 'count/1'])), true, 'a figure');
+  assert.equal(drawsScores(stamp(['option/1', 'total'])), false, 'a total line alone is no score');
+  assert.equal(drawsScores('<div id="f1"></div>'), null, 'hand-made HTML is trusted by its titles');
+  assert.equal(drawsScores(undefined), null);
+
+  const show = { graphics: [graphic('p1', 'Vote board', VOTE, { template: { name: 'Vote board', fields: VOTE, html: stamp(['option/1', 'bar/1']) } }), graphic('p2', 'Question card', VOTE, { template: { name: 'Question card', fields: VOTE, html: card } })] };
+  const items = pickerItems(show, [saved('s1', 'Saved card', VOTE, { template: { name: 'Saved card', fields: VOTE, html: card } })], 'results');
+  const mine = items.filter((i) => i.group !== 'built-in');
+  assert.deepEqual(mine.map((i) => [i.id, i.noScores ?? false]), [['p1', false], ['p2', true], ['s1', true]], 'warned, not excluded');
+  assert.equal(mine[1].label, 'Results on Question card, in this production, shows no scores');
+  assert.ok(items.filter((i) => i.group === 'built-in').every((i) => !i.noScores), 'every built-in board draws its counts');
+  // Only Results asks: the same card is an ordinary Join card.
+  const joinShow = { graphics: [graphic('p2', 'Question card', [...VOTE, f('f5', 'Join link')], { template: { name: 'Question card', fields: [...VOTE, f('f5', 'Join link')], html: card } })] };
+  assert.ok(pickerItems(joinShow, [], 'join').every((i) => !i.noScores));
 });
 
 test('every button in a picker has its own accessible name, naming the design and where it comes from', () => {
