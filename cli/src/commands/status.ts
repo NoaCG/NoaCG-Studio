@@ -1,6 +1,7 @@
-// `noacg status <id>` - read back what THIS key delivered under an operation or resource id
-// (docs/AGENT_SAVE.md §9): which account and deployment it went to, and whether it is there now -
-// saved, pending Install, installed as a production, dismissed or missing.
+// `noacg status <id>` - read back what THIS key delivered under an operation, resource or production
+// id (docs/AGENT_SAVE.md §9): which account and deployment it went to, and whether it is there now -
+// saved, pending Install, installed as a production, dismissed or missing. A production id answers
+// the latest delivery into it: the set that made it, or the last add.
 //
 // It answers only for this key's own deliveries; another key's or another account's id is the same
 // "nothing here" as an id that never existed. A readback is a fact about the account, not about a

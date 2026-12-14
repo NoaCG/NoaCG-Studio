@@ -254,7 +254,11 @@ export function describeReceipt(receipt: DeliveryReceipt): string[] {
   const checked = receipt.verified ? 'confirmed by reading it back from the account' : 'accepted by the server, not yet read back';
   switch (receipt.state) {
     case 'saved':
-      lines.push(`In the ${receipt.destination === 'production' ? 'account' : 'library'} of ${destinationOf(receipt)} (${checked}) -> ${receipt.link}`);
+      if (receipt.resources.some((r) => r.kind === 'production' && r.added)) {
+        lines.push(`Added to an existing production in ${destinationOf(receipt)} (${checked}) -> ${receipt.link}`);
+      } else {
+        lines.push(`In the ${receipt.destination === 'production' ? 'account' : 'library'} of ${destinationOf(receipt)} (${checked}) -> ${receipt.link}`);
+      }
       break;
     case 'pending_install':
       lines.push(`Waiting on Home → Productions of ${destinationOf(receipt)}, pending Install (${checked}) -> ${receipt.link}`);

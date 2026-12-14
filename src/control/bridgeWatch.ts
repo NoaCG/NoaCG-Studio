@@ -163,6 +163,10 @@ export interface Lead {
   release: () => void;
   /** Another tab of the browser is waiting for it (#2251). */
   waiting: () => Promise<boolean>;
+  /** Tell the holder this tab waits, when it does (#3532, webLockLead.ts). */
+  knock?: () => void;
+  /** Run when a waiting tab knocks, or on the grant if one knocked while this tab waited. */
+  onKnock?: (run: () => void) => void;
 }
 
 export interface BridgeWatchAdapters {
@@ -407,8 +411,20 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     lead = null;
   };
   const followLead = (target: string) => {
-    if (armedFor(target) && showId) lead ??= io.lead(`noacg-caspar-reload ${showId}`);
-    else dropLead();
+    if (!armedFor(target) || !showId) return dropLead();
+    // Still waiting, in view, at each reading, lost or not (one comes on coming into view): tell
+    // the holder again, as it may have been busy, or a tab queued ahead may hold it now.
+    if (lead) {
+      if (!lead.held() && !io.hidden()) lead.knock?.();
+      return;
+    }
+    const next = io.lead(`noacg-caspar-reload ${showId}`);
+    lead = next;
+    // A tab in view waiting for it knocks, and a holder out of view offers at once (#3532).
+    next.onKnock?.(() => {
+      if (lead === next) offerLead();
+    });
+    if (!io.hidden()) next.knock?.();
   };
   // A tab going out of view hands the lead to a tab in view, if one is waiting: the browser slows a
   // background tab's polls, so it would see a restart late.

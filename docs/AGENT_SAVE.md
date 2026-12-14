@@ -353,8 +353,8 @@ reads `missing`.
 the set door, read the delivery back after the write. If
 the answer is lost (a 5xx, a dropped connection), they ask by the operation id: found means it
 landed; not found leaves it `delivery_unverified`, with `noacg status <operationId>` as the next
-action. `noacg status <id>` reads any of this key's deliveries back later. Recording a receipt is
-best effort - a save is never failed over its receipt, since that would invite a duplicate retry -
+action. `noacg status <id>` reads any of this key's deliveries back later; a production id
+answers the latest delivery into it. Recording a receipt is best effort - a save is never failed over its receipt, since that would invite a duplicate retry -
 so a missed record reads back as a 404 and the CLI reports it unverified.
 
 ## 10. A set in one delivery: `POST /api/me/graphic-sets`

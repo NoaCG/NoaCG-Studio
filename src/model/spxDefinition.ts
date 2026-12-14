@@ -5,7 +5,7 @@
 // We parse it into structured data for the Sample Data panel / validator, and serialize edits
 // back into that same block so the code and the UI never drift.
 
-import { DEFAULT_SETTINGS, type SpxField, type SpxSettings } from './types';
+import { DEFAULT_SETTINGS, type SpxField, type SpxSettings, type SpxTemplate } from './types';
 
 export interface ParsedDefinition {
   settings: SpxSettings;
@@ -217,4 +217,13 @@ export function replaceDefinitionInHtml(html: string, settings: SpxSettings, fie
     return html.replace(/<\/body>/i, () => `  ${block}\n</body>`);
   }
   return html + '\n' + block;
+}
+
+/**
+ * The hold in ms of a graphic set to leave by itself (the SPX `out` setting as a number), else
+ * null: `manual` waits for Stop and `none` stays. The studio preview's copy in
+ * preview/simulatorRuntime.ts is stringified into its document, so it cannot import this one.
+ */
+export function timedOutMs(template: SpxTemplate): number | null {
+  return /^\d+$/.test(template.settings.out ?? '') ? Number(template.settings.out) : null;
 }
