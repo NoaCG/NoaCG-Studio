@@ -126,8 +126,8 @@ export function accentColor(value: unknown): string | undefined {
 const CHANNEL_COLORS = ['#7dd3fc', '#c4b5fd', '#5eead4', '#a5b4fc'];
 /** THE CUE'S COLOUR (#2302): the most specific level that is set wins - the cue's own, then its
  *  graphic's (`Show.graphicColors`), then the channel's (`routeColor`). Highlight only, never air. */
-export function cueColor(cue: { accentColor?: string }, graphic: string | undefined, route: string): string {
-  return accentColor(cue.accentColor) ?? accentColor(graphic) ?? route;
+export function cueColor(own: string | undefined, graphic: string | undefined, route: string): string {
+  return accentColor(own) ?? accentColor(graphic) ?? route;
 }
 /** The route colour of NoaCG's own graphics. On a playout server they air on its graphics channel
  *  (`carrier`), so that channel's own colour applies to them; without one, `output` as always. */

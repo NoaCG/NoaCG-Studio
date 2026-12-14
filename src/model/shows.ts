@@ -3799,33 +3799,25 @@ export function setCueAccentColor(showId: string, cueId: string, color: string |
   });
 }
 /** The colour of every cue of one graphic or playout item (`sourceId`); null clears it. */
+/** Set or clear one colour of a colour map on the record; an empty map leaves no field. False when
+ *  nothing changed. */
+function putColor(show: Show, field: 'graphicColors' | 'rundownColors', key: string, color: string | null): boolean {
+  const colors: Record<string, string> = { ...show[field] };
+  const value = accentColor(color);
+  if (colors[key] === value) return false;
+  if (value) colors[key] = value;
+  else delete colors[key];
+  if (Object.keys(colors).length) show[field] = colors;
+  else delete show[field];
+  return true;
+}
+/** The colour of every cue of one graphic or playout item (`sourceId`); null clears it. */
 export function setGraphicColor(showId: string, sourceId: string, color: string | null): Show[] {
-  return patchShow(showId, show => {
-    const colors = { ...show.graphicColors };
-    const value = accentColor(color);
-    if (colors[sourceId] === value) return false;
-    if (value) colors[sourceId] = value;
-    else delete colors[sourceId];
-    if (Object.keys(colors).length) show.graphicColors = colors;
-    else delete show.graphicColors;
-    return true;
-  });
+  return patchShow(showId, show => putColor(show, 'graphicColors', sourceId, color));
 }
 function dropGraphicColor(show: Show, sourceId: string): void {
-  if (!show.graphicColors || !(sourceId in show.graphicColors)) return;
-  const { [sourceId]: _gone, ...rest } = show.graphicColors;
-  if (Object.keys(rest).length) show.graphicColors = rest;
-  else delete show.graphicColors;
+  putColor(show, 'graphicColors', sourceId, null);
 }
 export function setRundownColor(showId: string, key: string, color: string | null): Show[] {
-  return patchShow(showId, show => {
-    const colors = { ...show.rundownColors };
-    const value = accentColor(color);
-    if (colors[key] === value) return false;
-    if (value) colors[key] = value;
-    else delete colors[key];
-    if (Object.keys(colors).length) show.rundownColors = colors;
-    else delete show.rundownColors;
-    return true;
-  });
+  return patchShow(showId, show => putColor(show, 'rundownColors', key, color));
 }
