@@ -275,9 +275,9 @@ export interface WallCard extends AnswerAir {
 }
 
 /** The wall's card lines, each with the answer it holds and the card that answer's words made when
- *  written. From the receipt (`MessageReceipt.cards`) while the lines are the ones written; for a
- *  wall written before it, or with lines added or removed by hand, a line is an answer's only when
- *  it is that answer's card, now, at `before` or under its real name. */
+ *  written. From the receipt (`MessageReceipt.cards`) while the lines are in their written places;
+ *  for a wall written before it, or a line added or moved by hand, a line is an answer's only
+ *  when it is that answer's card, now, at `before` or under its real name. */
 function wallCardsOf<R extends ReadAnswer>(
   show: Pick<Show, 'cues' | 'resultCues'>,
   questionId: string,
@@ -291,9 +291,12 @@ function wallCardsOf<R extends ReadAnswer>(
   const text = field ? String(cue?.values?.[field] ?? '') : '';
   const lines = text ? text.split('\n') : [];
   const written = cue?.stagedFrom?.cards;
-  if (written && written.length === lines.length) return lines.map((line, i) => ({ line, id: written[i].id, wrote: written[i].card, known: true }));
-  const used = new Set<string>();
-  return lines.map((line) => {
+  const aligned = written && written.length === lines.length ? written : null;
+  // A slot is trusted unless its line is another slot's card as written (lines moved by hand).
+  const trusted = (line: string, i: number) => !!aligned && (aligned[i].card === line || !aligned.some((w) => w.card === line));
+  const used = new Set<string>(aligned ? aligned.filter((_, i) => trusted(lines[i], i)).map((w) => w.id) : []);
+  return lines.map((line, i) => {
+    if (aligned && trusted(line, i)) return { line, id: aligned[i].id, wrote: aligned[i].card, known: true };
     const owner = written?.find((w) => !used.has(w.id) && w.card === line)?.id
       ?? round.find((r) => {
         const prev = before?.find((x) => x.id === r.id);
@@ -307,11 +310,11 @@ function wallCardsOf<R extends ReadAnswer>(
 }
 
 /** The card an approved answer gets on a rewrite (#3513): the line the wall holds for it when the
- *  operator retyped it and the answer's words and name are as they were written; else its card
- *  now. So a reworded or anonymised answer is rebuilt, and a rejected one has no card at all. */
+ *  operator retyped it (an emptied line is not a card) and its words and name are as written;
+ *  else its card now. So a reworded or anonymised answer is rebuilt, and a rejected one has none. */
 function wallCardFor(want: AnswerAir & { id: string }, held: { line: string; wrote: string } | undefined): WallCard {
   const fresh = wallLines([want]);
-  return held && held.line !== held.wrote && held.wrote === fresh ? { ...want, card: held.line } : want;
+  return held && held.line.trim() && held.line !== held.wrote && held.wrote === fresh ? { ...want, card: held.line } : want;
 }
 
 /**
