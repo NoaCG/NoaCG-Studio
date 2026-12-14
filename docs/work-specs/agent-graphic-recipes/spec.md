@@ -99,7 +99,7 @@ Check layer: a Node test beside the skill build check.
 
 The timer recipe exists. On at least five short timer briefs that never mention an end time, the
 graphics made with the recipe show, in `noacg inspect`, an input for a target clock time and
-start, pause and reset buttons in at least four of five; the same briefs without the recipe are
+start, pause and reset buttons in at least four of every five; the same briefs without the recipe are
 recorded as the baseline. The bench receipt is in `evidence/`, and a person's verdict on the
 frames and buttons is recorded there. Check layer: a bench round in `benchmarks/agent/`, then
 owner acceptance.
@@ -107,7 +107,7 @@ owner acceptance.
 ### AC-4: Each further recipe ships alone with the same proof
 
 Countdown, poll result, question with QR, winner card, scoreboard and lower third each land in
-their own pull request, each with AC-3's proof for its own checklist (four of five briefs, a
+their own pull request, each with AC-3's proof for its own checklist (four of every five briefs, a
 baseline, a person's verdict). A recipe that does not beat its baseline does not ship. Check
 layer: a bench round per recipe, then owner acceptance.
 

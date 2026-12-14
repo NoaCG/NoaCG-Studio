@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "ce8f1efa8d2b77a2a164ec1a38ff4ca67fa29e19b624241b44ff23fed3bb9f1e",
+  "specSha256": "eb474ed575ff8db4d20ac474402b0bdba35e91096fcb38940c4c560af5358b82",
   "authority": {
     "status": "draft",
     "source": "issue #3434's Direction (owner decisions O1 to O3); the spec's D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
