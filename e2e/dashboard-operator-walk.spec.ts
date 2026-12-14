@@ -327,7 +327,9 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   await scoreChip.getByTestId('pin-play').click();
   await expect(row('Team score')).toHaveClass(/\b(on-air|up-here)\b/);
   await expect(scoreChip).toHaveAttribute('data-live', 'true');
-  await expect(logRows.filter({ hasText: 'Play now Team score' })).toHaveCount(1);
+  // The cue shortcut's own words: its note, and its activity row.
+  await expect(page.getByTestId('production-note')).toContainText('Play now Team score');
+  await expect(logRows.filter({ hasText: 'Took “Team score”' })).toHaveCount(1);
   await expect(row('Quiz board')).toHaveClass(/\bselected\b/);
   await expect(question).toHaveValue('Which planet is red?');
   await expect(score(page).locator('#f1')).toBeVisible();
