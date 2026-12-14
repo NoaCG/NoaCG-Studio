@@ -55,7 +55,7 @@ function worker(srv, extra = {}) {
     onmessage: null,
     postMessage: (m) => {
       const asked = pending.find((p) => p.id === m.id);
-      if (asked) asked.resolve(m);
+      if (asked && !m.alive) asked.resolve(m);
     },
   };
   globalThis.self = scope;
@@ -66,7 +66,7 @@ function worker(srv, extra = {}) {
     new Promise((resolve) => {
       id += 1;
       pending.push({ id, resolve });
-      scope.onmessage({ data: { id, url: 'http://x', key: 'k', slug: 's', mode: 'parts', hold, firstByteMs: 25_000, ...extra } });
+      scope.onmessage({ data: { id, url: 'http://x', key: 'k', slug: 's', mode: 'parts', hold, firstByteMs: 25_000, silenceMs: 75_000, ...extra } });
     });
 }
 
