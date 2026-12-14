@@ -3285,3 +3285,5 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-aud-choose-group .hint { flex: 1 1 100%; }
 .pd-aud-choose button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .pd-aud-choose > button { align-self: flex-start; }
+/* A results design that takes the vote's fields but draws no counts (#3426): marked, not hidden. */
+.pd-aud-noscores { margin-left: 8px; font-size: 11px; color: var(--amber); }

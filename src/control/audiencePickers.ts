@@ -21,7 +21,7 @@ import { joinCards, joinLinkField } from '../model/joinCues';
 import { wordCloudFields } from '../model/wordCloud';
 import { freeName } from '../model/poolIdentity';
 import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStaging';
-import { pollFieldMap, resultDestinations, RESULT_BOARDS } from './resultStaging';
+import { drawsScores, pollFieldMap, resultDestinations, RESULT_BOARDS } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
 
@@ -40,7 +40,7 @@ export interface SavedDesign {
   id: string;
   name: string;
   deleted?: boolean;
-  template: { fields?: readonly Field[] };
+  template: { fields?: readonly Field[]; html?: string };
 }
 
 export type PickerGroup = 'production' | 'saved' | 'built-in';
@@ -55,6 +55,10 @@ export interface PickerItem {
   /** A production graphic's pool id, a saved design's library id, or a built-in's catalog id (for
    *  Messages, the built-in card's catalog name, which is what the card adder looks up). */
   id: string;
+  /** Results only: a design that takes the vote's fields but draws no counts (#3426). Still
+   *  offered, since it shows the question and options, but marked so the operator sees it before
+   *  picking. */
+  noScores?: true;
 }
 
 /** Whether a design's fields fit the feature: the matcher staging itself uses. */
@@ -117,18 +121,20 @@ export function pickerItems(
   library: readonly SavedDesign[],
   kind: PickerKind,
 ): PickerItem[] {
-  const raw: { group: PickerGroup; id: string; name: string }[] = [
-    ...productionDesigns(show, kind).map((d) => ({ group: 'production' as const, ...d })),
+  // Built-in boards all draw their counts; a production or saved design is asked (#3426).
+  const scoreless = (html: string | undefined) => kind === 'results' && drawsScores(html) === false;
+  const raw: { group: PickerGroup; id: string; name: string; noScores: boolean }[] = [
+    ...productionDesigns(show, kind).map((d) => ({ group: 'production' as const, ...d, noScores: scoreless(show.graphics.find((g) => g.id === d.id)?.template.html) })),
     ...library
       .filter((doc) => !doc.deleted && fitsPicker(kind, doc.template.fields ?? []) && !linkedCopy(show, doc.id))
-      .map((doc) => ({ group: 'saved' as const, id: doc.id, name: doc.name })),
-    ...builtIns(kind).map((d) => ({ group: 'built-in' as const, ...d })),
+      .map((doc) => ({ group: 'saved' as const, id: doc.id, name: doc.name, noScores: scoreless(doc.template.html) })),
+    ...builtIns(kind).map((d) => ({ group: 'built-in' as const, ...d, noScores: false })),
   ];
   const used = new Set<string>();
-  return raw.map((item) => {
-    const label = freeName(used, `${VERB[kind]} ${item.name}, ${FROM[item.group]}`);
+  return raw.map(({ noScores, ...item }) => {
+    const label = freeName(used, `${VERB[kind]} ${item.name}, ${FROM[item.group]}${noScores ? ', shows no scores' : ''}`);
     used.add(label);
-    return { ...item, label };
+    return noScores ? { ...item, label, noScores: true as const } : { ...item, label };
   });
 }
 

@@ -104,6 +104,23 @@ export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFie
   return values;
 }
 
+/** The vote layers that draw an option's count: its bar, its percentage or its figure
+ *  (templates/behaviours/vote.ts). A board's total line alone is not a score. */
+const SCORE_ROLES = new Set(['bar', 'percent', 'count']);
+
+/**
+ * Whether a result graphic draws the counts it is given (#3426): true or false for imported
+ * artwork, whose bound layers carry their vote role on the artwork itself
+ * (`data-noacg-role="option/1"`, blocks/behaviourData.ts), and null for any other graphic, which
+ * is trusted by its field titles. A card with a Question layer and Option layers but no bar,
+ * percentage or figure layer takes the vote's fields and shows the options without their counts.
+ */
+export function drawsScores(html: string | undefined): boolean | null {
+  const roles = [...(html ?? '').matchAll(/data-noacg-role\s*=\s*["']([^"']*)["']/g)].flatMap((m) => m[1].split(/\s+/).map((t) => t.split('/')[0]));
+  if (!roles.includes('option')) return null;
+  return roles.some((r) => SCORE_ROLES.has(r));
+}
+
 export interface ResultDestination {
   graphicId: string;
   name: string;
