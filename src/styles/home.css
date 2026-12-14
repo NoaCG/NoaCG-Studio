@@ -820,7 +820,7 @@ h2 + .lib-row,
 .control-motion > summary::-webkit-details-marker { display: none; }
 .control-motion-body { padding: 0 14px 14px; }
 /* The graphic's Language choice (#3489): one labelled select under Motion and Sounds. */
-.control-language { display: grid; grid-template-columns: 64px minmax(0, 220px); align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
+.control-language { display: grid; grid-template-columns: 64px minmax(0, 220px); align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 13px; }
 /* The operator's "where is it" chip — the editor's .simulator-state, sized for the transport
    row it sits in (this bar is deliberately bigger than the editor's; see the operator-sized
    cues). Pushed right so it reads as status, not as another button. */
