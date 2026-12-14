@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
-import { sceneCueMap } from '../../model/obsScenes';
+import { overlayCues, sceneCueMap } from '../../model/obsScenes';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
@@ -138,6 +138,9 @@ export default function LiveDock({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   // Each scene's cues (K4) and the deadline paths (K7), read again only when what they read changes.
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
+  /** Without a scene the whole production's link is the source: one Overlay block of the rundown's
+   *  graphic cues (obs-overlay-default AC-8), the same condition as the panel's Browser source row. */
+  const overlay = useMemo(() => (scenes.length === 0 ? overlayCues(show) : null), [show, scenes.length]);
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
   /** A production with no countdown start time has no deadline line at all. */
   const countdowns = useMemo(() => hasCountdownStart(show.graphics), [show.graphics]);
@@ -175,7 +178,7 @@ export default function LiveDock({
   const marks = useSyncExternalStore(presses.subscribe, presses.get);
   // A press that landed, or one not confirmed whose command the log carried, is done once the air
   // the page draws says so (control/dockPress.ts `reconcile`).
-  const cueById = useMemo(() => new Map([...sceneCues.values()].flat().map((c) => [c.id, c] as const)), [sceneCues]);
+  const cueById = useMemo(() => new Map([...sceneCues.values(), overlay ?? []].flat().map((c) => [c.id, c] as const)), [sceneCues, overlay]);
   useEffect(() => {
     if (marks.size === 0) return;
     presses.reconcile((cueId) => {
@@ -255,6 +258,7 @@ export default function LiveDock({
           ))}
         </section>
       )}
+      {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
           {layout.positionUnknown && !noLinks && (
@@ -466,6 +470,35 @@ function SharedLines({ seen, instances }: { seen: readonly string[]; instances: 
       <span>Shared collection{count ? ` · ${count}` : ''}</span>
       {history && <span data-testid="dock-shared-seen">{history}</span>}
     </div>
+  );
+}
+
+/** The overlay's one block (obs-overlay-default AC-8): every graphic cue of the rundown with its own
+ *  Take and Out, as a scene block draws them, never folded. */
+function OverlayBlock({ cues, cueOnAir, takeRefusal, marks, now, onPress }: {
+  cues: readonly ShowCue[];
+  cueOnAir: (cue: ShowCue) => boolean;
+  takeRefusal: (cue: ShowCue) => string | null;
+  marks: ReturnType<DockPresses['get']>;
+  now: number;
+  onPress: (cueId: string, action: DockAction) => void;
+}) {
+  const airs = new Map(cues.map((c) => [c.id, cueOnAir(c)] as const));
+  const on = cues.filter((c) => airs.get(c.id)).length;
+  return (
+    <section className="live-dock-section live-dock-scenes" data-testid="dock-overlay">
+      <div className="live-dock-scene">
+        <div className="live-dock-scene-head live-dock-overlay-head">
+          <span className="live-dock-scene-name">Overlay</span>
+          {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
+        </div>
+        {cues.length === 0 && <div className="live-dock-dim live-dock-ready" data-testid="dock-overlay-empty">No graphics in the rundown</div>}
+        {cues.map((cue) => {
+          const onAir = airs.get(cue.id) ?? false;
+          return <DockCue key={cue.id} cue={cue} onAir={onAir} takeRefusal={takeRefusal(cue)} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
+        })}
+      </div>
+    </section>
   );
 }
 

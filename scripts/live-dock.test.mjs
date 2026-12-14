@@ -1,4 +1,4 @@
-// guards: src/control/liveDock.ts
+// guards: src/control/liveDock.ts, src/model/obsScenes.ts
 //
 // THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K6, K7; obs-scene-operations AC-3):
 // its Program and Preview blocks, its health line, and the break deadline it writes. Pure, in Node.
@@ -13,6 +13,7 @@ import './lib/tsResolve.mjs';
 
 const { dockBlocks, holdBlocks, holdOrder, sceneHealth, startTimeField, hasCountdownStart, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
+const { overlayCues, sceneCueMap } = await import('../src/model/obsScenes.ts');
 
 const SCENES = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 
@@ -238,4 +239,24 @@ test('obs-scene-operations AC-7: a shared collection is its own block, first, al
   // Held still while the operator is at the dock (#3365): nothing moves or folds.
   const drawn = dockBlocks(scenes, [{ id: 'a', obs: 'program' }]);
   assert.deepEqual(holdBlocks(dockBlocks(scenes, [{ id: 'b', obs: 'program' }]), drawn).blocks.map((b) => [b.id, b.folded]), [['s', false], ['a', false], ['b', true]]);
+});
+
+test('obs-overlay-default AC-8: without scenes the Overlay block is every graphic cue of the rundown, in rundown order, whatever its folder', () => {
+  const show = {
+    graphics: [{ id: 'g1' }, { id: 'g2' }, { id: 'g3' }],
+    folders: [{ id: 'f1', name: 'Desk' }],
+    cues: [
+      { id: 'a', sourceId: 'g2', label: 'Score', values: {} },
+      { id: 'srv', source: 'playout', sourceId: 'g3', label: 'Clip', values: {} },
+      { id: 'b', sourceId: 'g1', label: 'Lower third', values: {}, folderId: 'f1' },
+      { id: 'gone', sourceId: 'g-not-in-pool', label: 'Gone', values: {} },
+      { id: 'c', sourceId: 'g1', label: 'Lower third again', values: {}, folderId: 'f1' },
+    ],
+  };
+  // A server cue and a cue over a graphic the pool does not hold are not drawn by the overlay link.
+  assert.deepEqual(overlayCues(show).map((c) => c.id), ['a', 'b', 'c']);
+  // Scenes off: no scene blocks, so the dock draws this one block instead.
+  assert.equal(sceneCueMap(show).size, 0);
+  assert.equal(dockBlocks([], []), null);
+  assert.deepEqual(overlayCues({ graphics: [] }), []);
 });

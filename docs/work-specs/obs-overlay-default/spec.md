@@ -1,6 +1,6 @@
 # OBS: one overlay link by default, and one cue in several scenes
 
-Draft for the owner's approval. Answers issue #3439. Related: the agreed OBS scenes plan
+Approved by the owner on 2026-12-14 with its own recommendations (issue #3439). Answers issue #3439. Related: the agreed OBS scenes plan
 ([obs-scenes](../obs-scenes/spec.md)) and its child
 ([obs-scene-operations](../obs-scene-operations/spec.md)), whose rules this amends where named.
 Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5): one reliable workflow
@@ -91,8 +91,8 @@ and edits it once.
 
 ## Acceptance criteria
 
-The build lands in two steps that each stand alone: AC-1 to AC-3 (the overlay default), then
-AC-4 to AC-7 (one cue in several scenes).
+The build lands in two steps that each stand alone: AC-1 to AC-3 and AC-8 (the overlay default),
+then AC-4 to AC-7 (one cue in several scenes).
 
 ### AC-1: With OBS scenes off, the Browser source row offers the overlay and its steps
 
@@ -142,7 +142,26 @@ Existing copies, scene links, dock links and Companion keys work as before; with
 nothing about scenes shows; packs and exports carry no scene membership. Check: the existing
 scene specs and Node tests stay green unchanged.
 
-## Open questions for the owner
+### AC-8: Without scenes the Live dock shows the overlay as one block
+
+With no OBS scene (the switch off, or on with no scene made, the same condition as AC-1's row), the
+Live dock shows one "Overlay" block: every graphic cue of the rundown, in rundown order and whatever
+folder it is in, each with its own Take and Out as a scene block draws them, and how many are on.
+Server and control cues are not drawn by the overlay link and stay on the production page. The
+Browser source row's steps offer the dock's permanent link. Check: a Node test of the block's cues
+in `scripts/live-dock.test.mjs`; a journey in `e2e/live-dock-layout.spec.ts` at 300 px.
+
+## Owner answers (2026-12-14, issue #3439)
+
+1. **Where does "choosing OBS" live?** No new chooser: the Browser source row says OBS and carries
+   the steps (D1), and the OBS scenes switch is the option.
+2. **Must one cue ever sit differently in two scenes?** No: one cue has one placement and one set
+   of values in every scene (D5); a different look per scene stays a copy (D6).
+3. **Should the Live dock work with the overlay?** Yes: AC-8.
+
+The questions as asked:
+
+### Open questions for the owner (answered)
 
 1. **Where does "choosing OBS" live?** Today nothing picks OBS; the overlay is simply the state
    with OBS scenes off. Recommendation: no new chooser; the Browser source row says OBS and carries

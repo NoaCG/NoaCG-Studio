@@ -5442,6 +5442,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 copied={copied === 'output'}
                 onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
                 onTemplate={downloadEmbed}
+                dockCopied={copied === 'dock'}
+                onCopyDock={() => copy('dock', dockLink())}
               />
             )}
             <BridgeSection
