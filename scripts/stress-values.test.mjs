@@ -77,6 +77,7 @@ test('an empty last cell doubles the cell before it and keeps its markup once (#
   assert.equal(linesOf('18:00 | News |'), '18:00 | News News |');
   assert.equal(linesOf('Popcorn\t'), 'Popcorn Popcorn\t');
   assert.equal(linesOf('Popcorn | 42 |'), 'Popcorn | 188 |');
+  assert.equal(linesOf('# Cast |'), '# Cast Cast |');
   // Markup and nothing else stays as it is.
   assert.equal(linesOf('|'), '|');
   assert.equal(linesOf('# '), '# ');
@@ -91,6 +92,10 @@ test('a number in the last cell gets a digit more in its own format, never "42 4
   assert.equal(linesOf('Distance | 3.5 km'), 'Distance | 18.8 km');
   assert.equal(linesOf('Price\t$5'), 'Price\t$18');
   assert.equal(linesOf('Change | -3'), 'Change | -18');
+  assert.equal(linesOf('Price | 5 €'), 'Price | 18 €');
+  assert.equal(linesOf('Raised | 1,250,000'), 'Raised | 18,888,888');
+  assert.equal(linesOf('Raised | 1 250.50'), 'Raised | 18 888.88');
+  assert.equal(linesOf('Waited | 42 minutes'), 'Waited | 188 minutes');
 });
 
 test('a text last cell and a line with no markup still double as before', () => {
@@ -99,4 +104,6 @@ test('a text last cell and a line with no markup still double as before', () => 
   assert.equal(linesOf('Popcorn\n2026\n# 2026'), 'Popcorn Popcorn\n2026 2026\n# 2026 2026');
   // A time is not a number to widen.
   assert.equal(linesOf('Kick-off | 18:00'), 'Kick-off | 18:00 18:00');
+  // An ordinal is a word, not a number with a unit.
+  assert.equal(linesOf('Place | 1st'), 'Place | 1st 1st');
 });
