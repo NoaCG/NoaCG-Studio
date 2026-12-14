@@ -1182,6 +1182,31 @@ test('status reads back by id, and an unknown id says nothing is visible to this
   assert.equal(bad, 2, 'a malformed id is a usage error');
 });
 
+test('status by a production id prints the latest delivery into it, marked as an add', async (t) => {
+  const production = '7d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5';
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(new URL(req.url, 'http://x').searchParams.get('id'));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ receipt: {
+      version: 1, operationId: '1c8d4e5f-6071-4b82-9ca3-b4c5d6e7f809', deployment: 'https://noacg.test',
+      account: { id: 'u1', email: 'maker@example.test' }, destination: 'production', state: 'saved',
+      resources: [
+        { kind: 'graphic', id: 'g9', state: 'saved', link: 'https://noacg.test/app#/graphic/g9' },
+        { kind: 'production', id: production, state: 'saved', link: `https://noacg.test/app#/production/${production}`, added: true },
+      ],
+      link: `https://noacg.test/app#/production/${production}`, nextAction: null, verified: true, checkedAt: '2026-12-01T00:00:00.000Z',
+    } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const r = await run(['status', production], { NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: `${AGENT_KEY_PREFIX}${'e'.repeat(32)}` });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(asked, [production]);
+  assert.match(r.stdout, /Added to an existing production in maker@example\.test on https:\/\/noacg\.test \(confirmed by reading it back from the account\) -> https:\/\/noacg\.test\/app#\/production\/7d1e2f30/);
+  assert.match(r.stdout, /Operation 1c8d4e5f-6071-4b82-9ca3-b4c5d6e7f809\./);
+});
+
 // ---------------------------------------------------------------- a set, as one delivery
 //
 // docs/AGENT_SAVE.md §10: `noacg save a b c` sends every graphic in one request under an operation
