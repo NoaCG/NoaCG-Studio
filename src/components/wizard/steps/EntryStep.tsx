@@ -6,6 +6,7 @@ import { Svg } from '../../icons';
 import { preloadCatalog } from '../../catalogOnDemand';
 import { loadGraphics } from '../../../model/library';
 import { loadShows } from '../../../model/shows';
+import { newestFirst } from '../../../model/newestFirst';
 import { hasCurrentVideoProject, listSavedVideoProjects } from '../../../model/videoProject';
 
 interface Props {
@@ -88,7 +89,7 @@ export default function EntryStep({
     return () => window.removeEventListener('spx-data-changed', onData);
   }, []);
   const lastProduction = useMemo(
-    () => loadShows().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null,
+    () => newestFirst(loadShows())[0] ?? null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `dataRev` is the model's change signal
     [dataRev],
   );
