@@ -24,7 +24,8 @@
 -- answering `saved: false` is NC409 too, never an overwrite). A record of a form this function does
 -- not know (neither null nor 1) is refused with NC422, named. So is a split record while the
 -- `team_designs` switch is off (the store answers `off`): the studio's whole save makes such a
--- record whole again, so the API still says to add in the studio. A refusal after the put rolls the
+-- record whole again, so the API still says to add in the studio; and a split record that names a
+-- design it does not hold (the store answers `missing`), which a resend would meet again. A refusal after the put rolls the
 -- put back with everything else; nothing here reads or writes the switch.
 --
 -- REPLAY as 0144 and 0146: the same operation, hash and key answers the first call's production.
@@ -166,7 +167,8 @@ begin
       raise exception using errcode = 'NC422', message = 'agent_deliver_into_team_production: a split record while team designs are off';
     end if;
     if v_saved ? 'missing' then
-      raise exception 'agent_deliver_into_team_production: the split record names designs it does not hold: %', v_saved -> 'missing';
+      -- The record itself names a design it no longer holds: a resend fails the same way.
+      raise exception using errcode = 'NC422', message = format('agent_deliver_into_team_production: the record names designs it does not hold: %s', v_saved -> 'missing');
     end if;
   end if;
   if v_saved ->> 'saved' is distinct from 'true' then
@@ -201,7 +203,7 @@ end $$;
 -- token, `updated_by` the caller), the claims and headers back after it; with the switch off, refused
 -- with NC422 and the put rolled back (no design row, no claim, no record). A stale token on the split
 -- record is refused with NC409 and leaves nothing. This block never writes the switch, so which split
--- branch runs follows the instance; the configured suite (e2e/configured/agent-team-split.spec.ts)
+-- branch runs follows the instance; the configured suite (e2e/configured/agent-access.spec.ts)
 -- runs the switch-on branch on a local stack. Rolled back by a sentinel the block catches.
 do $$
 declare

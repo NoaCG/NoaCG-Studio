@@ -1054,7 +1054,8 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       if (made.outcome !== 'created') return made;
       const body = target.body as unknown as Record<string, unknown>;
       const cues = Array.isArray(body.cues) ? body.cues : [];
-      // A split record stores each new design apart, under its content name, the entry naming it (0147).
+      // A split record stores each new design apart, the entry naming it (0147). The names here are
+      // opaque: the database names a design by the sha-256 of its jsonb text, which this does not copy.
       const entries = target.split
         ? into.graphics.map((g) => {
             const { template, ...rest } = g as unknown as Record<string, unknown>;
