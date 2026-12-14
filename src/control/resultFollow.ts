@@ -22,7 +22,6 @@
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
 import type { Show } from '../model/shows';
-import type { AudienceRound, AudienceTally } from '../audience/audienceTypes';
 import type { StorePart } from './storePart';
 import { storePart } from './storePart.ts';
 import { pollFieldMap, resultCueMap, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
@@ -32,12 +31,29 @@ import { pollFieldMap, resultCueMap, resultCueSaysClosed, tallyValues } from './
 export const FOLLOW_LIVE_MS = 2_000;
 export const FOLLOW_IDLE_MS = 8_000;
 
+/** A round as the follow reads it from the provider (src/audience/audienceTypes.ts `AudienceRound`,
+ *  which this layer may not import). */
+export interface FollowRound {
+  id: string;
+  kind: string;
+  questionId: string | null;
+  closedAt: string | null;
+  question: string;
+  options: readonly string[];
+}
+
+/** A round's counts as the provider gives them (`AudienceTally`). */
+export interface FollowTally {
+  counts: readonly number[];
+  total: number;
+}
+
 /** Each following cue's live figures, by cue id: field id to value. */
 export type FollowFigures = Record<string, Record<string, string>>;
 
 export interface ResultFollowIo {
-  rounds: () => Promise<readonly AudienceRound[]>;
-  tally: (roundId: string) => Promise<AudienceTally>;
+  rounds: () => Promise<readonly FollowRound[]>;
+  tally: (roundId: string) => Promise<FollowTally>;
   /** The production as this page has it now. */
   show: () => Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'pollLiveFigures'> | null;
   /** The graphic whose layer this page holds the cue on, or null when it is not on air here. */
@@ -60,8 +76,8 @@ export interface ResultFollow {
 /** The figures a reading puts on a result cue: its Options lines and its Vote count line, from the
  *  same `tallyValues` the saved cue is written with, so the two can never be worded differently. */
 export function followValues(
-  round: Pick<AudienceRound, 'question' | 'options'>,
-  tally: Pick<AudienceTally, 'counts' | 'total'>,
+  round: Pick<FollowRound, 'question' | 'options'>,
+  tally: FollowTally,
   fields: readonly { field: string; title?: string }[],
   closed = false,
 ): Record<string, string> | null {
@@ -76,8 +92,8 @@ export function followValues(
 /** The open vote whose result cue this production has, with the cue and its graphic's fields. */
 export function followTarget(
   show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null,
-  rounds: readonly AudienceRound[],
-): { round: AudienceRound; cueId: string; fields: readonly { field: string; title?: string }[] } | null {
+  rounds: readonly FollowRound[],
+): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[] } | null {
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
   const found = show && round ? resultCueMap(show, show.resultCues?.[round.questionId!]) : null;
   return round && found ? { round, cueId: found.cue.id, fields: found.fields } : null;
