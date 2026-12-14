@@ -10,6 +10,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { fakeBridge, seedSettings } from './_fakeBridge';
+import { setCasparSwitch } from './_publish';
 import type { Show } from '../src/model/shows';
 
 const pageFaults = new WeakMap<Page, string[]>();
@@ -982,10 +983,13 @@ test('a change elsewhere to the cue being typed itself keeps today\'s rule: the 
 test('menus, repeat, composition and hidden workspaces never run application inverse', async ({ page }) => {
   const ids = await seed(page); await duplicate(page); const after = await snapshot(page, ids.show);
   await row(page, 'Alpha').getByTestId('cue-menu').click(); await page.keyboard.press('Control+z'); await expectSlice(page, ids.show, after); await page.keyboard.press('Escape');
-  await page.getByTestId('production-setup').click(); await page.getByTestId('export-production').click();
-  const dialog = page.getByTestId('production-export-dialog'); await expect(dialog).toBeVisible();
+  // Playout settings are offered while a playout system is on (#2302).
+  await setCasparSwitch(page, true);
+  await page.getByTestId('production-setup').click(); await page.getByTestId('setup-playout-settings').click();
+  await expect(page.getByTestId('playout-settings')).toBeVisible();
   await key(page, 'Control+z'); await expectSlice(page, ids.show, after);
-  await dialog.locator('.gallery-close').click(); await expect(dialog).toHaveCount(0);
+  await page.getByTestId('playout-settings-close').click();
+  await setCasparSwitch(page, false);
   await holdKeyRepeats(page, 4, 'Delete', 'Delete'); await expectSlice(page, ids.show, after);
   await page.evaluate(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, isComposing: true })); const e = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true }); e.preventDefault(); window.dispatchEvent(e); });
   await expectSlice(page, ids.show, after);

@@ -165,6 +165,8 @@ test('a cue\'s colour: the graphic\'s for all its cues, the cue\'s own over it, 
   await menu.getByLabel('Cue highlight color').fill('#0033aa');
   await expect.poll(() => tone(0)).toBe('#0033aa');
   expect(await tone(1)).toBe('#aa3300');
+  // A colour box saves once, when the edit is over.
+  await menu.getByLabel('Cue highlight color').blur();
   await settleDurableWrites(page);
   const stored = await page.evaluate(async id => {
     const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!;

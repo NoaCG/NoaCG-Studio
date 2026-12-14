@@ -480,18 +480,15 @@ test('a native cue Take goes to the Bridge while the save of its edit still hang
   await page.unrouteAll({behavior:'ignoreErrors'});
 });
 
-// AC-3 item 4: the panel's CasparCG section ends in Playout settings, with the switch on or off,
-// since the rundown colours live there too.
-test('the panel opens Playout settings with CasparCG off and on',async({page})=>{
+// The panel's CasparCG section ends in Playout settings while CasparCG is on, and has none with it
+// off: the rundown colours left the dialog for the rundown (#2302).
+test('the panel opens Playout settings with CasparCG on, and offers none with it off',async({page})=>{
   const b=backend();await account(page,b);await seed(page);
   const panel=page.getByTestId('production-status-panel');const dialog=page.getByTestId('playout-settings');
   await page.getByTestId('production-status').click();
   await expect(panel.getByTestId('caspar-switch')).not.toBeChecked();
-  await panel.getByTestId('panel-playout-settings').click();
-  await expect(panel).toBeHidden();
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('settings-playout')).toHaveCount(0);
-  await page.getByTestId('playout-settings-close').click();
+  await expect(panel.getByTestId('panel-playout-settings')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await setCasparSwitch(page,true);
   await page.getByTestId('production-status').click();
   await panel.getByTestId('panel-playout-settings').click();
