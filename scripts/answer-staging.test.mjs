@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { approvedAnswers, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
+const { approvedAnswers, staleStrips, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
 const { messageFields } = await import('../src/control/messageStaging.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
 const { wordCloudFields } = await import('../src/model/wordCloud.ts');
@@ -235,4 +235,58 @@ test('a late rewrite for a rejected answer leaves an answer shown meanwhile alon
   assert.equal(out.kind, 'none');
   assert.equal(s.record.cues[0].values.f1, 'Approved five');
   assert.equal(stripAnswerId(s.record, 'q1'), 'a5');
+});
+
+// A reject or an anonymise made elsewhere reaches the page only as a refreshed answer list (#3448):
+// which readings rewrite a lower third that holds the answer, and which leave it.
+test('staleStrips: a refreshed reading rewrites a held cue only for a reject, an anonymise or a moved wording', () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const held = (values, fields = ['f2', 'f3']) => ({
+    cues: [{ id: 'c1', sourceId: 'g1', label: 'Answer: Q', values, stagedFrom: { candidateId: 'a1', fields, at: '1' } }],
+    resultCues: { 'q1#strip': 'c1', 'q1#wall': 'c9' },
+  });
+  const show = held({ f2: 'Hello', f3: 'Ana' });
+  const stale = [{ questionId: 'q1', answerId: 'a1' }];
+  const ids = (list) => list.map(({ questionId, answerId }) => ({ questionId, answerId }));
+
+  // Unchanged: nothing. Rejected or back to waiting: rewritten, on the first reading too.
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub()], air)), []);
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub({ status: 'rejected' })], air)), stale);
+  assert.deepEqual(ids(staleStrips(show, null, [sub({ status: 'rejected' })], air)), stale);
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub({ status: 'new' })], air)), stale);
+  // Missing from the reading (a server caps it at a page): left alone.
+  assert.deepEqual(ids(staleStrips(show, [sub()], [], air)), []);
+  // Anonymised while the cue shows the real name: rewritten, the first reading included.
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub({ anonymize: true })], air)), stale);
+  assert.deepEqual(ids(staleStrips(show, null, [sub({ anonymize: true })], air)), stale);
+  // A wording moved since the last reading: rewritten; the cue already showing it: not twice.
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub({ broadcastBody: 'Hello there' })], air)), stale);
+  assert.deepEqual(ids(staleStrips(held({ f2: 'Hello there', f3: 'Ana' }), [sub()], [sub({ broadcastBody: 'Hello there' })], air)), []);
+  // The operator's own edit of the cue's words is not undone by a reading that did not move.
+  assert.deepEqual(ids(staleStrips(held({ f2: 'Hello, tidied', f3: 'Ana' }), [sub()], [sub()], air)), []);
+  assert.deepEqual(ids(staleStrips(held({ f2: 'Hello, tidied', f3: 'Ana' }), null, [sub()], air)), []);
+  // A graphic with no name field compares the body alone.
+  assert.deepEqual(ids(staleStrips(held({ f2: 'Hello' }, ['f2']), [sub()], [sub({ broadcastAuthor: 'Ben' })], air)), []);
+  assert.deepEqual(ids(staleStrips(held({ f2: 'Hello' }, ['f2']), [sub()], [sub({ status: 'rejected' })], air)), stale);
+  // An answer this page is about to follow itself (an edit being typed) is skipped.
+  assert.deepEqual(ids(staleStrips(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1']))), []);
+  // An empty cue (no receipt) and another answer's change leave it.
+  assert.deepEqual(ids(staleStrips({ ...show, cues: [{ ...show.cues[0], stagedFrom: undefined }] }, [sub()], [sub({ status: 'rejected' })], air)), []);
+  assert.deepEqual(ids(staleStrips(show, [sub(), sub({ id: 'a2' })], [sub(), sub({ id: 'a2', status: 'rejected' })], air)), []);
+});
+
+// A caller tries each key once (#3448): a reject, a re-approve, the same answer shown again and a
+// second reject is a new attempt, because the key holds the cue's staging.
+test('staleStrips: the key changes when the answer is staged on the cue again', () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor, body: r.broadcastBody });
+  const staged = (at) => ({ cues: [{ id: 'c1', values: { f2: 'Hello', f3: 'Ana' }, stagedFrom: { candidateId: 'a1', fields: ['f2', 'f3'], at } }], resultCues: { 'q1#strip': 'c1' } });
+  const [first] = staleStrips(staged('t1'), [sub()], [sub({ status: 'rejected' })], air);
+  const [again] = staleStrips(staged('t1'), [sub({ status: 'rejected' })], [sub({ status: 'rejected' })], air);
+  const [second] = staleStrips(staged('t2'), [sub()], [sub({ status: 'rejected' })], air);
+  assert.equal(again.key, first.key); // the same cue and change: tried once
+  assert.notEqual(second.key, first.key); // shown again, then rejected again: tried again
+  const [named] = staleStrips(staged('t1'), [sub()], [sub({ anonymize: true })], air);
+  assert.notEqual(named.key, first.key);
 });
