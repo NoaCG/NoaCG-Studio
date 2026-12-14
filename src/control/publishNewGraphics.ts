@@ -16,7 +16,7 @@ import type { Show } from '../model/shows';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { readPublishedOutput } from './publishedRead';
 import { buildPanelSpec, copyDigest, graphicSpec, outputCuesOf, readPublishedWhole, writeControlShow, type CuePublished, type OutputGraphicSpec, type OutputPayload } from './hostedControl';
-import { additiveRefusal, newGraphicNames, planAdditive, sceneAdditions, type MovedGraphic, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, uploadSounds, type AddedGraphic, type AdditiveOutcome, type SceneChange } from './additivePublish';
+import { additiveRefusal, newGraphicNames, planAdditive, sceneAdditions, type MovedGraphic, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, soundsOrHold, type AddedGraphic, type AdditiveOutcome, type SceneChange } from './additivePublish';
 import { readPayloadVersion, type PayloadVersion } from './payloadVersion';
 import { forgetOwnPublish, notePublishedBoxes, stampKey } from './publishParts';
 import { classifyFailure } from './autoPublish';
@@ -113,12 +113,17 @@ export async function publishNewGraphics(
   if (early?.kind === 'nothing') return held ? { kind: 'refused', reason: held } : current();
   if (early) return early;
   // New sounds uploaded under this account's key; the manifest carries the keys, as a full publish's.
-  const uploaded = await uploadSounds(added.map((a) => a.spec), publishAudio);
+  const uploaded = await soundsOrHold(added.map((a) => a.spec), publishAudio, moved.length > 0);
   if ('kind' in uploaded) return uploaded;
+  // A refused sound holds the new graphics; the moves go out alone.
+  if (uploaded.held) {
+    held = uploaded.held;
+    added.splice(0);
+  }
   for (const [k, a] of added.entries()) a.spec = uploaded.graphics[k];
   const publishedOf = measure && added.length ? await measure(stored) : undefined;
   const plan = await planAdditive({ output: row.output, panel: row.panel, added, moved, cues: outputCuesOf(show, publishedOf), sounds: uploaded.sounds, uploader });
-  if (plan.kind === 'nothing') return current();
+  if (plan.kind === 'nothing') return held ? { kind: 'refused', reason: held } : current();
   if (plan.kind === 'refused') return plan.reason === SOUND_NOT_UPLOADED ? { kind: 'transient', reason: SOUND_NOT_SENT } : plan;
   // Another account signed in meanwhile (another tab): this write would make it the audio owner.
   if ((await signedIn()) !== uploader) return { kind: 'transient', reason: 'the account on this page changed' };
