@@ -79,6 +79,12 @@ import {
   pending,
   pruneJobs,
   freeMemFloorFor,
+  FLOOR_MIN_GB,
+  FLOOR_TTL_MS,
+  clearFloor,
+  awayFloorDeclaration,
+  declaredAwayFloorMb,
+  writeFloor,
   readJobs,
   presenceAt,
   launchFloorFor,
@@ -191,6 +197,7 @@ async function main() {
   else if (args[0] === 'log') cmdLog();
   else if (args[0] === 'cancel') cmdCancel();
   else if (args[0] === 'presence') cmdPresence();
+  else if (args[0] === 'floor') cmdFloor();
   else if (args[0] === 'failed') await cmdFailed();
   else await cmdList();
 }
@@ -740,9 +747,11 @@ async function cmdList() {
   // Nothing auto-resets it: this listing is read by agents far more often than by him, and a read
   // that changed scheduling would be a worse surprise than a stale floor.
   const machine = presenceAt(dir);
+  const floorRecord = awayFloorDeclaration(dir);
+  const awayFloor = floorRecord.mb;
   if (budget.mode !== 'cloud' && machine.state === 'away' && machine.source === 'declared') {
     console.log(`Machine marked AWAY until ${new Date(machine.until).toISOString()}${machine.setBy ? ` (set by ${machine.setBy})` : ''}`
-      + ` - the RAM floor is ${(freeMemFloorFor(machine.state) / 1024).toFixed(1)} GB. \`npm run jobs -- presence present\` if you are at it.`);
+      + ` - the RAM floor is ${(freeMemFloorFor(machine.state, POLICY, awayFloor) / 1024).toFixed(1)} GB. \`npm run jobs -- presence present\` if you are at it.`);
   }
   // WHICH BUDGET AND WHY, in one line and on every read, because it now moves with the clock and
   // with the other sessions on the machine - a wait reading "budget 1/1 used" means nothing to a
@@ -757,7 +766,8 @@ async function cmdList() {
       + `${worker.workers} browser worker ceiling; one browser-driving job per VM`);
   } else {
     console.log(`Schedule: ${budget.mode} budget, ${budget.slots} suite-equivalent${budget.slots === 1 ? '' : 's'} - ${budget.why}${sessionNote}`
-      + `; RAM floor ${(freeMemFloorFor(machine.state) / 1024).toFixed(1)} GB (${machine.state}, ${machine.source === 'schedule' ? 'by the schedule' : 'declared'})`
+      + `; RAM floor ${(freeMemFloorFor(machine.state, POLICY, awayFloor) / 1024).toFixed(1)} GB (${machine.state}, ${machine.source === 'schedule' ? 'by the schedule' : 'declared'}`
+      + `${awayFloor === null ? '' : `; away floor lowered until ${new Date(floorRecord.until).toISOString()}`})`
       + `; launch no more sessions or rows under ${(launchFloorFor(machine.state) / 1024).toFixed(1)} GB free`);
   }
 
@@ -1036,7 +1046,7 @@ function cmdPresence() {
   const asked = args[1];
   if (asked === undefined) {
     const now = presenceAt(dir);
-    const floor = freeMemFloorFor(now.state);
+    const floor = freeMemFloorFor(now.state, POLICY, declaredAwayFloorMb(dir));
     console.log(`Machine is ${now.state === 'away' ? 'AWAY - nobody at the keyboard' : 'IN USE - somebody may be at the keyboard'}.`);
     console.log(`  free-RAM floor for one suite-equivalent: ${(floor / 1024).toFixed(1)} GB (a walk ${(floor * COST.walk / 1024).toFixed(1)}, a landing ${(floor * COST.merge / 1024).toFixed(1)})`);
     // `presenceAt` (through `readPresence`) normalises every field to a number or null, so nothing here can be handed a
@@ -1075,9 +1085,78 @@ function cmdPresence() {
   }
   ensureJobsDir(dir);
   const record = writePresence(dir, asked, { by: currentBranch() ?? 'unknown branch', ...(ttlMs ? { ttlMs } : {}) });
-  const floor = freeMemFloorFor(record.state);
+  const floor = freeMemFloorFor(record.state, POLICY, declaredAwayFloorMb(dir));
   console.log(`Machine marked ${record.state}. Floor for one suite-equivalent is now ${(floor / 1024).toFixed(1)} GB.`);
   console.log(`  holds until ${new Date(record.until).toISOString()}, then back to the schedule, which then says ${presenceAt(dir, record.until).state}.`);
+}
+
+/**
+ * Lower the away floor for a window, or read back the floor in force.
+ *
+ *   npm run jobs -- floor 3 --for 8h     away floor 3.0 GB for eight hours (`--for` takes 90m too)
+ *   npm run jobs -- floor off            back to the default now
+ *   npm run jobs -- floor                what holds, and until when
+ *
+ * The running runner re-reads it on its next pass, so nothing is restarted (#3403). It moves the
+ * AWAY floor only: with somebody at the machine the jobs rule asks first, so a declaration made
+ * then waits for the evening or for `presence away`.
+ */
+function cmdFloor() {
+  const asked = args[1];
+  const machine = presenceAt(dir);
+  const sayInForce = () => {
+    const declared = awayFloorDeclaration(dir);
+    const awayFloor = declared.mb;
+    const floor = freeMemFloorFor(machine.state, POLICY, awayFloor);
+    console.log(`RAM floor in force: ${(floor / 1024).toFixed(1)} GB for one suite-equivalent (${machine.state}, ${machine.source === 'schedule' ? 'by the schedule' : 'declared'}).`);
+    if (awayFloor !== null) {
+      console.log(`  away floor lowered to ${(awayFloor / 1024).toFixed(1)} GB until ${new Date(declared.until).toISOString()}${declared.setBy ? ` by ${declared.setBy}` : ''}`
+        + (machine.state === 'away' ? '' : ' - it applies once nobody is at the machine'));
+    } else if (declared.pinned) {
+      console.log('  NOACG_JOBS_FREE_MB pins this runner\'s floors, so floor.json is not read');
+    } else if (declared.ignored) {
+      console.log(`  floor.json holds no floor of at least ${FLOOR_MIN_GB} GB, so it is ignored`);
+    } else if (declared.expired) {
+      console.log(`  the lowered floor expired${declared.until ? ` ${new Date(declared.until).toISOString()}` : ''} - back to the default away floor, ${(POLICY.freeMemFloorMb.away / 1024).toFixed(1)} GB`);
+    } else {
+      console.log(`  nothing declared - the default away floor is ${(POLICY.freeMemFloorMb.away / 1024).toFixed(1)} GB; \`floor <GB> --for 8h\` lowers it, to ${FLOOR_MIN_GB} GB at the lowest`);
+    }
+  };
+  if (asked === undefined) {
+    sayInForce();
+    if (executionProfile().kind === 'cloud') console.log('  this is a cloud worker, which holds no RAM floor: the figures are the laptop\'s');
+    console.log(`  free right now: ${(freeMb() / 1024).toFixed(1)} GB`);
+    return;
+  }
+  if (asked === 'off') {
+    console.log(clearFloor(dir) ? 'Lowered floor ended.' : 'No lowered floor was set.');
+    sayInForce();
+    return;
+  }
+  const gb = Number(asked);
+  if (!Number.isFinite(gb) || gb <= 0) {
+    console.error('floor: say a number of gigabytes (floor 3 --for 8h), off, or nothing to read it back.');
+    process.exit(1);
+  }
+  let ttlMs = FLOOR_TTL_MS;
+  const forAt = args.indexOf('--for');
+  if (forAt >= 0) {
+    const m = /^(\d+)(h|m)?$/.exec(args[forAt + 1] ?? '');
+    ttlMs = m ? Number(m[1]) * (m[2] === 'h' ? 60 : 1) * 60 * 1000 : NaN;
+    if (!(ttlMs > 0 && ttlMs <= FLOOR_TTL_MS)) {
+      console.error('floor: --for takes hours or minutes up to 12h (for example --for 8h or --for 90m).');
+      process.exit(1);
+    }
+  }
+  ensureJobsDir(dir);
+  try {
+    writeFloor(dir, gb * 1024, { by: currentBranch() ?? 'unknown branch', ttlMs });
+  } catch (error) {
+    console.error(`floor: refused - ${error.message}.`);
+    process.exit(1);
+  }
+  if (process.env.NOACG_JOBS_FREE_MB) console.log('Note: NOACG_JOBS_FREE_MB is set here; a runner started with it ignores this declaration.');
+  sayInForce();
 }
 
 // --- the drain loop --------------------------------------------------------------------------
@@ -1204,6 +1283,9 @@ async function runner() {
       // is alive - somebody sits down - and a value cached at runner start would be exactly the
       // stale environment variable this replaced.
       presence: presenceAt(dir, now).state,
+      // Re-read every pass for the same reason: `npm run jobs -- floor` is how a session lowers
+      // the away floor without restarting this runner (#3403).
+      awayFloorMb: declaredAwayFloorMb(dir, now),
       outsideRuns: outsideRuns(jobs),
       aheadOfMain,
       now,
@@ -1643,6 +1725,7 @@ function snapshot({ readSessions = true } = {}) {
       execution: executionProfile(),
       alone: sessions?.alone ?? false,
       presence: presenceAt(dir).state,
+      awayFloorMb: declaredAwayFloorMb(dir),
       outsideRuns: outsideRuns(jobs),
       aheadOfMain,
     }),

@@ -3,7 +3,7 @@ v: 1
 scope: scripts/jobs-store.mjs, scripts/jobs.mjs, .agent-workflows/orchestrator.md
 kind: rule
 fires: contract
-status: active
+status: retired
 since: 2026-09-15
 record: contracts/records/jobs/2026-09-15-owner-away-machine-job-queue-may.md
 ---
