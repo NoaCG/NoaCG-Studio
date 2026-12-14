@@ -14,7 +14,7 @@ const {
   newGraphicNames, planAdditive, mergeCues, notOnOutputsWhy, createAdditivePublisher,
   UNREADABLE, TOUCHES_PUBLISHED, BIGGER_STAGE, IN_SCENE, GONE, SETTLE_MS, WAIT_MS,
   OTHER_OWNER_SOUNDS, SOUND_NOT_UPLOADED, SOUND_REFUSED, SOUND_NOT_SENT, soundsStayFetchable, uploadSounds, additiveRefusal,
-  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd, SCENE_NOT_PUBLISHED,
+  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd, SCENE_NOT_PUBLISHED, sceneAdditions,
 } = await import('../src/control/additivePublish.ts');
 const { joinedScenes } = await import('../src/model/obsScenes.ts');
 const { graphicDigest, stampPayload } = await import('../src/control/payloadVersion.ts');
@@ -245,6 +245,68 @@ test('a joining graphic keeps the stored order where the saved one moved a publi
   const first = await planAdditive({ ...empty, added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Join'] })], cues: [] });
   assert.deepEqual(first.output.scenes[0].graphics, ['Join']);
   assert.deepEqual(joinedScenes(first.scenes.before, first.scenes.after), [{ scene: 'scene-a', graphic: 'Join' }]);
+});
+
+test('a scene move is a published graphic in no stored scene put into a stored one; a move out of another scene is not (#3528)', () => {
+  const published = { Hairline: 'a', Scorebug: 'b', Results: 'c' };
+  const stored = [{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug'] }, { id: 'scene-b', name: 'Desk', graphics: [] }];
+  // Hairline put into Studio: a pure addition.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug', 'Hairline'] }], stored, published), [{ scene: 'scene-a', graphic: 'Hairline' }]);
+  // Scorebug moved from Studio to Desk: it leaves Studio's link, so Publish changes.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }], stored, published), []);
+  // A scene the stored payload does not carry, a graphic in two saved scenes, an unpublished one.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-new', name: 'New', graphics: ['Hairline'] }], stored, published), []);
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Hairline'] }, { id: 'scene-b', name: 'Desk', graphics: ['Hairline'] }], stored, published), []);
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Join'] }], stored, published), []);
+  // Nothing stored as scenes (the switch off when published): nothing moves.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Hairline'] }], [], published), []);
+});
+
+test('a published graphic put into a published OBS scene changes that scene entry only: nothing on air elsewhere moves, and the join takes only it (#3528)', async () => {
+  const before = await stored();
+  before.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: [], shared: true });
+  const snapshot = JSON.parse(JSON.stringify(before));
+  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrder: ['Hairline', 'Scorebug'] };
+  const plan = await planAdditive({ ...before, added: [], moved: [moved], cues: [cue('c1', 'Hairline', { label: 'moved in the rundown' }), cue('c2', 'Scorebug')], uploader: 'u1', now: new Date('2026-11-23T21:00:00Z') });
+  assert.equal(plan.kind, 'publish');
+  // Its scene gains it in the saved order; the other scene is the very object stored.
+  assert.deepEqual(plan.output.scenes[0], { id: 'scene-a', name: 'Studio', graphics: ['Hairline', 'Scorebug'] });
+  assert.equal(plan.output.scenes[1], before.output.scenes[1]);
+  // Everything else exactly as stored: every graphic, cue, panel entry, setting and server cue.
+  const without = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'scenes' && k !== 'ver'));
+  assert.deepEqual(without(plan.output), without(snapshot.output));
+  assert.deepEqual(plan.panel, snapshot.panel);
+  assert.deepEqual(before, snapshot, 'the stored row is not changed in place');
+  // The same graphics: the same `h`, the next number, the revision and edit times kept.
+  assert.equal(plan.ver.h, snapshot.output.ver.h);
+  assert.deepEqual(plan.ver.g, snapshot.output.ver.g);
+  assert.deepEqual(plan.ver.t, snapshot.output.ver.t);
+  assert.equal(plan.ver.n, snapshot.output.ver.n + 1);
+  assert.equal(plan.ver.r, 7);
+  // The join: Hairline in Studio, nothing else (Scorebug, already in Studio, is not taken again).
+  assert.deepEqual(joinedScenes(plan.scenes.before, plan.scenes.after), [{ scene: 'scene-a', graphic: 'Hairline' }]);
+  // Its on-demand mark goes with it.
+  const demand = await planAdditive({ ...(await stored()), added: [], moved: [{ ...moved, onDemand: true }], cues: [], uploader: 'u1' });
+  assert.deepEqual(demand.output.scenes[0].onDemand, ['Hairline']);
+  // With a new graphic in the same scene, both go in the saved order.
+  const both = await planAdditive({ ...(await stored()), added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Hairline', 'Join', 'Scorebug'] })], moved: [{ ...moved, sceneOrder: ['Hairline', 'Join', 'Scorebug'] }], cues: [], uploader: 'u1' });
+  assert.deepEqual(both.output.scenes[0].graphics, ['Hairline', 'Join', 'Scorebug']);
+  assert.deepEqual(joinedScenes(both.scenes.before, both.scenes.after).map((j) => j.graphic), ['Hairline', 'Join']);
+});
+
+test('a scene move already stored, or no longer one against the stored row, writes nothing; the stored sounds still guard it (#3528)', async () => {
+  const before = await stored();
+  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrder: ['Hairline', 'Scorebug'] };
+  const first = await planAdditive({ ...before, added: [], moved: [moved], cues: [], uploader: 'u1' });
+  const again = await planAdditive({ output: JSON.parse(JSON.stringify(first.output)), panel: first.panel, added: [], moved: [moved], cues: [], uploader: 'u1' });
+  assert.equal(again.kind, 'nothing', 'idempotent');
+  // Scorebug is in a stored scene already: moving it is not additive, so it is not written here.
+  assert.equal((await planAdditive({ ...before, added: [], moved: [{ ...moved, name: 'Scorebug', scenes: ['scene-new'] }], cues: [], uploader: 'u1' })).kind, 'nothing');
+  assert.equal((await planAdditive({ ...before, added: [], moved: [{ ...moved, scenes: ['scene-new'] }], cues: [], uploader: 'u1' })).kind, 'nothing');
+  // Any write makes the writer the audio owner: another account's sounds hold the move too.
+  const owned = await stored();
+  owned.output.soundAssets = [{ hash: 'h0', name: 'old', storageKey: 'u2/audio-h0' }];
+  assert.deepEqual(await additiveRefusal(owned.output, [], 'u1', [moved]), { kind: 'refused', reason: OTHER_OWNER_SOUNDS });
 });
 
 test('new cues go after the nearest earlier published cue, or first', () => {
