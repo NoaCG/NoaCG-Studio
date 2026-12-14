@@ -6,6 +6,11 @@
       "since": "2026-12-14",
       "count": 5,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49197345269"
+    },
+    "e2e/playout-folders.spec.ts": {
+      "since": "2026-12-14",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49211831293"
     }
   },
   "released": {
