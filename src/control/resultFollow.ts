@@ -27,7 +27,7 @@
 
 import type { Show } from '../model/shows';
 import type { StorePart } from './storePart';
-import type { VoteMark } from './voteMark';
+import { behindMark, type VoteMark } from './voteMark.ts';
 import { storePart } from './storePart.ts';
 import { handOffLead } from './webLockLead.ts';
 import type { Lead } from './bridgeWatch';
@@ -179,9 +179,9 @@ const same = (a: Record<string, string> | undefined, b: Record<string, string>) 
 export function createResultFollow(io: ResultFollowIo, figures: StorePart<FollowFigures> = storePart<FollowFigures>({})): ResultFollow {
   /** What this page last put on air for each cue, so an unchanged reading sends nothing. */
   const aired = new Map<string, Record<string, string>>();
-  /** The vote total of the newest reading this page has laid over each cue: an older reading a
-   *  slower read brings back after it is not shown or sent. */
-  const highest = new Map<string, { round: string; total: number }>();
+  /** The newest reading this page has laid over the cue it follows: an older reading a slower read
+   *  brings back after it is not shown or sent. */
+  let newest: (VoteMark & { cueId: string }) | null = null;
   let alive = true;
   let running = false;
   let again = false;
@@ -207,7 +207,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     const target = followTarget(show, rounds);
     if (!target) {
       aired.clear();
-      highest.clear();
+      newest = null;
       // The vote just followed has closed, and the closing sweep's write has not reached this page:
       // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
       // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
@@ -227,14 +227,13 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     last = target;
     const tally = await io.tally(target.round.id).catch(() => null);
     if (!alive || !tally) return true;
-    const newest = highest.get(target.cueId);
-    if (newest && newest.round === target.round.id && tally.total < newest.total) return true;
+    const mark = { round: target.round.id, total: tally.total };
+    if (newest?.cueId === target.cueId && behindMark(newest, mark)) return true;
     const values = followValues(target.round, tally, target.fields, false, target.lang);
     if (!values) return true;
     figures.set((prev) => (same(prev[target.cueId], values) && Object.keys(prev).length === 1 ? prev : { [target.cueId]: values }));
     for (const id of [...aired.keys()]) if (id !== target.cueId) aired.delete(id);
-    for (const id of [...highest.keys()]) if (id !== target.cueId) highest.delete(id);
-    highest.set(target.cueId, { round: target.round.id, total: tally.total });
+    newest = { cueId: target.cueId, ...mark };
     if (!io.onAir(target.cueId)) {
       // A Take airs the cue with this reading laid over it, so a Take before the next reading
       // has already sent it.
@@ -242,7 +241,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       return true;
     }
     if (io.airs() && !same(aired.get(target.cueId), values)) {
-      const landed = await io.air(target.cueId, values, { round: target.round.id, total: tally.total }).catch(() => false);
+      const landed = await io.air(target.cueId, values, mark).catch(() => false);
       if (landed && alive) aired.set(target.cueId, values);
     }
     return true;

@@ -69,7 +69,7 @@ import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, is
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
-import { readVoteMark, type VoteMark } from './voteMark.ts';
+import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, changedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
 import { typedReadOnly, typedSendRefusal, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { PressDone } from './panelActions';
@@ -792,12 +792,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const voteTop = new Map<string, VoteMark>();
   const heardVote = (graphic: string, mark: VoteMark) => {
     const top = voteTop.get(graphic);
-    if (!top || top.round !== mark.round || mark.total > top.total) voteTop.set(graphic, mark);
+    if (!top || top.round !== mark.round || behindMark(mark, top)) voteTop.set(graphic, mark);
   };
-  const behindTop = (graphic: string, mark: VoteMark) => {
-    const top = voteTop.get(graphic);
-    return !!top && top.round === mark.round && mark.total < top.total;
-  };
+  const behindTop = (graphic: string, mark: VoteMark) => behindMark(voteTop.get(graphic), mark);
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => {
     // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
     // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.

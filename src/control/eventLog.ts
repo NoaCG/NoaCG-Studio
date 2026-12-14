@@ -157,8 +157,8 @@ export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): Log
     const newer = !!head && (e.id < 0 ? head.id < 0 : head.id > 0 && e.id > head.id);
     if (e.votes && head?.votes && newer && head.graphic === e.graphic && head.round === e.round) {
       const votes = head.votes + e.votes;
-      list = [{ ...e, text: voteText(votes), votes, from: head.from ?? head.id }, ...list.slice(1)];
-    } else list = [e.votes && e.id > 0 ? { ...e, from: e.id } : e, ...list];
+      list = [{ ...e, text: voteText(votes), votes, from: head.from }, ...list.slice(1)];
+    } else list = [e.votes ? { ...e, from: e.id } : e, ...list];
   }
   return list.slice(0, LOG_LIMIT);
 }
