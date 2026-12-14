@@ -677,6 +677,7 @@ window.__noacgScheduledAction = function (entry) {
     try { play(); } finally { if (typeof build === 'function') window.buildInTimeline = build; }
     __ografStep = 0;
     var wait = ografExitDelay(${liveTiming ? 'noacgLiveFiniteEnd() * 1000' : '__ografEntranceMs'}, entrance, typeof buildInTimeline === 'function' ? buildInTimeline : null, __ografOutMs);
+    entrance = null; // the exit below need not keep the timeline alive
     __ografExit = setTimeout(function () { __ografExit = null; stop(); __ografStep = -1; }, wait);
     return;
   }
