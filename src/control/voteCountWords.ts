@@ -41,6 +41,12 @@ const WORDS: Readonly<Record<string, Words>> = {
 };
 const ALIAS: Readonly<Record<string, string>> = { no: 'nb', nn: 'nb' };
 
+/** A language tag's key into WORDS: its primary subtag, Norwegian folded to `nb`. */
+function wordsCode(lang: string): string {
+  const primary = lang.split(/[-_]/)[0] ?? '';
+  return ALIAS[primary] ?? primary;
+}
+
 /** The document's root tag, the first `<html ...>` outside a comment (comments are matched and
  *  passed over, not cut out), with where it starts; null when there is none. */
 function rootTag(html: string): { tag: string; at: number } | null {
@@ -73,8 +79,7 @@ export const GRAPHIC_LANGUAGES: readonly { code: string; name: string }[] = [
 export function languageChoice(html: string | undefined): string | null {
   if (!rootTag(html ?? '')) return null;
   const lang = graphicLanguage(html);
-  const primary = lang.split(/[-_]/)[0] ?? '';
-  const code = ALIAS[primary] ?? primary;
+  const code = wordsCode(lang);
   if (!code || code === 'en') return 'en';
   return WORDS[code] ? code : lang;
 }
@@ -105,8 +110,7 @@ function intlTag(lang: string, code: string): string {
 /** The vote count line for `total` votes in `lang`: with "· voting open/closed" after it, or the
  *  count alone for `state` null (a question that has never gone live). */
 export function voteCountLine(total: number, lang: string, state: 'open' | 'closed' | null): string {
-  const primary = lang.split(/[-_]/)[0] ?? '';
-  const code = ALIAS[primary] ?? primary;
+  const code = wordsCode(lang);
   const words = WORDS[code];
   let votes: string;
   if (!words) votes = `${total} ${total === 1 ? ENGLISH.one : ENGLISH.many}`;
