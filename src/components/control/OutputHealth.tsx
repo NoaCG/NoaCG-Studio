@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   describeOutputHealth,
+  heartbeatFreshMs,
   joinLivePresence,
   liveEntry,
   liveInstanceId,
@@ -238,6 +239,9 @@ export interface ReadyInputs {
   heartbeatLive: boolean;
   /** When a never-re-read `seenAt` was read (the hosted page's open time). */
   seenReadAt?: number;
+  /** When this page last heard a command on the production, or null (control/livePath.ts
+   *  `heartbeatFreshMs`: a parked output beats every 5 minutes). */
+  commandHeardAt?: number | null;
   /** The operator has taken the output URL, so there is an output worth asking about. */
   known?: boolean;
   now: number;
@@ -256,7 +260,7 @@ export interface ReadyInputs {
  * production page rolls the summary into its one playout status and lists the outputs in its
  * Playout panel (`ReadyOutputList`).
  */
-export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, onForget }: ReadyInputs) {
+export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, commandHeardAt = null, known, now: pageNow, published, expected, stamp, onForget }: ReadyInputs) {
   const operators = presence.operators;
   // A page that keeps the list (the production page, where Forget is) answers for itself; the
   // hosted page counts what the production page announces.
@@ -275,6 +279,7 @@ export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, 
     seenReadAt,
     seenAt,
     heartbeatLive,
+    freshMs: heartbeatFreshMs(commandHeardAt, now),
     known,
     now,
   });

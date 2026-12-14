@@ -719,6 +719,26 @@ export function joinLivePresence(opts: {
 
 /** How long a heartbeat counts as fresh: the renderer beats every 60 s (output/main.ts). */
 export const OUTPUT_FRESH_MS = 90_000;
+/** The same for an output that may be parked: one with no command for 24 hours beats every 5
+ *  minutes (output/checkin.ts), so 1.5 of those, as 90 s is 1.5 of a minute. */
+export const PARKED_FRESH_MS = 7.5 * 60_000;
+/** Mirrors output/checkin.ts PARK_AFTER_MS (that file is the output bundle's; this one is both
+ *  surfaces'). scripts/output-checkin.test.mjs holds the two equal. */
+export const OUTPUT_PARK_AFTER_MS = 24 * 60 * 60_000;
+
+/**
+ * HOW FRESH THE HEARTBEAT MUST BE, for a page that knows when it last heard a command on this
+ * production (any sender, either road), or null. An output that received a command in the last 24
+ * hours beats every minute, and its first one after a parked spell beats at once; a page that has
+ * heard none cannot tell a parked output from a quiet one, so it allows the slow pace. The short
+ * threshold starts OUTPUT_FRESH_MS after the command, once this page's 30 s read of the heartbeat
+ * has seen the output's wake beat.
+ */
+export function heartbeatFreshMs(lastCommandHeardAt: number | null, now: number): number {
+  if (lastCommandHeardAt === null) return PARKED_FRESH_MS;
+  const since = now - lastCommandHeardAt;
+  return since >= OUTPUT_FRESH_MS && since < OUTPUT_PARK_AFTER_MS ? OUTPUT_FRESH_MS : PARKED_FRESH_MS;
+}
 
 export interface OutputHealth {
   tone: 'ok' | 'warn' | 'idle';
@@ -804,6 +824,8 @@ export function describeOutputHealth(input: {
   /** When `seenAt` was read. For a heartbeat that is never re-read (the hosted page), freshness is
    *  judged at that moment, not now: the value says nothing about now. Defaults to `now`. */
   seenReadAt?: number;
+  /** How fresh the heartbeat must be (`heartbeatFreshMs`); OUTPUT_FRESH_MS when left out. */
+  freshMs?: number;
   now: number;
 }): OutputHealth {
   const { now, seenAt } = input;
@@ -839,7 +861,7 @@ export function describeOutputHealth(input: {
   }
   const seenMs = seenAt ? Date.parse(seenAt) : NaN;
   const judgedAt = input.heartbeatLive ? now : (input.seenReadAt ?? now);
-  const fresh = seenAt ? judgedAt - seenMs < OUTPUT_FRESH_MS : false;
+  const fresh = seenAt ? judgedAt - seenMs < (input.freshMs || OUTPUT_FRESH_MS) : false;
   const show = !!seenAt || !!input.known;
   if (input.presence === 'joined') {
     const left = input.outputLeftAt ?? null;

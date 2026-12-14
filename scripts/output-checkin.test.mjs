@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_RETRY_BEATS, FAILED_RETRY_BEATS, OBS_ANSWER_MS, createCheckin, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
+const { ABSENT_RETRY_BEATS, FAILED_RETRY_BEATS, NORMAL_BEAT_MS, OBS_ANSWER_MS, PARKED_BEAT_MS, PARK_AFTER_MS, createCheckin, createCheckinPace, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.287 OBS/33.0.3 Safari/537.36';
@@ -246,4 +246,161 @@ test('a beat never throws, whatever fails under it', async () => {
   await createCheckin({ info: async () => INFO, checkin: boom, seen: async () => {} })();
   await createCheckin({ info: async () => INFO, checkin: async () => 'absent', seen: boom })();
   await createCheckin({ info: () => { throw new Error('sync'); }, checkin: boom, seen: boom })();
+});
+
+test('a beat says whether it reached the server', async () => {
+  const io = (checkin, seen) => ({ info: async () => INFO, checkin: async () => checkin, seen: async () => seen });
+  assert.equal(await createCheckin(io('ok', false))(), true);
+  assert.equal(await createCheckin(io('absent', true))(), true);
+  assert.equal(await createCheckin(io('failed', false))(), false);
+  assert.equal(await createCheckin({ info: async () => INFO, checkin: async () => { throw new Error('x'); }, seen: async () => true })(), false);
+});
+
+/** A fake clock with one timer at a time, as the pace keeps. */
+function fakeClock() {
+  let now = 0;
+  let timers = [];
+  const clock = {
+    now: () => now,
+    setTimer: (ms, run) => {
+      const t = { at: now + ms, run };
+      timers.push(t);
+      return () => { timers = timers.filter((x) => x !== t); };
+    },
+    /** Moves the clock on, firing each timer due on the way, and lets each beat settle. */
+    async advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        await new Promise((r) => setImmediate(r));
+        timers.sort((a, b) => a.at - b.at);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = t.at;
+        t.run();
+      }
+      now = end;
+      await new Promise((r) => setImmediate(r));
+    },
+    pending: () => timers.length,
+  };
+  return clock;
+}
+
+const SHORT = { normalMs: 100, parkedMs: 500, parkAfterMs: 1_000 };
+
+test('an output idle past the threshold checks in at the slow pace, and its first command puts it back at once', async () => {
+  const clock = fakeClock();
+  const beats = [];
+  const pace = createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return true; } });
+  await clock.advance(0);
+  // One beat at load, then every normal interval while commands are recent.
+  assert.deepEqual(beats, [0]);
+  await clock.advance(1_000);
+  assert.deepEqual(beats, [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1_000]);
+  assert.equal(pace.parked(), true);
+  // Parked: the slow pace.
+  await clock.advance(1_000);
+  assert.deepEqual(beats.slice(11), [1_500, 2_000]);
+  // A command: a beat now, not at the next slow tick, and the normal pace after it.
+  await clock.advance(120);
+  pace.commanded();
+  assert.equal(pace.parked(), false);
+  await clock.advance(0);
+  assert.deepEqual(beats.slice(13), [2_120]);
+  await clock.advance(300);
+  assert.deepEqual(beats.slice(14), [2_220, 2_320, 2_420]);
+  // One timer at a time, whatever happened.
+  assert.equal(clock.pending(), 1);
+});
+
+test('commands while the output is awake add no beats, and keep it awake', async () => {
+  const clock = fakeClock();
+  const beats = [];
+  const pace = createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return true; } });
+  for (let i = 0; i < 30; i++) {
+    await clock.advance(90);
+    pace.commanded();
+  }
+  // 2,700 ms of commands every 90 ms: the normal pace only, never parked.
+  assert.equal(beats.length, 28);
+  assert.ok(beats.every((at, i) => at === i * 100));
+  assert.equal(pace.parked(), false);
+});
+
+test('a parked beat that does not land is tried again at the normal pace', async () => {
+  const clock = fakeClock();
+  const beats = [];
+  const answers = [];
+  createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return answers.length ? answers.shift() : true; } });
+  await clock.advance(1_000);
+  assert.equal(beats.at(-1), 1_000);
+  // The next slow beat (1,500) misses: the one after comes a normal interval later, then slow again.
+  answers.push(false);
+  await clock.advance(1_200);
+  assert.deepEqual(beats.slice(-3), [1_500, 1_600, 2_100]);
+  // A beat that throws is a miss too.
+  const thrown = [];
+  const c2 = fakeClock();
+  createCheckinPace({ ...SHORT, now: c2.now, setTimer: c2.setTimer, beat: () => { thrown.push(c2.now()); if (c2.now() === 1_500) throw new Error('sync'); return Promise.resolve(true); } });
+  await c2.advance(1_700);
+  assert.deepEqual(thrown.slice(-3), [1_000, 1_500, 1_600]);
+});
+
+test('a command during a parked beat beats again as soon as that one ends', async () => {
+  const clock = fakeClock();
+  const beats = [];
+  let release = null;
+  const pace = createCheckinPace({
+    ...SHORT, now: clock.now, setTimer: clock.setTimer,
+    beat: () => { beats.push(clock.now()); return clock.now() === 1_500 ? new Promise((r) => { release = r; }) : Promise.resolve(true); },
+  });
+  await clock.advance(1_500);
+  assert.equal(beats.at(-1), 1_500);
+  await clock.advance(10);
+  pace.commanded();
+  await clock.advance(0);
+  assert.equal(beats.length, 12, 'no second request while one is out');
+  release(true);
+  await clock.advance(0);
+  assert.deepEqual(beats.slice(-2), [1_500, 1_510]);
+});
+
+test('the slow pace, with one missed call, stays inside every 10-minute window that reads the beat', async () => {
+  const { QUIET_MINUTES } = await import('./db-push.mjs');
+  const { PARKED_FRESH_MS } = await import('../src/control/livePath.ts');
+  const worstSilence = PARKED_BEAT_MS + NORMAL_BEAT_MS;
+  // The quiet window for migrations and the session row (0140) both allow 10 minutes.
+  assert.equal(QUIET_MINUTES, 10);
+  assert.ok(worstSilence < QUIET_MINUTES * 60_000);
+  assert.ok(worstSilence < 10 * 60_000, 'a session row continues across one missed call');
+  // The production page's line calls a slowed output connected across one slow interval.
+  assert.ok(PARKED_FRESH_MS > PARKED_BEAT_MS);
+  assert.equal(PARK_AFTER_MS, 24 * 60 * 60_000);
+});
+
+test('the production page allows the slow pace until it has heard a command, and only then the minute', async () => {
+  const { heartbeatFreshMs, describeOutputHealth, OUTPUT_FRESH_MS, PARKED_FRESH_MS, OUTPUT_PARK_AFTER_MS } = await import('../src/control/livePath.ts');
+  assert.equal(OUTPUT_PARK_AFTER_MS, PARK_AFTER_MS, 'the page and the output agree when an output parks');
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  assert.equal(heartbeatFreshMs(null, now), PARKED_FRESH_MS);
+  // Just heard: its wake beat may not have been read yet.
+  assert.equal(heartbeatFreshMs(now - 10_000, now), PARKED_FRESH_MS);
+  assert.equal(heartbeatFreshMs(now - OUTPUT_FRESH_MS, now), OUTPUT_FRESH_MS);
+  assert.equal(heartbeatFreshMs(now - PARK_AFTER_MS + 1, now), OUTPUT_FRESH_MS);
+  assert.equal(heartbeatFreshMs(now - PARK_AFTER_MS, now), PARKED_FRESH_MS);
+  // A parked output last seen 4 minutes ago, on a page whose own Presence is down: connected, not
+  // flickering to "not answering" between its 5-minute beats.
+  const line = (seenAgo, heardAgo) => describeOutputHealth({
+    presence: 'down', peers: [], seenAt: new Date(now - seenAgo).toISOString(), heartbeatLive: true,
+    freshMs: heartbeatFreshMs(heardAgo === null ? null : now - heardAgo, now), now,
+  }).label;
+  assert.equal(line(4 * 60_000, null), '● output connected');
+  assert.equal(line(PARKED_BEAT_MS + NORMAL_BEAT_MS, null), '● output connected', 'one missed slow call still counts as connected');
+  assert.equal(line(8 * 60_000, null), '○ output not answering');
+  // A command heard two minutes ago: the output beats every minute, so 4 minutes is silence.
+  assert.equal(line(4 * 60_000, 2 * 60_000), '○ output not answering');
+  assert.equal(line(30_000, 2 * 60_000), '● output connected');
+  // Left out, the threshold is the minute's, as before.
+  assert.equal(describeOutputHealth({ presence: 'down', peers: [], seenAt: new Date(now - 4 * 60_000).toISOString(), heartbeatLive: true, now }).label, '○ output not answering');
 });

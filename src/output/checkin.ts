@@ -268,8 +268,8 @@ export interface CheckinIo {
   info(): Promise<CheckinInfo>;
   /** The new call: `ok`, `absent` (the server has no such function) or `failed`. */
   checkin(info: CheckinInfo): Promise<'ok' | 'absent' | 'failed'>;
-  /** The old heartbeat. */
-  seen(): Promise<void>;
+  /** The old heartbeat: whether it reached the server. */
+  seen(): Promise<boolean>;
 }
 
 /** Beats between two tries of the new call on a server that has no such function: an hour. */
@@ -277,8 +277,9 @@ export const ABSENT_RETRY_BEATS = 60;
 /** Beats between two tries after the new call failed for any other reason. */
 export const FAILED_RETRY_BEATS = 5;
 
-/** One beat: the check-in, or the old heartbeat where the server has none. Never throws. */
-export function createCheckin(io: CheckinIo): () => Promise<void> {
+/** One beat: the check-in, or the old heartbeat where the server has none. Never throws; resolves
+ *  whether the beat reached the server (the pace below tries a missed parked beat again sooner). */
+export function createCheckin(io: CheckinIo): () => Promise<boolean> {
   /** Beats still to send as the old heartbeat before the new call is tried again. */
   let oldBeats = 0;
   return async () => {
@@ -288,11 +289,106 @@ export function createCheckin(io: CheckinIo): () => Promise<void> {
         return await io.seen();
       }
       const answer = await io.checkin(await io.info());
-      if (answer === 'ok') return;
+      if (answer === 'ok') return true;
       oldBeats = (answer === 'absent' ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;
-      await io.seen();
+      return await io.seen();
     } catch {
       // a beat that fails is a beat missed, as it always was
+      return false;
     }
+  };
+}
+
+// ── THE PACE: A PARKED OUTPUT CHECKS IN LESS OFTEN (#3226) ─────────────────────────────────────
+//
+// An output that has received no command for PARK_AFTER_MS (24 h, counted from its load or its last
+// command) checks in every PARKED_BEAT_MS (5 min) instead of every NORMAL_BEAT_MS (1 min). The first
+// command puts it back at once: it beats then and there, and every minute after. Only this timer
+// changes; commands reach the page exactly as before.
+//
+// Why 5 minutes and not longer: three readers of the beat allow 10 minutes of silence, the quiet
+// window for migrations (scripts/db-push.mjs QUIET_MINUTES), the session row (0140: a page silent
+// for over 10 minutes starts a new row) and the production page's heartbeat line (livePath.ts
+// PARKED_FRESH_MS). A parked beat that does not land is tried again at the normal pace, so one
+// missed call costs at most PARKED_BEAT_MS + NORMAL_BEAT_MS of silence, inside all three.
+
+export const NORMAL_BEAT_MS = 60_000;
+export const PARKED_BEAT_MS = 5 * 60_000;
+export const PARK_AFTER_MS = 24 * 60 * 60_000;
+
+export interface PaceIo {
+  now(): number;
+  /** One timer; the answer cancels it. */
+  setTimer(ms: number, run: () => void): () => void;
+  /** One beat; resolves whether it reached the server. */
+  beat(): Promise<boolean>;
+  /** Shortened in the tests; the constants above otherwise. */
+  normalMs?: number;
+  parkedMs?: number;
+  parkAfterMs?: number;
+}
+
+export interface CheckinPace {
+  /** A command reached this output: wakes a parked page at once. */
+  commanded(): void;
+  /** Whether the page is parked now. */
+  parked(): boolean;
+}
+
+/** Starts the beats: one now, then on the pace above. */
+export function createCheckinPace(io: PaceIo): CheckinPace {
+  const normalMs = io.normalMs || NORMAL_BEAT_MS;
+  const parkedMs = io.parkedMs || PARKED_BEAT_MS;
+  const parkAfterMs = io.parkAfterMs || PARK_AFTER_MS;
+  let lastActivity = io.now();
+  let cancel: (() => void) | null = null;
+  let beating = false;
+  /** Beat again as soon as the one running ends (a wake that came while it ran). */
+  let owed = false;
+  const parked = () => io.now() - lastActivity >= parkAfterMs;
+  const arm = (ms: number) => {
+    if (cancel) cancel();
+    cancel = io.setTimer(ms, () => {
+      cancel = null;
+      run();
+    });
+  };
+  const run = () => {
+    if (beating) {
+      owed = true;
+      return;
+    }
+    beating = true;
+    if (cancel) {
+      cancel();
+      cancel = null;
+    }
+    let landed = false;
+    const next = () => {
+      beating = false;
+      if (owed) {
+        owed = false;
+        run();
+        return;
+      }
+      // A parked beat that did not land is tried again at the normal pace (room for one miss).
+      arm(parked() && landed ? parkedMs : normalMs);
+    };
+    let pending: Promise<boolean>;
+    try {
+      pending = io.beat();
+    } catch {
+      pending = Promise.resolve(false);
+    }
+    pending.then((ok) => { landed = ok === true; }, () => { landed = false; }).then(next, next);
+  };
+  run();
+  return {
+    commanded: () => {
+      const wasParked = parked();
+      lastActivity = io.now();
+      if (wasParked) run();
+    },
+    parked,
   };
 }

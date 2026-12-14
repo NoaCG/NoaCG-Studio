@@ -1742,11 +1742,13 @@ export async function controlOutputReport(
   });
 }
 
-/** The renderer's heartbeat — operator surfaces read output_seen_at staleness. */
-export async function controlOutputSeen(outputSlug: string): Promise<void> {
+/** The renderer's heartbeat — operator surfaces read output_seen_at staleness. Resolves whether
+ *  the server took it. */
+export async function controlOutputSeen(outputSlug: string): Promise<boolean> {
   const sb = await getSupabase();
-  if (!sb) return;
-  await sb.rpc('control_output_seen', { p_output_slug: outputSlug });
+  if (!sb) return false;
+  const { error } = await sb.rpc('control_output_seen', { p_output_slug: outputSlug });
+  return !error;
 }
 
 /** The heartbeat with this page's session and what its host says (migration 0140): the same stamp,
