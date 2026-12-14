@@ -317,6 +317,7 @@ export default tseslint.config(
         svgFitNodes: 'readonly',
         svgFitLaidOut: 'readonly',
         svgFitPlaced: 'readonly',
+        svgTurned: 'readonly',
         svgFitRoom: 'readonly',
         svgFitValue: 'readonly',
         svgHardLines: 'readonly',

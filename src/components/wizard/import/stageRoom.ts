@@ -171,7 +171,7 @@ function ceiling(drawn: Drawn, el: Element, panel: Rect, pad: number, loose: boo
 /** `svgTurned`: the line's own "down" points more across the screen than down it. */
 function turned(el: SVGGraphicsElement): boolean {
   const m = el.getScreenCTM?.();
-  return !!m && m.d <= Math.abs(m.c);
+  return !!m && m.a * m.d - m.b * m.c !== 0 && m.d <= Math.abs(m.c);
 }
 
 /** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame. */
