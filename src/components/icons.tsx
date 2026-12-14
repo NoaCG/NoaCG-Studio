@@ -157,6 +157,16 @@ export function IconTrash(props: IconProps) {
   );
 }
 
+/** Stop publishing: a square in a circle, the stop mark without the transport's red. */
+export function IconStop(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
+    </Svg>
+  );
+}
+
 /** Copy a URL. */
 export function IconLink(props: IconProps) {
   return (
