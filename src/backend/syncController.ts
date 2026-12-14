@@ -16,7 +16,6 @@ import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './
 import type { StoredRecord } from './storage';
 import { purgeOldTombstones } from '../model/packets';
 import { loadShows, purgeOldShowTombstones, settleShowCopies } from '../model/shows';
-import { forgetPurgedAudience } from '../audience/localAudience';
 import { needsSettle } from '../model/copySettle';
 import type { SavedGraphic } from '../model/packets';
 import { purgeOldVideoTombstones } from '../model/videoProject';
@@ -309,7 +308,10 @@ export async function syncNow(): Promise<SyncPassReceipt> {
         const cutoff = tombstoneCutoff();
         await remote.purgeTombstones(cutoff);
         purgeOldTombstones(cutoff);
-        void forgetPurgedAudience(purgeOldShowTombstones(cutoff)).catch(() => undefined);
+        const purged = purgeOldShowTombstones(cutoff);
+        // What this browser kept for those productions' audience may go too; the audience plane
+        // decides which (audience/localAudience.ts, `followProductionsGone`).
+        if (purged.length && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { purged } }));
         purgeOldVideoTombstones(cutoff);
         purgeOldGraphicTombstones(cutoff);
       } catch {

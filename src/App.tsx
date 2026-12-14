@@ -26,6 +26,7 @@ import SaveDialogs from './components/save/SaveDialogs';
 import ShareWithTeamDialog from './components/teams/ShareWithTeamDialog';
 import JoinTeamDialog from './components/teams/JoinTeamDialog';
 import TeamSync from './components/teams/TeamSync';
+import { followProductionsGone } from './audience/localAudience';
 import { isBackendConfigured } from './backend/config';
 import { isAgentRequestUrl } from './backend/agentAccess';
 import { isConnectorConsentUrl } from './backend/connectorAccess';
@@ -335,6 +336,9 @@ export default function App() {
     window.addEventListener('spx-storage-error', onStorageError);
     return () => window.removeEventListener('spx-storage-error', onStorageError);
   }, []);
+
+  // A production whose delete became final takes what this browser kept for its audience (#1555).
+  useEffect(() => followProductionsGone(), []);
 
   // Public show-chat send-in page: <app-url>?chat=<slug>. Anyone with the link may submit;
   // RLS is the boundary. Everything else is the builder. `bootQuery` is the page's own query

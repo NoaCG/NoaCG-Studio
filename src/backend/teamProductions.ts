@@ -40,7 +40,6 @@ import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
 import { forgetDesigns, resolveRecord, savesSplit, splitRecord, type DesignServer } from './teamDesigns';
-import { forgetKeptAudience } from '../audience/localAudience';
 
 export interface TeamRundownReceipt {
   owner: object | null;
@@ -1468,7 +1467,8 @@ export async function deleteTeamProduction(show: Show): Promise<{ error: string 
   teamReads.delete(show.id);
   removeTeamShow(show.id);
   // Deleted on the server for everyone, so final here: what this browser kept for it goes too.
-  void forgetKeptAudience([show.id]).catch(() => undefined);
+  // (audience/localAudience.ts, `followProductionsGone`).
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { final: [show.id] } }));
   if (owner) forgetHeldEdit(owner, show.id);
   void refreshTeams();
   return { error: null };
