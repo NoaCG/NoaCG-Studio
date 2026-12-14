@@ -23,6 +23,7 @@ import { useTeamState } from '../teams/useTeamState';
 import { editedWhen } from '../teams/teamLabels';
 import { cloudFailureWords } from '../../backend/supabase';
 import { dismissTeamNote, teamMemberName } from '../../backend/teamProductions';
+import { useNamedMembers } from '../teams/useNamedMembers';
 import { dismissMergeNote, onMergeNotes } from '../../backend/syncController';
 
 /** One empty rundown, so a production without cues hands the shortcut hook a stable list. */
@@ -122,6 +123,8 @@ export default function ProductionShell({
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
+  // Teammates by the username each chose, as Home names them (#3283).
+  const members = useNamedMembers(teamState.members);
   // A TEAM production says so in the header: its team's chip (the door to the team), who saved
   // it last, and whether this tab's own edit has reached the server yet (TEAMS_PLAN §6).
   const team = show.teamId ? teamState.teams.find((t) => t.id === show.teamId) ?? null : null;
@@ -132,7 +135,7 @@ export default function ProductionShell({
   const [mergeNotes, setMergeNotes] = useState<Record<string, string>>({});
   useEffect(() => onMergeNotes(setMergeNotes), []);
   const note = teamNote ?? mergeNotes[show.id];
-  const edited = team && head ? `edited by ${teamMemberName(team.id, head.updatedBy)}, ${editedWhen(head.updatedAt)}` : '';
+  const edited = team && head ? `edited by ${teamMemberName(team.id, head.updatedBy, members)}, ${editedWhen(head.updatedAt)}` : '';
   // THE RUNDOWN'S WIDTH (home/RailResizer): the grid's second column and the handle on its edge
   // both read `--pd-rail-w`, so the two can never disagree about where the divider is.
   const body = useRef<HTMLElement>(null);
