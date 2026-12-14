@@ -4486,7 +4486,7 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   const going = r.verbs.followFigures('v1', { f0: 'Not a figure', f1: 'Yes | 2\nNo | 1', f2: '3 votes · voting open' });
   await settle();
   // Only the board's figures, and never a bound one; no event goes with it.
-  assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 2\nNo | 1' } } }]]);
+  assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 2\nNo | 1' }, vote: 1 } }]]);
   // While it is out, another reading does not queue behind it.
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }), false);
   r.sends[0].answer.resolve({ ...noneLeft });

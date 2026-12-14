@@ -26,6 +26,12 @@ export interface LogEntry {
    *  feed is the only place on the surface that can say them. */
   kind: 'take' | 'out' | 'update' | 'next' | 'play' | 'stop' | 'event' | 'snap' | 'note' | 'auto';
   text: string;
+  /** A running vote's counts following on air (#3467): how many updates this one line stands for.
+   *  Consecutive ones on a graphic fold into it (`appendLogEntries`), so the operator's own presses
+   *  stay readable; the command log the outputs read keeps every row. */
+  votes?: number;
+  /** The row ids folded into this line, so a re-delivered one is not added again. */
+  folded?: number[];
 }
 
 /** How many entries a page keeps. A 24/7 production would otherwise grow this without bound,
@@ -76,6 +82,7 @@ export function describeLogRow(
         ? { ...base, kind: 'take', text: `Took “${cueLabel(msg.cue) ?? 'a cue'}”` }
         : { ...base, kind: 'out', text: 'Out' };
     case 'update': {
+      if (msg.vote === 1) return { ...base, kind: 'update', text: voteText(1), votes: 1 };
       const n = Object.keys(msg.data ?? {}).length;
       return { ...base, kind: 'update', text: n === 1 ? 'Updated 1 field' : `Updated ${n} fields` };
     }
@@ -123,12 +130,30 @@ export function autoEntry(id: number, graphic: string, text: string): LogEntry {
   return { id, at: new Date().toISOString(), graphic, kind: 'auto', text };
 }
 
+const voteText = (n: number) => (n === 1 ? 'Updated the vote counts' : `Updated the vote counts ${n} times`);
+/** Folded row ids a line remembers, the newest kept. */
+const FOLDED_LIMIT = 64;
+
+/** Newest first, capped, and idempotent on row id. A vote's follow update right after another on
+ *  the same graphic folds into that line, which takes the newer row's id and time. */
 export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): LogEntry[] {
   if (incoming.length === 0) return current;
-  const seen = new Set(current.map((e) => e.id));
+  const seen = new Set(current.flatMap((e) => [e.id, ...(e.folded ?? [])]));
   const fresh = incoming.filter((e) => !seen.has(e.id));
   if (fresh.length === 0) return current;
-  return [...fresh.reverse(), ...current].slice(0, LOG_LIMIT);
+  let list = current;
+  for (const e of fresh) {
+    const head = list[0];
+    if (e.votes && head?.votes && head.graphic === e.graphic) {
+      // A log row older than the line (a refill after a gap) folds in under it; a page's own
+      // lines (negative ids) arrive in order.
+      const [newer, older] = e.id < 0 || head.id < 0 || e.id > head.id ? [e, head] : [head, e];
+      const votes = head.votes + e.votes;
+      const folded = [...(head.folded ?? []), ...(e.folded ?? []), older.id].slice(-FOLDED_LIMIT);
+      list = [{ ...newer, text: voteText(votes), votes, folded }, ...list.slice(1)];
+    } else list = [e, ...list];
+  }
+  return list.slice(0, LOG_LIMIT);
 }
 
 /** The clock an operator reads: local wall time, seconds included, because the question is

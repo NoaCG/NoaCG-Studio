@@ -807,7 +807,9 @@ export type ControlMessage =
   // applies `appearance` as it is.
   // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
   // server (control/typedFollow.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark }
+  // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
+  // press, so an action log folds a run of them into one line. Renderers never read it.
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; vote?: 1 }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }

@@ -1,5 +1,6 @@
 // guards: src/control/resultFollow.ts
 // guards: src/control/voteCountWords.ts
+// guards: src/control/livePath.ts
 //
 // A VOTE'S COUNTS FOLLOW IT (issue #3423), in Node. Pinned: a question that has never gone live gets
 // its result cue with every option at 0 (the staging rule, through the same `stageResults`); while
@@ -14,7 +15,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { createResultFollow, followValues, followTarget, FOLLOW_LIVE_MS, FOLLOW_IDLE_MS } = await import('../src/control/resultFollow.ts');
+const { createResultFollow, followSends, followValues, followTarget, FOLLOW_LIVE_MS, FOLLOW_IDLE_MS } = await import('../src/control/resultFollow.ts');
+const { readLiveEntry } = await import('../src/control/livePath.ts');
 const { stageResults, tallyValues, pollFieldMap } = await import('../src/control/resultStaging.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
@@ -176,6 +178,50 @@ test('a page that does not air never sends, though its cue still follows', async
   assert.deepEqual(state.sent, []);
   assert.equal(follow.figures.get().c1.f2, '4 votes · voting open');
   follow.dispose();
+});
+
+test('a reading with fewer votes than one already shown is neither shown nor sent; a new round starts over (#3467)', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(5, 3) });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  // A slower read comes back with an older count.
+  state.counts = tally(4, 3);
+  await tick();
+  assert.equal(state.sent.length, 1, 'an older reading is not sent');
+  assert.equal(follow.figures.get().c1.f2, '8 votes · voting open', 'nor shown');
+  state.counts = tally(6, 3);
+  await tick();
+  assert.equal(state.sent.length, 2);
+  assert.equal(state.sent[1].values.f2, '9 votes · voting open');
+  // The question goes live again: a new round counts from zero, on the same cue.
+  state.rounds = [open({ id: 'r2' })];
+  state.counts = tally(1, 0);
+  await tick();
+  assert.equal(state.sent.length, 3);
+  assert.equal(state.sent[2].values.f2, '1 vote · voting open');
+  follow.dispose();
+});
+
+test('one page sends across browsers: the lowest offering page in view, else a lock holder while nobody offers (#3467)', () => {
+  const page = (id, fol, surface = 'production') => ({ id, surface, ...(fol ? { fol: 1 } : {}) });
+  // No lock in this browser: never.
+  assert.equal(followSends({ id: 'b', holds: false, offers: false }, []), false);
+  // Alone, or Presence not joined: the browser's holder sends, as before.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, []), true);
+  assert.equal(followSends({ id: 'b', holds: true, offers: false }, []), true);
+  // Two operators in view: the lower id sends, and each page reaches the same answer.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', true)]), false);
+  assert.equal(followSends({ id: 'a', holds: true, offers: true }, [page('b', true)]), true);
+  // A page in view wins over one out of view, whatever their ids.
+  assert.equal(followSends({ id: 'a', holds: true, offers: false }, [page('b', true)]), false);
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', false)]), true);
+  // Every operator out of view: no page offers, so each holder sends rather than none.
+  assert.equal(followSends({ id: 'b', holds: true, offers: false }, [page('a', false)]), true);
+  // The offer rides the page's Presence entry, read off the wire like any other field.
+  assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 1 }).fol, 1);
+  assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 'yes' }).fol, undefined);
+  // The hosted control page and this page's own entry do not count.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', true, 'hosted'), page('b', true)]), true);
 });
 
 test('a closed vote stops going on air; its final counts stay over the cue until the saved cue says closed', async () => {
