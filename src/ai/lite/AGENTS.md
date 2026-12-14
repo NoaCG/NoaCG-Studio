@@ -10,7 +10,8 @@ outside it.
 
 ## NoaCG Lite - the managed free profile
 
-**LIVE in production since 2026-08-07; quality is the open problem and the deadline plan is
+**LIVE in production since 2026-08-07, HELD OFF since 2026-12 (#3224: the gateway refuses every
+request; `liteHeld()` in `api/_lib/aiLiteProfile.ts` is the one line to remove); quality is the open problem and the deadline plan is
 `docs/AI_LITE_PLAN.md`.** The catalog-only, one-result profile selected with `GenerateOptions.profile =
 'lite'`. Its model-bound design call goes through the trusted `/api/ai/lite/generations` endpoint and
 the compact allowlist in `lite/contract.ts`; the browser cannot supply a model, route, fallback, system

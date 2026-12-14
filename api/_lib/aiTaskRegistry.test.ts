@@ -29,6 +29,7 @@ import { svgInterpretationProfile } from './aiSvgInterpretationProfile.js';
 
 const ENV = [
   'AI_LITE_ENABLED',
+  'AI_LITE_HOLD',
   'AI_LITE_PRIMARY_PROVIDER',
   'AI_LITE_PRIMARY_MODEL',
   'AI_LITE_FALLBACK_PROVIDER',
@@ -47,6 +48,9 @@ const original = new Map(ENV.map((name) => [name, process.env[name]]));
 
 beforeEach(() => {
   for (const name of ENV) delete process.env[name];
+  // These tests exercise Lite itself, so they run it with the #3224 hold lifted; the hold has
+  // its own tests.
+  process.env.AI_LITE_HOLD = '0';
 });
 
 afterEach(() => {
@@ -313,6 +317,7 @@ function withEnv(values: Record<string, string | undefined>, run: () => void): v
 
 const ALL_ON = {
   AI_LITE_ENABLED: '1',
+  AI_LITE_HOLD: '0',
   AI_TASK_IMPORT_ANALYSIS_ENABLED: '1',
   AI_TASK_SVG_INTERPRETATION_ENABLED: '1',
   AI_SVG_INTERPRETATION_GATEWAY_PROVIDERS: 'typesafe-ai',

@@ -289,7 +289,9 @@ else. The /admin Models page shows *verified* / *not verified* accordingly, and 
 true stays reserved for whoever actually makes the verifying call.
 
 The `AI_LITE_*` settings documented in `.env.example` are private Vercel environment
-variables. `AI_LITE_ENABLED` defaults off. Production enablement also requires Supabase
+variables. `AI_LITE_ENABLED` defaults off, and since #3224 a code hold
+(`liteHeld()` in `api/_lib/aiLiteProfile.ts`) keeps Lite off on top of it until that line is
+deleted or `AI_LITE_HOLD=0` is set. Production enablement also requires Supabase
 authentication, the `0010_ai_generations.sql` and `0011_ai_lite_quality_feedback.sql`
 migrations, a Supabase secret key, a managed gateway credential, an `IP_HASH_SALT` of at
 least 16 characters, an audited gateway provider list, and - while `AI_LITE_REQUIRE_ZDR`

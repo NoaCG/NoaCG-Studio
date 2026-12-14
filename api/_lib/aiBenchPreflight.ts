@@ -341,6 +341,14 @@ export function benchCredentialFindings(
       message: `${enabledFlag} is not truthy - the profile would refuse every request.`,
     });
   }
+  // The #3224 hold (aiLiteProfile.liteHeld) turns Lite off whatever AI_LITE_ENABLED says.
+  if (enabledFlag === 'AI_LITE_ENABLED' && (ambient.AI_LITE_HOLD ?? '').trim() !== '0') {
+    findings.push({
+      severity: 'error',
+      code: 'feature-disabled',
+      message: 'Lite is held off (#3224) - set AI_LITE_HOLD=0 to bench it.',
+    });
+  }
   if (options.requireEvalIdentity) {
     const canMint = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'E2E_EMAIL', 'E2E_PASSWORD'].every(has);
     if (!canMint && !has('NOACG_LITE_EVAL_BEARER_TOKEN')) {

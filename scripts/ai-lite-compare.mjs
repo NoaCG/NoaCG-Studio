@@ -192,6 +192,7 @@ function startServer(model, providerAllowlist) {
   const env = {
     ...process.env,
     AI_LITE_ENABLED: '1',
+    AI_LITE_HOLD: '0',
     AI_LITE_PRIMARY_PROVIDER: 'vercel',
     AI_LITE_PRIMARY_MODEL: model,
     AI_LITE_FALLBACK_PROVIDER: '',

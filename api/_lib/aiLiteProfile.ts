@@ -23,6 +23,15 @@ export const boolEnv = (name: string, fallback = false): boolean => {
   return value === '1' || value === 'true' || value === 'yes' || value === 'on';
 };
 
+/**
+ * LITE IS HELD OFF (#3224): since 2026-10-07 the AI gateway refuses every Lite request before any
+ * model runs, so a person who tries it gets a failure every time. While held, the status answers
+ * `enabled: false` (the wizard offers no Lite tier) and the generation and judge endpoints refuse
+ * before calling the gateway. TO REOPEN, once the gateway account has been checked: delete this
+ * function and its one use below, or set AI_LITE_HOLD=0 on the deployment.
+ */
+export const liteHeld = (): boolean => process.env.AI_LITE_HOLD?.trim() !== '0';
+
 export function envRoute(providerName: string | undefined, modelName: string | undefined, fallback: ModelRoute): ModelRoute {
   const provider = providerName?.trim() as AiProviderId | undefined;
   const model = modelName?.trim();
@@ -165,7 +174,7 @@ export function liteProfile(): LiteProfile {
   };
   return {
     id: 'lite',
-    enabled: boolEnv('AI_LITE_ENABLED'),
+    enabled: boolEnv('AI_LITE_ENABLED') && !liteHeld(),
     // v3: the strap contract restated as shape rather than prohibition (see skinPromptLines).
     // v4: the catalog digest states the supporting line's MEASURED character capacity instead
     //     of an adjective that ranked the designs backwards, and the capacity clause names it.

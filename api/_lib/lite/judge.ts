@@ -92,7 +92,7 @@ export default {
     if (guard) return guard;
 
     const profile = liteProfile();
-    if (!profile.enabled) return liteError('profile_disabled', 'NoaCG Lite is currently unavailable.', 503, true);
+    if (!profile.enabled) return liteError('profile_disabled', 'NoaCG Lite is currently unavailable.', 503);
     // The judge spends managed free-tier money, so its route is catalog-gated exactly
     // like the generation routes (aiTaskRegistry fail-closed doctrine).
     if (
