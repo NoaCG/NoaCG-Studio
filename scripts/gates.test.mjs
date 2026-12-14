@@ -10,7 +10,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { ROOT, audit, auditGates, discoverChecks, discoverTests, entryPointsOf, guardsHit, guardsOf, matchesGuard, parseHeader, receiptPathFor, relativeImports, testFilesOnDisk, tierMechanisms } from './gates.mjs';
+import { ROOT, audit, auditGates, discoverChecks, discoverTests, entryPointsOf, guardsHit, guardsOf, matchesGuard, parseHeader, reaches, receiptPathFor, relativeImports, testFilesOnDisk, tierMechanisms } from './gates.mjs';
 
 const workflows = (map) => (name) => (Object.hasOwn(map, name) ? map[name] : null);
 const WIRED = { buildLine: 'node scripts/gates.mjs run && tsc && node scripts/gates.mjs run --gate after-build', ci: 'run: node scripts/gates.mjs run --gate factory\n' };
@@ -196,4 +196,13 @@ test('each check gets its own receipt file, even when two names sanitize to the 
   // And the same check at the same position is stable, because the runner writes the path into the
   // child's environment and reads it back after the check exits.
   assert.equal(receiptPathFor(dir, 0, 'test:e2e:affected'), first);
+});
+
+test('a gate is reached by its own entry file as well as by its guards, so an edited test runs itself', () => {
+  const own = { kind: 'test', name: 'scripts/x.test.mjs', entry: 'scripts/x.test.mjs', exists: true, header: { ...parseHeader(''), gate: 'factory' }, derivedGuards: ['src/x.ts'] };
+  const check = mk('check:y', 'scripts/check-y.mjs', '// gate: build\n// guards: src/y.ts');
+  assert.equal(reaches(own, ['scripts/x.test.mjs']), true, 'a change to only the test file selects that test');
+  assert.equal(reaches(check, ['scripts/check-y.mjs']), true, 'a check is reached by its own entry too');
+  assert.equal(reaches(own, ['src/x.ts']), true, 'guard matching still selects');
+  assert.equal(reaches(own, ['scripts/other.test.mjs', 'docs/z.md']), false, 'an unrelated file selects nothing new');
 });
