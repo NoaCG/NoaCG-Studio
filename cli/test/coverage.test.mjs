@@ -254,6 +254,13 @@ test('an update is shot for each list and number the operator fills, not only th
   const t = coveragePlan({ fields: ticker, defaults: defaultsOf(ticker), buttons: [], stepCount: 1 });
   assert.deepEqual(t.renders.find((r) => r.name === 'update').ops, [{ kind: 'set', key: 'f0', value: t.valueSets.long.f0 }], 'the first text box is today\'s update');
   assert.deepEqual(t.renders.find((r) => r.name === 'update-f1').ops, [{ kind: 'set', key: 'f1', value: '1' }]);
+  // A poll result whose options are its first field: the first text update grows the labels, and
+  // the options still get their numbers moved, or no frame shows the bars change.
+  const result = [{ field: 'f0', ftype: 'textarea', title: 'Options', value: 'Streaming | 78\nBroadcast | 54' }, { field: 'f1', ftype: 'textfield', title: 'Question', value: 'How?' }];
+  const r = coveragePlan({ fields: result, defaults: defaultsOf(result), buttons: [], stepCount: 1 });
+  assert.deepEqual(r.renders.filter((x) => x.name.startsWith('update')).map((x) => x.name), ['update', 'update-f0']);
+  assert.deepEqual(r.renders.find((x) => x.name === 'update-f0').ops, [{ kind: 'set', key: 'f0', value: 'Streaming | 54\nBroadcast | 78' }]);
+  assert.equal(t.renders.filter((x) => x.name.startsWith('update')).length, 2, 'a first list with no numbers is not updated twice to the same long lines');
   // The budget: at most MAX_UPDATES update strips, the rest named in the notes.
   const many = [{ field: 'f0', ftype: 'textfield', title: 'Title', value: 'Judges' }, ...[1, 2, 3, 4, 5].map((i) => ({ field: `f${i}`, ftype: 'number', title: `Judge ${i}`, value: String(i) }))];
   const m = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
