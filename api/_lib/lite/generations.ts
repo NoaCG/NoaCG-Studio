@@ -333,7 +333,7 @@ export default {
     if (guard) return guard;
 
     let profile = liteProfile();
-    if (!profile.enabled) return liteError('profile_disabled', 'NoaCG Lite is currently unavailable.', 503, true);
+    if (!profile.enabled) return liteError('profile_disabled', 'NoaCG Lite is currently unavailable.', 503);
     // The registry gate: route config + the approved-route catalog, failing closed.
     if (!taskConfigured(liteTaskProfile(profile)) || !liteLedgerConfigured()) {
       return liteError('profile_not_configured', 'NoaCG Lite is not fully configured.', 503);

@@ -22,11 +22,20 @@ with windows as (
   from windows w left join public.user_feedback f
     on f.created_at >= w.since and f.created_at < w.until
   group by w.period
-), quality as (
-  select status, count(*) as generations,
-    count(*) filter (where rejection_reason = 'user_discarded') as discarded
-  from public.ai_generations where created_at >= now() - interval '7 days'
-  group by status
+), ai_results as (
+  -- AI results by reason per week, so a run of identical failures shows up as the same row
+  -- repeating week after week (#3224: every Lite result for two months was one refusal).
+  -- reason: the stored failure or decline code (e.g. provider_rejected:403), else the status.
+  -- Finished weeks only: a partial week read early on a Monday looks like a failing profile.
+  select date_trunc('week', g.created_at)::date as week, g.profile, g.status,
+    coalesce(nullif(g.rejection_reason, ''), g.status) as reason,
+    (i.user_id is not null) as internal,
+    count(*) as generations, count(distinct g.user_id) as accounts
+  from public.ai_generations g
+  left join public.admin_internal_user_ids() i(user_id) on i.user_id = g.user_id
+  where g.created_at >= date_trunc('week', now()) - interval '8 weeks'
+    and g.created_at < date_trunc('week', now())
+  group by 1, 2, 3, 4, 5
 ), audit as (
   select action, count(*) as changes from public.admin_audit_log
   where created_at >= now() - interval '7 days' group by action
@@ -40,7 +49,8 @@ select jsonb_build_object(
     'unresolved', count(*), 'new', count(*) filter (where status = 'new'),
     'reviewed', count(*) filter (where status = 'reviewed'), 'oldest', min(created_at))
     from public.user_feedback where status <> 'resolved'),
-  'quality_all_accounts', coalesce((select jsonb_agg(to_jsonb(q) order by status) from quality q), '[]'::jsonb),
+  'ai_results_by_week', coalesce((select jsonb_agg(to_jsonb(r)
+    order by week desc, profile, internal, generations desc, reason) from ai_results r), '[]'::jsonb),
   'operator_changes', coalesce((select jsonb_agg(to_jsonb(a) order by action) from audit a), '[]'::jsonb),
   'disabled_features', (select value from public.system_settings where key = 'disabled_features'),
   'disabled_routes', (select value from public.system_settings where key = 'disabled_routes')

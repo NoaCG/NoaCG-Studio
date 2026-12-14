@@ -130,6 +130,7 @@ const smokeSource = String.raw`
   assert.equal(JSON.stringify(liteStatus).includes('qwen'), false);
 
   process.env.AI_LITE_ENABLED = 'true';
+  process.env.AI_LITE_HOLD = '0';
   process.env.AI_LITE_GATEWAY_PROVIDERS = 'audited/provider';
   process.env.SUPABASE_URL = 'https://example.supabase.co';
   process.env.SUPABASE_ANON_KEY = 'public-anon-placeholder';

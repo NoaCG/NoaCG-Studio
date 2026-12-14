@@ -404,7 +404,8 @@ There is no schema migration for dashboard retirement.
 
 `scripts/admin-report.sql` reads current/previous activity for external, internal and all users;
 current account/render/grant state; feedback sentiment plus the entire unresolved backlog;
-generation outcomes; recent operator actions; and disabled routes/features. Counts and money
+AI results by week, profile and reason for the last eight finished weeks, external and internal apart (#3224);
+recent operator actions; and disabled routes/features. Counts and money
 are aggregated in SQL by the existing functions rather than truncated client-side row scans.
 No emails, user ids, feedback messages, prompts or assets appear in its result. A focused private
 session can investigate one of those counts when requested.

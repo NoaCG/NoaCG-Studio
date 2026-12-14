@@ -11,6 +11,7 @@ import { afterEach, beforeEach, test, type TestContext } from 'node:test';
 import analyze from './importAnalysis/analyze.js';
 import liteGenerations from './lite/generations.js';
 import liteJudge from './lite/judge.js';
+import liteStatus from './lite/status.js';
 import proGenerations from './pro/generations.js';
 import generate from '../ai/generate.js';
 import { resolveProGate } from './pro/gate.js';
@@ -125,6 +126,7 @@ const ENV: Record<string, string> = {
   AI_PRO_GATEWAY_PROVIDERS: 'vertex',
   AI_TASK_IMPORT_ANALYSIS_ENABLED: '1',
   AI_LITE_ENABLED: '1',
+  AI_LITE_HOLD: '0',
   AI_LITE_JUDGE_ENABLED: '1',
   AI_PRO_ENABLED: '1',
 };
@@ -343,6 +345,27 @@ const judgeRequest = (generationId: string) => ({
   imageBase64: `iVBORw0KGgo${'A'.repeat(117)}`,
 });
 const judgement = { legibility: 5, textIntegrity: 5, hierarchy: 4, briefFit: 4, strapShape: 4, reason: 'Clean and readable.' };
+
+// ── the #3224 hold (aiLiteProfile.liteHeld) ─────────────────────────────────────────────
+
+test('while Lite is held, its status is off and both Lite routes refuse before any paid work', async () => {
+  const generationId = await liveGeneration();
+  delete process.env.AI_LITE_HOLD;
+  const status = await liteStatus.fetch(new Request('https://noacg.test/api/ai/lite/status', {
+    headers: { authorization: `Bearer ${TOKEN}` },
+  }));
+  const answer = await status.json() as { enabled: boolean; available: boolean; reason?: string; skinJudgeEnabled: boolean };
+  // The judge is configured in this environment, but a held Lite does not offer it either.
+  assert.deepEqual([answer.enabled, answer.available, answer.reason, answer.skinJudgeEnabled], [false, false, 'disabled', false]);
+  // A deliberate hold is not a blip: the client must not offer "try again".
+  await assertRefusedWithNothingPaid(await liteGenerations.fetch(post('/api/ai/lite/generations', liteRequest())), 'generation', false);
+  await assertRefusedWithNothingPaid(await liteJudge.fetch(post('/api/ai/lite/judge', judgeRequest(generationId))), 'judge', false);
+
+  // Other AI profiles are untouched by the hold.
+  modelAnswer = analysisOutput;
+  const analysis = await analyze.fetch(post('/api/ai/tasks/import-analysis', analysisRequest()));
+  assert.equal(analysis.status, 200, await analysis.clone().text());
+});
 
 test('the Lite judge refuses on every failed lookup with nothing booked or sent', async () => {
   const generationId = await liveGeneration();

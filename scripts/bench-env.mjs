@@ -132,6 +132,8 @@ if (PROFILE === 'lite') {
     '# served by vertex under ZDR). The route price comes from the approved-route catalog, so no',
     '# AI_LITE_PRICING_JSON is needed.',
     'AI_LITE_ENABLED=1',
+    '# Lifts the #3224 hold for this local bench only (api/_lib/aiLiteProfile.ts liteHeld).',
+    'AI_LITE_HOLD=0',
     'AI_LITE_PRIMARY_PROVIDER=vercel',
     `AI_LITE_PRIMARY_MODEL=${MODEL}`,
     'AI_LITE_FALLBACK_PROVIDER=vercel',

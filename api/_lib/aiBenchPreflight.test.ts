@@ -23,6 +23,7 @@ import {
  *  tests below break ONE property at a time. */
 const OK_AMBIENT: Record<string, string> = {
   AI_LITE_ENABLED: 'true',
+  AI_LITE_HOLD: '0',
   AI_GATEWAY_API_KEY: 'sk-test',
   AI_LITE_GATEWAY_PROVIDERS: 'deepinfra',
 };
@@ -347,4 +348,11 @@ test('a hand-supplied token is accepted but its expiry is called out', () => {
   );
   assert.equal(findings.filter((f) => f.severity === 'error').length, 0);
   assert.equal(findings.filter((f) => f.severity === 'warning').length, 1);
+});
+
+test('credential findings: a Lite bench under the #3224 hold is refused before it runs', () => {
+  const { AI_LITE_HOLD: _lifted, ...held } = OK_AMBIENT;
+  assert.ok(benchCredentialFindings(held).some((f) => f.code === 'feature-disabled' && /AI_LITE_HOLD=0/.test(f.message)));
+  // The mutation twin: the lifted hold reports nothing.
+  assert.deepEqual(benchCredentialFindings(OK_AMBIENT), []);
 });

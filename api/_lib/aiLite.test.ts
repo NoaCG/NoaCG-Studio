@@ -27,6 +27,7 @@ import { readJson } from './http.js';
 
 const ENV = [
   'AI_LITE_ENABLED',
+  'AI_LITE_HOLD',
   'AI_LITE_JUDGE_ENABLED',
   'AI_LITE_JUDGE_PROVIDER',
   'AI_LITE_JUDGE_MODEL',
@@ -53,6 +54,9 @@ const original = new Map(ENV.map((name) => [name, process.env[name]]));
 
 beforeEach(() => {
   for (const name of ENV) delete process.env[name];
+  // These tests exercise Lite itself, so they run it with the #3224 hold lifted; the hold has
+  // its own tests.
+  process.env.AI_LITE_HOLD = '0';
 });
 
 afterEach(() => {
@@ -84,6 +88,19 @@ test('Lite profile is disabled and OpenRouter routing fails closed by default', 
   assert.equal(configured.maxProviderCostUsd, 0.007);
   assert.equal(configured.requireZdr, true);
   assert.equal(configured.structuredMode, 'json-schema');
+});
+
+test('the #3224 hold keeps Lite off even when AI_LITE_ENABLED is on, until AI_LITE_HOLD is off', () => {
+  process.env.AI_LITE_ENABLED = '1';
+  process.env.AI_LITE_GATEWAY_PROVIDERS = 'audited/provider';
+  delete process.env.AI_LITE_HOLD;
+  assert.equal(liteProfile().enabled, false, 'held by default');
+  process.env.AI_LITE_HOLD = '1';
+  assert.equal(liteProfile().enabled, false);
+  for (const off of ['0', 'false']) {
+    process.env.AI_LITE_HOLD = off;
+    assert.equal(liteProfile().enabled, true, `AI_LITE_HOLD=${off} lifts it, read like every other flag`);
+  }
 });
 
 test('Lite permits an explicit server-only non-ZDR forced-tool route', () => {
