@@ -318,6 +318,11 @@ export function passHistories({ repo, specs, store, gh = ghJsonLines, limit = HI
     return entry?.run?.startsWith(`https://github.com/${repo}/actions/runs/`)
       && /^\d+$/.test(entry.run.split('/').at(-1)) && Number.isInteger(entry.count) && entry.count > 0;
   }));
+  // configured-suite.yml posts the configured specs' statuses and records their unposted failures
+  // in its own run on the same commit, so its main push runs are looked up by commit, not walked.
+  const suiteRuns = [...active].some(isConfiguredSpec)
+    ? new Map(mainPushRuns({ repo, workflow: 'configured-suite.yml', limit, gh }).map((r) => [r.head_sha, r]))
+    : new Map();
   for (const run of mainPushRuns({ repo, workflow: 'quarantine.yml', limit, gh })) {
     if (![...active].some((spec) => answered.get(spec) < need)) break;
     const [file] = gh([`repos/${repo}/contents/e2e/quarantine.json?ref=${encodeURIComponent(run.head_sha)}`, '--jq', '{encoding, content}']);
@@ -333,18 +338,27 @@ export function passHistories({ repo, specs, store, gh = ghJsonLines, limit = HI
     }
     if (active.size === 0) break;
     const statuses = gh([`repos/${repo}/commits/${run.head_sha}/status?per_page=100`, '--jq', '.statuses[] | {context, state}']);
-    // A failure whose status could not be posted fails one named step of its spec job (postVerdict),
-    // so on a red run a spec with no status is read off that step. Only that step counts: a lost
-    // runner, a cancelled job or a run from before the step existed stays no verdict, as before.
-    // Unreadable jobs stop the walk.
-    let jobs = null;
-    if (run.conclusion === 'failure' && [...active].some((spec) => !statuses.some((s) => s?.context === statusContext(spec)))) {
-      jobs = run.id ? gh([`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, '--jq', '.jobs[] | {name, steps: [.steps[]? | {name, conclusion}]}']) : [];
+    // A failure whose status could not be posted fails one named step of its spec's
+    // `Quarantine (<spec>)` job (postVerdict), so a spec with no status is read off that step: in
+    // quarantine.yml's run when it is red, and for a configured spec in configured-suite.yml's run
+    // on the commit, which stays green (its record job is `continue-on-error`). Only that step
+    // counts: a lost runner, a cancelled job or a run from before the step existed stays no
+    // verdict, as before. Unreadable jobs stop the walk.
+    const unanswered = (configured) => [...active].some((spec) => isConfiguredSpec(spec) === configured && !statuses.some((s) => s?.context === statusContext(spec)));
+    const jobsOf = (id) => (id ? gh([`repos/${repo}/actions/runs/${id}/jobs?per_page=100`, '--jq', '.jobs[] | {name, steps: [.steps[]? | {name, conclusion}]}']) : []);
+    let jobs = null, suiteJobs = null;
+    if (run.conclusion === 'failure' && unanswered(false)) {
+      jobs = jobsOf(run.id);
       if (!jobs.length) break;
+    }
+    const suite = suiteRuns.get(run.head_sha);
+    if (suite && unanswered(true)) {
+      suiteJobs = jobsOf(suite.id);
+      if (!suiteJobs.length) break;
     }
     for (const spec of active) {
       const status = statuses.find((s) => s?.context === statusContext(spec));
-      const unposted = !status && jobs?.find((j) => j?.name === `Quarantine (${spec})`)?.steps?.some((st) => st?.name === UNPOSTED_FAILURE_STEP && st?.conclusion === 'failure');
+      const unposted = !status && (isConfiguredSpec(spec) ? suiteJobs : jobs)?.find((j) => j?.name === `Quarantine (${spec})`)?.steps?.some((st) => st?.name === UNPOSTED_FAILURE_STEP && st?.conclusion === 'failure');
       const verdict = status?.state === 'success' ? 'success' : status?.state === 'failure' || status?.state === 'error' || unposted ? 'failure' : null;
       histories.get(spec).push(verdict);
       if (verdict !== null) answered.set(spec, answered.get(spec) + 1);
@@ -353,7 +367,7 @@ export function passHistories({ repo, specs, store, gh = ghJsonLines, limit = HI
   return histories;
 }
 
-/** The quarantine.yml step that fails a spec job whose failure could not be posted as a status. */
+/** The step that fails a spec's `Quarantine (<spec>)` job (quarantine.yml, configured-suite.yml) whose failure could not be posted as a status. */
 export const UNPOSTED_FAILURE_STEP = 'Record the failure whose verdict was not posted';
 
 /**
