@@ -26,7 +26,13 @@ const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine;
  * live in syncReading.ts. `askOnOpen` (an empty personal production) lets the panel open by
  * itself once on this device for a signed-out visitor (home/signInAtOpen.ts, #2128).
  */
-export default function SyncStatus({ team, askOnOpen = false }: { team?: TeamSave; askOnOpen?: boolean } = {}) {
+export default function SyncStatus({ team, askOnOpen = false, bring }: {
+  team?: TeamSave;
+  askOnOpen?: boolean;
+  /** "Sign in and bring this production" in place of a plain Sign in (home/bringOnSignIn.ts, #2948):
+   *  given by a signed-out production that holds work. */
+  bring?: () => Promise<void>;
+} = {}) {
   const [state, setState] = useState(getSyncState);
   const { user, status: authStatus } = useAuthState();
   const authoring = useAccountAuthoring();
@@ -41,6 +47,8 @@ export default function SyncStatus({ team, askOnOpen = false }: { team?: TeamSav
   const [teamSince, setTeamSince] = useState<number | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
+  /** The bring is preparing the production before the sign-in opens. */
+  const [bringBusy, setBringBusy] = useState(false);
 
   useEffect(() => {
     if (!isBackendConfigured()) return;
@@ -90,6 +98,12 @@ export default function SyncStatus({ team, askOnOpen = false }: { team?: TeamSav
   const word = tone === 'local' ? 'Local' : summary;
   const act = () => {
     if (action === 'sync' && !team && libraryInUse() && !canAuthorAccount()) return;
+    // The bring prepares the production first: the panel stays, its button busy, until the sign-in opens.
+    if (action === 'sign-in' && bring) {
+      setBringBusy(true);
+      void bring().finally(() => { setBringBusy(false); close(); });
+      return;
+    }
     setOpen(false);
     if (action === 'resume') useAuthUi.getState().openSignIn('Sign in to resume account editing. Pending work is preserved.', 'resume');
     else if (action === 'sign-in') useAuthUi.getState().openSignIn();
@@ -132,8 +146,8 @@ ${account}` : detail}
         </strong>
         <p className="hint" data-testid="sync-detail">{detail}</p>
         {account && <p className="hint sync-panel-account" data-testid="sync-account">{account}</p>}
-        <button className="sync-panel-action" onClick={act} disabled={retryUnavailable || (busy && tone !== 'warn')} data-testid="sync-action">
-          {action === 'sync' ? 'Sync now' : 'Sign in'}
+        <button className="sync-panel-action" onClick={act} disabled={retryUnavailable || bringBusy || (busy && tone !== 'warn')} data-testid="sync-action">
+          {action === 'sync' ? 'Sync now' : bring && action === 'sign-in' ? 'Sign in and bring this production' : 'Sign in'}
         </button>
       </LibMenu>
     </div>

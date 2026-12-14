@@ -24,6 +24,10 @@
 // and an empty production following a sign-in into the account. Offline the chip renders nothing.
 // covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
 //
+// SIGN IN AND BRING THIS PRODUCTION (#2948): a signed-out production that holds work moves into the
+// account through its package, from the chip and from Publish, and the signed-out copy stays.
+// covers: src/components/home/{bringOnSignIn,signInBringNote,useSignInBring}.ts
+//
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
 // covers: src/backend/partialWrites.ts, src/components/home/useAutoPublish.ts
@@ -31,7 +35,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, SERVICE_ROLE_KEY, signInOnHome, SUPABASE_URL } from './_helpers';
+import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, SERVICE_ROLE_KEY, signInOnHome, SUPABASE_URL, unpublishForCleanup } from './_helpers';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 import { chooseNoacgAgent } from '../_ai-step';
@@ -590,5 +594,149 @@ test.describe('signing up (configured)', () => {
     } finally {
       await deleteAccountByEmail(admin, email);
     }
+  });
+
+  /** A signed-out production with two graphics and a renamed cue, opened; its id. */
+  async function buildSignedOutProduction(page: Page, name: string): Promise<string> {
+    await page.goto('/app');
+    await dismissWizard(page);
+    await awaitDurableReady(page);
+    const id = await page.evaluate(async (n) => {
+      const S = await __noacgImport('/src/model/shows.ts');
+      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+      const made = S.createShowNamed(n).id as string;
+      for (const [i, title] of ['Guest name', 'Topic strap'].entries()) {
+        const { error } = S.addGraphicToShow(made, { ...variantsFor('lower-third')[i].create({}), name: title });
+        if (error) throw new Error(error);
+      }
+      const cue = S.loadShows().find((s: { id: string }) => s.id === made).cues[0];
+      S.updateShowCue(made, cue.id, { label: 'Opening guest' });
+      S.setShowLoudnessTarget(made, -16);
+      // Place and size live on the production, applied at playout: the package alone resets them.
+      S.setGraphicAdjust(made, cue.sourceId, { x: 40 });
+      S.setCueAdjust(made, cue.id, { scale: 1.2 });
+      return made;
+    }, name);
+    await settleDurableWrites(page);
+    await page.evaluate((showId) => { window.location.hash = `#/production/${showId}`; }, id);
+    await expect(page.getByTestId('production-name')).toHaveText(name);
+    return id;
+  }
+
+  /** What the open library holds of a production by name: its graphics, cue labels and loudness. */
+  const contentsOf = (page: Page, name: string) => page.evaluate(async (n) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const found = loadShows().filter((s: { name: string }) => s.name === n);
+    type Adjust = { x?: number; scale?: number };
+    return found.map((s: { graphics: { name: string; adjust?: Adjust }[]; cues?: { label: string; adjust?: Adjust }[]; loudnessTarget?: number }) => ({
+      graphics: s.graphics.map((g) => g.name),
+      cues: (s.cues ?? []).map((c) => c.label),
+      loudness: s.loudnessTarget ?? null,
+      adjust: { graphic: s.graphics[0]?.adjust?.x ?? null, cue: s.cues?.[0]?.adjust?.scale ?? null },
+    }));
+  }, name);
+
+  /** The signed-out workspace's production names, read from storage while an account's library is open. */
+  const signedOutNames = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+    const open = indexedDB.open('noacg-studio');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const read = open.result.transaction('kv', 'readonly').objectStore('kv').get('spx-gfx-shows');
+      read.onsuccess = () => resolve((JSON.parse(String(read.result ?? '[]')) as { name: string }[]).map((s) => s.name));
+      read.onerror = () => reject(read.error);
+    };
+  }));
+
+  /** A throwaway account for one walk, deleted afterwards whatever happens. */
+  async function withAccount(tag: string, walk: (email: string, password: string) => Promise<void>): Promise<void> {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const email = `e2e-${tag}@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
+    const password = `noacg-e2e-${tag}-pw`;
+    await mintAccount(admin, email, password);
+    try {
+      await walk(email, password);
+    } finally {
+      await deleteAccountByEmail(admin, email);
+    }
+  }
+
+  /** Fill and submit the sign-in dialog that is open. */
+  async function signInOnCard(page: Page, email: string, password: string): Promise<void> {
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-pass').fill(password);
+    await page.locator('.auth-card').getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
+
+  test('signing in to bring a production that holds work moves that production into the account', async ({ page }, testInfo) => {
+    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    // #2948: a production with work used to be left behind by a sign-in ("This production no longer
+    // exists"). The chip now offers the move explicitly, and only this production moves.
+    await withAccount('bring', async (email, password) => {
+      const anonymous = await buildSignedOutProduction(page, 'Brought Show');
+      const before = await contentsOf(page, 'Brought Show');
+      expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap'], loudness: -16, adjust: { graphic: 40, cue: 1.2 } }]);
+      // Another production in the signed-out workspace, which must stay there.
+      await page.evaluate(async () => { (await __noacgImport('/src/model/shows.ts')).createShowNamed('Left Behind'); });
+      await settleDurableWrites(page);
+
+      await page.getByTestId('sync-status').click();
+      const action = page.getByTestId('sync-panel').getByTestId('sync-action');
+      await expect(action).toHaveText('Sign in and bring this production');
+      await testInfo.attach('bring-offered', { body: await page.screenshot(), contentType: 'image/png' });
+      await action.click();
+      const card = page.locator('.auth-card');
+      await expect(card.getByTestId('auth-reason')).toContainText('moves into your account');
+      await signInOnCard(page, email, password);
+
+      await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
+      await expect(page.getByTestId('production-name')).toHaveText('Brought Show', { timeout: 30_000 });
+      await expect(page.getByTestId('production-missing')).toHaveCount(0);
+      await expect(page.getByTestId('sync-status')).not.toHaveText('Local');
+      expect(await contentsOf(page, 'Brought Show')).toEqual(before);
+      expect(await contentsOf(page, 'Left Behind')).toEqual([]);
+      await testInfo.attach('bring-landed', { body: await page.screenshot(), contentType: 'image/png' });
+
+      // The signed-out copy is left as it was, beside the production that was not brought.
+      expect(await signedOutNames(page)).toEqual(expect.arrayContaining(['Brought Show', 'Left Behind']));
+      // Spent: the package is gone from the device, and a reload makes no second copy.
+      expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).readBringSlot())).toBeNull();
+      await page.reload();
+      await expect(page.getByTestId('production-name')).toHaveText('Brought Show', { timeout: 30_000 });
+      expect((await contentsOf(page, 'Brought Show')).length).toBe(1);
+    });
+  });
+
+  test('closing the sign-in a bring opened forgets it, so a plain sign-in brings nothing', async ({ page }) => {
+    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    await withAccount('bring-closed', async (email, password) => {
+      await buildSignedOutProduction(page, 'Kept Here');
+      await page.getByTestId('sync-status').click();
+      await page.getByTestId('sync-panel').getByTestId('sync-action').click();
+      const card = page.locator('.auth-card');
+      await expect(card).toBeVisible();
+      await card.locator('.gallery-close').click();
+      await expect(card).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('noacg-sign-in-bring'))).toBeNull();
+
+      await signInOnHome(page, email, password);
+      expect(await contentsOf(page, 'Kept Here')).toEqual([]);
+      expect(await signedOutNames(page)).toContain('Kept Here');
+    });
+  });
+
+  test('pressing Publish while signed out brings the production into the account and publishes it there', async ({ page }) => {
+    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    test.setTimeout(120_000);
+    await withAccount('bring-publish', async (email, password) => {
+      const anonymous = await buildSignedOutProduction(page, 'Published After Move');
+      await page.getByTestId('production-publish').click();
+      await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('moves into your account and publishes');
+      await signInOnCard(page, email, password);
+
+      await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
+      await expect(page.getByTestId('production-name')).toHaveText('Published After Move', { timeout: 30_000 });
+      await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
+      await unpublishForCleanup(page);
+    });
   });
 });

@@ -292,6 +292,9 @@ import { partialWritesOn } from '../../backend/partialWrites';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useSignInCarry } from './useSignInCarry';
+import { prepareBring, useBroughtProduction } from './useSignInBring';
+import { takePublishOnOpen } from './signInBringNote';
+import { BRING_REASON, BRING_TO_PUBLISH_REASON, offersBring } from './bringOnSignIn';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { followShowRecord } from '../../backend/savedRevision';
 import { useAuthUi } from '../auth/authUi';
@@ -1344,6 +1347,16 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** Changed since the last publish: the record itself, or what the outputs would render (a graphic
    *  edited in the library, which never touches the record) - usePublishDrift. */
   const authoringAllowed = useAccountAuthoring();
+  // "SIGN IN AND BRING THIS PRODUCTION" (home/bringOnSignIn.ts, #2948): after the sign-in's reload the
+  // noted production's package is installed in the account and opened; a Publish press that asked
+  // for the bring then publishes it, once, as soon as the account may write.
+  const brought = useBroughtProduction({ routeId: id, found: !!show, authoring: authoringAllowed, open: openCarried });
+  const showIdNow = show?.id;
+  useEffect(() => {
+    if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
+    if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+  }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
+  const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
   const { unpublished: unpublishedChanges, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
@@ -3603,7 +3616,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           <span className="tpl-name">{opening ? 'Opening production…' : signIn ? 'Production' : 'Production not found'}</span>
         </header>
         <main className="home-content" style={{ padding: 24 }}>
-          {opening ? (
+          {brought.bringing ? (
+            <p className="hint" data-testid="production-bringing">Moving this production into your account…</p>
+          ) : brought.error ? (
+            <p className="hint" data-testid="production-bring-error">{brought.error}</p>
+          ) : opening ? (
             <p className="hint" data-testid="production-loading">Looking for this production in your account…</p>
           ) : signIn ? (
             <SignInPrompt
@@ -3655,9 +3672,24 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // CasparCG Out and Clear name a slot without checking what currently plays there.
   const casparAllowed = () => !currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'vmix');
   const canSendCaspar = () => pageCanDispatch() && casparAllowed();
+  // The bring is offered while signed out over a production that holds work; it saves the page's
+  // pending edits and writes the package before the sign-in dialog opens (useSignInBring.ts).
+  const bring = offersBring({ show, backendConfigured, authStatus, library: libraryInUse() })
+    ? async (andPublish: boolean) => {
+      // One preparation at a time: the chip and Publish write the same note.
+      if (bringBusyRef.current) return;
+      bringBusyRef.current = true;
+      const error = await prepareBring(show, andPublish, async () => { await flushDraft(); await history.closeGroup(); });
+      bringBusyRef.current = false;
+      // A bring that could not be prepared still leaves the sign-in itself, as it was before.
+      if (error) setNote(error);
+      openSignIn(error ? undefined : andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
+    }
+    : undefined;
   const { claimName, downloadEmbed, copy, loadOnSlot, reloadOnSlot, unloadFromSlot, clearThroughBridge, vmixVerb, publishNow, publish } = publishActions(
     publishState,
     {
+      bring,
       show, setShows, setNote, backendConfigured, authStatus, needsSignIn, openSignIn, user, outputUrl, browserOutputUrl,
       hostedSlug, slotReadable, outputSlot, pageCanDispatch, canSendCaspar, casparAllowed, onAirChanged, flushDraft, history, legacyCasparActivity, accountCaspar, publishedReaders,
       setPublishedReaders, setPublishedStamp, fastEventGraphicsRef, liveCueRef, prepareFlow,
@@ -5491,6 +5523,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         });
       }}
       renders={renders.current}
+      bring={bring && (() => bring(false))}
       sub={sub ?? null}
       onTab={() => navigate({ view: 'production', id: show.id })}
     >
