@@ -201,6 +201,54 @@ test('a failure whose status was not posted still ends the streak: its record st
   assert.deepEqual(unread.get(A), ['success']);
 });
 
+// Issue #3577: configured-suite.yml posts a configured spec's status, and records the failure it
+// could not post in a `Quarantine (<spec>)` job of its own run on that commit, which stays green.
+test('a configured spec whose post failed counts as a failure, read off configured-suite.yml\'s run on that commit', () => {
+  const C = 'e2e/configured/teams.spec.ts';
+  const store = enter(emptyStore(), [A, C], { date: '2026-10-19', run: 'https://github.com/o/r/actions/runs/300' }).store;
+  const runs = Array.from({ length: RELEASE_AFTER + 3 }, (_, i) => ({ id: 1000 + i, head_sha: `sha${i}`, conclusion: 'success' }));
+  // sha0 has no configured-suite run yet; sha1's post failed after C failed; sha2 neither posted
+  // nor recorded anything for C; every other commit posted C's pass.
+  const suiteRuns = runs.filter((r) => r.head_sha !== 'sha0').map((r) => ({ id: 2000 + r.id, head_sha: r.head_sha, conclusion: 'success' }));
+  const record = (failed) => ({ name: `Quarantine (${C})`, steps: [{ name: UNPOSTED_FAILURE_STEP, conclusion: failed ? 'failure' : 'skipped' }] });
+  const asked = [];
+  const make = (sha1Jobs) => (args) => {
+    if (args[0].includes('/workflows/quarantine.yml/runs')) return runs;
+    if (args[0].includes('/workflows/configured-suite.yml/runs')) { assert.ok(args[0].includes('branch=main&event=push&status=completed')); return suiteRuns; }
+    if (args[0].includes('/contents/e2e/quarantine.json')) return [{ encoding: 'base64', content: Buffer.from(serializeStore(store)).toString('base64') }];
+    if (args[0].includes('/jobs')) {
+      asked.push(args[0]);
+      if (args[0].includes('runs/3001/jobs')) return sha1Jobs;
+      return [{ name: 'Configured E2E (authenticated, local Supabase)', steps: [] }];
+    }
+    const i = Number(args[0].match(/commits\/sha(\d+)\/status\?per_page=100$/)[1]);
+    const a = { context: statusContext(A), state: 'success' };
+    return i === 0 || i === 1 || i === 2 ? [a] : [a, { context: statusContext(C), state: 'success' }];
+  };
+  const h = passHistories({ repo: 'o/r', specs: [A, C], store, gh: make([record(true)]) });
+  assert.deepEqual(h.get(C).slice(0, 4), [null, 'failure', null, 'success'], 'no suite run yet, the recorded failure, neither, a posted pass');
+  assert.equal(consecutivePasses(h.get(C)), 0, 'the unposted failure ends the streak');
+  assert.ok(h.get(A).every((v) => v === 'success'), 'an offline spec is read as before');
+  assert.deepEqual(asked, ['repos/o/r/actions/runs/3001/jobs?per_page=100', 'repos/o/r/actions/runs/3002/jobs?per_page=100'], 'only the suite runs of commits missing a configured status, never quarantine.yml\'s green runs');
+  // A record job whose step did not fail (a pass whose post failed) or no record at all is no verdict.
+  for (const jobs of [[record(false)], [{ name: 'Configured quarantine', steps: [{ name: 'Post each quarantined spec\'s verdict on the commit', conclusion: 'failure' }] }]]) {
+    assert.deepEqual(passHistories({ repo: 'o/r', specs: [C], store, gh: make(jobs) }).get(C).slice(0, 4), [null, null, null, 'success'], JSON.stringify(jobs));
+  }
+  // An unreadable job list stops the walk: nothing older counts.
+  assert.deepEqual(passHistories({ repo: 'o/r', specs: [C], store, gh: make([]) }).get(C), [null]);
+  // The workflow: the post loop hands the specs whose failure went unposted to a record job named
+  // as passHistories reads it, `continue-on-error` so the run's conclusion follows the suite.
+  const w = readFileSync(new URL('../.github/workflows/configured-suite.yml', import.meta.url), 'utf8');
+  assert.match(w, /- name: Post each quarantined spec's verdict on the commit\n\s+id: post\n/);
+  assert.ok(w.includes(`if grep -qx 'unposted=failure' "$out"; then unposted+=("$spec"); fi`));
+  assert.ok(w.includes(`unposted: \${{ steps.post.outputs.unposted || '[]' }}`));
+  const job = w.slice(w.indexOf('\n  unposted:\n'));
+  assert.match(job, /^\n {2}unposted:\n {4}name: Quarantine \(\$\{\{ matrix\.spec \}\}\)\n {4}needs: quarantine\n/);
+  assert.match(job, /\n {4}continue-on-error: true\n/);
+  assert.match(job, /spec: \$\{\{ fromJSON\(needs\.quarantine\.outputs\.unposted\) \}\}/);
+  assert.ok(job.includes(`- name: ${UNPOSTED_FAILURE_STEP}\n        run: exit 1\n`));
+});
+
 function cycleHistory({ fresh = 1, failureAt = -1, duplicate = false, missingSource = false, missingRun = false } = {}) {
   const run = 'https://github.com/o/r/actions/runs/200';
   const store = enter(emptyStore(), [A], { date: '2026-10-19', run }).store;
