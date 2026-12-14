@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { pickedOrDefault } from './pickedOrDefault';
 import { ALL_PRESETS } from '../../../blocks/presetRegistry';
 import { FONTS } from '../../../model/fonts';
 import type { SpxTemplate } from '../../../model/types';
@@ -278,8 +279,12 @@ export default function FinishStep({
 }: Props) {
   // The picker's selection: an existing production's id, or 'new'. Preselect the context
   // production (opened FOR one, or walked back into), else the first saved one (the list comes
-  // newest first), else a new one named after the graphic.
-  const [dest, setDest] = useState<string>(() =>
+  // newest first), else a new one named after the graphic. DERIVED from the live list until the
+  // reader picks: the wizard re-reads the list while Finish shows, so a production made in
+  // another tab becomes the preselection, while a pick of the reader's own holds unless that
+  // production is deleted (#3488).
+  const [picked, setDest] = useState<string | null>(null);
+  const dest = pickedOrDefault(picked, productions, () =>
     defaultProductionId && productions.some((p) => p.id === defaultProductionId)
       ? defaultProductionId
       : productions[0]?.id ?? 'new',

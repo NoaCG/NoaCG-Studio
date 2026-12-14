@@ -272,6 +272,35 @@ test('the kit hub lists productions newest first and still defaults to a new one
   await expect(pick).toHaveValue('new');
 });
 
+test('the kit hub lists a production made in another tab and keeps the reader\'s pick (#3488)', async ({ page }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Older Show');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await pickShortKit(page, 2);
+  await buildKit(page, 2);
+  const pick = page.getByTestId('kit-finish-production');
+  await pick.selectOption({ label: 'Older Show (0 graphics)' });
+
+  const other = await page.context().newPage();
+  await other.goto('/app');
+  await awaitDurableReady(other);
+  await other.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Made Elsewhere');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(other);
+  await other.close();
+
+  await expect(pick.locator('option')).toHaveText([/New production/, /^Made Elsewhere/, /^Older Show/]);
+  await expect(pick.locator('option:checked')).toContainText('Older Show');
+});
+
 test('Next builds the whole kit and lands on its hub, ready to save untouched', async ({ page }) => {
   await pickShortKit(page, 3);
   await buildKit(page, 3);
