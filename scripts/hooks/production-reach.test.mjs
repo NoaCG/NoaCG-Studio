@@ -212,6 +212,10 @@ const REPO = [
   ['mentions.mts', "import { key } from './api/_lib/mentions.js';\nkey();\n", false],
   ['api/_lib/browser-first.ts', `export const c = () => [process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL, process.env.${KEY}];\n`, true],
   ['browser-first.mts', "import { c } from './api/_lib/browser-first.js';\nc();\n", false],
+  // Node loads twin.js for require('./twin'), whatever a resolver that prefers TypeScript would pick (#3549).
+  ['api/_lib/twin.ts', 'export const twin = () => 1;\n', true],
+  ['api/_lib/twin.js', `exports.twin = () => process.env.${KEY};\n`, true],
+  ['twin.cjs', "const { twin } = require('./api/_lib/twin');\ntwin();\n", false],
   ['reloads.mts', "import handler from './api/_lib/handler.js';\nimport { loadEnvFile } from './api/_lib/env-loader.js';\nloadEnvFile(process.argv[2]);\nawait handler();\n", false],
 ];
 const LOCAL_STACK = 'SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=local-key';
@@ -244,6 +248,8 @@ test('a one-off that imports a tracked store reading the admin key is refused, u
     // An import after a type without semicolons, and a template-literal dynamic import, are followed.
     'npx tsx no-semicolons.mts',
     'node template.mjs',
+    // A harmless twin of the same name does not hide the file the runner loads.
+    'node twin.cjs',
   ]) {
     assert.equal(run(command).status, 2, command);
   }
