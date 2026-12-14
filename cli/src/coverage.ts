@@ -175,23 +175,34 @@ export function sidesOf(fields: SpxTemplate['fields']): [string[], string[]] | n
 
 /** The brief's stress values keyed by this package's field ids. A brief keys them `f0`, `f1`...
  *  in its type's field order; a package that names its fields so takes them by id, any other by
- *  position among its data fields. */
-export function mapStress(stress: Record<string, string>, dataKeys: string[]): { values: Record<string, string>; unmapped: string[] } {
+ *  position among its data fields. A value that describes a test picture (`bright:`, `dark:`) is
+ *  never a text: when its place is not a picture field, it goes to the next free one in field
+ *  order, or is left out (`homeless`) when none is free (#1435). `imageKeys`: the fields that
+ *  hold pictures. A text that happens to start `Dark:` is read as a picture too. */
+export function mapStress(stress: Record<string, string>, dataKeys: string[], imageKeys: string[] = []): { values: Record<string, string>; unmapped: string[]; homeless: string[] } {
   const values: Record<string, string> = {};
   const unmapped: string[] = [];
+  const moving: string[] = [];
   for (const [key, value] of Object.entries(stress)) {
     if (key === 'logo' || key === 'background') continue;
-    if (dataKeys.includes(key)) {
-      values[key] = value;
-      continue;
-    }
     const m = /^f(\d+)$/.exec(key);
-    const byPosition = m ? dataKeys[Number(m[1])] : undefined;
-    if (byPosition) values[byPosition] = value;
-    else unmapped.push(key);
+    const target = dataKeys.includes(key) ? key : m ? dataKeys[Number(m[1])] : undefined;
+    if (!target) unmapped.push(key);
+    else if (isPicture(value) && !imageKeys.includes(target)) moving.push(key);
+    else values[target] = value;
   }
-  return { values, unmapped };
+  const homeless: string[] = [];
+  const free = imageKeys.filter((k) => values[k] === undefined);
+  const position = (key: string) => { const i = dataKeys.indexOf(key); return i >= 0 ? i : Number(/^f(\d+)$/.exec(key)?.[1] ?? 0); };
+  for (const key of moving.sort((a, b) => position(a) - position(b))) {
+    const to = free.shift();
+    if (to) values[to] = stress[key];
+    else homeless.push(key);
+  }
+  return { values, unmapped, homeless };
 }
+
+const isPicture = (value: string) => /^(bright|dark)\s*:/i.test(value.trim());
 
 /** A stress value for an image field that describes a test picture becomes that picture. */
 function picture(value: string): string | null {
@@ -206,8 +217,9 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
-  const { values: stress, unmapped } = mapStress(input.stress ?? {}, dataKeys);
+  const { values: stress, unmapped, homeless } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
+  if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
 
   const sample = { ...input.defaults };
   const long = { ...sample };
@@ -224,7 +236,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // A brief's `logo` is the operator's logo for a type with no image field of its own; a package
   // that has one shows it there, in the first image field the brief gave no picture of its own.
   const logo = input.stress?.logo ? picture(input.stress.logo) : null;
-  const logoKey = imageKeys.find((k) => stress[k] === undefined);
+  const logoKey = imageKeys.find((k) => stress[k] === undefined && holdsPictures(byKey.get(k)?.extension));
   if (input.stress?.logo) {
     if (logo && logoKey) long[logoKey] = logo;
     else notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);

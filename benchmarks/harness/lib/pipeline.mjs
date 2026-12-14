@@ -48,6 +48,9 @@ export function missingActions(brief, buttons) {
   });
 }
 
+/** A stress value that describes a test picture, as `noacg coverage` reads it. */
+const isPicture = (value) => /^(bright|dark)\s*:/i.test(String(value).trim());
+
 /**
  * The brief as `noacg coverage --stress` reads it, written beside the cell. A brief keys a stress
  * value `f0`, `f1`... by position, which holds only for a package that keeps its type's field
@@ -79,14 +82,38 @@ export function stressFile({ brief, descriptors, cellDir }) {
     }
   }
   // Then the positions the brief gave, where no labelled value already sits.
+  const moving = [];
+  // The fields a kept value lands on as coverage reads it, an `fN` key on its positional field too.
+  const holding = new Set();
   for (const [key, value] of entries) {
     const field = placed.get(key);
     const position = brief.stressPositions?.[key];
     const byPosition = !field && !isKey(key) && position && !taken.has(position);
     if (byPosition) taken.add(position);
     const target = field ? field.key : byPosition ? position : key;
+    // As coverage reads it: a field of that id, else an `fN` key by position.
+    const n = /^f(\d+)$/.exec(target)?.[1];
+    // `logo` and `background` are the brief's own, never a field's, as coverage reads them.
+    const own = key === 'logo' || key === 'background';
+    const at = own ? undefined : field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
+    // A test picture is never a text: coverage moves it to a free image field (#1435), so the map says so.
+    if (at?.kind && at.kind !== 'image' && isPicture(value)) {
+      moving.push([key, value, target, fields.indexOf(at), at]);
+      continue;
+    }
     stress[target] = value;
-    stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: (field ?? fields.find((d) => d.key === target))?.label ?? null };
+    if (!own) holding.add(at?.key ?? target);
+    stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
+  }
+  const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key) && stress[d.key] === undefined);
+  // In field order, as coverage fills them.
+  for (const [key, value, target, , at] of moving.sort((a, b) => a[3] - b[3])) {
+    const to = free.shift();
+    // No image field free: kept under the key it came with, which coverage leaves out and names,
+    // unless another value already sits there.
+    if (to) stress[to.key] = value;
+    else if (stress[target] === undefined) stress[target] = value;
+    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: target, by: 'no image field', label: at.label ?? null };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);
