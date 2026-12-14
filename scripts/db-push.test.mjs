@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import {
   SUPABASE_CLI,
   isPinnedCli,
+  pickCli,
   FIRST_LIVE_PATH_MIGRATION,
   FIRST_LIVE_SAFE_MIGRATION,
   FIRST_TIMED_MIGRATION,
@@ -1475,4 +1476,13 @@ test('a hand-run push uses the CLI build CI pins, and every pin names the same b
   assert.ok(!isPinnedCli('2.112.0'));
   assert.ok(!isPinnedCli(`${SUPABASE_CLI}1`));
   assert.ok(!isPinnedCli(''));
+  assert.ok(isPinnedCli(`${SUPABASE_CLI}\r\n`));
+  assert.ok(!isPinnedCli(null));
+  // What a hand run starts: the global CLI only at the pin, else the pinned build through npx.
+  const npx = ['npx', ['--yes', `supabase@${SUPABASE_CLI}`]];
+  assert.deepEqual(pickCli({ status: 0, stdout: `${SUPABASE_CLI}\n` }), ['supabase', []]);
+  assert.deepEqual(pickCli({ status: 0, stdout: '2.112.0\n' }), npx);
+  assert.deepEqual(pickCli({ status: 0, stdout: '2.113.0\n' }), npx);
+  assert.deepEqual(pickCli({ error: new Error('ENOENT'), status: null, stdout: null }), npx);
+  assert.deepEqual(pickCli({ status: 1, stdout: `${SUPABASE_CLI}\n` }), npx);
 });

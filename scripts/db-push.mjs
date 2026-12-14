@@ -2215,6 +2215,12 @@ export const SUPABASE_CLI = '2.111.0';
 /** Whether `supabase --version` output names exactly the pinned build. */
 export const isPinnedCli = (versionOutput) => String(versionOutput ?? '').trim().split(/\s+/)[0] === SUPABASE_CLI;
 
+/** The command for the CLI, given how `supabase --version` went: the global install only when it
+ *  ran and is the pinned build, else that build through npx. */
+export const pickCli = (probe) => (!probe.error && probe.status === 0 && isPinnedCli(probe.stdout)
+  ? ['supabase', []]
+  : ['npx', ['--yes', `supabase@${SUPABASE_CLI}`]]);
+
 /**
  * Run the Supabase CLI at SUPABASE_CLI: the global install when it is that build (CI installs it),
  * else `npx supabase@<pin>`, never a different global version.
@@ -2262,9 +2268,7 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   // this could not tell "the CLI is missing" from "the CLI said no".
   if (cliCommand === null) {
     const probe = spawn('supabase', ['--version'], { stdio: ['ignore', 'pipe', 'ignore'] });
-    cliCommand = !probe.error && probe.status === 0 && isPinnedCli(probe.stdout)
-      ? ['supabase', []]
-      : ['npx', ['--yes', `supabase@${SUPABASE_CLI}`]];
+    cliCommand = pickCli(probe);
   }
   const [command, prefix] = cliCommand;
   // CAPTURED, then echoed, when the caller has to read what the CLI said: a lock timeout is told
