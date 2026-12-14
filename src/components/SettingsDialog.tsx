@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEscapeToClose } from './teams/useEscapeToClose';
 import { loadAiSettings, saveAiSettings } from '../ai/settings';
 import { loadPrefs, savePrefs } from '../model/prefs';
 import { EXPORT_TARGETS } from '../export/registry';
@@ -217,6 +218,7 @@ function AgentAccessSection() {
 }
 
 export default function SettingsDialog({ onClose }: Props) {
+  useEscapeToClose(onClose);
   useModalGate();
   const pressedOnBackdrop = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);

@@ -162,8 +162,8 @@ test('Settings has no Advanced mode switch', async ({ page }) => {
   await expectOldEditorNeverShown(page);
 });
 
-// HOME'S EMPTY-LIBRARY HINT is the first thing a new user reads on Home, and its button is one
-// more door on Home that must lead to the wizard, never an editor. It names all three ways to
+// HOME'S EMPTY-LIBRARY HINT is the first thing a new user reads on Home. It points at the bar's
+// + New graphic, the one door on Home, which must lead to the wizard, never an editor. It names all three ways to
 // start (the same three the wizard's Entry step offers) and sends the reader to the Tools page for
 // the CLI and the Bridge, since the CLI way needs the CLI installed first (PR #487).
 test('an empty library\'s hint names the three ways in, links the Tools page and opens the wizard', async ({ page }) => {
@@ -175,7 +175,9 @@ test('an empty library\'s hint names the three ways in, links the Tools page and
   await expect(hint).toContainText('Get the NoaCG CLI and NoaCG Bridge from the Tools page.');
   await expect(hint.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '/tools');
 
-  await hint.getByRole('button', { name: '+ New graphic' }).click();
+  await expect(hint.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '+ New graphic', exact: true })).toHaveCount(1);
+  await page.getByTestId('home-new-project').click();
   await expect(page.getByTestId('creation-wizard')).toBeVisible();
   await expect(page).toHaveURL(/#\/new$/);
   await expectOldEditorNeverShown(page);

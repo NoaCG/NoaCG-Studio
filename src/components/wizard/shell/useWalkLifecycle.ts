@@ -8,7 +8,7 @@
  * the outcome that live outside the walk record: the walk memory, the walk-back warning, the
  * screen state, the held-walk flag and the URL.
  */
-import { useEffect, useRef, type Dispatch, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type Dispatch, type MutableRefObject } from 'react';
 import { useRouter } from '../../../app/router';
 import { graphicById } from '../../../model/library';
 import { loadLooks } from '../../../model/packets';
@@ -60,7 +60,9 @@ export function useWalkLifecycle(args: WalkLifecycle): { rewind(): void } {
   };
 
   const { open, dispatch, catalog, pendingDesignId } = args;
-  useEffect(() => {
+  // A LAYOUT effect, so a `#/new/step/<name>` open lands on its step before the first paint
+  // rather than showing Entry for a frame and jumping (issue #782).
+  useLayoutEffect(() => {
     const { memory, closedByWizard } = latest.current;
     if (!open) {
       const left = !closedByWizard.current;

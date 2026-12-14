@@ -3468,7 +3468,7 @@ test('wizard exits: a finished template file on the Import card walks to Finish'
   await expectNoOldEditorDoor(page);
 });
 
-test('wizard exits: "Open as code" on the AI card goes to Finish in the default studio', async ({ page }) => {
+test('wizard exits: "Use it unchanged" on the AI card goes to Finish in the default studio', async ({ page }) => {
   // The no-AI open goes to Finish: the file takes the Import card's road to the same doors.
   await page.goto('/app');
   await expect(page.locator('.wz-modal')).toBeVisible();
@@ -3478,7 +3478,7 @@ test('wizard exits: "Open as code" on the AI card goes to Finish in the default 
   // No format metadata in the file, so the card asks for the project format first.
   await expect(page.getByTestId('import-format-detection')).toContainText('uncertain');
   await page.getByTestId('confirm-import-format').click();
-  await page.getByRole('button', { name: /Open as code \(no AI\)/ }).click();
+  await page.getByRole('button', { name: /Use it unchanged \(no AI\)/ }).click();
   await expect(page.getByTestId('wz-finish-name')).toBeVisible();
   await expect(page.getByTestId('wz-finish-production-go')).toBeVisible();
   await expect(page.getByTestId('wz-finish-name')).toHaveAttribute('placeholder', 'Plain Bug');
