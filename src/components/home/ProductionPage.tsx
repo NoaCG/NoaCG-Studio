@@ -181,7 +181,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
@@ -6050,11 +6050,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 );
               };
               const styleWrite = (patch: AdjustPatch) => write(patch, 'style');
+              const others = mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust);
               return (
                 <CueAdjust
                   graphicName={g.name}
                   cueCount={mine.length}
-                  kept={keptWords(mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust))}
+                  kept={keptWords(others)}
+                  keptStyle={keptStyleWords(others)}
                   graphicAdjusted={g.adjust !== undefined}
                   scopes={scopes}
                   setOnlyThisCue={(row, on) => scopeOwn(editingCue.id, [row], on)}
