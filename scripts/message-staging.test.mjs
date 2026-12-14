@@ -471,6 +471,115 @@ test('publishing moves kept messages into the published inbox once, with their e
   }
 });
 
+/** Both audience stores, inbox and room, in one fake localStorage. */
+function withStores() {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
+  return { map, restore: () => delete globalThis.localStorage };
+}
+
+const keptIds = () => Object.keys(local.readInbox().store).sort();
+const roomIds = () => Object.keys(JSON.parse(globalThis.localStorage.getItem(local.LOCAL_ROOM_KEY) ?? '{"rooms":{}}').rooms).sort();
+
+/** A rehearsal room per production, as the room store keeps them. */
+const roomsFor = (...ids) =>
+  globalThis.localStorage.setItem(local.LOCAL_ROOM_KEY, JSON.stringify({ v: local.LOCAL_ROOM_VERSION, rooms: Object.fromEntries(ids.map((id) => [id, { name: id }])) }));
+
+async function keepFor(showId, body) {
+  const inbox = local.createLocalAudience({ productionName: showId, showId });
+  await inbox.addCandidates([{ author: 'Ana', body, source: 'Pasted', reference: '+358 40 000 0000' }]);
+  return inbox;
+}
+
+test('a deleted production keeps its messages until its own tombstone is purged, then they go (#1555)', async () => {
+  const store = withStores();
+  try {
+    await keepFor('gone', 'Theirs');
+    await keepFor('other', 'Stays');
+    roomsFor('gone', 'other');
+
+    local.noteProductionDeleted('gone', '2026-01-01T00:00:00.000Z');
+    // The tombstone is not final (a newer copy from another device restores it): nothing goes yet.
+    assert.deepEqual(keptIds(), ['gone', 'other']);
+    assert.deepEqual(roomIds(), ['gone', 'other']);
+
+    await local.forgetPurgedAudience([{ id: 'gone', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+    assert.deepEqual(keptIds(), ['other'], "another production's messages stay");
+    assert.deepEqual(roomIds(), ['other']);
+    assert.deepEqual(local.readInbox().marks, {}, 'the mark goes with them');
+  } finally {
+    store.restore();
+  }
+});
+
+test('a purge never takes messages a restore or a move still shows', async () => {
+  const store = withStores();
+  try {
+    await keepFor('moved', 'Moved with it');
+    await keepFor('restored', 'Came back');
+    roomsFor('moved', 'restored');
+    // A MOVE to a team leaves a tombstone nobody marked: its purge keeps the messages.
+    await local.forgetPurgedAudience([{ id: 'moved', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+    // Deleted, restored by sync, then moved: the purged tombstone is a newer one than the delete's.
+    local.noteProductionDeleted('restored', '2026-01-01T00:00:00.000Z');
+    await local.forgetPurgedAudience([{ id: 'restored', updatedAt: '2026-02-01T00:00:00.000Z' }]);
+    assert.deepEqual(keptIds(), ['moved', 'restored']);
+    assert.deepEqual(roomIds(), ['moved', 'restored']);
+    assert.deepEqual(local.readInbox().marks, {}, 'a stale mark is dropped with its purged tombstone');
+    assert.deepEqual((await local.createLocalAudience({ productionName: 'P', showId: 'restored' }).list()).map((r) => r.body), ['Came back']);
+  } finally {
+    store.restore();
+  }
+});
+
+test('a delete with nothing kept marks nothing, and a newer store is never rewritten by a delete', async () => {
+  const store = withStores();
+  try {
+    local.noteProductionDeleted('empty', '2026-01-01T00:00:00.000Z');
+    assert.equal(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY), null);
+
+    await keepFor('s', 'Kept');
+    const marked = JSON.parse(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY));
+    const newer = JSON.stringify({ ...marked, v: local.LOCAL_INBOX_VERSION + 1, deleted: { s: '2026-01-01T00:00:00.000Z' } });
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, newer);
+    await local.forgetKeptAudience(['s']);
+    assert.equal(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY), newer);
+
+    // A final delete (a team owner's, or a build with no sync) removes at once.
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, JSON.stringify(marked));
+    await local.forgetKeptAudience(['s']);
+    assert.deepEqual(keptIds(), []);
+  } finally {
+    store.restore();
+  }
+});
+
+test("the backend's announcements reach the stores: a purge by its stamp, a team owner's delete at once", async () => {
+  const store = withStores();
+  globalThis.window = new EventTarget();
+  const stop = local.followProductionsGone();
+  try {
+    await keepFor('purged', 'A');
+    await keepFor('team', 'B');
+    await keepFor('kept', 'C');
+    local.noteProductionDeleted('purged', '2026-01-01T00:00:00.000Z');
+    const gone = (detail) => globalThis.window.dispatchEvent(new CustomEvent(local.PRODUCTIONS_GONE_EVENT, { detail }));
+    gone({ purged: [{ id: 'purged', updatedAt: '2026-01-01T00:00:00.000Z' }] });
+    gone({ final: ['team'] });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(keptIds(), ['kept']);
+    // The backend may not import this plane, so it names the event itself: the same name.
+    for (const file of ['syncController.ts', 'teamProductions.ts']) {
+      const source = await readFile(new URL(`../src/backend/${file}`, import.meta.url), 'utf8');
+      assert.ok(source.includes(`new CustomEvent('${local.PRODUCTIONS_GONE_EVENT}'`), file);
+    }
+  } finally {
+    stop();
+    delete globalThis.window;
+    store.restore();
+  }
+});
+
 test('the audience backend interface has no method that airs anything', async () => {
   // AC-10's structural half: the operator surface can list, moderate, add candidates, settle an
   // imported source's rows (C3) and put a question live, stop it or clear its results (interaction

@@ -1466,6 +1466,9 @@ export async function deleteTeamProduction(show: Show): Promise<{ error: string 
   server.delete(show.id);
   teamReads.delete(show.id);
   removeTeamShow(show.id);
+  // Deleted on the server for everyone, so final here: what this browser kept for it goes too.
+  // (audience/localAudience.ts, `followProductionsGone`).
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { final: [show.id] } }));
   if (owner) forgetHeldEdit(owner, show.id);
   void refreshTeams();
   return { error: null };

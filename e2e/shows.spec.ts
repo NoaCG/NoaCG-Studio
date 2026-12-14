@@ -621,6 +621,12 @@ test('the layer stack reorders and removes; deleting the show keeps nothing behi
   await page.getByTestId('delete-cue').click();
   await expect(rows).toHaveCount(1);
 
+  // Messages kept in this browser for it, and for another production (#1555).
+  await page.evaluate(async (id) => {
+    const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+    for (const showId of [id, 'another-production']) await localAudienceFor(showId, '').addCandidates([{ author: 'Ana', body: 'Kept', source: 'Pasted' }]);
+  }, showId);
+
   // Deleting the production is a Home action (two-step, on its row).
   await page.getByTestId('production-home').click();
   await page.getByTestId('home-nav-productions').click();
@@ -637,6 +643,11 @@ test('the layer stack reorders and removes; deleting the show keeps nothing behi
   });
   expect(stored.live).toBe(0); // tombstoned, payload stripped
   expect(stored.payloads).toEqual([0]);
+  // A build with no sync has no restore for it, so its kept messages go now; another's stay.
+  await expect.poll(() => page.evaluate(async () => {
+    const { readInbox } = await __noacgImport('/src/audience/localAudience.ts');
+    return Object.keys(readInbox().store);
+  })).toEqual(['another-production']);
 });
 
 test('a rundown export ships the production\'s copy, and a library edit only after Update', async ({ page }) => {
