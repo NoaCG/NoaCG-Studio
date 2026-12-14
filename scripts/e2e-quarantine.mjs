@@ -721,8 +721,28 @@ function main(argv) {
   }
 
   if (command === 'enter') {
-    const specs = flags.has('--from-json') ? JSON.parse(String(flags.get('--from-json'))) : rest;
-    if (!Array.isArray(specs) || specs.length === 0) {
+    let specs = rest;
+    if (flags.has('--from-json')) {
+      // A run with nothing to quarantine passes '' (its naming job never ran) or '[]': nothing to
+      // enter. Anything else must be a list of spec names, and bad input fails loudly (#2325).
+      const raw = String(flags.get('--from-json')).trim();
+      let parsed;
+      try {
+        parsed = raw === '' ? [] : JSON.parse(raw);
+      } catch {
+        parsed = null;
+      }
+      if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string' && s !== '')) {
+        console.error(`enter: --from-json must be a JSON list of spec names, got ${JSON.stringify(raw)}.`);
+        return 2;
+      }
+      if (parsed.length === 0) {
+        console.log('quarantine: no specs to enter.');
+        return 0;
+      }
+      specs = parsed;
+    }
+    if (specs.length === 0) {
       console.error('enter: name at least one spec, or pass --from-json \'["e2e/x.spec.ts"]\'.');
       return 2;
     }
