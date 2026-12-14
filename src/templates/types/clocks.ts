@@ -78,7 +78,7 @@ function minuteGroup(id: string, name: string, event: string, call: string): Typ
     ],
   };
 }
-const minuteGroups = (): TypeGroup[] => [
+export const minuteGroups = (): TypeGroup[] => [
   minuteGroup('addTime', '+1 min', 'addMinute', 'addClockMinute'),
   minuteGroup('removeTime', '−1 min', 'removeMinute', 'removeClockMinute'),
 ];

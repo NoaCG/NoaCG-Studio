@@ -316,7 +316,7 @@
   "countdown": {
     "name": "The countdown",
     "verbs": "it starts on air, and you hold it",
-    "buttons": "Start, Pause and Reset",
+    "buttons": "Start, Pause, Reset, +1 min and −1 min",
     "roles": [
       {
         "id": "clock",
