@@ -612,6 +612,9 @@ test.describe('signing up (configured)', () => {
       const cue = S.loadShows().find((s: { id: string }) => s.id === made).cues[0];
       S.updateShowCue(made, cue.id, { label: 'Opening guest' });
       S.setShowLoudnessTarget(made, -16);
+      // Place and size live on the production, applied at playout: the package alone resets them.
+      S.setGraphicAdjust(made, cue.sourceId, { x: 40 });
+      S.setCueAdjust(made, cue.id, { scale: 1.2 });
       return made;
     }, name);
     await settleDurableWrites(page);
@@ -624,10 +627,12 @@ test.describe('signing up (configured)', () => {
   const contentsOf = (page: Page, name: string) => page.evaluate(async (n) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const found = loadShows().filter((s: { name: string }) => s.name === n);
-    return found.map((s: { graphics: { name: string }[]; cues?: { label: string }[]; loudnessTarget?: number }) => ({
+    type Adjust = { x?: number; scale?: number };
+    return found.map((s: { graphics: { name: string; adjust?: Adjust }[]; cues?: { label: string; adjust?: Adjust }[]; loudnessTarget?: number }) => ({
       graphics: s.graphics.map((g) => g.name),
       cues: (s.cues ?? []).map((c) => c.label),
       loudness: s.loudnessTarget ?? null,
+      adjust: { graphic: s.graphics[0]?.adjust?.x ?? null, cue: s.cues?.[0]?.adjust?.scale ?? null },
     }));
   }, name);
 
@@ -669,7 +674,7 @@ test.describe('signing up (configured)', () => {
     await withAccount('bring', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Brought Show');
       const before = await contentsOf(page, 'Brought Show');
-      expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap'], loudness: -16 }]);
+      expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap'], loudness: -16, adjust: { graphic: 40, cue: 1.2 } }]);
       // Another production in the signed-out workspace, which must stay there.
       await page.evaluate(async () => { (await __noacgImport('/src/model/shows.ts')).createShowNamed('Left Behind'); });
       await settleDurableWrites(page);

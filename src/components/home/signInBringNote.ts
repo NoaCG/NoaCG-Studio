@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getAccessToken } from '../../backend/auth';
-import { libraryInUse, writeBringSlot } from '../../model/durableStore';
-import { BRING_KEY, bootBring, readBringNote, type BringNote } from './bringOnSignIn';
+import { libraryInUse, readBringSlot, writeBringSlot } from '../../model/durableStore';
+import { BRING_KEY, bootBring, readBringNote, readBringStash, type BringNote } from './bringOnSignIn';
 
 // THE BRING NOTE'S LIFETIME (bringOnSignIn.ts), kept light so the app shell can hold it without the
 // package code: App reads it once per page load, whatever the route, and forgets it when the sign-in
@@ -17,9 +17,17 @@ const readNote = (): BringNote | null => {
   try { return readBringNote(sessionStorage.getItem(BRING_KEY)); } catch { return null; }
 };
 
-export function dropBringNote(): void {
+/** Forget this tab's note, and the saved production only while it is still that note's: the slot
+ *  is shared, and another tab may have filled it since. */
+export function dropBringNote(note: BringNote): void {
   try { sessionStorage.removeItem(BRING_KEY); } catch { /* nothing to drop */ }
-  void writeBringSlot(null).catch(() => {});
+  void clearBringSlotFor(note.token);
+}
+
+export async function clearBringSlotFor(token: string): Promise<void> {
+  try {
+    if (readBringStash(await readBringSlot(), token)) await writeBringSlot(null);
+  } catch { /* left for the next bring to overwrite */ }
 }
 
 /** This page load's bring: an account library's load back on the noted production keeps it until
@@ -30,7 +38,7 @@ export function pendingBring(): BringNote | null {
     const note = readNote();
     if (note) {
       pending = bootBring({ note, library: libraryInUse(), hash: window.location.hash });
-      if (!pending) dropBringNote();
+      if (!pending) dropBringNote(note);
     }
   }
   return pending;
@@ -69,7 +77,7 @@ export function useBringNoteLifetime(signInOpen: boolean): void {
     const note = readNote();
     if (!note) return;
     void getAccessToken().catch(() => null).then((token) => {
-      if (!token && readNote()?.token === note.token) dropBringNote();
+      if (!token && readNote()?.token === note.token) dropBringNote(note);
     });
   }, [signInOpen]);
 }

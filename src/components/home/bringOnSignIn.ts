@@ -29,7 +29,13 @@ export interface BringNote {
 
 /** The production's own settings the package format does not carry, moved beside it. Each is
  *  self-contained (it names no graphic, cue or folder id), so it stays right on the new record. */
-export type BringSettings = Partial<Pick<Show, 'look' | 'lookApplied' | 'outputSetup' | 'loudnessTarget' | 'rundownColors'>>;
+export type BringSettings = Partial<Pick<Show, 'look' | 'lookApplied' | 'outputSetup' | 'loudnessTarget' | 'rundownColors'>> & {
+  /** Each graphic's place, size and style (`SavedGraphic.adjust`), by its pool name. */
+  graphicAdjust?: Record<string, unknown>;
+  /** Each exported cue's own exception (`ShowCue.adjust`), in the package's cue order: the cues
+   *  of a pool graphic, as `buildPack` writes them. Null where the cue has none. */
+  cueAdjust?: unknown[];
+};
 
 export interface BringStash {
   token: string;
@@ -74,6 +80,12 @@ export function bringSettings(show: Show): BringSettings {
   if (show.outputSetup) out.outputSetup = structuredClone(show.outputSetup);
   if (show.loudnessTarget !== undefined) out.loudnessTarget = show.loudnessTarget;
   if (show.rundownColors) out.rundownColors = structuredClone(show.rundownColors);
+  // Applied at playout, never baked into a template, so the package alone would reset them.
+  const graphicAdjust = Object.fromEntries(show.graphics.filter((g) => g.adjust).map((g) => [g.name, structuredClone(g.adjust)]));
+  if (Object.keys(graphicAdjust).length) out.graphicAdjust = graphicAdjust;
+  const pooled = new Set(show.graphics.map((g) => g.id));
+  const exported = (show.cues ?? []).filter((c) => pooled.has(c.sourceId));
+  if (exported.some((c) => c.adjust)) out.cueAdjust = exported.map((c) => (c.adjust ? structuredClone(c.adjust) : null));
   return out;
 }
 

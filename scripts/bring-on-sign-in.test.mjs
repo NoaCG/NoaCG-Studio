@@ -64,6 +64,22 @@ test('the settings the package leaves out travel beside it, and only those', () 
   assert.deepEqual(bringSettings({ id: 'p2', name: 'Plain', graphics: [] }), {});
 });
 
+test('place and size travel by graphic name and in the package cue order, skipping cues it leaves out', () => {
+  const show = {
+    id: 'p1', name: 'Friday',
+    graphics: [{ id: 'g1', name: 'Guest', adjust: { v: 1, x: 40 } }, { id: 'g2', name: 'Strap' }],
+    cues: [
+      { id: 'c1', sourceId: 'g1', adjust: { v: 1, scale: 1.2 } },
+      { id: 'osc', sourceId: 'control-1', adjust: { v: 1, x: 9 } },
+      { id: 'c2', sourceId: 'g2' },
+    ],
+  };
+  assert.deepEqual(bringSettings(show), {
+    graphicAdjust: { Guest: { v: 1, x: 40 } },
+    cueAdjust: [{ v: 1, scale: 1.2 }, null],
+  });
+});
+
 test('an unreadable note or a package for another request is nothing', () => {
   assert.equal(readBringNote(null), null);
   assert.equal(readBringNote('not json'), null);

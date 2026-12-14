@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { commitDurableWrites, readBringSlot, writeBringSlot } from '../../model/durableStore';
-import { loadShows, setRundownColor, setShowLook, setShowLookApplied, setShowLoudnessTarget, setShowOutputSetup, type Show } from '../../model/shows';
+import { loadShows, setCueAdjust, setGraphicAdjust, setRundownColor, setShowLook, setShowLookApplied, setShowLoudnessTarget, setShowOutputSetup, type Show } from '../../model/shows';
+import { readAdjust, type AdjustPatch } from '../../model/adjust';
 import { buildPack, installPack, parsePack } from '../../packs/graphicsPack';
 import { BRING_KEY, bringFor, bringSettings, readBringStash, type BringNote, type BringSettings } from './bringOnSignIn';
-import { pendingBring, setPublishOnOpen, spendBring } from './signInBringNote';
+import { clearBringSlotFor, pendingBring, setPublishOnOpen, spendBring } from './signInBringNote';
 
 /**
  * Prepare the bring for `show` before the sign-in dialog opens (bringOnSignIn.ts): the page's pending
@@ -28,16 +29,37 @@ export async function prepareBring(show: Show, publish: boolean, flush: () => Pr
   }
 }
 
-/** The settings beside the package, onto the new production. False when one was refused: the
- *  production is moved, but a publish would not send what its owner set up. */
-function applySettings(showId: string, settings: BringSettings): boolean {
+/** A stored place-and-size record as the patch that rebuilds it; null for one a later build wrote. */
+function adjustPatch(raw: unknown): AdjustPatch | null {
+  const read = readAdjust(raw);
+  if (read.status !== 'ok') return null;
+  const { v: _v, ...patch } = read.record;
+  return patch;
+}
+
+/** The settings beside the package, onto the new production, confirmed saved. False when one was
+ *  refused: the production is moved, but a publish would not send what its owner set up. */
+async function applySettings(made: Show, settings: BringSettings): Promise<boolean> {
+  const showId = made.id;
   let ok = true;
   if (settings.outputSetup) ok = !setShowOutputSetup(showId, settings.outputSetup).error && ok;
   if (settings.lookApplied && settings.look) ok = !setShowLookApplied(showId, true, settings.look).error && ok;
   else if (settings.look) setShowLook(showId, settings.look);
   if (settings.loudnessTarget !== undefined) setShowLoudnessTarget(showId, settings.loudnessTarget);
   for (const [key, color] of Object.entries(settings.rundownColors ?? {})) setRundownColor(showId, key, color);
-  return ok;
+  for (const [name, raw] of Object.entries(settings.graphicAdjust ?? {})) {
+    const graphic = made.graphics.find((g) => g.name === name);
+    const patch = adjustPatch(raw);
+    ok = !!graphic && !!patch && !setGraphicAdjust(showId, graphic.id, patch).error && ok;
+  }
+  // The package's rundown is written in order (`installPack`), so its cue i is the production's cue i.
+  (settings.cueAdjust ?? []).forEach((raw, i) => {
+    if (raw === null) return;
+    const cue = made.cues?.[i];
+    const patch = adjustPatch(raw);
+    ok = !!cue && !!patch && !setCueAdjust(showId, cue.id, patch).error && ok;
+  });
+  return !(await commitDurableWrites()) && ok;
 }
 
 /**
@@ -68,7 +90,7 @@ export function useBroughtProduction(io: {
       let settings: BringSettings;
       try {
         const stash = readBringStash(await readBringSlot(), due.token);
-        await writeBringSlot(null).catch(() => {});
+        if (stash) await clearBringSlotFor(due.token);
         if (!stash) throw new Error('its saved copy is no longer on this device');
         const { pack, error: refused } = parsePack(stash.pack);
         if (!pack) throw new Error(refused ?? 'its saved copy could not be read');
@@ -81,7 +103,7 @@ export function useBroughtProduction(io: {
       }
       // The production is in the account now, whatever follows: it opens. A refused setting is
       // announced by the app's storage alert, and stops the publish it would have changed.
-      const settled = applySettings(made.id, settings);
+      const settled = await applySettings(made, settings);
       if (due.publish && settled) setPublishOnOpen(made.id);
       open(made.id);
     })();
