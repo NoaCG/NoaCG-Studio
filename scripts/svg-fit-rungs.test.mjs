@@ -135,7 +135,7 @@ const CODE = { fit: filled('svgFit.js'), growth: filled('svgGrowth.js'), shapes:
 /** Runs in the browser: one corpus file built as the wizard builds it, the step's mirror measured
  *  on the step's own stage, then the runtime loaded alone over the bound artwork and every rung
  *  driven and checked. Returns the observations; the assertions are made in Node. */
-const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null }) => {
+const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [] }) => {
   const code = window.__RUNG_CODE;               // the filled runtime, sent once (below)
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_STAGE: S, NOACG_IMPORTED: B, NOACG_FONTS: FONTS } = window;
   let svg;
@@ -180,6 +180,11 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null 
   }
   // A DECLARED RUN: every line sent where the grid would send it, so the runtime aligns it by the
   // author's answer (`svgSaidAlign`) and the step is asked with the same answer.
+  // AN UNTICKED RUN: rows switched off and kept as artwork, so they bound the bound lines as
+  // drawn things and are never lines of their own (the runtime walks only `svgFitNodes`).
+  if (untick.length) {
+    draft.svgFields = draft.svgFields.map((f, i) => (untick.includes(i) ? { ...f, on: false, whenOff: 'keep' } : f));
+  }
   if (declare) {
     draft.svgFields = draft.svgFields.map((f) => (f.on ? { ...f, align: { h: declare.h, v: declare.v }, ...(declare.nudge ? { keepNudge: true } : {}) } : f));
   }
@@ -233,6 +238,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null 
       }
       pairs.push([lineId, id]);
     }
+    // The step measures every row with a holder, ticked or not (MapSvgFieldsStep), so an
+    // unticked row is handed over too, in its own holder.
+    for (const f of draft.svgFields) if (!f.on && grouped[f.candidateId]) pairs.push([f.candidateId, grouped[f.candidateId]]);
     try {
       const fits = S.boxFitsOf(stage, pairs, boundIds, { said });
       return Object.fromEntries(Object.entries(fits).map(([k, v]) => [k, fitWords(v)]));
@@ -717,6 +725,13 @@ const DECLARATIONS = [
   { h: 'end', v: 'top', nudge: true },
   { h: 'start', v: 'middle' },
 ];
+/** THE UNTICKED RUNS: a ticker's end-anchored source switched off and kept as artwork, beside the
+ *  story that grows towards it. The two share their gap only while both are bound lines; kept as
+ *  artwork, the source pens the story as any drawn thing does. Indexes are the import's text rows. */
+const UNTICKED_RUNS = [
+  { file: 'effects-symbol-library-ticker', untick: [1] },
+  { file: 'ticker-strip-3840', untick: [2] },
+];
 const declaredRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -741,6 +756,12 @@ const raws = await withBundledPage(SPECS, async (page) => {
         .evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, declare })
         .catch((e) => { throw new Error(`${file.name} declared: ${e.message}`); });
     }
+  }
+  for (const { file: name, untick } of UNTICKED_RUNS) {
+    const file = corpus.find((f) => f.name === name);
+    declaredRaws[`${name} untick ${untick.join(',')}`] = await page
+      .evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, untick })
+      .catch((e) => { throw new Error(`${name} unticked: ${e.message}`); });
   }
   return out;
 });
