@@ -11,7 +11,8 @@
 -- WHAT. Nothing new: the one statement restates 0141's read grant to authenticated, so the
 -- declaration names the table it adds. No row, column, policy or grant changes, and a page on an
 -- older build is unaffected. A page on this build reads no names on a server without 0141 and keeps
--- the join names (src/backend/username.ts, usernamesOf).
+-- the join names (readUsernames in src/backend/username.ts, asked every two minutes by
+-- src/backend/usernameWatch.ts).
 --
 -- LOCKS. The grant takes a short lock on the table, under the 0141 timeouts.
 

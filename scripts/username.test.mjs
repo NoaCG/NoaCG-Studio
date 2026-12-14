@@ -1,4 +1,4 @@
-// guards: src/backend/usernameRules.ts, src/backend/usernameWatch.ts, supabase/migrations/0141_usernames.sql, supabase/migrations/0148_usernames_live_path.sql
+// guards: src/backend/usernameRules.ts, src/backend/usernameWatch.ts, src/backend/username.ts, supabase/migrations/0141_usernames.sql, supabase/migrations/0148_usernames_live_path.sql
 //
 // A USERNAME EACH ACCOUNT CHOOSES (#798). The client's rules answer before a round trip; the
 // database is the authority (0141's check constraint and case-insensitive unique index, called in
@@ -91,6 +91,21 @@ test('the usernames watch re-asks on a schedule, retries a failed read and keeps
     mock.timers.tick(USERNAMES_EVERY_MS);
     await flush();
     assert.deepEqual(seen.at(-1), []);
+    // Failures in a row wait twice as long each time, up to the interval.
+    stop();
+    reads = 0;
+    const failing = watchUsernames(async () => { reads++; return null; }, () => assert.fail('no answer'));
+    await flush();
+    for (const [wait, total] of [[USERNAMES_RETRY_MS, 2], [USERNAMES_RETRY_MS * 2, 3], [USERNAMES_RETRY_MS * 4, 4], [USERNAMES_EVERY_MS, 5], [USERNAMES_EVERY_MS, 6]]) {
+      mock.timers.tick(wait - 1);
+      await flush();
+      assert.equal(reads, total - 1);
+      mock.timers.tick(1);
+      await flush();
+      assert.equal(reads, total);
+    }
+    failing();
+    reads = 5;
     // Stopped, it asks nothing more.
     stop();
     mock.timers.tick(USERNAMES_EVERY_MS * 3);
