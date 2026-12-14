@@ -68,8 +68,8 @@ the one there or replaces it.
 - **D4. The overlap warning comes from measured boxes only.** It compares the previewed cue's
   measured paint box with each drawn graphic's measured box. A graphic with no measurement adds no
   warning: the page never guesses an overlap. One short line under PREVIEW names the graphics,
-  for example "Covers Scorebug". A graphic PREVIEW cannot draw (a server cue, a control cue, an
-  imported package) is neither drawn nor warned about.
+  for example "Overlaps Scorebug", whichever of the two is on top. A graphic PREVIEW cannot draw
+  (a server cue, a control cue, an imported package) is neither drawn nor warned about.
 - **D5. Nothing to approve, nothing stored.** Step 1 is a reading of state the session already
   holds. It adds no field to the show, no preference and no setting, so no persisted format changes.
 
