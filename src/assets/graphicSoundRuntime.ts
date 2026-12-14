@@ -9,6 +9,7 @@ var noacgSoundError = null;
 var noacgSoundQuiet = window.noacgSoundInitialQuiet === true;
 var noacgSoundDisposed = false;
 var noacgSoundCached = false;
+var noacgSoundShows = 0;
 var noacgSoundSuppressShot = false;
 
 function noacgSoundStats() {
@@ -210,16 +211,19 @@ function noacgSoundPageHide(event) {
   if (!event || !event.persisted) { noacgSoundDispose(); return; }
   if (noacgSoundDisposed) return;
   noacgSoundCached = true;
+  noacgSoundShows++;
   noacgSoundStopAll();
-  if (noacgSoundContext && noacgSoundContext.state === 'running') noacgSoundContext.suspend().catch(function () {});
+  if (noacgSoundContext && noacgSoundContext.state !== 'closed') noacgSoundContext.suspend().catch(function () {});
 }
+// The page stays cached until resume settles: a suspend begun on pagehide can land after pageshow,
+// and resume() is ordered behind it. A later pagehide makes an earlier show's result stale.
 function noacgSoundPageShow(event) {
   if (!event || !event.persisted || !noacgSoundCached) return;
-  noacgSoundCached = false;
-  if (!noacgSoundContext) return;
-  // Resume even when the state still reads running: a suspend begun on pagehide may land later.
-  noacgSoundContext.resume().then(function () { noacgSoundRestore(); noacgSoundNotify(); }, function (e) {
-    console.error(String(e.message || e)); noacgSoundNotify();
+  var show = ++noacgSoundShows;
+  function shown() { if (show !== noacgSoundShows) return false; noacgSoundCached = false; return true; }
+  if (!noacgSoundContext) { shown(); return; }
+  noacgSoundContext.resume().then(function () { if (shown()) { noacgSoundRestore(); noacgSoundNotify(); } }, function (e) {
+    if (shown()) { console.error(String(e.message || e)); noacgSoundNotify(); }
   });
 }
 if (window.addEventListener) {
@@ -231,7 +235,7 @@ if (window.addEventListener) {
 /** The v2 text emitted until a page restored from the back-forward cache kept its sound (#3554):
  *  every pagehide disposed. Saved graphics carry it; upgradeSoundRuntime swaps it for SOUND_RUNTIME_JS. */
 export const SOUND_RUNTIME_BEFORE_BFCACHE_JS = SOUND_RUNTIME_JS
-  .replace('var noacgSoundCached = false;\n', '')
+  .replace('var noacgSoundCached = false;\nvar noacgSoundShows = 0;\n', '')
   .replace(' && !noacgSoundCached && !noacgSoundQuiet', ' && !noacgSoundQuiet')
   .replace(" === 'suspended' && !noacgSoundCached) {", " === 'suspended') {")
   .replace('  if (noacgSoundCached || noacgSoundContext.state', '  if (noacgSoundContext.state')

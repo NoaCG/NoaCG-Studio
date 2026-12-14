@@ -23,10 +23,10 @@ import { emitCatalog, hash } from './catalog-emit.mjs';
  *  (#2854): only its two `unload` listener lines left the js; with them put back, they hash as before. Re-taken
  *  for the back-forward cache restore (#3554): with main's sound runtime put back, they hash as before. */
 const RENAMED = [
-  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: '4938c4c7f95cbe4e' },
-  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: 'c780a667624c4f61' },
-  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: 'f005dcd0531e8ae7' },
-  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: '283fc3b1ab46f50c' },
+  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: '3706c8006a03f5d2' },
+  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '5c4256f5b103b3af' },
+  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '3431ee5ac80d67ec' },
+  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: 'e805e40d390d23a8' },
 ];
 
 const emitted = await emitCatalog({ only: RENAMED.map((r) => r.id) });
