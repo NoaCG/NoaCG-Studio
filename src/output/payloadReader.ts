@@ -27,8 +27,9 @@ import { NO_ANSWER_MS } from '../backend/supabase';
  *           failed answers to one request answer `whole`, and the caller reads whole.
  *
  * One ask runs at a time: a new one, or `{ cancel: id }`, stops the one before and its fetch, and an
- * ask that was stopped writes nothing it would keep and posts no answer. While it reads it posts
- * `{ id, alive: true }` at most once a second, so the page can tell a slow read from a dead worker.
+ * ask that was stopped writes nothing it would keep and posts no answer. While an ask runs it posts
+ * `{ id, alive: true }` every second, whatever the network does, so the page can tell a slow read
+ * (bounded here) from a dead worker.
  *
  * Plain ES2017 with no spread, rest or helpers: it runs from its own text in Chromium 71.
  */
@@ -42,14 +43,6 @@ export function readerMain(): void {
   const images: { [h: string]: string } = {};
   let lastRefs: string[] = [];
   let current: Ask | null = null;
-  let lastAlive = 0;
-
-  function alive(ask: Ask): void {
-    const now = Date.now();
-    if (now - lastAlive < 1000) return;
-    lastAlive = now;
-    scope.postMessage({ id: ask.id, alive: true });
-  }
 
   /** One request, given up on silence. Fails with `quiet` set when the cloud went quiet. */
   function once(ask: Ask, fn: string, args: object): Promise<unknown> {
@@ -70,7 +63,6 @@ export function readerMain(): void {
       ask.stop.signal.removeEventListener('abort', stop);
     };
     wait(ask.firstByteMs);
-    alive(ask);
     return fetch(ask.url + '/rest/v1/rpc/' + fn, {
       method: 'POST',
       headers: { apikey: ask.key, authorization: 'Bearer ' + ask.key, 'content-type': 'application/json' },
@@ -79,7 +71,6 @@ export function readerMain(): void {
       signal: limit.signal,
     })
       .then((r) => {
-        alive(ask);
         if (!r.ok) return Promise.reject(new Error('HTTP ' + r.status));
         const body = r.body;
         // An engine that cannot read the body as it arrives keeps the limit on the first byte only.
@@ -97,7 +88,6 @@ export function readerMain(): void {
             if (limit.signal.aborted) throw new Error('aborted');
             if (step.done) return JSON.parse(text + decoder.decode());
             wait(ask.silenceMs);
-            alive(ask);
             text += decoder.decode(step.value, { stream: true });
             return pump();
           });
@@ -118,9 +108,6 @@ export function readerMain(): void {
   }
 
   function call(ask: Ask, fn: string, args: object): Promise<unknown> {
-    const ended = () => {
-      if (ask.stop.signal.aborted) throw new Error('ended');
-    };
     // Two failed answers to one request: the caller reads whole. A cloud that went quiet is not asked
     // again here, as the main thread's client does not retry one: the caller's own reads follow.
     return once(ask, fn, args)
@@ -130,7 +117,7 @@ export function readerMain(): void {
       })
       .then((value) => {
         // An ask that was stopped writes nothing: what it read is dropped here, before its caller runs.
-        ended();
+        if (ask.stop.signal.aborted) throw new Error('ended');
         return value;
       });
   }
@@ -222,7 +209,10 @@ export function readerMain(): void {
     if (current) current.stop.abort();
     ask.stop = new AbortController();
     current = ask;
+    const beat = setInterval(() => scope.postMessage({ id: ask.id, alive: true }), 1000);
+    ask.stop.signal.addEventListener('abort', () => clearInterval(beat));
     const answer = (m: object) => {
+      clearInterval(beat);
       if (current === ask) current = null;
       if (!ask.stop.signal.aborted) scope.postMessage(m);
     };
@@ -288,9 +278,9 @@ function start(): Worker | null {
 /** The worker's limits are the main thread's client's own (`answeredFetch`): the same wait for the
  *  first byte and for each silence in the body. */
 const LIMITS = { firstByteMs: NO_ANSWER_MS, silenceMs: NO_ANSWER_MS };
-/** A worker that shows no sign of life for longer than either limit, and a little more, is dead:
- *  its own limits would have answered by then. */
-const DEAD_WORKER_MS = Math.max(LIMITS.firstByteMs, LIMITS.silenceMs) + 5_000;
+/** A worker that misses this many of its one-second beats is dead or hung, whatever the network
+ *  does: its own limits bound the read. Wide, so a page busy with a heavy Take does not end it. */
+const DEAD_WORKER_MS = 15_000;
 
 /**
  * Ask the worker; undefined when it could not answer. One ask at a time: one still waiting is
