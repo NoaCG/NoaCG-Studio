@@ -1578,13 +1578,13 @@ export default function ProductionAudienceWorkspace({
     const row = rows.find((x) => x.id === id);
     const questionId = rounds.find((r) => r.id === row?.roundId)?.questionId;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId, { rebuild: new Set([id]) }));
+    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId));
     const words = said.filter(Boolean).join(' ');
     if (words) setNote(words);
   };
 
   /** The approved answers' on-air values, in wall order, from a provider reading. */
-  const wallAnswers = (fresh: readonly AudienceSubmission[], roundId: string | undefined) => approvedAnswers(fresh, roundId).map((a) => broadcastValues(a));
+  const wallAnswers = (fresh: readonly AudienceSubmission[], roundId: string | undefined) => approvedAnswers(fresh, roundId).map((a) => ({ ...broadcastValues(a), id: a.id }));
 
   const writeWall = (questionId: string, roundId: string, question: string, answers: Parameters<typeof stageAnswerWall>[1]['answers'], opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
     stageAnswerWall(
@@ -1598,20 +1598,19 @@ export default function ProductionAudienceWorkspace({
   const wallQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Rewrite an existing answer wall cue (never adds one) from the approved answers now, keeping a
-   *  card the operator retyped for an answer that did not change (`wallRewrite`; `rebuild` names
-   *  answers this page just changed, `before` the reading a change elsewhere is measured from).
-   *  When the answers cannot be read, its cards are emptied rather than kept. Resolves to the
-   *  note, or null. */
-  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null; rebuild?: ReadonlySet<string> } = {}): Promise<string | null> => {
+   *  card the operator retyped for an answer that did not change (`wallRewrite`; `before` is the
+   *  reading a wall that records no cards matches its lines against). When the answers cannot be
+   *  read, its cards are emptied rather than kept. Resolves to the note, or null. */
+  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null } = {}): Promise<string | null> => {
     const run = async () => {
       // The round the wall was written from (its receipt), its question as that round asked it.
-      const stored = loadShows().find((x) => x.id === show.id) ?? show;
-      const roundId = wallRoundOf(stored, questionId);
+      const roundId = wallRoundOf(loadShows().find((x) => x.id === show.id) ?? show, questionId);
       if (!roundId) return null;
       const round = rounds.find((r) => r.id === roundId);
       const fresh = await backend.list().catch(() => null);
-      const before = on.before !== undefined ? on.before : lastReading.current;
-      const cards = fresh ? wallRewrite(loadShows().find((x) => x.id === show.id) ?? stored, questionId, roundId, fresh, before, (r) => broadcastValues(r), on.rebuild) : [];
+      // The cue as stored now, after the read: a card typed meanwhile is the one kept.
+      const stored = loadShows().find((x) => x.id === show.id) ?? show;
+      const cards = fresh ? wallRewrite(stored, questionId, roundId, fresh, on.before !== undefined ? on.before : lastReading.current, (r) => broadcastValues(r)) : [];
       const result = await writeWall(questionId, roundId, round?.question ?? '', cards, { closeOnly: true });
       if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the answer wall cue was emptied. Add it again once they are readable.';
       return result.ok && result.kind === 'none' ? null : result.message;

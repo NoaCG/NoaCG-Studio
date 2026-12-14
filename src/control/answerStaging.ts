@@ -267,94 +267,57 @@ export function wallRoundOf(show: Pick<Show, 'cues' | 'resultCues'>, questionId:
   return receipt?.startsWith(prefix) ? receipt.slice(prefix.length) || null : null;
 }
 
-/** The name a card line carries: the text after its last `|`, as the wall reads it. */
-const cardName = (line: string): string => (line.includes('|') ? line.slice(line.lastIndexOf('|') + 1).trim() : '');
-
-/**
- * Which answer each card on a wall belongs to (#3513), by line index: what lets a rewrite keep a
- * card the operator retyped. `answers` are the wall round's answers as read now, any status.
- *
- * Lines are in the order the wall was written, oldest answer first, so the match is monotone. A
- * line that is an answer's card, now or at `before`, anchors it. A retyped line between two
- * anchors goes to the answer between them in the same place when the counts agree (counting only
- * answers that could have been on the wall), else to the one approved answer there whose name it
- * still carries. Anything else belongs to no answer.
- */
-export function wallCardOwners<R extends ReadAnswer>(lines: readonly string[], answers: readonly R[], before: readonly R[] | null, air: (r: R) => AnswerAir): Map<string, number> {
-  const card = (a: AnswerAir) => wallLines([a]);
-  const list = [...answers].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const prevOf = (r: R) => before?.find((x) => x.id === r.id) ?? null;
-  const cards = list.map((r) => {
-    const prev = prevOf(r);
-    return new Set(prev ? [card(air(r)), card(air(prev))] : [card(air(r))]);
-  });
-  // The most anchors in order (a longest common subsequence; a wall holds a dozen lines).
-  const n = lines.length;
-  const m = list.length;
-  const best: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) best[i][j] = cards[j].has(lines[i]) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
-  }
-  const anchors: [number, number][] = [];
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (cards[j].has(lines[i]) && best[i][j] === best[i + 1][j + 1] + 1) anchors.push([i++, j++]);
-    else if (best[i + 1][j] >= best[i][j + 1]) i++;
-    else j++;
-  }
-  const owners = new Map<string, number>();
-  for (const [i, j] of anchors) owners.set(list[j].id, i);
-  const could = (r: R) => {
-    const prev = prevOf(r);
-    return r.status === 'approved' || prev?.status === 'approved' || (!prev && r.status === 'rejected');
-  };
-  let li = 0;
-  let aj = 0;
-  for (const [i, j] of [...anchors, [n, m] as [number, number]]) {
-    const gapLines = Array.from({ length: i - li }, (_, k) => li + k);
-    const gapAnswers = list.slice(aj, j).filter(could);
-    if (gapLines.length && gapLines.length === gapAnswers.length) gapAnswers.forEach((r, k) => owners.set(r.id, gapLines[k]));
-    else {
-      let from = 0;
-      for (const r of gapAnswers) {
-        if (r.status !== 'approved') continue;
-        const names = new Set([air(r).author.trim(), r.broadcastAuthor.trim()]);
-        const at = gapLines.findIndex((l, k) => k >= from && names.has(cardName(lines[l])));
-        if (at < 0) continue;
-        owners.set(r.id, gapLines[at]);
-        from = at + 1;
-      }
-    }
-    li = i + 1;
-    aj = j + 1;
-  }
-  return owners;
-}
-
-/** A card the wall writes for an approved answer, with the line the operator typed when kept. */
+/** A card the wall writes: an answer's on-air values, with the line the operator typed when kept. */
 export interface WallCard extends AnswerAir {
+  /** The answer it is, recorded on the cue's receipt so a later rewrite knows its card. */
+  id?: string;
   card?: string;
 }
 
-/**
- * The card an approved answer gets when its wall is rewritten (#3513): the line the wall holds
- * for it (`line`, from `wallCardOwners`) when the operator retyped it and the answer is unchanged,
- * else its card from the answer now. Changed means named in `rebuild` (this page's own edit or
- * anonymise), or its on-air values moved since `before`; an anonymised answer whose line does
- * not carry its on-air name is rebuilt too, so Anonymous always wins.
- */
-export function wallCardFor<R extends ReadAnswer>(now: R, prev: R | null, line: string | undefined, air: (r: R) => AnswerAir, rebuild: ReadonlySet<string>): WallCard {
-  const want = air(now);
+/** The wall's card lines, each with the answer it holds and the card that answer's words made when
+ *  written. From the receipt (`MessageReceipt.cards`) while the lines are the ones written; for a
+ *  wall written before it, or with lines added or removed by hand, a line is an answer's only when
+ *  it is that answer's card, now, at `before` or under its real name. */
+function wallCardsOf<R extends ReadAnswer>(
+  show: Pick<Show, 'cues' | 'resultCues'>,
+  questionId: string,
+  round: readonly R[],
+  before: readonly R[] | null,
+  air: (r: R) => AnswerAir,
+): { line: string; id: string | null; wrote: string; known: boolean }[] {
+  const cueId = show.resultCues?.[wallKey(questionId)];
+  const cue = (show.cues ?? []).find((c) => c.id === cueId);
+  const field = cue?.stagedFrom?.fields[1];
+  const text = field ? String(cue?.values?.[field] ?? '') : '';
+  const lines = text ? text.split('\n') : [];
+  const written = cue?.stagedFrom?.cards;
+  if (written && written.length === lines.length) return lines.map((line, i) => ({ line, id: written[i].id, wrote: written[i].card, known: true }));
+  const used = new Set<string>();
+  return lines.map((line) => {
+    const owner = written?.find((w) => !used.has(w.id) && w.card === line)?.id
+      ?? round.find((r) => {
+        const prev = before?.find((x) => x.id === r.id);
+        // Its card as it airs now or did at `before`, or with its real name (an anonymise not yet on it).
+        const cards = [air(r), ...(prev ? [air(prev)] : [])].flatMap((a) => [a, { ...a, author: r.broadcastAuthor.trim() }]);
+        return !used.has(r.id) && cards.some((a) => wallLines([a]) === line);
+      })?.id;
+    if (owner) used.add(owner);
+    return { line, id: owner ?? null, wrote: line, known: false };
+  });
+}
+
+/** The card an approved answer gets on a rewrite (#3513): the line the wall holds for it when the
+ *  operator retyped it and the answer's words and name are as they were written; else its card
+ *  now. So a reworded or anonymised answer is rebuilt, and a rejected one has no card at all. */
+function wallCardFor(want: AnswerAir & { id: string }, held: { line: string; wrote: string } | undefined): WallCard {
   const fresh = wallLines([want]);
-  if (line === undefined || line === fresh || rebuild.has(now.id)) return want;
-  if (prev && wallLines([air(prev)]) !== fresh) return want;
-  if (now.anonymize && cardName(line) !== want.author.trim()) return want;
-  return { ...want, card: line };
+  return held && held.line !== held.wrote && held.wrote === fresh ? { ...want, card: held.line } : want;
 }
 
 /**
  * The cards a rewrite of a question's wall writes: the round's approved answers in wall order,
- * each keeping its retyped line where `wallCardFor` allows. One rule for this page's own reject,
- * anonymise or edit and for one made elsewhere (`staleWalls`).
+ * each keeping the line the operator typed on it while the answer is unchanged (#3513). One rule
+ * for this page's own reject, anonymise or edit and for one made elsewhere (`staleWalls`).
  */
 export function wallRewrite<R extends ReadAnswer>(
   show: Pick<Show, 'cues' | 'resultCues'>,
@@ -363,21 +326,10 @@ export function wallRewrite<R extends ReadAnswer>(
   fresh: readonly R[],
   before: readonly R[] | null,
   air: (r: R) => AnswerAir,
-  rebuild: ReadonlySet<string> = new Set(),
 ): WallCard[] {
-  const lines = shownCards(show, questionId);
   const round = fresh.filter((r) => r.roundId === roundId);
-  const owners = wallCardOwners(lines, round, before, air);
-  return approvedAnswers(round, roundId).map((r) => wallCardFor(r, before?.find((x) => x.id === r.id) ?? null, lines[owners.get(r.id) ?? -1], air, rebuild));
-}
-
-/** The card lines a question's wall cue holds now. */
-function shownCards(show: Pick<Show, 'cues' | 'resultCues'>, questionId: string): string[] {
-  const cueId = show.resultCues?.[wallKey(questionId)];
-  const cue = (show.cues ?? []).find((c) => c.id === cueId);
-  const cards = cue?.stagedFrom?.fields[1];
-  const text = cards ? String(cue?.values?.[cards] ?? '') : '';
-  return text ? text.split('\n') : [];
+  const held = wallCardsOf(show, questionId, round, before, air);
+  return approvedAnswers(round, roundId).map((r) => wallCardFor({ ...air(r), id: r.id }, held.find((h) => h.id === r.id)));
 }
 
 /**
@@ -385,12 +337,11 @@ function shownCards(show: Pick<Show, 'cues' | 'resultCues'>, questionId: string)
  * a reject, an anonymise or a rewording made elsewhere reaches this page only as a new reading,
  * so the caller rewrites each wall returned the way its own reject does (`rewriteWall`).
  *
- * Only answers of the round the wall was written from (`wallRoundOf`) with a card on it
- * (`wallCardOwners`) count:
- *  - one no longer approved: stale, when it was approved at the last reading (or on the first);
- *  - an approved one whose card the rewrite would write differently (`wallCardFor`): stale. So a
- *    reworded or anonymised answer is followed, and a card the operator retyped for an unchanged
- *    answer is left as typed.
+ * Only answers of the round the wall was written from (`wallRoundOf`) with a card on it count:
+ *  - one no longer approved: stale (for a wall that does not record its cards, only when it was
+ *    approved at the last reading, or on the first);
+ *  - an approved one whose card a rewrite would write differently (`wallRewrite`): stale. So a
+ *    reworded or anonymised answer is followed, and a card retyped for an unchanged one is not.
  * A missing answer is left alone (a reading is capped at a page of rows); a clear made elsewhere is
  * `clearedQuestions`. `skip` holds answers this page is about to follow itself.
  */
@@ -408,22 +359,19 @@ export function staleWalls<R extends ReadAnswer>(
     const roundId = wallRoundOf(show, questionId);
     const cue = (show.cues ?? []).find((c) => c.id === cueId);
     if (!roundId || !cue?.stagedFrom?.fields[1]) continue;
-    const lines = shownCards(show, questionId);
     const round = after.filter((r) => r.roundId === roundId);
-    const owners = wallCardOwners(lines, round, before, air);
     const changed: string[] = [];
-    for (const now of round) {
-      const at = owners.get(now.id);
-      if (at === undefined || skip.has(now.id)) continue;
-      const prev = before?.find((r) => r.id === now.id) ?? null;
+    for (const held of wallCardsOf(show, questionId, round, before, air)) {
+      const now = held.id ? round.find((r) => r.id === held.id) : undefined;
+      if (!now || skip.has(now.id)) continue;
+      const prev = before?.find((r) => r.id === now.id);
       if (now.status !== 'approved') {
-        // Only one that could be on it: approved at the last reading, or the first reading.
-        if (!prev || prev.status === 'approved') changed.push(`${now.id}:${now.status}`);
+        if (held.known || !prev || prev.status === 'approved') changed.push(`${now.id}:${now.status}`);
         continue;
       }
-      const wrote = wallCardFor(now, prev, lines[at], air, new Set());
-      const next = wrote.card ?? wallLines([wrote]);
-      if (next !== lines[at]) changed.push(`${now.id}:${next}`);
+      const next = wallCardFor({ ...air(now), id: now.id }, held);
+      const line = next.card ?? wallLines([next]);
+      if (line !== held.line) changed.push(`${now.id}:${line}`);
     }
     if (changed.length) out.push({ questionId, key: JSON.stringify([cue.stagedFrom.at, changed]) });
   }
@@ -532,7 +480,10 @@ export async function stageAnswerWall(
     // message, and a Change to another wall empties the cue it leaves (model/shows.ts).
     stagedFrom: (fields) => {
       const at = wallFields(fields);
-      return at ? { candidateId: `${wallKey(input.questionId)}@${input.roundId}`, fields: [at.heading, at.cards], at: input.at } : null;
+      if (!at) return null;
+      const shown = answers.slice(0, WALL_MAX);
+      const cards = shown.every((a) => a.id) ? shown.map((a) => ({ id: a.id as string, card: wallLines([{ body: a.body, author: a.author }]) })) : undefined;
+      return { candidateId: `${wallKey(input.questionId)}@${input.roundId}`, fields: [at.heading, at.cards], at: input.at, ...(cards ? { cards } : {}) };
     },
   });
   deps.setShows(made.shows);

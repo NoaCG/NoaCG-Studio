@@ -318,13 +318,9 @@ test('staleWalls: a refreshed reading rewrites a wall only for a card it shows t
   // Reworded since the last reading: rewritten; the wall already showing it: not twice.
   assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
   assert.deepEqual(staleWalls(wall('Hello there | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
-  // A card the operator retyped by hand stays as typed while its answer is unchanged; a reject or a
-  // rewording of that answer still reaches it (#3513).
-  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub()], air), []);
-  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), null, [sub()], air), []);
-  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air)), ['q1']);
-  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
-  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), null, [sub({ anonymize: true })], air)), ['q1']);
+  // A wall that records no cards cannot tell whose a retyped card is: a refresh leaves it.
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air), []);
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
   // An answer of another round, one being typed here, and a reject never on the wall: left alone.
   assert.deepEqual(staleWalls(wall('Hello | Ana', 'r0'), [sub()], [sub({ status: 'rejected' })], air), []);
   assert.deepEqual(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1'])), []);
@@ -337,34 +333,54 @@ test('staleWalls: a refreshed reading rewrites a wall only for a card it shows t
   assert.notEqual(k1, k2);
 });
 
-test('wallRewrite: a reject or an anonymise rebuilds only the cards whose answers changed; a retyped card for an untouched answer keeps its text (#3513)', () => {
+test('wallRewrite and staleWalls: a reject or an anonymise rebuilds only the cards whose answers changed; a retyped card for an untouched answer keeps its text (#3513)', async () => {
   const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
   const ben = (p = {}) => sub({ id: 'a2', createdAt: '2', broadcastAuthor: 'Ben', broadcastBody: 'Second', ...p });
+  const cy = (p = {}) => sub({ id: 'a3', createdAt: '1.5', broadcastAuthor: '', broadcastBody: 'Third', ...p });
   const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
-  const wall = (cards) => ({
-    cues: [{ id: 'c9', sourceId: 'g2', label: 'Answers: Q', values: { h: 'Q', w: cards }, stagedFrom: { candidateId: 'q1#wall@r1', fields: ['h', 'w'], at: '1' } }],
-    resultCues: { 'q1#wall': 'c9' },
-  });
-  const lines = (show, fresh, before = null, rebuild) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, before, air, rebuild));
-  const tidied = wall('Hello, tidied | Ana\nSecond | Ben');
+  // The wall written from Ana's and Ben's answers, the cue's receipt recording them, as the write does.
+  const s = store({ id: 's', graphics: [wall('g-wall')], cues: [], wallTarget: 'g-wall' });
+  const write = (cards) => stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: cards, label: 'Answers: Q', at: '1' }, s.deps);
+  await write([sub(), ben()].map((r) => ({ ...air(r), id: r.id })));
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }, { id: 'a2', card: 'Second | Ben' }]);
+  const retype = (from, to) => (s.record.cues[0].values.f2 = s.record.cues[0].values.f2.replace(from, to));
+  retype('Hello | Ana', 'Hello, tidied | Ana');
+  const tidied = structuredClone(s.record);
+  const lines = (fresh, show = tidied) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, null, air));
+  const stale = (fresh, show = tidied) => staleWalls(show, null, fresh, air).map((w) => w.questionId);
+
   // The issue's example: Ben's reject, here or elsewhere, keeps Ana's tidied card.
-  assert.equal(lines(tidied, [sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
-  assert.equal(lines(tidied, [sub(), ben({ status: 'rejected' })], [sub(), ben()]), 'Hello, tidied | Ana');
-  // Waiting and long-rejected answers of the round in between do not move the match.
-  const crowd = [sub({ id: 'x0', createdAt: '0', status: 'rejected' }), sub(), sub({ id: 'x1', createdAt: '1.5', status: 'new' }), ben({ status: 'rejected' })];
-  assert.equal(lines(tidied, crowd), 'Hello, tidied | Ana');
-  // Ben's card retyped too, and rejected: removing it still wins.
-  assert.equal(lines(wall('Hello, tidied | Ana\nSecond, tidied | Ben'), [sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
-  // Anonymised: its card shows Anonymous, the tidied wording is not kept over a real name.
-  assert.equal(lines(tidied, [sub({ anonymize: true }), ben()]), 'Hello | Anonymous\nSecond | Ben');
-  assert.equal(lines(tidied, [sub(), ben({ anonymize: true })], null, new Set(['a2'])), 'Hello, tidied | Ana\nSecond | Anonymous');
-  // Changed: reworded since the last reading, or edited on this page: rebuilt from the answer.
-  assert.equal(lines(tidied, [sub({ broadcastBody: 'Hi' }), ben()], [sub(), ben()]), 'Hi | Ana\nSecond | Ben');
-  assert.equal(lines(tidied, [sub({ broadcastBody: 'Hi' }), ben()], null, new Set(['a1'])), 'Hi | Ana\nSecond | Ben');
-  // An answer approved since the wall was written joins it, the tidied card kept.
-  assert.equal(lines(tidied, [sub(), sub({ id: 'a3', createdAt: '3', broadcastAuthor: 'Cy', broadcastBody: 'Third' }), ben()]), 'Hello, tidied | Ana\nSecond | Ben\nThird | Cy');
-  // A card that belongs to no answer read now is not handed to another one.
-  assert.equal(lines(wall('Lost, tidied | Zed\nSecond | Ben'), [sub({ id: 'x0', createdAt: '0', status: 'rejected', broadcastAuthor: 'Ana' }), ben()], [sub({ id: 'x0', createdAt: '0', status: 'rejected' }), ben()]), 'Second | Ben');
+  assert.equal(lines([sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
+  assert.deepEqual(stale([sub(), ben({ status: 'rejected' })]), ['q1']);
+  // Nothing changed: the tidied card is no reason to rewrite.
+  assert.deepEqual(stale([sub(), ben()]), []);
+  assert.equal(lines([sub(), ben()]), 'Hello, tidied | Ana\nSecond | Ben');
+  // Ana's own answer rejected: removing it wins over the tidied words.
+  assert.equal(lines([sub({ status: 'rejected' }), ben()]), 'Second | Ben');
+  assert.deepEqual(stale([sub({ status: 'rejected' }), ben()]), ['q1']);
+  // Anonymised: Anonymous wins over the tidied words; Ben's anonymise keeps Ana's card.
+  assert.equal(lines([sub({ anonymize: true }), ben()]), 'Hello | Anonymous\nSecond | Ben');
+  assert.deepEqual(stale([sub({ anonymize: true }), ben()]), ['q1']);
+  assert.equal(lines([sub(), ben({ anonymize: true })]), 'Hello, tidied | Ana\nSecond | Anonymous');
+  // Reworded (here or elsewhere): rebuilt from the answer.
+  assert.equal(lines([sub({ broadcastBody: 'Hi' }), ben()]), 'Hi | Ana\nSecond | Ben');
+  assert.deepEqual(stale([sub({ broadcastBody: 'Hi' }), ben()]), ['q1']);
+  // An answer approved since, anonymous or not, never takes the tidied card; it joins in its place.
+  assert.equal(lines([sub(), cy(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana\nThird | Anonymous');
+  assert.deepEqual(stale([sub(), cy()]), []);
+  // Ben's card retyped too, then rejected: his words go, whoever else is approved.
+  retype('Second | Ben', 'Second, tidied | Ben');
+  const both = structuredClone(s.record);
+  assert.equal(lines([sub(), cy(), ben({ status: 'rejected' })], both), 'Hello, tidied | Ana\nThird | Anonymous');
+  assert.deepEqual(stale([sub(), ben({ status: 'rejected' })], both), ['q1']);
+  // The rewrite records the answers' own cards again, so the kept card stays kept next time.
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: wallRewrite(s.record, 'q1', 'r1', [sub(), ben({ status: 'rejected' })], null, air), label: 'Answers: Q', at: '2', closeOnly: true }, s.deps);
+  assert.equal(s.record.cues[0].values.f2, 'Hello, tidied | Ana');
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }]);
+  assert.equal(lines([sub()], s.record), 'Hello, tidied | Ana');
+  // Lines added by hand: the receipt no longer lines up, so only exact cards are matched.
+  retype('Hello, tidied | Ana', 'Hello, tidied | Ana\nExtra | Zed');
+  assert.equal(lines([sub()], s.record), 'Hello | Ana');
 });
 
 test('clearedQuestions: a round whose revision moved on is a clear; nothing on the first reading or for another round', () => {
