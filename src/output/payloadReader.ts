@@ -13,7 +13,8 @@
 // A read ends on silence, as the main thread's own client does (`answeredFetch`): no headers within
 // the first-byte bound, or no body bytes for the silence bound. A body still arriving is never cut,
 // so a large copy on a slow link is read once (#3551). An ask the page ends stops its fetch. A parts
-// read the cloud went quiet on is not asked again whole here: the main thread reads next (#3557).
+// read the cloud went quiet on before answering anything is not asked again whole here: the main
+// thread reads next (#3557).
 
 import { NO_ANSWER_MS, RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
 
@@ -28,7 +29,9 @@ import { NO_ANSWER_MS, RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
  *           `whole`, and the caller reads whole.
  *
  * A read that fails (two failed answers to one request, or a cloud that went quiet) posts `ok: false`,
- * with `quiet: true` when the cloud went quiet.
+ * with `quiet: true` when the cloud went quiet before answering any request of this read. One that
+ * answered a moment ago and then went quiet is more likely a blip, and the caller still reads whole
+ * here rather than parse megabytes on the page's main thread.
  *
  * One ask runs at a time: a new one, or `{ cancel: id }`, stops the one before and its fetch, and an
  * ask that was stopped writes nothing it would keep and posts no answer. While an ask runs it posts
@@ -39,7 +42,7 @@ import { NO_ANSWER_MS, RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
  */
 export function readerMain(): void {
   const scope = self as unknown as { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: unknown) => void };
-  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs: number; silenceMs: number; stop: AbortController };
+  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs: number; silenceMs: number; stop: AbortController; heard?: boolean };
   type Asset = { path: string; h?: string; data?: string };
   type Body = { assets?: Asset[] };
   type Ref = { key: string; p: string };
@@ -122,6 +125,7 @@ export function readerMain(): void {
       .then((value) => {
         // An ask that was stopped writes nothing: what it read is dropped here, before its caller runs.
         if (ask.stop.signal.aborted) throw new Error('ended');
+        ask.heard = true;
         return value;
       });
   }
@@ -220,7 +224,7 @@ export function readerMain(): void {
       if (current === ask) current = null;
       if (!ask.stop.signal.aborted) scope.postMessage(m);
     };
-    const fail = (err: Error & { quiet?: boolean }) => answer({ id: ask.id, ok: false, quiet: err && err.quiet === true, error: String((err && err.message) || err) });
+    const fail = (err: Error & { quiet?: boolean }) => answer({ id: ask.id, ok: false, quiet: err && err.quiet === true && !ask.heard, error: String((err && err.message) || err) });
     if (ask.mode === 'parts') {
       readParts(ask).then((got) => answer(Object.assign({ id: ask.id, ok: true, parts: true }, got)), fail);
       return;
@@ -239,7 +243,7 @@ const waiting = new Map<number, { done: (answer: WorkerAnswer | undefined) => vo
 interface WorkerAnswer {
   id: number;
   ok: boolean;
-  /** A failed read the cloud went quiet on (#3557). */
+  /** A failed read the cloud answered nothing of, for silence (#3557). */
   quiet?: boolean;
   alive?: true;
   output?: unknown;
@@ -291,8 +295,7 @@ const DEAD_WORKER_MS = 15_000;
 /**
  * Ask the worker: its answer (`ok: false` for a failed read), or undefined when it could not answer.
  * One ask at a time: one still waiting is ended, and the worker stops its fetch. Each read the worker
- * answered is counted on
- * `window.__noacgWorkerReads`, so a check can tell an answer from the main-thread fallback (G3 R12).
+ * answered is counted on `window.__noacgWorkerReads`, so a check can tell an answer from the main-thread fallback (G3 R12).
  */
 function ask(message: Record<string, unknown>): Promise<WorkerAnswer | undefined> {
   const w = start();
