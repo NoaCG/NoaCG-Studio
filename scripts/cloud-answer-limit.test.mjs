@@ -345,11 +345,18 @@ test("a resolve whose headers arrive in time is never cut off by that bound whil
   asked[0].answer(new Response(new ReadableStream({ start(controller) { send = controller; } }), { status: 200 }));
   const response = await answer;
   const text = response.text();
-  // Past the first-byte bound many times over, a chunk at a time, each inside the silence limit.
+  // Past the first-byte bound many times over, a chunk at a time: each chunk starts the silence
+  // limit again, and nothing at the first-byte bound is left to end the read.
+  let silence = [...timers.keys()];
   for (let i = 0; i < 5; i += 1) {
     passFor(timers, RESOLVE_FIRST_BYTE_MS + 1);
     send.enqueue(new TextEncoder().encode(`${i}`));
     await new Promise((r) => setTimeout(r, 1));
+    const now = [...timers.keys()];
+    assert.equal(now.length, 1, 'one limit runs');
+    assert.notDeepEqual(now, silence, 'a chunk starts the silence limit again');
+    assert.ok(timers.get(now[0]).ms > RESOLVE_FIRST_BYTE_MS, 'the body keeps the silence limit');
+    silence = now;
   }
   send.close();
   assert.equal(await text, '01234');
