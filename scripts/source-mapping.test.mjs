@@ -1,4 +1,4 @@
-// guards: src/control/sourceMapping.ts, src/control/externalSource.ts, src/control/contentFormats.ts, src/control/sheetSource.ts, api/_lib/dataTick.ts, api/data/[...path].ts, src/model/productionData.ts, supabase/migrations/0101_production_source_snapshots.sql, supabase/migrations/0102_source_collections.sql
+// guards: src/control/sourceMapping.ts, src/templates/infographics/dataRuntimes.ts, src/control/externalSource.ts, src/control/contentFormats.ts, src/control/sheetSource.ts, api/_lib/dataTick.ts, api/data/[...path].ts, src/model/productionData.ts, supabase/migrations/0101_production_source_snapshots.sql, supabase/migrations/0102_source_collections.sql
 //
 // THE SHARED EVALUATOR AND THE SOURCE ROUTE'S OWN EDGES (docs/work-specs/playout-external-connectors/
 // spec.md, phase E4.2; AC-2, AC-4), in Node against the real modules:
@@ -104,6 +104,7 @@ describe('the identity projection', () => {
     // The board splits a schedule line at its first | only, so a programme keeps its own.
     assert.deepEqual(held({ slots: [['20 | 00', 'News']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
     assert.deepEqual(held({ slots: [['21:00', 'Q | A live']] }), [{ 'external.e1.slots': '21:00 | Q | A live' }, [], {}]);
+    assert.deepEqual(held({ slots: [['20:00', 'News', 'Live | B']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
     assert.deepEqual(held({ crew: [['Director', 'Aino | Kim']] }), [{}, ['crew'], { crew: 'item 1 holds |, which the list reads as a new cell' }]);
     assert.deepEqual(held({ crew: [['Camera\tUnexpected', 'Alice']] }), [{}, ['crew'], { crew: 'item 1 holds a tab, which the list reads as a new cell' }]);
     // The other list's separator is text, and whitespace the cell fold trims is no separator.
