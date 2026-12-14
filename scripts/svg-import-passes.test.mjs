@@ -1,6 +1,7 @@
 // gate: factory
 // needs: browser
 // guards: src/assets/svgImport.ts, src/templates/importedDesign/**, src/templates/behaviours/**, src/components/wizard/import/**, src/components/wizard/CreationWizard.tsx, public/fonts/**, src/preview/composeDocument.ts, src/model/fonts.ts, src/validation/**, e2e/fixtures/svg-corpus/**, scripts/fixtures/svg-corpus-passes.json, scripts/ladder-values.mjs
+// guards: src/templates/shared/**, src/assets/graphicSoundRuntime.ts
 //
 // EVERY CORPUS FILE THROUGH EVERY PASS OF THE SVG IMPORT, IN ONE BLANK PAGE, AGAINST A RECORD.
 //
