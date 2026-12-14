@@ -201,8 +201,8 @@ before saving it as a new graphic.
   it in the browser, or save library-only without `--production`.
 - **Refused, nothing saved, for the production named**: several of theirs share the name (the
   refusal lists the ids: ask which one), the id is not one of theirs (a team production of a team
-  they are not in reads the same), it is a team production that keeps its designs apart (they add
-  it in the studio), a layer you gave is taken, or its last cue is timed to take the next
+  they are not in reads the same), the deployment cannot add to that team production as it is
+  stored (they add it in the studio), a layer you gave is taken, or its last cue is timed to take the next
   one by itself (a cue added after it would air on its own: offer `--first`).
 - **`no-production`** (the `reason` in `--json`): the deployment is too old to make a production.
   When it says the graphics were saved, report their links and say no production was made;

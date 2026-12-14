@@ -627,7 +627,7 @@ test('a team add replays as it was made, with the same name, even asked by id; i
   assert.equal(gone.receipt.resources.find((r) => r.kind === 'production')?.state, 'missing');
 });
 
-test('a team add refuses a taken layer, a timed cue before it, a non-member, a suspended member and a split record, writing nothing', async () => {
+test('a team add refuses a taken layer, a timed cue before it, a non-member and a suspended member, writing nothing', async () => {
   const w = await withTeam();
   const send = (production: unknown) => w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production });
   let res = await send({ name: 'Team Night', layers: [20] });
@@ -654,18 +654,67 @@ test('a team add refuses a taken layer, a timed cue before it, a non-member, a s
   assert.match(await errorOf(res), /may not save there/);
   w.store.suspended.clear();
 
-  w.row().split = true;
-  res = await send({ name: 'Team Night' });
-  assert.equal(res.status, 400);
-  assert.match(await errorOf(res), /keeps its designs apart.*add the graphics in the studio/);
-  assert.deepEqual(footprint(w), NOTHING);
-  assert.equal(w.row().token, TOKEN, 'the team record was never written');
-  assert.equal(w.stored().cues.length, 1);
-
   // A key without the add line is refused a team production as it is a personal one.
-  w.row().split = false;
   assert.equal((await w.send(threeRecords(['Lower third']), { token: PRODUCTION_KEY, production: { name: 'Team Night' } })).status, 403);
   assert.deepEqual(footprint(w), NOTHING);
+});
+
+/** A team record kept split (0126): every pool entry names its design, the design stored apart. */
+async function withSplitTeam() {
+  const w = await withTeam();
+  const row = w.row();
+  row.split = true;
+  row.designs = { 'design-host': { name: 'Host', html: '<p>host</p>' } };
+  const pool = (row.body as unknown as { graphics: Array<Record<string, unknown>> }).graphics;
+  for (const g of pool) { delete g.template; g.designRef = 'design-host'; }
+  return w;
+}
+
+test('a member adds to a split team record (#3545): each design stored once under its name, the entry naming it, through the same compare-and-swap', async () => {
+  const w = await withSplitTeam();
+  const before = JSON.parse(JSON.stringify(w.stored()));
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(res.status, 201, await res.clone().text());
+  const body = (await res.json()) as SetResponse;
+  assert.deepEqual(body.production, { id: TEAM_ID, name: 'Team Night', url: `${ORIGIN}/app#/production/${TEAM_ID}`, added: true });
+  assert.notEqual(w.row().token, TOKEN, 'the team token moved');
+  assert.equal(w.row().updatedBy, USER);
+  assert.equal(w.store.productions.length, 0, 'no personal production was made or written');
+  const after = w.stored() as unknown as { graphics: Array<Record<string, unknown>>; cues: Array<{ label: string }> };
+  assert.deepEqual(after.graphics.slice(0, 1), before.graphics, 'the record\'s own entries as they were');
+  const added = after.graphics[1];
+  assert.equal('template' in added, false, 'a split record carries no design');
+  assert.equal(typeof added.designRef, 'string');
+  assert.deepEqual([added.layer, added.graphicId, added.name], [21, body.graphics[0].id, 'Lower third']);
+  const design = w.row().designs![added.designRef as string] as { name?: string; html?: string };
+  assert.equal(design?.name, 'Lower third', 'the design is stored under the name the entry carries');
+  assert.deepEqual(after.cues.map((c) => c.label), ['Host', 'Lower third']);
+  assert.deepEqual(footprint(w), { graphics: 1, receipts: 1, claims: 1 });
+});
+
+test('a split team record that moves is read again and added to once; one the server will not write is refused, writing nothing', async () => {
+  const w = await withSplitTeam();
+  w.store.movesBeforeAdd = 1;
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(res.status, 201, await res.clone().text());
+  assert.equal(w.stored().cues.length, 2);
+  assert.equal(Object.keys(w.row().designs!).length, 2, 'one design added, once');
+
+  const busy = await withSplitTeam();
+  busy.store.movesBeforeAdd = 5;
+  const refused = await busy.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(refused.status, 503);
+  assert.deepEqual(footprint(busy), NOTHING);
+  assert.deepEqual(Object.keys(busy.row().designs!), ['design-host'], 'no design is left from a refused add');
+
+  // A form the database cannot add to (its designs switch off, or a newer form): refused by name.
+  const off = await withSplitTeam();
+  off.row().unwritable = true;
+  const no = await off.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Team Night' } });
+  assert.equal(no.status, 400);
+  assert.match(await errorOf(no), /cannot add to this team production.*add the graphics in the studio/);
+  assert.deepEqual(footprint(off), NOTHING);
+  assert.equal(off.row().token, TOKEN, 'the team record was never written');
 });
 
 test('a team record a teammate saves in between is read again and added to once; one that keeps moving is refused', async () => {

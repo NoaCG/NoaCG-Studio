@@ -40,13 +40,13 @@
 // (as in the studio; to anyone else its id is no production of theirs), through the team record's own compare-and-swap with
 // the caller as its author, over the row's token as read: a teammate who saved in between moves the
 // token, and the add is built again over the newer record. A record that keeps its designs apart
-// (0126) is refused, pointing at the studio, until an add can write those. An operation that already
+// (0126) takes the add too: the database stores each new design apart and names it (0147). An operation that already
 // delivered replays through the function that made it, before any of this is looked up again, so a
 // resent request never changes meaning because a production of that name exists by now.
 
 import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordSplit, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
+import { agentAccessConfigured, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
 import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
@@ -200,7 +200,6 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
               if (!permits(principal, 'productions:edit')) return apiError('forbidden', NO_EDIT_SCOPE, 403);
               team = await store.readTeamProduction(principal.userId, teamMatch.id);
               if (!team) throw new ProductionMissing('gone since it was found');
-              if (team.split) return refusedSet(`"${team.name || request.name}" is a team production that keeps its designs apart, and an agent cannot add to one of those yet: add the graphics in the studio.`);
               target = team;
             }
             target ??= found.personal[0] ?? null;
@@ -244,7 +243,6 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
                 if (team) target = team = await store.readTeamProduction(principal.userId, production.id);
                 else target = await store.readProduction(principal.userId, production.id);
                 if (!target) throw new ProductionMissing('gone, or the caller left its team, since it was read');
-                if (team?.split) throw new TeamRecordSplit('split since it was read');
               }
             }
           }
@@ -306,8 +304,8 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         if (e instanceof NotTeamMember) {
           return apiError('forbidden', 'That team production is not yours to add to: you are not in its team, or your account may not save there. Nothing was saved.', 403);
         }
-        if (e instanceof TeamRecordSplit) {
-          return apiError('invalid', 'That team production keeps its designs apart, and an agent cannot add to one of those yet: add the graphics in the studio. Nothing was saved.', 400);
+        if (e instanceof TeamRecordUnwritable) {
+          return apiError('invalid', 'This NoaCG cannot add to this team production as it is stored now: add the graphics in the studio. Nothing was saved.', 400);
         }
         if (e instanceof ProductionMoved) {
           // Retryable: a client resends the same request under the same operation by itself.
