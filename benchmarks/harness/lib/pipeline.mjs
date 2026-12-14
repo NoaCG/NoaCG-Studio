@@ -83,6 +83,8 @@ export function stressFile({ brief, descriptors, cellDir }) {
   }
   // Then the positions the brief gave, where no labelled value already sits.
   const moving = [];
+  // The fields a kept value lands on as coverage reads it, an `fN` key on its positional field too.
+  const holding = new Set();
   for (const [key, value] of entries) {
     const field = placed.get(key);
     const position = brief.stressPositions?.[key];
@@ -98,9 +100,10 @@ export function stressFile({ brief, descriptors, cellDir }) {
       continue;
     }
     stress[target] = value;
+    holding.add(at?.key ?? target);
     stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
   }
-  const free = fields.filter((d) => d.kind === 'image' && stress[d.key] === undefined);
+  const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key));
   for (const [key, value, at] of moving) {
     // No image field free: written on the field it was placed on, which coverage leaves out and names.
     const to = free.shift() ?? at;
