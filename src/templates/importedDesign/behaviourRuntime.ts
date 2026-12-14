@@ -631,12 +631,7 @@ noacgKinds['vote-status'] = {
 // NEW length un-finishes it.
 noacgKinds.clock = {
   left: function () { return typeof clockSecondsLeft === 'number' ? clockSecondsLeft : 0; },
-  // The length plus what +1 min / -1 min moved (clockTotalSeconds), so the bar tracks the
-  // adjusted count; a saved runtime from before those buttons has only clockSeconds.
-  total: function () {
-    if (typeof clockTotalSeconds === 'function') return clockTotalSeconds();
-    return typeof clockSeconds === 'function' ? clockSeconds() : 0;
-  },
+  total: function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; },
   fact: function (id, spec, name) {
     var up = this.left() <= 0;
     if (name === 'expired') return up;
