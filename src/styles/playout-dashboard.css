@@ -3296,3 +3296,20 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-aud-choose > button { align-self: flex-start; }
 /* A results design that takes the vote's fields but draws no counts (#3426): marked, not hidden. */
 .pd-aud-noscores { margin-left: 8px; font-size: 11px; color: var(--amber); }
+
+/* A PANEL THAT FAILED (components/PanelBoundary.tsx, #2317): a short note and Try again in the
+   panel's own place, amber because nothing on air changed, so the playout surface around it keeps
+   its layout and keeps working. */
+.panel-fault {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px;
+  padding: 8px 10px;
+  color: var(--amber, #f59e0b);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.panel-fault button { flex: none; margin-left: auto; }

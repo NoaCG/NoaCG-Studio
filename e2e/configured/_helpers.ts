@@ -22,6 +22,7 @@ export type ReadyWindow = {
   __noacgLive?: {
     presence: () => string;
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; is: { k: string; g?: string; d?: string }[] };
+    summary: () => { rx: Record<string, number> };
   };
 };
 /**
@@ -30,6 +31,9 @@ export type ReadyWindow = {
  * `expect.poll` gives up on the first thrown error, so a read inside that reload must not throw.
  */
 export const readyOf = (air: Page) => air.evaluate(() => (window as ReadyWindow).__noacgLive?.ready() ?? null).catch(() => null);
+/** Renderer commands an output page has received so far, on any road, duplicates included. */
+export const receivedOf = (air: Page) =>
+  air.evaluate(() => Object.values((window as ReadyWindow).__noacgLive?.summary().rx ?? {}).reduce((a, b) => a + b, 0));
 
 /**
  * Unpublish the open production for a spec's own cleanup. The operator UI has no Unpublish
