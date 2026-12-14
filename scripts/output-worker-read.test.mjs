@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { NO_ANSWER_MS } = await import('../src/backend/supabase.ts');
+const { NO_ANSWER_MS, RESOLVE_FIRST_BYTE_MS } = await import('../src/backend/supabase.ts');
 
 /** Lets the worker's messages and the stream's reads run: they wait on real turns, not the clock. */
 const settle = async () => {
@@ -133,7 +133,7 @@ test('no headers within the first-byte bound ends the read', async (t) => {
   let answer = 'pending';
   reader.readPublishedOffThread('http://x', 'k', 's').then((a) => (answer = a));
   await settle();
-  await pass(t, NO_ANSWER_MS - 1);
+  await pass(t, RESOLVE_FIRST_BYTE_MS - 1);
   assert.equal(answer, 'pending', 'a live worker waiting on a quiet cloud is not taken for dead');
   await pass(t, 2);
   assert.equal(answer, undefined);
