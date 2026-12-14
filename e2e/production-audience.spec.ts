@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts, src/control/answerStaging.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
