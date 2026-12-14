@@ -48,8 +48,19 @@ export function describeInspection(i: BridgeInspection): string {
   if (i.stateGroups.length) lines.push(`State groups: ${i.stateGroups.map((g) => `${g.id} [${g.states.map((s) => s.name).join(', ')}]`).join('; ')}`);
   if (i.panel) lines.push('', ...describePanel(i.descriptors, i.panel));
   if (i.adjustable) lines.push(`Adjustable: ${i.adjustable}`);
+  if (i.interaction) lines.push(...describeInteraction(i.interaction));
   for (const n of i.notes) lines.push(`Note: ${n}`);
   return lines.join('\n');
+}
+
+/** Which Interaction pickers offer the graphic, and why not where it nearly fits: the pickers match
+ *  English field titles, so a title written in the on-air language is the usual near miss. */
+export function describeInteraction(fit: NonNullable<BridgeInspection['interaction']>): string[] {
+  return [
+    `Interaction fits: ${fit.fits.join(', ') || 'none'}`,
+    ...fit.near.map((n) => `Not ${n.picker}: no field titled ${n.missing.join(' and ')}`),
+    ...(fit.near.length ? ['Interaction finds fields by their English titles, whatever language is on air (noacg docs contract).'] : []),
+  ];
 }
 
 /** The panel as the operator meets it: LIVE is pressed on air, PREP is typed before it. */

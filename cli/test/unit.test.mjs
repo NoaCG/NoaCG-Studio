@@ -1945,6 +1945,29 @@ test('inspect prints what a production can adjust, and an older bridge that says
   assert.ok(!describeInspection(inspection([], [], [])).includes('Adjustable:'));
 });
 
+// #3430: which Interaction pickers a graphic fits, from the product's own matcher (src/control/
+// interactionFit.ts, which the bridge runs), and why not where it nearly fits.
+await import('../../scripts/lib/tsResolve.mjs');
+const { interactionFit } = await import('../../src/control/interactionFit.ts');
+const { describeInteraction } = await import('../dist/commands/inspect.js');
+const titled = (...titles) => titles.map((title, i) => ({ field: `f${i}`, title }));
+const fitLines = (...titles) => describeInspection({ ...inspection([], [], []), interaction: interactionFit(titled(...titles)) }).split('\n').filter((l) => /^(Interaction|Not )/.test(l));
+
+test('inspect says which Interaction pickers a graphic fits, and the missing title of a near miss (#3430)', () => {
+  assert.deepEqual(fitLines('Question', 'Options', 'Vote count', 'Vote status'), ['Interaction fits: Results'], 'a vote board');
+  assert.deepEqual(fitLines('Instructions', 'Join link'), ['Interaction fits: Join card'], 'a join card');
+  assert.deepEqual(fitLines('Question', 'Options', 'Join link'), ['Interaction fits: Results, Join card']);
+  assert.deepEqual(fitLines('Name', 'Role'), ['Interaction fits: none'], 'a graphic no picker offers');
+  assert.deepEqual(
+    fitLines('Fråga', 'Options', 'Röster'),
+    ['Interaction fits: none', 'Not Results: no field titled Question', 'Interaction finds fields by their English titles, whatever language is on air (noacg docs contract).'],
+    'a vote board with its question titled in Swedish',
+  );
+  assert.ok(!describeInspection(inspection([], [], [])).includes('Interaction'), 'an older bridge that says nothing prints nothing');
+  assert.deepEqual(fitLines('Question', 'Answer A', 'Correct answer'), ['Interaction fits: none'], 'a quiz board is no near miss');
+  assert.deepEqual(describeInteraction({ fits: [], near: [{ picker: 'Word cloud', missing: ['Words'] }] })[1], 'Not Word cloud: no field titled Words');
+});
+
 const arrow = (event) => ({ from: 'a', to: 'b', trigger: 'operator', event });
 const machine = (events, controls) => ({ groups: [{ id: 'main', initial: 'off', defaultPath: ['a', 'b'], states: [], transitions: events.map(arrow) }], ...(controls ? { controls } : {}) });
 const live = (m, fields) => missingLiveControls(m, new Set(fields)).map((i) => `${i.rule}: ${i.message}`);

@@ -56,11 +56,16 @@ function firstTitled(fields: readonly Field[], wanted: readonly string[]): strin
   return null;
 }
 
+/** The titles a vote board's question and options fields go by (control/interactionFit.ts lists
+ *  them for `noacg inspect` and the agent skill). */
+export const VOTE_QUESTION_TITLES = ['question', 'poll question', 'prompt'] as const;
+export const VOTE_OPTIONS_TITLES = ['options', 'answers', 'choices'] as const;
+
 /** A vote board's question and options fields, or null when the graphic is not one. The vote's
  *  own mapping (`pollFieldMap`) is built on this, so "is a vote board" has one answer. */
 export function voteBoardFields(fields: readonly Field[]): { question: string; options: string } | null {
-  const question = lastTitled(fields, ['question', 'poll question', 'prompt']);
-  const options = lastTitled(fields, ['options', 'answers', 'choices']);
+  const question = lastTitled(fields, VOTE_QUESTION_TITLES);
+  const options = lastTitled(fields, VOTE_OPTIONS_TITLES);
   return question && options ? { question, options } : null;
 }
 

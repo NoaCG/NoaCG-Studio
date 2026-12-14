@@ -212,10 +212,14 @@ function lastTitledField(fields: readonly Field[], wanted: string): string | nul
   return found;
 }
 
+/** The titles an answer wall's two fields go by. */
+export const WALL_HEADING_TITLE = 'heading';
+export const WALL_CARDS_TITLE = 'answer cards';
+
 /** An answer wall's fields, or null when the graphic is not one. */
 export function wallFields(fields: readonly Field[]): { heading: string; cards: string } | null {
-  const heading = lastTitledField(fields, 'heading');
-  const cards = lastTitledField(fields, 'answer cards');
+  const heading = lastTitledField(fields, WALL_HEADING_TITLE);
+  const cards = lastTitledField(fields, WALL_CARDS_TITLE);
   return heading && cards ? { heading, cards } : null;
 }
 
