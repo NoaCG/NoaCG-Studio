@@ -402,6 +402,22 @@ export function proposeBannerGrowth(stage: HTMLElement, svg: SvgImportResult, on
 }
 
 /**
+ * A BOX AS WIDE AS THE FRAME CANNOT GET WIDER ON AIR (issue #778: the corpus ticker and sponsor
+ * strap). Its painted rect, clipped to the frame, covers at least 98% of the frame's width. The
+ * 2% absorbs a band drawn a hairline short of an edge; a box that wide has at most 2% of the
+ * frame left in all, which the safe margin already takes, so widening it shows nothing. The frame
+ * is the artwork's own root, the same rect the runtime caps sideways growth at
+ * (runtime/svgGrowth.js, `frame0`).
+ */
+export function spansFrameWidth(stage: HTMLElement, boxId: string): boolean {
+  const frame = stage.querySelector('svg')?.getBoundingClientRect();
+  const r = markerEl(stage, boxId)?.getBoundingClientRect();
+  if (!frame || !r || !(frame.width > 0) || !(r.height > 0)) return false;
+  const covered = Math.min(r.right, frame.right) - Math.max(r.left, frame.left);
+  return covered >= frame.width * 0.98;
+}
+
+/**
  * WHICH RECTANGLES COULD ACTUALLY BE THE ONE THAT GROWS (owner walk, 2026-09-01).
  *
  * His words, on the shipped Inkscape lower third: "Which panel grows? is confusing when the
