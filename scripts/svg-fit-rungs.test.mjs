@@ -135,7 +135,7 @@ const CODE = { fit: filled('svgFit.js'), growth: filled('svgGrowth.js'), shapes:
 /** Runs in the browser: one corpus file built as the wizard builds it, the step's mirror measured
  *  on the step's own stage, then the runtime loaded alone over the bound artwork and every rung
  *  driven and checked. Returns the observations; the assertions are made in Node. */
-const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
+const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null }) => {
   const code = window.__RUNG_CODE;               // the filled runtime, sent once (below)
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_STAGE: S, NOACG_IMPORTED: B, NOACG_FONTS: FONTS } = window;
   let svg;
@@ -178,6 +178,14 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
   if (draft.svgFields.some((f) => f.on && outside.has(f.candidateId))) {
     draft.svgFields = draft.svgFields.map((f) => (outside.has(f.candidateId) ? { ...f, on: false, whenOff: 'keep' } : f));
   }
+  // A DECLARED RUN: every line sent where the grid would send it, so the runtime aligns it by the
+  // author's answer (`svgSaidAlign`) and the step is asked with the same answer.
+  if (declare) {
+    draft.svgFields = draft.svgFields.map((f) => (f.on ? { ...f, align: { h: declare.h, v: declare.v }, ...(declare.nudge ? { keepNudge: true } : {}) } : f));
+  }
+  const said = declare
+    ? Object.fromEntries(draft.svgFields.filter((f) => f.on).map((f) => [f.candidateId, { h: declare.h, v: declare.v, ...(declare.nudge ? { nudge: true } : {}) }]))
+    : {};
   const onIds = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
   const banner = S.proposeBannerGrowth(stage, dsvg, onIds);
   const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
@@ -226,7 +234,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
       pairs.push([lineId, id]);
     }
     try {
-      const fits = S.boxFitsOf(stage, pairs, boundIds);
+      const fits = S.boxFitsOf(stage, pairs, boundIds, { said });
       return Object.fromEntries(Object.entries(fits).map(([k, v]) => [k, fitWords(v)]));
     } finally {
       for (const el of temp) el.removeAttribute('data-noacg-candidate');
@@ -693,6 +701,23 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
 
 const started = Date.now();
 const fontBytes = new Map();
+/** THE DECLARED RUNS. No corpus file declares an alignment, so the grid's road (`svgSaidAlign`:
+ *  a landmark anchor, a kept nudge, a line sent to an edge it was not drawn against) is driven
+ *  here on files with plates, names over roles, neighbours and a block, each line sent somewhere
+ *  it was not drawn. */
+const DECLARED_FILES = [
+  'effects-gradient-shadow-lower-third',
+  'student-illustrator-scoreboard',
+  'illustrator-quiz-board-multiline',
+  'figma-centred-title-card',
+  'illustrator-four-team-scoreboard',
+];
+const DECLARATIONS = [
+  { h: 'middle', v: 'bottom' },
+  { h: 'end', v: 'top', nudge: true },
+  { h: 'start', v: 'middle' },
+];
+const declaredRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -709,6 +734,13 @@ const raws = await withBundledPage(SPECS, async (page) => {
   for (const file of corpus) {
     out[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
+    for (const declare of DECLARATIONS) {
+      declaredRaws[`${file.name} ${declare.h} ${declare.v}${declare.nudge ? ' nudge' : ''}`] = await page
+        .evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, declare })
+        .catch((e) => { throw new Error(`${file.name} declared: ${e.message}`); });
+    }
   }
   return out;
 });
@@ -834,3 +866,28 @@ test('the mirror\'s findings are the recorded ones', {
   assert.deepEqual(mirror, MIRROR_FINDINGS, `the mirror moved:\n  ${mirrorMoved.join('\n  ')}`);
 });
 
+
+// THE DECLARED RUNS, compared on the ROOM alone (the two insets). The step's alignment words and
+// nudge stay the DRAWING's own on purpose: they are what the grid shows as "read from your
+// drawing" and the offset the nudge checkbox hands back, offered only while the alignment is the
+// drawn one (`nudgeOffered`). The runtime's are the declared anchor's.
+const declaredFindings = [];
+let declaredLines = 0;
+for (const [run, raw] of Object.entries(declaredRaws)) {
+  if (raw.refused) continue;
+  for (const id of raw.lines) {
+    if (raw.notCompared[id]) continue;
+    const m = mirrorOf(raw.stepSide[id], raw.runtimeSide[id]);
+    if (!m.measured) continue;
+    declaredLines++;
+    const law = m.law.filter((w) => w.startsWith('inset') || w.startsWith('box'));
+    if (law.length) declaredFindings.push(`${run} ${id}: ${law.join(', ')} (${m.detail.join('; ')})`);
+  }
+}
+console.log(`[svg-fit-rungs] declared: ${declaredLines} lines over ${Object.keys(declaredRaws).length} runs, ${declaredFindings.length} findings${declaredFindings.length ? `:\n  ${declaredFindings.join('\n  ')}` : ''}`);
+test('on a line whose alignment the author declared, the step reads the room the runtime airs', {
+  skip: MIRROR_PINNED ? false : `not compared on ${process.platform}: the record is Linux's (CI)`,
+}, () => {
+  assert.ok(declaredLines >= 30, `only ${declaredLines} declared lines compared`);
+  assert.deepEqual(declaredFindings, []);
+});
