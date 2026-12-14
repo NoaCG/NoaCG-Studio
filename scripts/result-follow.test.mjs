@@ -205,6 +205,23 @@ test('a reading with fewer votes than one already shown is neither shown nor sen
   follow.dispose();
 });
 
+test('after Stop, Clear results and reopening the same round, the smaller new count follows on air: the mark names the revision (#3531 review)', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(5, 3) });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  // Stop, then Clear results: the provider keeps the round id and moves its revision on.
+  state.rounds = [open({ closedAt: '2026-01-01T10:00:00Z' })];
+  await tick();
+  state.rounds = [open({ revision: 2 })];
+  state.counts = tally(1, 0);
+  await tick();
+  assert.equal(state.sent.length, 2, 'the new count goes');
+  assert.equal(state.sent[1].values.f2, '1 vote · voting open');
+  // The verbs and the log compare marks by round: the cleared vote is another one.
+  assert.notEqual(state.marks[1].round, state.marks[0].round);
+  follow.dispose();
+});
+
 test('one page sends across browsers: the lowest offering page in view, else a lock holder while nobody offers (#3467)', () => {
   const page = (id, fol, surface = 'production') => ({ id, surface, ...(fol ? { fol: 1 } : {}) });
   // No lock in this browser: never.
@@ -230,7 +247,7 @@ test('one page sends across browsers: the lowest offering page in view, else a l
 test("each send carries its round and total, and the reading's end (where the lock is handed on) comes after the send (#3467)", async () => {
   const { follow, state, settle } = rig({ onAir: 'c1', counts: tally(2, 1) });
   await settle();
-  assert.deepEqual(state.marks, [{ round: 'r1', total: 3 }]);
+  assert.deepEqual(state.marks, [{ round: 'r1@1', total: 3 }]);
   assert.deepEqual(state.order, ['air', 'read']);
   follow.dispose();
 });

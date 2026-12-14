@@ -5,6 +5,8 @@
 // read it.
 
 export interface VoteMark {
+  /** The round and its revision (`<id>@<revision>`): Clear results keeps the id and starts the
+   *  count again, so a cleared vote is another one. */
   round: string;
   total: number;
 }
