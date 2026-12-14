@@ -413,8 +413,10 @@ export function readFloor(dir, now = Date.now()) {
   const until = Number.isFinite(record.until) ? record.until : null;
   const setBy = typeof record.setBy === 'string' ? record.setBy : null;
   const seen = { ...none, setAt, setBy, until };
-  if (!Number.isFinite(record.mb) || record.mb < FLOOR_MIN_MB) return { ...seen, ignored: true };
-  if (until === null || now >= until) return { ...seen, expired: true };
+  // A HAND-EDITED FILE IS HELD TO THE COMMAND'S BOUNDS, both the figure and the twelve hours, so
+  // a typo cannot set a floor no command would accept or a window that outlives the week.
+  if (floorProblem(record.mb) !== null) return { ...seen, ignored: true };
+  if (until === null || now >= until || until > (setAt ?? now) + FLOOR_TTL_MS) return { ...seen, expired: true };
   return { ...seen, mb: record.mb };
 }
 
@@ -424,22 +426,27 @@ export function readFloor(dir, now = Date.now()) {
  * pinned both figures, and a file should not loosen that.
  */
 export function declaredAwayFloorMb(dir, now = Date.now()) {
-  if (overrideFloorMb() !== null) return null;
-  return readFloor(dir, now).mb;
+  return awayFloorDeclaration(dir, now).mb;
+}
+
+/** `readFloor`, with `mb` null and `pinned` true when `NOACG_JOBS_FREE_MB` pins the floors here. */
+export function awayFloorDeclaration(dir, now = Date.now()) {
+  const declared = readFloor(dir, now);
+  return overrideFloorMb() === null ? { ...declared, pinned: false } : { ...declared, mb: null, pinned: declared.until !== null };
 }
 
 /**
- * Why `mb` cannot be declared, or null when it can. Raising past the at-the-desk floor is refused
- * too: it would hold every job for up to twelve hours, which is not what this is for.
+ * Why `mb` cannot be declared, or null when it can. Raising the away floor is refused too: this
+ * lowers it for a window, and a raised one would hold every job for up to twelve hours.
  */
 export function floorProblem(mb, policy = POLICY) {
   if (!Number.isFinite(mb)) return 'the floor is a number of gigabytes, for example 3';
   if (mb < FLOOR_MIN_MB) {
-    return `${(mb / 1024).toFixed(1)} GB is under the lowest floor, ${FLOOR_MIN_GB} GB:`
+    return `${+(mb / 1024).toFixed(2)} GB is under the lowest floor, ${FLOOR_MIN_GB} GB:`
       + ' one browser worker takes up to 1.8 GB and the machine keeps a gigabyte free (#855)';
   }
-  const ceiling = freeMemFloorFor('present', policy);
-  if (mb > ceiling) return `${(mb / 1024).toFixed(1)} GB is over the at-the-desk floor, ${(ceiling / 1024).toFixed(1)} GB`;
+  const ceiling = freeMemFloorFor('away', policy);
+  if (mb > ceiling) return `${+(mb / 1024).toFixed(2)} GB is over the default away floor, ${+(ceiling / 1024).toFixed(2)} GB: this command only lowers it`;
   return null;
 }
 
