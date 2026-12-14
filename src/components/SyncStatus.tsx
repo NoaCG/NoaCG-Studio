@@ -31,7 +31,7 @@ export default function SyncStatus({ team, askOnOpen = false, bring, bringBusy =
   askOnOpen?: boolean;
   /** "Sign in and bring this production" in place of a plain Sign in (home/bringOnSignIn.ts, #2948):
    *  given by a signed-out production that holds work. */
-  bring?: () => void;
+  bring?: () => Promise<void>;
   /** The bring is preparing the production's package. */
   bringBusy?: boolean;
 } = {}) {
@@ -98,12 +98,14 @@ export default function SyncStatus({ team, askOnOpen = false, bring, bringBusy =
   const word = tone === 'local' ? 'Local' : summary;
   const act = () => {
     if (action === 'sync' && !team && libraryInUse() && !canAuthorAccount()) return;
+    // The bring prepares the production first: the panel stays, its button busy, until the sign-in opens.
+    if (action === 'sign-in' && bring) {
+      void bring().finally(close);
+      return;
+    }
     setOpen(false);
     if (action === 'resume') useAuthUi.getState().openSignIn('Sign in to resume account editing. Pending work is preserved.', 'resume');
-    else if (action === 'sign-in') {
-      if (bring) bring();
-      else useAuthUi.getState().openSignIn();
-    }
+    else if (action === 'sign-in') useAuthUi.getState().openSignIn();
     else {
       // The panel holding the focused button is about to unmount: hand focus back to the trigger.
       trigger.current?.focus();

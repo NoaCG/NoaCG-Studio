@@ -1,6 +1,6 @@
 // "Sign in and bring this production" (#2948): which productions offer it, and the carry-over rule
 // that makes only the noted production move, only on the account load that follows the sign-in.
-// guards: src/components/home/bringOnSignIn.ts, src/components/home/useSignInBring.ts
+// guards: src/components/home/bringOnSignIn.ts, src/components/home/signInBringNote.ts, src/components/home/useSignInBring.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

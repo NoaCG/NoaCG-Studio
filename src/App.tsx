@@ -18,6 +18,8 @@ import PasswordRecoveryPage from './components/auth/PasswordRecoveryPage';
 import AgentAccessConsent from './components/auth/AgentAccessConsent';
 import ConnectorConsent from './components/auth/ConnectorConsent';
 import SignInDialog from './components/auth/SignInDialog';
+import { useBringNoteLifetime } from './components/home/signInBringNote';
+import { useAuthUi } from './components/auth/authUi';
 import BridgePairPage from './components/BridgePairPage';
 import StorageAlertDialog from './components/save/StorageAlertDialog';
 import SaveDialogs from './components/save/SaveDialogs';
@@ -173,6 +175,9 @@ export default function App() {
   // per-graphic control panels, productions, and direct graphic links — real history, so
   // Back/Forward walk between surfaces and a refresh restores the same place.
   const route = useRouter((s) => s.route);
+  // "Sign in and bring this production" (home/bringOnSignIn.ts): read once per page load on every
+  // route, and forgotten when the dialog it opened closes with no session.
+  useBringNoteLifetime(useAuthUi((s) => s.signInOpen));
 
   // THE ONE BOOT DECISION STILL MADE FROM AN EFFECT: a first-ever visit, which lands on the
   // wizard. Everything else is settled at module load by decideBootRoute, which explains why

@@ -103,7 +103,7 @@ export default function ProductionShell({
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
   renders?: number;
   /** The sync chip's "Sign in and bring this production" (home/bringOnSignIn.ts), when offered. */
-  bring?: () => void;
+  bring?: () => Promise<void>;
   bringBusy?: boolean;
   children: React.ReactNode;
 }) {

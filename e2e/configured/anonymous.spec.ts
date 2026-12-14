@@ -26,7 +26,7 @@
 //
 // SIGN IN AND BRING THIS PRODUCTION (#2948): a signed-out production that holds work moves into the
 // account through its package, from the chip and from Publish, and the signed-out copy stays.
-// covers: src/components/home/{bringOnSignIn,useSignInBring}.ts
+// covers: src/components/home/{bringOnSignIn,signInBringNote,useSignInBring}.ts
 //
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.

@@ -292,7 +292,8 @@ import { partialWritesOn } from '../../backend/partialWrites';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useSignInCarry } from './useSignInCarry';
-import { prepareBring, takePublishOnOpen, useBroughtProduction, useForgetBringOnClose } from './useSignInBring';
+import { prepareBring, useBroughtProduction } from './useSignInBring';
+import { takePublishOnOpen } from './signInBringNote';
 import { BRING_REASON, BRING_TO_PUBLISH_REASON, offersBring } from './bringOnSignIn';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { followShowRecord } from '../../backend/savedRevision';
@@ -1350,13 +1351,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // noted production's package is installed in the account and opened; a Publish press that asked
   // for the bring then publishes it, once, as soon as the account may write.
   const brought = useBroughtProduction({ routeId: id, found: !!show, authoring: authoringAllowed, open: openCarried });
-  useForgetBringOnClose(signInOpen);
   const showIdNow = show?.id;
   useEffect(() => {
     if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
     if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const [bringBusy, setBringBusy] = useState(false);
+  const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
   const { unpublished: unpublishedChanges, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
@@ -3676,11 +3677,16 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // pending edits and writes the package before the sign-in dialog opens (useSignInBring.ts).
   const bring = offersBring({ show, backendConfigured, authStatus, library: libraryInUse() })
     ? async (andPublish: boolean) => {
+      // One preparation at a time: the chip and Publish write the same note.
+      if (bringBusyRef.current) return;
+      bringBusyRef.current = true;
       setBringBusy(true);
       const error = await prepareBring(show, andPublish, async () => { await flushDraft(); await history.closeGroup(); });
+      bringBusyRef.current = false;
       setBringBusy(false);
+      // A bring that could not be prepared still leaves the sign-in itself, as it was before.
       if (error) setNote(error);
-      else openSignIn(andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
+      openSignIn(error ? undefined : andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
     }
     : undefined;
   const { claimName, downloadEmbed, copy, loadOnSlot, reloadOnSlot, unloadFromSlot, clearThroughBridge, vmixVerb, publishNow, publish } = publishActions(
@@ -5520,7 +5526,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         });
       }}
       renders={renders.current}
-      bring={bring && (() => void bring(false))}
+      bring={bring && (() => bring(false))}
       bringBusy={bringBusy}
       sub={sub ?? null}
       onTab={() => navigate({ view: 'production', id: show.id })}
