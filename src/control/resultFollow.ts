@@ -15,9 +15,12 @@
 // result still holds them; only the numbers behind them move.
 //
 // On air: when the cue is up on its layer, a changed reading goes out as one fields-only update
-// (`io.air`, control/graphicVerbs.ts `followFigures`). Only one page per browser airs (`io.airs`),
-// so two tabs of a production do not both send. A send that did not land is tried again on the next
-// reading.
+// (`io.air`, control/graphicVerbs.ts `followFigures`). One page sends (`io.airs`, #3467): of a
+// browser's tabs, the one holding the production's lock, which a tab out of view hands to one in
+// view (control/webLockLead.ts `handOffLead`), since a background tab's timers are slowed; of the
+// browsers, the one `followSends` picks from the production's Presence. A send that did not land is
+// tried again on the next reading, and a reading with fewer votes than one already sent is never
+// sent, so the counts on air do not step back to an older reading.
 //
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
@@ -101,12 +104,38 @@ export function followTarget(
   return round && found ? { round, cueId: found.cue.id, fields: found.fields, lang: found.lang } : null;
 }
 
+/** A page on the production's live topic as the sender choice reads its Presence entry. */
+export interface FollowPeer {
+  id: string;
+  surface: string;
+  /** 1: this page holds its browser's lock and is in view, so it offers to send (`fol`). */
+  fol?: number;
+}
+
+/**
+ * WHETHER THIS PAGE SENDS A VOTE'S COUNTS (#3467). Only the page holding its browser's lock may
+ * (`holds`). Of the production pages that OFFER (each holds its browser's lock and is in view), the
+ * one with the lowest Presence id sends; a page that does not offer (out of view) sends only while
+ * no page anywhere offers, so the counts keep moving when every operator's tab is in the
+ * background. Presence that has not joined lists nobody, and each browser's holder sends, as before.
+ * Every page reads the same entries, so they agree on one, but for the moment an entry takes to
+ * reach the others; the vote-total guard keeps that moment from stepping the counts back.
+ */
+export function followSends(self: { id: string; holds: boolean; offers: boolean }, others: readonly FollowPeer[]): boolean {
+  if (!self.holds) return false;
+  const offering = others.filter((p) => p.surface === 'production' && p.fol === 1 && p.id !== self.id);
+  return self.offers ? offering.every((p) => p.id > self.id) : offering.length === 0;
+}
+
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
   !!a && Object.keys(b).length === Object.keys(a).length && Object.entries(b).every(([k, v]) => a[k] === v);
 
 export function createResultFollow(io: ResultFollowIo, figures: StorePart<FollowFigures> = storePart<FollowFigures>({})): ResultFollow {
   /** What this page last put on air for each cue, so an unchanged reading sends nothing. */
   const aired = new Map<string, Record<string, string>>();
+  /** The vote total of the newest reading this page has laid over each cue: an older reading a
+   *  slower read brings back after it is not shown or sent. */
+  const highest = new Map<string, { round: string; total: number }>();
   let alive = true;
   let running = false;
   let again = false;
@@ -132,6 +161,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     const target = followTarget(show, rounds);
     if (!target) {
       aired.clear();
+      highest.clear();
       // The vote just followed has closed, and the closing sweep's write has not reached this page:
       // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
       // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
@@ -151,10 +181,14 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     last = target;
     const tally = await io.tally(target.round.id).catch(() => null);
     if (!alive || !tally) return true;
+    const newest = highest.get(target.cueId);
+    if (newest && newest.round === target.round.id && tally.total < newest.total) return true;
     const values = followValues(target.round, tally, target.fields, false, target.lang);
     if (!values) return true;
     figures.set((prev) => (same(prev[target.cueId], values) && Object.keys(prev).length === 1 ? prev : { [target.cueId]: values }));
     for (const id of [...aired.keys()]) if (id !== target.cueId) aired.delete(id);
+    for (const id of [...highest.keys()]) if (id !== target.cueId) highest.delete(id);
+    highest.set(target.cueId, { round: target.round.id, total: tally.total });
     if (!io.onAir(target.cueId)) {
       // A Take airs the cue with this reading laid over it, so a Take before the next reading
       // has already sent it.

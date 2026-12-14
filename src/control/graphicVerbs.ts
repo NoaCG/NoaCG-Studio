@@ -972,7 +972,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (holding(graphic) !== cueId || boardMoved.has(graphic)) return false;
       if (io.now() - (stepAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
       const s = sender();
-      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data } }]], 'Update'));
+      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data, vote: 1 } }]], 'Update'));
       return sent.ok && reachedOutput(sent, graphic);
     });
   };

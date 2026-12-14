@@ -98,7 +98,7 @@ import { createServerPlayoutStore, type ServerPlayoutStore } from '../../control
 import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type PlayoutSession } from '../../control/playoutSession';
 import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueText } from '../../control/cueDraft';
 import { storePart, type StorePart } from '../../control/storePart';
-import { createResultFollow, type FollowFigures } from '../../control/resultFollow';
+import { createResultFollow, followSends, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -117,7 +117,7 @@ import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../co
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
-import { webLockLead } from '../../control/webLockLead';
+import { handOffLead, webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
@@ -184,7 +184,7 @@ import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../mod
 import { adjustScopes, effectiveAdjust, keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
-import { LIVE_BUILD } from '../../control/livePath';
+import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
 import { createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type MeasureJob } from '../../control/adjustGeometry';
 import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
@@ -1299,6 +1299,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // at all, nothing does.
   const armsServer = hostedSlug && !backendConfigured ? 'missing' : armsServerState;
   /** This page on the production's live topic, and the outputs it hears there (the health line). */
+  /** Whether this page offers to send a running vote's counts (announced as `fol`, the follow below). */
+  const [followOffers, setFollowOffers] = useState(false);
   const livePresence = useLivePresence(hostedSlug && isBackendConfigured() ? (show?.id ?? null) : null, 'production', {
     log: follow ? follow.status === 'SUBSCRIBED' : null,
     cmd: commandStatus === null ? null : commandStatus === 'SUBSCRIBED',
@@ -1550,8 +1552,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   });
   const { announce } = livePresence;
   useEffect(() => {
-    announce({ pub: publishedVer, exp: announcedExpected(expectedOutputs, livePresence), stamp: readyStamp, prep: prepRequest });
-  }, [announce, publishedVer, expectedOutputs, livePresence, readyStamp, prepRequest]);
+    announce({ pub: publishedVer, exp: announcedExpected(expectedOutputs, livePresence), stamp: readyStamp, prep: prepRequest, fol: followOffers });
+  }, [announce, publishedVer, expectedOutputs, livePresence, readyStamp, prepRequest, followOffers]);
   /** READY as this page reads it (components/control/OutputHealth.tsx): rolled into the one playout
    *  status, with its output cards listed in the Playout panel. */
   const readiness = useReadinessView({
@@ -3440,28 +3442,32 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
    *  the Interaction tab, which is not mounted while the operator is on Playout. Published, one page
-   *  per browser sends them to air (a lock per production), so two tabs do not both send. */
+   *  sends them to air (#3467): of this browser's tabs, the one holding the production's lock, which
+   *  a tab out of view hands to one in view; of the operators' browsers, the one `followSends` picks
+   *  from the pages that announce `fol` on Presence. */
   const followShowId = show?.id ?? null;
+  const followOperators = useRef(livePresence.operators);
+  followOperators.current = livePresence.operators;
   useEffect(() => {
     if (!messages || !followShowId) return;
-    let held = false;
-    const stop = new AbortController();
-    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-    if (locks) {
-      void locks
-        .request(`noacg-result-follow-${followShowId}`, { signal: stop.signal }, () => {
-          held = true;
-          return new Promise<void>((release) => stop.signal.addEventListener('abort', () => release()));
-        })
-        .catch(() => {});
-    }
+    const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const lead = handOffLead(() => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, `noacg-result-follow-${followShowId}`), hidden);
+    const offers = () => lead.held() && !hidden();
+    const looked = () => {
+      lead.offer();
+      setFollowOffers(offers());
+    };
+    document.addEventListener('visibilitychange', looked);
     const follow = createResultFollow(
       {
-        rounds: () => messages.rounds(),
+        rounds: () => {
+          looked();
+          return messages.rounds();
+        },
         tally: (roundId) => messages.tally(roundId),
         show: () => latestShow.current ?? null,
         onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
-        airs: () => !verbSender.current?.published || held || !locks,
+        airs: () => !verbSender.current?.published || followSends({ id: liveInstanceId(), holds: lead.held(), offers: offers() }, followOperators.current),
         air: (cueId, values) => verbs.followFigures(cueId, values),
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -3472,7 +3478,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     return () => {
       off();
       follow.dispose();
-      stop.abort();
+      document.removeEventListener('visibilitychange', looked);
+      lead.release();
+      setFollowOffers(false);
       followPart.set({});
     };
   }, [messages, followShowId, session, verbs, followPart]);
