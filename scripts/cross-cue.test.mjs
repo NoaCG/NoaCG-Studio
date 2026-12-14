@@ -396,6 +396,7 @@ test('the sound runtime before #2854 is the text graphics were saved with, and u
   const upgraded = upgradeSoundRuntime(before);
   assert.ok(upgraded.includes(sound.SOUND_RUNTIME_JS) && !upgraded.includes("'unload'"));
   assert.equal(upgradeSoundRuntime(upgraded), upgraded, 'once');
+  assert.equal(upgradeSoundRuntime(before.replace(/\n/g, '\r\n')), upgraded.replace(/\n/g, '\r\n'), 'in the source\'s own line endings');
 });
 
 for (const [what, file, hash, loopsHash, added] of [

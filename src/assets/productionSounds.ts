@@ -32,7 +32,10 @@ export function soundTopology(template: SpxTemplate): string {
 export function upgradeSoundRuntime(js: string): string {
   const normalized = js.replace(/\r\n/g, '\n');
   const earlier = [SOUND_RUNTIME_V1_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS].find(text => normalized.includes(text));
-  return earlier ? normalized.replace(earlier, SOUND_RUNTIME_JS) : js;
+  if (!earlier) return js;
+  const upgraded = normalized.replace(earlier, () => SOUND_RUNTIME_JS);
+  // Keep the source's own line endings: only the runtime changes.
+  return normalized === js ? upgraded : upgraded.replace(/\n/g, '\r\n');
 }
 
 export function productionSoundSourceError(template: SpxTemplate): string | null {
