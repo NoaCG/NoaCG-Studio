@@ -88,7 +88,9 @@ export function agentPrompt(version: string): string {
 
 export const AGENT_ROUTES_MARKER = '<!--agent:routes-->';
 
-const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Safe in text and in a quoted attribute alike, so a label cannot end the attribute it sits in. */
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** A step's sentence, with `/noacg:graphic` set as code. */
 const stepHtml = (text: string) => escapeHtml(text).replace('/noacg:graphic', '<code>/noacg:graphic</code>');
@@ -99,13 +101,13 @@ const stepHtml = (text: string) => escapeHtml(text).replace('/noacg:graphic', '<
  * siblings before the panels. Each command is its own `pre`, which src/docs/docs.ts gives a Copy
  * button; `promptHtml` is renderAgentPrompt()'s block.
  */
-export function renderAgentRoutes(promptHtml: string): string {
-  const radios = AGENT_ROUTES.map(
+export function renderAgentRoutes(promptHtml: string, routes: AgentRoute[] = AGENT_ROUTES): string {
+  const radios = routes.map(
     (r, i) =>
       `<input type="radio" class="agent-pick" name="agent" id="agent-${r.id}" value="${r.id}"${i === 0 ? ' checked' : ''} />`,
   ).join('');
-  const labels = AGENT_ROUTES.map((r) => `<label for="agent-${r.id}" data-testid="agent-pick-${r.id}">${escapeHtml(r.label)}</label>`).join('');
-  const panels = AGENT_ROUTES.map((r) => {
+  const labels = routes.map((r) => `<label for="agent-${r.id}" data-testid="agent-pick-${r.id}">${escapeHtml(r.label)}</label>`).join('');
+  const panels = routes.map((r) => {
     const steps = r.steps
       .map((s) => {
         const blocks = (s.commands ?? []).map((c) => `<pre><code>${escapeHtml(c)}</code></pre>`).join('');

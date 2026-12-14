@@ -56,3 +56,13 @@ test('the static picker works without JavaScript: radios first, Claude Code chec
   assert.equal(count(html, '<pre class="prompt">P</pre>'), 1);
   for (const command of commands) assert.equal(count(html, `<pre><code>${command}</code></pre>`), 1, command);
 });
+
+test('a label or step with quotes cannot break out of its attribute or element', () => {
+  const html = renderAgentRoutes('', [
+    { id: 'other', label: 'Say "hi" onclick=\'x\'', steps: [{ text: '<b>"t"</b>', commands: ['a "b" <c>'] }] },
+  ]);
+  assert.ok(html.includes('data-label="Say &quot;hi&quot; onclick=&#39;x&#39;"'), html);
+  assert.ok(!html.includes('onclick=\''));
+  assert.ok(html.includes('<pre><code>a &quot;b&quot; &lt;c&gt;</code></pre>'));
+  assert.ok(!html.includes('<b>'));
+});
