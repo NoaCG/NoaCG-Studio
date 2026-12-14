@@ -1,174 +1,301 @@
-# Show control surfaces and graphics that share the screen
+# Show control: the production page first
 
-Draft for the owner's approval. Answers issue #3438. Research only: nothing is built until the
-owner approves. Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5, rank 1),
-through both scenarios, and the agent door (scenario 2: the package arrives with its rundown and
-now its surface). Related, agreed and partly built: [pinned live controls](../pinned-live-controls/spec.md),
-[playout adjustments](../playout-adjustments/spec.md), [control panel](../control-panel-any-graphic/spec.md).
+Revised for the owner's approval from the findings in issue #3604 (owner decisions of 2026-12-14
+there and on #3438). Answers #3438. Outcome served: production, rundown and playout (docs/GOALS.md,
+outcome 5). Phase A below is approved to build now; the show dashboard is planned on paper only and
+is built only if the measurement after phase A meets its gate. Graphics that share the screen are a
+separate spec, *Graphics that share the screen*, and are not part of this one. Related, built:
+[pinned live controls](../pinned-live-controls/spec.md), [control panel](../control-panel-any-graphic/spec.md).
 
 ## Why
 
-The hard part of live graphics is using them: several graphics on screen at once, and the operator
-getting exactly the right one on air fast. Today the product gives every show the same page:
+The hard part of live graphics is getting the right one on air fast when the show leaves its order,
+and back to the plan without losing anything. Rundown-led shows already work well: Down and Space
+walk the order. Most of the time an operator loses on an unscripted show (an election, a match) goes
+to finding a cue outside the order and to taking something off without losing the cue they were
+preparing. The baseline receipt (evidence/walkthrough-baseline-2026-12-14.md) measures this on the
+rendered page:
 
-- **The controls follow the selection.** The production page draws prep fields and live actions
-  for the selected cue (src/components/home/CueActions.tsx). Pinning keeps a pool graphic's live
-  controls on screen (`pinnedGraphics`, src/model/profile.ts:97), and ARRANGE can rename, order,
-  section and hide declared controls (src/model/profile.ts:60-86). That is all the shaping a show
-  gets: there is no button made for a moment of this show, such as "Candidate A wins district 4".
-  The rundown is the only place a prepared moment can live, as a cue with a hotkey
-  (`ShowCue.hotkey`, src/model/shows.ts:86), and an election has more moments than a rundown can
-  order.
-- **The agent can prepare the rundown but not the surface.** `noacg save --production` with
-  `--rundown` creates or extends a production (cli/src/commands/save.ts:16-30), and a pack carries
-  graphics, layers and cues (cli/src/commands/pack.ts:35-48). Nothing in cli/src writes the
-  control profile, so nothing the agent sends shapes how the operator runs the show.
-- **Hardware already speaks in targets.** A panel presses take-cue, trigger-cue, select-cue and
-  the verbs (src/control/panelFeedback.ts:19-35); Companion offers take_cue, trigger_cue and
-  graphic_action (companion-module/src/actions.ts:167-192). These are the targets a surface
-  button needs.
-- **Graphics share the screen only by layer number.** Each graphic is one frame on the output
-  stage, stacked by layer; several layers air at once and the stage decides nothing
-  (src/output/stage.ts:7-14, 492-500). A new graphic takes the next free layer so two never
-  replace each other (src/model/shows.ts:968-973). Nothing knows where a graphic sits: a score, a
-  question and a lower third can cover each other, and three lower thirds in a row need three
-  hand-made placements.
-- **The parts to build on exist.** Playout adjustments place a graphic in nine zones
-  (src/model/adjust.ts:17) and the page measures each cue's box (src/control/adjustGeometry.ts:1-12).
-- **The page has grown by addition** (ProductionPage.tsx, 6284 lines); nobody has measured presses
-  or room per control. The gate that kept panel builders out until ARRANGE and pins proved
-  insufficient (docs/CONTROL_PANEL_ROAD.md §3) is opened by this issue's direction.
+- **Taking an interrupting graphic off costs the planned selection.** Out acts on the selected cue's
+  graphic (src/control/graphicVerbs.ts 1175-1189), so the sponsor, the count bug or the scorebug can
+  only be taken off by selecting it first. Every such task in the receipt loses the planned
+  selection and pays for the way back.
+- **A cue shortcut only plays.** Pressing it again replays the cue instead of taking it off
+  (src/components/playoutKeys.ts 174, 187-190; src/control/verbDispatch.ts 109-120). The sports
+  operator who set shortcuts still selects the sponsor to take it out.
+- **A pinned live-controls block cannot take its graphic off.** It has the scorebug's goals and
+  clock but no Out (src/components/home/ProductionPage.tsx ~5065, src/components/home/CueActions.tsx
+  190-347), so halftime starts by leaving the planned cue. "Pin live controls" is offered on a
+  graphic with no live controls and then draws nothing (src/components/home/CueRundown.tsx 1180-1188).
+- **There is no find in the rundown.** At 1366x768 the page shows 14 of an election's 60 rows; a
+  planned candidate 40 rows down is 14 wheel notches away and 11 back. Auto-follow can scroll the
+  list away while the operator hunts (CueRundown.tsx 79, 456-478).
+- **A candidate in no cue is aired by rewriting a planned cue.** The candidate and data-row pickers
+  are native selects with no search (src/components/home/CueEditor.tsx 1089-1118, 1590-1638).
+  Choosing a person in the planned cue's menu changes that cue and its name for good, and choosing
+  the original person back does not bring its name back. Phase A does not fix this; it is a
+  follow-up below.
+- **Folder collapse is shared.** `ShowFolder.collapsed` is saved on the show (src/model/shows.ts
+  200; src/components/home/useRundownAuthoring.ts 407-411), so one operator opening a folder opens
+  it for everyone and writes the production. Folders do not travel to the exported controller or in
+  packs (src/model/shows.ts 529-531; cli/src/commands/pack.ts 43-57).
+- **Fit is not the problem today.** At 1366x768 every essential control (Take, Out, All out,
+  PROGRAM, the selected cue, the pinned scorebug block) is above the fold in all three shows.
+
+What exists to build on: named sections are already folders (`ShowFolder`, src/model/shows.ts
+187-213); the OBS Live dock already uses separate Play and Out buttons on one cue
+(src/components/home/LiveDock.tsx 475-498, the bound press in graphicVerbs.ts `press`); ARRANGE
+stores order and section, but its editor exposes only pin to top, rename and hide
+(src/components/home/ActionArranger.tsx 15-22, 104-155).
 
 ## Goal
 
-An operator runs a show from a surface made for it: buttons for that show's moments beside the
-rundown, made by hand or by the agent from a brief, the same on every operator page. Graphics on
-air know where the others are: the page shows when a Take would cover something, and graphics in
-the same place share it (three lower thirds in a row) instead of landing on top of each other.
-The common actions take fewer presses and less room than today, measured before and after.
+On the production page an operator airs and clears the moments a show keeps coming back to with one
+press each, finds any cue by typing, and returns to the planned rundown with nothing lost. The same
+pins reach the exported controller where its targets work there, an agent can hand over a show with
+its folders and pins ready, and a second operator can run it without help. The walkthroughs measure
+it before and after.
 
 ## Non-goals
 
-- A second cue or control system (docs/GOALS.md standing non-goal). A surface button only points
-  at something the production already has; it never holds its own values, timers, logic or score.
-- Macros, sequences or conditions. Combined controls were removed on 2026-10-02 and stay removed;
-  a folder's "All together" is the way to air several graphics with one press.
-- A layout engine that recomposes a graphic. A graphic that needs another shape for another place
-  needs a design (playout adjustments, "The quiz, honestly").
-- Free pixel placement of buttons (surfaces are grids that reflow), a new Companion protocol, and
-  operator identity, locks or per-operator surfaces.
+- A second cue or control system (docs/GOALS.md standing non-goal). A pin only points at what the
+  show already has; it never carries its own values, timers or logic.
+- Macros, sequences, conditions, scripting or free layout. COMBINE was built ahead of demand and
+  removed (docs/CONTROL_PANEL_ROAD.md 452-455); a folder's All together airs several graphics at once.
+- A show dashboard, until its gate below is met.
+- Graphics sharing the screen (stacking, replacing, overlap warnings): the separate spec.
+- The hosted control page: it is retired (src/App.tsx 346-349) and nothing here targets it.
+- Operator identity, locks or per-operator pins. Pins belong to the show.
 
-## Key decisions
+## Owner decisions (2026-12-14, #3604 and #3438)
 
-Owner's (issue #3438, Direction, binding):
+- **O1.** A playout setup belongs to the show. Only screen comfort is personal: panel sizes, and now
+  folder collapse.
+- **O2.** Improve the existing production page first. Phase A is approved to build now.
+- **O3.** Plan the optional show dashboard on paper now; build it only if the measurement after
+  phase A shows the improved page is still too slow (the gate below).
+- **O4.** Graphics sharing the screen get their own spec. The default stays as today.
+- **O5.** A button only points at what the show already has: a cue, a folder, a graphic's live
+  control, Out. It never carries its own values.
 
-- **O1.** Show-specific control surfaces: buttons and layouts built for the show, which the agent
-  can create from a brief.
-- **O2.** Combining graphics: graphics know about each other's space and can share the screen.
-- **O3.** Review the dashboard as a whole: how buttons work, how much space each control takes,
-  how fast common actions are.
+## Derived decisions (mine, open to the owner's overrule)
 
-Derived (mine, open to the owner's overrule):
+- **D1. A pin is an id, not a copy.** A production's profile keeps `pinnedItems: { kind: 'cue' |
+  'folder'; id: string }[]` beside `pinnedGraphics` (src/model/profile.ts), in pin order. It is
+  additive and optional inside profile v1 (no version bump), left out of the canonical form when
+  empty, and travels wherever the profile does: duplicate (which keeps cue ids, src/model/shows.ts
+  875), team save, the exported controller. Builder note: profile.ts rebuilds a profile from its
+  known fields, so `readShowProfile`, `serializeShowProfile`, the ARRANGE write
+  (`withGraphicArrange`), `profileIsEmpty` (a profile holding only pins is not empty) and
+  `validateShowProfile` must all learn the field. A build without the field drops pins when it
+  rewrites the profile; that is the accepted cost of an additive field, and the reason all of these
+  change in the same step.
+- **D2. A pin presses the rundown's own paths, never the selection.** A cue chip's Play is the cue's
+  Play now, the `trigger-cue` decision in src/control/verbDispatch.ts 109-120 that a cue shortcut
+  takes, so its command log rows read "Play now <cue>" exactly as a shortcut's do. A graphic cue
+  chip's Out is that graphic's Out through the Live dock's bound press (`press(cue, 'out')`,
+  src/control/graphicVerbs.ts ~1176), with the dock's rows. A cue of another kind (server media, OSC,
+  HTTP) shows Play only. A folder chip calls the folder's own take and out (src/control/folderAir.ts,
+  src/control/folderPlayout.ts) directly, not the held-folder verbs, which act only on a selected
+  folder: Play through and All together folders have Play and Out; a One-by-one folder, which takes
+  nothing by itself, shows Out only. No chip changes the selected cue or touches a PREP draft.
+- **D3. Broken pins are greyed, never redirected.** A pin whose cue or folder is gone, or whose
+  target cannot air now, is drawn greyed with one short reason and sends nothing. It can still be
+  unpinned.
+- **D4. Nothing pinned takes no room.** With no pins the strip is not rendered at all.
+- **D5. The walkthroughs are the before and after check.** Every phase A step reruns
+  `e2e/walkthroughs/control-walkthroughs.ts` unchanged and commits its receipt. The script already
+  takes each phase A way when the page offers it, by the names below (a pinned block's Out before a
+  chip, so AC-3 shows whichever lands first), so no step edits it to be measured.
+- **D6. The rest of the profile is unchanged.** ARRANGE keeps exposing pin to top, rename and hide;
+  this spec adds no ordering or sections editor.
 
-- **D1. A surface is presentation over the production.** It lives on the production's profile
-  beside ARRANGE and pins (src/model/profile.ts), so it travels wherever the profile does: the
-  production page, the hosted control page, the exported controller, duplicate and team save.
-  Each button has a label, a colour and one target: take a cue (with its saved values), take a
-  folder, fire a declared live control of a pool graphic, or take that graphic out. Pressing it
-  does exactly what that target does on the production page today, through the same path, and
-  the targets are the ones panels and Companion already press, so a deck can reach them later.
-- **D2. A button whose target is gone or not legal now is drawn greyed with one short reason and
-  sends nothing.** A deleted cue never fires a neighbour.
-- **D3. The agent writes a surface as data, never as code.** The production save (`noacg save
-  --production`, the MCP save verb and the pack) takes an optional surface beside the rundown; `noacg validate` refuses unknown targets; `noacg inspect` prints it.
-  The skill gets one rule for when a show wants one (many unordered moments, like results).
-- **D4. Place is declared, then measured.** Each graphic in a production has a place: one of the
-  nine zones it already uses (src/model/adjust.ts:17), refined by the box the page measures. Two
-  graphics on air overlap when their boxes intersect; that is all "knowing each other's space"
-  means in the first step.
-- **D5. Sharing a place is a production choice per zone, not per graphic:** graphics taken into
-  one zone either replace each other (today's habit for a lower third) or stack in a row in the
-  order taken, using the playout adjustment offset, so no graphic's code changes. Question 2
-  decides the default.
-- **D6. Overlap warns, never blocks.** PREVIEW names the on-air graphic a Take would cover; the
-  operator can still take it. Broadcast safety ranks above taste (docs/GOALS.md).
-- **D7. The review is measured, not argued.** A fixed task list (take the next cue, update a
-  live score, take a prepared moment, clear all) counted in presses and screen area at
-  1366x768 and 1920x1080, before and after each step.
+## Phase A: acceptance criteria
 
-## Acceptance criteria
+#3604's five steps, with the pin step split into cues and folders and the exported controller as
+its own step. Each criterion lands as its own pull request and leaves the product working. Order:
+AC-1, AC-3, AC-4 and AC-5 in any order; AC-2, AC-6 and AC-7 after AC-1; AC-8 after AC-1 to AC-5.
+Every step's pull request runs the walkthroughs before and after (D5) and names what moved. The
+names in `code` are the contract the walkthrough script and the later steps rely on.
 
-Each criterion lands as its own pull request in this order and leaves the product working. AC-1
-changes nothing; surfaces (AC-2 to AC-5) and sharing the screen (AC-6 to AC-8) can be built in
-either order after it.
+### AC-1: A pinned cue airs and clears with one press, and the selection stays
 
-### AC-1: A dashboard review receipt states presses and space for the common tasks
+A cue's ⋯ menu offers **Pin cue** or **Unpin cue** (role `menuitem`, those exact names). A pinned
+cue appears as a compact chip (`pin-chip`, `data-kind="cue"`, `data-id`) in one wrapping strip
+(`pin-strip`) at the top of the LIVE region, in pin order, with the cue's current name, a visible
+on-air state, **Play** (`pin-play`) and, for a graphic cue, **Out** (`pin-out`), pressing through
+D2's paths. A deleted cue greys its chip with "This cue was deleted" and Play and Out send nothing
+(D3). "Pin live controls" in the menu is offered only when the cue's graphic has live controls.
+Pins survive reload, duplicate and team save; with nothing pinned the page is exactly as today
+(D4). All out keeps its current rules.
 
-A receipt in this folder's `evidence/` lists the D7 tasks with presses, pointer travel and the
-screen area each control uses at both sizes, on main at a named revision, and ranks at most five
-changes by presses saved. Each later AC re-measures the tasks it touches. Check layer: the
-receipt itself, read by the owner; no automated check.
+Scenarios: with a strap selected and a title edit typed, Play on a pinned sponsor airs it, Out takes
+it off, and the strap is still selected with the edit intact. A second operator who did not set the
+show up fires every pin and pins a new cue in two clicks. Deleting a pinned cue greys its chip and a
+press adds no row to the log. The walkthroughs: the election's count bug and the sports show's
+scorebug, sponsor and halftime are pinned at set-up and taken off with no lost selection.
+Check layer: a Node test of `pinnedItems` read, write, canonical form, emptiness and target
+resolution (scripts/, beside the profile tests); a journey in `e2e/dashboard-operator-walk.spec.ts`.
 
-### AC-2: A production can hold a surface, and a button does what its target does
+### AC-2: A pinned folder airs and clears with one press
 
-On the production page an operator adds a surface, adds buttons for a cue, a folder, a live
-control and Out, renames and reorders them, and presses each: the command log shows the same rows
-as the same action from the rundown or the live block. The surface survives reload, duplicate and
-team save. A production without a surface looks exactly as today. Check layer: a Node test of the
-profile read, write and target resolution; a journey in `e2e/dashboard-operator-walk.spec.ts`.
+A folder's ⋯ menu offers **Pin folder** or **Unpin folder**. Its chip (`data-kind="folder"`) sits in
+the same strip, with Play and Out as D2 says for its mode. A removed folder greys its chip.
 
-### AC-3: A button with a missing or illegal target is greyed, says why and sends nothing
+Scenarios: a pinned All together folder of three graphics airs all three with Play and takes them
+off with Out while a cue elsewhere stays selected; a One-by-one folder's chip offers Out only.
+Check layer: the Node test of AC-1 extended to folders; a journey in `e2e/playout-folders.spec.ts`.
 
-Deleting the cue, folder or graphic a button points at, or a graphic state where the control is
-not legal, greys the button with one line; pressing it adds no row to the log. Check layer: a Node
-test of target resolution over each case.
+### AC-3: A pinned live-controls block takes its own graphic off
 
-### AC-4: The surface is the same on the hosted control page and the exported controller
+Each pinned block (`live-block`, with its existing `data-graphic`) has a compact **Out** in its
+header (`live-block-out`), enabled while that graphic is live and greyed otherwise. Pressing it takes
+that graphic off (graphicVerbs.ts `clearOne`) and leaves the selection where it was.
 
-A published production shows the same buttons in the same order on the hosted control page and
-in the exported production controller, with the same greying. Check layer: a journey in
-`e2e/hosted-control.spec.ts`; a Node test of the controller export.
+Scenarios: the scorebug pinned and live, a player strap selected: Out on the block takes the
+scorebug off and the strap is still selected; with the scorebug off, the block's Out is greyed.
+Check layer: a journey in `e2e/dashboard-operator-walk.spec.ts`.
 
-### AC-5: An agent creates a surface from a brief
+### AC-4: Typing finds any cue, and Enter selects it without airing it
 
-`noacg save --production` with a surface, and a pack carrying one, install a production whose
-surface matches it; a surface
-naming an unknown cue, folder or control is refused by `noacg validate` with the name; `noacg
-inspect` prints the surface. The skill contract has one rule on when to propose one. Check layer:
-Node tests of the CLI and the pack install; the recurring novel-brief benchmark gains one brief
-with unordered moments.
+A find box (`rundown-find`) sits at the head of the rundown. `/` or Ctrl+K, with focus outside a
+text field, focuses it; both keys go into src/components/playoutKeys.ts, the one keymap. That makes
+`/` a reserved key for cue shortcuts; a production that already saved `/` as a cue's shortcut keeps
+it firing that cue, and there only Ctrl+K opens the find. Typing filters the rows to those whose
+label, field summary, note or folder name contains every typed word, case- and accent-insensitive,
+including cues inside collapsed folders (shown open while filtering, their stored state unchanged).
+Matching rows carry `rundown-find-match`; the first is active (`aria-current="true"`) and Up and
+Down move the active match. Enter selects the active match (preview only, never airs), closes the
+filter, scrolls the list to it and returns focus to the rundown, so Space takes it. Escape clears
+the filter and restores the previous selection and scroll. Auto-follow pauses while the filter is
+open.
 
-### AC-6: The page knows each on-air graphic's place
+Scenarios: on the 60-cue election, `/`, "aino example", four Downs and Enter select the fifth Aino
+Example and nothing airs; Space then takes it. A cue in a collapsed folder is found and the folder
+stays collapsed after Escape. Typing in a cue's field never opens the find.
+Check layer: a Node test of the matching rule if it is pure, else a blank-page browser spec; a
+journey in `e2e/playout-folders.spec.ts`.
 
-For every graphic on air the page holds its zone and measured box, and PROGRAM can show the boxes
-as outlines on request. A graphic with no stable box (a running ticker) says so and is treated as
-its whole zone. Check layer: a Node test over catalog fixtures; a blank-page browser spec for the
-measurement.
+### AC-5: Opening or closing a folder is personal and writes nothing
 
-### AC-7: PREVIEW warns before a Take that would cover an on-air graphic
+Folder collapse moves out of the shared show into per-browser storage keyed by production, beside
+the panel sizes. Toggling a folder does not save the production, does not change what a teammate or
+another tab sees, and survives a reload in the same browser. A production whose stored folders carry
+`collapsed` is read once as the starting state for a browser with no record of its own; the field is
+no longer written (additive change, no version bump).
 
-Selecting a cue whose box overlaps a graphic on air on another layer names that graphic on
-PREVIEW; Take still works. No warning when nothing overlaps. Check layer: a journey in
-`e2e/dashboard-operator-walk.spec.ts`.
+Scenarios: collapse a folder, reload: still collapsed, and no production write was made. A second
+browser context on the same production sees the folder as it was stored.
+Check layer: a Node test of the storage read and the starting state; a journey in
+`e2e/playout-folders.spec.ts`.
 
-### AC-8: Graphics taken into a stacking zone share it in a row
+### AC-6: An agent hands over a show with its folders and pins
 
-In a zone set to stack, three lower thirds taken one after another air one above the other, none
-covering another, on PROGRAM and on the output; taking one out closes the gap at the next Take, not
-mid-air. In a zone set to replace, today's behaviour holds. Output and exports carry the offset as
-playout adjustments already do. Check layer: a Node test of the stacking rule; a journey in
-`e2e/dashboard-operator-walk.spec.ts` for the three-in-a-row case.
+`noacg save --production` with `--rundown`, `noacg pack`, and the MCP save and pack verbs accept
+optional `folders` (`{ name, cues: [cue labels], mode? }`) and `pins` (`{ cue: label }` or
+`{ folder: name }`) beside the rundown, as additive optional pack fields. A label or folder name that
+matches nothing, or matches more than one, is refused, naming it (and both matches). `noacg validate`
+says the same and `noacg inspect` prints both. A production installed from such a pack opens with
+its folders and pins.
 
-## Open questions for the owner
+Scenarios: a pack with two folders and three pins installs and opens with them; a pin naming a
+missing cue is refused by name before anything is saved; a pin naming a label two cues share is
+refused naming both.
+Check layer: Node tests in cli/test (save, pack, the MCP verbs, refusals) and of the pack install
+(src/packs/graphicsPack.ts); AC-1's journey covers the second operator.
 
-1. **Where does the surface sit on the page?** Recommendation: a SURFACE region beside the
-   rundown that the operator can collapse, not a tab, so prepared moments and the next cue are
-   both one press away. If you want it to replace the rundown for shows that have one, AC-2 adds
-   a per-production choice and the review (AC-1) measures both.
-2. **What is the default when two graphics are taken into the same zone?** Recommendation: stack
-   for the lower and upper bands, replace elsewhere, changeable per zone. If you prefer replace
-   everywhere until set, AC-8 is opt-in and the agent sets it in the pack.
-3. **Should a surface button be able to set field values, not only take a saved cue?**
-   Recommendation: no; a button takes a cue, and a moment with its own words is a cue. That keeps
-   one place for values and no second cue system. If yes, D1 and AC-2 add a button that carries
-   values, and AC-3 must check them against the graphic's fields.
+### AC-7: The exported controller carries the pin strip where its targets work there
+
+The exported production controller (src/export/showExport.ts, which already bakes pinned graphics,
+`pinnedFor` ~455) draws the same strip, in the same order, for pinned graphic cues it can air. Pins
+it cannot honour there (folders, which do not travel, and live candidate cues, which it excludes,
+showExport.ts 419-426) are left out and said once under the strip, never redirected. Companion keeps
+its own targets; this changes nothing there.
+
+Scenarios: a production with a pinned cue, a pinned folder and a pinned live candidate cue exports
+a controller whose strip holds the cue alone and says the other two are left out; Play and Out on it
+air and clear the cue.
+Check layer: a Node test of the export's pin list; a journey in `e2e/exports.spec.ts`.
+
+### AC-8: The after receipt is measured and the dashboard gate is read
+
+With AC-1 to AC-5 landed, the walkthroughs run unchanged on main and their receipt is committed
+beside the baseline with a short comparison per task, and the gate below is read from it: open or
+not open, with the numbers. Gate 1 reads the receipt's strip-capacity probe (16 election cues pinned,
+Take, Out and the strip checked against the fold at 1366x768) and each show's count of one-press
+moments outside the order; gate 2 needs a prototype only if gate 1 is not met and the owner asks
+for one.
+
+Scenarios: the after receipt shows, per task, presses, moves, scrolls, the estimate and slips
+beside the baseline's, and states the gate's reading in one line.
+Check layer: the receipt itself, read by the owner; no automated check.
+
+## Measure
+
+`e2e/walkthroughs/control-walkthroughs.ts`, run through the job queue with its own config
+(e2e/walkthroughs/walkthrough.config.ts), outside every blocking suite:
+
+```sh
+npm run queue -- "npx playwright test --config=e2e/walkthroughs/walkthrough.config.ts" --cap 12
+```
+
+It builds three shows the way an operator receives them: a routine rundown (Evening News, 18 cues,
+a pack), an election night (60 cues and 120 candidates, a pack; 63 candidates in no cue) and a sports
+show (a pinned scorebug with live controls, player straps, sponsor, halftime; built from the
+catalog). Each is run at 1366x768 and 1920x1080 by the operator who set it up (keyboard, the
+shortcuts they gave) and by a second operator who opens it cold and uses what is on screen. Each task
+starts from a prepared state and counts presses, pointer moves and travel, wheel scrolls,
+decisions, the scripted wall clock from the request to the right graphic up on PROGRAM, the way back
+to the planned rundown, and slips (a selection or prepared edit lost or changed). A keystroke-level
+estimate of a person's time is computed from the counts (the constants are in
+e2e/walkthroughs/_operator.ts). The receipt also says which essential controls fit above the fold at each size
+with nothing scrolled, how many rundown rows are in view, and, for the gate, how a strip of 16
+pinned election cues sits against the fold at each size. It writes
+`walkthrough-output/receipt.md` and `.json`; a step commits them to this folder's `evidence/`.
+
+Limits, said in every receipt: nobody was timed (the estimate stands in), the second operator scrolls
+toward a target as if they knew the direction (a lower bound on hunting), a native drop-down's
+scrolling is modelled at five options a notch, and the page is the offline build without a
+published output.
+
+## Dashboard gate (paper only)
+
+Principles, should a dashboard ever be built:
+
+- It is another view of the same production, built only from phase A's pins (cue, folder, graphic
+  live control) by stable id. One action dispatch and one live state; a broken target is greyed and
+  never redirected.
+- The arrangement belongs to the show; whether an operator looks at the dashboard or the page is
+  personal.
+- It opens locked, in an operate mode; arranging is a deliberate switch.
+- An operator can inspect and repair it in the studio without Claude Code or Codex.
+- No macros, scripting or free layout.
+
+The gate: a dashboard build is opened only if, after phase A, either holds:
+
+1. **Too many triggers for the strip.** A demanding show (the election or the sports walkthrough, or
+   a show the owner names) needs more than 15 one-press triggers at once, and its pin strip with
+   them pushes Take, Out or the strip itself below the fold at 1366x768.
+2. **A measured gain.** A throwaway prototype of the dashboard, measured with the same walkthroughs
+   against the after receipt (AC-8), shows at least 25% less estimated time on two demanding
+   workflows, in two runs in a row, with no more slips.
+
+The prototype is a measurement, not a product: it is not merged. Until one of the two holds, the
+dashboard stays on paper.
+
+## Follow-ups, only if the after receipt shows the need
+
+- Searchable candidate and data-row pickers, and airing a candidate in no cue without rewriting a
+  planned cue (the baseline's election tasks 3 and 4).
+- Showing the production's intended Space behaviour to a relief operator (Space is a per-device
+  preference, src/model/prefs.ts 37-42).
+
+## Evidence
+
+- evidence/walkthrough-baseline-2026-12-14.md and .json: the BEFORE receipt, product code as on main
+  at 8b2836363 (the receipt's revision differs only in this spec, the script and its config), all
+  runs green.
+
+## Phase notes
+
+(Each phase A pull request adds what the next step must allow for here.)
