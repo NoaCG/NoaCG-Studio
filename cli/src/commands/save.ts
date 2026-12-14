@@ -121,14 +121,15 @@ export function notLoggedIn(origin: string): string {
 export function saveArgsProblem(
   inputs: string[],
   opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder'>,
-  names = { name: '--name', production: '--production', layer: '--layer' },
+  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
   if (opts.replace !== undefined) {
-    if (!isUuid(opts.replace.trim())) return '--replace needs the id of the library graphic to save a new version of (the id an earlier save printed).';
-    if (inputs.length > 1) return '--replace saves one graphic as a new version; give one package.';
-    if (opts.production) return '--replace updates the productions that already use the graphic; it does not take --production.';
-    if (opts.name || opts.folder) return '--replace keeps the graphic\'s name and folder in the library; leave out --name and --folder.';
+    const replace = names.replace;
+    if (!isUuid(opts.replace.trim())) return `${replace} needs the id of the library graphic to save a new version of (the id an earlier save printed).`;
+    if (inputs.length > 1) return `${replace} saves one graphic as a new version; give one package.`;
+    if (opts.production) return `${replace} updates the productions that already use the graphic; it does not take ${names.production}.`;
+    if (opts.name || opts.folder) return `${replace} keeps the graphic's name and folder in the library; leave out ${names.name} and ${names.folder}.`;
   }
   if (inputs.length > MAX_SET_GRAPHICS) return `save takes at most ${MAX_SET_GRAPHICS} graphics in one delivery; save the rest in another.`;
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;

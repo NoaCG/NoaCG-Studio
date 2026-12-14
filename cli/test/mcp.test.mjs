@@ -97,6 +97,7 @@ const EXPECTED_ARGUMENTS = {
   folder: ['save'],
   rundown: ['save', 'pack'],
   production: ['save'],
+  replace: ['save'],
   share: ['pack'],
 };
 
@@ -226,6 +227,20 @@ test('save takes one "path" or several "paths" as one delivery, and refuses a mi
     const unkeyed = await call(client, { command: 'save', paths: ['a', 'b'] });
     assert.equal(unkeyed.isError, true);
     assert.match(unkeyed.content[0].text, /noacg login/);
+  });
+});
+
+test('save "replace" is refused as the terminal refuses --replace, in the tool\'s words, before any browser (#3459)', async () => {
+  const GRAPHIC = '2d9e5f60-7182-4c93-8db4-c5d6e7f8091a';
+  await withServer(async (client) => {
+    const named = await call(client, { command: 'save', path: 'a', replace: 'Strap' });
+    assert.equal(named.isError, true);
+    assert.match(named.content[0].text, /^"replace" needs the id of the library graphic/);
+    const withProduction = await call(client, { command: 'save', path: 'a', replace: GRAPHIC, production: 'Evening' });
+    assert.equal(withProduction.isError, true);
+    assert.match(withProduction.content[0].text, /it does not take "production"\./);
+    const several = await call(client, { command: 'save', paths: ['a', 'b'], replace: GRAPHIC });
+    assert.match(several.content[0].text, /give one package/);
   });
 });
 
