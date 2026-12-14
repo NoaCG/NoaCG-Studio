@@ -98,6 +98,7 @@ import { MESSAGE_SHEET_STARTER, messageSheetId } from '../../audience/sheetMessa
 import { parseSheetLink } from '../../control/sheetSource';
 import { uuid } from '../../model/id';
 import {
+  drawsScores,
   pollFieldMap,
   rememberedResultTarget,
   resultDestinationOf,
@@ -307,6 +308,11 @@ function DesignPicker({ kind, items, busy, onPick, onCancel }: { kind: PickerKin
       </button>
     </div>
   );
+}
+
+/** Whether a remembered results graphic draws no counts (#3426), marked as the picker marks it. */
+function noScoresOn(show: Show, on: { graphicId: string } | null): boolean {
+  return !!on && drawsScores(show.graphics.find((g) => g.id === on.graphicId)?.template.html) === false;
 }
 
 /** A stable number per Blob, so a replaced Blob logo of the same size still reads as a change. */
@@ -2177,6 +2183,7 @@ export default function ProductionAudienceWorkspace({
    *  to choose), or Change. */
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
+  const resultItems = useMemo(() => pickerItems(show, library, 'results'), [show, library]);
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2426,6 +2433,11 @@ export default function ProductionAudienceWorkspace({
                       data-testid="audience-round-stage"
                     >
                       {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
+                      {noScoresOn(show, resultDestinationOf(show, selected.id)) && (
+                        <span className="pd-aud-noscores" data-testid="result-no-scores">
+                          No scores
+                        </span>
+                      )}
                     </button>
                     {(resultTarget || resultDestinationOf(show, selected.id)) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
@@ -2484,7 +2496,7 @@ export default function ProductionAudienceWorkspace({
                   {choosingResult === selected.id && (
                     <DesignPicker
                       kind="results"
-                      items={pickerItems(show, library, 'results')}
+                      items={resultItems}
                       busy={busy}
                       onPick={(on) => void addResults(selected, on)}
                       onCancel={() => setChoosingResult(null)}

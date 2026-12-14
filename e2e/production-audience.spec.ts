@@ -670,6 +670,10 @@ test('Add results marks the question card that shows no scores before the operat
   // Still a destination: it shows the question and its options (and, since #3422, the link).
   await card.click();
   await expect(audience.getByTestId('audience-note').filter({ hasText: /✓.*result cue on “Question card”/ })).toBeVisible();
+  // Remembered, the next press goes straight there: the button carries the same mark.
+  await addQuestion(audience, 'choice', 'Which side?', ['Up', 'Down']);
+  await expect(audience.getByTestId('audience-round-stage')).toContainText('on Question card');
+  await expect(audience.getByTestId('audience-round-stage').getByTestId('result-no-scores')).toHaveText('No scores');
 });
 
 test('a second operator tab updates the same result cue; a graphic without the fields gets a new cue (AC-9)', async ({ page }) => {
