@@ -74,8 +74,8 @@ import { airWhenSettled } from './catchUp';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
-import { createCheckin, outputProgram, outputSessionId, watchHost } from './checkin';
-import { createVersionCheck, type VersionCheck } from './versionCheck';
+import { PARKED_BEAT_MS, createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
+import { CHECK_EVERY_MS, createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedInParts, readPublishedOffThread } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
@@ -525,6 +525,9 @@ async function boot(): Promise<void> {
       for (const peer of peers) if (peer.kind === 'operator' && peer.surface === 'production' && peer.prep) preparer.request(peer.prep);
     },
     onStatus: (status) => {
+      // Off the live topic, a parked output's version check goes back to every 30 s at once: a
+      // page's prepare request can no longer reach it (below, and ./checkin.ts).
+      if (presenceStatus === 'joined' && status !== 'joined' && versionCheck) versionCheck.poke();
       presenceStatus = status;
       dbg(
         'presence',
@@ -770,6 +773,13 @@ async function boot(): Promise<void> {
   // ── THE OUTPUT'S OWN CHECK OF THE PUBLISHED VERSION (live-publishing G3 section 6): after the boot
   // recovery, every 30 s, on a rejoin and when the browser is back online, with no page needed. ──
   let versionCheck: VersionCheck | null = null;
+  /** The check-in's pace (./checkin.ts): set once the beats start, at the end of the boot. */
+  let pace: CheckinPace | null = null;
+  /** A row the live follow delivered (either road, either log): a command wakes a parked output.
+   *  The boot catch-up's rows are history and do not count. */
+  const heard = (t: unknown) => {
+    if (pace && wakesOutput(t)) pace.commanded();
+  };
   void recovered.then(() => {
     if (OLD_BUILD_FOR_SPECS) return;
     versionCheck = createVersionCheck({
@@ -786,6 +796,10 @@ async function boot(): Promise<void> {
       },
       current: () => preparer.version(),
       request: (ver) => preparer.request({ id: `v${ver.n}-${ver.h}-${Date.now()}`, n: ver.n, h: ver.h }),
+      // A parked output asks every 5 minutes, but only while it is on the live topic: there a
+      // publish reaches it as the production page's prepare request (onPeers above), and off it
+      // this check is its only way to hear of one.
+      periodMs: () => (pace && pace.parked() && presenceStatus === 'joined' ? PARKED_BEAT_MS : CHECK_EVERY_MS),
     });
   });
   window.addEventListener('online', () => {
@@ -2159,6 +2173,7 @@ async function boot(): Promise<void> {
         if (replayed && rows.length) stage.setSoundQuiet(true);
         // History the boot catch-up left unread (control/ografRecovery.ts `bootGap`).
         const { readPast, mark } = gap.batch(rows, replayed);
+        for (const row of rows) heard(row.msg.t);
         for (const row of rows) {
           if (readPast.has(row)) apply(row, 'tail', true, false);
           else apply(row, replayed ? 'tail' : 'log', !quiet?.has(row.seq));
@@ -2224,6 +2239,7 @@ async function boot(): Promise<void> {
         return rows;
       },
       onRow: (row) => {
+        heard(row.msg.t);
         const read = fromTail.get(row);
         if (read && !read.counted) {
           read.counted = true;
@@ -2238,7 +2254,10 @@ async function boot(): Promise<void> {
       // THE FAST ROAD, on the surface it matters most for: the audience's picture. Every command
       // here also arrives as a durable row a few hundred milliseconds later, and `applyCommand`
       // drops whichever copy is second.
-      onCommand: (items) => items.forEach((item) => applyCommand(item.graphic, item.msg, undefined, 'fast')),
+      onCommand: (items) => items.forEach((item) => {
+        heard(item.msg.t);
+        applyCommand(item.graphic, item.msg, undefined, 'fast');
+      }),
       // THE FAST ROAD, on the debug overlay, because it is the only place its absence can be seen.
       // A command channel that never joins costs no correctness - every command still arrives as a
       // durable row - so nothing goes red and air simply goes back to being a few hundred
@@ -2254,7 +2273,8 @@ async function boot(): Promise<void> {
   }
 
   // ── Heartbeat: operator surfaces read output_seen_at staleness as "renderer connected". With
-  // migration 0140 the same call carries this page's session and what its host says (./checkin.ts). ──
+  // migration 0140 the same call carries this page's session and what its host says, every minute,
+  // or every 5 minutes once no command has reached it for 24 hours (./checkin.ts). ──
   const session = outputSessionId();
   const program = outputProgram();
   const beat = createCheckin({
@@ -2262,8 +2282,25 @@ async function boot(): Promise<void> {
     checkin: (info) => controlOutputCheckin(outputSlug, session, info),
     seen: () => controlOutputSeen(outputSlug),
   });
-  void beat();
-  setInterval(() => void beat(), 60_000);
+  pace = createCheckinPace({
+    now: () => Date.now(),
+    setTimer: (ms, run) => {
+      const t = setTimeout(run, ms);
+      return () => clearTimeout(t);
+    },
+    beat,
+    storage: (() => {
+      try {
+        return window.sessionStorage;
+      } catch {
+        return null;
+      }
+    })(),
+    since: keptActivity(Date.now()),
+    woke: () => {
+      if (versionCheck) versionCheck.poke();
+    },
+  });
 }
 
 void boot();

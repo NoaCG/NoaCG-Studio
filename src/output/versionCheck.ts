@@ -24,6 +24,8 @@ export interface VersionCheckIo {
   current(): VersionStamp | null;
   /** Prepare this version. */
   request(ver: VersionStamp): void;
+  /** The period between two checks now; CHECK_EVERY_MS when left out (a parked output's is longer). */
+  periodMs?: () => number;
 }
 
 export const CHECK_EVERY_MS = 30_000;
@@ -44,7 +46,7 @@ export function createVersionCheck(io: VersionCheckIo): VersionCheck {
 
   const arm = () => {
     if (periodic) periodic();
-    periodic = io.setTimer(CHECK_EVERY_MS, () => {
+    periodic = io.setTimer(io.periodMs ? io.periodMs() : CHECK_EVERY_MS, () => {
       periodic = null;
       check(0);
     });

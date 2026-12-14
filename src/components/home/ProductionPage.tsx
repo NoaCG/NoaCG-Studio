@@ -1255,9 +1255,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     [markWaits, poses],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
-  /** When this page last heard a command on the production, either road, any sender: an output
-   *  with none for 24 hours beats every 5 minutes, so the heartbeat line allows that until then. */
-  const commandHeardAtRef = useRef<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const hostedSlug = show?.hostedSlug ?? null;
   // Another production, or the same one published or unpublished: the last answer was not its.
@@ -1546,7 +1543,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     presence: livePresence,
     seenAt: outputSeenAt,
     heartbeatLive: true,
-    commandHeardAt: commandHeardAtRef.current,
     known: !!show?.outputOpenedAt,
     now,
     published: publishedVer,
@@ -1762,7 +1758,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const cueShareRef = useRef<CueShare | null>(null);
   const hearCommand = useCallback(
     (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
-      if (items.length > 0) commandHeardAtRef.current = Date.now();
       const settle = sendDebts.current.heard(items);
       if (settle) {
         setNote(settle);

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_RETRY_BEATS, FAILED_RETRY_BEATS, NORMAL_BEAT_MS, OBS_ANSWER_MS, PARKED_BEAT_MS, PARK_AFTER_MS, createCheckin, createCheckinPace, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
+const { ABSENT_RETRY_BEATS, BEAT_CAP_MS, FAILED_RETRY_BEATS, NORMAL_BEAT_MS, OBS_ANSWER_MS, PARKED_BEAT_MS, PARK_AFTER_MS, createCheckin, createCheckinPace, keptActivity, wakesOutput, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.287 OBS/33.0.3 Safari/537.36';
@@ -248,31 +248,36 @@ test('a beat never throws, whatever fails under it', async () => {
   await createCheckin({ info: () => { throw new Error('sync'); }, checkin: boom, seen: boom })();
 });
 
-test('a beat says whether it reached the server', async () => {
+test('a beat says whether it did a check-in\'s whole work', async () => {
   const io = (checkin, seen) => ({ info: async () => INFO, checkin: async () => checkin, seen: async () => seen });
   assert.equal(await createCheckin(io('ok', false))(), true);
+  // A server without the new call has no session row to keep: the old heartbeat is the whole work.
   assert.equal(await createCheckin(io('absent', true))(), true);
-  assert.equal(await createCheckin(io('failed', false))(), false);
+  assert.equal(await createCheckin(io('absent', false))(), false);
+  // The old heartbeat standing in after a failure leaves the session row unwritten: a miss.
+  const failing = createCheckin(io('failed', true));
+  assert.equal(await failing(), false);
+  assert.equal(await failing(), false);
   assert.equal(await createCheckin({ info: async () => INFO, checkin: async () => { throw new Error('x'); }, seen: async () => true })(), false);
 });
 
-/** A fake clock with one timer at a time, as the pace keeps. */
+/** A fake clock: timers fire in order as it moves on, and each beat settles in between. */
 function fakeClock() {
   let now = 0;
   let timers = [];
-  const clock = {
+  let order = 0;
+  return {
     now: () => now,
     setTimer: (ms, run) => {
-      const t = { at: now + ms, run };
+      const t = { at: now + ms, n: order++, run };
       timers.push(t);
       return () => { timers = timers.filter((x) => x !== t); };
     },
-    /** Moves the clock on, firing each timer due on the way, and lets each beat settle. */
     async advance(ms) {
       const end = now + ms;
       for (;;) {
-        await new Promise((r) => setImmediate(r));
-        timers.sort((a, b) => a.at - b.at);
+        for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+        timers.sort((a, b) => a.at - b.at || a.n - b.n);
         const t = timers[0];
         if (!t || t.at > end) break;
         timers.shift();
@@ -280,21 +285,26 @@ function fakeClock() {
         t.run();
       }
       now = end;
-      await new Promise((r) => setImmediate(r));
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
     },
+    /** Timers other than the beat's cap. */
     pending: () => timers.length,
   };
-  return clock;
 }
 
-const SHORT = { normalMs: 100, parkedMs: 500, parkAfterMs: 1_000 };
+const SHORT = { normalMs: 100, parkedMs: 500, parkAfterMs: 1_000, capMs: 40 };
+const paced = (clock, extra = {}) => {
+  const beats = [];
+  const pace = createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return true; }, ...extra });
+  return { beats, pace };
+};
 
 test('an output idle past the threshold checks in at the slow pace, and its first command puts it back at once', async () => {
   const clock = fakeClock();
-  const beats = [];
-  const pace = createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return true; } });
+  let woke = 0;
+  const { beats, pace } = paced(clock, { woke: () => { woke += 1; } });
   await clock.advance(0);
-  // One beat at load, then every normal interval while commands are recent.
+  // One beat at load, then every normal interval while the load is recent.
   assert.deepEqual(beats, [0]);
   await clock.advance(1_000);
   assert.deepEqual(beats, [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1_000]);
@@ -302,49 +312,75 @@ test('an output idle past the threshold checks in at the slow pace, and its firs
   // Parked: the slow pace.
   await clock.advance(1_000);
   assert.deepEqual(beats.slice(11), [1_500, 2_000]);
-  // A command: a beat now, not at the next slow tick, and the normal pace after it.
+  // A command: no beat inside the command's own call, one in the next task, then the normal pace.
   await clock.advance(120);
   pace.commanded();
+  assert.equal(beats.length, 13, 'the wake beat never runs inside the command');
   assert.equal(pace.parked(), false);
   await clock.advance(0);
   assert.deepEqual(beats.slice(13), [2_120]);
+  assert.equal(woke, 1);
   await clock.advance(300);
   assert.deepEqual(beats.slice(14), [2_220, 2_320, 2_420]);
-  // One timer at a time, whatever happened.
+  // One beat timer at a time, whatever happened.
   assert.equal(clock.pending(), 1);
 });
 
 test('commands while the output is awake add no beats, and keep it awake', async () => {
   const clock = fakeClock();
-  const beats = [];
-  const pace = createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return true; } });
+  let woke = 0;
+  const { beats, pace } = paced(clock, { woke: () => { woke += 1; } });
   for (let i = 0; i < 30; i++) {
     await clock.advance(90);
     pace.commanded();
   }
-  // 2,700 ms of commands every 90 ms: the normal pace only, never parked.
+  // 2,700 ms with a command every 90 ms: the normal pace only, never parked.
   assert.equal(beats.length, 28);
   assert.ok(beats.every((at, i) => at === i * 100));
   assert.equal(pace.parked(), false);
+  assert.equal(woke, 0);
 });
 
-test('a parked beat that does not land is tried again at the normal pace', async () => {
+test('a parked beat that misses, throws or never answers is tried again at the normal pace', async () => {
   const clock = fakeClock();
   const beats = [];
-  const answers = [];
-  createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat: async () => { beats.push(clock.now()); return answers.length ? answers.shift() : true; } });
+  const answers = new Map([[1_500, 'miss'], [2_100, 'throw'], [2_700, 'hang']]);
+  createCheckinPace({
+    ...SHORT, now: clock.now, setTimer: clock.setTimer,
+    beat: () => {
+      beats.push(clock.now());
+      const a = answers.get(clock.now());
+      if (a === 'throw') throw new Error('sync');
+      if (a === 'hang') return new Promise(() => {});
+      return Promise.resolve(a !== 'miss');
+    },
+  });
   await clock.advance(1_000);
   assert.equal(beats.at(-1), 1_000);
-  // The next slow beat (1,500) misses: the one after comes a normal interval later, then slow again.
-  answers.push(false);
+  await clock.advance(2_400);
+  // 1,500 misses: 1,600. 2,100 throws: 2,200. 2,700 never answers: counted missed at the cap (2,740),
+  // tried again a normal interval on (2,840), then slow again.
+  assert.deepEqual(beats.slice(11), [1_500, 1_600, 2_100, 2_200, 2_700, 2_840, 3_340]);
+});
+
+test('a parked output whose check-in fails beats at the normal pace until the check-in is back', async () => {
+  const clock = fakeClock();
+  const calls = [];
+  let server = 'ok';
+  const beat = createCheckin({
+    info: async () => INFO,
+    checkin: async () => { calls.push(['checkin', clock.now()]); return server; },
+    seen: async () => { calls.push(['seen', clock.now()]); return true; },
+  });
+  createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat });
+  await clock.advance(1_000);
+  server = 'failed';
+  calls.length = 0;
   await clock.advance(1_200);
-  assert.deepEqual(beats.slice(-3), [1_500, 1_600, 2_100]);
-  // A beat that throws is a miss too.
-  const thrown = [];
-  const c2 = fakeClock();
-  createCheckinPace({ ...SHORT, now: c2.now, setTimer: c2.setTimer, beat: () => { thrown.push(c2.now()); if (c2.now() === 1_500) throw new Error('sync'); return Promise.resolve(true); } });
-  await c2.advance(1_700);
-  assert.deepEqual(thrown.slice(-3), [1_000, 1_500, 1_600]);
+  // The session row is written only by the check-in: from the failure at 1,500 it is tried again
+  // FAILED_RETRY_BEATS normal beats on, never five slow ones.
+  const checkins = calls.filter(([k]) => k === 'checkin').map(([, at]) => at);
+  assert.deepEqual(checkins.slice(0, 2), [1_500, 1_500 + FAILED_RETRY_BEATS * 100]);
 });
 
 test('a command during a parked beat beats again as soon as that one ends', async () => {
@@ -352,7 +388,7 @@ test('a command during a parked beat beats again as soon as that one ends', asyn
   const beats = [];
   let release = null;
   const pace = createCheckinPace({
-    ...SHORT, now: clock.now, setTimer: clock.setTimer,
+    ...SHORT, capMs: 1_000, now: clock.now, setTimer: clock.setTimer,
     beat: () => { beats.push(clock.now()); return clock.now() === 1_500 ? new Promise((r) => { release = r; }) : Promise.resolve(true); },
   });
   await clock.advance(1_500);
@@ -366,41 +402,52 @@ test('a command during a parked beat beats again as soon as that one ends', asyn
   assert.deepEqual(beats.slice(-2), [1_500, 1_510]);
 });
 
+test('the time of the last command is carried across the page\'s own reload, never into another page', async () => {
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  // A new page counts from its load and keeps that.
+  assert.equal(keptActivity(1_000, storage, true), 1_000);
+  // A command two minutes later is kept.
+  const clock = fakeClock();
+  await clock.advance(121_000);
+  const pace = createCheckinPace({ now: clock.now, setTimer: clock.setTimer, beat: async () => true, storage, since: 1_000 });
+  pace.commanded();
+  // Its reload, a day on: still counted from that command, so it is parked at once.
+  assert.equal(keptActivity(PARK_AFTER_MS + 200_000, storage, true), 121_000);
+  const reloaded = fakeClock();
+  await reloaded.advance(PARK_AFTER_MS + 200_000);
+  const after = createCheckinPace({ now: reloaded.now, setTimer: reloaded.setTimer, beat: async () => true, since: keptActivity(reloaded.now(), storage, true) });
+  assert.equal(after.parked(), true);
+  // A duplicated tab is no reload: it counts from its own load.
+  assert.equal(keptActivity(PARK_AFTER_MS + 300_000, storage, false), PARK_AFTER_MS + 300_000);
+  // A value from the future (a clock set back) or garbage is not believed.
+  store.set('noacg-output-activity', String(9e15));
+  assert.equal(keptActivity(5_000, storage, true), 5_000);
+  store.set('noacg-output-activity', 'x');
+  assert.equal(keptActivity(6_000, storage, true), 6_000);
+  // Storage that throws costs only the memory.
+  assert.equal(keptActivity(7_000, { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } }, true), 7_000);
+});
+
+test('what counts as a command: what operators, panels and data feeds send, not reports, status rows or pings', () => {
+  for (const t of ['play', 'stop', 'update', 'next', 'event', 'snap']) assert.equal(wakesOutput(t), true, t);
+  // A feed's row carries `src` and is an update like any other: it counts (the typed follow's retry
+  // rides the beat, migration 0142, and a feed's rows keep the output awake).
+  for (const t of ['live', 'cue', 'staged', 'ping', undefined, null, 'x']) assert.equal(wakesOutput(t), false, String(t));
+});
+
 test('the slow pace, with one missed call, stays inside every 10-minute window that reads the beat', async () => {
   const { QUIET_MINUTES } = await import('./db-push.mjs');
-  const { PARKED_FRESH_MS } = await import('../src/control/livePath.ts');
-  const worstSilence = PARKED_BEAT_MS + NORMAL_BEAT_MS;
+  const { OUTPUT_FRESH_MS, describeOutputHealth } = await import('../src/control/livePath.ts');
+  const worstSilence = PARKED_BEAT_MS + BEAT_CAP_MS + NORMAL_BEAT_MS;
   // The quiet window for migrations and the session row (0140) both allow 10 minutes.
   assert.equal(QUIET_MINUTES, 10);
   assert.ok(worstSilence < QUIET_MINUTES * 60_000);
-  assert.ok(worstSilence < 10 * 60_000, 'a session row continues across one missed call');
-  // The production page's line calls a slowed output connected across one slow interval.
-  assert.ok(PARKED_FRESH_MS > PARKED_BEAT_MS);
-  assert.equal(PARK_AFTER_MS, 24 * 60 * 60_000);
-});
-
-test('the production page allows the slow pace until it has heard a command, and only then the minute', async () => {
-  const { heartbeatFreshMs, describeOutputHealth, OUTPUT_FRESH_MS, PARKED_FRESH_MS, OUTPUT_PARK_AFTER_MS } = await import('../src/control/livePath.ts');
-  assert.equal(OUTPUT_PARK_AFTER_MS, PARK_AFTER_MS, 'the page and the output agree when an output parks');
+  // The production page calls a slowed output connected across one slow interval, never flickering.
+  assert.ok(OUTPUT_FRESH_MS > PARKED_BEAT_MS);
+  assert.ok(OUTPUT_FRESH_MS < 10 * 60_000);
   const now = Date.parse('2026-12-14T12:00:00Z');
-  assert.equal(heartbeatFreshMs(null, now), PARKED_FRESH_MS);
-  // Just heard: its wake beat may not have been read yet.
-  assert.equal(heartbeatFreshMs(now - 10_000, now), PARKED_FRESH_MS);
-  assert.equal(heartbeatFreshMs(now - OUTPUT_FRESH_MS, now), OUTPUT_FRESH_MS);
-  assert.equal(heartbeatFreshMs(now - PARK_AFTER_MS + 1, now), OUTPUT_FRESH_MS);
-  assert.equal(heartbeatFreshMs(now - PARK_AFTER_MS, now), PARKED_FRESH_MS);
-  // A parked output last seen 4 minutes ago, on a page whose own Presence is down: connected, not
-  // flickering to "not answering" between its 5-minute beats.
-  const line = (seenAgo, heardAgo) => describeOutputHealth({
-    presence: 'down', peers: [], seenAt: new Date(now - seenAgo).toISOString(), heartbeatLive: true,
-    freshMs: heartbeatFreshMs(heardAgo === null ? null : now - heardAgo, now), now,
-  }).label;
-  assert.equal(line(4 * 60_000, null), '● output connected');
-  assert.equal(line(PARKED_BEAT_MS + NORMAL_BEAT_MS, null), '● output connected', 'one missed slow call still counts as connected');
-  assert.equal(line(8 * 60_000, null), '○ output not answering');
-  // A command heard two minutes ago: the output beats every minute, so 4 minutes is silence.
-  assert.equal(line(4 * 60_000, 2 * 60_000), '○ output not answering');
-  assert.equal(line(30_000, 2 * 60_000), '● output connected');
-  // Left out, the threshold is the minute's, as before.
-  assert.equal(describeOutputHealth({ presence: 'down', peers: [], seenAt: new Date(now - 4 * 60_000).toISOString(), heartbeatLive: true, now }).label, '○ output not answering');
+  const line = (ago) => describeOutputHealth({ presence: 'down', peers: [], seenAt: new Date(now - ago).toISOString(), heartbeatLive: true, now }).label;
+  assert.equal(line(PARKED_BEAT_MS - 1_000), '● output connected');
+  assert.equal(line(OUTPUT_FRESH_MS + 1_000), '○ output not answering');
 });

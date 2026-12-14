@@ -277,21 +277,29 @@ export const ABSENT_RETRY_BEATS = 60;
 /** Beats between two tries after the new call failed for any other reason. */
 export const FAILED_RETRY_BEATS = 5;
 
-/** One beat: the check-in, or the old heartbeat where the server has none. Never throws; resolves
- *  whether the beat reached the server (the pace below tries a missed parked beat again sooner). */
+/**
+ * One beat: the check-in, or the old heartbeat where the server has none. Never throws. Resolves
+ * whether the beat did a check-in's whole work: true for the new call, and for the old heartbeat on
+ * a server without it (there is no session row to keep); false for a miss and for the old heartbeat
+ * standing in after a failure, which leaves this page's session row unwritten. The pace below
+ * tries again at the normal pace after a false one.
+ */
 export function createCheckin(io: CheckinIo): () => Promise<boolean> {
   /** Beats still to send as the old heartbeat before the new call is tried again. */
   let oldBeats = 0;
+  /** Why the old heartbeat stands in: the server has no new call, or the new call failed. */
+  let absent = false;
   return async () => {
     try {
       if (oldBeats > 0) {
         oldBeats -= 1;
-        return await io.seen();
+        return (await io.seen()) && absent;
       }
       const answer = await io.checkin(await io.info());
       if (answer === 'ok') return true;
-      oldBeats = (answer === 'absent' ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;
-      return await io.seen();
+      absent = answer === 'absent';
+      oldBeats = (absent ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;
+      return (await io.seen()) && absent;
     } catch {
       // a beat that fails is a beat missed, as it always was
       return false;
@@ -301,35 +309,72 @@ export function createCheckin(io: CheckinIo): () => Promise<boolean> {
 
 // ── THE PACE: A PARKED OUTPUT CHECKS IN LESS OFTEN (#3226) ─────────────────────────────────────
 //
-// An output that has received no command for PARK_AFTER_MS (24 h, counted from its load or its last
-// command) checks in every PARKED_BEAT_MS (5 min) instead of every NORMAL_BEAT_MS (1 min). The first
-// command puts it back at once: it beats then and there, and every minute after. Only this timer
-// changes; commands reach the page exactly as before.
+// An output that has received no command for PARK_AFTER_MS (24 h) checks in every PARKED_BEAT_MS
+// (5 min) instead of every NORMAL_BEAT_MS (1 min). The first command puts it back at once: it beats
+// in the next task and every minute after. Only this timer changes; commands reach the page exactly
+// as before, and the wake beat is never run inside the command's own path.
+//
+// The 24 hours count from the page's load or its last command, and that time is carried across the
+// page's own reload (a new build, a refresh), as the session id is: a parked output reloads onto
+// each new build, and would otherwise never stay idle for 24 hours.
 //
 // Why 5 minutes and not longer: three readers of the beat allow 10 minutes of silence, the quiet
 // window for migrations (scripts/db-push.mjs QUIET_MINUTES), the session row (0140: a page silent
-// for over 10 minutes starts a new row) and the production page's heartbeat line (livePath.ts
-// PARKED_FRESH_MS). A parked beat that does not land is tried again at the normal pace, so one
-// missed call costs at most PARKED_BEAT_MS + NORMAL_BEAT_MS of silence, inside all three.
+// for over 10 minutes starts a new row), and the production page's heartbeat line (livePath.ts
+// OUTPUT_FRESH_MS, 7.5 min). A parked beat that misses is tried again at the normal pace, and a beat
+// that does not answer within BEAT_CAP_MS counts as missed, so one missed call costs at most
+// PARKED_BEAT_MS + NORMAL_BEAT_MS + BEAT_CAP_MS of silence, inside all three.
 
 export const NORMAL_BEAT_MS = 60_000;
 export const PARKED_BEAT_MS = 5 * 60_000;
 export const PARK_AFTER_MS = 24 * 60 * 60_000;
+/** A beat still out after this long counts as missed, so one that never settles cannot stop them. */
+export const BEAT_CAP_MS = 20_000;
+const ACTIVITY_KEY = 'noacg-output-activity';
+
+/** The page's last command or load, as kept across its own reload; `now` for a new page. */
+export function keptActivity(now: number, storage: Kept | null = sessionStore(), reloaded: boolean = pageReloaded()): number {
+  try {
+    const kept = storage && reloaded ? Number(storage.getItem(ACTIVITY_KEY)) : NaN;
+    if (kept > 0 && kept <= now) return kept;
+  } catch {
+    // no storage: counted from this load
+  }
+  try {
+    if (storage) storage.setItem(ACTIVITY_KEY, String(now));
+  } catch {
+    // nothing to keep it in
+  }
+  return now;
+}
+
+/** A row that counts as a command for the pace: what an operator, a panel or a data feed sends.
+ *  Outputs' own reports and the pages' status rows and pings are not. */
+export function wakesOutput(t: unknown): boolean {
+  return t === 'update' || t === 'play' || t === 'stop' || t === 'next' || t === 'event' || t === 'snap';
+}
 
 export interface PaceIo {
   now(): number;
   /** One timer; the answer cancels it. */
   setTimer(ms: number, run: () => void): () => void;
-  /** One beat; resolves whether it reached the server. */
+  /** One beat; resolves whether it did its whole work (`createCheckin`). */
   beat(): Promise<boolean>;
+  /** Where the last command's time is kept across a reload; none in the tests. */
+  storage?: Kept | null;
+  /** The page's last command or load (`keptActivity`); `now()` when left out. */
+  since?: number;
+  /** Told when a parked page wakes (the version check is asked at once). */
+  woke?: () => void;
   /** Shortened in the tests; the constants above otherwise. */
   normalMs?: number;
   parkedMs?: number;
   parkAfterMs?: number;
+  capMs?: number;
 }
 
 export interface CheckinPace {
-  /** A command reached this output: wakes a parked page at once. */
+  /** A command reached this output: wakes a parked page in the next task. */
   commanded(): void;
   /** Whether the page is parked now. */
   parked(): boolean;
@@ -340,10 +385,12 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
   const normalMs = io.normalMs || NORMAL_BEAT_MS;
   const parkedMs = io.parkedMs || PARKED_BEAT_MS;
   const parkAfterMs = io.parkAfterMs || PARK_AFTER_MS;
-  let lastActivity = io.now();
+  const capMs = io.capMs || BEAT_CAP_MS;
+  let lastActivity = typeof io.since === 'number' ? io.since : io.now();
   let cancel: (() => void) | null = null;
+  /** The beat out now, if one is: a later run waits for it rather than sending a second. */
   let beating = false;
-  /** Beat again as soon as the one running ends (a wake that came while it ran). */
+  /** Beat again as soon as the one out ends (a wake that came while it ran). */
   let owed = false;
   const parked = () => io.now() - lastActivity >= parkAfterMs;
   const arm = (ms: number) => {
@@ -363,31 +410,47 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
       cancel();
       cancel = null;
     }
-    let landed = false;
-    const next = () => {
+    let settled = false;
+    const finish = (landed: boolean) => {
+      if (settled) return;
+      settled = true;
+      stopCap();
       beating = false;
       if (owed) {
         owed = false;
         run();
         return;
       }
-      // A parked beat that did not land is tried again at the normal pace (room for one miss).
       arm(parked() && landed ? parkedMs : normalMs);
     };
+    const stopCap = io.setTimer(capMs, () => finish(false));
     let pending: Promise<boolean>;
     try {
       pending = io.beat();
     } catch {
       pending = Promise.resolve(false);
     }
-    pending.then((ok) => { landed = ok === true; }, () => { landed = false; }).then(next, next);
+    pending.then((ok) => finish(ok === true), () => finish(false));
   };
   run();
   return {
     commanded: () => {
       const wasParked = parked();
-      lastActivity = io.now();
-      if (wasParked) run();
+      const at = io.now();
+      // Kept at most once a minute: a burst of commands writes it once.
+      const keep = at - lastActivity >= normalMs || wasParked;
+      lastActivity = at;
+      try {
+        if (keep && io.storage) io.storage.setItem(ACTIVITY_KEY, String(at));
+      } catch {
+        // nothing to keep it in; this page still knows
+      }
+      if (!wasParked) return;
+      // In the next task, never inside the command being applied (nothing here reaches the picture).
+      io.setTimer(0, () => {
+        run();
+        if (io.woke) io.woke();
+      });
     },
     parked,
   };

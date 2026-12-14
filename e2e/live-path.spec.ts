@@ -101,8 +101,10 @@ test('one health line: Presence when joined, the heartbeat otherwise, and amber 
       // Beating after it left Presence, or never in it: on the web, not on the live channel.
       notLive: pick(describeOutputHealth({ presence: 'joined', peers: [], outputLeftAt: now - 60_000, seenAt: seen, heartbeatLive: true, now })),
       neverAnnounced: pick(describeOutputHealth({ presence: 'joined', peers: [], outputLeftAt: null, seenAt: seen, heartbeatLive: true, now })),
+      // A parked output beats every 5 minutes (#3226): 4 minutes of silence is still connected.
+      deskParked: pick(describeOutputHealth({ presence: 'off', peers: [], seenAt: new Date(now - 240_000).toISOString(), heartbeatLive: true, now })),
       deskFallback: pick(describeOutputHealth({ presence: 'down', peers: [], seenAt: seen, heartbeatLive: true, now })),
-      deskStale: pick(describeOutputHealth({ presence: 'off', peers: [], seenAt: new Date(now - 300_000).toISOString(), heartbeatLive: true, now })),
+      deskStale: pick(describeOutputHealth({ presence: 'off', peers: [], seenAt: new Date(now - 480_000).toISOString(), heartbeatLive: true, now })),
       deskNever: pick(describeOutputHealth({ presence: 'off', peers: [], seenAt: null, heartbeatLive: true, known: false, now })),
       hostedSnapshot: pick(describeOutputHealth({ presence: 'down', peers: [], seenAt: seen, heartbeatLive: false, seenReadAt: now, now })),
       // Ten minutes on, the snapshot still says what it said: it is judged when it was read.
@@ -117,6 +119,7 @@ test('one health line: Presence when joined, the heartbeat otherwise, and amber 
   expect(lines.notLive).toMatchObject({ tone: 'warn', label: '▲ output not on the live channel · commands may arrive up to 30 s late', source: 'heartbeat' });
   expect(lines.neverAnnounced).toMatchObject({ tone: 'warn', short: '▲ output · late' });
   expect(lines.deskFallback).toMatchObject({ tone: 'ok', label: '● output connected', source: 'heartbeat' });
+  expect(lines.deskParked).toMatchObject({ tone: 'ok', label: '● output connected' });
   expect(lines.deskStale).toMatchObject({ tone: 'idle', label: '○ output not answering' });
   expect(lines.deskNever).toMatchObject({ show: false });
   expect(lines.hostedSnapshot).toMatchObject({ tone: 'idle', label: '○ output seen when this page opened', source: 'heartbeat' });
