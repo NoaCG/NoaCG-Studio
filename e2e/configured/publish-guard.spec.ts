@@ -38,7 +38,7 @@
 // covers: supabase/migrations/0119_record_patches.sql, supabase/migrations/0120_publication_parts.sql
 // covers: src/backend/unitPatch.ts, src/backend/partialWrites.ts, src/backend/supabaseProvider.ts, src/backend/assets.ts, src/backend/productionAudio.ts, src/control/publishParts.ts
 
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
@@ -866,11 +866,13 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   // covers: supabase/migrations/0130_all_out_once.sql, supabase/migrations/0134_publish_parts_head_only.sql
   test('a Take reaches the output while a publish write is held open, and a held command head is seen', async ({ page, browser }) => {
     test.setTimeout(240_000);
-    const DB_URL = process.env.SUPABASE_DB_URL ?? '';
-    expect(DB_URL, 'the local stack names its database (configured-stack action)').toMatch(/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost):/);
+    // The local stack's own database container (e2e/instruments/take-window.ts reaches it the same
+    // way): this describe runs only on a local stack, and the lock needs a session of its own.
+    const db = execSync(`docker ps --filter name=supabase_db_ --format '{{.Names}}'`).toString().trim().split('\n')[0];
+    expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
     /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
     const hold = (lock: string, seconds: number) => {
-      const psql = spawn('psql', [DB_URL, '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const psql = spawn('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
       let out = '';
       let err = '';
       psql.stderr.on('data', (d) => (err += String(d)));
