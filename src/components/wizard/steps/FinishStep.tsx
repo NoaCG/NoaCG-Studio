@@ -48,6 +48,7 @@ export interface SummaryRow {
  *  Defined beside the shared save path (model/templateSet.ts); re-exported here because this
  *  step is the surface every wizard door imports it from. */
 import type { ProductionDest } from '../../../model/templateSet';
+import { pickedOrDefault } from './pickedOrDefault';
 export type { ProductionDest };
 
 interface Props {
@@ -278,8 +279,12 @@ export default function FinishStep({
 }: Props) {
   // The picker's selection: an existing production's id, or 'new'. Preselect the context
   // production (opened FOR one, or walked back into), else the first saved one (the list comes
-  // newest first), else a new one named after the graphic.
-  const [dest, setDest] = useState<string>(() =>
+  // newest first), else a new one named after the graphic. DERIVED from the live list until the
+  // reader picks: the wizard re-reads the list while Finish shows, so a production made in
+  // another tab becomes the preselection, while a pick of the reader's own holds unless that
+  // production is deleted (#3488).
+  const [picked, setDest] = useState<string | null>(null);
+  const dest = pickedOrDefault(picked, productions, () =>
     defaultProductionId && productions.some((p) => p.id === defaultProductionId)
       ? defaultProductionId
       : productions[0]?.id ?? 'new',
