@@ -101,7 +101,7 @@ const INLINE_CODE = /^(?:-e|--eval|-p|--print|-c)$/;
 const RUNS_OTHER_CODE = /^(?:-e|--eval|-p|--print|-c|-r|--require|--import|--loader|--experimental-loader)(?:=|$)/;
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** Code that loads an env file itself, which can put the key back after any unset or local value. */
-const LOADS_ENV_FILE = /\bdotenv\b|\bloadEnvFile\b|read-dotenv|--env-file/;
+const LOADS_ENV_FILE = /(['"`])dotenv(?:\/config)?\1|\bloadEnvFile\s*\(|read-dotenv(?:\.mjs)?['"`]/;
 /** How far a one-off's imports are followed; a graph past it is refused, not guessed at. */
 export const IMPORT_LIMITS = { files: 2000, depth: 60 };
 const TOOL_FILES = new Set(PRODUCTION_TOOLS.map((path) => path.split('/').pop()));
@@ -268,13 +268,15 @@ const runnerAt = (words) => words.findIndex((w) => RUNNERS.has(base(w)));
 /**
  * Credentials a simple command sets or unsets for itself, from its leading words: `NAME=value`,
  * `env -u NAME`, `env -i`. A value that expands a credential (`NAME=$NAME`) is not a new value.
+ * `values` collects what each leading assignment sets, for the backend address.
  */
-function prefixOverrides(words) {
+function prefixOverrides(words, values = new Map()) {
   const own = new Set();
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
     const assign = w.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s);
     if (assign) {
+      values.set(assign[1], assign[2]);
       if (!expandsCredential(assign[2])) own.add(assign[1]);
     } else if (w === '-u' || w === '--unset') {
       own.add(words[(i += 1)]);
@@ -316,17 +318,13 @@ function isFile(file) {
   }
 }
 
-/** Relative specifiers a file imports at run time (`import type` is erased, so it is skipped). */
+/** Relative specifiers a file imports at run time. A type-only import is erased, so it is not followed. */
 function relativeImports(text) {
-  const out = [];
-  const spec = String.raw`['"]((?:\.{1,2}|)\/[^'"\n]+)['"]`;
-  const forms = [
-    new RegExp(String.raw`\b(import|export)(\s+type\b)?[^;'"]*?\bfrom\s*` + spec, 'g'),
-    new RegExp(String.raw`\b()()import\s*` + spec, 'g'),
-    new RegExp(String.raw`\b()()(?:import|require)\s*\(\s*` + spec, 'g'),
-  ];
-  for (const form of forms) for (const m of text.matchAll(form)) if (!m[2]) out.push(m[3]);
-  return out;
+  const code = text.replace(/\b(?:import|export)\s+type\s+(?:\{[^}]*\}|[\w$]+|\*\s+as\s+[\w$]+)\s+from\s*['"][^'"\n]*['"]/g, '');
+  // Anything that looks like a specifier is followed: reading a file too many errs the safe way.
+  const spec = String.raw`(['"\x60])((?:\.{1,2}|)\/[^'"\x60\n$]+|\.{1,2})\1`;
+  return [String.raw`\bfrom\s*`, String.raw`\bimport\s*`, String.raw`\b(?:import|require)\s*\(\s*`]
+    .flatMap((form) => [...code.matchAll(new RegExp(form + spec, 'g'))].map((m) => m[2]));
 }
 
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
@@ -349,13 +347,13 @@ function importGraph(entry, entryText) {
   const seen = new Set([entry]);
   const files = [];
   let frontier = [{ file: entry, text: entryText }];
-  for (let depth = 0; frontier.length > 0; depth += 1) {
-    if (depth >= IMPORT_LIMITS.depth) return { files, over: `${IMPORT_LIMITS.depth} imports deep` };
+  for (let depth = 1; frontier.length > 0; depth += 1) {
     const next = [];
     for (const { file, text } of frontier) {
       for (const spec of relativeImports(text)) {
         const found = resolveImport(file, spec);
         if (!found || seen.has(found) || found.split(sep).includes('node_modules')) continue;
+        if (depth > IMPORT_LIMITS.depth) return { files, over: `${IMPORT_LIMITS.depth} imports deep` };
         if (seen.size > IMPORT_LIMITS.files) return { files, over: `${IMPORT_LIMITS.files} files` };
         seen.add(found);
         const item = { file: found, text: safeRead(found) };
@@ -438,9 +436,9 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     // against every armed credential, not only these.
     const live = armed.filter((name) => !own.has(name));
 
-    // A production tool allows this simple command, and nothing else in the line. Each file is
-    // read once; git is asked only about a possible tool or a one-off that reads a live
-    // credential, so an ordinary `node x.mjs` costs one read and no git call.
+    // A production tool allows this simple command, and nothing else in the line. Each file and
+    // the files it imports are read once; git is asked only about a possible tool, or a one-off
+    // that reads or imports a live credential, so an ordinary `node x.mjs` makes no git call.
     const files = scriptsRun(words, dirOf(scope)).map((file) => {
       const text = safeRead(file);
       const named = live.filter((name) => text.includes(name));
@@ -496,25 +494,33 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
  * The files a run file reaches through its imports that read a credential the command leaves live
  * (#3547): `{ readers: [{ file, reads }], over }`. The command sets the admin key's target itself
  * when it points SUPABASE_URL at a local stack and sets no backend variable to a remote one (the
- * api/ stores take SUPABASE_URL first), and also sets VITE_SUPABASE_URL for any reader that names
- * only that one. An imported file that loads an env file undoes any of that, as an env file does.
+ * api/ stores take SUPABASE_URL first), and every file involved that names VITE_SUPABASE_URL names
+ * SUPABASE_URL before it, or the command sets that one too. A file that loads an env file, the
+ * entry included, undoes any of that, as an env file does.
  */
 function importReach(file, text, words, own, armed, envFile) {
   if (!/\b(?:import|export|require)\b/.test(text)) return { readers: [], over: null };
   const { files, over } = importGraph(file, text);
-  const assigned = new Map(words.flatMap((w) => {
-    const m = w.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s);
-    return m ? [[m[1], m[2]]] : [];
-  }));
+  const assigned = new Map();
+  prefixOverrides(words, assigned);
   const local = (name) => (assigned.has(name) ? isLocalStackUrl(assigned.get(name)) : false);
-  const reloads = envFile || files.some((f) => LOADS_ENV_FILE.test(f.text));
+  const texts = [text, ...files.map((f) => f.text)];
+  const reloads = envFile || texts.some((t) => LOADS_ENV_FILE.test(t));
   const remoteSet = URL_VARS.some((name) => assigned.has(name) && !local(name));
-  const pointedLocal = !reloads && !remoteSet && local(URL_VARS[0]);
+  // The browser's variable counts only where code reads the process environment and takes it
+  // before SUPABASE_URL, unless it is local too (`import.meta.env` is the browser build's, which
+  // node and tsx do not fill).
+  const [server, browser] = URL_VARS;
+  const serverFirst = (t) => {
+    const at = t.search(new RegExp(`\\b${server}\\b`));
+    const browserAt = t.indexOf(browser);
+    return browserAt < 0 || !/process\.env|Deno\.env/.test(t) || (at >= 0 && at < browserAt);
+  };
+  const pointedLocal = !reloads && !remoteSet && local(server) && (local(browser) || own.has(browser) || texts.every(serverFirst));
   const readers = [];
   for (const f of files) {
     if (!READS_ENV.test(f.text)) continue;
-    const ownsUrl = pointedLocal && (new RegExp(`\\b${URL_VARS[0]}\\b`).test(f.text) || !f.text.includes(URL_VARS[1]) || local(URL_VARS[1]) || own.has(URL_VARS[1]));
-    const reads = armed.filter((name) => (reloads || !own.has(name)) && !(ownsUrl && KEY_VARS.includes(name)) && f.text.includes(name));
+    const reads = armed.filter((name) => (reloads || !own.has(name)) && !(pointedLocal && KEY_VARS.includes(name)) && f.text.includes(name));
     if (reads.length > 0) readers.push({ file: f.file, reads });
   }
   return { readers, over };
