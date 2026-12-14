@@ -129,16 +129,22 @@ function readRow(raw: unknown): AudienceSubmission | null {
   };
 }
 
+/** Productions this browser deleted, by the stamp of the tombstone the delete left: production id
+ *  -> that tombstone's `updatedAt`. ADDITIVE OPTIONAL in the stored envelope (an older build
+ *  rewrites the store without it, and the messages are then simply kept). See
+ *  `noteProductionDeleted`. */
+type DeleteMarks = Record<string, string>;
+
 /** The store, and whether this build may write it. Unreadable is empty and writable, never a
  *  crash on the way into the Messages view; a newer version is read-only. */
-export function readInbox(): { store: InboxStore; writable: boolean } {
+export function readInbox(): { store: InboxStore; writable: boolean; marks: DeleteMarks } {
   try {
     const raw = globalThis.localStorage?.getItem(LOCAL_INBOX_KEY);
-    if (!raw) return { store: {}, writable: true };
-    const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown } | null;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { store: {}, writable: true };
+    if (!raw) return { store: {}, writable: true, marks: {} };
+    const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown; deleted?: unknown } | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { store: {}, writable: true, marks: {} };
     const writable = parsed.v === LOCAL_INBOX_VERSION;
-    if (typeof parsed.v !== 'number' || parsed.v < LOCAL_INBOX_VERSION) return { store: {}, writable: true };
+    if (typeof parsed.v !== 'number' || parsed.v < LOCAL_INBOX_VERSION) return { store: {}, writable: true, marks: {} };
     const store: InboxStore = {};
     const inbox = parsed.inbox && typeof parsed.inbox === 'object' ? (parsed.inbox as Record<string, unknown>) : {};
     for (const [showId, rows] of Object.entries(inbox)) {
@@ -146,17 +152,27 @@ export function readInbox(): { store: InboxStore; writable: boolean } {
       const read = rows.map(readRow).filter((r): r is AudienceSubmission => r !== null);
       if (read.length > 0) store[showId] = read;
     }
-    return { store, writable };
+    const marks: DeleteMarks = {};
+    if (parsed.deleted && typeof parsed.deleted === 'object' && !Array.isArray(parsed.deleted)) {
+      for (const [showId, stamp] of Object.entries(parsed.deleted as Record<string, unknown>)) if (text(stamp)) marks[showId] = stamp;
+    }
+    return { store, writable, marks };
   } catch {
-    return { store: {}, writable: true };
+    return { store: {}, writable: true, marks: {} };
   }
 }
 
-/** False when the browser refused the write (quota, private mode) or the store is newer. */
-function writeInbox(store: InboxStore): boolean {
+/** False when the browser refused the write (quota, private mode) or the store is newer. The
+ *  delete marks are carried over as stored unless `marks` replaces them. */
+function writeInbox(store: InboxStore, marks?: DeleteMarks): boolean {
   try {
-    if (!globalThis.localStorage || !readInbox().writable) return false;
-    globalThis.localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify({ v: LOCAL_INBOX_VERSION, inbox: store }));
+    const current = readInbox();
+    if (!globalThis.localStorage || !current.writable) return false;
+    const deleted = marks ?? current.marks;
+    const envelope = Object.keys(deleted).length > 0
+      ? { v: LOCAL_INBOX_VERSION, inbox: store, deleted }
+      : { v: LOCAL_INBOX_VERSION, inbox: store };
+    globalThis.localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
     return true;
   } catch {
     return false;
@@ -361,6 +377,77 @@ function writeRoom(showId: string, room: Room): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A DELETED PRODUCTION'S KEPT AUDIENCE GOES WITH IT (#1555). Its kept messages are other people's
+ * words, sometimes with a private reference, and its room holds rehearsal answers and votes; none
+ * of it should outlive the production.
+ *
+ * WHEN. A personal delete leaves a tombstone, and a tombstone is not final: a newer copy from
+ * another device (sync is last-writer-wins) brings the production back, and with it its Messages
+ * view. Only the tombstone's PURGE (the sync controller's 90-day cleanup) is final. But a MOVE to a
+ * team leaves the same tombstone while the production lives on under its id, still reading these
+ * messages, and the purge cannot tell the two apart. So the operator's own delete marks the
+ * production here with its tombstone's stamp (`noteProductionDeleted`), and the purge forgets only
+ * a production whose purged tombstone carries that very stamp (`forgetPurgedAudience`). A restore
+ * followed by a move leaves a new stamp, so it is never mistaken for the delete.
+ */
+export function noteProductionDeleted(showId: string, tombstoneStamp: string): void {
+  const { store, writable, marks } = readInbox();
+  if (!writable || (!store[showId] && readRooms().rooms[showId] === undefined)) return;
+  writeInbox(store, { ...marks, [showId]: tombstoneStamp });
+}
+
+/** The purge dropped these tombstones: forget what a marked delete left, and the marks with them. */
+export async function forgetPurgedAudience(purged: ReadonlyArray<{ id: string; updatedAt: string }>): Promise<void> {
+  const { marks } = readInbox();
+  const unmark = purged.filter((p) => p.id in marks).map((p) => p.id);
+  if (unmark.length === 0) return;
+  await forgetKeptAudience(purged.filter((p) => marks[p.id] === p.updatedAt).map((p) => p.id), unmark);
+}
+
+/** Remove these productions' kept messages and rooms now (a delete that is already final), and
+ *  their delete marks. A store written by a newer build is left as it is. */
+export async function forgetKeptAudience(showIds: readonly string[], unmark: readonly string[] = showIds): Promise<void> {
+  const { store, writable, marks } = readInbox();
+  if (writable && (showIds.some((id) => id in store) || unmark.some((id) => id in marks))) {
+    for (const id of showIds) delete store[id];
+    for (const id of unmark) delete marks[id];
+    writeInbox(store, marks);
+  }
+  if (showIds.length === 0) return;
+  // The room store is one value for every production, so this write takes the lock every room
+  // change takes (`exclusive` below), or it could undo another tab's change to another room.
+  const run = () => {
+    const { rooms, writable: roomWritable } = readRooms();
+    if (!globalThis.localStorage || !roomWritable || !showIds.some((id) => id in rooms)) return;
+    const next = { ...rooms };
+    for (const id of showIds) delete next[id];
+    try {
+      globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify({ v: LOCAL_ROOM_VERSION, rooms: next }));
+    } catch {
+      // A refused write keeps the room; the next delete of it tries again.
+    }
+  };
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
+  else run();
+}
+
+/** Announced by the backend, which may not import this plane: `{ purged }` from the sync
+ *  controller's tombstone purge, `{ final }` from a team owner's server delete. */
+export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
+
+/** Follow those announcements for the life of the page (main.tsx, before sync starts). */
+export function followProductionsGone(): () => void {
+  const onGone = (e: Event) => {
+    const detail = (e as CustomEvent<{ purged?: Array<{ id: string; updatedAt: string }>; final?: string[] }>).detail ?? {};
+    if (detail.purged?.length) void forgetPurgedAudience(detail.purged).catch(() => undefined);
+    if (detail.final?.length) void forgetKeptAudience(detail.final).catch(() => undefined);
+  };
+  window.addEventListener(PRODUCTIONS_GONE_EVENT, onGone);
+  return () => window.removeEventListener(PRODUCTIONS_GONE_EVENT, onGone);
 }
 
 /** The query parameter, and the page, of a rehearsal phone (`src/join/main.ts`). */

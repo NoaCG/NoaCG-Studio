@@ -308,7 +308,10 @@ export async function syncNow(): Promise<SyncPassReceipt> {
         const cutoff = tombstoneCutoff();
         await remote.purgeTombstones(cutoff);
         purgeOldTombstones(cutoff);
-        purgeOldShowTombstones(cutoff);
+        const purged = purgeOldShowTombstones(cutoff);
+        // What this browser kept for those productions' audience may go too; the audience plane
+        // decides which (audience/localAudience.ts, `followProductionsGone`).
+        if (purged.length && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { purged } }));
         purgeOldVideoTombstones(cutoff);
         purgeOldGraphicTombstones(cutoff);
       } catch {
