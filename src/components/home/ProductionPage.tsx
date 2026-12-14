@@ -97,7 +97,9 @@ import {
 import { createServerPlayoutStore, type ServerPlayoutStore } from '../../control/serverPlayoutStore';
 import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type PlayoutSession } from '../../control/playoutSession';
 import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueText } from '../../control/cueDraft';
-import type { StorePart } from '../../control/storePart';
+import { storePart, type StorePart } from '../../control/storePart';
+import { createResultFollow, type FollowFigures } from '../../control/resultFollow';
+import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
@@ -1953,6 +1955,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** The rundown's cues as the last render held them: the record a draft falls back to. */
   const cuesRef = useRef<readonly ShowCue[]>([]);
   const personal = useRef(false); personal.current = !!show && !show.teamId;
+  /** A running vote's counts over its result cue (control/resultFollow.ts, #3423): live data laid
+   *  over the cue wherever it is read and sent, never typed and never saved by the draft. */
+  const followPart = useMemo(() => storePart<FollowFigures>({}), []);
+  const followFigures = useStorePart(followPart);
   const cueDraft = useMemo(
     () =>
       createCueDraft(session, {
@@ -1971,6 +1977,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), confirm, commit) ?? false,
         hasUnstoredDraft: (cueId, fields) => historyRef.current?.hasUnstoredDraft(cueId, fields) ?? false,
         record: (cueId) => cuesRef.current.find((c) => c.id === cueId),
+        overlay: (cueId) => followPart.get()[cueId],
         owed: {
           keep: (edit) => keepOwedCueEdit(session.key, edit, libraryInUse()),
           read: () => readOwedCueEdit(session.key, libraryInUse()),
@@ -1987,7 +1994,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
       }),
-    [session],
+    [session, followPart],
   );
   const { flush: flushCueDraft, cancel: cancelDraft } = cueDraft;
   /** A typed form's edit still settling (home/TypedForm, E2.1) lands with the draft: every verb's
@@ -2367,6 +2374,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const candidateOf = (cue: ShowCue | null): CueCandidate | null => {
     const typed = cue && typedReadOnly(cue) ? typedSendRefusal(cue) : null;
     if (typed) return { readOnly: typed, label: '', fields: new Set(), values: {}, notReady: null };
+    // A running vote's counts read out like a live candidate's: the vote moves them (#3423).
+    // A field bound to production data keeps its own readout: the tree's value is what airs.
+    const bound = cue ? boundFields(cueGraphicName(cue) ?? '') : {};
+    const live = cue && cue.selection === undefined ? Object.entries(followFigures[cue.id] ?? {}).filter(([f]) => !bound[f]) : [];
+    if (live.length && !typedUndrawn(cue)) return { readOnly: null, mark: 'Follows the vote', label: '', fields: new Set(live.map(([f]) => f)), values: Object.fromEntries(live), notReady: null };
     if (!cue || cue.selection === undefined) return typedUndrawn(cue);
     const fields = new Set(selectedFields(cue, show?.collections));
     const gate = selectionGate(cue, show?.collections, cueGraphicName(cue), bindings);
@@ -2994,7 +3006,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // monitor reads the cue's values from the draft itself (D12) and settles them through this.
   const nativeSettleOf = (cue: ShowCue, values: Record<string, string>) =>
     JSON.stringify({
-      ...withBoundValues(cueGraphicName(cue) ?? '', values),
+      ...withBoundValues(cueGraphicName(cue) ?? '', { ...values, ...followFigures[cue.id] }),
       ...candidateOverlay(cue),
       ...(connectPreview && connectPreview.graphic === cueGraphicName(cue) ? connectPreview.values : {}),
     });
@@ -3407,6 +3419,45 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
+
+  /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
+   *  the Interaction tab, which is not mounted while the operator is on Playout. Published, one page
+   *  per browser sends them to air (a lock per production), so two tabs do not both send. */
+  const followShowId = show?.id ?? null;
+  useEffect(() => {
+    if (!messages || !followShowId) return;
+    let held = false;
+    const stop = new AbortController();
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (locks) {
+      void locks
+        .request(`noacg-result-follow-${followShowId}`, { signal: stop.signal }, () => {
+          held = true;
+          return new Promise<void>((release) => stop.signal.addEventListener('abort', () => release()));
+        })
+        .catch(() => {});
+    }
+    const follow = createResultFollow(
+      {
+        rounds: () => messages.rounds(),
+        tally: (roundId) => messages.tally(roundId),
+        show: () => latestShow.current ?? null,
+        onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
+        airs: () => !verbSender.current?.published || held || !locks,
+        air: (cueId, values) => verbs.followFigures(cueId, values),
+        setTimeout: (run, ms) => setTimeout(run, ms),
+        clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      },
+      followPart,
+    );
+    const off = messages.onChange(() => follow.poke());
+    return () => {
+      off();
+      follow.dispose();
+      stop.abort();
+      followPart.set({});
+    };
+  }, [messages, followShowId, session, verbs, followPart]);
   const { send: sendVerb, run: runVerb, runSent } = verbs;
 
   /** PRODUCTION DATA, the dispatch half: the tree's changes go out through this page's sender,
@@ -3938,6 +3989,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       // typed cue's (E1.2a): its native strings wait for Off, and its data is its envelope.
       (graphic, cue) => {
         if (cue.typed !== undefined) return Object.fromEntries(Object.keys(cue.values).map((f) => [f, 'typed']));
+        // A running vote's counts are sent by the vote, never "unsent" (#3423).
+        const counts = followFigures[cue.id];
+        if (counts) return { ...boundFields(graphic), ...Object.fromEntries(Object.keys(counts).map((f) => [f, 'vote'])) };
         const candidate = selectedFields(cue, show?.collections);
         return candidate.length ? { ...boundFields(graphic), ...Object.fromEntries(candidate.map((f) => [f, 'candidate'])) } : boundFields(graphic);
       },

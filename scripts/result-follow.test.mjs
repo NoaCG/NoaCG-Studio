@@ -1,0 +1,231 @@
+// guards: src/control/resultFollow.ts
+//
+// A VOTE'S COUNTS FOLLOW IT (issue #3423), in Node. Pinned: a question that has never gone live gets
+// its result cue with every option at 0 (the staging rule, through the same `stageResults`); while
+// its vote is open the cue's Options and Vote count follow the provider's counts as live figures
+// (never the Question, the status or the live switch, and never a write to the saved cue); on air,
+// each changed reading goes out once, an unchanged one sends nothing, a send that did not land is
+// tried again, and only the page that airs sends; off air nothing is sent, and a Take airs the
+// reading laid over the cue; a closed vote keeps its final counts over the cue until the saved cue says closed; a
+// vote with no result cue and a failed read leave nothing following; readings never overlap.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import './lib/tsResolve.mjs';
+
+const { createResultFollow, followValues, followTarget, FOLLOW_LIVE_MS, FOLLOW_IDLE_MS } = await import('../src/control/resultFollow.ts');
+const { stageResults, tallyValues, pollFieldMap } = await import('../src/control/resultStaging.ts');
+
+const f = (field, title) => ({ field, title, ftype: 'textfield' });
+const boardFields = [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count'), f('f3', 'Vote status'), f('f4', 'Live figures')];
+const show = () => ({
+  graphics: [{ id: 'g1', name: 'House Vote', type: 'x', savedAt: '', template: { name: 'House Vote', fields: boardFields } }],
+  cues: [{ id: 'c1', sourceId: 'g1', label: 'Vote — Who wins?', values: { f0: 'Who wins?', f1: 'Home | 0\nAway | 0', f2: '0 votes · voting open' } }],
+  resultCues: { q1: 'c1' },
+});
+const open = (over = {}) => ({ id: 'r1', kind: 'poll', questionId: 'q1', revision: 1, question: 'Who wins?', options: ['Home', 'Away'], correctOption: null, closedAt: null, ...over });
+const tally = (a, b) => ({ roundId: 'r1', counts: [a, b], total: a + b });
+
+/** A follow over a scripted provider and a hand-cranked clock. */
+function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = true, landed = true, record = show() } = {}) {
+  const state = { rounds, counts, onAir, airs, landed, record, sent: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
+  const follow = createResultFollow({
+    rounds: async () => {
+      state.reads += 1;
+      state.inFlight += 1;
+      state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+      await null;
+      state.inFlight -= 1;
+      if (state.rounds instanceof Error) throw state.rounds;
+      return state.rounds;
+    },
+    tally: async () => {
+      if (state.counts instanceof Error) throw state.counts;
+      return state.counts;
+    },
+    show: () => state.record,
+    onAir: (cueId) => (state.onAir === cueId ? 'House Vote' : null),
+    airs: () => state.airs,
+    air: async (cueId, values) => {
+      state.sent.push({ cueId, values });
+      return state.landed;
+    },
+    setTimeout: (run, ms) => {
+      const t = { run, ms };
+      state.timers.push(t);
+      return t;
+    },
+    clearTimeout: (t) => {
+      state.timers = state.timers.filter((x) => x !== t);
+    },
+  });
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await null;
+  };
+  /** Fire the pending timer, as the clock would. */
+  const tick = async () => {
+    const t = state.timers.shift();
+    assert.ok(t, 'a reading is scheduled');
+    t.run();
+    await settle();
+    return t.ms;
+  };
+  return { follow, state, settle, tick };
+}
+
+test('a question that has never gone live gets its result cue with every option at 0, saying neither open nor closed', async () => {
+  const writes = [];
+  const record = { id: 's1', graphics: show().graphics, cues: [], resultCues: {} };
+  const result = await stageResults(
+    record,
+    { questionId: 'q1', round: { question: 'Who wins?', options: ['Home', 'Away', 'Draw'] }, tally: { counts: [0, 0, 0], total: 0 }, closed: false, liveFigures: false, label: 'Vote — Who wins?', chosen: 'g1', notYet: true },
+    {
+      stage: (_id, questionId, opts) => {
+        const values = opts.valuesFor(boardFields);
+        writes.push({ questionId, values });
+        return { shows: [record], error: null, outcome: () => ({ plan: { kind: 'add', graphicId: 'g1' }, cueId: 'c-new' }) };
+      },
+      commit: async () => null,
+      setShows: () => {},
+      reread: () => [record],
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].questionId, 'q1');
+  assert.deepEqual(writes[0].values, { f0: 'Who wins?', f1: 'Home | 0\nAway | 0\nDraw | 0', f2: '0 votes', f3: '', f4: '' });
+  // Its closing write, should the vote open and close while it is out, says closed as any other does.
+  assert.equal(tallyValues({ question: 'Q', options: ['A'] }, { counts: [3], total: 3 }, pollFieldMap(boardFields), true, false, false).f2, '3 votes · voting closed');
+});
+
+test('the live figures are the Options and Vote count lines, worded as the saved cue is', () => {
+  const values = followValues(open(), tally(3, 1), boardFields);
+  assert.deepEqual(values, { f1: 'Home | 3\nAway | 1', f2: '4 votes · voting open' });
+  const saved = tallyValues(open(), tally(3, 1), pollFieldMap(boardFields), false, false);
+  assert.equal(values.f1, saved.f1);
+  assert.equal(values.f2, saved.f2);
+  assert.equal(followValues(open(), tally(1, 0), [f('f0', 'Name')]), null);
+  // A board with no count line follows its Options alone.
+  assert.deepEqual(followValues(open(), tally(1, 0), [f('f0', 'Question'), f('f1', 'Options')]), { f1: 'Home | 1\nAway | 0' });
+});
+
+test('only an open vote with a result cue on a result graphic follows', () => {
+  assert.equal(followTarget(show(), [open()]).cueId, 'c1');
+  assert.equal(followTarget(show(), [open({ closedAt: '2026-01-01T00:00:00Z' })]), null);
+  assert.equal(followTarget(show(), [open({ kind: 'word' })]), null);
+  assert.equal(followTarget(show(), [open({ questionId: 'q2' })]), null);
+  const gone = show();
+  gone.cues = [];
+  assert.equal(followTarget(gone, [open()]), null);
+  const strap = show();
+  strap.graphics[0].template.fields = [f('f0', 'Name')];
+  assert.equal(followTarget(strap, [open()]), null);
+  assert.equal(followTarget(null, [open()]), null);
+});
+
+test('while the vote is open the cue follows the counts, and the saved cue is never written', async () => {
+  const { follow, state, settle, tick } = rig();
+  const before = JSON.stringify(state.record);
+  await settle();
+  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 0\nAway | 0', f2: '0 votes · voting open' } });
+  state.counts = tally(2, 1);
+  assert.equal(await tick(), FOLLOW_LIVE_MS);
+  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 2\nAway | 1', f2: '3 votes · voting open' } });
+  // An unchanged reading keeps the same object, so nothing redraws.
+  const held = follow.figures.get();
+  await tick();
+  assert.equal(follow.figures.get(), held);
+  assert.equal(JSON.stringify(state.record), before);
+  assert.deepEqual(state.sent, [], 'off air nothing is sent');
+  follow.dispose();
+});
+
+test('on air each changed reading goes out once; a send that did not land goes again', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(1, 0) });
+  await settle();
+  assert.deepEqual(state.sent, [{ cueId: 'c1', values: { f1: 'Home | 1\nAway | 0', f2: '1 vote · voting open' } }]);
+  await tick();
+  assert.equal(state.sent.length, 1, 'an unchanged reading sends nothing');
+  state.counts = tally(1, 1);
+  state.landed = false;
+  await tick();
+  assert.equal(state.sent.length, 2);
+  await tick();
+  assert.equal(state.sent.length, 3, 'not landed, so it goes again');
+  state.landed = true;
+  await tick();
+  assert.equal(state.sent.length, 4);
+  await tick();
+  assert.equal(state.sent.length, 4);
+  // Off air, then taken: the Take aired the reading laid over the cue, so only a newer one goes.
+  state.onAir = null;
+  await tick();
+  state.onAir = 'c1';
+  await tick();
+  assert.equal(state.sent.length, 4);
+  state.counts = tally(2, 1);
+  await tick();
+  assert.equal(state.sent.length, 5);
+  follow.dispose();
+});
+
+test('a page that does not air never sends, though its cue still follows', async () => {
+  const { follow, state, settle } = rig({ onAir: 'c1', airs: false, counts: tally(4, 0) });
+  await settle();
+  assert.deepEqual(state.sent, []);
+  assert.equal(follow.figures.get().c1.f2, '4 votes · voting open');
+  follow.dispose();
+});
+
+test('a closed vote stops going on air; its final counts stay over the cue until the saved cue says closed', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(2, 2) });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  state.counts = tally(9, 9);
+  assert.equal(await tick(), FOLLOW_LIVE_MS);
+  // The saved cue still holds the zeros it was prepared with: a board press must not air them, so the
+  // final counts, worded closed, stay over it until the sweep's write arrives.
+  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 9\nAway | 9', f2: '18 votes · voting closed' } });
+  assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+  assert.equal(state.timers[0].ms, FOLLOW_LIVE_MS, 'it keeps looking for the sweep at the live rate');
+  // The closing sweep's write lands: the saved cue shows.
+  state.record = show();
+  state.record.cues[0].values = { f0: 'Who wins?', f1: 'Home | 2\nAway | 2', f2: '4 votes · voting closed', f3: 'closed' };
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  assert.equal(state.sent.length, 1);
+  // Nothing is open, so it only asks now and then whether a vote has opened.
+  assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+  follow.dispose();
+});
+
+test('a failed read changes nothing and reads again', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(1, 0) });
+  await settle();
+  const held = follow.figures.get();
+  state.counts = new Error('offline');
+  await tick();
+  assert.equal(follow.figures.get(), held);
+  state.rounds = new Error('offline');
+  await tick();
+  assert.equal(follow.figures.get(), held);
+  assert.equal(state.sent.length, 1);
+  follow.dispose();
+});
+
+test('readings never overlap: a poke during one runs once after it', async () => {
+  const { follow, state, settle } = rig();
+  follow.poke();
+  follow.poke();
+  follow.poke();
+  await settle();
+  assert.equal(state.maxInFlight, 1);
+  assert.equal(state.reads, 2, 'the first reading, then one more for the pokes during it');
+  assert.equal(state.timers.length, 1, 'one reading scheduled');
+  follow.dispose();
+  assert.equal(state.timers.length, 0);
+  follow.poke();
+  await settle();
+  assert.equal(state.reads, 2, 'nothing after dispose');
+});

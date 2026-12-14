@@ -73,7 +73,7 @@ import {
   VOTE_SVG,
 } from './_svg-import';
 import { openWorkspace } from './_workspace';
-import { addQuestion, addResults, goLive } from './_interaction';
+import { addQuestion, addResults, goLive, stopLive } from './_interaction';
 import { installDoor } from './_door';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
@@ -1328,6 +1328,14 @@ test('imported vote board: a real audience round moves the bars the designer dre
   // the ordinary field road, which is the point — nothing about this is a poll mechanism.
   const count = page.getByTestId('cue-field-f3');
   const status = page.getByTestId('cue-field-f4');
+  // While the audience round runs, its counts follow the vote and are not the operator's to type
+  // (#3423). The round ends here, so the fields below are the cue's own again; the board, still in
+  // its voting state, is put back to an open vote by hand, which is the state the checks start from.
+  await stopLive(audience, 'Which way should the club vote?');
+  await expect(count).toHaveValue('4 votes · voting closed', { timeout: 10_000 });
+  await count.fill('4 votes · voting open');
+  await status.selectOption({ value: 'open' });
+  await page.getByTestId('verb-update').click();
   await expect(count).toHaveValue(/voting open/);
   await expect(status).toHaveValue('open');
 

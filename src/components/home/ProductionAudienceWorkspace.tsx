@@ -1789,12 +1789,23 @@ export default function ProductionAudienceWorkspace({
    * tab or a second operator updates that same cue; a deleted cue or a graphic without the fields
    * gets a new one, and the note says so. With nowhere remembered, the operator chooses (S5): one of
    * the production's result graphics, or a catalog vote board, added with its one cue. Nothing airs.
+   *
+   * BEFORE THE QUESTION GOES LIVE (#3423) the cue is added with the question's own words and every
+   * option at 0, so the show can be prepared before the stream. Whether it has gone live is read
+   * from the provider at the press, never this page's copy: another tab may have opened it, and its
+   * real counts must not be written over with zeros. Once live, the counts follow the vote on the
+   * production page (control/resultFollow.ts).
    */
-  const addResults = async (round: AudienceRound, on: PickOn = {}) => {
-    if (!round.questionId || !takeTurn()) return;
+  const addResults = async (q: ShowQuestion, on: PickOn = {}) => {
+    if (!takeTurn()) return;
     try {
+      const asked = await latestRoundOf(q);
+      if (!asked) {
+        setNote('The counts could not be read, so nothing was written. Try again.');
+        return;
+      }
       let chosen = on.graphicId ?? null;
-      let adopt: string | null = null;
+      let adopt: string | null;
       const made = await bringIn(show, on);
       if (made) {
         if (made.shows) setShows(made.shows);
@@ -1804,7 +1815,18 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, round.questionId)?.graphicId);
+      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+      const round = asked.round;
+      // A question this page has seen asked that the provider now reports never asked is a read
+      // that came back empty, not a question to prepare at zero.
+      if (!round && roundOf.has(q.id)) {
+        setNote('The counts could not be read, so nothing was written. Try again.');
+        return;
+      }
+      if (!round) {
+        await addResultsBeforeLive(q, chosen, adopt);
+        return;
+      }
       // The round and its counts as the provider has them NOW, after every other wait of this
       // press (S28). A reading that fails writes nothing: this page's last reading is never written.
       const read = async () => {
@@ -1820,7 +1842,7 @@ export default function ProductionAudienceWorkspace({
       const result = await stageResults(
         show,
         {
-          questionId: round.questionId,
+          questionId: q.id,
           round: fresh.round,
           tally: fresh.tally,
           closed: fresh.round.closedAt !== null,
@@ -1842,7 +1864,7 @@ export default function ProductionAudienceWorkspace({
         },
       );
       if (!result.ok && result.choose) {
-        setChoosingResult(round.questionId);
+        setChoosingResult(q.id);
         setNote(result.message === 'Choose where results go.' ? null : result.message);
         return;
       }
@@ -1851,6 +1873,59 @@ export default function ProductionAudienceWorkspace({
     } finally {
       endTurn();
     }
+  };
+
+  /** A question's newest round as the provider has it now (null: never asked), or null when the
+   *  rounds cannot be read. */
+  const latestRoundOf = async (q: ShowQuestion): Promise<{ round: AudienceRound | null } | null> => {
+    const rounds = await backend.rounds().catch(() => null);
+    return rounds ? { round: rounds.filter((r) => r.questionId === q.id).pop() ?? null } : null;
+  };
+
+  /** The result cue of a question that has never gone live: its words, every option at 0, saying
+   *  neither open nor closed. Read again after every wait, as a live press is (S28, S29). */
+  const addResultsBeforeLive = async (q: ShowQuestion, chosen: string | null, adopt: string | null) => {
+    // Gone live meanwhile (another tab, another operator): its counts are not written over with zeros.
+    const now = await latestRoundOf(q);
+    if (!now || now.round) {
+      setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
+      return;
+    }
+    const options = q.options ?? [];
+    const result = await stageResults(
+      show,
+      {
+        questionId: q.id,
+        round: { question: q.text, options },
+        tally: { counts: options.map(() => 0), total: 0 },
+        closed: false,
+        liveFigures,
+        label: resultLabel(q.text),
+        chosen,
+        adopt,
+        notYet: true,
+      },
+      {
+        stage: stageShowResult,
+        commit: commitDurableWrites,
+        setShows,
+        reread: loadShows,
+        // Gone live and stopped while this write was out: the closing write follows it at once.
+        recheck: async () => {
+          const again = await latestRoundOf(q);
+          if (!again?.round?.closedAt) return again ? { closed: false, tally: { counts: options.map(() => 0), total: 0 } } : null;
+          const tally = await backend.tally(again.round.id).catch(() => null);
+          return tally ? { closed: true, tally } : null;
+        },
+      },
+    );
+    if (!result.ok && result.choose) {
+      setChoosingResult(q.id);
+      setNote(result.message === 'Choose where results go.' ? null : result.message);
+      return;
+    }
+    setChoosingResult(null);
+    setNote(result.ok && result.kind === 'added' ? `${result.message} Its counts follow the vote once the question is live.` : result.message);
   };
 
   /**
@@ -2323,8 +2398,8 @@ export default function ProductionAudienceWorkspace({
                   <div className="pd-aud-round-actions">
                     <button
                       className="primary"
-                      disabled={!selectedRound || busy}
-                      onClick={() => selectedRound && void addResults(selectedRound)}
+                      disabled={busy}
+                      onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
                       {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
@@ -2383,12 +2458,12 @@ export default function ProductionAudienceWorkspace({
                       </ul>
                     </div>
                   )}
-                  {choosingResult === selected.id && selectedRound && (
+                  {choosingResult === selected.id && (
                     <DesignPicker
                       kind="results"
                       items={pickerItems(show, library, 'results')}
                       busy={busy}
-                      onPick={(on) => void addResults(selectedRound, on)}
+                      onPick={(on) => void addResults(selected, on)}
                       onCancel={() => setChoosingResult(null)}
                     />
                   )}

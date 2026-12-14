@@ -66,7 +66,7 @@ import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
-import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
+import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
 import { SHARED_NOT_MOVED, changedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
@@ -333,6 +333,9 @@ export interface GraphicVerbs {
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
   press: (cue: ShowCue, action: 'take' | 'out') => Promise<DockOutcome>;
   update: (sel: VerbSelection) => Promise<void>;
+  /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
+   *  it reached the output (control/resultFollow.ts, #3423). */
+  followFigures: (cueId: string, values: Record<string, string>) => Promise<boolean>;
   /** A live press answers what it came to, for a panel's key (control/panelActions.ts); the
    *  page's own buttons ignore it, since the note line already says it. */
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
@@ -378,6 +381,8 @@ const figuresOf = (msg: { t: string }): Record<string, string> | undefined => {
 /** What a press a later press of this page already replaced came to (#2655 R7): for a list of what
  *  each graphic came to and a press's mark, never the note line. */
 export const REPLACED_NOTE = 'A later press replaced it.';
+/** How long after a Take or a step on a graphic a vote's counts wait, so it plays out (#3423). */
+export const FOLLOW_STEP_MS = 1_500;
 
 /** Refused at the session's end: nothing more is sent for a production that is closed (§4.1 R3). */
 const ENDED_NOTE = 'This production is closed, so nothing was sent.';
@@ -513,6 +518,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // the rule's (livePress.ts `hear`), and what they leave on air's record is booked as accounted
     // only once the markers below have moved.
     const commit = rule.hear(items, applied);
+    // Another screen's press, never one already applied here (this page's own were folded as sent).
+    trackSteps(items.filter((item) => !applied?.(item.msg)));
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
     for (const m of markers.heardLate(items)) {
@@ -569,6 +576,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
+    trackSteps(batches.flat());
     // The record of the production this press was made in: a press still ending after its
     // production closed books nothing into the next one's (#2655).
     const debts = p.debts();
@@ -757,6 +765,23 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * attempt's time for its write (./failedSends.ts), so a link that never answers cannot hold the
    * next press; past it, the press counts from what this page sent, or the tree as it stands.
    */
+  /** When this page last sent each graphic a command that plays something (a Take, Continue, an
+   *  event): a vote's counts wait out its step (`followFigures`). */
+  const stepAt = new Map<string, number>();
+  /** The graphics whose board the operator has moved on since its Take (Continue, an event): their
+   *  figures are the operator's from then on, riding those presses (`figuresFor`), not the vote's. */
+  const boardMoved = new Set<string>();
+  /** Fold commands that play or move a graphic into `stepAt` and `boardMoved`: this page's own as
+   *  they leave, and another screen's (or tab's) as they are heard, so a page that sends a vote's
+   *  counts sees a Take or a Show result pressed anywhere. */
+  const trackSteps = (items: readonly { graphic: string; msg: { t: string } }[]) => {
+    for (const { graphic, msg } of items) {
+      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t !== 'stop') stepAt.set(graphic, io.now());
+      if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
+      else boardMoved.add(graphic);
+    }
+  };
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => {
     // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
     // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.
@@ -919,6 +944,37 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     if (!editingCue || !graphic || !sel.editingIsLive) return;
     await behind([graphic], updateOn(s, p, editingCue, graphic));
+  };
+  /**
+   * A RUNNING VOTE'S COUNTS ON AIR, with no press (#3423, control/resultFollow.ts): one fields-only
+   * update of the cue's vote figures to the layer that holds it. No event goes with it, so the board
+   * stays in its state and a board that holds its figures until Show result keeps holding them; only
+   * the numbers behind them move. Sent only while the live marker names this cue and no press of
+   * this page names another, and only between the cue's Take and the operator's first move of its
+   * board (Continue, Close voting, Show result, Call the winner): from then on its figures ride
+   * those presses. Never inside a Take's or a step's animation (a board rebuilds its rows on data,
+   * which would cut it short), and never behind a send of this page still out on the graphic, so a
+   * press is not kept waiting by it: the next reading sends it instead. A bound field is the tree's,
+   * so it is never sent here. Quiet: a send that did not land says nothing, and the next reading
+   * tries again.
+   */
+  const followFigures = async (cueId: string, values: Record<string, string>): Promise<boolean> => {
+    const p = page();
+    const graphic = layerOfCue(session.air.get().liveCue, cueId);
+    if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || ownSends.has(graphic)) return false;
+    const cue = p.cueById?.(cueId);
+    if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
+    const keys = p.voteFigures?.(graphic) ?? [];
+    const bound = p.boundFields(graphic);
+    const data = Object.fromEntries(Object.entries(values).filter(([key]) => keys.includes(key) && !bound[key]));
+    if (Object.keys(data).length === 0) return false;
+    return afterPress(graphic, async () => {
+      if (holding(graphic) !== cueId || boardMoved.has(graphic)) return false;
+      if (io.now() - (stepAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
+      const s = sender();
+      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data } }]], 'Update'));
+      return sent.ok && reachedOutput(sent, graphic);
+    });
   };
   const updateOn = async (s: VerbSender, p: GraphicPage, editingCue: ShowCue, graphic: string) => {
     await p.flush();
@@ -1456,5 +1512,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, bump, next, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
 }

@@ -40,6 +40,12 @@ export function readLiveCue(value: unknown): LiveCueMap {
   return v.graphic && v.cue ? { [v.graphic]: v.cue } : {};
 }
 
+/** The layer (graphic name) the map has `cueId` on air on, or null. */
+export function layerOfCue(map: LiveCueMap, cueId: string): string | null {
+  for (const [graphic, cue] of Object.entries(map)) if (cue === cueId) return graphic;
+  return null;
+}
+
 /** Apply one cue marker to the per-layer map: a cue id puts that layer on air, `null` takes it
  *  off. Off air is an ABSENT key, never a stored null, so "is this layer up" is one question.
  *  Returns the SAME map when nothing changed, so a repeated marker re-renders nothing. */

@@ -1698,7 +1698,8 @@ export default function CueEditor({
                             {candidate.mark ?? '🔗 Live candidate'}
                           </span>
                         </div>
-                        {format ? (
+                        {/* A list keeps its lines: an <input> would join them into one. */}
+                        {format || d.kind === 'lines' ? (
                           <textarea value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
                         ) : (
                           <input value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
