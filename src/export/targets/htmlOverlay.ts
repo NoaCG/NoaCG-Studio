@@ -33,19 +33,34 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
     var entranceMs = 0;
     if (typeof window.noacgLiveFiniteEnd === 'function') {
       entranceMs = window.noacgLiveFiniteEnd() * 1000;
-    } else if (typeof window.buildInTimeline === 'function') {
-      var probe = window.buildInTimeline();
-      probe.pause();
+    } else if (entrance && typeof entrance.duration === 'function') {
       // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
-      var seconds = probe.duration();
+      var seconds = entrance.duration();
       entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
-      probe.kill();
     }
     // setTimeout wraps a delay past its 32-bit limit (about 24.8 days) to an arbitrary time.
     outTimer = setTimeout(function () {
       call('stop');
     }, Math.min(entranceMs + ${outMs}, 2147483647));`
       : '';
+  // Play, keeping the entrance timeline play() builds: the hold is measured off the timeline
+  // on air. Building a second copy just to time it re-ran the template's builders, and on a
+  // ticker that took over the live marquee, so speed and items changes reached nothing (#3534).
+  const playKeepingEntrance = `
+    var entrance = null;
+    var build = window.buildInTimeline;
+    if (typeof build === 'function') {
+      window.buildInTimeline = function () {
+        var tl = build.apply(this, arguments);
+        if (!entrance) entrance = tl;
+        return tl;
+      };
+    }
+    try {
+      call('play');
+    } finally {
+      if (typeof build === 'function') window.buildInTimeline = build;
+    }`;
   return `// ── Autoplay for browser sources (OBS / vMix) ────────────────────────────
 // A playout server (SPX, CasparCG) calls update() and play() itself. A plain
 // browser source has no operator, so this block does it on page load: fill the
@@ -84,8 +99,8 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
     return data;
   }
   function start() {
-    clearTimeout(outTimer);
-    call('play');${autoOut}
+    clearTimeout(outTimer);${outMs !== null ? playKeepingEntrance : `
+    call('play');`}${autoOut}
   }
   function followProgram() {
     var operated = false; // a panel or the relay has played or stopped the graphic
