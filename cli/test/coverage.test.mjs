@@ -98,8 +98,8 @@ test('a long value is about 1.7 times its sample and ends on a whole word', () =
 });
 
 test('stress keys map by id first, then by field order, and say what they could not place', () => {
-  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'], homeless: [] });
-  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [], homeless: [] }, 'an authored package names its own fields');
+  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'], homeless: [], placement: { f0: { to: 'f0', by: 'id' }, f9: { to: null, by: 'unmapped' } } });
+  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [], homeless: [], placement: { f0: { to: 'name', by: 'position' }, f1: { to: 'title', by: 'position' } } }, 'an authored package names its own fields');
 });
 
 test('a two-sided board is found from titles that differ by a side word', () => {
@@ -180,6 +180,25 @@ test('a stress picture goes to an image field, never a text field, when the pack
   // Several pictures fill the free image fields in their brief order; one already on an image field stays.
   assert.deepEqual(mapStress({ f0: 'A', f1: 'dark: x', f2: 'bright: y' }, ['f0', 'day', 'room', 'logo', 'badge'], ['logo', 'badge']).values, { f0: 'A', logo: 'dark: x', badge: 'bright: y' });
   assert.deepEqual(mapStress({ f0: 'dark: x', f1: 'bright: y' }, ['name', 'logo', 'badge'], ['logo', 'badge']).values, { logo: 'bright: y', badge: 'dark: x' });
+});
+
+test('the plan says where each stress value went, as the long frames show it (#3573)', () => {
+  // A video file field never takes a picture: the picture goes past it to the crest.
+  const media = [
+    { field: 'name', ftype: 'textfield', title: 'Name', value: 'Sam' },
+    { field: 'clip', ftype: 'filelist', title: 'Clip', value: 'v.mp4', extension: 'mp4' },
+    { field: 'crest', ftype: 'filelist', title: 'Crest', value: 'c.png', extension: 'png' },
+  ];
+  const moved = coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { clip: 'dark: a leaf', f0: 'Long name', f9: 'x', logo: 'bright: star', background: 'busy: crowd' } });
+  assert.deepEqual(moved.placement, { clip: { to: 'crest', by: 'picture' }, f0: { to: 'name', by: 'position' }, f9: { to: null, by: 'unmapped' }, logo: { to: null, by: 'no image field' } });
+  assert.equal(moved.valueSets.long.crest, fixtureLogo('dark'));
+  assert.equal(moved.valueSets.long.clip, 'v.mp4');
+  // A hidden field counts in `fN` positions: f0 is the hidden id, f1 the name.
+  const hidden = [{ field: 'id', ftype: 'hidden', title: 'Id', value: 'x' }, ...media.slice(0, 1), media[2]];
+  const counted = coveragePlan({ fields: hidden, defaults: defaultsOf(hidden), buttons: [], stepCount: 1, stress: { f0: 'A', f1: 'B', crest: 'not a picture', logo: 'a star' } });
+  assert.deepEqual(counted.placement, { f0: { to: 'id', by: 'position' }, f1: { to: 'name', by: 'position' }, crest: { to: null, by: 'not a picture' }, logo: { to: null, by: 'not a picture' } });
+  assert.deepEqual([counted.valueSets.long.id, counted.valueSets.long.name], ['A', 'B']);
+  assert.deepEqual(coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { logo: 'bright: star' } }).placement, { logo: { to: 'crest', by: 'logo' } });
 });
 
 test('an image field with no picture of its own shows the test picture in the long frames (#769)', () => {

@@ -236,6 +236,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       findings,
       failures,
       notes: plan.notes,
+      placement: plan.placement,
     };
     await fs.writeFile(path.join(dir, 'coverage.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     // A fresh review every time: verdicts belong to the frames of this digest. Only a frame whose
@@ -250,7 +251,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     }
     const carried = [...same.values()].filter((s) => s.verdict).length;
     await fs.writeFile(path.join(dir, REVIEW_FILE), `${JSON.stringify(reviewFor(digest, pictures.map((p) => ({ file: p.file, ...(p.sha256 ? { sha256: p.sha256 } : {}) })), same), null, 2)}\n`);
-    out.result({ ok: findings.length === 0 && failures.length === 0, dir, digest, frames: frames.length, carried, crops: crops.length, findings, failures, notes: plan.notes });
+    out.result({ ok: findings.length === 0 && failures.length === 0, dir, digest, frames: frames.length, carried, crops: crops.length, findings, failures, notes: plan.notes, placement: plan.placement });
     out.say(`Coverage of "${template.name}": ${frames.length} frame(s) and ${crops.length} crop(s) in ${dir} (${plan.renders.length + 1} renders, grounds ${plan.grounds.join(', ')}).`);
     out.say(`Digest: ${digest}`);
     out.say(`What each frame shows: ${path.join(dir, 'coverage.json')}`);
