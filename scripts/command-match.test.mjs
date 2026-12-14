@@ -332,6 +332,25 @@ test('asking what WOULD run is not a run', () => {
   assert.ok(invokesE2e('npx playwright test competition-pack.spec.ts'));
 });
 
+test('the catalog battery door is a Playwright run, so the queue admits it as browser work (#3588)', () => {
+  // `catalog-affected.mjs` prints this command for the queue. Unrecognised, `jobs.mjs add` gave it
+  // no broader-run verification on a cloud worker and both of its Playwright legs were refused.
+  for (const cmd of [
+    'node scripts/catalog-specs.mjs --only al01',
+    'node scripts/catalog-specs.mjs',
+    'node ./scripts/catalog-specs.mjs --only al01,al02 --trace off',
+    'node C:\\repo\\scripts\\catalog-specs.mjs --only al01',
+  ]) {
+    assert.ok(invokesE2e(cmd), cmd);
+    // An entry point, not a sweep: its two Playwright children are what the detector counts.
+    assert.ok(!invokesSweep(cmd), cmd);
+  }
+  // Its `--list` reaches Playwright as a plan-only flag, and a name that merely contains it is not it.
+  assert.ok(!invokesE2e('node scripts/catalog-specs.mjs --only al01 --list'));
+  assert.ok(!invokesE2e('node scripts/catalog-specs-report.mjs'));
+  assert.ok(!invokesE2e('grep -n "node scripts/catalog-specs.mjs" scripts/catalog-affected.mjs'));
+});
+
 test('enqueueing a browser job is not starting one', () => {
   // `npm run queue` writes a job and returns an id; the runner drains one at a time. The
   // payload is an ARGUMENT, and commandSegments splits on `&&` without regard for quoting, so
