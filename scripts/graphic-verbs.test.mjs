@@ -4531,3 +4531,26 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   assert.equal(await typed.verbs.followFigures('v1', { f1: 'Yes | 1' }), false);
   assert.equal(typed.sends.length, 0);
 });
+
+test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {
+  let clock = 10_000;
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock } });
+  r.page.cueById = () => cue;
+  // Show result pressed in another tab, heard here: the counts stop.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'event', event: 'result' } }], () => false);
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false);
+  // One already applied here (this page's own echo) is not folded twice.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => true);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false);
+  // A Take heard from another screen hands the figures back, after its entrance.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }), false, 'inside the entrance');
+  clock += 2_000;
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' });
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, true);
+});

@@ -518,6 +518,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // the rule's (livePress.ts `hear`), and what they leave on air's record is booked as accounted
     // only once the markers below have moved.
     const commit = rule.hear(items, applied);
+    // Another screen's press, never one already applied here (this page's own were folded as sent).
+    trackSteps(items.filter((item) => !applied?.(item.msg)));
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
     for (const m of markers.heardLate(items)) {
@@ -574,12 +576,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
-    for (const { graphic, msg } of batches.flat()) {
-      if (msg.t === 'update' || msg.t === 'cue') continue;
-      if (msg.t !== 'stop') stepAt.set(graphic, io.now());
-      if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
-      else boardMoved.add(graphic);
-    }
+    trackSteps(batches.flat());
     // The record of the production this press was made in: a press still ending after its
     // production closed books nothing into the next one's (#2655).
     const debts = p.debts();
@@ -774,6 +771,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** The graphics whose board the operator has moved on since its Take (Continue, an event): their
    *  figures are the operator's from then on, riding those presses (`figuresFor`), not the vote's. */
   const boardMoved = new Set<string>();
+  /** Fold commands that play or move a graphic into `stepAt` and `boardMoved`: this page's own as
+   *  they leave, and another screen's (or tab's) as they are heard, so a page that sends a vote's
+   *  counts sees a Take or a Show result pressed anywhere. */
+  const trackSteps = (items: readonly { graphic: string; msg: { t: string } }[]) => {
+    for (const { graphic, msg } of items) {
+      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t !== 'stop') stepAt.set(graphic, io.now());
+      if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
+      else boardMoved.add(graphic);
+    }
+  };
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => {
     // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
     // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.

@@ -2375,8 +2375,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const typed = cue && typedReadOnly(cue) ? typedSendRefusal(cue) : null;
     if (typed) return { readOnly: typed, label: '', fields: new Set(), values: {}, notReady: null };
     // A running vote's counts read out like a live candidate's: the vote moves them (#3423).
-    const counts = cue && cue.selection === undefined ? followFigures[cue.id] : undefined;
-    if (counts && !typedUndrawn(cue)) return { readOnly: null, mark: 'Follows the vote', label: '', fields: new Set(Object.keys(counts)), values: counts, notReady: null };
+    // A field bound to production data keeps its own readout: the tree's value is what airs.
+    const bound = cue ? boundFields(cueGraphicName(cue) ?? '') : {};
+    const live = cue && cue.selection === undefined ? Object.entries(followFigures[cue.id] ?? {}).filter(([f]) => !bound[f]) : [];
+    if (live.length && !typedUndrawn(cue)) return { readOnly: null, mark: 'Follows the vote', label: '', fields: new Set(live.map(([f]) => f)), values: Object.fromEntries(live), notReady: null };
     if (!cue || cue.selection === undefined) return typedUndrawn(cue);
     const fields = new Set(selectedFields(cue, show?.collections));
     const gate = selectionGate(cue, show?.collections, cueGraphicName(cue), bindings);
