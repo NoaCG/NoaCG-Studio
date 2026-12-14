@@ -333,14 +333,52 @@ export function passHistories({ repo, specs, store, gh = ghJsonLines, limit = HI
     }
     if (active.size === 0) break;
     const statuses = gh([`repos/${repo}/commits/${run.head_sha}/status`, '--jq', '.statuses[] | {context, state}']);
+    // A failure whose status could not be posted turns its spec job red (`status` below), so on a
+    // red run a spec with no status is read off its job. Unreadable jobs stop the walk.
+    let jobs = null;
+    if (run.conclusion === 'failure' && [...active].some((spec) => !statuses.some((s) => s?.context === statusContext(spec)))) {
+      jobs = run.id ? gh([`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, '--jq', '.jobs[] | {name, conclusion}']) : [];
+      if (!jobs.length) break;
+    }
     for (const spec of active) {
       const status = statuses.find((s) => s?.context === statusContext(spec));
-      const verdict = status?.state === 'success' ? 'success' : status?.state === 'failure' || status?.state === 'error' ? 'failure' : null;
+      const job = !status && jobs?.find((j) => j?.name === `Quarantine (${spec})`);
+      const verdict = status?.state === 'success' ? 'success' : status?.state === 'failure' || status?.state === 'error' || job?.conclusion === 'failure' ? 'failure' : null;
       histories.get(spec).push(verdict);
       if (verdict !== null) answered.set(spec, answered.get(spec) + 1);
     }
   }
   return histories;
+}
+
+/**
+ * Post one spec's verdict as its commit status; returns the step's exit code (issue #2137). A post
+ * GitHub refuses or answers with anything but the status it wrote is reported on its own, as a
+ * warning and a job-summary line naming the spec, the outcome and the API error, never retried.
+ * The job then follows the spec: a pass (or no verdict) stays green, and a failure turns the job
+ * red, because that red job is the only record left of it and passHistories reads it as one.
+ */
+export function postVerdict({ repo, sha, spec, outcome, runUrl = '', gh, log = console.log, summary = appendSummary }) {
+  const state = outcome === 'success' ? 'success' : outcome === 'failure' ? 'failure' : 'error';
+  const description = state === 'error' ? `no verdict (${outcome})` : `${state === 'success' ? 'passed' : 'failed'} in quarantine`;
+  const context = statusContext(spec);
+  const res = gh(['api', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])], { allowFailure: true });
+  let answer = null;
+  try { answer = JSON.parse(res.out); } catch { /* an empty or cut-off answer is not a posted status */ }
+  if (res.status === 0 && answer?.context === context && answer?.state === state) {
+    log(`::notice title=Quarantine::${specPath(spec)}: ${description}`);
+    return 0;
+  }
+  const error = String(res.err || res.out || `exit ${res.status}`).trim().split('\n')[0] || 'an empty answer';
+  const why = res.status === 0 ? `GitHub answered without the status: ${error}` : error;
+  const red = state === 'failure' ? ' The job is red so the failure is still on record.' : '';
+  log(`::warning title=Quarantine verdict not posted::${specPath(spec)}: ${description} was not posted as ${context} (${why}).${red}`.replace(/%/g, '%25').replace(/\r/g, '%0D'));
+  summary(`- Quarantine verdict not posted: \`${specPath(spec)}\` ${description}, as \`${context}\` (${why}).${red}`);
+  return state === 'failure' ? 1 : 0;
+}
+
+function appendSummary(line) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 
 function today(now = new Date()) {
@@ -712,12 +750,7 @@ function main(argv) {
       console.error('status: needs <spec> <outcome> and GITHUB_REPOSITORY + GITHUB_SHA in the environment.');
       return 2;
     }
-    const state = outcome === 'success' ? 'success' : outcome === 'failure' ? 'failure' : 'error';
-    const description = state === 'error' ? `no verdict (${outcome})` : `${state === 'success' ? 'passed' : 'failed'} in quarantine`;
-    const gh = spawnRunner('gh');
-    gh(['api', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`, '-f', `context=${statusContext(spec)}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])]);
-    console.log(`::notice title=Quarantine::${specPath(spec)}: ${description}`);
-    return 0;
+    return postVerdict({ repo, sha, spec, outcome, runUrl, gh: spawnRunner('gh') });
   }
 
   if (command === 'enter') {

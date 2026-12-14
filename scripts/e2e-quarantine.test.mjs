@@ -23,6 +23,7 @@ import {
   enter,
   matrixOf,
   passHistories,
+  postVerdict,
   quarantinedSpecs,
   queueStoreChange,
   readStore,
@@ -92,6 +93,95 @@ test('the status history reads one statuses call per commit for every spec, and 
   assert.equal(asked.length, 1 + 7, 'one runs call, then one combined-status call per commit until every spec has five answers');
   assert.ok(asked[1].endsWith('/status'), 'the combined endpoint, one latest state per context');
   assert.equal(statusContext('anim-engine.spec.ts'), `noacg/quarantine/${A}`);
+});
+
+// ---- The verdict post (issue #2137) ----
+// A post GitHub answers with an error, or with nothing, is reported on its own: a warning naming
+// the spec, the unposted outcome and the API error, and the same in the job summary. The job's
+// colour follows the spec: a pass stays green, and a failure the status could not record turns the
+// job red, because that red is then the only record of it (passHistories reads it below).
+function verdictPost(answer, outcome) {
+  const lines = [], summary = [], calls = [];
+  const gh = (args, opts) => { calls.push({ args, opts }); return answer; };
+  const code = postVerdict({ repo: 'o/r', sha: 'abc', spec: A, outcome, runUrl: 'https://run/9', gh, log: (l) => lines.push(l), summary: (l) => summary.push(l) });
+  return { code, lines, summary, calls };
+}
+
+test('a verdict GitHub accepts is a notice and exit 0', () => {
+  const ok = verdictPost({ status: 0, out: JSON.stringify({ context: statusContext(A), state: 'failure' }), err: '' }, 'failure');
+  assert.equal(ok.code, 0, 'a failing spec keeps the job green as before: the verdict is the status');
+  assert.deepEqual(ok.lines, [`::notice title=Quarantine::${A}: failed in quarantine`]);
+  assert.deepEqual(ok.summary, []);
+  assert.equal(ok.calls.length, 1, 'one call, no retry');
+  assert.deepEqual(ok.calls[0].args.slice(0, 2), ['api', 'repos/o/r/statuses/abc']);
+  assert.equal(ok.calls[0].opts?.allowFailure, true);
+});
+
+test('an empty or invalid status answer is a warning and a summary line, and the job follows the spec', () => {
+  for (const answer of [
+    { status: 1, out: '', err: 'unexpected end of JSON input' },
+    { status: 0, out: '', err: '' },
+    { status: 0, out: '{"message":"oops"', err: '' },
+    { status: 0, out: JSON.stringify({ context: 'other', state: 'success' }), err: '' },
+  ]) {
+    const passed = verdictPost(answer, 'success');
+    assert.equal(passed.code, 0, `a passing spec stays green: ${JSON.stringify(answer)}`);
+    assert.equal(passed.calls.length, 1, 'no retry');
+    assert.equal(passed.lines.length, 1);
+    assert.match(passed.lines[0], /^::warning title=Quarantine verdict not posted::e2e\/anim-engine\.spec\.ts: passed in quarantine was not posted as noacg\/quarantine\/e2e\/anim-engine\.spec\.ts \(/);
+    assert.equal(passed.summary.length, 1);
+    assert.match(passed.summary[0], /^- Quarantine verdict not posted: `e2e\/anim-engine\.spec\.ts` passed in quarantine, as `noacg\/quarantine\/e2e\/anim-engine\.spec\.ts` \(/);
+    const failed = verdictPost(answer, 'failure');
+    assert.equal(failed.code, 1, 'a failing spec whose verdict was not posted turns the job red');
+    assert.match(failed.lines[0], /failed in quarantine was not posted/);
+    const cancelled = verdictPost(answer, 'cancelled');
+    assert.equal(cancelled.code, 0, 'no verdict to lose');
+  }
+  const { lines, summary } = verdictPost({ status: 1, out: '', err: 'gh api failed: unexpected end of JSON input\nmore' }, 'success');
+  assert.match(lines[0], /\(gh api failed: unexpected end of JSON input\)/, 'the API error, first line');
+  assert.match(summary[0], /unexpected end of JSON input/);
+});
+
+test('the status CLI writes the warning, the summary line and the exit code through a real gh that answers nothing', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'quarantine-status-'));
+  try {
+    const gh = path.join(dir, 'gh');
+    writeFileSync(gh, '#!/bin/sh\necho "unexpected end of JSON input" >&2\nexit 1\n', { mode: 0o755 });
+    const summaryFile = path.join(dir, 'summary.md');
+    const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'abc', GITHUB_STEP_SUMMARY: summaryFile };
+    delete env.GH_REPO;
+    const run = (outcome) => spawnSync(process.execPath, [script, 'status', A, outcome, '--run', 'https://run/9'], { encoding: 'utf8', env, windowsHide: true });
+    const passed = run('success');
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.match(passed.stdout, /::warning title=Quarantine verdict not posted::e2e\/anim-engine\.spec\.ts: passed in quarantine .*unexpected end of JSON input/);
+    assert.match(readFileSync(summaryFile, 'utf8'), /e2e\/anim-engine\.spec\.ts.*passed in quarantine.*unexpected end of JSON input/);
+    assert.equal(run('failure').status, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failure whose status was not posted still ends the streak: the red spec job is read instead', () => {
+  const run = 'https://github.com/o/r/actions/runs/300';
+  const store = enter(emptyStore(), [A, B], { date: '2026-10-19', run }).store;
+  const runs = Array.from({ length: RELEASE_AFTER + 2 }, (_, i) => ({ id: 1000 + i, head_sha: `sha${i}`, conclusion: i === 1 ? 'failure' : 'success' }));
+  const make = (jobs) => (args) => {
+    if (args[0].includes('/workflows/quarantine.yml/runs')) return runs;
+    if (args[0].includes('/contents/e2e/quarantine.json')) return [{ encoding: 'base64', content: Buffer.from(serializeStore(store)).toString('base64') }];
+    if (args[0].includes('/jobs')) { assert.ok(args[0].includes('runs/1001/jobs'), args[0]); return jobs; }
+    const i = Number(args[0].match(/commits\/sha(\d+)\/status$/)[1]);
+    // sha1: A's spec failed and its post failed, so no status for A; B posted a pass.
+    return i === 1 ? [{ context: statusContext(B), state: 'success' }] : [{ context: statusContext(A), state: 'success' }, { context: statusContext(B), state: 'success' }];
+  };
+  const red = passHistories({ repo: 'o/r', specs: [A, B], store, gh: make([{ name: `Quarantine (${A})`, conclusion: 'failure' }, { name: `Quarantine (${B})`, conclusion: 'success' }]) });
+  assert.deepEqual(red.get(A).slice(0, 2), ['success', 'failure']);
+  assert.equal(consecutivePasses(red.get(A)), 1);
+  assert.equal(consecutivePasses(red.get(B)), RELEASE_AFTER);
+  // A green spec job with no status (the post failed after a pass) is no verdict, as before.
+  const green = passHistories({ repo: 'o/r', specs: [A], store, gh: make([{ name: `Quarantine (${A})`, conclusion: 'success' }]) });
+  assert.deepEqual(green.get(A).slice(0, 3), ['success', null, 'success']);
+  // An unreadable job list on that red run stops the walk: nothing older counts.
+  const unread = passHistories({ repo: 'o/r', specs: [A], store, gh: make([]) });
+  assert.deepEqual(unread.get(A), ['success']);
 });
 
 function cycleHistory({ fresh = 1, failureAt = -1, duplicate = false, missingSource = false, missingRun = false } = {}) {
