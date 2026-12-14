@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { cellText, fillList, rowCellSplitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
+import { cellsRead, cellText, fillList, rowCellSplitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -118,7 +118,9 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
         if (split) return { problem: splitProblem(`item ${i + 1}`, split) };
       }
     }
-    rows.push(row);
+    // A feed record may carry more fields than the board shows: the list reads its first cells, as
+    // the identity path always wrote them. A recipe names its columns, so an extra one there holds.
+    rows.push(cellsRead(adapter, row));
   }
   const format = { adapter, main: 'text' } as const;
   const fill = fillList(format, rows);
