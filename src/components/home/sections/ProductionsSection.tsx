@@ -246,12 +246,12 @@ export default function ProductionsSection({
     if (!backendConfigured || !user?.id) { setPublished(null); return; }
     let live = true;
     void (async () => {
-      const rows = await publishedRows();
+      const rows = await publishedRows(productionKey ? productionKey.split(',') : []);
       if (!live) return;
       setPublished(rows);
       setReadAt(Date.now());
       if (!rows) return;
-      const ids = productionKey.split(',').filter((id) => rows.has(id));
+      const ids = [...rows.keys()];
       const found = await Promise.all(ids.map(async (id) => [id, await lastCommandAt(id)] as const));
       if (live) setCommands(Object.fromEntries(found));
     })();
@@ -570,7 +570,7 @@ export default function ProductionsSection({
               // is fire-and-forget: offline, signed out or on another account's row it
               // does nothing, and the nightly sweep (migration 0061) unpublishes whatever
               // a deleted production left behind.
-              if (r.hostedSlug) void unpublishControlShow(r.id).catch(() => undefined);
+              if (live || r.hostedSlug) void unpublishControlShow(r.id).catch(() => undefined);
               deleteShow(r.id);
               // What this browser kept for its audience goes when the delete is final: now where
               // nothing syncs (no backend, or the signed-out workspace, which never syncs), else
@@ -589,13 +589,13 @@ export default function ProductionsSection({
             title={
               team
                 ? 'Delete this production for everyone in the team. Its links stop working if it is published.'
-                : r.hostedSlug
+                : live
                 ? 'Delete this production. It is published, so its output and people links stop working. Its graphics stay saved wherever else they live.'
                 : 'Delete this production (its graphics stay saved wherever else they live)'
             }
             data-testid="production-delete-confirm"
           >
-            {team ? 'Delete for the team?' : r.hostedSlug ? 'Delete and unpublish?' : 'Delete?'}
+            {team ? 'Delete for the team?' : live ? 'Delete and unpublish?' : 'Delete?'}
           </button>
         ) : (
           <button onClick={() => setConfirmDelete(r.id)} title="Delete this production" aria-label={`Delete ${r.name}`}>
