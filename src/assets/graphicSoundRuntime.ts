@@ -199,12 +199,16 @@ function noacgSoundDispose() {
   if (typeof noacgQueue !== 'undefined') noacgQueue.length = 0;
   if (window.removeEventListener) {
     window.removeEventListener('pagehide', noacgSoundDispose);
-    window.removeEventListener('unload', noacgSoundDispose);
   }
   if (noacgSoundContext) noacgSoundContext.close().catch(function () {});
 }
 if (window.addEventListener) {
   window.addEventListener('pagehide', noacgSoundDispose);
-  window.addEventListener('unload', noacgSoundDispose);
 }
 `;
+
+/** The v2 text emitted until dispose stopped also listening for `unload`, which current Chromium
+ *  blocks (#2854). Saved graphics carry it; upgradeSoundRuntime swaps it for SOUND_RUNTIME_JS. */
+export const SOUND_RUNTIME_BEFORE_PAGEHIDE_JS = SOUND_RUNTIME_JS
+  .replace("    window.removeEventListener('pagehide', noacgSoundDispose);\n", "$&    window.removeEventListener('unload', noacgSoundDispose);\n")
+  .replace("  window.addEventListener('pagehide', noacgSoundDispose);\n", "$&  window.addEventListener('unload', noacgSoundDispose);\n");

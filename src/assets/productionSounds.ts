@@ -1,6 +1,6 @@
 import type { GraphicSoundBinding, ProductionSounds, SpxTemplate } from '../model/types';
 import { locateAnimData } from './animationLiteral';
-import { SOUND_RUNTIME_JS } from './graphicSoundRuntime';
+import { SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_JS } from './graphicSoundRuntime';
 import { SOUND_RUNTIME_V1_JS } from './graphicSoundRuntimeV1';
 import { AUDIO_REF_PREFIX, isSoundAssetRef } from './soundAssets';
 import { PRODUCTION_SOUND_HOOKS } from './productionSoundHooks';
@@ -31,7 +31,11 @@ export function soundTopology(template: SpxTemplate): string {
 
 export function upgradeSoundRuntime(js: string): string {
   const normalized = js.replace(/\r\n/g, '\n');
-  return normalized.includes(SOUND_RUNTIME_V1_JS) ? normalized.replace(SOUND_RUNTIME_V1_JS, SOUND_RUNTIME_JS) : js;
+  const earlier = [SOUND_RUNTIME_V1_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS].find(text => normalized.includes(text));
+  if (!earlier) return js;
+  const upgraded = normalized.replace(earlier, () => SOUND_RUNTIME_JS);
+  // Keep the source's own line endings: only the runtime changes.
+  return normalized === js ? upgraded : upgraded.replace(/\n/g, '\r\n');
 }
 
 export function productionSoundSourceError(template: SpxTemplate): string | null {
