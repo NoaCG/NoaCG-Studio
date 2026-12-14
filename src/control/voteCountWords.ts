@@ -42,7 +42,11 @@ const ALIAS: Readonly<Record<string, string>> = { no: 'nb', nn: 'nb' };
 /** The graphic's declared language: its document's `<html lang>` as written, lowercased (`fi-fi`),
  *  or '' when it declares none. Comments are skipped, and so are `data-lang` and `xml:lang`. */
 export function graphicLanguage(html: string | undefined): string {
-  const root = /<html\b[^>]*>/i.exec((html ?? '').replace(/<!--[\s\S]*?-->/g, ''))?.[0] ?? '';
+  // The first root tag outside a comment: comments are matched and passed over, not cut out.
+  let root = '';
+  for (const tag of (html ?? '').matchAll(/<!--[\s\S]*?(?:-->|$)|<html\b[^>]*>/gi)) {
+    if (!tag[0].startsWith('<!--')) { root = tag[0]; break; }
+  }
   const m = /\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(root);
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase();
 }
