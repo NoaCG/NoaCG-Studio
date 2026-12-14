@@ -785,13 +785,16 @@ export default function CueRundown({
                   setMenuRowId(null);
                   void removeFolder(folder.id);
                 }}
-                pin={{
-                  pinned: pinnedItems.some((p) => p.kind === 'folder' && p.id === folder.id),
-                  toggle: () => {
-                    setMenuRowId(null);
-                    onPinItem({ kind: 'folder', id: folder.id }, !pinnedItems.some((p) => p.kind === 'folder' && p.id === folder.id));
-                  },
-                }}
+                pin={(() => {
+                  const pinned = pinnedItems.some((p) => p.kind === 'folder' && p.id === folder.id);
+                  return {
+                    pinned,
+                    toggle: () => {
+                      setMenuRowId(null);
+                      onPinItem({ kind: 'folder', id: folder.id }, !pinned);
+                    },
+                  };
+                })()}
                 scene={
                   obsScenes
                     ? {
@@ -1193,9 +1196,14 @@ export default function CueRundown({
                 >
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={routeTone} onPreview={color => onAccentPreview(cue.id, color)} />
                   {/* The PIN STRIP (show-control-surfaces AC-1): this cue as a chip with its own Play and Out. */}
-                  <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPinItem({ kind: 'cue', id: cue.id }, !pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id)); }}>
-                    {pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id) ? 'Unpin cue' : 'Pin cue'}
-                  </button>
+                  {(() => {
+                    const cuePinned = pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
+                    return (
+                      <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPinItem({ kind: 'cue', id: cue.id }, !cuePinned); }}>
+                        {cuePinned ? 'Unpin cue' : 'Pin cue'}
+                      </button>
+                    );
+                  })()}
                   {(() => {
                     // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
                     // Offered only for a graphic that has live controls: a pin of one with none draws
