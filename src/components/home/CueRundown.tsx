@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -21,7 +21,8 @@ import { libraryKind } from '../../model/foreignPackage';
 import { accentColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl } from './RundownColors';
 import { folderMode, placeRefusal, type Movable, type Place } from '../../model/showFolders';
-import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
+import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
+import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
 import { verbWords } from '../../control/panelFeedback';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
@@ -400,6 +401,99 @@ export default function CueRundown({
     }
     return out;
   }, [graphicByPoolId]);
+  /** The rail, and the list that scrolls inside it. */
+  const rail = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  /** THE DIM SUMMARY after a row's name: what tells two cues of one graphic apart at a glance - a
+   *  graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with no words (a
+   *  logo, a picture) falls back to its name, as the old second line did. The find matches it too. */
+  const summaryOf = (cue: ShowCue): string => {
+    const poolEntry = graphicByPoolId.get(cue.sourceId);
+    const cueGraphic = cueGraphicName(cue);
+    if (isControlCue(cue)) return controlRowSummary(cue, show.oscDestinations);
+    if (!poolEntry) return playoutItemFor(cue)?.name ?? 'missing graphic';
+    const typedWords = typedSummaryOf?.(cue);
+    if (typedWords != null) return typedWords || cueGraphic || '';
+    const shown = { ...viewOf(typed, cue).values, ...candidateValues?.(cue) };
+    return (wordFields.get(poolEntry.id) ?? [])
+      .map((d) => (shown[d.key] ?? d.defaultValue).split('\n')[0].replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' · ') || cueGraphic || '';
+  };
+
+  // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
+  // here (playoutKeys `find`). While it holds words the list shows only the cues that match, folders
+  // open whatever this browser keeps them as; Up and Down move the active match, Enter selects it
+  // (preview only, never air) and Escape puts the list back as it was. Nothing is selected while
+  // browsing, so the selection Escape returns to is the one that was there. ──
+  const [query, setQuery] = useState('');
+  const [activeMatch, setActiveMatch] = useState(0);
+  const findInput = useRef<HTMLInputElement>(null);
+  /** Where the list was scrolled when the find opened, for Escape. */
+  const scrollBefore = useRef(0);
+  /** The cue Enter chose, revealed once the rows are drawn again. */
+  const reveal = useRef<string | null>(null);
+  const finding = query.trim() !== '';
+  const matchIds = finding
+    ? findMatches(
+        cues.map((c) => {
+          const v = viewOf(typed, c);
+          const f = c.folderId ? rundown.folders.get(c.folderId) : undefined;
+          return { id: c.id, texts: [v.label, summaryOf(c), v.note, f ? folderName(f) : ''] };
+        }),
+        query,
+      )
+    : [];
+  const activeAt = Math.max(0, Math.min(activeMatch, matchIds.length - 1));
+  const shownRows: RundownRow[] = finding
+    ? matchIds.map((id): CueRow => {
+        const c = cues.find((x) => x.id === id)!;
+        return { kind: 'cue', id, cue: c, no: (rundown.indexOf.get(id) ?? 0) + 1, folderId: c.folderId && rundown.folders.has(c.folderId) ? c.folderId : null };
+      })
+    : rundown.rows;
+  const typeFind = (text: string) => {
+    if (!finding && text.trim()) scrollBefore.current = list.current?.scrollTop ?? 0;
+    setQuery(text);
+    setActiveMatch(0);
+  };
+  const closeFind = (chosen: string | null) => {
+    reveal.current = chosen;
+    if (!chosen) requestAnimationFrame(() => { if (list.current) list.current.scrollTop = scrollBefore.current; });
+    setQuery('');
+    setActiveMatch(0);
+    list.current?.focus({ preventScroll: true });
+  };
+  const chooseMatch = (cueId: string) => {
+    setRundownNote(null);
+    selectCue(cueId);
+    closeFind(cueId);
+  };
+  useEffect(() => {
+    const id = reveal.current;
+    if (finding || !id) return;
+    reveal.current = null;
+    const rowId = rundown.rowOf.get(id);
+    if (rowId) list.current?.querySelector(`[data-row="${CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+  const onFindKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (matchIds.length) setActiveMatch(Math.max(0, Math.min(matchIds.length - 1, activeAt + (e.key === 'ArrowDown' ? 1 : -1))));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (matchIds[activeAt]) chooseMatch(matchIds[activeAt]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFind(null);
+    }
+  };
+  useEffect(() => {
+    if (!finding) return;
+    list.current?.querySelector('[data-testid="rundown-find-match"][aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [finding, activeAt, query]);
+
   /** The length column is there only when the rundown holds a server clip (plan §6.8). */
   const timed = cues.some((c) => playoutItemFor(c)?.kind === 'media');
   const authoring = useAccountAuthoring();
@@ -427,8 +521,6 @@ export default function CueRundown({
   // it by hand. Only the list scrolls - never the page, which on a phone is the column the verbs
   // are pinned to. A cue hidden in a collapsed folder is followed to its header, and the folder
   // never opens by itself: that would move rows under the operator and write the record.
-  const rail = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   /** The row being dragged, by row id. An id and not a flag: a row removed mid-drag (a teammate's
    *  save) never gets its dragend, and a flag would then hold the list still for good. */
   const draggingRow = useRef<string | null>(null);
@@ -462,6 +554,7 @@ export default function CueRundown({
     const held =
       (!!dragged && rundown.rows.some((r) => r.id === dragged)) ||
       menuOpen ||
+      finding ||
       !!rail.current?.contains(document.activeElement) ||
       scrolledLately(scrolledAt.current);
     const box = list.current;
@@ -475,7 +568,7 @@ export default function CueRundown({
     // `rundown` is read for the drag check and the row lookup only, as of this render; following is
     // decided when the live set changes, not whenever the rundown does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey, offstage, menuOpen]);
+  }, [liveKey, offstage, menuOpen, finding]);
 
   // ── THE DRAG (plan §7): aimed by the row under the pointer and the third of it, drawn as a line
   // where it will land, and one write at the drop. A pointer in the gap between two rows keeps the
@@ -640,7 +733,25 @@ export default function CueRundown({
             ))}
           </span>
         )}
-        <div className="spacer" />
+        {cues.length > 0 ? (
+          <input
+            ref={findInput}
+            id="rundown-find"
+            className="pd-find"
+            type="search"
+            placeholder="Find"
+            aria-label="Find a cue"
+            title="Find a cue: / or Ctrl+K"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => typeFind(e.target.value)}
+            onKeyDown={onFindKey}
+            data-testid="rundown-find"
+          />
+        ) : (
+          <div className="spacer" />
+        )}
         <div className="lib-menu-host pd-rundown-add">
           <button
             aria-haspopup="menu"
@@ -711,6 +822,8 @@ export default function CueRundown({
 
       <div
         ref={list}
+        // Enter in the find hands focus here, so SPACE then takes the cue it chose.
+        tabIndex={-1}
         className={`pd-cues${timed ? ' pd-cues--timed' : ''}`}
         data-testid="cue-list"
         // A HAND on the list, not the list moving: the follow's own scrolling fires `scroll` too,
@@ -727,7 +840,8 @@ export default function CueRundown({
           if (e.target === e.currentTarget && rangeCount) clearRange();
         }}
       >
-        {rundown.rows.map((row) => {
+        {finding && matchIds.length === 0 && <p className="hint pd-find-none">No cue matches.</p>}
+        {shownRows.map((row) => {
           if (row.kind === 'folder') {
             const { folder } = row;
             const hidden = folder.collapsed === true ? row.runCues : [];
@@ -848,22 +962,7 @@ export default function CueRundown({
           const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
           const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
           const routeTone = routeColor(show.rundownColors, playoutItem && !vmixItem ? channelOfCue(cue) : undefined);
-          // THE DIM SUMMARY after the name: what tells two cues of one graphic apart at a glance -
-          // a graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with
-          // no words (a logo, a picture) falls back to its name, as the old second line did.
-          const shown = { ...view.values, ...candidateValues?.(cue) };
-          const typedWords = poolEntry ? typedSummaryOf?.(cue) : null;
-          const summary = oscCue
-            ? controlRowSummary(cue, show.oscDestinations)
-            : poolEntry
-            ? typedWords != null
-              ? typedWords || cueGraphic || ''
-              : (wordFields.get(poolEntry.id) ?? [])
-                .map((d) => (shown[d.key] ?? d.defaultValue).split('\n')[0].replace(/\s+/g, ' ').trim())
-                .filter(Boolean)
-                .slice(0, 2)
-                .join(' · ') || cueGraphic || ''
-            : (playoutItem?.name ?? 'missing graphic');
+          const summary = summaryOf(cue);
           // What the cue plays of its file: a trimmed clip reads its own length.
           const length = playoutItem?.kind === 'media' ? lengthText(segmentSeconds(cue, playoutItem)) : '';
           // Its fades and trim, beside the ending: set in the cue's settings, read here at a glance.
@@ -906,13 +1005,14 @@ export default function CueRundown({
             <div
               key={cue.id}
               className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
-              data-testid={rowTestId(row)}
+              data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
+              {...(finding && row.id === matchIds[activeAt] ? { 'aria-current': 'true' as const } : {})}
               data-row={row.id}
               style={{ '--pd-cue-accent': accentPreview?.cueId === cue.id ? accentPreview.color : accentColor(cue.accentColor) ?? routeTone } as CSSProperties}
               {...(drop ? { 'data-drop': 'refused' in drop ? 'refused' : drop.edge } : {})}
               {...(drop && !('refused' in drop) ? { 'data-drop-inside': String(drop.inside) } : {})}
               {...(litFolder && row.folderId === litFolder ? { 'data-drop-target': '' } : {})}
-              draggable={authoring}
+              draggable={authoring && !finding}
               onDragStart={(e) => startDrag(row, e)}
               onDragEnd={endDrag}
               // A right-click opens the row's own ⋯ menu (docs/CLIP_PLAYBACK_PLAN.md §20.2).
@@ -946,6 +1046,7 @@ export default function CueRundown({
                 // A shift-click extends the selection; it must not also select the text under it.
                 onMouseDown={(e) => e.shiftKey && e.preventDefault()}
                 onClick={(e) => {
+                  if (finding) return chooseMatch(cue.id);
                   setRundownNote(null);
                   clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
                 }}
