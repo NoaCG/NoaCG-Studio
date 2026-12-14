@@ -13,7 +13,7 @@ import { rolldown } from 'rolldown';
 import { rawSuffix } from './rolldown-raw.mjs';
 import './lib/tsResolve.mjs';
 
-import { cueColor, routeColor } from '../src/model/outputSetup.ts';
+import { cueColor, graphicsRouteColor, routeColor } from '../src/model/outputSetup.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(path.join(tmpdir(), 'cue-colour-'));
@@ -39,6 +39,16 @@ test('an old production reads exactly as before: cue colour, then route colour',
   // And with nothing set, the built-in channel tones.
   assert.equal(cueColor({}, undefined, routeColor(undefined)), '#7dd3fc');
   assert.equal(cueColor({}, undefined, routeColor(undefined, 2)), '#c4b5fd');
+});
+
+test('NoaCG graphics follow their server channel\'s own colour, and read as before without one', () => {
+  // No server, or no colour of its own on the graphics channel: the output colour, as always.
+  assert.equal(graphicsRouteColor({ output: '#445566' }), '#445566');
+  assert.equal(graphicsRouteColor({ output: '#445566' }, 1), '#445566');
+  assert.equal(graphicsRouteColor(undefined, 3), routeColor(undefined));
+  // The channel they air on has its own colour: the chip that says so is right about them.
+  assert.equal(graphicsRouteColor({ output: '#445566', 'channel:1': '#22aa44' }, 1), '#22aa44');
+  assert.equal(graphicsRouteColor({ 'channel:2': '#22aa44' }, 1), routeColor(undefined), 'another channel\'s colour is not theirs');
 });
 
 const template = (name) => ({
@@ -90,10 +100,22 @@ test('a graphic colour is set and reset, and goes with its graphic', async () =>
     assert.deepEqual(read(store, show.id).graphicColors, { [strap.id]: '#aa0000' }, 'an unreadable colour clears');
     store.removeShowGraphic(show.id, strap.id);
     assert.equal(read(store, show.id).graphicColors, undefined, 'the last one gone leaves no field');
-    // Every cue of a graphic wears its colour, and the cue's own still wins.
+    // Removing a graphic's last cue removes the graphic, and its colour with it.
     store.setGraphicColor(show.id, bug.id, '#00aa00');
+    for (const c of read(store, show.id).cues.filter((c) => c.sourceId === bug.id)) store.removeShowCue(show.id, c.id);
+    assert.equal(read(store, show.id).graphics.length, 0);
+    assert.equal(read(store, show.id).graphicColors, undefined);
+    store.addGraphicToShow(show.id, template('Bug'));
+    const again = read(store, show.id).graphics[0];
+    store.setGraphicColor(show.id, again.id, '#00aa00');
+    store.removeShowCues(show.id, read(store, show.id).cues.map((c) => c.id));
+    assert.equal(read(store, show.id).graphicColors, undefined, 'and through a removal of several cues');
+    store.addGraphicToShow(show.id, template('Bug'));
+    const [bugAgain] = read(store, show.id).graphics;
+    // Every cue of a graphic wears its colour, and the cue's own still wins.
+    store.setGraphicColor(show.id, bugAgain.id, '#00aa00');
     const record = read(store, show.id);
-    const cue = record.cues.find((c) => c.sourceId === bug.id);
+    const cue = record.cues.find((c) => c.sourceId === bugAgain.id);
     assert.equal(cueColor(cue, record.graphicColors[cue.sourceId], routeColor(record.rundownColors)), '#00aa00');
     store.setCueAccentColor(show.id, cue.id, '#0000aa');
     const cued = read(store, show.id);

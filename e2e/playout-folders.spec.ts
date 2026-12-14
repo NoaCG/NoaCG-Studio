@@ -1167,10 +1167,23 @@ test('rows say their channel when the rundown plays on two, and a folder hangs i
   await chipMenu.getByRole('button', { name: 'Reset' }).click();
   await expect(chip).not.toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
   expect(await tone('CHARLIE')).toBe('#4422aa');
+  // The graphics channel's chip colours NoaCG's own graphics, which air on that channel.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Graphics' }).click();
+  await chipMenu.locator('input[type=color]').fill('#aa8822');
+  await expect.poll(() => tone('Hairline')).toBe('#aa8822');
 });
 
 test('single-route cues retain restrained route accents without a redundant channel legend', async ({ page }) => {
   await production(page, CLIPS);
+  await expect(page.getByTestId('channel-legend')).toHaveCount(0);
+  // A channel colour an older production set keeps a chip, so it can be changed or reset (#2302).
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].id);
+  await page.evaluate(async (id) => { (await __noacgImport('/src/model/shows.ts')).setRundownColor(id, 'channel:2', '#ff0000'); }, id);
+  const kept = page.getByTestId('channel-legend').getByTestId('channel-chip');
+  await expect(kept).toHaveCount(1);
+  await kept.click();
+  await page.getByTestId('channel-color-menu').getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByTestId('channel-legend')).toHaveCount(0);
   await expect(cue(page, 'Hairline').getByTestId('cue-layer')).toHaveAttribute('data-ch', 'output');
   await expect(cue(page, 'ALPHA').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');

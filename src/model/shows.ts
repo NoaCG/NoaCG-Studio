@@ -2352,6 +2352,7 @@ export function removeShowCuesChecked(showId: string, cueIds: readonly string[])
     const orphaned = new Set(removed.map((c) => c.sourceId).filter((id) => !used.has(id)));
     show.graphics = show.graphics.filter((g) => !orphaned.has(g.id));
     if (show.playoutItems) show.playoutItems = show.playoutItems.filter((i) => !orphaned.has(i.id));
+    for (const id of orphaned) dropGraphicColor(show, id);
     pruneShowFolders(show);
     return true;
   });
@@ -2380,6 +2381,7 @@ export function removeShowCue(showId: string, cueId: string): Show[] {
       show.graphics = show.graphics.filter((g) => g.id !== cue.sourceId);
       // A playout item is pruned by the same rule: nothing survives out of sight of the rundown.
       if (show.playoutItems) show.playoutItems = show.playoutItems.filter((i) => i.id !== cue.sourceId);
+      dropGraphicColor(show, cue.sourceId);
     }
     // And a folder by the same rule again: its last cue gone, it goes too.
     pruneShowFolders(show);
