@@ -80,6 +80,17 @@ var NOACG_BEHAVIOUR = ${serializeBehaviourData(data)};
 `;
 }
 
+/** The clock kind's whole, the length its bar measures the time left against. With the clock
+ *  aboard it is the engine's adjusted total, so +1 min / -1 min move the bar as they move the
+ *  catalog clocks' (#3518); `clockSeconds()` stays the fallback for an engine that predates it.
+ *  Without the clock the kind is never read, and the line keeps the bytes every saved import
+ *  without a countdown was built with. */
+function clockTotalJs(withClock: boolean): string {
+  return withClock
+    ? `function () { return typeof clockTotalSeconds === 'function' ? clockTotalSeconds() : typeof clockSeconds === 'function' ? clockSeconds() : 0; }`
+    : `function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; }`;
+}
+
 /**
  * The runtime. `withClock` emits the clock's own paint hook, so a tick repaints; only a design
  * whose table names a clock kind asks for it (a second definition would shadow a catalog one).
@@ -631,7 +642,7 @@ noacgKinds['vote-status'] = {
 // NEW length un-finishes it.
 noacgKinds.clock = {
   left: function () { return typeof clockSecondsLeft === 'number' ? clockSecondsLeft : 0; },
-  total: function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; },
+  total: ${clockTotalJs(withClock)},
   fact: function (id, spec, name) {
     var up = this.left() <= 0;
     if (name === 'expired') return up;
