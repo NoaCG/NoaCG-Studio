@@ -8,7 +8,7 @@ import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { coverageGaps, coverageProofs, incidentIssueAction, incidentIssueBody, proofFlakeTitle, quarantineIncidents, readCoverageProofs, reportProofFlake, splitProofs } from './e2e-quarantine.mjs';
+import { coverageGaps, incidentIssueAction, incidentIssueBody, proofFlakeTitle, proofsForEntry, quarantineIncidents, readCoverageProofs, reportProofFlake, splitProofs } from './e2e-quarantine.mjs';
 
 import {
   RELEASE_AFTER,
@@ -34,6 +34,7 @@ import {
   statusContext,
 } from './e2e-quarantine.mjs';
 import { editedSpecs, planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
+import { proofSpecs as coverageProofs } from './template-coverage.mjs';
 
 const A = 'e2e/anim-engine.spec.ts';
 const B = 'e2e/import-svg.spec.ts';
@@ -800,12 +801,13 @@ test('a coverage proof is never entered: only the other flaky specs go to the st
 });
 
 test('a flaky coverage proof opens one issue assigned to the owner, and a later flake comments on it', () => {
-  const fake = (open) => {
+  const fake = (open, comments = []) => {
     const calls = [];
     const gh = (args) => {
       calls.push(args);
       const url = args[3];
       if (url.includes('/issues?state=open')) return JSON.stringify(open);
+      if (url.includes('/comments?')) return JSON.stringify(comments);
       if (url.endsWith('/assignees')) return JSON.stringify({ assignees: [{ login: 'owner' }] });
       if (url.endsWith('/issues')) return JSON.stringify({ number: 41 });
       return '{}';
@@ -829,6 +831,21 @@ test('a flaky coverage proof opens one issue assigned to the owner, and a later 
   assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: again.gh }), { kind: 'comment', number: 7 });
   assert.ok(again.calls.some((c) => c[3] === 'repos/o/r/issues/7/comments' && c.some((a) => a.includes('https://run/2'))));
   assert.ok(!again.calls.some((c) => c[3] === 'repos/o/r/issues'), 'no second issue');
+
+  // A re-run of the same workflow run comments nothing new.
+  const rerun = fake([{ number: 7, title: proofFlakeTitle(spec), user: { type: 'Bot' } }], [{ body: 'Failed and then passed again: https://run/2.' }]);
+  assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: rerun.gh }), { kind: 'none', number: 7 });
+  assert.ok(!rerun.calls.some((c) => c[2] === 'POST' && c[3].endsWith('/comments')));
+});
+
+test('a spec that origin/main\'s matrix makes a proof is a proof here too, and an unread origin/main falls back to the checkout', () => {
+  const mainMatrix = { rows: [{ kind: 'type', id: 'late', status: 'covered', proof: { test: 'e2e/late.spec.ts' } }] };
+  const git = (args) => (args[0] === 'show' ? { status: 0, out: JSON.stringify(mainMatrix), err: '' } : { status: 0, out: '', err: '' });
+  const proofs = proofsForEntry(git);
+  assert.deepEqual(proofs.get('e2e/late.spec.ts'), ['type:late']);
+  assert.ok(proofs.get('e2e/production-audience.spec.ts')?.length > 0, 'the checkout\'s proofs stay');
+  const unread = proofsForEntry((args) => (args[0] === 'show' ? { status: 128, out: '', err: 'no ref' } : { status: 0, out: '', err: '' }));
+  assert.deepEqual([...unread.keys()].sort(), [...readCoverageProofs().keys()].sort());
 });
 
 test('enter without --queue writes nothing for a coverage proof and says why', () => {
