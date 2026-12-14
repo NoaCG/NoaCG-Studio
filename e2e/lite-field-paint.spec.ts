@@ -760,26 +760,19 @@ test.describe('a value the runtime reformats is a field that paints (#1244)', ()
     expect(told.join('\n')).toContain('(f1)');
   });
 
-  test('the shipped poll designs, scaffolded as the CLI does, raise nothing', async ({ page }) => {
-    test.setTimeout(150_000); // four full benches in a row
-    // A `Label | 47` lines field: the number column must stay a number, or the poll runtime skips
-    // the row and nothing paints (#929 fixed it for the catalog; this pins the CLI's path).
-    const out = await page.evaluate(async () => {
-      const api = await __noacgImport('/src/bridge/bridgeApi.ts');
-      const rows: Array<{ design: string; findings: string[] }> = [];
-      for (const design of ['ig02', 'ig11', 'ig12', 'ig13']) {
-        const { template } = await api.scaffold({ type: 'poll', design });
+  // A `Label | 47` lines field: the number column must stay a number, or the poll runtime skips
+  // the row and nothing paints (#929 fixed it for the catalog; these pin the CLI's path).
+  for (const design of ['ig02', 'ig11', 'ig12', 'ig13']) {
+    test(`the shipped poll design ${design}, scaffolded as the CLI does, raises nothing`, async ({ page }) => {
+      const findings = await page.evaluate(async (id) => {
+        const api = await __noacgImport('/src/bridge/bridgeApi.ts');
+        const { template } = await api.scaffold({ type: 'poll', design: id });
         const result = await api.validate(template);
-        rows.push({
-          design,
-          findings: result.merged.warnings.concat(result.merged.errors)
-            .filter((f) => f.rule === 'bench-field-unpainted')
-            .map((f) => f.message),
-        });
-      }
-      return rows;
+        return [...result.merged.warnings, ...result.merged.errors]
+          .filter((f) => f.rule === 'bench-field-unpainted')
+          .map((f) => f.message);
+      }, design);
+      expect(findings).toEqual([]);
     });
-    expect(out.map((r) => r.design)).toEqual(['ig02', 'ig11', 'ig12', 'ig13']);
-    expect(out.filter((r) => r.findings.length)).toEqual([]);
-  });
+  }
 });
