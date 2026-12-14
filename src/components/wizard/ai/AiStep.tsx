@@ -241,7 +241,7 @@ function designWords(alt: AiTemplateChange): string[] {
  * Step 1 (Create-with-AI mode) — the merged create/import step: describe what you need,
  * drop in a logo, brand stills, or an existing .html / SPX template to convert. Every AI
  * result runs the full harness (validation + the live runtime bench); the no-AI import
- * ("Open as code") stays one click away and never gates on sign-in.
+ * ("Use it unchanged") stays one click away and never gates on sign-in.
  */
 export default function AiStep({
   format,
@@ -852,7 +852,7 @@ export default function AiStep({
   return (
     <div
       // A picture or a template dropped on the step BEFORE the choice is still honoured: the
-      // no-AI "open as code" import lives behind the NoaCG agent's drop zone, and a reader
+      // no-AI "use it unchanged" import lives behind the NoaCG agent's drop zone, and a reader
       // holding an .html should not have to know that. The drop opens the section with the
       // file already in it. Once chosen, the section's own drop zone owns the gesture. Only a
       // FILE drag is accepted: text dragged out of an install block is not a choice.
@@ -1553,7 +1553,7 @@ export default function AiStep({
           style={{ display: 'none' }}
           onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
         />
-        <strong>{liteMode ? 'Drop an existing template to open as code' : 'Drop pictures or an existing template here'}</strong>
+        <strong>{liteMode ? 'Drop an existing template to use it unchanged' : 'Drop pictures or an existing template here'}</strong>
         <span className="hint">
           {liteMode ? (
             <>Image input is paused while Create with AI concentrates on lower-third quality. Existing <code className="inline">.html</code> or <code className="inline">.zip</code> templates can still be opened unchanged.</>
@@ -1561,7 +1561,7 @@ export default function AiStep({
             <>A logo to place, a design to follow, a mood board, or a shot of the real background.
               An{' '}
               <code className="inline">.html</code> file or a <code className="inline">.zip</code> template package{' '}
-              can be opened as code unchanged, or converted to house standards with AI.</>
+              can be used unchanged, or converted to house standards with AI.</>
           )}
         </span>
       </div>
@@ -1571,7 +1571,7 @@ export default function AiStep({
           <strong>{imported.template.name}</strong>
           <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
           <p className="hint" style={{ marginTop: 6 }}>
-            <b>Open as code</b> keeps it byte-for-byte (validate it and export it to any playout target).
+            <b>Use it unchanged</b> keeps it byte-for-byte (validate it and export it to any playout target).
             {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
           </p>
           <div data-testid="import-format-detection">
@@ -1614,7 +1614,7 @@ export default function AiStep({
               disabled={!imported.confirmed}
               onClick={() => onOpenImported(imported.template)}
             >
-              ‹› Open as code (no AI)
+              Use it unchanged (no AI)
             </button>
             <button onClick={() => setImported(null)}>✕ Remove</button>
           </div>
