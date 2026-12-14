@@ -337,7 +337,8 @@ test('a graphic set to leave by itself leaves after its entrance and hold, unles
   expect(await exits(), 'a graphic waiting for Stop left by itself, or an exit ran twice').toEqual({ timed: 1, manual: 0, stopped: 1, replayed: 1, disposed: 0 });
 });
 
-/** A hand-written entrance the export cannot read: one second, counting how often it is built. */
+/** A hand-written entrance the export cannot read: one second, counting how often it is built.
+ *  Before #3534 the Graphic built a second copy after play() to measure it. */
 const HANDWRITTEN_JS = `
 function handProbe() { return document.getElementById('hand-probe'); }
 function handCount(name) { handProbe().setAttribute(name, String(Number(handProbe().getAttribute(name) || 0) + 1)); }
@@ -352,9 +353,13 @@ function stop() { handCount('data-exits'); }
 function update() {}
 function next() { return null; }`;
 
+/** The same entrance built before Play, at load, and only restarted by play(): nothing to keep, so it is measured as before. */
+const PREBUILT_JS = HANDWRITTEN_JS.replace('function play() { buildInTimeline(); }', 'var handEntrance = null;\nfunction play() { handEntrance.restart(); }')
+  .replace('function update() {}', 'function update() { if (!handEntrance) handEntrance = buildInTimeline().pause(); }');
+
 test('a timed graphic measures the entrance its play built, so a ticker keeps its live speed and the hold is unchanged (#3534)', async ({ page }) => {
   await page.goto('/app');
-  const { ticker, hand, speedField } = await page.evaluate(async (js) => {
+  const { ticker, hand, prebuilt, speedField } = await page.evaluate(async ({ js, prebuiltJs }) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const ticker = variantById('tk01')!.create({} as never);
     const base = variantById('lt01')!.create({} as never);
@@ -362,25 +367,32 @@ test('a timed graphic measures the entrance its play built, so a ticker keeps it
     return {
       ticker: { ...ticker, settings: { ...ticker.settings, out: '60000' } },
       hand: { ...base, name: 'Hand Probe', html: base.html.replace('</body>', '<div id="hand-probe"></div></body>'), js, settings: { ...base.settings, out: '1500' } },
+      prebuilt: { ...base, name: 'Prebuilt Probe', html: base.html.replace('</body>', '<div id="hand-probe"></div></body>'), js: prebuiltJs, settings: { ...base.settings, out: '1500' } },
       speedField: speed.field,
     };
-  }, HANDWRITTEN_JS);
-  await openRenderer(page, { ticker: { kind: 'made', template: ticker }, hand: { kind: 'made', template: hand } });
-  for (const key of ['ticker', 'hand']) {
+  }, { js: HANDWRITTEN_JS, prebuiltJs: PREBUILT_JS });
+  await openRenderer(page, { ticker: { kind: 'made', template: ticker }, hand: { kind: 'made', template: hand }, prebuilt: { kind: 'made', template: prebuilt } });
+  for (const key of ['ticker', 'hand', 'prebuilt']) {
     expect(await act(page, key, 'load'), `${key} did not load`).toEqual({ statusCode: 200 });
     expect(await act(page, key, 'playAction'), `${key} did not play`).toEqual({ statusCode: 200 });
   }
-  const handCounts = () => page.evaluate(() => {
-    const el = graphicBody(document.querySelector('[data-key="hand"]')!).querySelector('#hand-probe')!;
+  const counts = (key: string) => page.evaluate((key) => {
+    const el = graphicBody(document.querySelector(`[data-key="${key}"]`)!).querySelector('#hand-probe')!;
     return { builds: Number(el.getAttribute('data-builds') || 0), exits: Number(el.getAttribute('data-exits') || 0) };
-  });
+  }, key);
+  const handCounts = () => counts('hand');
+  const prebuiltExits = async () => (await counts('prebuilt')).exits;
   // The hold starts once the one-second entrance has landed, measured off the timeline play() built.
   await page.clock.runFor(2_450);
   expect(await handCounts(), 'built once by play(), and still on air before entrance plus hold').toEqual({ builds: 1, exits: 0 });
+  expect(await prebuiltExits(), 'an entrance built before Play still holds after it').toBe(0);
   await page.clock.runFor(100);
   expect(await handCounts(), 'left by itself after entrance plus hold').toEqual({ builds: 1, exits: 1 });
+  expect(await prebuiltExits(), 'an entrance built before Play leaves after entrance plus hold').toBe(1);
 
   // The ticker's strip, read off its live transform: a speed change on air reaches the marquee.
+  // A catalog ticker's entrance is read at export time, so this half guards the Graphic's timed
+  // play path; the hand-written half above is the one the old second build fails.
   const trackX = () => page.evaluate(() => {
     const track = graphicBody(document.querySelector('[data-key="ticker"]')!).querySelector('#ticker-track')!;
     return new DOMMatrix(getComputedStyle(track).transform).m41;
