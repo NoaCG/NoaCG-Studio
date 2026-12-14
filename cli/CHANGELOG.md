@@ -12,6 +12,13 @@ internal names.
 
 ## Unreleased
 
+- `noacg save ./graphic --production <name or id>` now adds to a team production of a team you
+  are in, as it adds to your own: a cue per graphic, Off, last in the rundown (or first with
+  `--first`), on a free layer. Until now a team production was refused and you added the graphic
+  in the studio. A teammate who saves at the same moment never loses their edit: the add is built
+  again over their version. A team production of a team you are not in is refused, and so is one
+  whose designs are kept apart (add those in the studio for now). Nothing to do.
+
 - `noacg status <production id>` now answers the latest delivery into that production, so a
   graphic you added to it later shows up, marked as added. Until now it answered the delivery that
   first made the production, and an agent checking by the production's id could report its add as
