@@ -3,6 +3,7 @@
 // store on disk is exercised only through the serializer, and the status history through an
 // injected `gh`.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { coverageGaps, incidentIssueAction, incidentIssueBody, quarantineInciden
 
 import {
   RELEASE_AFTER,
+  STORE_PATH,
   STALE_AFTER_DAYS,
   STORE_VERSION,
   staleEntries,
@@ -596,4 +598,30 @@ test('the open PR list is read past its first page of 100', () => {
   const bot = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
   const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [...people, bot] });
   assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [2633]);
+});
+
+// #2325: a configured run with nothing to quarantine hands `enter` an empty list - '' when the job
+// that names the specs never ran, '[]' when it found none. That is "nothing to enter", not an error;
+// a value that is not a JSON list of specs still fails, and names what it was given.
+test('enter --from-json with an empty value or an empty list writes nothing and exits 0; bad input still fails', () => {
+  const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+  const before = readFileSync(STORE_PATH, 'utf8');
+  const cli = (args) => spawnSync(process.execPath, [script, 'enter', ...args], { encoding: 'utf8', windowsHide: true });
+  const run = (value) => cli(['--from-json', value]);
+  for (const value of ['', '   ', '[]', ' [ ] ']) {
+    const res = run(value);
+    assert.equal(res.status, 0, `${JSON.stringify(value)}: ${res.stderr}`);
+    assert.match(res.stdout, /^quarantine: no specs to enter\.\n$/, JSON.stringify(value));
+  }
+  for (const value of ['[', 'e2e/x.spec.ts', '{}', '"e2e/x.spec.ts"', '[1]', '[" "]', '[" e2e/x.spec.ts"]']) {
+    const res = run(value);
+    assert.equal(res.status, 2, JSON.stringify(value));
+    assert.match(res.stderr, /enter: --from-json must be a JSON list of spec names, got /, JSON.stringify(value));
+  }
+  for (const args of [['--from-json'], ['--from-json', '--run', 'https://run/1'], [A, '--from-json', '[]']]) {
+    const res = cli(args);
+    assert.equal(res.status, 2, args.join(' '));
+    assert.match(res.stderr, /enter: pass the specs either as names or as one --from-json value/, args.join(' '));
+  }
+  assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
 });
