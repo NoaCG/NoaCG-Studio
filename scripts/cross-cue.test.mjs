@@ -1,4 +1,4 @@
-// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/interpreter-before-take-rearm.js, e2e/fixtures/interpreter-before-take-rearm-loops.js, e2e/fixtures/editor-loops.json
+// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/interpreter-before-take-rearm.js, e2e/fixtures/interpreter-before-take-rearm-loops.js, e2e/fixtures/interpreter-before-sound-pagehide.js, e2e/fixtures/interpreter-before-sound-pagehide-loops.js, src/assets/graphicSoundRuntime.ts, src/assets/productionSounds.ts, e2e/fixtures/editor-loops.json
 //
 // R1.2a.5 CROSS-CUE MOVES AND THE OUT FLAG (docs/research/editor-r1-2a-5/README.md). The owner's
 // 2026-09-30 decision: the exit belongs to the Out flag, keeping its own timing from where it starts,
@@ -29,6 +29,7 @@ const [edit, { moveOutBoundary, applyOut }, animation, { resolveValue }, animDat
   'src/templates/shared/easeRuntime.ts', 'src/components/editorFoundation/keySelection.ts', 'src/blocks/presetApply.ts'].map(load));
 const { captureKeys, moveKeys, moveLayerSpan, pasteKeys, splitCue } = edit;
 const { emitAnimRegion, ANIM_INTERPRETER_JS, writeOutData } = runtime;
+const [{ upgradeSoundRuntime }, sound] = await Promise.all(['src/assets/productionSounds.ts', 'src/assets/graphicSoundRuntime.ts'].map(load));
 const GSAP = readFileSync(path.join(root, 'src/assets/gsap.min.js'), 'utf8');
 
 /** In (1.2 s, still after 0.8), Step 2 (1 s, still after 0.6) revealing the badge and the tag, and
@@ -43,7 +44,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '1944ff72af537', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '8427fd0543076', 'unkeyed emission keeps the shared interpreter bytes');
   // The publish gate reads any http URL in a graphic's script as a dependency on the network.
   assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
@@ -362,6 +363,7 @@ test('a graphic saved with the R1.2a.4 interpreter upgrades once, and custom sou
   assert.notEqual(saved, current);
   const upgraded = prepareOutRuntime(saved);
   assert.equal(upgraded, current, 'preview, save and export re-emit the known body');
+  assert.equal(prepareOutRuntime(upgradeSoundRuntime(saved)), current, 'after the sound runtime is brought up to date');
   assert.equal(prepareOutRuntime(upgraded), upgraded, 'once');
   assert.equal(runtime.writeAnimData(saved, data), current, 'a carried Out re-emits it on any write');
   // Carried time alone, without bars or exact eases, needs it too.
@@ -382,21 +384,36 @@ test('a graphic saved before the entrance undid the exit\'s writes upgrades once
   assert.notEqual(saved, current);
   const upgraded = prepareOutRuntime(saved);
   assert.equal(upgraded, current, 'preview, save and export re-emit the known body');
+  assert.equal(prepareOutRuntime(upgradeSoundRuntime(saved)), current, 'after the sound runtime is brought up to date');
   assert.equal(prepareOutRuntime(upgraded), upgraded, 'once');
   assert.equal(writeOutData(saved.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;'), data), null, 'custom source still refuses');
+});
+
+test('the sound runtime before #2854 is the text graphics were saved with, and upgrades to the current one', () => {
+  const before = readFileSync(path.join(root, 'e2e/fixtures/interpreter-before-sound-pagehide.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(before.includes(sound.SOUND_RUNTIME_BEFORE_PAGEHIDE_JS) && !before.includes(sound.SOUND_RUNTIME_JS));
+  assert.ok(!sound.SOUND_RUNTIME_JS.includes("'unload'") && sound.SOUND_RUNTIME_JS.includes("addEventListener('pagehide', noacgSoundDispose)"));
+  const upgraded = upgradeSoundRuntime(before);
+  assert.ok(upgraded.includes(sound.SOUND_RUNTIME_JS) && !upgraded.includes("'unload'"));
+  assert.equal(upgradeSoundRuntime(upgraded), upgraded, 'once');
 });
 
 for (const [what, file, hash, loopsHash, added] of [
   ['a reset kept drawn SVG transforms', 'interpreter-before-drawn-transform', legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, 'noacgNoteDrawn'],
   ['a Take put back what a later step left (#3212)', 'interpreter-before-take-rearm', legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, 'noacgRestoreRest'],
+  ['the sound runtime stopped listening for the blocked unload (#2854)', 'interpreter-before-sound-pagehide', legacy.ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, legacy.ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, { removed: "addEventListener('unload'" }],
 ]) test(`a graphic saved before ${what} upgrades once, with the capabilities it had`, () => {
   const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
   const before = recorded(`${file}.js`), beforeLoops = recorded(`${file}-loops.js`);
   assert.equal(contentHash(before), hash, 'the fixture is the recorded body');
   assert.equal(contentHash(beforeLoops), loopsHash, 'the loops fixture is the recorded body');
-  assert.ok(!before.includes(added) && ANIM_INTERPRETER_JS.includes(added));
+  const [now, then] = typeof added === 'string' ? [ANIM_INTERPRETER_JS, before] : [before, ANIM_INTERPRETER_JS];
+  const mark = typeof added === 'string' ? added : added.removed;
+  assert.ok(!then.includes(mark) && now.includes(mark), 'the fixture is the body before the change');
   const data = fixture(), current = emitAnimRegion(data), saved = current.replace(ANIM_INTERPRETER_JS.trim(), () => before);
   assert.notEqual(saved, current);
+  // Preview and export swap an earlier sound runtime in first; the body is still recognized.
+  assert.equal(prepareOutRuntime(upgradeSoundRuntime(saved)), current, 'after the sound runtime is brought up to date');
   assert.equal(runtime.canWriteAnchorData(saved), true, 'the editor still owns it');
   assert.equal(prepareOutRuntime(saved), current, 'preview, save and export re-emit the known body');
   assert.equal(prepareOutRuntime(current), current, 'once');

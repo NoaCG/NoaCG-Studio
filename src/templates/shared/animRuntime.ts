@@ -9,8 +9,8 @@
 import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPresets';
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
-import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -1541,15 +1541,23 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH]: true,
 };
+
+/** A recorded body may already carry the current sound runtime: preview and export swap an earlier
+ *  one in before the interpreter is recognized (upgradeSoundRuntime). Hash it as it was recorded. */
+function recordedHashes(body: string): string[] {
+  return [body, ...[SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_V1_JS].map(earlier => body.replace(SOUND_RUNTIME_JS, () => earlier))].map(contentHash);
+}
 
 /** An earlier body, with whichever capabilities it had taken. It is owned as the current body is,
  *  and preview, save and export bring it up to date. */
 function earlierBody(body: string) {
   for (const suffix of suffixes) {
     if (!body.endsWith(suffix.text)) continue;
-    const hash = contentHash(body.slice(0, body.length - suffix.text.length));
-    if (hash in EARLIER_BODIES) return { ...suffix, loops: EARLIER_BODIES[hash] };
+    const hash = recordedHashes(body.slice(0, body.length - suffix.text.length)).find(hash => hash in EARLIER_BODIES);
+    if (hash) return { ...suffix, loops: EARLIER_BODIES[hash] };
   }
   return undefined;
 }
@@ -1618,14 +1626,14 @@ export function writeOutData(js: string, data: AnimData): string | null {
   }
   const earlier = earlierBody(body);
   if (earlier) return spliceAnimData(withInterpreterBody(js, (loops || earlier.loops ? loopInterpreter : currentInterpreter) + earlier.text), data);
-  const hash = contentHash(body);
+  const hashes = recordedHashes(body);
   if (body === ANIM_INTERPRETER_JS.replace(SOUND_RUNTIME_JS, SOUND_RUNTIME_V1_JS).replace(/\r\n/g, '\n').trim()) return replaceRegionWithAnimData(js, data);
   const beforeSpans = ANIM_INTERPRETER_PRE_OUT_JS
     .replace(/\/\/ Visibility is independent of opacity\.[\s\S]*?\n}\n\n/, '')
     .replace(/ {2}Object\.keys\(step\.spans \|\| \{\}\)\.forEach[\s\S]*?\n {2}}\);\n/, '')
     .replace(/^ +if \(step(?:s\[0\])?\.spans[^\n]+\n/gm, '');
   if (![ANIM_INTERPRETER_PRE_OUT_JS, beforeSpans].some(known => body === known.replace(/\r\n/g, '\n').trim()) &&
-      !['f4463f758f4e2', ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH].includes(hash)) return null;
+      !['f4463f758f4e2', ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH].some(known => hashes.includes(known))) return null;
   return replaceRegionWithAnimData(js, data);
 }
 

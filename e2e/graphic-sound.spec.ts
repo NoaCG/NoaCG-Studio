@@ -441,3 +441,47 @@ test('an old saved graphic whose sound fails still airs from every export target
   expect(built.changed, 'a current graphic exports byte-identical').toEqual([]);
   expect(built.silent, 'the old runtime does not block a silent post-production OGraf export').toEqual([]);
 });
+
+// #2854: current Chromium blocks `unload`, so a listener on it never ran and logged a permissions
+// policy violation in every exported graphic with sound. Dispose runs on `pagehide`, in a current
+// export and in one saved with the runtime that still listened for `unload`.
+test('an exported graphic releases its sound on navigation away, with no blocked unload listener (#2854)', async ({ page, context }) => {
+  await page.goto('/app');
+  const built = await page.evaluate(`(async()=>{ ${HARNESS}
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const { SOUND_RUNTIME_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS } = await __noacgImport('/src/assets/graphicSoundRuntime.ts');
+    const current=tpl(linear());
+    const saved={...current,js:current.js.replace(SOUND_RUNTIME_JS,()=>SOUND_RUNTIME_BEFORE_PAGEHIDE_JS)};
+    const html=async(t)=>{const zip=await EXPORT_TARGETS.find(x=>x.id==='html-overlay').build(t);
+      return zip.file(/\\.html$/).find(f=>!/controlpanel/.test(f.name)).async('string');};
+    return {current:await html(current),saved:await html(saved),wasSaved:saved.js.includes("addEventListener('unload'")};
+  })()`) as { current: string; saved: string; wasSaved: boolean };
+  expect(built.wasSaved, 'the saved fixture listens for unload').toBe(true);
+  for (const [name, html] of [['current', built.current], ['saved', built.saved]] as const) {
+    expect(html, `the ${name} export does not listen for unload`).not.toContain("'unload'");
+    const { serve } = relayServe(new Map([['sound-proof.html', html], ['host.html', '<!doctype html><body></body>'], ['away.html', '<!doctype html><p>away</p>']]));
+    const origin = `http://sound-${name}.local`;
+    const host = await context.newPage();
+    const errors: string[] = [];
+    host.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await routeOrigin(host, origin, serve);
+    await host.goto(`${origin}/host.html`, { waitUntil: 'load' });
+    const state = await host.evaluate(async () => {
+      const f = document.createElement('iframe');
+      f.src = '/sound-proof.html';
+      await new Promise((resolve) => { f.onload = resolve; document.body.append(f); });
+      const w = f.contentWindow as unknown as { noacgStepsPlayed: number; noacgSoundContext: AudioContext | null; noacgSoundPrepare: () => Promise<unknown> };
+      for (let i = 0; i < 100 && !(w.noacgStepsPlayed && w.noacgSoundContext); i++) await new Promise((r) => setTimeout(r, 50));
+      const ctx = w.noacgSoundContext;
+      if (!ctx) return 'no context';
+      const before = ctx.state;
+      f.src = '/away.html';
+      await new Promise((resolve) => { f.onload = resolve; });
+      for (let i = 0; i < 40 && ctx.state !== 'closed'; i++) await new Promise((r) => setTimeout(r, 50));
+      return `${before} -> ${ctx.state}`;
+    });
+    expect(state, `the ${name} export releases its audio when the page goes away`).toMatch(/^(running|suspended) -> closed$/);
+    expect(errors, `the ${name} export logs nothing`).toEqual([]);
+    await host.close();
+  }
+});
