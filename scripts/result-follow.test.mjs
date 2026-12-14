@@ -280,6 +280,32 @@ function fakeLocks() {
   };
 }
 
+test('a knock while this tab\'s counts are on their way to air waits for the reading to end (#3532)', async () => {
+  let knock = () => {};
+  let released = 0;
+  const lead = createFollowLead({
+    ask: (granted) => {
+      queueMicrotask(granted);
+      let held = true;
+      return { held: () => held, release: () => ((held = false), (released += 1)), waiting: async () => true, onKnock: (run) => (knock = run) };
+    },
+    hidden: () => true,
+    onVisibility: () => () => {},
+    id: () => 'p1',
+    others: () => [],
+    offered: () => {},
+  });
+  await null;
+  assert.equal(lead.sends(), true, 'the reading sends');
+  knock();
+  for (let i = 0; i < 5; i += 1) await null;
+  assert.equal(released, 0, 'not mid-send');
+  lead.look();
+  for (let i = 0; i < 5; i += 1) await null;
+  assert.equal(released, 1, 'handed over once the reading is done');
+  lead.dispose();
+});
+
 test('two tabs both out of view each still send at their reading, passing the lock between them; a tab in view keeps it (#3467)', async () => {
   const locks = fakeLocks();
   const tab = (hidden) => {

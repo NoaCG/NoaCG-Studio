@@ -158,14 +158,22 @@ export function createFollowLead(io: FollowLeadIo): { sends: () => boolean; look
   const holds = () => !!lead?.held();
   const offers = () => holds() && !io.hidden();
   const tell = () => io.offered(offers());
-  lead = handOffLead(io.ask, io.hidden, tell);
+  // From a reading that may send until it is done (`look`): a knock never hands the lock over
+  // while this tab's counts are on their way to air (#3532).
+  let sending = false;
+  lead = handOffLead(io.ask, io.hidden, tell, () => sending);
   const look = () => {
+    sending = false;
     lead?.offer();
     tell();
   };
   const stop = io.onVisibility(look);
   return {
-    sends: () => followSends({ id: io.id(), holds: holds(), offers: offers() }, io.others()),
+    sends: () => {
+      const sends = followSends({ id: io.id(), holds: holds(), offers: offers() }, io.others());
+      if (sends) sending = true;
+      return sends;
+    },
     look,
     dispose: () => {
       stop();

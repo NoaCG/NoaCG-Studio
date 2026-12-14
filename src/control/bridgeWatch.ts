@@ -412,7 +412,12 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   };
   const followLead = (target: string) => {
     if (!armedFor(target) || !showId) return dropLead();
-    if (lead) return;
+    // Still waiting, in view, at each reading, lost or not (one comes on coming into view): tell
+    // the holder again, as it may have been busy, or a tab queued ahead may hold it now.
+    if (lead) {
+      if (!lead.held() && !io.hidden()) lead.knock?.();
+      return;
+    }
     const next = io.lead(`noacg-caspar-reload ${showId}`);
     lead = next;
     // A tab in view waiting for it knocks, and a holder out of view offers at once (#3532).
@@ -442,8 +447,6 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   let offering = false;
   const offerLead = () => {
     const held = lead;
-    // Still waiting, in view: tell the holder again, as a tab queued ahead of this one may hold it now.
-    if (held && !held.held() && !io.hidden()) held.knock?.();
     if (!held?.held() || !io.hidden() || reloads.inFlight || offering) return;
     offering = true;
     void held.waiting().then(

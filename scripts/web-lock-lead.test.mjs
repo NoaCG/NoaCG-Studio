@@ -189,3 +189,19 @@ test('a tab out of view never knocks; one in view knocks only once its ask is in
   hidden.release();
   shown.release();
 });
+
+test('with real Web Locks and channels: a knock never takes the lock from a holder whose send is out; its reading hands it over after (#3532)', async () => {
+  const state = { busy: true };
+  const ask = () => webLockLead(navigator.locks, 'knock-4');
+  const a = handOffLead(ask, () => true, undefined, () => state.busy);
+  await until(() => a.held());
+  const b = handOffLead(ask, () => false);
+  await until(() => false);
+  assert.equal(a.held(), true, 'mid-send, it keeps it');
+  state.busy = false;
+  a.offer();
+  await until(() => b.held());
+  assert.equal(b.held(), true, 'the reading after the send hands it over');
+  a.release();
+  b.release();
+});
