@@ -1,3 +1,5 @@
+import { SOUND_RUNTIME_V1_JS } from './graphicSoundRuntimeV1';
+
 // Packaged Web Audio, emitted with the interpreter. ES5 for receiving browsers.
 // No network/decode on a cue: prepare first, then start the decoded buffer synchronously.
 export const SOUND_RUNTIME_JS = `// Capability: graphic-sound-v2
@@ -248,5 +250,5 @@ export const SOUND_RUNTIME_BEFORE_PAGEHIDE_JS = SOUND_RUNTIME_BEFORE_BFCACHE_JS
   .replace("    window.removeEventListener('pagehide', noacgSoundDispose);\n", "$&    window.removeEventListener('unload', noacgSoundDispose);\n")
   .replace("  window.addEventListener('pagehide', noacgSoundDispose);\n", "$&  window.addEventListener('unload', noacgSoundDispose);\n");
 
-/** Earlier v2 texts, newest first. Each upgrades to SOUND_RUNTIME_JS; none contains another. */
-export const EARLIER_SOUND_RUNTIMES_JS = [SOUND_RUNTIME_BEFORE_BFCACHE_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS];
+/** Every earlier runtime text, newest first. Each upgrades to SOUND_RUNTIME_JS; none contains another. */
+export const EARLIER_SOUND_RUNTIMES_JS = [SOUND_RUNTIME_BEFORE_BFCACHE_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_V1_JS];
