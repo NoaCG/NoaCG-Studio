@@ -98,20 +98,24 @@ export async function setMyUsername(text: string): Promise<{ error: string | nul
   return { error: null };
 }
 
-/** The usernames the reader may see among `userIds` (themself and teammates, by RLS). A failed or
- *  impossible read answers an empty map, so callers fall back to the names they already hold. */
-export async function usernamesOf(userIds: string[]): Promise<Map<string, string>> {
+/** The usernames the reader may see among `userIds` (themself and teammates, by RLS), or null for
+ *  a read that failed and is worth asking again. Offline, signed out or before 0141 the answer is
+ *  an empty map: there is nothing to retry. */
+export async function readUsernames(userIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>();
   if (!userIds.length || missing) return out;
   const sb = await getSupabase();
   if (!sb) return out;
   const { data, error } = await sb.from('usernames').select('user_id, username').in('user_id', [...new Set(userIds)]);
-  if (error) {
-    noteMissing(error);
-    return out;
-  }
+  if (error) return noteMissing(error) ? out : null;
   for (const row of (data ?? []) as { user_id: string; username: string }[]) out.set(row.user_id, row.username);
   return out;
+}
+
+/** readUsernames, with a failed read answering an empty map, so callers fall back to the names they
+ *  already hold. */
+export async function usernamesOf(userIds: string[]): Promise<Map<string, string>> {
+  return (await readUsernames(userIds)) ?? new Map();
 }
 
 type Named = { userId: string; joinName: string; displayName: string; username: string | null };

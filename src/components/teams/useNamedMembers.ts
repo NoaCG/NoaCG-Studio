@@ -4,23 +4,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TeamMember } from '../../backend/teams';
-import { namedMembers, usernamesOf } from '../../backend/username';
+import { namedMembers, readUsernames } from '../../backend/username';
+import { watchUsernames } from '../../backend/usernameWatch';
 
-/** `members` with usernames applied. Asked again whenever the set of members changes; the last
- *  answer stays applied while it asks. */
+/** `members` with usernames applied. Asked again when the set of members changes, every two
+ *  minutes so a changed name arrives, and soon after a failed read (backend/usernameWatch.ts); the
+ *  last answer stays applied while it asks. */
 export function useNamedMembers(members: TeamMember[]): TeamMember[] {
   const [usernames, setUsernames] = useState<Map<string, string>>(() => new Map());
-  // The team store hands over a new array on every poll; the read is asked again only when the
-  // set of members changes, so a page held open through a show is not reading every 15 s.
+  // The team store hands over a new array on every poll; the watch restarts only when the set of
+  // members changes, so a page held open through a show is not reading every 15 s.
   const ids = [...new Set(members.map((m) => m.userId))].sort().join(',');
-  useEffect(() => {
-    let current = true;
-    void usernamesOf(ids ? ids.split(',') : []).then((answer) => {
-      if (current) setUsernames(answer);
-    });
-    return () => {
-      current = false;
-    };
-  }, [ids]);
+  useEffect(() => watchUsernames(() => readUsernames(ids ? ids.split(',') : []), setUsernames), [ids]);
   return useMemo(() => namedMembers(members, usernames), [members, usernames]);
 }
