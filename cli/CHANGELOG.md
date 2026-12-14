@@ -21,7 +21,7 @@ internal names.
   on), and a graphic already on air keeps its look until its next Take. A team production that
   uses it offers Update in the studio. A graphic that is not in your library, one from a community
   pack, or a new version of another type is refused and nothing is saved. Running the same command
-  again never applies it twice.
+  again never applies it twice. The MCP tool's `save` takes it too, as `"replace"`.
   What you have to do: run `noacg login` once more and allow "Save new versions of graphics in
   your library". A key from an earlier login is refused for `--replace` and told so.
 
