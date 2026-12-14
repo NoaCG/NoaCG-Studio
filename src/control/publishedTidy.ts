@@ -8,13 +8,9 @@
  */
 import { getSignedInSupabase } from '../backend/supabase';
 import { forgetPublication } from './publishParts';
-import { stopRefusal } from './publishedUse';
+import { publishedRowFrom, stopRefusal, type PublishedRow } from './publishedUse';
 
-/** A published row this account can read (its own, or its team's): id and output heartbeat. */
-export interface PublishedRow {
-  id: string;
-  outputSeenAt: string | null;
-}
+export type { PublishedRow };
 
 /**
  * Which of `ids` are published, by id: only the productions on screen are asked, so the answer
@@ -27,10 +23,10 @@ export async function publishedRows(ids: string[]): Promise<Map<string, Publishe
   const sb = await getSignedInSupabase();
   if (!sb) return null;
   if (!ids.length) return new Map();
-  const { data, error } = await sb.from('control_shows').select('id, output_seen_at').in('id', ids);
+  const { data, error } = await sb.from('control_shows').select('id, output_seen_at, ver:published_ver').in('id', ids);
   if (error || !Array.isArray(data)) return null;
-  const rows = data as { id: string; output_seen_at: string | null }[];
-  return new Map(rows.map((r) => [r.id, { id: r.id, outputSeenAt: r.output_seen_at ?? null }]));
+  const rows = (data as { id: string; output_seen_at: string | null; ver: unknown }[]).map(publishedRowFrom);
+  return new Map(rows.map((r) => [r.id, r]));
 }
 
 /** What a person pressed, as usage_daily (migration 0140) counts it: a play, stop, update, step or

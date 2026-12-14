@@ -509,7 +509,7 @@ export default function ProductionsSection({
     const canDelete = !r.teamId || (team !== null && team.ownerId === user?.id);
     const live = isPublished(r);
     const row = published?.get(r.id);
-    const last = row ? lastUse({ outputSeenAt: row.outputSeenAt, lastCommandAt: commands[r.id], publishedAt: r.publishedAt }) : null;
+    const last = row ? lastUse({ outputSeenAt: row.outputSeenAt, lastCommandAt: commands[r.id], publishedAt: row.publishedAt ?? r.publishedAt }) : null;
     const useText = lastUseText(last, readAt);
     return (
     <div

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 // The day words are calendar days in the browser's zone: pinned so the test reads the same anywhere.
 process.env.TZ = 'UTC';
 
-const { lastUse, isUnused, stopRefusal, lastUseText, daysSince } = await import('../src/control/publishedUse.ts');
+const { lastUse, isUnused, stopRefusal, lastUseText, daysSince, publishedRowFrom } = await import('../src/control/publishedUse.ts');
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const ago = (ms) => new Date(NOW - ms).toISOString();
@@ -32,6 +32,19 @@ test('the quiet mark comes at 30 days unused, and never for an unknown last use'
   assert.equal(isUnused(null, NOW), false);
   // A heartbeat yesterday clears a month-old command and publish.
   assert.equal(isUnused(lastUse({ outputSeenAt: ago(DAY), lastCommandAt: ago(60 * DAY), publishedAt: ago(90 * DAY) }), NOW), false);
+});
+
+test('a live publish today counts, read from the server stamp', () => {
+  // Automatic publishing writes the stamp's `at` on the server and never the local publishedAt.
+  const row = publishedRowFrom({ id: 'p', output_seen_at: ago(45 * DAY), ver: { n: 7, at: ago(HOUR), h: 'x', g: {} } });
+  assert.equal(row.publishedAt, ago(HOUR));
+  const last = lastUse({ outputSeenAt: row.outputSeenAt, lastCommandAt: null, publishedAt: row.publishedAt });
+  assert.equal(isUnused(last, NOW), false);
+  assert.equal(lastUseText(last, NOW), 'Last used today');
+  // No stamp, or one of the wrong shape: no publication time, never a crash.
+  assert.equal(publishedRowFrom({ id: 'p', output_seen_at: null, ver: null }).publishedAt, null);
+  assert.equal(publishedRowFrom({ id: 'p', ver: { at: 5 } }).publishedAt, null);
+  assert.equal(publishedRowFrom({ id: 'p' }).outputSeenAt, null);
 });
 
 test('Stop publishing is refused while the output reported in the last day', () => {
