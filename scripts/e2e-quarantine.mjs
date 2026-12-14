@@ -725,14 +725,19 @@ function main(argv) {
     if (flags.has('--from-json')) {
       // A run with nothing to quarantine passes '' (its naming job never ran) or '[]': nothing to
       // enter. Anything else must be a list of spec names, and bad input fails loudly (#2325).
-      const raw = String(flags.get('--from-json')).trim();
+      const value = flags.get('--from-json');
+      if (value === true || rest.length > 0) {
+        console.error('enter: pass the specs either as names or as one --from-json value, not both or neither.');
+        return 2;
+      }
+      const raw = String(value).trim();
       let parsed;
       try {
         parsed = raw === '' ? [] : JSON.parse(raw);
       } catch {
         parsed = null;
       }
-      if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string' && s !== '')) {
+      if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string' && s.trim() === s && s !== '')) {
         console.error(`enter: --from-json must be a JSON list of spec names, got ${JSON.stringify(raw)}.`);
         return 2;
       }

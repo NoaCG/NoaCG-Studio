@@ -606,16 +606,22 @@ test('the open PR list is read past its first page of 100', () => {
 test('enter --from-json with an empty value or an empty list writes nothing and exits 0; bad input still fails', () => {
   const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
   const before = readFileSync(STORE_PATH, 'utf8');
-  const run = (value) => spawnSync(process.execPath, [script, 'enter', '--from-json', value], { encoding: 'utf8', windowsHide: true });
+  const cli = (args) => spawnSync(process.execPath, [script, 'enter', ...args], { encoding: 'utf8', windowsHide: true });
+  const run = (value) => cli(['--from-json', value]);
   for (const value of ['', '   ', '[]', ' [ ] ']) {
     const res = run(value);
     assert.equal(res.status, 0, `${JSON.stringify(value)}: ${res.stderr}`);
     assert.match(res.stdout, /^quarantine: no specs to enter\.\n$/, JSON.stringify(value));
   }
-  for (const value of ['[', 'e2e/x.spec.ts', '{}', '"e2e/x.spec.ts"', '[1]']) {
+  for (const value of ['[', 'e2e/x.spec.ts', '{}', '"e2e/x.spec.ts"', '[1]', '[" "]', '[" e2e/x.spec.ts"]']) {
     const res = run(value);
     assert.equal(res.status, 2, JSON.stringify(value));
     assert.match(res.stderr, /enter: --from-json must be a JSON list of spec names, got /, JSON.stringify(value));
+  }
+  for (const args of [['--from-json'], ['--from-json', '--run', 'https://run/1'], [A, '--from-json', '[]']]) {
+    const res = cli(args);
+    assert.equal(res.status, 2, args.join(' '));
+    assert.match(res.stderr, /enter: pass the specs either as names or as one --from-json value/, args.join(' '));
   }
   assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
 });
