@@ -25,27 +25,52 @@ import type { ExportContext, ExportTarget } from '../registry';
  *  `outMs` is the SPX `out` setting when it is an auto-out delay (null otherwise) — the
  *  overlay honors it exactly like the editor preview and a real playout server do. */
 function autoplayScript(baked: Record<string, string>, outMs: number | null): string {
-  const autoOut =
+  // A timed graphic plays keeping the entrance timeline play() builds, so the hold is measured
+  // off the timeline on air. Building a second copy just to time it re-ran the template's
+  // builders, and on a ticker that took over the live marquee, so speed and items changes
+  // reached nothing (#3534).
+  const playOrPlayTimed =
     outMs !== null
       ? `
+    var entrance = null;
+    var build = window.buildInTimeline;
+    if (typeof build === 'function') {
+      window.buildInTimeline = function () {
+        var tl = build.apply(this, arguments);
+        if (!entrance) entrance = tl;
+        return tl;
+      };
+    }
+    try {
+      call('play');
+    } finally {
+      if (typeof build === 'function') window.buildInTimeline = build;
+    }
     // The template's out setting is ${outMs} ms: hold that long AFTER the entrance
     // settles, then leave by itself (a Stop from controlpanel.html still works sooner).
     var entranceMs = 0;
     if (typeof window.noacgLiveFiniteEnd === 'function') {
       entranceMs = window.noacgLiveFiniteEnd() * 1000;
-    } else if (typeof window.buildInTimeline === 'function') {
-      var probe = window.buildInTimeline();
-      probe.pause();
-      // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
-      var seconds = probe.duration();
-      entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
-      probe.kill();
+    } else {
+      // Only when play() built nothing to keep (it builds its entrance elsewhere) is a paused
+      // copy built and measured, as before #3534.
+      var copy = !entrance && typeof window.buildInTimeline === 'function';
+      if (copy) entrance = window.buildInTimeline();
+      if (entrance && typeof entrance.duration === 'function') {
+        if (copy) entrance.pause();
+        // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
+        var seconds = entrance.duration();
+        entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
+        if (copy) entrance.kill();
+      }
     }
+    entrance = null; // the hold below need not keep the timeline alive
     // setTimeout wraps a delay past its 32-bit limit (about 24.8 days) to an arbitrary time.
     outTimer = setTimeout(function () {
       call('stop');
     }, Math.min(entranceMs + ${outMs}, 2147483647));`
-      : '';
+      : `
+    call('play');`;
   return `// ── Autoplay for browser sources (OBS / vMix) ────────────────────────────
 // A playout server (SPX, CasparCG) calls update() and play() itself. A plain
 // browser source has no operator, so this block does it on page load: fill the
@@ -84,8 +109,7 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
     return data;
   }
   function start() {
-    clearTimeout(outTimer);
-    call('play');${autoOut}
+    clearTimeout(outTimer);${playOrPlayTimed}
   }
   function followProgram() {
     var operated = false; // a panel or the relay has played or stopped the graphic

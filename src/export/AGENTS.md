@@ -122,8 +122,11 @@ export-time reflow, stretching, or cropping.
   the playout host is the controller there.
 - **targets/htmlOverlay.ts** - OBS/vMix browser source: an autoplay block fills fields from baked
   sampleData -> definition defaults, then play(). An auto-out `out` = N ms setting rides
-  along: the block measures the entrance from a paused throwaway timeline and schedules
-  stop() at entrance + delay (the bundled control panel's Stop still works sooner). Receiver
+  along: the block keeps the entrance timeline play() builds (it swaps `buildInTimeline` for a
+  recording wrapper for that one call) and schedules stop() at its length + delay (the bundled
+  control panel's Stop still works sooner). OGraf's Graphic does the same where the export cannot
+  read the entrance. Never build a second copy to measure: that re-ran the template's builders
+  after play(), and on a ticker the copy took over the live marquee (#3534). Receiver
   + controlpanel.html bundled. **Under OBS** (`window.obsstudio` present) the entrance waits for
   `obsSourceActiveChanged` true, and a false calls stop() and finishes that exit at once, so
   every cut to the scene plays it again; OBS sends no event at load, so the page starts from
