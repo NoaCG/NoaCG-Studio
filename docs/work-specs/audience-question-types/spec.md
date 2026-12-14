@@ -67,7 +67,7 @@ audience airs without the operator choosing it.
   lands and ships alone.
 - **D2 A rating is a vote over numbered options.** The operator picks a scale from 1 to 3 up to
   1 to 8 (default 1 to 5) and may name the two ends ("Poor", "Great"). Eight is today's option cap
-  (`src/model/questions.ts:39`) and the highest chat vote (`src/audience/chatVotes.ts:40`); a 1 to
+  (`src/model/questions.ts:40`) and the highest chat vote (`src/audience/chatVotes.ts:40`); a 1 to
   10 scale would need both raised, so it is left out. It stores and counts as a vote, so chat votes, Clear
   results, allowChange, follow-on-air and the existing column boards work unchanged. New: an
   Average figure (one decimal) written into a field titled Average, which result graphics may
