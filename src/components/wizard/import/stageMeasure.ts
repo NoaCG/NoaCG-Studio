@@ -8,7 +8,7 @@
 // renders anything, or holds state.
 //
 // THEY ARE MIRRORS OF RUNTIME RULES, which is the reason to keep them together and named after
-// the rule they mirror. `lineSitsIn` is `svgLinesInside`; `boxFitOf` is `svgAlignOf` plus
+// the rule they mirror. `lineSitsIn` is `svgLinesInside`; `boxFitsOf` is `svgAlignOf` plus
 // `measureSvgRoom`; `repeatsWithNewContent` reads a shape's drawn size the way `svgLocalBox`
 // does. Those originals live as untyped JavaScript inside the emitted runtime string in
 // templates/importedDesign/svg.ts, so the two cannot share a line of code - which makes drift
@@ -739,8 +739,8 @@ function ownBandOf(
   return band;
 }
 
-/** What `boxFitOf` measures before the room: the fit as the drawing gives it, the line as the
- *  room port needs it, and the old mirrored vertical margin `growCapOf` counts lines in. */
+/** What `boxFitsOf` measures before the room: the fit as the drawing gives it, the line as the
+ *  room port needs it, and the mirrored vertical margin `growCapOf` counts lines in. */
 interface FitParts {
   fit: Omit<BoxFit, 'room' | 'insetX' | 'insetY'>;
   line: RoomLine;
@@ -770,9 +770,10 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred');
   const bandH = band.bottom - band.top;
   const boxCy = band.top + bandH / 2;
-  const stated = textEl.getAttribute('text-anchor');
+  const anchorAttr = textEl.getAttribute('text-anchor');
+  const stated = anchorAttr === 'middle' || anchorAttr === 'end' || anchorAttr === 'start' ? anchorAttr : null;
   const align = {
-    h: (stated === 'middle' || stated === 'end' || stated === 'start' ? SVG_ALIGN_WORD[stated] : placed) as
+    h: (stated ? SVG_ALIGN_WORD[stated] : placed) as
       'left' | 'centred' | 'right',
     v: (Math.abs(cy - boxCy) <= bandH * SVG_ALIGN_TOL ? 'middle' : cy < boxCy ? 'top' : 'bottom') as
       'top' | 'middle' | 'bottom',
@@ -795,7 +796,7 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   // (`svgAlignOf`), so the room drawn is the room that airs whatever the grid says.
   const word = { left: 'start', centred: 'middle', right: 'end' } as const;
   const roomAlign = roomAlignOf({
-    stated: stated === 'middle' || stated === 'end' || stated === 'start' ? stated : null,
+    stated,
     placed: word[placed],
     placedV: align.v,
     own,
@@ -899,11 +900,6 @@ export function boxFitsOf(
     };
   }
   return out;
-}
-
-/** One line's fit, with no other line to share a gap with. */
-export function boxFitOf(stage: HTMLElement, textId: string, boxId: string, boundIds: string[] = [textId]): BoxFit | null {
-  return boxFitsOf(stage, [[textId, boxId]], boundIds)[textId] ?? null;
 }
 
 /**

@@ -40,7 +40,7 @@ const HL_PAD = 4;
  *
  * The box, the insets and the alignment are MEASURED BY THE STEP on its own render of the
  * artwork, because they are facts about the drawing rather than about whatever value is on air
- * here this second (`MapSvgFieldsStep.boxFitOf`). They arrive in the line's own units, and land
+ * here this second (`stageMeasure.boxFitsOf`). They arrive in the line's own units, and land
  * on this canvas unchanged: `getBBox` leaves out every transform and the mapping between two
  * elements is a ratio of their matrices, so a uniform page scale cancels and one canvas can
  * measure what the other draws.

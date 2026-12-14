@@ -192,7 +192,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null 
   const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
   draft.svgStretch = grows ? { on: true, shapeId: banner, axis: 'xy' } : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
 
-  // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitOf` reads in
+  // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitsOf` reads in
   // it, exactly as the step's layout effect asks (every text row, ticked or not, for the grouping).
   const allMarkerIds = [
     ...draft.svgFields.map((f) => f.candidateId),
