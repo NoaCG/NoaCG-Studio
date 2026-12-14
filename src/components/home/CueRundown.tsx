@@ -672,7 +672,7 @@ export default function CueRundown({
         )}
         {/* Outside the legend, which clips its overflow: the open chip's colour. */}
         {openChip && (
-          <div className="lib-menu-host pd-ch-color-host">
+          <div className="lib-menu-host pd-ch-color-host" data-holds-keys="">
             <LibMenu open onClose={() => setChipOpen(null)} role="dialog" triggerRef={legendRef} testid="channel-color-menu">
               <RouteColorControl show={show} route={openChip.route} name={openChip.title} setShows={setShows} fallback={routeColor(undefined, openChip.channel)} />
             </LibMenu>

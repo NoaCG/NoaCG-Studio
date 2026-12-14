@@ -1147,8 +1147,24 @@ test('rows say their channel when the rundown plays on two, and a folder hangs i
   const tone = (name: string) => cue(page, name).evaluate((el) => getComputedStyle(el).getPropertyValue('--pd-cue-accent').trim());
   const hairline = await tone('Hairline');
   const chip = page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Inserts' });
+  // Open, it holds the rundown's keys as a menu does: Ctrl+Z undoes nothing behind it.
+  await cue(page, 'ALPHA').locator('.pd-cue-label').click();
+  await page.keyboard.press('Delete');
+  await expect(cue(page, 'ALPHA')).toHaveCount(0);
+  await settleDurableWrites(page);
   await chip.click();
   const chipMenu = page.getByTestId('channel-color-menu');
+  await expect(chipMenu).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Delete');
+  await expect(chipMenu).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(cue(page, 'ALPHA'), 'Ctrl+Z in the colour popover left the rundown alone').toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(cue(page, 'ALPHA')).toHaveCount(1);
+  await chip.click();
   await chipMenu.locator('input[type=color]').fill('#22aa44');
   await expect.poll(() => tone('CHARLIE')).toBe('#22aa44');
   await expect(chip).toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
