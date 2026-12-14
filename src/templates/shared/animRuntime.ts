@@ -1548,6 +1548,7 @@ const EARLIER_BODIES: Record<string, boolean> = {
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier
  *  one in before the interpreter is recognized (upgradeSoundRuntime). Hash it as it was recorded. */
 function recordedHashes(body: string): string[] {
+  if (!body.includes(SOUND_RUNTIME_JS)) return [contentHash(body)];
   return [body, ...[SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_V1_JS].map(earlier => body.replace(SOUND_RUNTIME_JS, () => earlier))].map(contentHash);
 }
 

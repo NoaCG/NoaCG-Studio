@@ -451,7 +451,8 @@ test('an exported graphic releases its sound on navigation away, with no blocked
     const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
     const { SOUND_RUNTIME_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS } = await __noacgImport('/src/assets/graphicSoundRuntime.ts');
     const current=tpl(linear());
-    const saved={...current,js:current.js.replace(SOUND_RUNTIME_JS,()=>SOUND_RUNTIME_BEFORE_PAGEHIDE_JS)};
+    // Not an exact earlier body, so only the export's sound runtime upgrade can bring it up to date.
+    const saved={...current,js:current.js.replace(SOUND_RUNTIME_JS,()=>SOUND_RUNTIME_BEFORE_PAGEHIDE_JS+'\\n// saved before #2854')};
     const html=async(t)=>{const zip=await EXPORT_TARGETS.find(x=>x.id==='html-overlay').build(t);
       return zip.file(/\\.html$/).find(f=>!/controlpanel/.test(f.name)).async('string');};
     return {current:await html(current),saved:await html(saved),wasSaved:saved.js.includes("addEventListener('unload'")};
@@ -475,12 +476,16 @@ test('an exported graphic releases its sound on navigation away, with no blocked
       const ctx = w.noacgSoundContext;
       if (!ctx) return 'no context';
       const before = ctx.state;
+      // The browser closes a torn-down document's context by itself: count the runtime's own close.
+      let closed = 0;
+      const close = ctx.close.bind(ctx);
+      ctx.close = () => { closed++; return close(); };
       f.src = '/away.html';
       await new Promise((resolve) => { f.onload = resolve; });
       for (let i = 0; i < 40 && ctx.state !== 'closed'; i++) await new Promise((r) => setTimeout(r, 50));
-      return `${before} -> ${ctx.state}`;
+      return `${before} -> ${ctx.state}, released ${closed}`;
     });
-    expect(state, `the ${name} export releases its audio when the page goes away`).toMatch(/^(running|suspended) -> closed$/);
+    expect(state, `the ${name} export releases its audio when the page goes away`).toMatch(/^(running|suspended) -> closed, released 1$/);
     expect(errors, `the ${name} export logs nothing`).toEqual([]);
     await host.close();
   }
