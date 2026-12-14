@@ -11,6 +11,11 @@
       "since": "2026-12-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49211831293"
+    },
+    "e2e/production-audience.spec.ts": {
+      "since": "2026-12-14",
+      "count": 2,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49264947799"
     }
   },
   "released": {
@@ -225,10 +230,6 @@
     "e2e/playout-rundown-feedback.spec.ts": {
       "count": 1,
       "last": "2026-12-04"
-    },
-    "e2e/production-audience.spec.ts": {
-      "count": 1,
-      "last": "2026-11-13"
     },
     "e2e/production-chat-intake.spec.ts": {
       "count": 3,
