@@ -49,7 +49,7 @@ import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
-import { accountCasparDefault, destinationUrl, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
+import { accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
 import { CueAccentControl } from './RundownColors';
 import {
@@ -1530,6 +1530,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const playoutSystem = show && productionPlayoutSystem(show, legacyCasparActivity, accountCaspar ?? null);
   const casparOn = playoutSystem === 'casparcg';
   const vmixOn = playoutSystem === 'vmix';
+  /** Playout settings hold a playout system's setup only, so they are offered while one is on (#2302). */
+  const playoutSystemOn = casparOn || vmixOn || !!show?.obsScenes;
   useEffect(() => {
     if (!vmixOn) return;
     const refresh = () => setVmixMediaRev(vmixMediaFolderRevision());
@@ -5458,10 +5460,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               obsScenesOn={!!show.obsScenes}
               obsScenesLoaded={show.obsScenes ? loadedScenes(livePresence.peers, scenePresence) : 0}
               onObsScenes={on => void setObsScenes(on)}
-              onSettings={() => {
+              onSettings={playoutSystemOn ? () => {
                 setStatusOpen(false);
                 setPlayoutSettingsOpen(true);
-              }}
+              } : undefined}
             >
               {scenePanel && (
                 <ObsSceneRows
@@ -5542,7 +5544,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       panel={panel}
       onPanel={() => setPanelOpen(true)}
       panelDialog={panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
-      onPlayoutSettings={() => setPlayoutSettingsOpen(true)}
+      onPlayoutSettings={playoutSystemOn ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={backendConfigured || hostedSlug ? () => setLinksOpen(true) : undefined}
@@ -6251,7 +6253,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           />
         )}
 
-        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={routeColor(show.rundownColors, selectedPlayoutItem && !selectedVmix ? throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem) : undefined)} />}
+        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
@@ -6375,7 +6377,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <PlayoutSettingsDialog
           show={show}
-          setShows={setShows}
           casparOn={casparOn}
           vmixOn={vmixOn}
           canPutOutputOnAir={() => pageCanDispatch() && !!currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'casparcg')}

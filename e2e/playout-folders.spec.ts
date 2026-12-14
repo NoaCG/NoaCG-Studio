@@ -1141,10 +1141,65 @@ test('rows say their channel when the rundown plays on two, and a folder hangs i
   await expect(cue(page, 'CHARLIE').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');
   await expect(cue(page, 'ALPHA').locator('.pd-fold-guide')).toHaveCount(1);
   await expect(cue(page, 'CHARLIE').locator('.pd-fold-guide')).toHaveCount(0);
+
+  // A chip sets its channel's colour (#2302), and every cue on that channel wears it until a
+  // more specific level says otherwise: its graphic's, then its own.
+  const tone = (name: string) => cue(page, name).evaluate((el) => getComputedStyle(el).getPropertyValue('--pd-cue-accent').trim());
+  const hairline = await tone('Hairline');
+  const chip = page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Inserts' });
+  // Open, it holds the rundown's keys as a menu does: Ctrl+Z undoes nothing behind it.
+  await cue(page, 'ALPHA').locator('.pd-cue-label').click();
+  await page.keyboard.press('Delete');
+  await expect(cue(page, 'ALPHA')).toHaveCount(0);
+  await settleDurableWrites(page);
+  await chip.click();
+  const chipMenu = page.getByTestId('channel-color-menu');
+  await expect(chipMenu).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Delete');
+  await expect(chipMenu).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(cue(page, 'ALPHA'), 'Ctrl+Z in the colour popover left the rundown alone').toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(cue(page, 'ALPHA')).toHaveCount(1);
+  await chip.click();
+  await chipMenu.locator('input[type=color]').fill('#22aa44');
+  await expect.poll(() => tone('CHARLIE')).toBe('#22aa44');
+  await expect(chip).toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('Hairline'), 'a cue on another route keeps its colour').toBe(hairline);
+  await page.screenshot({ path: test.info().outputPath('channel-chip-colour.png') });
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await cue(page, 'CHARLIE').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').getByLabel('Colour for all CHARLIE cues').fill('#aa2244');
+  await expect.poll(() => tone('CHARLIE')).toBe('#aa2244');
+  await page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color').fill('#4422aa');
+  await expect.poll(() => tone('CHARLIE')).toBe('#4422aa');
+  await page.keyboard.press('Escape');
+  // Reset on the chip takes the channel back to its own tone; the cue keeps its own colour.
+  await chip.click();
+  await chipMenu.getByRole('button', { name: 'Reset' }).click();
+  await expect(chip).not.toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('CHARLIE')).toBe('#4422aa');
+  // The graphics channel's chip colours NoaCG's own graphics, which air on that channel.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Graphics' }).click();
+  await chipMenu.locator('input[type=color]').fill('#aa8822');
+  await expect.poll(() => tone('Hairline')).toBe('#aa8822');
 });
 
 test('single-route cues retain restrained route accents without a redundant channel legend', async ({ page }) => {
   await production(page, CLIPS);
+  await expect(page.getByTestId('channel-legend')).toHaveCount(0);
+  // A channel colour an older production set keeps a chip, so it can be changed or reset (#2302).
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].id);
+  await page.evaluate(async (id) => { (await __noacgImport('/src/model/shows.ts')).setRundownColor(id, 'channel:2', '#ff0000'); }, id);
+  const kept = page.getByTestId('channel-legend').getByTestId('channel-chip');
+  await expect(kept).toHaveCount(1);
+  await kept.click();
+  await page.getByTestId('channel-color-menu').getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByTestId('channel-legend')).toHaveCount(0);
   await expect(cue(page, 'Hairline').getByTestId('cue-layer')).toHaveAttribute('data-ch', 'output');
   await expect(cue(page, 'ALPHA').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');
