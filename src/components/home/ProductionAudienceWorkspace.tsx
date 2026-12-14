@@ -1552,6 +1552,16 @@ export default function ProductionAudienceWorkspace({
   /** The lower thirds holding this answer, and its question's wall, written again from the
    *  provider's state now. */
   const followAnswer = async (id: string) => {
+    following.current.add(id);
+    try {
+      await followAnswerNow(id);
+    } finally {
+      following.current.delete(id);
+    }
+  };
+  /** Answers this page is following itself right now: a refresh landing meanwhile leaves them. */
+  const following = useRef(new Set<string>());
+  const followAnswerNow = async (id: string) => {
     const said = await followStrips(id);
     // The wall written from this answer's round follows, when the answer was approved (so it could
     // be on it): written again from that round's approved answers now.
@@ -1607,7 +1617,7 @@ export default function ProductionAudienceWorkspace({
     // longer takes messages) says so once rather than on every reading.
     // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
     // new attempt.
-    const typing = new Set(editTimers.current.keys());
+    const typing = new Set([...editTimers.current.keys(), ...following.current]);
     const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), typing).filter((s) => {
       if (stripTried.current.get(s.questionId) === s.key) return false;
       stripTried.current.set(s.questionId, s.key);
