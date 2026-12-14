@@ -16,6 +16,7 @@ import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
+import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
 import { accentColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl } from './RundownColors';
@@ -364,11 +365,7 @@ export default function CueRundown({
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   // NEWEST FIRST, as Home lists the library: a graphic just saved (the CLI too) is the first
   // option, not the last. A copy: `library` itself feeds the credits and the pool in stored order.
-  // Compared as times, as the production picker does, so a stamp not in ISO `Z` form still sorts.
-  const libraryNewestFirst = useMemo(
-    () => [...library].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)),
-    [library],
-  );
+  const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
   const serverPick = useRef<HTMLButtonElement>(null);

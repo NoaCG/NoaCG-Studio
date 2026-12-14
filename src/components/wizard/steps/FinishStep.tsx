@@ -277,8 +277,8 @@ export default function FinishStep({
   reimport = null,
 }: Props) {
   // The picker's selection: an existing production's id, or 'new'. Preselect the context
-  // production (opened FOR one, or walked back into), else the first saved one, else a new one
-  // named after the graphic.
+  // production (opened FOR one, or walked back into), else the first saved one (the list comes
+  // newest first), else a new one named after the graphic.
   const [dest, setDest] = useState<string>(() =>
     defaultProductionId && productions.some((p) => p.id === defaultProductionId)
       ? defaultProductionId

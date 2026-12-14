@@ -45,6 +45,24 @@ test('finish: the production door leads, export follows, and the retired code do
   await expect(page.locator('.wz-finish-summary')).toContainText('1920×1080');
 });
 
+test('finish: productions are listed newest first and the newest is preselected (#3460)', async ({ page }) => {
+  // Stored order is oldest first; the reader who just made a production means that one.
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Older Show');
+    await new Promise((r) => setTimeout(r, 5));
+    createShowNamed('Newer Show');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await toFinishStep(page);
+  const pick = page.getByTestId('wz-finish-production');
+  await expect(pick.locator('option')).toHaveText([/^Newer Show/, /^Older Show/, /New production/]);
+  await expect(pick.locator('option:checked')).toContainText('Newer Show');
+});
+
 test('finish: the production door saves, pools with a seeded cue, and lands on the production page', async ({ page }) => {
   await toFinishStep(page);
   await page.getByTestId('wz-finish-name').fill('Guest Strap');

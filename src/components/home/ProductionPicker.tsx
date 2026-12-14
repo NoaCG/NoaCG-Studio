@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadShows, productionsContaining } from '../../model/shows';
+import { newestFirst } from '../../model/newestFirst';
 import LibMenu from './LibMenu';
 import { IconPlus, IconTv } from '../icons';
 
@@ -80,11 +81,8 @@ export default function ProductionPicker({
 
   // Read the productions only while the menu is open: this component renders once per library
   // row, and a closed picker must cost nothing to have on screen. NEWEST FIRST, as Home lists
-  // them, so the production just made or changed is the first entry. Compared as times, since a
-  // team row's stamp can be Postgres-formatted rather than ISO `Z`.
-  const productions = open
-    ? loadShows().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
-    : [];
+  // them, so the production just made or changed is the first entry.
+  const productions = open ? newestFirst(loadShows()) : [];
   const containing = open && markGraphicId
     ? new Set(productionsContaining(markGraphicId).map((s) => s.id))
     : new Set<string>();
