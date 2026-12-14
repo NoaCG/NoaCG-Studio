@@ -296,6 +296,22 @@ dashboard stays on paper.
   at 8b2836363 (the receipt's revision differs only in this spec, the script and its config), all
   runs green.
 
+- evidence/walkthrough-pins-2026-12-14.md and .json: after AC-1 to AC-3, all runs green. Against the
+  baseline: the count bug comes off in 1 press, not 3, with the planned candidate still selected; the
+  sports show takes 8 presses, not 13, with no slips (was 2), by chip and pinned block Out; 16
+  election chips sit above the fold with Take and Out at 1366x768. Finding and the candidate tasks
+  are unchanged (AC-4 and the follow-up).
+
 ## Phase notes
 
 (Each phase A pull request adds what the next step must allow for here.)
+
+- **AC-1 to AC-3 (pins).** The data is `ShowProfile.pinnedItems: { kind: 'cue' | 'folder'; id }[]`
+  in pin order (src/model/profile.ts, `withPinnedItem`, `pinnedItemsOf`); only `kind` and `id` are
+  kept, a duplicate is dropped, and nothing prunes a pin whose target is gone. What a chip offers is
+  src/control/pinChips.ts. For AC-6: a pack's `pins` resolve labels and folder names to these ids.
+  For AC-7: a cue chip's Play is `trigger-cue`, its Out the graphic's bound Out
+  (`verbs.press(cue, 'out')`), and a chip's Play on a cue already on air takes it again, as the
+  shortcut does. A folder chip counts as live while its Take is still being sent. Play is greyed
+  with the press's own refusal (the shortcut's direct take, or the folder's Take); Out never is,
+  but is greyed while nothing of it is up.

@@ -311,6 +311,7 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   const logRows = page.getByTestId('action-log-row');
   // Nothing pinned takes no room (D4).
   await expect(strip).toHaveCount(0);
+  await shot(page, 'pins-0-none');
 
   // Pin the score's cue from its ⋯ menu: one chip, off air, Out greyed.
   await row('Team score').getByTestId('cue-menu').click();
@@ -347,6 +348,7 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   await expect(block.getByTestId('live-block-out')).toBeDisabled();
   await scoreChip.getByTestId('pin-play').click();
   await expect(block.getByTestId('live-block-out')).toBeEnabled();
+  await shot(page, 'pins-1-chip-and-block-live');
   await block.getByTestId('live-block-out').click();
   await expect(row('Team score')).not.toHaveClass(/\b(on-air|up-here)\b/);
   await expect(block.getByTestId('live-block-out')).toBeDisabled();
