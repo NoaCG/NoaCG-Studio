@@ -168,6 +168,46 @@ function ceiling(drawn: Drawn, el: Element, panel: Rect, pad: number, loose: boo
   return top;
 }
 
+/** `svgTurned`: the line's own "down" points more across the screen than down it. */
+function turned(el: SVGGraphicsElement): boolean {
+  const m = el.getScreenCTM?.();
+  return !!m && m.d <= Math.abs(m.c);
+}
+
+/** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame. */
+function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean): number | null {
+  const toText = el.getScreenCTM?.();
+  if (!toText) return null;
+  const local = (o: Element): Rect | null => {
+    const g = o as SVGGraphicsElement;
+    const ctm = g.getScreenCTM?.();
+    if (!ctm || !g.getBBox) return null;
+    const b = transformedBox(g.getBBox(), toText.inverse().multiply(ctm));
+    return b.width > 0 && b.height > 0 ? { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height, width: b.width, height: b.height } : null;
+  };
+  const panel = local(boxEl);
+  if (!panel) return null;
+  const own = el.getBBox();
+  let first: number | null = null;
+  for (const n of bound) {
+    const r = local(n);
+    if (!r || r.left < panel.left - 1 || r.left >= panel.right || r.top < panel.top - 1 || r.top >= panel.bottom) continue;
+    if (first === null || r.top < first) first = r.top;
+  }
+  const bottom = own.y + own.height;
+  let floor = panel.bottom - (first === null ? 0 : Math.max(0, first - panel.top));
+  for (const { o } of drawn) {
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    const b = local(o);
+    if (!b || b.width * b.height >= panel.width * panel.height) continue;
+    if (!insidePanel(b, panel, loose ? o : null)) continue;
+    if (b.right < own.x + 1 || b.left > own.x + own.width - 1) continue;
+    if (b.top < bottom - 1) continue;
+    if (bottom < floor) floor = bottom;
+  }
+  return Math.max(own.height, floor - own.y);
+}
+
 function cut(out: Omit<Rect, 'width' | 'height'>, r: Omit<Rect, 'width' | 'height'>) {
   if (r.left > out.left) out.left = r.left;
   if (r.right < out.right) out.right = r.right;
@@ -292,9 +332,12 @@ export function roomsOf(
       }
     }
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
-    room.height = Math.max(box.height * scale, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose) - box.top) * scale);
+    // A TURNED line is measured in its own frame (`svgTurned`).
+    const turnedHeight = turned(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose) : null;
+    const ownHeight = turnedHeight != null ? own.height : box.height * scale;
+    room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose) - box.top) * scale);
     // A line the author sent to an edge stands the snap away from where it was drawn.
-    room.height = Math.max(box.height * scale, room.height - align.stand);
+    room.height = Math.max(ownHeight, room.height - align.stand);
     room.top = own.y + align.stand;
     const band = align.band;
     if (align.v !== 'top') {
