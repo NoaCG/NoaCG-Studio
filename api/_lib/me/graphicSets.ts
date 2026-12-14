@@ -241,15 +241,10 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
                 break;
               } catch (e) {
                 if (!(e instanceof ProductionMoved) || ++attempt >= ADD_ATTEMPTS) throw e;
-                if (team) {
-                  team = await store.readTeamProduction(principal.userId, production.id);
-                  if (!team) throw new ProductionMissing('gone, or the caller left its team, since it was read');
-                  if (team.split) throw new TeamRecordSplit('split since it was read');
-                  target = team;
-                } else {
-                  target = await store.readProduction(principal.userId, production.id);
-                }
-                if (!target) throw new ProductionMissing('gone since it was read');
+                if (team) target = team = await store.readTeamProduction(principal.userId, production.id);
+                else target = await store.readProduction(principal.userId, production.id);
+                if (!target) throw new ProductionMissing('gone, or the caller left its team, since it was read');
+                if (team?.split) throw new TeamRecordSplit('split since it was read');
               }
             }
           }

@@ -327,6 +327,37 @@ export function agentAccessConfigured(): boolean {
 let cached: SupabaseClient | null = null;
 
 /** The server's one service-role client (also the connector grant store's). */
+/** One add INTO a production (0144 personal, 0146 team): the set and the record in one call. A
+ *  PGRST202 is a database the function has not reached yet; nothing was written. */
+async function deliverIntoRpc(fn: 'agent_deliver_into_production' | 'agent_deliver_into_team_production', set: NewGraphicSet, into: unknown): Promise<GraphicSetOutcome> {
+  const { data, error } = await (await serviceRoleDb()).rpc(fn, {
+    p_user_id: set.userId,
+    p_key_id: set.keyId,
+    p_operation_id: set.operationId,
+    p_payload_hash: set.payloadHash,
+    p_graphics: set.docs.map((doc) => ({ id: doc.id, name: doc.name, body: doc })),
+    p_production: into,
+  });
+  if (error) {
+    if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
+    if (error.code === 'NC409') throw new ProductionMoved(error.message);
+    if (error.code === 'NC404') throw new ProductionMissing(error.message);
+    if (error.code === 'NC403') throw new NotTeamMember(error.message);
+    if (error.code === 'NC422') throw new TeamRecordSplit(error.message);
+    throw new Error(error.message);
+  }
+  const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
+  if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
+    throw new Error(`${fn} answered ${JSON.stringify(data)}`);
+  }
+  return {
+    outcome: answer.outcome,
+    ids: Array.isArray(answer.ids) ? answer.ids.map(String) : [],
+    productionId: typeof answer.production === 'string' ? answer.production : null,
+    added: answer.added === true,
+  };
+}
+
 export async function serviceRoleDb(): Promise<SupabaseClient> {
   if (cached) return cached;
   const url = serviceUrl();
@@ -649,31 +680,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
     },
     async deliverIntoProduction(set) {
-      const { data, error } = await (await serviceRoleDb()).rpc('agent_deliver_into_production', {
-        p_user_id: set.userId,
-        p_key_id: set.keyId,
-        p_operation_id: set.operationId,
-        p_payload_hash: set.payloadHash,
-        p_graphics: set.docs.map((doc) => ({ id: doc.id, name: doc.name, body: doc })),
-        p_production: set.into ?? {},
-      });
-      if (error) {
-        // PGRST202: a database 0144 has not reached yet. Nothing was written.
-        if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
-        if (error.code === 'NC409') throw new ProductionMoved(error.message);
-        if (error.code === 'NC404') throw new ProductionMissing(error.message);
-        throw new Error(error.message);
-      }
-      const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
-      if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
-        throw new Error(`agent_deliver_into_production answered ${JSON.stringify(data)}`);
-      }
-      return {
-        outcome: answer.outcome,
-        ids: Array.isArray(answer.ids) ? answer.ids.map(String) : [],
-        productionId: typeof answer.production === 'string' ? answer.production : null,
-        added: answer.added === true,
-      };
+      return deliverIntoRpc('agent_deliver_into_production', set, set.into ?? {});
     },
     async readTeamProduction(userId, id) {
       if (!isUuid(id)) return null;
@@ -690,33 +697,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at, split: row.doc_form != null };
     },
     async deliverIntoTeamProduction(set) {
-      const { data, error } = await (await serviceRoleDb()).rpc('agent_deliver_into_team_production', {
-        p_user_id: set.userId,
-        p_key_id: set.keyId,
-        p_operation_id: set.operationId,
-        p_payload_hash: set.payloadHash,
-        p_graphics: set.docs.map((doc) => ({ id: doc.id, name: doc.name, body: doc })),
-        p_production: set.into,
-      });
-      if (error) {
-        // PGRST202: a database 0146 has not reached yet. Nothing was written.
-        if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
-        if (error.code === 'NC409') throw new ProductionMoved(error.message);
-        if (error.code === 'NC404') throw new ProductionMissing(error.message);
-        if (error.code === 'NC403') throw new NotTeamMember(error.message);
-        if (error.code === 'NC422') throw new TeamRecordSplit(error.message);
-        throw new Error(error.message);
-      }
-      const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
-      if (answer.outcome !== 'created' && answer.outcome !== 'replayed' && answer.outcome !== 'conflict') {
-        throw new Error(`agent_deliver_into_team_production answered ${JSON.stringify(data)}`);
-      }
-      return {
-        outcome: answer.outcome,
-        ids: Array.isArray(answer.ids) ? answer.ids.map(String) : [],
-        productionId: typeof answer.production === 'string' ? answer.production : null,
-        added: answer.added === true,
-      };
+      return deliverIntoRpc('agent_deliver_into_team_production', set, set.into);
     },
     async replaceGraphic(r) {
       const { data, error } = await (await serviceRoleDb()).rpc('agent_replace_graphic', {
