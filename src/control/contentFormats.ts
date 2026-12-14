@@ -215,6 +215,11 @@ export const splitBy = (adapter: ListAdapter, cell: string): string | undefined 
 export const rowCellSplitBy = (adapter: ListAdapter, cell: string, index: number): string | undefined =>
   adapter === 'schedule' && index === 1 ? undefined : splitBy(adapter, cell);
 
+/** The cells of a row its list reads: a ticker line and a schedule line two (kicker and story,
+ *  time and programme), credits every name. */
+export const cellsRead = (adapter: ListAdapter, row: string[]): string[] =>
+  adapter === 'lines' || adapter === 'schedule' ? row.slice(0, 2) : row;
+
 /** What to correct when `subject` (a cell, an item, a column) would split on air. */
 export const splitProblem = (subject: string, separator: string): string => `${subject} holds ${separator}, which the list reads as a new cell`;
 
