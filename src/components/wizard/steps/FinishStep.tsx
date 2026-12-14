@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { pickedOrDefault } from './pickedOrDefault';
 import { ALL_PRESETS } from '../../../blocks/presetRegistry';
 import { FONTS } from '../../../model/fonts';
 import type { SpxTemplate } from '../../../model/types';
@@ -49,6 +48,7 @@ export interface SummaryRow {
  *  Defined beside the shared save path (model/templateSet.ts); re-exported here because this
  *  step is the surface every wizard door imports it from. */
 import type { ProductionDest } from '../../../model/templateSet';
+import { pickedOrDefault } from './pickedOrDefault';
 export type { ProductionDest };
 
 interface Props {

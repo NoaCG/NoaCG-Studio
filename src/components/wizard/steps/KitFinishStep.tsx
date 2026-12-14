@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { pickedOrDefault } from './pickedOrDefault';
 import MiniPreview from '../MiniPreview';
 import type { SpxTemplate } from '../../../model/types';
 import type { Show } from '../../../model/shows';
 import type { ProductionDest } from './FinishStep';
+import { pickedOrDefault } from './pickedOrDefault';
 
 interface Props {
   /** The NEW production's name; empty falls back to `namePlaceholder` (the kit's own name). */
