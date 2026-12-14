@@ -710,6 +710,10 @@ test.describe('teams: the share door', () => {
             .getByTestId(`production-row-${showId}`).getByTestId('team-production-meta');
           await expect(mateMeta).toContainText(`edited by ${annaUsername}`, { timeout: 20_000 });
           await expect(mateMeta).not.toContainText('Anna Owner');
+          // The production page names A the same way in Setup's "edited by" (#3283).
+          await mate.goto(`/app#/production/${showId}`);
+          await expectTeamInSetup(mate, teamName, annaUsername);
+          await mate.goto('/app#/home/productions');
           await mate.getByTestId(TEAM.navTeams).click();
           const mateMembers = mate.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
           await expect(mateMembers).toContainText(`${annaUsername} (owner)`, { timeout: 20_000 });

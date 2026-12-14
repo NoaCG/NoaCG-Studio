@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { getSupabase, hasSession } from './supabase';
+import { getSupabase, hasSession, sessionState } from './supabase';
 import { shownName, usernameProblem } from './usernameRules';
 
 /** PostgREST and Postgres codes for a table that is not there yet. */
@@ -64,6 +64,10 @@ export async function loadMyUsername(userId: string | null): Promise<void> {
  * The signed-in account's username, or null while none is chosen or known. Every surface that
  * shows or prefills it asks through here, so a read that failed is tried again where it is needed.
  */
+/** The signed-in account's username as this page last read or saved it, whoever it is for: a
+ *  members list asks again when it changes, so a rename shows at once. */
+export const useStoredUsername = (): string | null => store((s) => s.username);
+
 export function useMyUsername(userId: string | null | undefined): string | null {
   useEffect(() => {
     if (userId) void loadMyUsername(userId);
@@ -98,20 +102,27 @@ export async function setMyUsername(text: string): Promise<{ error: string | nul
   return { error: null };
 }
 
-/** The usernames the reader may see among `userIds` (themself and teammates, by RLS). A failed or
- *  impossible read answers an empty map, so callers fall back to the names they already hold. */
-export async function usernamesOf(userIds: string[]): Promise<Map<string, string>> {
+/** The usernames the reader may see among `userIds` (themself and teammates, by RLS), or null for
+ *  a read that failed or a session that lapsed, worth asking again. Offline, signed out or before
+ *  0141 the answer is an empty map: there is nothing to retry. A lapsed session sends nothing, so
+ *  the server never logs an anonymous refusal. */
+export async function readUsernames(userIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>();
   if (!userIds.length || missing) return out;
   const sb = await getSupabase();
   if (!sb) return out;
+  const session = await sessionState(sb);
+  if (session !== 'live') return session === 'lost' ? null : out;
   const { data, error } = await sb.from('usernames').select('user_id, username').in('user_id', [...new Set(userIds)]);
-  if (error) {
-    noteMissing(error);
-    return out;
-  }
+  if (error) return noteMissing(error) ? out : null;
   for (const row of (data ?? []) as { user_id: string; username: string }[]) out.set(row.user_id, row.username);
   return out;
+}
+
+/** readUsernames, with a failed read answering an empty map, so callers fall back to the names they
+ *  already hold. */
+export async function usernamesOf(userIds: string[]): Promise<Map<string, string>> {
+  return (await readUsernames(userIds)) ?? new Map();
 }
 
 type Named = { userId: string; joinName: string; displayName: string; username: string | null };
@@ -128,11 +139,10 @@ export function namedMembers<M extends Named>(members: M[], usernames: Map<strin
 /**
  * Members with their usernames read first (#798): each shows as its username when it has one.
  *
- * Kept OUT of `listMyTeamMembers` and the team store (src/backend/teamProductions.ts) on purpose.
- * Both are reached by the production page, a live page that stays open through a show, and a call
- * from there would put `usernames` on the live surface (scripts/live-surface.mjs), which makes the
- * already shipped 0141 an undeclared live-path file. Surfaces off the live path call this, or
- * `useNamedMembers` (src/components/teams/useNamedMembers.ts) on Home.
+ * Kept OUT of `listMyTeamMembers` and the team store (src/backend/teamProductions.ts): a member
+ * list is still whole without it, and a server without 0141 answers no names. Surfaces call this,
+ * or `useNamedMembers` (src/components/teams/useNamedMembers.ts) on Home and the production page,
+ * which reads `usernames` on the live surface since 0148 (#3283).
  */
 export async function withUsernames<M extends Named>(members: M[]): Promise<M[]> {
   return namedMembers(members, await usernamesOf(members.map((m) => m.userId)));
