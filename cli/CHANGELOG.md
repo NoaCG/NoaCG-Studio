@@ -12,6 +12,13 @@ internal names.
 
 ## Unreleased
 
+- The stress frame (`noacg screenshot --state stress`) and `bench-stress` now give a number at
+  the end of a list line a digit more in its own format ("Popcorn | 42%" becomes "Popcorn |
+  188%") instead of "42% 42%", so a list graphic's numbers are stressed too. A line whose last
+  cell is empty ("Popcorn |") doubles the cell before it instead of showing "Popcorn | Popcorn |".
+  A graphic that held its list numbers only at their sample width can now report a bench-stress
+  finding. Nothing to do.
+
 - `noacg screenshot --help` now lists everything `--event` takes: an event's name, `take`,
   `next`, `out`, `field=value` (an update, such as `"f1=Popcorn"`) and `wait:<time>`. It used to
   say only "operator presses", so checking that an update moves the graphic meant guessing.
