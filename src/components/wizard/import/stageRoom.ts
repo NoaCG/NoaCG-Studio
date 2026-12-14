@@ -180,6 +180,9 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
   if (!toText) return null;
   const local = (o: Element): Rect | null => {
     const g = o as SVGGraphicsElement;
+    // Only what is rendered bounds anything (`svgTurnedRoomHeight`).
+    const r = g.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
     const ctm = g.getScreenCTM?.();
     if (!ctm || !g.getBBox) return null;
     const b = transformedBox(g.getBBox(), toText.inverse().multiply(ctm));

@@ -2170,7 +2170,11 @@ function svgTurnedRoomHeight(el, panelEl, nodes) {
   var panel = svgLocalBox(panelEl, el);
   var own = el.getBBox ? el.getBBox() : null;
   if (!panel || !own) return null;
+  // Only what is RENDERED bounds anything, as svgFitCeiling asks it: getBBox answers for a shape
+  // in <defs>, a clip or a hidden layer too, and such a shape has no screen box.
   var local = function (o) {
+    var r = o.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
     var b = svgLocalBox(o, el);
     if (b) { b.width = b.right - b.left; b.height = b.bottom - b.top; }
     return b && b.width > 0 && b.height > 0 ? b : null;
