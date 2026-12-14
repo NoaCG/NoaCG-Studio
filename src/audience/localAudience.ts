@@ -438,6 +438,21 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
   else run();
 }
 
+/** Announced by the backend, which may not import this plane: `{ purged }` from the sync
+ *  controller's tombstone purge, `{ final }` from a team owner's server delete. */
+export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
+
+/** Follow those announcements for the life of the app (App.tsx). */
+export function followProductionsGone(): () => void {
+  const onGone = (e: Event) => {
+    const detail = (e as CustomEvent<{ purged?: Array<{ id: string; updatedAt: string }>; final?: string[] }>).detail ?? {};
+    if (detail.purged?.length) void forgetPurgedAudience(detail.purged).catch(() => undefined);
+    if (detail.final?.length) void forgetKeptAudience(detail.final).catch(() => undefined);
+  };
+  window.addEventListener(PRODUCTIONS_GONE_EVENT, onGone);
+  return () => window.removeEventListener(PRODUCTIONS_GONE_EVENT, onGone);
+}
+
 /** The query parameter, and the page, of a rehearsal phone (`src/join/main.ts`). */
 export const REHEARSE_PARAM = 'rehearse';
 export function rehearsalPageUrl(showId: string): string {

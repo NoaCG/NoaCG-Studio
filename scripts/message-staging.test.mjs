@@ -554,6 +554,27 @@ test('a delete with nothing kept marks nothing, and a newer store is never rewri
   }
 });
 
+test("the backend's announcements reach the stores: a purge by its stamp, a team owner's delete at once", async () => {
+  const store = withStores();
+  globalThis.window = new EventTarget();
+  const stop = local.followProductionsGone();
+  try {
+    await keepFor('purged', 'A');
+    await keepFor('team', 'B');
+    await keepFor('kept', 'C');
+    local.noteProductionDeleted('purged', '2026-01-01T00:00:00.000Z');
+    const gone = (detail) => globalThis.window.dispatchEvent(new CustomEvent(local.PRODUCTIONS_GONE_EVENT, { detail }));
+    gone({ purged: [{ id: 'purged', updatedAt: '2026-01-01T00:00:00.000Z' }] });
+    gone({ final: ['team'] });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(keptIds(), ['kept']);
+  } finally {
+    stop();
+    delete globalThis.window;
+    store.restore();
+  }
+});
+
 test('the audience backend interface has no method that airs anything', async () => {
   // AC-10's structural half: the operator surface can list, moderate, add candidates, settle an
   // imported source's rows (C3) and put a question live, stop it or clear its results (interaction
