@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { editorPreview } from './_frame';
-import { boxGrow, boxGrowOf, boxGrows, dropSvg, growthNow, rowLabelled, rowLayerName } from './_svg-import';
+import { boxGrow, boxGrowOf, boxGrows, dropSvg, offeredModes, growthNow, rowLabelled, rowLayerName } from './_svg-import';
 import { LADDER_VALUES, LADDER_MODES } from '../scripts/ladder-values.mjs';
 
 // THE EXPORTER CORPUS - the SVG import road walked with files shaped the way Illustrator, Figma,
@@ -686,7 +686,9 @@ async function overgrown(page: Page, slug: string): Promise<string[]> {
   const samples = page.locator('[data-testid^="map-svg-sample-"]:enabled');
   const n = await samples.count();
   if (n === 0) return []; // nothing to type, so nothing can ask the panel to grow
-  await mode.selectOption('grow-xy');
+  // The widest rung the box is OFFERED: a band as wide as the frame is not offered the wider
+  // ones, and its getting taller still has a cap to keep.
+  await mode.selectOption((await offeredModes(mode)).includes('grow-xy') ? 'grow-xy' : 'grow-y');
   const rest = await overhang(page);
   // A DISTINCT VALUE PER FIELD, so the wait can prove the LAST fill landed. Filling every box
   // with one string leaves `awaitPainted` satisfied by the first field's document, and a rebuild
