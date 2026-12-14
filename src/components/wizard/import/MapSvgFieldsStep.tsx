@@ -42,6 +42,7 @@ import {
   repeatsWithNewContent,
   proposeBannerGrowth,
   panelsHoldingText,
+  spansFrameWidth,
   panelOfEachLine,
   lineCanWrap,
   type BoxFit,
@@ -533,6 +534,10 @@ export default function MapSvgFieldsStep({
    *  the boxes that CAN get taller and nothing else, so a board where nothing grows measures
    *  nothing at all. */
   const [capFits, setCapFits] = useState<Record<string, GrowCapFit>>({});
+  /** Boxes as wide as the frame (`spansFrameWidth`): widening one shows nothing on air, so its
+   *  select leaves the two wider rungs out. Set in the SAME layout effect as `panelIds`, which
+   *  gates the select, so the options never paint with the wider rungs first. */
+  const [frameWide, setFrameWide] = useState<string[]>([]);
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!svg || !stage) {
@@ -541,6 +546,7 @@ export default function MapSvgFieldsStep({
       setBoxLooks({});
       setBoxFits({});
       setWrapRoom(new Set());
+      setFrameWide([]);
       return;
     }
     const said = new Map(JSON.parse(setBoxesKey) as [string, string][]);
@@ -558,6 +564,7 @@ export default function MapSvgFieldsStep({
       if (!svg.shapes.some((sh) => sh.id === boxId)) looks[boxId] = { fill: 'transparent', name: 'Text box' };
     }
     setBoxLooks(looks);
+    setFrameWide([...new Set(Object.values(grouped))].filter((boxId) => spansFrameWidth(stage, boxId)));
     const fits: Record<string, BoxFit> = {};
     for (const [lineId, boxId] of Object.entries(grouped)) {
       const fit = boxFitOf(stage, lineId, boxId);
@@ -1423,7 +1430,15 @@ export default function MapSvgFieldsStep({
                     onChange={(e) => setBoxMode(group.boxId!, e.target.value as StretchMode)}
                     data-testid={`map-svg-box-grow-${group.fields[0].candidateId}`}
                   >
-                    {STRETCH_ORDER.map((mode) => (
+                    {/* A box as wide as the frame is not offered the wider rungs, unless it
+                        already holds one (a drag can still author it, and the select must show
+                        the answer it carries). */}
+                    {STRETCH_ORDER.filter(
+                      (mode) =>
+                        !frameWide.includes(group.boxId!) ||
+                        (mode !== 'grow-x' && mode !== 'grow-xy') ||
+                        mode === modeOfBox(group.boxId!),
+                    ).map((mode) => (
                       <option key={mode} value={mode}>
                         {BOX_GROW_LABEL[mode]}
                       </option>
