@@ -128,11 +128,10 @@ export function namedMembers<M extends Named>(members: M[], usernames: Map<strin
 /**
  * Members with their usernames read first (#798): each shows as its username when it has one.
  *
- * Kept OUT of `listMyTeamMembers` and the team store (src/backend/teamProductions.ts) on purpose.
- * Both are reached by the production page, a live page that stays open through a show, and a call
- * from there would put `usernames` on the live surface (scripts/live-surface.mjs), which makes the
- * already shipped 0141 an undeclared live-path file. Surfaces off the live path call this, or
- * `useNamedMembers` (src/components/teams/useNamedMembers.ts) on Home.
+ * Kept OUT of `listMyTeamMembers` and the team store (src/backend/teamProductions.ts): a member
+ * list is still whole without it, and a server without 0141 answers no names. Surfaces call this,
+ * or `useNamedMembers` (src/components/teams/useNamedMembers.ts) on Home and the production page,
+ * which reads `usernames` on the live surface since 0148 (#3283).
  */
 export async function withUsernames<M extends Named>(members: M[]): Promise<M[]> {
   return namedMembers(members, await usernamesOf(members.map((m) => m.userId)));

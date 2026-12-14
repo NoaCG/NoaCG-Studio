@@ -1,10 +1,11 @@
-// guards: src/backend/usernameRules.ts, supabase/migrations/0141_usernames.sql
+// guards: src/backend/usernameRules.ts, supabase/migrations/0141_usernames.sql, supabase/migrations/0148_usernames_live_path.sql
 //
 // A USERNAME EACH ACCOUNT CHOOSES (#798). The client's rules answer before a round trip; the
 // database is the authority (0141's check constraint and case-insensitive unique index, called in
 // its own self-check and walked as two accounts in e2e/configured/account.spec.ts). Here the two
 // copies of the alphabet are held equal, the fallback order is pinned, and the file is held to the
-// migration gate: additive and off the live path (no live page reads the table yet).
+// migration gate: additive, and off the live path as it shipped (no live page read the table then;
+// 0148 declares it live once the production page reads it, #3283).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,7 +43,7 @@ test('the username is shown first, then the name given to that surface', () => {
   assert.equal(shownName('  ', 'Ana'), 'Ana');
 });
 
-test('the migration is additive and off the live path', () => {
+test('the migration is additive and off the live path, which 0148 joins later', () => {
   const verdict = classifyMigration('0141', 'usernames', sql);
   assert.deepEqual(verdict.findings, []);
   assert.equal(verdict.livePath.is, false);

@@ -1,6 +1,6 @@
-// Team members as Home shows them: by the username each chose, else the name they gave at join
-// (#798, #3234). Home only. The production page is a live page and must not read `usernames`
-// (see `withUsernames` in src/backend/username.ts), so it keeps the join names.
+// Team members as Home and the production page show them: by the username each chose, else the
+// name they gave at join (#798, #3234, #3283). The production page is a live page: its read of
+// `usernames` is declared live-path by 0148.
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TeamMember } from '../../backend/teams';

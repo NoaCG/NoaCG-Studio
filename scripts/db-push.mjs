@@ -1605,6 +1605,40 @@ function checkoutTablesBefore(version) {
   return new Set(folderTables.filter((m) => m.version < version).flatMap((m) => m.tables));
 }
 
+/**
+ * A TABLE THAT JOINS THE LIVE SURFACE LATER (#3283). A table an ordinary migration created, which a
+ * live page starts reading afterwards, joins with a later `-- live-path add:` file that names it
+ * (0148 for `usernames`, created by 0141). The file that created it was off the live path when it
+ * shipped and stays so: it does not count that table. Every other file on the table counts it as
+ * usual, and with no declaring file the creating one counts it too, so the declaration is owed.
+ *
+ * Returns each client table's join: the first of `migrations` that declares the live-path class
+ * and names it.
+ */
+export function liveJoins(migrations) {
+  const joins = new Map();
+  for (const m of [...migrations].sort((a, b) => (a.version < b.version ? -1 : 1))) {
+    if (!livePathKind(m.text)) continue;
+    for (const s of splitStatements(m.text)) {
+      for (const n of livePathNames(normalize(s.raw).code)) {
+        if (LIVE_PATH_TABLES.includes(n) && !isServerLiveName(n) && !joins.has(n)) joins.set(n, m.version);
+      }
+    }
+  }
+  return joins;
+}
+
+let folderJoins = null;
+let folderJoinsClient = null;
+/** The checkout's joins (liveJoins), once per client half in force. */
+function checkoutLiveJoins() {
+  if (folderJoinsClient !== liveClient) {
+    folderJoins = liveJoins(checkoutMigrations());
+    folderJoinsClient = liveClient;
+  }
+  return folderJoins;
+}
+
 let folderLockFloor = null;
 /** The live functions' lock floor read from this checkout's migrations, once. */
 function checkoutLockFloor() {
@@ -1615,15 +1649,18 @@ function checkoutLockFloor() {
 /** Classify a whole migration file. `dangerous` and `unknown` statements are both blockers; they
  *  are reported apart because they mean different things to whoever reads the refusal. The
  *  live-path class is separate and composes with them: it never refuses, it decides WHEN. */
-export function classifyMigration(version, name, text, { lockFloorMs, earlierTables, earlierState } = {}) {
+export function classifyMigration(version, name, text, { lockFloorMs, earlierTables, earlierState, joins } = {}) {
   const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
   const created = createdObjects(statements);
   const header = livePathKind(text);
+  // A table this file creates and a later file declares live (liveJoins) is not live here.
+  const joined = joins ?? checkoutLiveJoins();
+  const joinsLater = (n) => created.has(n) && joined.has(n) && version < joined.get(n);
   const livePath = {
     declared: header?.what ?? null,
     kind: header?.kind ?? null,
     statements: statements
-      .map((s) => ({ line: s.line, excerpt: s.code.slice(0, 140), names: livePathNames(s.code) }))
+      .map((s) => ({ line: s.line, excerpt: s.code.slice(0, 140), names: livePathNames(s.code).filter((n) => !joinsLater(n)) }))
       .filter((s) => s.names.length),
   };
   // A declared file counts even with no matching statement. The build refuses that combination
