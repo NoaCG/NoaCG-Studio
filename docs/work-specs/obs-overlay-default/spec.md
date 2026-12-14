@@ -1,6 +1,6 @@
 # OBS: one overlay link by default, and one cue in several scenes
 
-Approved by the owner on 2026-12-14 with its own recommendations (issue #3439). Answers issue #3439. Related: the agreed OBS scenes plan
+Answers issue #3439. Approved by the owner on 2026-12-14 with its own recommendations, AC-8 included (owner comment on #3439). Related: the agreed OBS scenes plan
 ([obs-scenes](../obs-scenes/spec.md)) and its child
 ([obs-scene-operations](../obs-scene-operations/spec.md)), whose rules this amends where named.
 Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5): one reliable workflow
