@@ -17,11 +17,11 @@ import { readAdjust, readFont, styleValue, STYLE_VARS, type FontRef } from '../m
 import { cssPaintsWith, parseCssColor, relativeLuminance } from '../model/cssVars.ts';
 import type { ProjectBrand } from '../model/brand';
 import { customFontFaceCss } from '../model/fonts.ts';
-import { COLOUR_VARS, SVG_DESIGN_MARKER, faceOf, styleContextFor, styleReach, type ImportedFace, type StyleContext } from './cueStyle.ts';
+import { COLOUR_VARS, SVG_DESIGN_MARKER, bundledFaceOf, faceOf, styleContextFor, styleReach, type ImportedFace, type StyleContext } from './cueStyle.ts';
 import type { AssetFile, SpxTemplate } from '../model/types.ts';
 import { isForeignGraphic } from '../model/foreignPackage.ts';
 import { contentHash } from '../model/contentHash.ts';
-import type { LookLayer } from './cueAdjust.ts';
+import type { AppliedLooks, LookLayer } from './cueAdjust.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
 
 /** The look a production's graphics take: its `look` while it is on, else none. */
@@ -176,6 +176,26 @@ export function lookFaceUnpublished(
   const first = show.graphics[0];
   if (!show.publishedAt || !lookImportedFace(show) || !first || !published || !(first.name in published) || !(first.name in local)) return false;
   return local[first.name] !== published[first.name];
+}
+
+/** THE REPLACED FACES STILL ON AIR (#1777): the families of imported faces a graphic on air holds
+ *  applied that the next Publish would not carry, because the look's face was replaced and no pool
+ *  graphic ships that file. A reloaded output would draw those graphics in the fallback face until
+ *  their next Take or Update, so the Look panel says so before Publish. */
+export function replacedFacesOnAir(
+  show: { look?: ProjectBrand } | null | undefined,
+  pool: readonly { assets: readonly { path: string }[] }[],
+  applied: AppliedLooks,
+  onAir: readonly string[],
+): string[] {
+  const carried = new Set(pool.flatMap((t) => t.assets.map((a) => a.path)));
+  const own = lookImportedFace(show);
+  if (own) carried.add(own.asset.path);
+  const out = new Set<string>();
+  for (const graphic of onAir) {
+    for (const f of applied[graphic]?.fonts ?? []) if (!bundledFaceOf(f) && !carried.has(f.src)) out.add(f.family);
+  }
+  return [...out];
 }
 
 /** A published payload's graphics with the look's imported face carried once, by the first

@@ -187,7 +187,7 @@ import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
 import { createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type MeasureJob } from '../../control/adjustGeometry';
-import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, withLookAssets } from '../../control/productionLook';
+import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
 import { FONTS } from '../../model/fonts';
 import { getCssVariable } from '../../model/cssVars';
@@ -5921,6 +5921,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             exceptions={lookCounts?.exceptions ?? lookExceptions(show)}
             clearExceptions={() => void history.write(() => clearStyleExceptions(show.id), 'Clear look exceptions')}
             onAir={Object.values(liveCue).filter((cueId) => cues.some((c) => c.id === cueId && isGraphicCue(c))).length}
+            replacedOnAir={replacedFacesOnAir(show, poolTemplates, appliedLooks, Object.keys(liveCue).filter((g) => liveCue[g]))}
             send={() => void sendLookToAir()}
             sending={lookSending}
             sent={lookSent}
