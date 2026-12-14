@@ -236,7 +236,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // A brief's `logo` is the operator's logo for a type with no image field of its own; a package
   // that has one shows it there, in the first image field the brief gave no picture of its own.
   const logo = input.stress?.logo ? picture(input.stress.logo) : null;
-  const logoKey = imageKeys.find((k) => stress[k] === undefined);
+  const logoKey = imageKeys.find((k) => stress[k] === undefined && holdsPictures(byKey.get(k)?.extension));
   if (input.stress?.logo) {
     if (logo && logoKey) long[logoKey] = logo;
     else notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);

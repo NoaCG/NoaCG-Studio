@@ -174,6 +174,9 @@ test('a stress picture goes to an image field, never a text field, when the pack
   // A file field for video never takes a picture.
   const clip = [...text, { field: 'f3', ftype: 'filelist', title: 'Clip', value: 'v.mp4', extension: 'mp4' }];
   assert.equal(coveragePlan({ fields: clip, defaults: defaultsOf(clip), buttons: [], stepCount: 1, stress }).valueSets.long.f3, 'v.mp4');
+  // Nor the brief's logo, once a moved picture has taken the picture field.
+  const both = [...fields, clip[3]].map((f, i) => (i === 4 ? { ...f, field: 'f4' } : f));
+  assert.equal(coveragePlan({ fields: both, defaults: defaultsOf(both), buttons: [], stepCount: 1, stress: { ...stress, logo: 'bright: a crest' } }).valueSets.long.f4, 'v.mp4');
   // Several pictures fill the free image fields in their brief order; one already on an image field stays.
   assert.deepEqual(mapStress({ f0: 'A', f1: 'dark: x', f2: 'bright: y' }, ['f0', 'day', 'room', 'logo', 'badge'], ['logo', 'badge']).values, { f0: 'A', logo: 'dark: x', badge: 'bright: y' });
   assert.deepEqual(mapStress({ f0: 'dark: x', f1: 'bright: y' }, ['name', 'logo', 'badge'], ['logo', 'badge']).values, { logo: 'bright: y', badge: 'dark: x' });
