@@ -410,7 +410,6 @@ export async function forgetPurgedAudience(purged: ReadonlyArray<{ id: string; u
 /** Remove these productions' kept messages and rooms now (a delete that is already final), and
  *  their delete marks. A store written by a newer build is left as it is. */
 export async function forgetKeptAudience(showIds: readonly string[], unmark: readonly string[] = showIds): Promise<void> {
-  for (const id of showIds) byProduction.delete(id);
   const { store, writable, marks } = readInbox();
   if (writable) {
     const before = Object.keys(store).length + Object.keys(marks).length;
@@ -442,7 +441,7 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
  *  controller's tombstone purge, `{ final }` from a team owner's server delete. */
 export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
 
-/** Follow those announcements for the life of the app (App.tsx). */
+/** Follow those announcements for the life of the page (main.tsx, before sync starts). */
 export function followProductionsGone(): () => void {
   const onGone = (e: Event) => {
     const detail = (e as CustomEvent<{ purged?: Array<{ id: string; updatedAt: string }>; final?: string[] }>).detail ?? {};
