@@ -63,7 +63,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
                                  name, take, next, out, field=value (an update, e.g. "f1=Popcorn")
-                                 or wait:<time>; --at is how long after the last one: 1.5s, 800ms, 2m or 1:30.
+                                 or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
+                                 2m or 1:30.
   preview <dir> [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
@@ -84,8 +85,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
                                  set per frame. --frames writes a frame per moment instead.
-                                 --stress adds a value set: a JSON object of field id = value
-                                 ({"f0": "A long question"}), or a brief holding one as "stress".
+                                 --stress gives the long values to use: a JSON object of field id =
+                                 value ({"f0": "A long question"}, plus "logo" and "background"),
+                                 or a brief holding one as "stress".
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses

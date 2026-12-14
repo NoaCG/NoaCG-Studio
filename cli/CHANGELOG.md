@@ -16,7 +16,7 @@ internal names.
   `next`, `out`, `field=value` (an update, such as `"f1=Popcorn"`) and `wait:<time>`. It used to
   say only "operator presses", so checking that an update moves the graphic meant guessing.
   `noacg coverage --help` now says what the `--stress` file holds: a JSON object of field id =
-  value, or a brief holding one as `"stress"`. `noacg scaffold --type live-poll` now says
+  value (plus `logo` and `background`), or a brief holding one as `"stress"`; they set the long values coverage shoots. `noacg scaffold --type live-poll` now says
   `(live-poll)` on its success line instead of the type's category (`(poll)`). The skill says the
   stress frame widens number fields and doubles a list line's last cell, rather than "every
   number". Nothing to do.
