@@ -1,5 +1,5 @@
-// The Tools page's one enhancement: say WHICH version each download is, and point each
-// download button at the exact file.
+// The Tools page's enhancement: say WHICH version each download is, and point each download
+// button at the exact file (and open the prompt for the address that asks for it, below).
 //
 // Each product has its own version and channel (tools.html says why), so each card asks ITS
 // OWN channel and shows what that channel really serves:
@@ -111,5 +111,16 @@ async function resolveCli(): Promise<void> {
   if (typeof latest?.version === 'string') setText('[data-version="cli"]', latest.version);
 }
 
+/** `/tools#cli-prompt` is where the CLI's README sends a reader for the paste-in prompt, which
+ *  sits in the CLI card's Other panel (src/docs/agentRoutes.ts): open that panel. Without this
+ *  module the address still lands on the card, one click from the prompt. */
+function openPromptFromAddress(): void {
+  if (location.hash !== '#cli-prompt') return;
+  const other = document.getElementById('agent-other');
+  if (other instanceof HTMLInputElement) other.checked = true;
+}
+
 void resolveReleases();
 void resolveCli();
+openPromptFromAddress();
+window.addEventListener('hashchange', openPromptFromAddress);

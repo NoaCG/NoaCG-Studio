@@ -17,7 +17,7 @@
 //
 // The coding-agent routes and prompt both pages render at build (src/docs/agentRoutes.ts,
 // scripts/agent-prompt.mjs).
-// covers: scripts/agent-prompt.mjs
+// covers: scripts/agent-prompt.mjs, src/docs/agentRoutes.ts
 //
 // The public docs home: the guides students and operators follow to get on air at all.
 // focus

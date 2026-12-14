@@ -477,9 +477,10 @@ for (const javaScriptEnabled of [true, false]) {
 test('the prompt copies whole and reads at every width', async ({ page, context }) => {
   await fakeChannels(page, 'down');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The CLI's README sends readers to /tools#cli-prompt: that address opens the Other panel.
   await page.goto('/tools#cli-prompt');
   const cli = page.getByTestId('download-cli');
-  await cli.getByTestId('agent-pick-other').click();
+  await expect(cli.getByTestId('agent-steps-other')).toBeVisible();
   const prompt = cli.getByTestId('agent-prompt');
   await expect(prompt).toHaveText(AGENT_PROMPT);
 
