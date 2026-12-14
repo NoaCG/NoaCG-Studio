@@ -1,6 +1,6 @@
 // THE OUTPUT'S CHECK-IN: WHICH PAGE THIS IS AND WHAT IS RENDERING IT (migration 0140).
 //
-// Once a minute the output says it is alive. With migration 0140 the same call also carries this
+// Every minute (every 5 once it is parked, the pace below) the output says it is alive. With migration 0140 the same call also carries this
 // page's session id and what its host says about it, so the server keeps one row per open output:
 //
 //   program, version    obs, vmix, casparcg, browser or unknown, read as `hostEngine` reads it
@@ -16,7 +16,7 @@
 // NOTHING HERE MAY REACH THE PICTURE. Every read of the host is guarded, an OBS that does not
 // answer is given OBS_ANSWER_MS and then reported as unknown, and a beat never throws. On a server
 // without the new function the page calls control_output_seen as before and asks for the new one
-// again once an hour, so a page that loaded before the migration finds it without a reload; when
+// again 60 beats on (an hour, or 5 parked), so a page that loaded before the migration finds it without a reload; when
 // the new call fails for another reason, the old heartbeat stands in for five beats, so a server
 // in trouble is not asked twice a minute.
 //
@@ -272,7 +272,8 @@ export interface CheckinIo {
   seen(): Promise<boolean>;
 }
 
-/** Beats between two tries of the new call on a server that has no such function: an hour. */
+/** Beats between two tries of the new call on a server that has no such function: an hour at the
+ *  normal pace, 5 hours parked. */
 export const ABSENT_RETRY_BEATS = 60;
 /** Beats between two tries after the new call failed for any other reason. */
 export const FAILED_RETRY_BEATS = 5;
@@ -324,6 +325,11 @@ export function createCheckin(io: CheckinIo): () => Promise<boolean> {
 // OUTPUT_FRESH_MS, 7.5 min). A parked beat that misses is tried again at the normal pace, and a beat
 // that does not answer within BEAT_CAP_MS counts as missed, so one missed call costs at most
 // PARKED_BEAT_MS + NORMAL_BEAT_MS + BEAT_CAP_MS of silence, inside all three.
+//
+// What else rides the beat, and is slower on a parked output: the session row's OBS fields and its
+// last_seen_at (so usage_daily's connected minutes lose up to 5 minutes at a parked session's end),
+// and 0142's retry of a typed-follow write the server skipped, which on a parked output comes
+// within 5 minutes instead of 1. A write it did not skip is a log row, which wakes the output.
 
 export const NORMAL_BEAT_MS = 60_000;
 export const PARKED_BEAT_MS = 5 * 60_000;
@@ -360,12 +366,10 @@ export interface PaceIo {
   setTimer(ms: number, run: () => void): () => void;
   /** One beat; resolves whether it did its whole work (`createCheckin`). */
   beat(): Promise<boolean>;
-  /** Where the last command's time is kept across a reload; none in the tests. */
+  /** Where the last command's time is kept across a reload; this page's sessionStorage when left out. */
   storage?: Kept | null;
   /** The page's last command or load (`keptActivity`); `now()` when left out. */
   since?: number;
-  /** Told when a parked page wakes (the version check is asked at once). */
-  woke?: () => void;
   /** Shortened in the tests; the constants above otherwise. */
   normalMs?: number;
   parkedMs?: number;
@@ -387,6 +391,9 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
   const parkAfterMs = io.parkAfterMs || PARK_AFTER_MS;
   const capMs = io.capMs || BEAT_CAP_MS;
   let lastActivity = typeof io.since === 'number' ? io.since : io.now();
+  /** When the last command was written to storage. */
+  let keptAt = lastActivity;
+  const storage = io.storage === undefined ? sessionStore() : io.storage;
   let cancel: (() => void) | null = null;
   /** The beat out now, if one is: a later run waits for it rather than sending a second. */
   let beating = false;
@@ -437,20 +444,19 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
     commanded: () => {
       const wasParked = parked();
       const at = io.now();
-      // Kept at most once a minute: a burst of commands writes it once.
-      const keep = at - lastActivity >= normalMs || wasParked;
       lastActivity = at;
-      try {
-        if (keep && io.storage) io.storage.setItem(ACTIVITY_KEY, String(at));
-      } catch {
-        // nothing to keep it in; this page still knows
+      // Kept at most once a minute: a stream of commands writes it once a minute, not once.
+      if (at - keptAt >= normalMs || wasParked) {
+        keptAt = at;
+        try {
+          if (storage) storage.setItem(ACTIVITY_KEY, String(at));
+        } catch {
+          // nothing to keep it in; this page still knows
+        }
       }
       if (!wasParked) return;
       // In the next task, never inside the command being applied (nothing here reaches the picture).
-      io.setTimer(0, () => {
-        run();
-        if (io.woke) io.woke();
-      });
+      io.setTimer(0, run);
     },
     parked,
   };

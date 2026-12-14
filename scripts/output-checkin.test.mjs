@@ -301,8 +301,7 @@ const paced = (clock, extra = {}) => {
 
 test('an output idle past the threshold checks in at the slow pace, and its first command puts it back at once', async () => {
   const clock = fakeClock();
-  let woke = 0;
-  const { beats, pace } = paced(clock, { woke: () => { woke += 1; } });
+  const { beats, pace } = paced(clock);
   await clock.advance(0);
   // One beat at load, then every normal interval while the load is recent.
   assert.deepEqual(beats, [0]);
@@ -319,7 +318,6 @@ test('an output idle past the threshold checks in at the slow pace, and its firs
   assert.equal(pace.parked(), false);
   await clock.advance(0);
   assert.deepEqual(beats.slice(13), [2_120]);
-  assert.equal(woke, 1);
   await clock.advance(300);
   assert.deepEqual(beats.slice(14), [2_220, 2_320, 2_420]);
   // One beat timer at a time, whatever happened.
@@ -328,8 +326,7 @@ test('an output idle past the threshold checks in at the slow pace, and its firs
 
 test('commands while the output is awake add no beats, and keep it awake', async () => {
   const clock = fakeClock();
-  let woke = 0;
-  const { beats, pace } = paced(clock, { woke: () => { woke += 1; } });
+  const { beats, pace } = paced(clock);
   for (let i = 0; i < 30; i++) {
     await clock.advance(90);
     pace.commanded();
@@ -338,7 +335,6 @@ test('commands while the output is awake add no beats, and keep it awake', async
   assert.equal(beats.length, 28);
   assert.ok(beats.every((at, i) => at === i * 100));
   assert.equal(pace.parked(), false);
-  assert.equal(woke, 0);
 });
 
 test('a parked beat that misses, throws or never answers is tried again at the normal pace', async () => {
@@ -418,6 +414,17 @@ test('the time of the last command is carried across the page\'s own reload, nev
   await reloaded.advance(PARK_AFTER_MS + 200_000);
   const after = createCheckinPace({ now: reloaded.now, setTimer: reloaded.setTimer, beat: async () => true, since: keptActivity(reloaded.now(), storage, true) });
   assert.equal(after.parked(), true);
+  // A stream of commands a few seconds apart keeps the stored time moving, about once a minute.
+  const writes = [];
+  const counting = { getItem: storage.getItem, setItem: (k, v) => { writes.push(Number(v)); storage.setItem(k, v); } };
+  const streamClock = fakeClock();
+  const stream = createCheckinPace({ now: streamClock.now, setTimer: streamClock.setTimer, beat: async () => true, storage: counting, since: 0 });
+  for (let i = 0; i < 60; i++) {
+    await streamClock.advance(20_000);
+    stream.commanded();
+  }
+  assert.equal(writes.length, 20, 'one write a minute over 20 minutes');
+  assert.equal(writes.at(-1), 1_200_000);
   // A duplicated tab is no reload: it counts from its own load.
   assert.equal(keptActivity(PARK_AFTER_MS + 300_000, storage, false), PARK_AFTER_MS + 300_000);
   // A value from the future (a clock set back) or garbage is not believed.

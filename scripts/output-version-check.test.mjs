@@ -94,26 +94,3 @@ test('an instance without the function stops the checks', async () => {
   w.check.poke(); await settle();
   assert.deepEqual(w.probes, [0]);
 });
-
-test('a parked output on the live topic checks every 5 minutes, and a poke brings back 30 s at once', async () => {
-  const c = clock();
-  let period = 5 * 60_000;
-  const probes = [];
-  const check = createVersionCheck({
-    setTimer: c.setTimer,
-    probe: async () => { probes.push(c.now()); return { ver: { n: 1, h: 'a' } }; },
-    current: () => ({ n: 1, h: 'a' }),
-    request: () => {},
-    periodMs: () => period,
-  });
-  await settle();
-  await c.advance(11 * 60_000);
-  assert.deepEqual(probes, [0, 300_000, 600_000]);
-  // Woken by a command, or off the live topic: the output pokes it, and the period is read again.
-  period = CHECK_EVERY_MS;
-  check.poke();
-  await settle();
-  await c.advance(60_000);
-  assert.deepEqual(probes.slice(3), [660_000, 690_000, 720_000]);
-  check.stop();
-});
