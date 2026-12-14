@@ -299,8 +299,9 @@ STARTS with `create [unique] index concurrently` or `reindex ... concurrently`. 
 - **Never push by hand with CLI 2.112.0.** Its `link` rejects the Management API's key timestamps
   (`+00:00`, where 2.112.0 accepts only `Z`), so `db:push` stops before pushing with
   `LegacyLinkApiKeysNetworkError ... SchemaError(... at [2]["inserted_at"])` on production and staging
-  alike. 2.111.0 (post-land's pin) and 2.113.0 or later pass. `db:push` runs the global `supabase`,
-  so upgrade it, or point the shim at another build with `SUPABASE_CLI_BINARY_OVERRIDE=<supabase.exe>`.
+  alike. `db:push` therefore runs the pinned build (`SUPABASE_CLI` in `scripts/db-push.mjs`, the
+  same as CI's setup-cli `version:`): the global `supabase` only when it is that build, else
+  `npx supabase@<pin>`. Change the pin in all of them together; `db-push.test.mjs` fails otherwise.
 
 ## Live-path migrations wait for a quiet window
 

@@ -1,3 +1,4 @@
+// guards: .github/workflows/**, .github/actions/**, scripts/connector-oauth-spike.mjs
 // The guard on `npm run db:push` is this classifier, not the prose that describes it.
 //
 // `scripts/db-push.mjs` applies pending migrations to the hosted project unattended. The only thing
@@ -19,8 +20,12 @@ import test from 'node:test';
 
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
+  SUPABASE_CLI,
+  isPinnedCli,
+  pickCli,
   FIRST_LIVE_PATH_MIGRATION,
   FIRST_LIVE_SAFE_MIGRATION,
   FIRST_TIMED_MIGRATION,
@@ -1445,4 +1450,42 @@ test('a helper a live RPC calls, and a table a live /api route uses, are surface
   // panel_press calls panel_room_live (0081); the data route reads production_source_snapshots.
   assert.ok(isLive('create or replace function public.panel_room_live(p_room uuid) returns boolean language sql as $$ select true $$'));
   assert.ok(isLive('alter table public.production_source_snapshots add column z text'));
+});
+
+test('a hand-run push uses the CLI build CI pins, and every pin names the same build', () => {
+  // supabase/setup-cli `version:` lines in workflows and composite actions, and the OAuth spike's pin.
+  const pins = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.ya?ml$/.test(e.name)) {
+        const text = readFileSync(p, 'utf8');
+        const uses = [...text.matchAll(/supabase\/setup-cli@/g)].length;
+        const versions = [...text.matchAll(/supabase\/setup-cli@\S+\s+with:\s+version:[ \t]*['"]?([^'"\s]+)/g)].map((m) => m[1]);
+        for (const v of versions) pins.push([p, v]);
+        for (let i = versions.length; i < uses; i++) pins.push([p, 'unpinned']);
+      }
+    }
+  };
+  const root = new URL('../', import.meta.url);
+  walk(fileURLToPath(new URL('.github', root)));
+  const spikePin = readFileSync(new URL('scripts/connector-oauth-spike.mjs', root), 'utf8').match(/PINNED_CLI = ['"]([^'"]+)['"]/);
+  assert.ok(spikePin, 'scripts/connector-oauth-spike.mjs no longer declares PINNED_CLI');
+  pins.push(['scripts/connector-oauth-spike.mjs', spikePin[1]]);
+  assert.ok(pins.length >= 5, `found only ${pins.length} pins`);
+  for (const [file, version] of pins) assert.equal(version, SUPABASE_CLI, `${file} pins the Supabase CLI at ${version}`);
+  assert.ok(isPinnedCli(`${SUPABASE_CLI}\n`));
+  assert.ok(!isPinnedCli('2.112.0'));
+  assert.ok(!isPinnedCli(`${SUPABASE_CLI}1`));
+  assert.ok(!isPinnedCli(''));
+  assert.ok(isPinnedCli(`${SUPABASE_CLI}\r\n`));
+  assert.ok(!isPinnedCli(null));
+  // What a hand run starts: the global CLI only at the pin, else the pinned build through npx.
+  const npx = ['npx', ['--yes', `supabase@${SUPABASE_CLI}`]];
+  assert.deepEqual(pickCli({ status: 0, stdout: `${SUPABASE_CLI}\n` }), ['supabase', []]);
+  assert.deepEqual(pickCli({ status: 0, stdout: '2.112.0\n' }), npx);
+  assert.deepEqual(pickCli({ status: 0, stdout: '2.113.0\n' }), npx);
+  assert.deepEqual(pickCli({ error: new Error('ENOENT'), status: null, stdout: null }), npx);
+  assert.deepEqual(pickCli({ status: 1, stdout: `${SUPABASE_CLI}\n` }), npx);
 });
