@@ -120,3 +120,72 @@ test('with real Web Locks: a holder out of view hands the lock to a waiting tab 
   assert.equal(a.held(), true, 'and the other tab takes it back when that one closes');
   a.release();
 });
+
+// KNOCKS (#3532): a tab long in the background runs its timers once a minute, so it would offer the
+// lock only at its next slowed reading. A waiting tab in view knocks on a BroadcastChannel (Node's
+// own here, as the browser's), and the holder out of view offers at once. Nobody calls `offer`
+// below: the holder reads nothing.
+test('with real Web Locks and channels: a holder out of view hands the lock to a tab that opens in view at once (#3532)', async () => {
+  const view = { a: false, b: false };
+  const ask = () => webLockLead(navigator.locks, 'knock-1');
+  const a = handOffLead(ask, () => view.a);
+  await until(() => a.held());
+  view.a = true;
+  const b = handOffLead(ask, () => view.b);
+  await until(() => b.held());
+  assert.equal(b.held(), true, 'the new tab holds it without a reading of the old one');
+  assert.equal(a.held(), false);
+  b.release();
+  await until(() => a.held());
+  assert.equal(a.held(), true, 'the old tab waited behind it');
+  a.release();
+});
+
+test('with real Web Locks and channels: a holder in view never gives the lock away, however often a waiting tab knocks (#3532)', async () => {
+  const a = handOffLead(() => webLockLead(navigator.locks, 'knock-2'), () => false);
+  await until(() => a.held());
+  const b = handOffLead(() => webLockLead(navigator.locks, 'knock-2'), () => false);
+  for (let i = 0; i < 5; i += 1) {
+    b.offer();
+    await until(() => false);
+  }
+  assert.equal(a.held(), true);
+  assert.equal(b.held(), false);
+  a.release();
+  await until(() => b.held());
+  b.release();
+});
+
+test('with real Web Locks and channels: a background tab queued ahead of the knocking one passes the lock on at its grant (#3532)', async () => {
+  const view = { a: true, b: true, c: false };
+  const ask = () => webLockLead(navigator.locks, 'knock-3');
+  const a = handOffLead(ask, () => view.a);
+  await until(() => a.held());
+  // B opened in the background: it waits ahead and says nothing.
+  const b = handOffLead(ask, () => view.b);
+  await until(() => false);
+  assert.equal(a.held(), true, 'a tab out of view does not knock');
+  // C opens in view, last in the queue.
+  const c = handOffLead(ask, () => view.c);
+  await until(() => c.held());
+  assert.equal(c.held(), true, 'the tab in view holds it, past the background tab queued ahead');
+  assert.equal(a.held() || b.held(), false);
+  for (const t of [a, b, c]) t.release();
+});
+
+test('a tab out of view never knocks; one in view knocks only once its ask is in the lock manager (#3532)', async () => {
+  const posts = [];
+  const line = () => ({ post: (m) => posts.push(m), listen: () => {}, close: () => {} });
+  const locks = lateLocks();
+  locks.query = async () => ({ held: [], pending: [] });
+  const hidden = handOffLead(() => webLockLead(locks, 'k', undefined, line), () => true);
+  hidden.offer();
+  await until(() => false);
+  assert.deepEqual(posts, [], 'out of view: silent');
+  const shown = handOffLead(() => webLockLead(locks, 'k', undefined, line), () => false);
+  assert.deepEqual(posts, [], 'not before the lock manager has answered');
+  await until(() => posts.length > 0);
+  assert.deepEqual(posts, ['waiting']);
+  hidden.release();
+  shown.release();
+});
