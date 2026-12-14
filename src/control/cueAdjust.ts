@@ -602,9 +602,35 @@ export function adjustScopes(cueRaw: unknown, onlyThisCue: { place: boolean; sty
 /** The other cues that keep some of their own place and size, in words for the block: "1 cue keeps
  *  its own size", "1 cue keeps its own place and size", "2 cues keep their own place or size", or '' when none does. */
 export function keptWords(others: readonly unknown[]): string {
-  const kept = others.map(ownGeometry).filter((m) => m.length > 0);
+  return keptIn(others.map(ownGeometry), ['place', 'position', 'size']);
+}
+
+/** What of the graphic's type and colour a cue's own record keeps (issue #3496), as {@link ownGeometry}
+ *  does for place and size: its face or heading weight keeps the typeface, any other style variable
+ *  (an "as designed" mask included) the colour. A later version's record keeps both. */
+export function ownStyle(raw: unknown): ('typeface' | 'colour')[] {
+  const read = readAdjust(raw);
+  if (read.status === 'read-only') return ['typeface', 'colour'];
+  if (read.status !== 'ok') return [];
+  const keys = Object.keys(read.record.vars ?? {});
+  const out: ('typeface' | 'colour')[] = [];
+  if (read.record.font !== undefined || keys.some((k) => TYPE_VARS.has(k))) out.push('typeface');
+  if (keys.some((k) => !TYPE_VARS.has(k))) out.push('colour');
+  return out;
+}
+
+const TYPE_VARS = new Set(['display-weight', 'font-label', 'label-tracking', 'display-tracking']);
+
+/** {@link keptWords} for type and colour: "1 cue keeps its own colour", "2 cues keep their own
+ *  typeface or colour", or '' when none does. */
+export function keptStyleWords(others: readonly unknown[]): string {
+  return keptIn(others.map(ownStyle), ['typeface', 'colour']);
+}
+
+function keptIn<M extends string>(kept: M[][], order: readonly M[]): string {
+  kept = kept.filter((m) => m.length > 0);
   if (!kept.length) return '';
-  const what = (['place', 'position', 'size'] as const).filter((m) => kept.some((k) => k.includes(m))).join(kept.length === 1 ? ' and ' : ' or ');
+  const what = order.filter((m) => kept.some((k) => k.includes(m))).join(kept.length === 1 ? ' and ' : ' or ');
   return kept.length === 1 ? `1 cue keeps its own ${what}` : `${kept.length} cues keep their own ${what}`;
 }
 
