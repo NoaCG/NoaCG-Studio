@@ -442,6 +442,20 @@ programme and nobody reloads them. Deploying every landing is safe for them; the
   self-check that calls the function and asserts what it must still do catches a behaviour that
   was removed (`supabase/AGENTS.md`, "A self-check proves SHAPE, never behaviour").
 
+## Reverting production while outputs are open: the procedure
+
+A revert (a revert commit on `main`, or promoting an older deployment on Vercel) reaches an open
+output only when it reloads or reboots, and it then runs the older bundle against today's data.
+
+1. **Turn typed data off first.** An output from before E1.2b (PR #1765) cannot read a typed
+   report: it reboots a graphic that aired typed OGraf data with empty data and airs its defaults
+   instead of refusing it (#1770, accepted limit, no protocol change). So before reverting past
+   it, in each production that uses typed data, untick **Typed data** on every such cue (the cue
+   editor), which gives every value back as text, and Update or Take each of those cues that is on
+   air, so its output reports native data again. Then revert.
+2. **Nothing else is reverted by hand.** Database migrations are additive (the next section), so
+   the older code keeps working against them; never write a down-migration during a show.
+
 ## A migration while outputs are open: the procedure
 
 The mechanism is `supabase/AGENTS.md`; this is the order to follow it in.

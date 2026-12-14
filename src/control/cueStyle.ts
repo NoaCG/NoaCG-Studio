@@ -198,7 +198,7 @@ export function resolveStyle(
 
 /** The bundled face a declaration is, by its file AND its family: an upload keeps its file name
  *  (model/fonts.ts `fontAssetPath`), so one called `archivo.woff2` is still the imported face. */
-function bundledFaceOf(f: FontDeclaration): BundledFont | undefined {
+export function bundledFaceOf(f: FontDeclaration): BundledFont | undefined {
   return FONTS.find((b) => b.family === f.family && (f.src === `fonts/${b.file}` || f.src === `fonts/${latinExtFile(b)}`));
 }
 

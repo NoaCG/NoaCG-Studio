@@ -4,12 +4,12 @@
 @media (max-width: 768px) {
   /* Let the document scroll instead of trapping everything in a 100vh flexbox. */
   html, body, #root { height: auto; min-height: 100%; }
-  .app { height: auto; min-height: 100dvh; overflow: visible; padding-bottom: var(--account-notice-height, 0px); }
+  .app { height: auto; min-height: calc(100dvh - var(--consent-notice-height, 0px)); overflow: visible; padding-bottom: var(--account-notice-height, 0px); }
 
   /* Topbar: brand on its own row, actions wrap onto the next row(s); drop desktop-only detail. */
   .topbar {
     position: sticky;
-    top: 0;
+    top: var(--consent-notice-height, 0px);
     z-index: 60;
     flex-wrap: wrap;
     gap: 8px;
