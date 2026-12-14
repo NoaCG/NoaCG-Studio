@@ -52,7 +52,7 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
-import { approvedAnswers, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
+import { approvedAnswers, stageAnswerStrip, stageAnswerWall, staleStrips, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -971,6 +971,8 @@ export default function ProductionAudienceWorkspace({
   const { needsSignIn } = useAuthState();
 
   const [rows, setRows] = useState<AudienceSubmission[]>([]);
+  /** True once a list reading has landed: the empty start is no reading. */
+  const readRows = useRef(false);
   const [filter, setFilter] = useState<'inbox' | 'approved' | 'shortlist' | 'all'>('inbox');
   /** Which question's messages the list shows: all, none, one question (`q:<id>`) or the
    *  questions no longer in the list. */
@@ -1147,7 +1149,9 @@ export default function ProductionAudienceWorkspace({
     const refresh = () => {
       void backend.list().then(
         (list) => {
-          if (alive) setRows(list);
+          if (!alive) return;
+          readRows.current = true;
+          setRows(list);
         },
         // A failed read is not worth interrupting a show for: the next poll is four seconds
         // away and the inbox keeps showing the last thing that was true.
@@ -1504,16 +1508,42 @@ export default function ProductionAudienceWorkspace({
   /** Rewrite a question's lower-third cue with its answer as the provider has it now: still
    *  approved, with its current name (an anonymise); no longer approved, or `null`, the cue is
    *  emptied. Writes only into a cue that exists. Resolves to the note, or null when nothing changed. */
-  const rewriteStrip = async (questionId: string, answerId: string | null): Promise<string | null> => {
-    const q = questions.find((x) => x.id === questionId);
-    const round = roundOf.get(questionId);
-    const fresh = answerId ? await backend.list().catch(() => null) : [];
-    // Unreadable, the answer may be rejected: the cue is emptied rather than left holding it.
-    const answer = answerId && fresh ? fresh.find((a) => a.id === answerId && a.status === 'approved' && a.broadcastBody.trim()) ?? null : null;
-    const result = await writeStrip(questionId, answer, q?.text ?? round?.question ?? '', { closeOnly: true, holding: answerId ?? undefined });
-    if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the lower third cue was emptied. Show the answer again once it is readable.';
-    return result.ok && result.kind === 'none' ? null : result.message;
+  const rewriteStrip = (questionId: string, answerId: string | null): Promise<string | null> => {
+    const run = async () => {
+      const q = questions.find((x) => x.id === questionId);
+      const round = roundOf.get(questionId);
+      const fresh = answerId ? await backend.list().catch(() => null) : [];
+      // Unreadable, the answer may be rejected: the cue is emptied rather than left holding it.
+      const answer = answerId && fresh ? fresh.find((a) => a.id === answerId && a.status === 'approved' && a.broadcastBody.trim()) ?? null : null;
+      const result = await writeStrip(questionId, answer, q?.text ?? round?.question ?? '', { closeOnly: true, holding: answerId ?? undefined });
+      if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the lower third cue was emptied. Show the answer again once it is readable.';
+      return result.ok && result.kind === 'none' ? null : result.message;
+    };
+    // One after another, each reading the answers when its turn comes, as the wall's rewrites do.
+    const next = stripQueue.current.then(run, run);
+    stripQueue.current = next.catch(() => null);
+    return next;
   };
+  const stripQueue = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
+   *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
+   *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
+  const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
+  useEffect(() => {
+    if (!readRows.current) return;
+    const before = lastReading.current;
+    lastReading.current = rows;
+    const current = loadShows().find((x) => x.id === show.id) ?? show;
+    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys()));
+    if (!stale.length) return;
+    void Promise.all(stale.map((s) => rewriteStrip(s.questionId, s.answerId))).then((said) => {
+      const words = said.filter(Boolean).join(' ');
+      if (words) setNote(words);
+    });
+    // Only a new reading runs it; the rewrite reads everything else when its turn comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
 
   /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
   const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {

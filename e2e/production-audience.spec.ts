@@ -1719,6 +1719,59 @@ test('an Open question\'s approved answers reach a lower third one at a time and
   }
 });
 
+test('a reject or anonymise made elsewhere rewrites the lower third this tab holds the answer on, with nothing pressed here (#3448)', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Two Desks Answers');
+  const one = await openWorkspace(page, 'audience');
+  const row = await addQuestion(one, 'open', 'What should we ask next?');
+  await goLive(one, 'What should we ask next?');
+  await row.click();
+  for (const [i, name] of ['Ana', 'Ben'].entries()) await paste(one, `Answer ${i + 1} from the desk`, name);
+  const panel = one.getByTestId('open-answers');
+  await panel.getByTestId('answers-approve-all').click();
+  const answer = (tab: Page, n: number) => tab.getByTestId('open-answers').getByTestId('open-answer').filter({ hasText: `Answer ${n} from the desk` });
+  await answer(one, 1).getByTestId('answer-show').click();
+  await panel.getByTestId('audience-choose-graphic').filter({ hasText: 'House Q&A' }).click();
+  await expect(answer(one, 1).getByTestId('answer-on-strip')).toBeVisible();
+  await settleDurableWrites(one);
+  const strip = async () => (await record(one, showId)).cues.find((c) => c.label.startsWith('Answer:'))!;
+  expect(Object.values((await strip()).values).join('\n')).toContain('Answer 1 from the desk');
+
+  // Moderation made elsewhere goes straight to the audience provider, as another device's operator,
+  // a presenter or a chat source does: no page that holds this record follows it. Here the Playout
+  // tab writes it. Nothing is pressed in the Interaction tab.
+  const held = (await strip()).stagedFrom!.candidateId;
+  const elsewhere = (p: { status?: 'rejected'; anonymize?: boolean }) =>
+    page.evaluate(
+      async ([id, answerId, change]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        await localAudienceFor(id, '').update(answerId, change);
+        await new Promise((r) => setTimeout(r));
+      },
+      [showId, held, p] as const,
+    );
+  const onCue = async () => {
+    await settleDurableWrites(one);
+    const cue = await strip();
+    return { values: Object.values(cue.values).join('\n'), held: cue.stagedFrom?.candidateId ?? null };
+  };
+
+  // An anonymise elsewhere replaces the name on the cue and keeps the answer.
+  expect((await onCue()).values).toContain('Ana');
+  await elsewhere({ anonymize: true });
+  await expect.poll(onCue).toEqual({ values: expect.stringContaining('Anonymous'), held });
+  expect((await onCue()).values).not.toContain('Ana');
+  expect((await onCue()).values).toContain('Answer 1 from the desk');
+
+  // A reject elsewhere empties the cue.
+  await elsewhere({ status: 'rejected' });
+  await expect(answer(one, 1)).toHaveCount(0);
+  await expect.poll(onCue).toEqual({ values: expect.not.stringContaining('Answer 1 from the desk'), held: null });
+  await expect(one.getByTestId('audience-note')).toContainText('empty now');
+  // The other answer was never on the cue and stays as it was.
+  await expect(answer(one, 2).getByTestId('answer-show')).toBeVisible();
+});
+
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Bound');

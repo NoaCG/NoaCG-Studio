@@ -14,7 +14,8 @@
 //    second press, a reload or another tab updates the same cue.
 //  - The cue records WHICH answer it holds (`ShowCue.stagedFrom.candidateId`). When that answer is
 //    rejected or anonymised on this page, the caller rewrites the cue (`closeOnly`), and a rejected
-//    answer leaves the cue empty rather than on it.
+//    answer leaves the cue empty rather than on it. One changed elsewhere reaches the page as a
+//    refreshed reading, and `staleStrips` names the cues to rewrite the same way (#3448).
 //  - It sends nothing: it writes the record, and Take airs the cue.
 //
 // Pure and Node-importable (scripts/answer-staging.test.mjs): the stores are handed in.
@@ -53,6 +54,63 @@ export function stripAnswerId(show: Pick<Show, 'cues' | 'resultCues'>, questionI
   const cueId = show.resultCues?.[stripKey(questionId)];
   const cue = cueId ? (show.cues ?? []).find((c) => c.id === cueId) : undefined;
   return cue?.stagedFrom?.candidateId ?? null;
+}
+
+/** An answer as a refreshed reading has it: what the stale-cue rule reads off a submission. */
+export interface ReadAnswer extends AnswerRow {
+  anonymize: boolean;
+  broadcastAuthor: string;
+}
+
+/**
+ * The lower thirds a refreshed answer list makes stale (#3448): a reject or an anonymise made
+ * elsewhere (another device, a presenter or chat source) reaches this page only as a new reading,
+ * so the caller rewrites each one returned the way its own reject or anonymise does.
+ *
+ *  - The held answer is in `after` and not approved (rejected, or back to waiting): stale.
+ *  - It is approved and its on-air values moved since `before` (the previous reading), and the cue
+ *    does not show them yet: stale. Compared with the previous reading, not with the cue alone, so
+ *    an operator's own edit of the cue's words is never undone by a refresh.
+ *  - It is anonymised and the cue still shows its real name: stale, on any reading, the first too.
+ *  - It is missing from `after`: left alone. A server reading is capped at a page of rows, so a
+ *    missing answer is not proof it is gone.
+ *  - `skip` holds answers this page is about to follow itself (an edit still being typed).
+ */
+export function staleStrips<R extends ReadAnswer>(
+  show: Pick<Show, 'cues' | 'resultCues'>,
+  before: readonly R[] | null,
+  after: readonly R[],
+  air: (r: R) => AnswerAir,
+  skip: ReadonlySet<string> = new Set(),
+): { questionId: string; answerId: string }[] {
+  const out: { questionId: string; answerId: string }[] = [];
+  for (const [key, cueId] of Object.entries(show.resultCues ?? {})) {
+    if (!key.endsWith('#strip')) continue;
+    const cue = (show.cues ?? []).find((c) => c.id === cueId);
+    const receipt = cue?.stagedFrom;
+    if (!cue || !receipt || skip.has(receipt.candidateId)) continue;
+    const now = after.find((r) => r.id === receipt.candidateId);
+    if (!now) continue;
+    const questionId = key.slice(0, -'#strip'.length);
+    const stale = () => out.push({ questionId, answerId: now.id });
+    if (now.status !== 'approved') {
+      stale();
+      continue;
+    }
+    const want = air(now);
+    const [bodyField, nameField] = receipt.fields;
+    const shows = cue.values?.[bodyField] === want.body && (!nameField || cue.values?.[nameField] === want.author);
+    const real = now.broadcastAuthor.trim();
+    if (now.anonymize && nameField && real && cue.values?.[nameField] === real && real !== want.author) {
+      stale();
+      continue;
+    }
+    const was = before?.find((r) => r.id === now.id);
+    if (!was || shows) continue;
+    const had = air(was);
+    if (had.body !== want.body || had.author !== want.author) stale();
+  }
+  return out;
 }
 
 /** The approved answer `by` places from `currentId` (clamped, never wrapping), or the first one
