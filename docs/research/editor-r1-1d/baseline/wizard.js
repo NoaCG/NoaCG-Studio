@@ -2150,6 +2150,55 @@ function svgFitCeiling(el, panel, pad) {
   return top;
 }
 
+/** IS THIS LINE TURNED OFF THE SCREEN'S AXES? True where the line's own "down" - the way a
+ *  wrapped block grows - points more across the screen than down it: a strip label reading
+ *  bottom to top, a line drawn upside down. There the screen rectangles svgFitCeiling and
+ *  svgPanelTopPad read measure the wrong axis entirely: the room "below" a quarter-turned line is
+ *  read along the strip's length instead of across its width, and a long value wrapped across both
+ *  edges of a 120-unit strip (#1144). A line merely tilted keeps the screen measure it always had. */
+function svgTurned(el) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  return !!m && m.a * m.d - m.b * m.c !== 0 && m.d <= Math.abs(m.c);
+}
+
+/** How tall a TURNED line's block may run, in the line's own units - svgFitCeiling and
+ *  svgPanelTopPad asked in the line's frame (svgLocalBox) rather than on the screen: the panel's
+ *  top padding above the first bound line, mirrored onto its bottom, and the whole drawn gap kept
+ *  to anything drawn below the line inside the panel. Null where a matrix is unavailable, and the
+ *  caller keeps the screen answer. */
+function svgTurnedRoomHeight(el, panelEl, nodes) {
+  var panel = svgLocalBox(panelEl, el);
+  var own = el.getBBox ? el.getBBox() : null;
+  if (!panel || !own) return null;
+  var local = function (o) {
+    var b = svgLocalBox(o, el);
+    if (b) { b.width = b.right - b.left; b.height = b.bottom - b.top; }
+    return b && b.width > 0 && b.height > 0 ? b : null;
+  };
+  var first = null;
+  for (var i = 0; i < nodes.length; i++) {
+    var r = local(nodes[i]);
+    if (!r || r.left < panel.left - 1 || r.left >= panel.right || r.top < panel.top - 1 || r.top >= panel.bottom) continue;
+    if (first === null || r.top < first) first = r.top;
+  }
+  var bottom = own.y + own.height;
+  var floor = panel.bottom - (first === null ? 0 : Math.max(0, first - panel.top));
+  var area = (panel.right - panel.left) * (panel.bottom - panel.top);
+  var art = document.querySelector('.imported-design-art');
+  var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
+  for (var k = 0; k < others.length; k++) {
+    var o = others[k];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    var b = local(o);
+    if (!b || b.width * b.height >= area) continue;                    // that IS the panel
+    if (!svgInsidePanel(b, panel, svgFitLoose[el.id] ? o : null)) continue;
+    if (b.right < own.x + 1 || b.left > own.x + own.width - 1) continue;
+    if (b.top < bottom - 1) continue;
+    if (bottom < floor) floor = bottom;
+  }
+  return Math.max(own.height, floor - own.y);
+}
+
 /** A CAP: panel FURNITURE rather than a neighbour - a narrow shape drawn hugging the panel's
  *  far edge (a gradient end-cap, an accent bar). Text must stay off it (owner, 2026-08-28:
  *  "text stays between the caps, never on top of them"), so it bounds a line's room exactly
@@ -2336,8 +2385,12 @@ function measureSvgRoom() {
       // drawn, never zero. Zero would read as "this line overflows its room by its own height"
       // to everything downstream, and the lowest line of a stack (whose ceiling is the panel's
       // mirrored top padding, drawn tighter than that on most artwork) is exactly that case.
-      room.height = Math.max(
-        box.height * scale,
+      // A TURNED line is measured in its own frame (svgTurned): on the screen its height is its
+      // length, and the room below it runs along the panel instead of across it.
+      var turnedHeight = svgTurned(el) ? svgTurnedRoomHeight(el, panelEl, nodes) : null;
+      var ownHeight = turnedHeight != null ? el.getBBox().height : box.height * scale;
+      room.height = turnedHeight != null ? turnedHeight : Math.max(
+        ownHeight,
         (svgFitCeiling(el, panel, svgPanelTopPad(panel, nodes)) - box.top) * scale
       );
       // A LINE THE AUTHOR SENT TO THE TOP OR THE BOTTOM OF ITS BOX stands the snap away from
@@ -2345,7 +2398,7 @@ function measureSvgRoom() {
       // bottom line gives up above is room it no longer has. A middle line's room is measured
       // about its middle further down, and a derived top or bottom line carries no snap at all.
       var stand = align.v !== 'middle' && align.snapY ? align.snapY : 0;
-      room.height = Math.max(box.height * scale, room.height - stand);
+      room.height = Math.max(ownHeight, room.height - stand);
       // Where the line STANDS, in the artwork's own units - the datum the painted block's height
       // and its overflow (svgBlockExtras) are checked against. getBBox() answers in user units
       // and ignores transforms, so the check holds while an entrance is mid-flight. The datum
