@@ -52,7 +52,7 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
-import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
+import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -1578,7 +1578,7 @@ export default function ProductionAudienceWorkspace({
     const row = rows.find((x) => x.id === id);
     const questionId = rounds.find((r) => r.id === row?.roundId)?.questionId;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId));
+    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId, { rebuild: new Set([id]) }));
     const words = said.filter(Boolean).join(' ');
     if (words) setNote(words);
   };
@@ -1586,7 +1586,7 @@ export default function ProductionAudienceWorkspace({
   /** The approved answers' on-air values, in wall order, from a provider reading. */
   const wallAnswers = (fresh: readonly AudienceSubmission[], roundId: string | undefined) => approvedAnswers(fresh, roundId).map((a) => broadcastValues(a));
 
-  const writeWall = (questionId: string, roundId: string, question: string, answers: ReturnType<typeof wallAnswers>, opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
+  const writeWall = (questionId: string, roundId: string, question: string, answers: Parameters<typeof stageAnswerWall>[1]['answers'], opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
     stageAnswerWall(
       show,
       { questionId, roundId, question, answers, label: wallLabel(question), at: new Date().toISOString(), ...opts },
@@ -1597,16 +1597,22 @@ export default function ProductionAudienceWorkspace({
    *  two quick rejects cannot land out of order and leave the earlier reading on the cue. */
   const wallQueue = useRef<Promise<unknown>>(Promise.resolve());
 
-  /** Rewrite an existing answer wall cue (never adds one) from the approved answers now; when they
-   *  cannot be read, its cards are emptied rather than kept. Resolves to the note, or null. */
-  const rewriteWall = (questionId: string): Promise<string | null> => {
+  /** Rewrite an existing answer wall cue (never adds one) from the approved answers now, keeping a
+   *  card the operator retyped for an answer that did not change (`wallRewrite`; `rebuild` names
+   *  answers this page just changed, `before` the reading a change elsewhere is measured from).
+   *  When the answers cannot be read, its cards are emptied rather than kept. Resolves to the
+   *  note, or null. */
+  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null; rebuild?: ReadonlySet<string> } = {}): Promise<string | null> => {
     const run = async () => {
       // The round the wall was written from (its receipt), its question as that round asked it.
-      const roundId = wallRoundOf(loadShows().find((x) => x.id === show.id) ?? show, questionId);
+      const stored = loadShows().find((x) => x.id === show.id) ?? show;
+      const roundId = wallRoundOf(stored, questionId);
       if (!roundId) return null;
       const round = rounds.find((r) => r.id === roundId);
       const fresh = await backend.list().catch(() => null);
-      const result = await writeWall(questionId, roundId, round?.question ?? '', fresh ? wallAnswers(fresh, roundId) : [], { closeOnly: true });
+      const before = on.before !== undefined ? on.before : lastReading.current;
+      const cards = fresh ? wallRewrite(loadShows().find((x) => x.id === show.id) ?? stored, questionId, roundId, fresh, before, (r) => broadcastValues(r), on.rebuild) : [];
+      const result = await writeWall(questionId, roundId, round?.question ?? '', cards, { closeOnly: true });
       if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the answer wall cue was emptied. Add it again once they are readable.';
       return result.ok && result.kind === 'none' ? null : result.message;
     };
@@ -1642,7 +1648,7 @@ export default function ProductionAudienceWorkspace({
     if (!stale.length && !walls.length) return;
     void Promise.all([
       ...stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`)),
-      ...walls.map((w) => rewriteWall(w.questionId).catch((err: Error) => `The answer wall was not written: ${err.message}`)),
+      ...walls.map((w) => rewriteWall(w.questionId, { before }).catch((err: Error) => `The answer wall was not written: ${err.message}`)),
     ]).then((said) => {
       const words = said.filter(Boolean).join(' ');
       if (words) setNote(words);

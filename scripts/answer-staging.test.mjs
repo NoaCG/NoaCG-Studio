@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { approvedAnswers, clearedQuestions, staleStrips, staleWalls, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
+const { approvedAnswers, clearedQuestions, staleStrips, staleWalls, wallRewrite, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
 const { messageFields } = await import('../src/control/messageStaging.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
 const { wordCloudFields } = await import('../src/model/wordCloud.ts');
@@ -318,9 +318,13 @@ test('staleWalls: a refreshed reading rewrites a wall only for a card it shows t
   // Reworded since the last reading: rewritten; the wall already showing it: not twice.
   assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
   assert.deepEqual(staleWalls(wall('Hello there | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
-  // A card the operator retyped by hand is not rewritten by a refresh.
-  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air), []);
-  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
+  // A card the operator retyped by hand stays as typed while its answer is unchanged; a reject or a
+  // rewording of that answer still reaches it (#3513).
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub()], air), []);
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), null, [sub()], air), []);
+  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(wall('Hello, tidied | Ana'), null, [sub({ anonymize: true })], air)), ['q1']);
   // An answer of another round, one being typed here, and a reject never on the wall: left alone.
   assert.deepEqual(staleWalls(wall('Hello | Ana', 'r0'), [sub()], [sub({ status: 'rejected' })], air), []);
   assert.deepEqual(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1'])), []);
@@ -331,6 +335,36 @@ test('staleWalls: a refreshed reading rewrites a wall only for a card it shows t
   const k1 = staleWalls(show, null, [sub({ status: 'rejected' })], air)[0].key;
   const k2 = staleWalls(show, null, [sub({ status: 'new' })], air)[0].key;
   assert.notEqual(k1, k2);
+});
+
+test('wallRewrite: a reject or an anonymise rebuilds only the cards whose answers changed; a retyped card for an untouched answer keeps its text (#3513)', () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const ben = (p = {}) => sub({ id: 'a2', createdAt: '2', broadcastAuthor: 'Ben', broadcastBody: 'Second', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const wall = (cards) => ({
+    cues: [{ id: 'c9', sourceId: 'g2', label: 'Answers: Q', values: { h: 'Q', w: cards }, stagedFrom: { candidateId: 'q1#wall@r1', fields: ['h', 'w'], at: '1' } }],
+    resultCues: { 'q1#wall': 'c9' },
+  });
+  const lines = (show, fresh, before = null, rebuild) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, before, air, rebuild));
+  const tidied = wall('Hello, tidied | Ana\nSecond | Ben');
+  // The issue's example: Ben's reject, here or elsewhere, keeps Ana's tidied card.
+  assert.equal(lines(tidied, [sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
+  assert.equal(lines(tidied, [sub(), ben({ status: 'rejected' })], [sub(), ben()]), 'Hello, tidied | Ana');
+  // Waiting and long-rejected answers of the round in between do not move the match.
+  const crowd = [sub({ id: 'x0', createdAt: '0', status: 'rejected' }), sub(), sub({ id: 'x1', createdAt: '1.5', status: 'new' }), ben({ status: 'rejected' })];
+  assert.equal(lines(tidied, crowd), 'Hello, tidied | Ana');
+  // Ben's card retyped too, and rejected: removing it still wins.
+  assert.equal(lines(wall('Hello, tidied | Ana\nSecond, tidied | Ben'), [sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
+  // Anonymised: its card shows Anonymous, the tidied wording is not kept over a real name.
+  assert.equal(lines(tidied, [sub({ anonymize: true }), ben()]), 'Hello | Anonymous\nSecond | Ben');
+  assert.equal(lines(tidied, [sub(), ben({ anonymize: true })], null, new Set(['a2'])), 'Hello, tidied | Ana\nSecond | Anonymous');
+  // Changed: reworded since the last reading, or edited on this page: rebuilt from the answer.
+  assert.equal(lines(tidied, [sub({ broadcastBody: 'Hi' }), ben()], [sub(), ben()]), 'Hi | Ana\nSecond | Ben');
+  assert.equal(lines(tidied, [sub({ broadcastBody: 'Hi' }), ben()], null, new Set(['a1'])), 'Hi | Ana\nSecond | Ben');
+  // An answer approved since the wall was written joins it, the tidied card kept.
+  assert.equal(lines(tidied, [sub(), sub({ id: 'a3', createdAt: '3', broadcastAuthor: 'Cy', broadcastBody: 'Third' }), ben()]), 'Hello, tidied | Ana\nSecond | Ben\nThird | Cy');
+  // A card that belongs to no answer read now is not handed to another one.
+  assert.equal(lines(wall('Lost, tidied | Zed\nSecond | Ben'), [sub({ id: 'x0', createdAt: '0', status: 'rejected', broadcastAuthor: 'Ana' }), ben()], [sub({ id: 'x0', createdAt: '0', status: 'rejected' }), ben()]), 'Second | Ben');
 });
 
 test('clearedQuestions: a round whose revision moved on is a clear; nothing on the first reading or for another round', () => {
