@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "b8514177704cd174ffa021e94faf93d0af838dbba0a54adef4892d48846c578b",
+  "authority": {
+    "status": "draft",
+    "source": "issue #3436's Direction (owner decisions O1 to O5); the spec's D1 to D8 are derived and not yet agreed. The owner approves the spec before anything is built."
+  },
+  "review": null
+}
