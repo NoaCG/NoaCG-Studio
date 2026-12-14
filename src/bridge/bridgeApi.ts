@@ -23,6 +23,7 @@ import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
+import { interactionFit, type InteractionFit } from '../control/interactionFit';
 import { adjustableLine, styleContractUnpainted } from '../control/cueStyle';
 import { buildGraphicPackage } from '../export/noacgPackage';
 import { readOgrafPackage, type OgrafPackageRead, type PackageFiles } from '../export/targets/ografImport';
@@ -542,6 +543,8 @@ export interface BridgeInspection {
   panel: LivePanel;
   /** What a production's Adjust can change on it, in one line (control/cueStyle.ts `adjustableLine`). */
   adjustable: string;
+  /** The Interaction pickers that offer it, and the ones it nearly fits (control/interactionFit.ts). */
+  interaction: InteractionFit;
   notes: string[];
 }
 
@@ -559,11 +562,13 @@ export function inspect(input: { template?: SpxTemplate; manifest?: unknown }): 
       steps: { count, stepped: count > 1 },
       panel: livePanel(descriptors, buttons, continueEvents(t.js)),
       adjustable: adjustableLine(t),
+      interaction: interactionFit(t.fields),
       notes: ['Derived from the SPX DataFields (inputs) and the NOACG_ANIM machine (buttons) inside the template - the same generator every NoaCG control surface renders.'],
     };
   }
   const c = ografContract(input.manifest);
-  return { descriptors: c.descriptors, buttons: c.buttons, stateGroups: [], steps: c.steps, panel: livePanel(c.descriptors, c.buttons, new Set()), adjustable: adjustableLine(null), notes: c.notes };
+  const interaction = interactionFit(c.descriptors.map((d) => ({ field: d.key, title: d.label })));
+  return { descriptors: c.descriptors, buttons: c.buttons, stateGroups: [], steps: c.steps, panel: livePanel(c.descriptors, c.buttons, new Set()), adjustable: adjustableLine(null), interaction, notes: c.notes };
 }
 
 // ── Compose (what the CLI screenshots) ───────────────────────────────────────

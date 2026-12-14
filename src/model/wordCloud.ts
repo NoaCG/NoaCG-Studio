@@ -96,10 +96,14 @@ function lastTitled(fields: readonly Field[], wanted: readonly string[]): string
   return found;
 }
 
+/** The titles a word cloud's question and words fields go by. */
+export const WORD_QUESTION_TITLES = ['question'] as const;
+export const WORD_WORDS_TITLES = ['words'] as const;
+
 /** A word cloud's question and words fields, by title, or null when the graphic is not one. */
 export function wordCloudFields(fields: readonly Field[]): { question: string; words: string } | null {
-  const question = lastTitled(fields, ['question']);
-  const words = lastTitled(fields, ['words']);
+  const question = lastTitled(fields, WORD_QUESTION_TITLES);
+  const words = lastTitled(fields, WORD_WORDS_TITLES);
   return question && words ? { question, words } : null;
 }
 

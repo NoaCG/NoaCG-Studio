@@ -43,6 +43,9 @@ export const RESULT_BOARDS: readonly { id: string; name: string }[] = [
   { id: 'pl14', name: 'Result Donut Side' },
 ];
 
+/** The titles the optional count field goes by. */
+export const VOTE_COUNT_TITLES = ['vote count', 'votes', 'count', 'total'] as const;
+
 export interface PollFieldMap {
   question: string;
   options: string;
@@ -65,7 +68,7 @@ export function pollFieldMap(fields: readonly Field[]): PollFieldMap | null {
   return {
     question: board.question,
     options: board.options,
-    count: lastTitled(fields, ['vote count', 'votes', 'count', 'total']),
+    count: lastTitled(fields, VOTE_COUNT_TITLES),
     // The status is a machine-readable token and the live switch a fact the board obeys; both
     // titles come from the module that emits the fields (templates/behaviours/vote.ts).
     status: lastTitled(fields, [POLL_STATUS_TITLE.toLowerCase()]),

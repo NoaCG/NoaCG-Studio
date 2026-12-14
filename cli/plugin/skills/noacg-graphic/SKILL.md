@@ -62,6 +62,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      decide the fields and behaviour. A vote board named `Question`, `Option 1`.., `Bar 1`..
      (drawn at FULL length) and `Vote count` gets the Question, Options and Vote count fields and
      scales each bar to its share; a layer named `QR` draws the `Join link` field as a QR code.
+     Poll results, join cards and word clouds are found by English field titles whatever the
+     on-air language (`Question`, `Options`, `Join link`, `Words`): the titles, and what each
+     receives, are in contract.md section 8, and `noacg inspect` prints `Interaction fits:`.
    - **The user gave you their SVG: import it, never redraw it.** `noacg scaffold --svg their.svg
      --out ./g` keeps their drawing and prints a Mapping: each box with its layer, or `empty -
      name a layer "Selected A"`. An empty box still works (NoaCG's own look), so leave it empty

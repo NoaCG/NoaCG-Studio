@@ -573,3 +573,36 @@ function buildOutTimeline() {
 `noacg validate ./now-playing` then converts the region to keyframe data, benches it (binding,
 pre-play, entrance, doubled-text stress, exit, replay), regenerates the OGraf half, and the
 operator gets two inputs + Take/Update/Next/Out.
+
+## 8. Interaction fields (poll results, join card, word cloud)
+
+The Interaction page offers a graphic in its pickers by its field TITLES. These titles stay in
+English whatever language is on air: a poll board for a Finnish show still has fields titled
+`Question` and `Options`, and only the words it draws are Finnish. A graphic whose fields are
+titled in another language never appears in the pickers, and nothing warns. `noacg inspect`
+prints `Interaction fits: Results, Join card` (or `none`), and names the missing title when a
+graphic nearly fits.
+
+Titles match case-blind; any one title in a row fills that field. Imported artwork may carry a
+designer's layer with the same title: the LAST field with the title is the one written.
+
+| Picker | Field titles (any one) | Needed | Receives |
+| --- | --- | --- | --- |
+| Results | Question, Poll question, Prompt | yes | the question text |
+| Results | Options, Answers, Choices | yes | one `Label \| count` line per option, in order, for example `Yes \| 12` |
+| Results | Vote count, Votes, Count, Total | no | a sentence: `12 votes · voting open` |
+| Results | Vote status | no | `open` or `closed` |
+| Results | Live figures | no | `live` when the figures show while voting is open, else empty |
+| Join card | Join link | yes | the production's join address, to draw as a QR code or text |
+| Word cloud | Question | yes | the question text |
+| Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |
+| Answer wall | Heading | yes | the question text |
+| Answer wall | Answer cards | yes | one `answer \| name` line per approved answer, at most 12 |
+| Message | Message, Question, Comment, Body, Text, Request | yes | the audience message |
+| Message | Name, Author, From, Sender, Handle, Asked by | no | the sender's name |
+
+A graphic can fit several pickers. Message never takes a graphic that fits Results or Word cloud,
+or one with a field titled Correct answer or Selected answer (a quiz). Use `textarea` for the
+fields that receive lines (Options, Words, Answer cards). On air the counts arrive as these
+values on an ordinary cue, so the graphic draws whatever numbers it is given, from a rehearsal or
+a live vote alike.

@@ -96,6 +96,9 @@ export interface BridgeInspection {
   };
   /** What a production's Adjust can change on it, in one line. Absent from an older bridge. */
   adjustable?: string;
+  /** The Interaction pickers that offer it (by name) and the ones it nearly fits, with the
+   *  titles it lacks (src/control/interactionFit.ts). Absent from an older bridge. */
+  interaction?: { fits: string[]; near: Array<{ picker: string; missing: string[] }> };
   notes: string[];
 }
 
