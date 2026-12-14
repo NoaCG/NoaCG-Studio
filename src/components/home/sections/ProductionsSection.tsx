@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, setShowHostedSlug, setShowOutputSlug, type Show } from '../../../model/shows';
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
 import { commitDurableWrites, flushDurableStore, libraryInUse } from '../../../model/durableStore';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
+import { lastCommandAt, publishedRows, stopPublishing, type PublishedRow } from '../../../control/publishedTidy';
+import { isUnused, lastUse, lastUseText } from '../../../control/publishedUse';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
 import { trackEvent } from '../../../backend/events';
 import {
@@ -33,7 +35,7 @@ import JoinTeamCard from '../../teams/JoinTeamCard';
 import { deleteTeamProduction, teamMemberName, type TeamProductionHead } from '../../../backend/teamProductions';
 import type { Team, TeamMember } from '../../../backend/teams';
 import { editedWhen, teamMeta } from '../../teams/teamLabels';
-import { IconCopy, IconDownload, IconLink, IconPencil, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
+import { IconCopy, IconDownload, IconLink, IconPencil, IconStop, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
 
 /**
  * THE PRODUCTION'S SIZE, AND THE DOOR INTO IT (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
@@ -227,6 +229,54 @@ export default function ProductionsSection({
   // after your own, so the last one is somebody's team production the moment you are in a team.
   // A write that did not land opens nothing (the app-level storage alert says why).
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
+
+  // PUBLISHED PRODUCTIONS TIDY (#2304, docs/CLOUD_PLAYOUT.md "Publication lifecycle"). The server
+  // says which productions are published and when each output last reported; the newest operator
+  // command comes from each one's log. Null until it answers, offline or signed out: the card then
+  // reads the local record. Nothing here takes anything down by itself.
+  const [published, setPublished] = useState<Map<string, PublishedRow> | null>(null);
+  // When the server answered: the clock the last-use words and the mark are judged against.
+  const [readAt, setReadAt] = useState(0);
+  const [commands, setCommands] = useState<Record<string, string | null>>({});
+  const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
+  const [stopping, setStopping] = useState<string | null>(null);
+  const publishedKey = productions.filter((p) => p.hostedSlug).map((p) => p.id).sort().join(',');
+  const productionKey = productions.map((p) => p.id).sort().join(',');
+  useEffect(() => {
+    if (!backendConfigured || !user?.id) { setPublished(null); return; }
+    let live = true;
+    void (async () => {
+      const rows = await publishedRows();
+      if (!live) return;
+      setPublished(rows);
+      setReadAt(Date.now());
+      if (!rows) return;
+      const ids = productionKey.split(',').filter((id) => rows.has(id));
+      const found = await Promise.all(ids.map(async (id) => [id, await lastCommandAt(id)] as const));
+      if (live) setCommands(Object.fromEntries(found));
+    })();
+    return () => { live = false; };
+  }, [backendConfigured, user?.id, productionKey, publishedKey]);
+  const isPublished = (r: Show) => (published ? published.has(r.id) : !!r.hostedSlug);
+  const stopPublishingPress = (r: Show) => {
+    setStopError(null);
+    setStopping(r.id);
+    void (async () => {
+      const { error } = await stopPublishing(r.id);
+      if (error) { setStopping(null); setStopError({ id: r.id, message: error }); return; }
+      // The links stay on the server (migration 0040); this record stops claiming a publication.
+      // The audience pair stays on it, as every unpublish leaves it: the join and presenter links
+      // are the same ones the next publish reads back.
+      setShowHostedSlug(r.id, undefined);
+      setShowOutputSlug(r.id, undefined);
+      setPublished((m) => { if (!m) return m; const next = new Map(m); next.delete(r.id); return next; });
+      const failure = await commitDurableWrites();
+      setStopping(null);
+      if (failure) setStopError({ id: r.id, message: failure });
+      onChanged();
+    })();
+  };
+
   const create = () => {
     const { show, error } = createShowNamedChecked(newName);
     onChanged();
@@ -457,9 +507,13 @@ export default function ProductionsSection({
     const team = r.teamId ? teamState.teams.find((t) => t.id === r.teamId) ?? null : null;
     const head: TeamProductionHead | undefined = teamState.heads[r.id];
     const canDelete = !r.teamId || (team !== null && team.ownerId === user?.id);
+    const live = isPublished(r);
+    const row = published?.get(r.id);
+    const last = row ? lastUse({ outputSeenAt: row.outputSeenAt, lastCommandAt: commands[r.id], publishedAt: r.publishedAt }) : null;
+    const useText = lastUseText(last, readAt);
     return (
     <div
-      className={`prod-card${r.hostedSlug ? ' live' : ''}${team ? ' team' : ''}`}
+      className={`prod-card${live ? ' live' : ''}${team ? ' team' : ''}`}
       key={r.id}
       data-testid={`production-row-${r.id}`}
       data-team={team?.id}
@@ -490,8 +544,8 @@ export default function ProductionsSection({
             <strong>{r.name}</strong>
           </button>
         )}
-        <span className={`prod-badge${r.hostedSlug ? ' live' : ''}`}>
-          {r.hostedSlug ? '● Live' : 'Idle'}
+        <span className={`prod-badge${live ? ' live' : ''}`} data-testid="production-badge">
+          {live ? '● Live' : 'Idle'}
         </span>
         <div className="spacer" />
         {!canDelete ? null : confirmDelete === r.id ? (
@@ -555,6 +609,9 @@ export default function ProductionsSection({
             label={`More actions for ${r.name}`}
             items={[
               { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming(r.id); } },
+              // STOP PUBLISHING (#2304): one press; the links come back on the next publish. Offered
+              // where Delete is, once the server says the production is published.
+              ...(row && canDelete && stopping !== r.id ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
               { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = duplicateShowChecked(r.id);
                 const failure = result.error ?? await commitDurableWrites();
@@ -595,6 +652,12 @@ export default function ProductionsSection({
       {renameError?.id === r.id && <p className="status-bad" role="alert">{renameError.message}</p>}
 
       <ProductionStats show={r} onBrowse={onBrowseGraphics} />
+      {live && useText && (
+        <p className={`prod-card-use${isUnused(last, readAt) ? ' unused' : ''}`} data-testid="production-last-use">
+          {useText}
+        </p>
+      )}
+      {stopError?.id === r.id && <p className="status-bad" role="alert" data-testid="stop-publishing-error">{stopError.message}</p>}
 
       {/* What is actually in it. Four is the strip's width, and the remainder is
           counted rather than dropped silently. */}

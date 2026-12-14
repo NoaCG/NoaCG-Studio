@@ -179,6 +179,10 @@ h2 + .lib-row,
 }
 .prod-badge.live { color: var(--state-ok); border-color: var(--state-ok-line); background: var(--state-ok-bg); }
 .prod-card-stats { margin: 0; font-size: 12px; color: var(--text-dim); }
+/* When a published production was last used (#2304). Unused for a month, the line turns amber: a
+   quiet mark, never a prompt, because nothing is taken down by itself. */
+.prod-card-use { margin: 0; font-size: 12px; color: var(--text-dim); }
+.prod-card-use.unused { color: var(--amber); }
 /* The graphics themselves, small. A production is judged by what is in it. */
 .prod-card-strip { display: flex; gap: 6px; align-items: center; overflow: hidden; }
 .prod-card-strip > * { flex: 0 0 auto; }
