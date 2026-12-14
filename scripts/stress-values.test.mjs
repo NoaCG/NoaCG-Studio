@@ -69,3 +69,34 @@ test('a list line doubles its last cell, never its markup', () => {
   ]));
   assert.equal(v.r, '# Cast Cast\nProducer | Jane Doe Jane Doe\n18:00 | News News\nBREAKING\tStorm warning Storm warning');
 });
+
+const linesOf = (value) => stressData(template([{ field: 'r', ftype: 'textarea', title: 'Rows', value }])).r;
+
+test('an empty last cell doubles the cell before it and keeps its markup once (#3581)', () => {
+  assert.equal(linesOf('Popcorn |'), 'Popcorn Popcorn |');
+  assert.equal(linesOf('18:00 | News |'), '18:00 | News News |');
+  assert.equal(linesOf('Popcorn\t'), 'Popcorn Popcorn\t');
+  assert.equal(linesOf('Popcorn | 42 |'), 'Popcorn | 188 |');
+  // Markup and nothing else stays as it is.
+  assert.equal(linesOf('|'), '|');
+  assert.equal(linesOf('# '), '# ');
+});
+
+test('a number in the last cell gets a digit more in its own format, never "42 42" (#3581)', () => {
+  assert.equal(linesOf('Popcorn | 42'), 'Popcorn | 188');
+  assert.equal(linesOf('Popcorn | 7'), 'Popcorn | 18');
+  assert.equal(linesOf('Turnout | 4.5'), 'Turnout | 18.8');
+  assert.equal(linesOf('Turnout | 4,25'), 'Turnout | 18,88');
+  assert.equal(linesOf('Yes | 42%'), 'Yes | 188%');
+  assert.equal(linesOf('Distance | 3.5 km'), 'Distance | 18.8 km');
+  assert.equal(linesOf('Price\t$5'), 'Price\t$18');
+  assert.equal(linesOf('Change | -3'), 'Change | -18');
+});
+
+test('a text last cell and a line with no markup still double as before', () => {
+  assert.equal(linesOf('Producer | Jane Doe\n18:00 | News 2'), 'Producer | Jane Doe Jane Doe\n18:00 | News 2 News 2');
+  // A number with no cell markup is a line of text (a year, a heading), not a list value.
+  assert.equal(linesOf('Popcorn\n2026\n# 2026'), 'Popcorn Popcorn\n2026 2026\n# 2026 2026');
+  // A time is not a number to widen.
+  assert.equal(linesOf('Kick-off | 18:00'), 'Kick-off | 18:00 18:00');
+});
