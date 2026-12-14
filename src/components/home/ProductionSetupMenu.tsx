@@ -42,7 +42,8 @@ export function ProductionSetupMenu({
   onLinks?: () => void;
   /** The production look (home/ProductionLook.tsx), a panel beside the rundown. */
   onLook?: () => void;
-  onPlayoutSettings: () => void;
+  /** Absent while no playout system is on (#2302). */
+  onPlayoutSettings?: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
@@ -117,13 +118,15 @@ export function ProductionSetupMenu({
             <IconSliders /> Look…
           </button>
         )}
-        <button
-          role="menuitem"
-          onClick={pick(onPlayoutSettings)}
-          data-testid="setup-playout-settings"
-        >
-          <IconSliders /> Playout settings…
-        </button>
+        {onPlayoutSettings && (
+          <button
+            role="menuitem"
+            onClick={pick(onPlayoutSettings)}
+            data-testid="setup-playout-settings"
+          >
+            <IconSliders /> Playout settings…
+          </button>
+        )}
         {onNormalize && (
           <button role="menuitem" onClick={pick(onNormalize)} data-testid="setup-normalize">
             <IconSliders /> Normalize audio…

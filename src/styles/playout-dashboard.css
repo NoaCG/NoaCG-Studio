@@ -2652,7 +2652,12 @@ span.pd-mv-name { cursor: default; }
 .pd-rundown .pd-cue.media-offline .pd-cue-label strong { flex-shrink: 0; max-width: 70%; text-decoration: line-through rgba(239, 68, 68, 0.9) 2px; }
 .pd-rundown .pd-cue-layer[data-ch] { border-left: 3px solid var(--pd-ch); padding-left: 5px; border-radius: 2px; }
 .pd-rundown .pd-ch-legend { display: flex; gap: 10px; min-width: 0; overflow: hidden; font-size: 11px; color: var(--text-dim); }
-.pd-rundown .pd-ch-legend > span { border-left: 3px solid var(--pd-ch); padding-left: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-rundown .pd-ch-legend > .pd-ch-chip { appearance: none; box-sizing: border-box; margin: 0; height: auto; min-height: 0; background: none; border: 0; border-left: 3px solid var(--pd-ch); border-radius: 0; box-shadow: none; padding: 0 0 0 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font: inherit; line-height: inherit; }
+.pd-rundown .pd-ch-legend > .pd-ch-chip:hover, .pd-rundown .pd-ch-legend > .pd-ch-chip[aria-expanded=true] { color: var(--text); }
+.pd-rundown .pd-ch-legend > .pd-ch-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pd-rundown .pd-ch-legend > .pd-ch-chip:disabled { cursor: default; opacity: 1; }
+.pd-ch-color-host { position: relative; flex: none; align-self: flex-end; }
+.pd-ch-color-host .pd-cue-highlight-control { padding: 5px 9px; }
 .pd-rundown .pd-fold-guide { position: absolute; left: -8px; top: -3px; bottom: -3px; width: 1px; background: rgba(203, 213, 225, 0.3); pointer-events: none; }
 /* A row Ctrl+X marked: it moves where the next paste lands, and stays here until then. */
 .pd-rundown .pd-cue.cut { opacity: 0.5; outline: 1px dashed rgba(207, 216, 230, 0.6); outline-offset: -1px; }

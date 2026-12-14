@@ -272,7 +272,8 @@ export function BridgeSection({ vmixOn, casparOn, obsScenesOn, obsScenesLoaded =
   onVmix: (on: boolean) => void;
   onCaspar: (on: boolean) => void;
   onObsScenes: (on: boolean) => void;
-  onSettings: () => void;
+  /** Absent while no playout system is on: the dialog would hold nothing (#2302). */
+  onSettings?: () => void;
   children: ReactNode;
 }) {
   // Switching OBS scenes off empties every scene link at the next publish, so with links loaded (or
@@ -315,12 +316,13 @@ export function BridgeSection({ vmixOn, casparOn, obsScenesOn, obsScenesLoaded =
         </div>
       )}
       {children}
-      {/* Always available because Playout settings also holds the rundown colours (D9). */}
-      <div className="pd-pp-actions">
-        <button type="button" onClick={onSettings} data-testid="panel-playout-settings">
-          Playout settings…
-        </button>
-      </div>
+      {onSettings && (
+        <div className="pd-pp-actions">
+          <button type="button" onClick={onSettings} data-testid="panel-playout-settings">
+            Playout settings…
+          </button>
+        </div>
+      )}
     </Section>
   );
 }
