@@ -115,7 +115,7 @@
 .pd-live-add input { width: 190px; }
 .pd-live-add .hint { margin: 0; }
 /* Every path or literal quoted in this panel's prose is mono, in one rule. */
-.pd-live-add code, .pd-live-path, .pd-bind-rule code, .pd-explain-body code { font-family: var(--mono, ui-monospace, monospace); }
+.pd-live-add code, .pd-live-path, .pd-bind-rule code, .pd-explain-body code { font-family: var(--mono); }
 /* THE DATA KEY block: a credential on a screen other people can see, so it reads as its own
    boxed aside rather than as one more row of the tree. */
 .pd-datakey {
@@ -128,7 +128,7 @@
 .pd-datakey .hint { margin: 0; max-width: 620px; }
 .pd-datakey-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
 .pd-datakey-row code {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   overflow-wrap: anywhere;
   padding: 4px 8px;
@@ -143,7 +143,7 @@
   padding: 10px 12px;
   max-height: 240px;
   overflow: auto;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -153,7 +153,7 @@
 .pd-raw textarea {
   width: 100%;
   min-height: 160px;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
@@ -193,7 +193,7 @@
 .pd-bind-row > .pd-live-del { grid-column: 4; }
 .pd-bind-field { font-size: 12px; overflow-wrap: anywhere; }
 .pd-bind-field code { color: var(--muted); margin-right: 4px; }
-.pd-bind-row input { width: 100%; min-width: 0; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.pd-bind-row input { width: 100%; min-width: 0; font-family: var(--mono); font-size: 12px; }
 /* Still being typed into - the same amber as the value boxes above, and for the same reason. */
 .pd-bind-row input[data-dirty] { border-color: var(--amber); }
 /* `justify-self: start`, because the status track is wide and a grid item stretches to fill it:

@@ -24,5 +24,7 @@ export const ACCOUNT_IS_FOR =
   'A free account keeps your work with you on any computer, adds AI, and puts a production online so you can run it from your phone.';
 
 /** The other half of the same fact, so an ask never reads as a wall
- *  (`root/keep-studio-open-there-login-wall`). "One" is the account the sentence above named. */
-export const NO_ACCOUNT_NEEDED = 'Making and exporting graphics never needs one.';
+ *  (`root/keep-studio-open-there-login-wall`). "One" is the account the sentence above named.
+ *  Exporting FOR PLAYOUT, because a cloud video render (ProRes) does ask for an account, and the
+ *  same dialog that asks for it prints this line under the reason (issue #782). */
+export const NO_ACCOUNT_NEEDED = 'Making graphics and exporting them for playout never needs one.';

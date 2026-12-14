@@ -55,7 +55,7 @@ import { clearSpecDraft } from '../../model/generationSpec';
 import type { VideoProject } from '../../model/videoTypes';
 import { useVideoProjectStore } from '../../store/videoProjectStore';
 import { useDocKindStore } from '../../store/docKindStore';
-import { useModalGate } from '../spaceKey';
+import { useEscapeTurn, useModalGate } from '../spaceKey';
 import { useIsMobile } from '../useIsMobile';
 import { useRouter, type Route } from '../../app/router';
 import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
@@ -341,7 +341,7 @@ export default function CreationWizard() {
   const catalog = useCatalog(open && needsCatalog);
   // Fresh wizard every time it opens, the walk back into a finished one, Continue, and the close:
   // what each does is the walk's (shell/walkState.ts `transition`), the IO the hook's.
-  const { rewind } = useWalkLifecycle({
+  const { rewind, settled } = useWalkLifecycle({
     open,
     state: walk,
     dispatch,
@@ -371,19 +371,20 @@ export default function CreationWizard() {
   // the re-subscribe treadmill: leaveStep closes over the step, so binding it directly would
   // tear the listener down and rebuild it on every draft keystroke.
   const leaveStepRef = useRef<() => void>(() => {});
+  const escapeTurn = useEscapeTurn(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // A confirmation over the wizard owns Escape while it is up: both listeners sit on
-      // `window`, so this is how the two are separated rather than by propagation. The
-      // wizard's listener was registered first (it opened first), so it runs first and stands
-      // down here before the dialog's own handler closes the dialog.
-      if (wizardConfirmOpen()) return;
+      // A confirmation over the wizard owns Escape while it is up, and so does a dialog opened
+      // over it (Settings from the header, `useEscapeTurn`): both listeners sit on `window`, so
+      // this is how they are separated rather than by propagation. The wizard stands down here
+      // before the dialog's own handler closes the dialog.
+      if (wizardConfirmOpen() || !escapeTurn()) return;
       if (e.key === 'Escape') leaveStepRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, escapeTurn]);
 
   const variant = importedVariant ?? (draft.variantId && catalog ? catalog.variantById(draft.variantId) : undefined);
 
@@ -969,7 +970,7 @@ export default function CreationWizard() {
           <div className="wz-step" ref={stepRef} data-overflow={stepOverflow || undefined}>
             {/* A step that builds on catalog designs waits for them here (see needsCatalog). */}
             {needsCatalog && !catalog ? <CatalogLoading /> : <>
-            {stepId === 'start' && (
+            {stepId === 'start' && (settled || route.view !== 'new' || !route.step) && (
               <EntryStep
                 onBlankGraphic={blank.start} pendingBlank={blank.pending} canLeave={blank.canLeave}
                 onTemplates={() => dispatch({ type: 'walk', mode: 'template', step: 1 })}
