@@ -25,8 +25,8 @@ import './lib/tsResolve.mjs';
 const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, catalogLeftover, joinPress } = await import('../src/control/audiencePickers.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
-const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues } = await import('../src/model/joinCues.ts');
-const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages } = await import('../src/control/messageStaging.ts');
+const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues, joinQuestionField, QA_NAME_TITLES } = await import('../src/model/joinCues.ts');
+const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages, NAME_TITLES } = await import('../src/control/messageStaging.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
 const graphic = (id, name, fields, extra = {}) => ({ id, name, type: 'x', savedAt: '', template: { name, fields }, ...extra });
@@ -328,4 +328,117 @@ test('#2683: the record a pick writes marks its sample cue, and a write fills it
     globalThis.localStorage = previous;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('#3422: a question and its link on one cue - a vote board with a QR layer, a Join card with a Question field, a plain Join card', async () => {
+  // model/shows.ts as the app runs it, over an in-memory localStorage.
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = mkdtempSync(path.join(tmpdir(), 'audience-pickers-'));
+  const previous = globalThis.localStorage;
+  try {
+    const bundle = await rolldown({ input: path.join(root, 'src/model/shows.ts'), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+    const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+    await bundle.close();
+    const file = path.join(dir, 'shows.mjs');
+    writeFileSync(file, output[0].code);
+    const kept = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => kept.get(k) ?? null,
+      setItem: (k, v) => kept.set(k, String(v)),
+      removeItem: (k) => kept.delete(k),
+      key: (i) => [...kept.keys()][i] ?? null,
+      get length() {
+        return kept.size;
+      },
+    };
+    const shows = await import(pathToFileURL(file).href);
+    const tpl = (name, fields) => ({ name, type: 'x', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: '', js: '', fields: fields.map((x) => ({ ...x, value: '' })), settings: {}, assets: [], layers: [] });
+    const QR_VOTE = [...VOTE, f('f5', 'Join link')];
+    const ASKS = [f('f0', 'Question'), f('f1', 'Join link')];
+    const linkFor = (slug) => `https://noacg.studio/j/${slug}`;
+    const values = (id, show) => shows.loadShows().find((x) => x.id === show.id).cues.find((c) => c.id === id).values;
+    const vote = (fields) => {
+      const map = pollFieldMap(fields);
+      return map ? { [map.question]: 'Who wins?', [map.options]: 'Home | 0\nAway | 0' } : null;
+    };
+
+    // A VOTE BOARD WITH A QR LAYER: the Add results press puts question, options and the link for
+    // the join name AS STORED into the one result cue.
+    const show = shows.createShowNamed('Derby night');
+    shows.addGraphicToShow(show.id, tpl('Vote with code', QR_VOTE));
+    const board = shows.loadShows().find((x) => x.id === show.id).graphics[0];
+    const unpublished = shows.stageShowResult(show.id, 'q1', { valuesFor: vote, label: 'Vote: Who wins?', chosen: board.id, joinLink: linkFor });
+    const cueId = unpublished.outcome().cueId;
+    assert.equal(values(cueId, show).f5, '', 'unpublished: no link, and the field is left as it is');
+    shows.setShowAudienceSlugs(show.id, { joinSlug: 'derby' });
+    shows.stageShowResult(show.id, 'q1', { valuesFor: vote, label: 'Vote: Who wins?', joinLink: linkFor });
+    assert.deepEqual(values(cueId, show), { ...values(cueId, show), f0: 'Who wins?', f1: 'Home | 0\nAway | 0', f5: linkFor('derby') });
+    // The closing write and the follow pass no link: a renamed link moves only by the relink.
+    shows.setShowAudienceSlugs(show.id, { joinSlug: 'derby-2' });
+    shows.stageShowResult(show.id, 'q1', { valuesFor: vote, label: 'Vote: Who wins?', closeOnly: true });
+    assert.equal(values(cueId, show).f5, linkFor('derby'));
+    const moved = shows.relinkShowJoinCues(show.id, ['derby'], 'derby-2', linkFor('derby-2'));
+    assert.equal(moved.outcome(), 1, 'the renamed link moves the result cue');
+    assert.equal(values(cueId, show).f5, linkFor('derby-2'));
+    assert.equal(values(cueId, show).f1, 'Home | 0\nAway | 0', 'only its link changes');
+
+    // Add Join card on the same board never takes the result cue over: it gets its own Join cue,
+    // and leaves the vote's question to the result press.
+    const join = shows.stageShowJoin(show.id, linkFor('derby-2'), { question: 'Who wins?' });
+    const joinCue = join.outcome().cueId;
+    assert.notEqual(joinCue, cueId);
+    assert.equal(shows.loadShows().find((x) => x.id === show.id).cues.find((c) => c.id === cueId).label, 'Vote: Who wins?');
+    assert.equal(values(joinCue, show).f0, '', 'a vote board takes its question from Add results');
+    assert.equal(planJoinCue(shows.loadShows().find((x) => x.id === show.id)).cueId, joinCue, 'the next press finds the same Join cue');
+
+    // A JOIN CARD WITH A QUESTION FIELD: the selected question and the link on its one Join cue.
+    const asks = shows.createShowNamed('Quiz night');
+    shows.addGraphicToShow(asks.id, tpl('Question with code', ASKS));
+    shows.setShowAudienceSlugs(asks.id, { joinSlug: 'quiz' });
+    const first = shows.stageShowJoin(asks.id, linkFor('quiz'), { question: 'One word for tonight?' });
+    const asked = first.outcome().cueId;
+    assert.deepEqual(values(asked, asks), { f0: 'One word for tonight?', f1: linkFor('quiz') });
+    assert.equal(first.outcome().question, 'One word for tonight?', 'the note names the question written');
+    const second = shows.stageShowJoin(asks.id, linkFor('quiz'), { question: 'Who wins?' });
+    assert.equal(second.outcome().cueId, asked, 'a second press updates the same cue');
+    assert.equal(values(asked, asks).f0, 'Who wins?');
+    shows.stageShowJoin(asks.id, linkFor('quiz'), { question: null });
+    assert.equal(values(asked, asks).f0, 'Who wins?', 'no question selected: the question stays');
+    shows.setShowAudienceSlugs(asks.id, { joinSlug: 'quiz-2' });
+    assert.equal(shows.relinkShowJoinCues(asks.id, ['quiz'], 'quiz-2', linkFor('quiz-2')).outcome(), 1);
+    assert.deepEqual(values(asked, asks), { f0: 'Who wins?', f1: linkFor('quiz-2') });
+
+    // A cue the operator prepared on the card, found by its empty link, keeps its own question.
+    const prepared = shows.createShowNamed('Prepared night');
+    shows.addGraphicToShow(prepared.id, tpl('Question with code', ASKS));
+    const theirs = shows.loadShows().find((x) => x.id === prepared.id).cues[0].id;
+    shows.updateShowCue(prepared.id, theirs, { label: 'Halftime ask', values: { f0: 'Best goal?', f1: '' } });
+    const onTheirs = shows.stageShowJoin(prepared.id, linkFor('prep'), { question: 'Who wins?' });
+    assert.equal(onTheirs.outcome().cueId, theirs);
+    assert.equal(onTheirs.outcome().question, null, 'the note names no question the cue does not hold');
+    assert.deepEqual(values(theirs, prepared), { f0: 'Best goal?', f1: linkFor('prep') });
+
+    // A PLAIN JOIN CARD: the link only, as before, whatever question is selected.
+    const plain = shows.createShowNamed('Plain night');
+    shows.addGraphicToShow(plain.id, tpl('House Join Card', JOIN));
+    const p = shows.stageShowJoin(plain.id, linkFor('plain'), { question: 'Who wins?' });
+    assert.deepEqual(values(p.outcome().cueId, plain), { f0: '', f1: linkFor('plain') });
+    assert.equal(p.outcome().question, null);
+  } finally {
+    globalThis.localStorage = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#3422: which Join cards show a question, and a result cue is never the Join cue', () => {
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Join link')]), 'f0');
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Join link')]), null, 'a vote board: its question comes with its result');
+  assert.equal(joinQuestionField(JOIN), null);
+  assert.equal(joinQuestionField([f('f0', 'Question')]), null, 'not a Join card');
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Words'), f('f2', 'Join link')]), null, 'a word cloud: its heading comes with its words');
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Asked by'), f('f2', 'Join link')]), null, 'a Q&A card: its Question is a message');
+  assert.deepEqual([...QA_NAME_TITLES], [...NAME_TITLES], 'the model keeps the message name titles');
+  // The result cue on a board with a QR layer has no link yet: Add Join card still leaves it alone.
+  const show = { graphics: [graphic('b', 'Vote with code', [...VOTE, f('f5', 'Join link')])], cues: [{ id: 'r', sourceId: 'b', label: 'Vote', values: { f5: '' } }], resultCues: { q1: 'r' } };
+  assert.deepEqual(planJoinCue(show), { kind: 'add', graphicId: 'b' });
 });

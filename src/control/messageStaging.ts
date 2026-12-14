@@ -24,6 +24,7 @@
 // in by the caller, so scripts/message-staging.test.mjs runs it against fakes.
 import type { MessageReceipt, Show, ShowCue } from '../model/shows';
 import { wordCloudFields } from '../model/wordCloud.ts';
+import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from '../model/voteFields.ts';
 import { cueFieldsKey, RUNDOWN_CHANGED } from '../model/rundownHistory.ts';
 
 export { wordCloudFields };
@@ -57,9 +58,9 @@ function firstTitled(fields: readonly Field[], wanted: readonly string[]): strin
 }
 
 /** The titles a vote board's question and options fields go by (control/interactionFit.ts lists
- *  them for `noacg inspect` and the agent skill). */
-export const VOTE_QUESTION_TITLES = ['question', 'poll question', 'prompt'] as const;
-export const VOTE_OPTIONS_TITLES = ['options', 'answers', 'choices'] as const;
+ *  them for `noacg inspect` and the agent skill). Kept in model/voteFields.ts, where a Join card
+ *  with a Question field reads the same words (model/joinCues.ts). */
+export { VOTE_QUESTION_TITLES, VOTE_OPTIONS_TITLES };
 
 /** A vote board's question and options fields, or null when the graphic is not one. The vote's
  *  own mapping (`pollFieldMap`) is built on this, so "is a vote board" has one answer. */

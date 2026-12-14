@@ -16,10 +16,23 @@
 //  - An explicit pick that is no longer a Join card (another tab replaced it) is never redirected
 //    to another card: the operator is asked again.
 //
+//  - A question's result cue is never a Join cue (#3422): on a vote board with a QR layer the
+//    result cue is the question's own, and "Add results to rundown" fills its link.
+//
+// A QUESTION ON THE CARD (#3422). A Join card with a Question field and no Options field (an
+// imported design with a `Question` text layer and a `QR` layer) takes the question selected on
+// the Interaction page with its link, so the code sits beside the question with nothing typed. A
+// card with Question AND Options is a vote board: its question, options and counts come from "Add
+// results to rundown" (control/resultStaging.ts), which also fills its link, so this press leaves
+// them alone. A card with no Question field gets the link only, as before.
+//
 // Decided on the production as stored when the write runs (model/shows.ts `stageShowJoin`), like a
-// result cue (./resultCues.ts). Pure: type imports only (scripts/audience-pickers.test.mjs).
+// result cue (./resultCues.ts). Pure and Node-importable (scripts/audience-pickers.test.mjs).
 
 import type { Show } from './shows';
+import { readResultCues } from './resultCues.ts';
+import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './voteFields.ts';
+import { wordCloudFields } from './wordCloud.ts';
 
 type Field = { field: string; title?: string };
 
@@ -35,6 +48,26 @@ export function joinLinkField(fields: readonly Field[]): string | null {
   for (const f of fields) if ((f.title ?? '').trim().toLowerCase() === JOIN_LINK_TITLE.toLowerCase()) found = f.field;
   return found;
 }
+
+/** The LAST field titled one of `wanted`, as the vote's own mapping reads titles. */
+function lastTitled(fields: readonly Field[], wanted: readonly string[]): string | null {
+  let found: string | null = null;
+  for (const f of fields) if (wanted.includes((f.title ?? '').trim().toLowerCase())) found = f.field;
+  return found;
+}
+
+/** Where a Join card shows a question: its Question field, or null for a card with none, for a
+ *  vote board (Question and Options), whose question comes with its result, for a word cloud
+ *  (Question and Words), whose heading comes with its words, and for a Q&A card (a Name field),
+ *  whose Question is an audience member's message. */
+export function joinQuestionField(fields: readonly Field[]): string | null {
+  if (!joinLinkField(fields) || lastTitled(fields, VOTE_OPTIONS_TITLES) || wordCloudFields(fields) || lastTitled(fields, QA_NAME_TITLES)) return null;
+  return lastTitled(fields, VOTE_QUESTION_TITLES);
+}
+
+/** The name titles a Q&A card's asker goes by (control/messageStaging.ts NAME_TITLES, which the
+ *  model layer cannot import; scripts/audience-pickers.test.mjs holds the two lists equal). */
+export const QA_NAME_TITLES = ['name', 'author', 'from', 'sender', 'handle', 'asked by'] as const;
 
 export type JoinPlan =
   /** Write the link into this cue of the card. */
@@ -64,13 +97,15 @@ export function joinCardOf(show: Pick<Show, 'graphics' | 'joinTarget'>, chosen: 
  * Decide where the link goes. `adopt` is a cue on the chosen card that this press should fill
  * (a design copied in a moment ago arrives with its one seeded cue).
  */
-export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget'>, chosen: string | null = null, adopt: string | null = null): JoinPlan {
+export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget' | 'resultCues'>, chosen: string | null = null, adopt: string | null = null): JoinPlan {
   const card = joinCardOf(show, chosen);
   if (card === null) return { kind: 'none' };
   if (card === 'choose') return { kind: 'choose' };
   const graphic = show.graphics.find((g) => g.id === card)!;
   const field = joinLinkField(graphic.template.fields ?? [])!;
-  const cues = (show.cues ?? []).filter((c) => c.sourceId === card);
+  // A question's result cue stays its result cue, whatever its link holds.
+  const results = new Set(Object.values(readResultCues(show.resultCues)));
+  const cues = (show.cues ?? []).filter((c) => c.sourceId === card && !results.has(c.id));
   const cue = cues.find((c) => c.id === adopt) ?? cues.find((c) => c.label === JOIN_CUE_LABEL) ?? cues.find((c) => !(c.values?.[field] ?? '').trim());
   return cue ? { kind: 'update', cueId: cue.id, graphicId: card } : { kind: 'add', graphicId: card };
 }

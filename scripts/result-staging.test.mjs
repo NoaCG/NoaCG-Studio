@@ -342,3 +342,20 @@ test('a staging write that read "open" closes the cue itself when the round clos
   const quiet = await press(u);
   assert.equal(quiet.kind, 'added');
 });
+
+test('#3422: the operator press hands the stored-link reader to the write; the closing write never does', async () => {
+  const s = store({ id: 's', graphics: [board('g-a')], cues: [], resultTarget: 'g-a' });
+  const seen = [];
+  const stage = s.deps.stage;
+  s.deps.stage = (showId, questionId, opts) => {
+    seen.push({ closeOnly: opts.closeOnly === true, joinLink: typeof opts.joinLink });
+    return stage(showId, questionId, opts);
+  };
+  s.deps.recheck = async () => ({ closed: true, tally: tally(4, 2) });
+  const linkFor = (slug) => `https://noacg.studio/j/${slug}`;
+  await press(s, { joinLink: linkFor });
+  assert.deepEqual(seen, [
+    { closeOnly: false, joinLink: 'function' },
+    { closeOnly: true, joinLink: 'undefined' },
+  ]);
+});

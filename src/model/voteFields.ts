@@ -12,3 +12,8 @@ export const POLL_STATUS_CLOSED = 'closed';
  *  production ticks the box, which rides this field as the one exact token. */
 export const POLL_LIVE_TITLE = 'Live figures';
 export const POLL_LIVE_ON = 'live';
+
+/** The titles a vote's Question and Options fields go by (control/messageStaging.ts
+ *  `voteBoardFields`); a Join card with a Question field reads the same words (model/joinCues.ts). */
+export const VOTE_QUESTION_TITLES = ['question', 'poll question', 'prompt'] as const;
+export const VOTE_OPTIONS_TITLES = ['options', 'answers', 'choices'] as const;
