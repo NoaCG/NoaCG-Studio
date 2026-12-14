@@ -1136,6 +1136,13 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   // A position a labelled value already holds is not taken again (H8's prayer request: no Label field).
   const held = read({ stress: { Label: 'L', Request: 'R' }, stressPositions: { Label: 'f0', Request: 'f1' } }, [{ key: 'f0', label: 'Request' }, { key: 'f1', label: 'Sent by' }]);
   assert.deepEqual([held.stress, held.stressMap.Label.by], [{ f0: 'R', Label: 'L' }, 'unmapped']);
+  // A logo the brief gives by position lands on a text field when a package splits a brief field:
+  // it goes to the image field, as coverage reads it, and the map says so (#1435).
+  const split = [{ key: 'f0', label: 'Event', kind: 'text' }, { key: 'f1', label: 'Day', kind: 'text' }, { key: 'f2', label: 'Room', kind: 'text' }, { key: 'f3', label: 'Logo', kind: 'image' }];
+  const logo = read({ stress: { f0: 'E', f1: 'D', f2: 'dark: a leaf' } }, split);
+  assert.deepEqual([logo.stress, logo.stressMap.f2], [{ f0: 'E', f1: 'D', f3: 'dark: a leaf' }, { to: 'f3', by: 'picture', label: 'Logo' }]);
+  const nowhere = read({ stress: { f2: 'dark: a leaf' } }, split.slice(0, 3));
+  assert.deepEqual(nowhere.stressMap.f2, { to: null, by: 'no image field', label: null });
 });
 
 /** Cells and judge answers for an exam tally: `rows` [{ h, r, pair }] per brief. */

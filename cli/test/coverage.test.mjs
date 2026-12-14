@@ -98,8 +98,8 @@ test('a long value is about 1.7 times its sample and ends on a whole word', () =
 });
 
 test('stress keys map by id first, then by field order, and say what they could not place', () => {
-  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'] });
-  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [] }, 'an authored package names its own fields');
+  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'], homeless: [] });
+  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [], homeless: [] }, 'an authored package names its own fields');
 });
 
 test('a two-sided board is found from titles that differ by a side word', () => {
@@ -150,6 +150,30 @@ test('the brief logo goes into the first image field it gave no picture of, or i
   const text = [fields[0]];
   const none = coveragePlan({ fields: text, defaults: defaultsOf(text), buttons: [], stepCount: 1, stress: { logo: 'dark: a crest' } });
   assert.match(none.notes.join(' '), /not drawn: this package has no image field/);
+});
+
+test('a stress picture goes to an image field, never a text field, when the package splits a brief field (#1435)', () => {
+  // The brief's f0 event name, f1 day and room, f2 logo; this package splits day and room in two.
+  const fields = [
+    { field: 'f0', ftype: 'textfield', title: 'Event name', value: 'Youth Summit' },
+    { field: 'f1', ftype: 'textfield', title: 'Day', value: 'Saturday' },
+    { field: 'f2', ftype: 'textfield', title: 'Room', value: 'Hall B' },
+    { field: 'f3', ftype: 'filelist', title: 'Logo', value: 'images/logo.png', extension: 'png' },
+  ];
+  const stress = { f0: 'The Annual Regional Youth Leadership Summit', f1: 'Saturday 14 June, Main Hall', f2: 'dark: a dark green leaf emblem on white' };
+  const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1, stress });
+  const long = plan.valueSets.long;
+  assert.equal(long.f3, fixtureLogo('dark'), 'the logo description reaches the image field');
+  for (const key of ['f0', 'f1', 'f2']) assert.doesNotMatch(long[key], /leaf emblem/, `no text field (${key}) gets the picture's description`);
+  assert.deepEqual([long.f0, long.f1], [stress.f0, stress.f1], 'text values keep their place');
+  // With no image field, the picture is left out and the output says so.
+  const text = fields.slice(0, 3);
+  const none = coveragePlan({ fields: text, defaults: defaultsOf(text), buttons: [], stepCount: 1, stress });
+  for (const key of ['f0', 'f1', 'f2']) assert.doesNotMatch(none.valueSets.long[key], /leaf emblem/);
+  assert.match(none.notes.join(' '), /no image field free.*f2/);
+  // Several pictures fill the free image fields in their brief order; one already on an image field stays.
+  assert.deepEqual(mapStress({ f0: 'A', f1: 'dark: x', f2: 'bright: y' }, ['f0', 'day', 'room', 'logo', 'badge'], ['logo', 'badge']).values, { f0: 'A', logo: 'dark: x', badge: 'bright: y' });
+  assert.deepEqual(mapStress({ f0: 'dark: x', f1: 'bright: y' }, ['name', 'logo', 'badge'], ['logo', 'badge']).values, { logo: 'bright: y', badge: 'dark: x' });
 });
 
 test('an image field with no picture of its own shows the test picture in the long frames (#769)', () => {
