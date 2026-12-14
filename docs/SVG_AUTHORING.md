@@ -470,11 +470,11 @@ Clock above.
 
 `Drain`, `Countdown bar`, `Aikapalkki`, `Tidsbalk` work as well as `Timer bar`; `Last stretch`, `Hurry`, `Varoitus`, `Varning` work as well as `Warning`; `Hold`, `Tauko`, `Paus` work as well as `Paused`; `Expired`, `Finished`, `Aika loppu`, `Tiden ute` work as well as `Time up`.
 
-The operator gets Start, Pause and Reset.
+The operator gets Start, Pause, Reset, +1 min and −1 min.
 <!-- behaviour:countdown:end -->
 
 **The count starts when the operator Takes the graphic** and holds at 0:00 until they take it out.
-They get Start, Pause and Reset. Reset puts the clock back to the top without counting, which is
+They get Start, Pause, Reset, +1 min and −1 min. Reset puts the clock back to the top without counting, which is
 also how you get a "3, 2, 1, go" — Reset, then Start.
 
 **The length is a field**, in minutes, so it is typed into the cue like any other value and can be
