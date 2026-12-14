@@ -269,6 +269,14 @@ export function matchesGuard(file, guard) {
   return guard === '**' || file === guard || path.matchesGlob(file, guard);
 }
 
+/**
+ * Does a change set reach this gate: one of its guards, or its own entry file? A test is not its
+ * own guard, yet an edited test is the gate most likely to fail, so its own file selects it too.
+ */
+export function reaches(gate, paths) {
+  return paths.includes(gate.entry) || guardsHit(guardsOf(gate), paths);
+}
+
 /** Does any of the gate's guards reach any of the paths? */
 export function guardsHit(guards, paths) {
   return guards.some((g) => paths.some((p) => matchesGuard(p, g)));
@@ -541,7 +549,7 @@ export function auditGates({ checks, entryless = [], tests, tracked, workflowTex
 
 /** The gates a set of changed paths can reach - a report, never a selection the build acts on. */
 export function gatesFor(gates, changed) {
-  return gates.map((g) => ({ ...g, hit: guardsHit(guardsOf(g), changed) }));
+  return gates.map((g) => ({ ...g, hit: reaches(g, changed) }));
 }
 
 function readRepoFile(file) {
@@ -778,9 +786,16 @@ function main(argv) {
   // `run --changed` is the targeted local check: the gates that reach the changed paths, where the
   // build and CI run every gate. The narrowed tier may honestly be empty, which `list` explains.
   const narrowed = command === 'run' && changed !== null;
-  const reached = (g) => !narrowed || guardsHit(guardsOf(g), changed);
+  const reached = (g) => !narrowed || reaches(g, changed);
   const tierChecks = checks.filter((g) => inTier(g) && reached(g));
   const tierTests = tests.filter((g) => inTier(g) && reached(g));
+  // A narrowed run names, in one line, the reached gates of other runnable tiers it leaves out, so
+  // a change that only a factory gate catches is not reported as covered by a green build tier.
+  const elsewhere = narrowed ? [...checks, ...tests].filter((g) => !inTier(g) && RUNNABLE.includes(g.header.gate) && reaches(g, changed)) : [];
+  if (elsewhere.length > 0) {
+    const tiers = [...new Set(elsewhere.map((g) => g.header.gate))];
+    console.log(`[gates] not run, reached in another tier: ${elsewhere.map((g) => `${g.name} (${g.header.gate})`).join(', ')} - add ${tiers.map((t) => `--gate ${t}`).join(' or ')}`);
+  }
   if (narrowed && tierChecks.length + tierTests.length === 0) {
     console.log(`[gates] no ${tier} gate reaches the ${changed.length} changed path(s) since ${ref}.`);
     return 0;
