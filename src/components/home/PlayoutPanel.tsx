@@ -231,8 +231,9 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, mult
 
 /**
  * The live output's row in the panel: the whole production's link, which in OBS is ONE overlay above
- * every scene (docs/work-specs/obs-overlay-default/spec.md D1, D2, AC-1). Its steps are folded under
- * one line so the panel stays short; the Live dock gives Take and Out inside OBS (AC-8).
+ * every scene (docs/work-specs/obs-overlay-default/spec.md D1, D2, AC-1). Its steps open from one
+ * quiet control on the heading's line, so the folded panel is no taller than the bare row; the Live
+ * dock gives Take and Out inside OBS (AC-8).
  */
 export function BrowserSourceRow({ dockCopied, onCopyDock, ...link }: {
   url: string | null;
@@ -242,29 +243,39 @@ export function BrowserSourceRow({ dockCopied, onCopyDock, ...link }: {
   dockCopied: boolean;
   onCopyDock: () => void;
 }) {
+  const [steps, setSteps] = useState(false);
   return (
-    <Section title="Browser source" testId="playout-panel-browser">
+    <Section
+      title="Browser source"
+      testId="playout-panel-browser"
+      aside={
+        <button type="button" className="pd-pp-link" aria-expanded={steps} onClick={() => setSteps((open) => !open)} data-testid="obs-overlay-toggle">
+          {steps ? 'OBS overlay ▾' : 'OBS overlay ▸'}
+        </button>
+      }
+    >
       <OutputLinkRow {...link} />
-      <details className="pd-pp-steps" data-testid="obs-overlay-steps">
-        <summary>OBS overlay: one source above every scene</summary>
-        <ol>
-          <li>
-            In OBS, make a scene “NoaCG overlay” and add a Browser source with this link, at the production's size, with “Shutdown source when not visible” and
-            “Refresh browser when scene becomes active” off.
-          </li>
-          <li>In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source.</li>
-          <li>Keep it at the top of each scene's source list.</li>
-        </ol>
-        <div className="pd-pp-row pd-pp-row--quiet" data-testid="overlay-dock-row">
-          <span className="pd-pp-name">Take and Out in OBS: Live dock</span>
-          <button type="button" className="pd-pp-link" title="OBS: Docks, Custom Browser Docks" onClick={onCopyDock} data-testid="overlay-dock-copy">
-            {dockCopied ? 'Copied' : 'Copy'}
-          </button>
-          <a className="pd-pp-link" href={OBS_SCENES_GUIDE_URL} target="_blank" rel="noopener" data-testid="obs-overlay-guide">
-            Guide
-          </a>
+      {steps && (
+        <div className="pd-pp-steps" data-testid="obs-overlay-steps">
+          <ol>
+            <li>
+              In OBS, make a scene “NoaCG overlay” and add a Browser source with this link, at the production's size, with “Shutdown source when not visible” and
+              “Refresh browser when scene becomes active” off.
+            </li>
+            <li>In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source.</li>
+            <li>Keep it at the top of each scene's source list.</li>
+          </ol>
+          <div className="pd-pp-row pd-pp-row--quiet" data-testid="overlay-dock-row">
+            <span className="pd-pp-name">Take and Out in OBS: Live dock</span>
+            <button type="button" className="pd-pp-link" title="OBS: Docks, Custom Browser Docks" onClick={onCopyDock} data-testid="overlay-dock-copy">
+              {dockCopied ? 'Copied' : 'Copy'}
+            </button>
+            <a className="pd-pp-link" href={OBS_SCENES_GUIDE_URL} target="_blank" rel="noopener" data-testid="obs-overlay-guide">
+              Guide
+            </a>
+          </div>
         </div>
-      </details>
+      )}
     </Section>
   );
 }
