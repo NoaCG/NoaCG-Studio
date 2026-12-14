@@ -362,6 +362,13 @@ export default function CueRundown({
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
+  // NEWEST FIRST, as Home lists the library: a graphic just saved (the CLI too) is the first
+  // option, not the last. A copy: `library` itself feeds the credits and the pool in stored order.
+  // Compared as times, as the production picker does, so a stamp not in ISO `Z` form still sorts.
+  const libraryNewestFirst = useMemo(
+    () => [...library].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)),
+    [library],
+  );
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
   const serverPick = useRef<HTMLButtonElement>(null);
@@ -1409,7 +1416,7 @@ export default function CueRundown({
         <div className="row">
           <select ref={libraryPick} value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="add-graphic-pick">
             <option value="">Add a graphic from your library…</option>
-            {library.map((g) => (
+            {libraryNewestFirst.map((g) => (
               <option key={g.id} value={g.id}>{g.name}</option>
             ))}
           </select>
