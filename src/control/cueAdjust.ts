@@ -606,20 +606,19 @@ export function keptWords(others: readonly unknown[]): string {
 }
 
 /** What of the graphic's type and colour a cue's own record keeps (issue #3496), as {@link ownGeometry}
- *  does for place and size: its face or heading weight keeps the typeface, any other style variable
- *  (an "as designed" mask included) the colour. A later version's record keeps both. */
+ *  does for place and size, counting only what the block's type and colour rows write: a face or a
+ *  heading weight of its own keeps the typeface, a contract colour (an "as designed" mask included)
+ *  the colour. A later version's record keeps both. */
 export function ownStyle(raw: unknown): ('typeface' | 'colour')[] {
   const read = readAdjust(raw);
   if (read.status === 'read-only') return ['typeface', 'colour'];
   if (read.status !== 'ok') return [];
-  const keys = Object.keys(read.record.vars ?? {});
+  const vars = read.record.vars ?? {};
   const out: ('typeface' | 'colour')[] = [];
-  if (read.record.font !== undefined || keys.some((k) => TYPE_VARS.has(k))) out.push('typeface');
-  if (keys.some((k) => !TYPE_VARS.has(k))) out.push('colour');
+  if (read.record.font !== undefined || vars['display-weight'] !== undefined) out.push('typeface');
+  if (Object.keys(vars).some((k) => PAINT_ONLY.has(k))) out.push('colour');
   return out;
 }
-
-const TYPE_VARS = new Set(['display-weight', 'font-label', 'label-tracking', 'display-tracking']);
 
 /** {@link keptWords} for type and colour: "1 cue keeps its own colour", "2 cues keep their own
  *  typeface or colour", or '' when none does. */
