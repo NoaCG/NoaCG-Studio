@@ -12,7 +12,8 @@
 //   states   off; the Take as a strip (0, 120, 300, 600 ms, settled, and 10 s later for a clock);
 //            every declared event from the settled Take, as the same strip; every extra step
 //            through Next; the long and the empty values at the end of the default path; an
-//            update of a text value; Out from the Take and from the end of the path; a second
+//            update of the first text, and of each list and number at the end of that path (at most
+//            MAX_UPDATES); Out from the Take and from the end of the path; a second
 //            Take after that Out. Settled is 1.5 s or the end of the timeline the last press
 //            started, whichever is later, and each press before the last waits for its own
 //            timeline (screenshot.ts `settleAt`)
@@ -43,6 +44,10 @@ export const MOST_ITEMS = 5;
 const MOST_SHARES = ['33.33', '25.5', '20.17', '12', '9'];
 /** Next is walked at most this far: a 40-step quiz says nothing new at step 7. */
 export const MAX_NEXT_STEPS = 5;
+/** The most update strips: the first text, then each list and number in field order. A poll, a
+ *  score or a ticker changes on air in those, and a board with ten scores says nothing new after
+ *  the third (#3582). */
+export const MAX_UPDATES = 4;
 
 export type Ground = 'video' | 'light' | 'busy';
 
@@ -146,6 +151,25 @@ export function fullest(value: string, items = MOST_ITEMS): string | null {
     const share = /^-?\d+(?:[.,]\d+)?(%?)$/.exec(cells[1] ?? '');
     return cells.length === 2 && cells[0] && share && MOST_SHARES[i] ? `${cells[0]} | ${MOST_SHARES[i]}${share[1]}` : line;
   }).join('\n');
+}
+
+/** A live change of a field's value: a number one up (a goal, a vote), a list's numbers one line
+ *  down so every bar moves and the lead changes, and a list with no numbers at its long lines. */
+export function updated(value: string, ftype: string, long: string): string {
+  if (ftype === NUMBER) {
+    const n = Number(value.trim().replace(',', '.'));
+    return value.trim() && Number.isFinite(n) ? String(Math.round((n + 1) * 100) / 100) : '1';
+  }
+  const lines = value.split('\n');
+  const cells = lines.map((line) => line.split('|'));
+  const at = cells.flatMap((c, i) => (c.length >= 2 && /^\s*-?\d+(?:[.,]\d+)?%?\s*$/.test(c[1]) ? [i] : []));
+  if (at.length >= 2) {
+    const moved = cells.map((c) => [...c]);
+    at.forEach((line, k) => { moved[line][1] = ` ${cells[at[(k + at.length - 1) % at.length]][1].trim()}${cells[line].length > 2 ? ' ' : ''}`; });
+    const out = moved.map((c) => c.join('|')).join('\n');
+    if (out !== value) return out;
+  }
+  return long;
 }
 
 /** The two sides of a two-sided board: text fields whose titles differ only by a side word
@@ -311,6 +335,15 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   }
   const first = textKeys[0];
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
+  // The values that change on air in a poll, a score or a ticker: each list and number, updated
+  // at the end of the path, where a reveal graphic shows them (#3582).
+  const live = dataKeys.filter((k) => k !== first && (byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n'))));
+  const room = MAX_UPDATES - (first ? 1 : 0);
+  for (const key of live.slice(0, room)) {
+    const field = byKey.get(key);
+    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${field?.title || key}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value: updated(sample[key] ?? '', field?.ftype ?? '', long[key] ?? '') }], offsets: strip });
+  }
+  if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((k) => byKey.get(k)?.title || k).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
