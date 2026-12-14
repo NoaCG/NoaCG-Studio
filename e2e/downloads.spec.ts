@@ -452,6 +452,9 @@ for (const javaScriptEnabled of [true, false]) {
     await fakeChannels(page, 'down');
     await page.goto('/tools#cli');
     const cli = page.getByTestId('download-cli');
+    // Playwright's stability wait before a click needs page scripts, so with JavaScript off it
+    // never settles; the click itself is a plain label click either way.
+    const click = { force: !javaScriptEnabled };
     const only = async (id: string) => {
       for (const other of ['claude', 'codex', 'other']) {
         await expect(cli.getByTestId(`agent-steps-${other}`)).toBeVisible({ visible: other === id });
@@ -459,11 +462,11 @@ for (const javaScriptEnabled of [true, false]) {
     };
     await only('claude');
     await expect(cli.getByText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio')).toBeVisible();
-    await cli.getByTestId('agent-pick-codex').click();
+    await cli.getByTestId('agent-pick-codex').click(click);
     await only('codex');
     await expect(cli.getByText('codex plugin add noacg@noacg-studio')).toBeVisible();
     // From a plugin route, one click to the prompt.
-    await cli.getByText('Rather not install anything? Paste a prompt instead.').filter({ visible: true }).click();
+    await cli.getByText('Rather not install anything? Paste a prompt instead.').filter({ visible: true }).click(click);
     await only('other');
     await expect(cli.getByTestId('agent-prompt')).toHaveText(AGENT_PROMPT);
     await expect(cli.getByTestId('cli-needs')).toContainText('Node.js 20 or newer, and Chrome or Edge');

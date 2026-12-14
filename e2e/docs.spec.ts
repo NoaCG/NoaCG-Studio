@@ -707,7 +707,8 @@ test('mobile docs commands fit clear of Copy and still copy exactly', async ({ p
 
   const installLine = '/plugin install noacg --marketplace NoaCG/NoaCG-Studio';
   const blocks = page.locator('.doc-body .cmd');
-  const copy = blocks.filter({ hasText: installLine }).locator('.cmd-copy');
+  // Reference's block, the last of the two: the agent routes above it show the same line.
+  const copy = blocks.filter({ hasText: installLine }).last().locator('.cmd-copy');
   await expect(copy).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
