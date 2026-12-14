@@ -16,6 +16,7 @@
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
+// covers: supabase/migrations/0146_agent_add_to_team_production.sql, supabase/migrations/0147_agent_add_to_split_team_production.sql
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts
 // covers: src/backend/agentPackages.ts, src/components/home/sections/ProductionsSection.tsx, src/app/router.ts
 // covers: src/packs/graphicsPack.ts, src/model/templateSet.ts
@@ -34,6 +35,7 @@ import type { AddressInfo } from 'node:net';
 import { createClient } from '@supabase/supabase-js';
 import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, haveCreds, mintAccount, SERVICE_ROLE_KEY, settleSync, signIn, signInOnHome, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
+import { isLocalStack, setSwitch } from './_five';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -1240,3 +1242,92 @@ async function mintKey(page: Page, origin: string, name: string, scopes?: string
     await page.goto('/app');
   }
 }
+
+/** A service-role answer's data, or its error thrown. */
+function must<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+}
+
+// ── an add to a team production whose designs are kept apart (#3545, migration 0147) ──────────
+//
+// A team record in 0126's split form names each design with `designRef`, the design stored once in
+// team_production_designs. The add, through the real set door and the real functions, stores the new
+// design under its content name, names it in the pool entry, and writes through the split save. That
+// save needs the `team_designs` switch on, which 0147's own self-check never writes, so this walk
+// turns it on (a service-role write the suite makes only on a stack it owns) and off again.
+test.describe('agent add to a split team production (configured)', () => {
+  test.skip(!haveCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'writes the team_designs switch: local stack and its service key only');
+
+  test('a member\'s key adds to a split team record: the design stored apart and named, nothing else moves', async ({ page, baseURL }) => {
+    const origin = baseURL!.replace(/\/+$/, '');
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const listed = await admin.auth.admin.listUsers({ perPage: 1000 });
+    if (listed.error) throw new Error(listed.error.message);
+    const user = listed.data.users.find((u) => u.email === E2E_EMAIL)!.id;
+    await signIn(page);
+    await dismissWizard(page);
+    await settleSync(page);
+    const name = 'Claude Code split team on E2E';
+    await wipeE2EKeys(page, name);
+    const team = randomUUID();
+    const production = randomUUID();
+    let delivered: string | null = null;
+    try {
+      const key = await mintKey(page, origin, name, 'productions:create,productions:edit');
+      const tag = randomBytes(3).toString('hex');
+      const [strap, score] = await page.evaluate(async (list) => {
+        const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+        const { graphicDoc } = await __noacgImport('/src/bridge/bridgeApi.ts');
+        return list.map((n) => graphicDoc({ ...variantsFor('lower-third')[0].create({}), name: n }, { name: n, origin: { tool: 'noacg-cli', version: 'e2e' } }));
+      }, [`Split strap ${tag}`, `Split score ${tag}`]) as Array<{ id: string; name: string; template: Record<string, unknown> }>;
+
+      must(await admin.from('teams').insert({ id: team, name: `Split team ${tag}`, owner_id: user }));
+      must(await admin.from('team_members').upsert({ team_id: team, user_id: user, display_name: 'E2E', role: 'owner' }, { onConflict: 'team_id,user_id', ignoreDuplicates: true }));
+      const whole = {
+        id: production, name: `Split team night ${tag}`, version: 2, updatedAt: '2026-12-01T10:00:00.000Z',
+        graphics: [{ id: 'pool-1', name: strap.name, type: 'lower-third', layer: 20, template: strap.template }],
+        cues: [{ id: 'cue-1', sourceId: 'pool-1', label: 'Strap', values: {} }],
+      };
+      must(await admin.from('team_productions').insert({ id: production, team_id: team, doc: whole }));
+      // Split it, as a page built for 0126 does: the design stored apart, the entry naming it.
+      must(await admin.from('team_production_designs').insert({ production_id: production, name: `e2e-${tag}`, body: strap.template, bytes: 1 }));
+      const { template: _t, ...strapEntry } = whole.graphics[0];
+      const splitEntry = { ...strapEntry, designRef: `e2e-${tag}` };
+      const split = must(await admin.from('team_productions').update({ doc: { ...whole, graphics: [splitEntry] } }).eq('id', production).select('updated_at, doc_form').single()) as { updated_at: string; doc_form: number | null };
+      expect(split.doc_form).toBe(1);
+      await setSwitch('team_designs', true);
+
+      const sent = await fetch(`${origin}/api/me/graphic-sets`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-noacg-operation': randomUUID() },
+        body: JSON.stringify({ graphics: [score], production: { name: production } }),
+      });
+      expect(sent.status, await sent.clone().text()).toBe(201);
+      const answer = (await sent.json()) as { graphics: Array<{ id: string }>; production: { id: string; name: string; added?: boolean } };
+      delivered = answer.graphics[0].id;
+      expect(answer.production).toMatchObject({ id: production, name: whole.name, added: true });
+
+      const row = must(await admin.from('team_productions').select('doc, doc_form, updated_at, updated_by').eq('id', production).single()) as {
+        doc: { graphics: Array<Record<string, unknown>>; cues: Array<{ id: string; sourceId: string }>; name: string }; doc_form: number | null; updated_at: string; updated_by: string;
+      };
+      expect(row.doc_form, 'still split').toBe(1);
+      expect(row.updated_by).toBe(user);
+      expect(Date.parse(row.updated_at)).toBeGreaterThan(Date.parse(split.updated_at));
+      expect(row.doc.graphics[0]).toEqual(splitEntry);
+      const entry = row.doc.graphics[1];
+      expect(entry).toMatchObject({ graphicId: delivered, layer: 21 });
+      expect('template' in entry, 'a split record carries no design').toBe(false);
+      expect(typeof entry.designRef).toBe('string');
+      expect(row.doc.cues.map((c) => c.sourceId)).toEqual(['pool-1', entry.id]);
+      const design = must(await admin.from('team_production_designs').select('body').eq('production_id', production).eq('name', entry.designRef as string).single()) as { body: { name?: string } };
+      expect(design.body.name).toBe(score.name);
+      expect(must(await admin.from('documents').select('id').eq('id', production)), 'no personal row').toEqual([]);
+    } finally {
+      await setSwitch('team_designs', false).catch(() => undefined);
+      await admin.from('teams').delete().eq('id', team);
+      if (delivered) await admin.from('documents').delete().eq('id', delivered);
+      await wipeE2EKeys(page, name).catch(() => undefined);
+    }
+  });
+});

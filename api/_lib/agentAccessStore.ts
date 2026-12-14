@@ -16,6 +16,7 @@
 // The service key never meets the browser: this module is under api/ and the key it reads has
 // no VITE_ fallback (the same reasoning adminAuth.ts records).
 
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from './me/deliveryReceipt.js';
 import type { GraphicDocBase, GraphicOrigin } from '../../src/model/graphicDoc.js';
@@ -137,7 +138,9 @@ export interface AgentAccessStore {
    *  as `deliverIntoProduction`, the record written through the team's compare-and-swap with the
    *  caller as its author, over the token (`expected`) the caller read. Throws `ProductionMoved`
    *  when the token moved, `ProductionMissing` when the record is gone, `NotTeamMember` when the
-   *  caller is not in its team (or may not save), and `TeamRecordSplit` for a split record. */
+   *  caller is not in its team (or may not save), and `TeamRecordUnwritable` for a record the
+   *  database cannot add to (a form it does not know, or a split record while its designs are
+   *  off). A split record (0126) takes the add too: migration 0147 stores each new design apart. */
   deliverIntoTeamProduction(set: NewGraphicSet & { into: ProductionInsert }): Promise<GraphicSetOutcome>;
   /** Save a NEW VERSION of one of the caller's library graphics (migration 0145,
    *  `agent_replace_graphic`): its design replaced in place, and the copies of it in the caller's own
@@ -195,8 +198,6 @@ export interface ProductionMatches {
 export interface StoredTeamProduction extends StoredProduction {
   /** The row's compare-and-swap token (`updated_at`), as the database answered it. */
   token: string;
-  /** The record keeps its designs apart (migration 0126); an add does not write those yet. */
-  split: boolean;
 }
 
 /** What an add appends to a stored production, and the stamps it builds over and writes. */
@@ -216,8 +217,9 @@ export class ProductionMoved extends Error {}
 export class ProductionMissing extends Error {}
 /** The caller is not in the team that holds the production, or may not save there. */
 export class NotTeamMember extends Error {}
-/** A team record that keeps its designs apart (0126): an add does not write those yet. */
-export class TeamRecordSplit extends Error {}
+/** A team record the database cannot add to (NC422): a form it does not know, or a split record
+ *  (0126) while its designs are off. The studio's own save can still write it. */
+export class TeamRecordUnwritable extends Error {}
 
 /** A set of library records, ids already minted, in the order they were sent. */
 export interface NewGraphicSet {
@@ -343,7 +345,7 @@ async function deliverIntoRpc(fn: 'agent_deliver_into_production' | 'agent_deliv
     if (error.code === 'NC409') throw new ProductionMoved(error.message);
     if (error.code === 'NC404') throw new ProductionMissing(error.message);
     if (error.code === 'NC403') throw new NotTeamMember(error.message);
-    if (error.code === 'NC422') throw new TeamRecordSplit(error.message);
+    if (error.code === 'NC422') throw new TeamRecordUnwritable(error.message);
     throw new Error(error.message);
   }
   const answer = (data ?? {}) as { outcome?: string; ids?: unknown; production?: unknown; added?: unknown };
@@ -685,16 +687,16 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
     async readTeamProduction(userId, id) {
       if (!isUuid(id)) return null;
       const db = await serviceRoleDb();
-      const { data, error } = await db.from('team_productions').select('id, team_id, doc, updated_at, doc_form').eq('id', id).maybeSingle();
+      const { data, error } = await db.from('team_productions').select('id, team_id, doc, updated_at').eq('id', id).maybeSingle();
       if (error) throw new Error(error.message);
-      const row = data as { id: string; team_id: string; doc: unknown; updated_at: string; doc_form: number | null } | null;
+      const row = data as { id: string; team_id: string; doc: unknown; updated_at: string } | null;
       if (!row || !row.doc || typeof row.doc !== 'object' || Array.isArray(row.doc)) return null;
       const member = await db.from('team_members').select('team_id').eq('team_id', row.team_id).eq('user_id', userId).maybeSingle();
       if (member.error) throw new Error(member.error.message);
       if (!member.data) return null;
       const body = row.doc as Record<string, unknown>;
       // The token stays the text the database answered: a Date would drop its microseconds.
-      return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at, split: row.doc_form != null };
+      return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at };
     },
     async deliverIntoTeamProduction(set) {
       return deliverIntoRpc('agent_deliver_into_team_production', set, set.into);
@@ -782,8 +784,9 @@ export interface MemoryAgentAccessStore extends AgentAccessStore {
   /** When set, the database has no production function yet (0094 not applied). */
   noProductionFunction: boolean;
   /** Team productions, with the accounts that are members of their team. `body` and `token` are
-   *  the record and its compare-and-swap token; `split` a record that keeps its designs apart. */
-  teamProductions: Array<{ id: string; name: string; members: string[]; body?: DeliveredShow; token?: string; split?: boolean; updatedBy?: string }>;
+   *  the record and its compare-and-swap token; `split` a record that keeps its designs apart
+   *  (0126), its designs in `designs` by name; `unwritable` one the database will not add to. */
+  teamProductions: Array<{ id: string; name: string; members: string[]; body?: DeliveredShow; token?: string; split?: boolean; designs?: Record<string, unknown>; unwritable?: boolean; updatedBy?: string }>;
   /** Accounts suspended: the team save refuses them as it refuses an outsider. */
   suspended: Set<string>;
   /** When set, the database has no team add function yet (0146 not applied). */
@@ -1029,7 +1032,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     async readTeamProduction(userId, id) {
       const t = store.teamProductions.find((x) => x.id === id && x.members.includes(userId));
       if (!t || !t.body) return null;
-      return { id: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '', split: t.split === true };
+      return { id: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '' };
     },
     async deliverIntoTeamProduction(set) {
       if (store.noTeamAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_team_production');
@@ -1039,7 +1042,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const target = store.teamProductions.find((t) => t.id === into.id);
       if (!target || !target.body) throw new ProductionMissing('no such team production');
       if (!target.members.includes(set.userId) || store.suspended.has(set.userId)) throw new NotTeamMember('not a member of its team');
-      if (target.split) throw new TeamRecordSplit('a split record');
+      if (target.unwritable) throw new TeamRecordUnwritable('a record the database cannot add to');
       if (store.movesBeforeAdd > 0) {
         // A teammate saved in between: the token moves on, and this add writes nothing.
         store.movesBeforeAdd -= 1;
@@ -1051,7 +1054,17 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       if (made.outcome !== 'created') return made;
       const body = target.body as unknown as Record<string, unknown>;
       const cues = Array.isArray(body.cues) ? body.cues : [];
-      body.graphics = [...(Array.isArray(body.graphics) ? body.graphics : []), ...into.graphics];
+      // A split record stores each new design apart, the entry naming it (0147). The names here are
+      // opaque: the database names a design by the sha-256 of its jsonb text, which this does not copy.
+      const entries = target.split
+        ? into.graphics.map((g) => {
+            const { template, ...rest } = g as unknown as Record<string, unknown>;
+            const name = createHash('sha256').update(JSON.stringify(template)).digest('hex');
+            target.designs = { ...target.designs, [name]: structuredCopy(template) };
+            return { ...rest, designRef: name } as unknown as DeliveredPoolEntry;
+          })
+        : into.graphics;
+      body.graphics = [...(Array.isArray(body.graphics) ? body.graphics : []), ...entries];
       body.cues = into.first ? [...into.cues, ...cues] : [...cues, ...into.cues];
       body.updatedAt = into.updatedAt;
       target.token = new Date(Date.parse(target.token ?? store.now()) + 1).toISOString();

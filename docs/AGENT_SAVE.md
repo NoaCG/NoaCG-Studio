@@ -478,8 +478,13 @@ with the caller as its author, over the row's token as read; a teammate's save i
 token and the add is built again (three tries, then 503, never an overwrite). To someone outside
 its team it is no production of theirs, as in the studio, which neither lists nor opens it for them:
 its id is answered as an unknown id, and its name finds nothing. Refused with nothing written as
-well: a suspended account (403), and a record that keeps its designs apart (0126's split form: 400,
-add in the studio).
+well: a suspended account (403), and a record the database cannot add to (400, add in the studio):
+a form it does not know, or a split record while the designs switch is off.
+
+A record that keeps its designs apart (0126's split form) takes the same add (#3545, migration
+0147): each new graphic's design is stored once under its content name (`team_designs_put`), its
+pool entry names it with `designRef` in place of `template`, and the record is written through
+the split save (`team_production_store`), in the same transaction and under the same refusals.
 
 ```
  -> POST /api/me/graphic-sets { graphics: [...], production: { name: <existing name or id>, layers?, cues?, first?: true } }
