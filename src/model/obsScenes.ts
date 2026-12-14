@@ -32,6 +32,16 @@ export function sceneScopeDigest(graphics: Iterable<string>): string {
   return contentHash([...new Set(graphics)].sort().join('\n'));
 }
 
+/** Every published scene's scope as one word: what a Ready for Live check saw (#3541). */
+export function scenesDigest(scenes: readonly { id: string; graphics: readonly string[] }[]): string {
+  return contentHash(
+    scenes
+      .map((s) => `${s.id}\t${sceneScopeDigest(s.graphics)}`)
+      .sort()
+      .join('\n'),
+  );
+}
+
 /** A scene graphic's role (AC-8, D4): on demand only when it says so; anything else is base. */
 export function sceneRoleOf(graphic: { sceneRole?: unknown } | undefined): 'base' | 'on-demand' {
   return graphic?.sceneRole === 'on-demand' ? 'on-demand' : 'base';

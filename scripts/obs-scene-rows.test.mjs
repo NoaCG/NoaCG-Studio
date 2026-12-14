@@ -57,6 +57,11 @@ test('#3541: a scene link that missed a scene-only publish reads behind on its r
   assert.equal(behind.state, 'Behind: showing v3');
   const current = rowsOf({ peers: [wire], published: after, publishedScenes: { v: after, list: SCENES } }).rows.find((r) => r.id === 'scA');
   assert.equal(current.state, 'Ready, connected');
+  // A link that loaded before its scene was published, and missed the publish that named it, is
+  // behind: publishing again is not what it needs.
+  const early = readLiveEntry(link('o2', 'scA', { scene: { id: 'scA', known: false, k: sceneScopeDigest([]) } }));
+  assert.equal(rowsOf({ peers: [early], published: after, publishedScenes: { v: after, list } }).rows.find((r) => r.id === 'scA').state, 'Behind: showing v3');
+  assert.equal(rowsOf({ peers: [early] }).rows.find((r) => r.id === 'scA').state, 'Publish to load');
 });
 
 test('M3, M4: each load state and the OBS position, in the panel words', () => {
