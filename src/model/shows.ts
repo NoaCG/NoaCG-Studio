@@ -1089,7 +1089,6 @@ export function clearCueAdjustRow(showId: string, cueId: string, row: AdjustRow)
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);
     if (!isGraphicCue(cue)) return 'This cue is no longer in the production.';
-    if (readAdjust(cue.adjust).status === 'read-only') return ADJUST_READ_ONLY;
     return writeAdjust(cue, rowClearPatch(cue.adjust, row));
   });
 }

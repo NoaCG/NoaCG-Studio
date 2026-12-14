@@ -18,7 +18,7 @@
 //
 // Pure and Node-tested; type imports aside, it imports only ./adjust.ts and the floor table.
 
-import { ownsRow, readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type Zone9 } from '../model/adjust.ts';
+import { rowsOf, readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type Zone9 } from '../model/adjust.ts';
 import { typeFloorFor } from '../model/designRules.ts';
 
 /** A rectangle in a graphic document's px, which is production px: a frame sits at the stage
@@ -114,8 +114,11 @@ export function effectiveAdjust(graphicRaw: unknown, cueRaw: unknown, look?: Loo
   const g = readAdjust(graphicRaw);
   const c = readAdjust(cueRaw);
   const out: EffectiveAdjust = { own: [], readOnly: g.status === 'read-only' || c.status === 'read-only', any: false };
+  // The cue's pivot counts only beside a place or size of its own (issue #3442): earlier builds
+  // stamped one on a cue's first colour too, and a cue that moves with its graphic pivots with it.
+  const cuePlaces = rowsOf(c).place;
   for (const key of MEMBERS) {
-    const fromCue = c.status === 'ok' ? c.record[key] : undefined;
+    const fromCue = c.status === 'ok' && (key !== 'anchor' || cuePlaces) ? c.record[key] : undefined;
     const fromGraphic = g.status === 'ok' ? g.record[key] : undefined;
     const value = fromCue ?? fromGraphic;
     if (value === undefined) continue;
@@ -592,7 +595,7 @@ export interface AdjustScopes {
 }
 
 export function adjustScopes(cueRaw: unknown, onlyThisCue: { place: boolean; style: boolean }): AdjustScopes {
-  const own = { place: ownsRow(cueRaw, 'place'), style: ownsRow(cueRaw, 'style') };
+  const own = rowsOf(readAdjust(cueRaw));
   return { place: own.place || onlyThisCue.place ? 'cue' : 'graphic', style: own.style || onlyThisCue.style ? 'cue' : 'graphic', own };
 }
 

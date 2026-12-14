@@ -1244,7 +1244,7 @@ test('what other cues keep of their own place and size, member by member (issue 
 test('each part of the block decides its own scope: place and size, type and colour (issue #3442)', () => {
   const none = { place: false, style: false };
   const colour = { v: 1, vars: { accent: '#ff0000' } };
-  // A colour picked at a cue's scope stamps the pivot too: an anchor never makes the cue own a place.
+  // Earlier builds stamped a pivot on a cue's first colour too: an anchor never makes the cue own a place.
   assert.deepEqual(A.adjustScopes({ ...colour, anchor: 'bl' }, none), { place: 'graphic', style: 'cue', own: { place: false, style: true } }, 'a cue with only its own colour still moves with its graphic');
   assert.deepEqual(A.adjustScopes({ v: 1, place: 'bl', anchor: 'bl' }, none), { place: 'cue', style: 'graphic', own: { place: true, style: false } }, 'a cue with only its own place still restyles with its graphic');
   assert.deepEqual(A.adjustScopes({ v: 1, scale: 0.9 }, none).place, 'cue', 'a size of its own is place and size');
@@ -1299,6 +1299,11 @@ test('the doors for one part: a place press on the graphic leaves a cue its colo
     assert.deepEqual(read().graphics[0].adjust, { v: 1, place: 'br', anchor: 'bl', x: -2 });
     assert.deepEqual(read().cues[1].adjust, { v: 1, vars: { accent: '#ff0000' }, anchor: 'bl' }, 'the cue keeps its colour');
     assert.equal(eff(read().graphics[0].adjust, read().cues[1].adjust).place, 'br', 'and moves with the graphic');
+    // And pivots with it: its leftover pivot from an earlier build counts only beside a place of its own.
+    shows.setGraphicAdjust(show.id, g.id, { anchor: 'mc' });
+    assert.equal(eff(read().graphics[0].adjust, read().cues[1].adjust).anchor, 'mc');
+    assert.equal(eff(read().graphics[0].adjust, read().cues[1].adjust).own.includes('anchor'), false);
+    assert.equal(eff(read().graphics[0].adjust, { v: 1, place: 'tl', anchor: 'tl' }).anchor, 'tl', 'a cue that places itself keeps its own pivot');
 
     // A cue with both: Use for all on its place moves the place; its colour stays its own.
     shows.setCueAdjust(show.id, c1.id, { place: 'tl', vars: { accent: '#00aaff' } });

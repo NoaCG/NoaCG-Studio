@@ -209,20 +209,23 @@ export function promotedMembers(graphicRaw: unknown, cueRaw: unknown, row?: Adju
  *  place and size, but it never makes a cue own them: it is the pivot, stamped on a first write. */
 export type AdjustRow = 'place' | 'style';
 
-const ROW_MEMBERS = {
+export const ADJUST_ROWS: readonly AdjustRow[] = ['place', 'style'];
+
+const ROW_MEMBERS: Record<AdjustRow, readonly (keyof Omit<AdjustRecord, 'v'>)[]> = {
   place: ['place', 'x', 'y', 'scale', 'anchor'],
   style: ['vars', 'font', 'keepStyle'],
-} as const;
-const OWNING_PLACE = ['place', 'x', 'y', 'scale'] as const;
+};
 
-/** A record holds a row of its own. A later version's record holds whatever it holds, so both. */
-export function ownsRow(raw: unknown, row: AdjustRow): boolean {
-  const read = readAdjust(raw);
-  if (read.status === 'read-only') return true;
-  if (read.status !== 'ok') return false;
-  const members: readonly string[] = row === 'place' ? OWNING_PLACE : ROW_MEMBERS.style;
-  return members.some((k) => read.record[k as keyof AdjustRecord] !== undefined);
+/** The rows a read record holds of its own. A later version's record holds whatever it holds. */
+export function rowsOf(read: AdjustRead): Record<AdjustRow, boolean> {
+  if (read.status === 'read-only') return { place: true, style: true };
+  if (read.status !== 'ok') return { place: false, style: false };
+  const holds = (row: AdjustRow) => ROW_MEMBERS[row].some((k) => k !== 'anchor' && read.record[k] !== undefined);
+  return { place: holds('place'), style: holds('style') };
 }
+
+/** A record holds a row of its own. */
+export const ownsRow = (raw: unknown, row: AdjustRow): boolean => rowsOf(readAdjust(raw))[row];
 
 /** The patch that takes one row out of a record and leaves the other: the anchor goes with place
  *  and size, and with the style too when nothing of place and size is left for it to pivot. */

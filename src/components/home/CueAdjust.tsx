@@ -131,9 +131,9 @@ export default function CueAdjust({
   const styleSum = style ? styleWords(eff.vars, eff.font, style.bundled) : '';
   // One part's scope differs from the other's: the summary names each with its own.
   const summary =
-    scopes.style === scopes.place || !styleSum
+    scopes.style === scopes.place || (!styleSum && !scopes.own.style)
       ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}`
-      : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum}`;
+      : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}`;
   const scopeRow = (row: AdjustRow) =>
     cueCount > 1 && <ScopeRow row={row} scopes={scopes} cueCount={cueCount} graphicName={graphicName} locked={locked} setOnlyThisCue={setOnlyThisCue} promote={promote} stop={stop} />;
   // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause:
