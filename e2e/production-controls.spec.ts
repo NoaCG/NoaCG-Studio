@@ -1784,6 +1784,65 @@ test.describe('the control area is the one scroller', () => {
     }
   });
 
+  // #3428: a number field's stepper is − value + on ONE row at a text input's height. Drawn as two
+  // 40px buttons beside their own box it stood taller than the fields around it, and the room on
+  // the playout dashboard is what the operator needs most during a live show.
+  test('a timer\'s Minutes and Seconds steppers take no more height than two text inputs', async ({ page }) => {
+    await bootstrapGraphic(page, { name: 'House Countdown' });
+    // The catalog countdown carries one length field; a timer made elsewhere carries Minutes AND
+    // Seconds. Give this one both, the way its definition would say it.
+    await page.evaluate(async () => {
+      const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+      const { template } = useTemplateStore.getState();
+      const one = /\{[^{}]*"title":\s*"Timer \(minutes\)"[^{}]*\}/;
+      if (!one.test(template.html)) throw new Error('the countdown definition changed shape');
+      const html = template.html.replace(one, (entry) =>
+        `${entry.replace('Timer (minutes)', 'Minutes')}, { "field": "f2", "ftype": "number", "title": "Seconds", "value": "30" }`,
+      );
+      useTemplateStore.getState().applyTemplate({ ...template, html }, { resetSampleData: true });
+    });
+    await productionFor(page, 'Timer Night');
+    const editor = page.getByTestId('cue-editor');
+    const minutes = editor.getByRole('spinbutton', { name: /Minutes/ });
+    const seconds = editor.getByRole('spinbutton', { name: /Seconds/ });
+    await expect(minutes).toHaveValue('3');
+    await expect(seconds).toHaveValue('30');
+
+    // The timer's own text field, beside the steppers: the height they must not exceed.
+    const text = await editor.locator('.field-row', { hasText: 'Label' }).getByRole('textbox').boundingBox();
+    expect(text, 'a text input to measure against').not.toBeNull();
+    const steppers = await editor.locator('.ctl-stepper').evaluateAll((groups) =>
+      groups.map((g) => {
+        const box = g.getBoundingClientRect();
+        // The value and both buttons sit INSIDE the group's height: one row, not a stack.
+        const inside = [...g.children].every((c) => {
+          const r = c.getBoundingClientRect();
+          return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+        });
+        return { height: box.height, kids: g.children.length, inside };
+      }),
+    );
+    expect(steppers).toHaveLength(2);
+    for (const s of steppers) {
+      expect(s.kids, 'the value and its − and +').toBe(3);
+      expect(s.inside, 'the − and + share the value\'s row').toBe(true);
+      expect(s.height, 'a stepper is a text input high').toBeLessThanOrEqual(text!.height + 0.5);
+    }
+    expect(steppers[0].height + steppers[1].height).toBeLessThanOrEqual(2 * text!.height + 1);
+
+    // Pressing and typing work as before: + and − bump by one, the arrow keys step the box.
+    const stepper = (name: RegExp) => editor.locator('.ctl-stepper').filter({ has: page.getByRole('spinbutton', { name }) });
+    await stepper(/Seconds/).getByRole('button', { name: '+', exact: true }).click();
+    await expect(seconds).toHaveValue('31');
+    await stepper(/Minutes/).getByRole('button', { name: '−', exact: true }).click();
+    await expect(minutes).toHaveValue('2');
+    await seconds.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(seconds).toHaveValue('32');
+    await seconds.fill('45');
+    await expect(seconds).toHaveValue('45');
+  });
+
   /**
    * THE VERB BLOCK IS TWO COLUMNS WIDE, AND PACKED RATHER THAN SPREAD.
    *

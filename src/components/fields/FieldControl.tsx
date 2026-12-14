@@ -39,7 +39,9 @@ export interface FieldControlProps {
   onEmpty?: () => void;
 }
 
-/** Numbers: −/+ steppers around the value, clamped to the descriptor's bounds. */
+/** Numbers: −/+ steppers around the value, clamped to the descriptor's bounds. The three are ONE
+ *  framed box at a text input's height (#3428): on the playout dashboard a stepper drawn as two
+ *  square buttons beside its own box stood taller than the text fields around it. */
 function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: FieldControlProps) {
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
@@ -57,25 +59,27 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
 
   return (
     <div className="row">
-      <button className="ctl-step" title="Down" onClick={() => bump(-1)}>−</button>
-      <input
-        className="ctl-num"
-        type="number"
-        aria-label={d.label}
-        min={d.min}
-        max={d.max}
-        step={d.step}
-        value={draft ?? String(value)}
-        data-testid={testId}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const n = Number(e.target.value);
-          if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
-          else onEmpty?.();
-        }}
-        onBlur={() => setDraft(null)} // an unparsable draft falls back to the committed value
-      />
-      <button className="ctl-step" title="Up" onClick={() => bump(1)}>+</button>
+      <div className="ctl-stepper">
+        <button className="ctl-step" title="Down" onClick={() => bump(-1)}>−</button>
+        <input
+          className="ctl-num"
+          type="number"
+          aria-label={d.label}
+          min={d.min}
+          max={d.max}
+          step={d.step}
+          value={draft ?? String(value)}
+          data-testid={testId}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = Number(e.target.value);
+            if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
+            else onEmpty?.();
+          }}
+          onBlur={() => setDraft(null)} // an unparsable draft falls back to the committed value
+        />
+        <button className="ctl-step" title="Up" onClick={() => bump(1)}>+</button>
+      </div>
       {d.step == null && (
         // SAID OUT LOUD, not left to a tooltip. Styled like the value box and sitting right
         // beside it, this read as a second score on a match board - two identical number boxes,
