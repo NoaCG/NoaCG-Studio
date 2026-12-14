@@ -171,7 +171,12 @@ function fixtureRepo(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'noacg-reach-imports-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // A git hook running these tests exports its own repository; the fixture is a repository of its own.
-  for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete process.env[name];
+  for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
+    if (!(name in process.env)) continue;
+    const saved = process.env[name];
+    delete process.env[name];
+    t.after(() => { process.env[name] = saved; });
+  }
   const git = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true });
   assert.equal(git('init', '-q').status, 0);
   for (const [path, text, tracked] of files) {
@@ -200,6 +205,13 @@ const REPO = [
   ['dynamic.mjs', "const { store } = await import('./api/_lib/agentAccessStore.ts');\nstore();\n", false],
   ['required.cjs', "const { store } = require(\n  './api/_lib/agentAccessStore'\n);\n", false],
   ['harmless.mts', "import { twice } from './src/harmless';\nimport type { Store } from './api/_lib/agentAccessStore.js';\nconsole.log(twice(2));\n", false],
+  ['no-semicolons.mts', "export type Opts = {\n  n: number\n}\nimport { store } from './api/_lib/agentAccessStore.js'\nstore()\n", false],
+  ['template.mjs', "const { store } = await import(`./api/_lib/agentAccessStore.ts`);\n", false],
+  ['dotenv-entry.mts', "import 'dotenv/config';\nimport handler from './api/_lib/handler.js';\nawait handler();\n", false],
+  ['api/_lib/mentions.ts', `// Reads ${KEY}; never through dotenv or loadEnvFile.\nexport const key = () => process.env.${KEY};\n`, true],
+  ['mentions.mts', "import { key } from './api/_lib/mentions.js';\nkey();\n", false],
+  ['api/_lib/browser-first.ts', `export const c = () => [process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL, process.env.${KEY}];\n`, true],
+  ['browser-first.mts', "import { c } from './api/_lib/browser-first.js';\nc();\n", false],
   ['reloads.mts', "import handler from './api/_lib/handler.js';\nimport { loadEnvFile } from './api/_lib/env-loader.js';\nloadEnvFile(process.argv[2]);\nawait handler();\n", false],
 ];
 const LOCAL_STACK = 'SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=local-key';
@@ -224,6 +236,14 @@ test('a one-off that imports a tracked store reading the admin key is refused, u
     // An imported file that loads an env file can put the key back after any local value or unset.
     `${LOCAL_STACK} npx tsx reloads.mts`,
     `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx reloads.mts`,
+    `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx dotenv-entry.mts`,
+    // A local address passed as an argument is the program's, not the environment's.
+    'npx tsx oneoff.mts SUPABASE_URL=http://127.0.0.1:54321',
+    // Code that takes the browser's variable first still reaches the hosted one.
+    `${LOCAL_STACK} npx tsx browser-first.mts`,
+    // An import after a type without semicolons, and a template-literal dynamic import, are followed.
+    'npx tsx no-semicolons.mts',
+    'node template.mjs',
   ]) {
     assert.equal(run(command).status, 2, command);
   }
@@ -231,8 +251,11 @@ test('a one-off that imports a tracked store reading the admin key is refused, u
     `${LOCAL_STACK} npx tsx oneoff.mts`,
     `SUPABASE_URL=http://127.0.0.1:54321 ${KEY}=local-key npx tsx oneoff.mts`,
     `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx oneoff.mts`,
+    `${LOCAL_STACK} VITE_SUPABASE_URL=http://127.0.0.1:54321 npx tsx browser-first.mts`,
     // Harmless tracked code, and a type-only import of the store, which never runs.
     'npx tsx harmless.mts',
+    // Naming an env-file loader in a comment is not loading one, so the unset still holds.
+    `env -u ${KEY} -u SUPABASE_SECRET_KEY -u ${TOKEN} npx tsx mentions.mts`,
     // A tracked script was reviewed, as before.
     'npx tsx scripts/tracked-check.mts',
   ]) {
@@ -247,7 +270,9 @@ test('a one-off whose imports go past the bound is refused rather than guessed a
   const saved = { ...IMPORT_LIMITS };
   t.after(() => Object.assign(IMPORT_LIMITS, saved));
   assert.equal(productionReachRefusal('node deep.mjs', { env: HOSTED, cwd: dir }), null, 'within the bound, harmless code runs');
-  for (const limits of [{ files: 3, depth: 60 }, { files: 2000, depth: 3 }]) {
+  Object.assign(IMPORT_LIMITS, { files: 2000, depth: 5 });
+  assert.equal(productionReachRefusal('node deep.mjs', { env: HOSTED, cwd: dir }), null, 'a graph exactly as deep as the bound was read whole');
+  for (const limits of [{ files: 3, depth: 60 }, { files: 2000, depth: 4 }]) {
     Object.assign(IMPORT_LIMITS, limits);
     assert.match(productionReachRefusal('node deep.mjs', { env: HOSTED, cwd: dir }) ?? '', /could not be checked/, JSON.stringify(limits));
     assert.equal(productionReachRefusal('node scripts/deep.mjs', { env: HOSTED, cwd: dir }), null, JSON.stringify(limits));
