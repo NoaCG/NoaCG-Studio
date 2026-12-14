@@ -1,4 +1,4 @@
-// guards: src/output/reload.ts, src/output/prepare.ts, src/control/outputRecovery.ts
+// guards: src/output/reload.ts, src/output/prepare.ts, src/output/payloadReader.ts, src/control/outputRecovery.ts
 //
 // A TAKE AT THE MOMENT AN OUTPUT RELOADS IS NEVER LOST (issue #757). Prepare for Live and a new
 // renderer build reload the output page once nothing is on air, after probing its own URL. A Take
@@ -226,4 +226,41 @@ test('a version other than the one held is prepared at once; a re-check of the h
   assert.deepEqual(preparer.version(), { n: 1, h: 'aaaa' });
   // Its turn comes once the spacing has passed (the timer it set fires on the real clock).
   clock += 15_000;
+});
+
+test('Prepare for Live: a payload read the server never answers ends at its bound, and the next request runs (#1063)', async () => {
+  const { readerMain } = await import('../src/output/payloadReader.ts');
+  // The worker's read, over a server that connects and never answers: only its bound ends it.
+  const pending = new Map();
+  const scope = { onmessage: null, postMessage: (m) => pending.get(m.id)?.(m) };
+  globalThis.self = scope;
+  let serverAnswers = false;
+  globalThis.fetch = (url, init) =>
+    new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+      if (serverAnswers) resolve({ ok: true, status: 200, json: async () => ({ output: PAYLOAD }) });
+    });
+  readerMain();
+  let id = 0;
+  const read = () => new Promise((resolve) => {
+    id += 1;
+    pending.set(id, resolve);
+    scope.onmessage({ data: { id, url: 'http://x', key: 'k', slug: 's', firstByteMs: 30 } });
+  });
+  let resolves = 0;
+  const { preparer, reports } = wholePage({
+    resolve: async () => {
+      resolves += 1;
+      const answer = await read();
+      return answer.ok ? answer.output : null;
+    },
+  });
+  preparer.request({ id: 'p1' });
+  await until(() => resolves === 1);
+  await new Promise((r) => setTimeout(r, 100));
+  // The server answers again: the next request is not queued behind the first.
+  serverAnswers = true;
+  preparer.request({ id: 'p2' });
+  await until(() => resolves === 2);
+  await until(() => reports.at(-1)?.id === 'p2' && reports.at(-1).s === 'waiting');
 });
