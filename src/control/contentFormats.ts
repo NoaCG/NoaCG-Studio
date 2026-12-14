@@ -209,6 +209,12 @@ const listSeparators = (adapter: ListAdapter): [string, string][] =>
 export const splitBy = (adapter: ListAdapter, cell: string): string | undefined =>
   listSeparators(adapter).find(([separator]) => cell.includes(separator))?.[1];
 
+/** The separator the cell at `index` of a row holds that would split it on air. A schedule board
+ *  splits a line at its first "|" only, so only the time (the first cell) counts: a programme may
+ *  hold one, as `scheduleRow` reads a pasted or Sheets row. */
+export const rowCellSplitBy = (adapter: ListAdapter, cell: string, index: number): string | undefined =>
+  adapter === 'schedule' && index > 0 ? undefined : splitBy(adapter, cell);
+
 /** What to correct when `subject` (a cell, an item, a column) would split on air. */
 export const splitProblem = (subject: string, separator: string): string => `${subject} holds ${separator}, which the list reads as a new cell`;
 
