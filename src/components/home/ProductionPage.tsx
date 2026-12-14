@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { PanelBoundary } from '../PanelBoundary';
 import { joinedScenes, obsScenesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
 import { EMPTY_WATCH, forgetScene, loadedScenes, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { airMark, holdJoin, takeJoined, type HeldJoin } from '../../control/sceneJoin';
@@ -499,6 +500,7 @@ const BRIDGE_IO: BridgeWatchIo = {
  */
 /** A production with no folders, as one stable empty list. */
 const NO_FOLDERS: readonly ShowFolder[] = [];
+const DIALOG_FAULT = 'This dialog stopped working.';
 /** A hardware panel runs every panel verb here (docs/work-specs/hardware-panel-control/spec.md D5). */
 const PRODUCTION_PANEL_VERBS: ReadonlySet<PanelVerb> = new Set<PanelVerb>(PANEL_VERBS);
 /** The clip clock as a panel counts it, read at a publish: the store's times are the page's
@@ -5401,10 +5403,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     );
   }
 
+  // A panel that fails clears when it is given something else to show (components/PanelBoundary).
+  const faultKey = editingCue?.id ?? selectedFolder?.id ?? null;
   return withTeamEdits(
     <ProductionShell
       show={show}
-      data={<DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} />}
+      data={<PanelBoundary name="data-indicator"><DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} /></PanelBoundary>}
       status={
         <>
           <PlayoutStatusControl
@@ -5416,6 +5420,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             ready={readySummary}
             diagnostics={vmixOn ? 0 : serverOwnership.unidentified.length}
           >
+            <PanelBoundary name="status">
             <PanelProblems checks={problemChecks} />
             {sub && productionNote}
             {started && (
@@ -5506,6 +5511,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 </button>
               )}
             </DueActions>
+            </PanelBoundary>
           </PlayoutStatusControl>
           <span className="pd-action-slot" data-testid="playout-action-slot">
             {headerAction && (
@@ -5535,7 +5541,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       allOutClearing={clearing}
       panel={panel}
       onPanel={() => setPanelOpen(true)}
-      panelDialog={panelOpen && <PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} />}
+      panelDialog={panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onPlayoutSettings={() => setPlayoutSettingsOpen(true)}
       onNormalize={casparOn ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -5570,6 +5576,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       onTab={() => navigate({ view: 'production', id: show.id })}
     >
       {sub === 'data' && (
+        <PanelBoundary name="data">
         <AccountAuthoringGate>
         <ProductionDataWorkspace
           show={show}
@@ -5582,8 +5589,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
         />
         </AccountAuthoringGate>
+        </PanelBoundary>
       )}
       {sub === 'audience' && (
+        <PanelBoundary name="audience">
         <AccountAuthoringGate>
           <ProductionAudienceWorkspace
             show={show}
@@ -5601,6 +5610,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             }}
           />
         </AccountAuthoringGate>
+        </PanelBoundary>
       )}
       {/* THE PLAYOUT SURFACE STAYS MOUNTED behind a sub-page, hidden rather than unmounted.
           Unmounting it destroyed the PROGRAM monitor's iframes, so a trip to Data or Audience
@@ -5632,6 +5642,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           }}
         />
         <div className="pd-stagehead">
+        <PanelBoundary name="monitors">
         <PlayoutMonitors
           // Server media goes through NoaCG Bridge whether or not the production is started, so
           // with a clip up the monitor is showing air even offline (studio-day-playout D16).
@@ -5713,6 +5724,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             ) : null
           }
         />
+        </PanelBoundary>
 
         {/* THE VERB COLUMN: the verbs, and under them the clip clock while a server clip is on
             air (docs/CLIP_PLAYBACK_PLAN.md §6.4). The clock takes only the height the column has
@@ -5889,6 +5901,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             actions, the controls panel and the activity log - and only this box scrolls, so
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
+        <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook
             look={panelLook}
@@ -5966,9 +5979,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               /></AccountAuthoringGate>
             );
           })()}
+        </PanelBoundary>
 
-        {liveFirst && liveBlock}
+        {liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
+        <PanelBoundary name="editor" resetKey={faultKey}>
         {/* The editor. It edits the PREVIEW cue by default and says so; the switch points it at
             the cue already on air on that layer, where ✎ Update pushes edits live. */}
         {editingCue && poolGraphic && (
@@ -6236,12 +6251,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         )}
 
         {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={routeColor(show.rundownColors, selectedPlayoutItem && !selectedVmix ? throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem) : undefined)} />}
-        {!liveFirst && liveBlock}
+        </PanelBoundary>
+        {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        <ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} />
+        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} /></PanelBoundary>
         </div>
       </section>
 
+      <PanelBoundary name="rundown">
       <CueRundown
         loadingGraphics={loadingGraphics}
         offOutputs={offOutputs}
@@ -6326,9 +6343,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         refreshing={refreshingRundown}
         setShows={setShows}
       />
+      </PanelBoundary>
       </>)}
-      {exportOpen && <ProductionExportDialog show={show} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <PanelBoundary name="dialog" note={DIALOG_FAULT}><ProductionExportDialog show={show} onClose={() => setExportOpen(false)} /></PanelBoundary>}
       {linksOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <ProductionLinksDialog
           joinUrl={joinUrl}
           interactionHref={routeHash({ view: 'production', id: show.id, sub: 'audience' })}
@@ -6337,8 +6356,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           onCopy={copy}
           onClose={() => setLinksOpen(false)}
         />
+        </PanelBoundary>
       )}
       {normalizeOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <NormalizeAllDialog
           show={show}
           settings={playoutSettings}
@@ -6347,8 +6368,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           setShows={setShows}
           onClose={() => setNormalizeOpen(false)}
         />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <PlayoutSettingsDialog
           show={show}
           setShows={setShows}
@@ -6364,6 +6387,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             setPlayoutIsConfigured(playoutConfigured(loadPlayoutSettings()));
           }}
         />
+        </PanelBoundary>
       )}
     </ProductionShell>,
   );
