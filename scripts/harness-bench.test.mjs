@@ -1142,7 +1142,7 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   const logo = read({ stress: { f0: 'E', f1: 'D', f2: 'dark: a leaf' } }, split);
   assert.deepEqual([logo.stress, logo.stressMap.f2], [{ f0: 'E', f1: 'D', f3: 'dark: a leaf' }, { to: 'f3', by: 'picture', label: 'Logo' }]);
   const nowhere = read({ stress: { f2: 'dark: a leaf' } }, split.slice(0, 3));
-  assert.deepEqual([nowhere.stress, nowhere.stressMap.f2], [{ f2: 'dark: a leaf' }, { to: 'f2', by: 'no image field', label: null }]);
+  assert.deepEqual([nowhere.stress, nowhere.stressMap.f2], [{ f2: 'dark: a leaf' }, { to: 'f2', by: 'no image field', label: 'Room' }]);
   // A package that names its own fields: `f2` is its third field, as coverage reads it.
   const named = read({ stress: { f2: 'dark: a leaf' } }, split.map((d, i) => ({ ...d, key: ['event', 'day', 'room', 'logo'][i] })));
   assert.deepEqual([named.stress, named.stressMap.f2.to], [{ logo: 'dark: a leaf' }, 'logo']);
@@ -1156,8 +1156,11 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   const order = read({ stress: { f1: 'dark: a', f0: 'bright: b' } }, [{ key: 'name', kind: 'text' }, { key: 'day', kind: 'text' }, { key: 'crest', kind: 'image' }, { key: 'badge', kind: 'image' }]);
   assert.deepEqual([order.stress.crest, order.stress.badge], ['bright: b', 'dark: a']);
   // The brief's logo is its own key, never a field's: a field named logo stays free for a moved picture.
-  const own = read({ stress: { logo: 'bright: crest', f0: 'dark: x' } }, [{ key: 'name', kind: 'text' }, { key: 'logo', kind: 'image' }]);
-  assert.deepEqual(own.stressMap.f0, { to: 'logo', by: 'picture', label: null });
+  const own = read({ stress: { f0: 'dark: x', logo: 'bright: crest' } }, [{ key: 'name', kind: 'text' }, { key: 'logo', kind: 'image' }, { key: 'badge', kind: 'image' }]);
+  assert.deepEqual([own.stress.logo, own.stressMap.f0.to], ['bright: crest', 'badge'], 'and never overwrites the brief\'s logo');
+  // A homeless picture never overwrites a value already written under its own key.
+  const venue = read({ stress: { Venue: 'Hall B', room: 'dark: x' } }, [{ key: 'event', label: 'Event', kind: 'text' }, { key: 'room', label: 'Venue', kind: 'text' }]);
+  assert.equal(venue.stress.room, 'Hall B');
 });
 
 /** Cells and judge answers for an exam tally: `rows` [{ h, r, pair }] per brief. */

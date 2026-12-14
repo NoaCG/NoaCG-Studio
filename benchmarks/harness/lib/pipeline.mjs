@@ -98,20 +98,22 @@ export function stressFile({ brief, descriptors, cellDir }) {
     const at = own ? undefined : field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
     // A test picture is never a text: coverage moves it to a free image field (#1435), so the map says so.
     if (at?.kind && at.kind !== 'image' && isPicture(value)) {
-      moving.push([key, value, target, fields.indexOf(at)]);
+      moving.push([key, value, target, fields.indexOf(at), at]);
       continue;
     }
     stress[target] = value;
     if (!own) holding.add(at?.key ?? target);
     stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
   }
-  const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key));
+  const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key) && stress[d.key] === undefined);
   // In field order, as coverage fills them.
-  for (const [key, value, target] of moving.sort((a, b) => a[3] - b[3])) {
+  for (const [key, value, target, , at] of moving.sort((a, b) => a[3] - b[3])) {
     const to = free.shift();
-    // No image field free: kept under the key it came with, which coverage leaves out and names.
-    stress[to?.key ?? target] = value;
-    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: target, by: 'no image field', label: null };
+    // No image field free: kept under the key it came with, which coverage leaves out and names,
+    // unless another value already sits there.
+    if (to) stress[to.key] = value;
+    else if (stress[target] === undefined) stress[target] = value;
+    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: target, by: 'no image field', label: at.label ?? null };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);
