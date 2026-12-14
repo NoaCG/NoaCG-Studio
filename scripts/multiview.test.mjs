@@ -223,15 +223,17 @@ test('the tab reads the published output again when the topic says the stored ve
   const { publishedMoved } = await import('../src/control/multiview.ts');
   const held = { n: 5, h: 'a' };
   // Nothing newer said: no read.
-  assert.equal(publishedMoved([], held), null);
-  assert.equal(publishedMoved([{ ready: { v: { n: 5, h: 'a' } } }, { pub: { n: 4, h: 'z' } }], held), null, 'the same or an older version');
+  assert.deepEqual(publishedMoved([], held), []);
+  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'a' } } }, { pub: { n: 4, h: 'z' } }], held), [], 'the same or an older version');
   // A page's prepare request or newest known version, or an output's READY or the one it prepares.
-  assert.deepEqual(publishedMoved([{ prep: { id: 'r', n: 6, h: 'b' } }], held), { n: 6, h: 'b' });
-  assert.deepEqual(publishedMoved([{ pub: { n: 6, h: 'b' } }], held), { n: 6, h: 'b' });
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'a' }, chg: { s: 'preparing', v: { n: 7, h: 'c' } } } }, { ready: { v: { n: 6, h: 'b' } } }], held), { n: 7, h: 'c' }, 'the newest of all said');
-  // Numbers start again after an unpublish: the same number of another publication is newer.
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'x' } } }], held), { n: 5, h: 'x' });
+  assert.deepEqual(publishedMoved([{ prep: { id: 'r', n: 6, h: 'b' } }], held), ['6:b']);
+  assert.deepEqual(publishedMoved([{ pub: { n: 6, h: 'b' } }, { ready: { v: { n: 6, h: 'b' } } }], held), ['6:b'], 'one key per version');
+  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'a' }, chg: { s: 'preparing', v: { n: 7, h: 'c' } } } }, { ready: { v: { n: 6, h: 'b' } } }], held), ['6:b', '7:c'], 'every version said');
+  // Numbers start again after an unpublish: the same number of another publication is newer, and a
+  // stale entry of the old publication (n 9) does not hide a later publish (n 3) once read for.
+  assert.deepEqual(publishedMoved([{ ready: { v: { n: 5, h: 'x' } } }], held), ['5:x']);
+  assert.deepEqual(publishedMoved([{ pub: { n: 9, h: 'old' } }, { prep: { id: 'r', n: 3, h: 'new' } }], { n: 2, h: 'now' }), ['3:new', '9:old']);
   // Nothing held (a payload without a stamp): any version said.
-  assert.deepEqual(publishedMoved([{ ready: { v: { n: 1, h: 'q' } } }], null), { n: 1, h: 'q' });
-  assert.equal(publishedMoved([{ ready: { v: null } }, {}], held), null);
+  assert.deepEqual(publishedMoved([{ ready: { v: { n: 1, h: 'q' } } }], null), ['1:q']);
+  assert.deepEqual(publishedMoved([{ ready: { v: null } }, {}], held), []);
 });

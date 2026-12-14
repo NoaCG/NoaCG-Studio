@@ -220,6 +220,12 @@ test('a new graphic in a published OBS scene goes out with that scene membership
   // The join a publish runs: only the new graphic, in its scene. Nothing on air elsewhere is taken.
   assert.deepEqual(plan.scenes.before.map((s) => s.graphics), [['Scorebug'], ['Hairline']]);
   assert.deepEqual(joinedScenes(plan.scenes.before, plan.scenes.after), [{ scene: 'scene-a', graphic: 'Join' }]);
+  // A stored entry that is not a scene is left as stored, and a graphic in no scene never lands in it.
+  const odd = await stored();
+  odd.output.scenes.push(null, { name: 'no id', graphics: [] });
+  const mixed = await planAdditive({ ...odd, added: [join, await added('Results')], cues: [] });
+  assert.deepEqual(mixed.output.scenes.slice(1), [null, { name: 'no id', graphics: [] }]);
+  assert.deepEqual(mixed.output.scenes[0].graphics, ['Join', 'Scorebug']);
   // An add outside any scene writes the scenes as stored and joins nothing.
   const plain = await planAdditive({ ...before, added: [await added('Results')], cues: [] });
   assert.equal(plain.output.scenes, before.output.scenes);

@@ -65,15 +65,16 @@ export async function publishNewGraphics(
   const panels = buildPanelSpec({ ...show, graphics: fresh }, library);
   const added: AddedGraphic[] = [];
   for (const [k, g] of fresh.entries()) {
+    const mine = scenes.filter((s) => s.graphics.includes(g.name));
     added.push({
       name: g.name,
       spec: built[k],
       digest: await copyDigest(show, show.graphics.indexOf(g), g.template),
       edited: designEditedAt(g, library),
       panel: panels[k],
-      scenes: scenes.filter((s) => s.graphics.includes(g.name)).map((s) => s.id),
+      scenes: mine.map((s) => s.id),
       onDemand: sceneRoleOf(g) === 'on-demand',
-      sceneOrder: scenes.find((s) => s.graphics.includes(g.name))?.graphics,
+      sceneOrder: mine[0]?.graphics,
     });
   }
   // Every refusal that needs no upload first: a refused add uploads nothing. The stored sounds must be
