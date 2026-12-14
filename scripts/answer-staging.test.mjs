@@ -384,6 +384,18 @@ test('wallRewrite and staleWalls: a reject or an anonymise rebuilds only the car
   swapped.cues[0].values.f2 = 'Second | Ben\nHello | Ana';
   assert.equal(lines([sub(), ben({ anonymize: true })], swapped), 'Hello | Ana\nSecond | Anonymous');
   assert.deepEqual(stale([sub(), ben({ anonymize: true })], swapped), ['q1']);
+  // A retyped card moved past an untouched one: no place is trusted, so Ana's reject takes her words
+  // off and Ben keeps his own card (#3522 review).
+  const movedTidied = structuredClone(tidied);
+  movedTidied.cues[0].values.f2 = 'Second | Ben\nHello, tidied | Ana';
+  assert.equal(lines([sub({ status: 'rejected' }), ben()], movedTidied), 'Second | Ben');
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], movedTidied), 'Hello | Ana');
+  // Two retyped cards swapped: a line is kept only under the name it carries, so a reject never
+  // leaves the rejected answer's words under the other's.
+  const swappedTidied = structuredClone(tidied);
+  swappedTidied.cues[0].values.f2 = 'Second, tidied | Ben\nHello, tidied | Ana';
+  assert.equal(lines([sub({ status: 'rejected' }), ben()], swappedTidied), 'Second | Ben');
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], swappedTidied), 'Hello | Ana');
   const emptied = structuredClone(tidied);
   emptied.cues[0].values.f2 = '\nSecond | Ben';
   assert.equal(lines([sub(), ben({ status: 'rejected' })], emptied), 'Hello | Ana');
