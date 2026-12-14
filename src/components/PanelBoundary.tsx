@@ -10,7 +10,9 @@
 // code. Those already end as notes on the page (a failed send says so); only a render or an effect
 // can blank the screen.
 
-import { Component, useSyncExternalStore, type ErrorInfo, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { storePart } from '../control/storePart';
+import { useStorePart } from './home/useStorePart';
 
 interface Props {
   /** The panel's name: its fault note's test id is `panel-fault-<name>`. */
@@ -25,26 +27,27 @@ interface Props {
 interface State {
   failed: boolean;
   resetKey: unknown;
-  /** Bumped by Try again, so the panel mounts afresh rather than reusing the state that threw. */
-  attempt: number;
 }
 
 export class PanelBoundary extends Component<Props, State> {
-  state: State = { failed: false, resetKey: this.props.resetKey, attempt: 0 };
+  state: State = { failed: false, resetKey: this.props.resetKey };
 
   static getDerivedStateFromError(): Partial<State> {
     return { failed: true };
   }
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
-    return Object.is(props.resetKey, state.resetKey) ? null : { failed: false, resetKey: props.resetKey, attempt: state.attempt + 1 };
+    if (Object.is(props.resetKey, state.resetKey)) return null;
+    // A working panel keeps its state when its key moves; a failed one comes back.
+    return state.failed ? { failed: false, resetKey: props.resetKey } : { resetKey: props.resetKey };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error(`[panel ${this.props.name}] stopped:`, error, info.componentStack);
   }
 
-  private retry = () => this.setState((s) => ({ failed: false, attempt: s.attempt + 1 }));
+  /** The note replaced the panel, so showing it again mounts it afresh. */
+  private retry = () => this.setState({ failed: false });
 
   render(): ReactNode {
     if (this.state.failed) {
@@ -58,39 +61,26 @@ export class PanelBoundary extends Component<Props, State> {
       );
     }
     return (
-      <PanelAttempt key={this.state.attempt}>
+      <>
         {TEST_SEAM && <Tripwire name={this.props.name} />}
         {this.props.children}
-      </PanelAttempt>
+      </>
     );
   }
-}
-
-/** One mount of the panel: a new key mounts its children afresh. */
-function PanelAttempt({ children }: { children?: ReactNode }) {
-  return <>{children}</>;
 }
 
 // ── THE TEST SEAM: a browser spec makes a named panel throw in render (e2e/playout-drills.spec.ts).
 // Only on the dev server and the e2e build; a production build drops it with the rest of the
 // e2e doors (src/app/e2eModules.ts uses the same gate). ──
 const TEST_SEAM = import.meta.env.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__);
-let failing: ReadonlySet<string> = new Set();
-const listeners = new Set<() => void>();
-const subscribe = (run: () => void) => {
-  listeners.add(run);
-  return () => listeners.delete(run);
-};
+const failing = storePart<ReadonlySet<string>>(new Set());
 
 /** Make the named panel throw on its next render (null clears every one). A no-op in production. */
 export function failPanelForTest(name: string | null): void {
-  if (!TEST_SEAM) return;
-  failing = name === null ? new Set() : new Set([...failing, name]);
-  for (const run of [...listeners]) run();
+  if (TEST_SEAM) failing.set((now) => (name === null ? new Set() : new Set([...now, name])));
 }
 
 function Tripwire({ name }: { name: string }) {
-  const armed = useSyncExternalStore(subscribe, () => failing.has(name));
-  if (armed) throw new Error(`test fault in panel ${name}`);
+  if (useStorePart(failing).has(name)) throw new Error(`test fault in panel ${name}`);
   return null;
 }

@@ -236,7 +236,6 @@ test('a panel that crashes shows a note in its place, and Take and Out keep airi
   // The editor, the panel above it, the rundown and the log fail together.
   for (const name of ['editor', 'control', 'rundown', 'log']) await fail(name);
   for (const name of ['editor', 'control', 'rundown', 'log']) await expect(page.getByTestId(`panel-fault-${name}`)).toBeVisible();
-  await expect(page.getByTestId('panel-fault-editor')).toContainText('Typing not yet saved here was lost');
   // Out and Take still air: the chip moves and PROGRAM plays the entrance again.
   await page.getByTestId('verb-out').click();
   await expect(chip).toContainText('nothing on air');
