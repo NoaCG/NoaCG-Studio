@@ -28,6 +28,7 @@ import JSZip from 'jszip';
 import { SVG_TEMPLATES_CARD_URL, SVG_TEMPLATES_URL, TEMPLATE_LIBRARY_ZIP_URL } from '../src/downloads/links';
 import { LIBRARY_DIR, LIBRARY_ZIP, LIBRARY_ZIP_URL, SVG_PACKAGES, isListed, packageZip, packageZipUrl, previewsOf, readLibrary } from '../scripts/svg-files.mjs';
 import { AGENT_PROMPT } from '../scripts/agent-prompt.mjs';
+import { AGENT_ROUTES, NO_INSTALL_LINE } from '../src/docs/agentRoutes';
 
 /** The one inventory, also checked against the live behavior registry and real source assets. */
 interface LibraryEntry { slug: string; preview: string; packages: string[]; states?: { preview: string }[]; guide?: string }
@@ -453,8 +454,13 @@ for (const javaScriptEnabled of [true, false]) {
     await page.goto('/tools#cli');
     const cli = page.getByTestId('download-cli');
     // Playwright's stability wait before a click needs page scripts, so with JavaScript off it
-    // never settles; the click itself is a plain label click either way.
-    const click = { force: !javaScriptEnabled };
+    // never settles, and a forced click can land while the page still moves. There the reader's
+    // other native way is used: arrow keys move between the radios with no page script at all.
+    const pick = async (label: string) => {
+      if (javaScriptEnabled) return cli.getByText(label, { exact: true }).filter({ visible: true }).click();
+      await page.locator('input.agent-pick:checked').focus();
+      await page.keyboard.press('ArrowRight');
+    };
     const only = async (id: string) => {
       for (const other of ['claude', 'codex', 'other']) {
         await expect(cli.getByTestId(`agent-steps-${other}`)).toBeVisible({ visible: other === id });
@@ -462,11 +468,11 @@ for (const javaScriptEnabled of [true, false]) {
     };
     await only('claude');
     await expect(cli.getByText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio')).toBeVisible();
-    await cli.getByTestId('agent-pick-codex').click(click);
+    await pick(AGENT_ROUTES[1].label);
     await only('codex');
     await expect(cli.getByText('codex plugin add noacg@noacg-studio')).toBeVisible();
-    // From a plugin route, one click to the prompt.
-    await cli.getByText('Rather not install anything? Paste a prompt instead.').filter({ visible: true }).click(click);
+    // From a plugin route, one click to the prompt (with the keyboard, the next radio).
+    await pick(NO_INSTALL_LINE);
     await only('other');
     await expect(cli.getByTestId('agent-prompt')).toHaveText(AGENT_PROMPT);
     await expect(cli.getByTestId('cli-needs')).toContainText('Node.js 20 or newer, and Chrome or Edge');
