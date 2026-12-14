@@ -1243,6 +1243,12 @@ async function mintKey(page: Page, origin: string, name: string, scopes?: string
   }
 }
 
+/** A service-role answer's data, or its error thrown. */
+function must<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+}
+
 // ── an add to a team production whose designs are kept apart (#3545, migration 0147) ──────────
 //
 // A team record in 0126's split form names each design with `designRef`, the design stored once in
@@ -1256,10 +1262,6 @@ test.describe('agent add to a split team production (configured)', () => {
   test('a member\'s key adds to a split team record: the design stored apart and named, nothing else moves', async ({ page, baseURL }) => {
     const origin = baseURL!.replace(/\/+$/, '');
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-    const must = <T>(r: { data: T; error: { message: string } | null }): T => {
-      if (r.error) throw new Error(r.error.message);
-      return r.data;
-    };
     const listed = await admin.auth.admin.listUsers({ perPage: 1000 });
     if (listed.error) throw new Error(listed.error.message);
     const user = listed.data.users.find((u) => u.email === E2E_EMAIL)!.id;
