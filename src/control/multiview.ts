@@ -7,7 +7,7 @@
 
 import type { ObsScene } from '../model/obsScenes';
 import type { ObsPosition } from './obsSceneRows';
-import type { ReadyTone } from './readiness';
+import type { HeldVersion, OutputReady, ReadyTone } from './readiness';
 
 /** The Program card's id. Never a scene id: a scene id is a folder id, which never holds a colon. */
 export const PROGRAM_CARD = ':program';
@@ -285,4 +285,27 @@ export function poseClock(): PoseClock {
       return out;
     },
   };
+}
+
+/**
+ * A newer publication than the one the tab drew (#3389): the tab reads the published output at its
+ * resolve only, so a publish made after it, by any page and an additive one included, reaches it
+ * when the live topic says the stored version moved. The newest version an entry reports (an
+ * output's READY version or the one it prepares, a page's newest known or its prepare request) that
+ * is not the one held: a higher number, or the same number of another publication (numbers start
+ * again after an unpublish, #3345). Null: nothing newer is said.
+ */
+export function publishedMoved(
+  entries: readonly { ready?: Pick<OutputReady, 'v' | 'chg'>; pub?: HeldVersion; prep?: HeldVersion }[],
+  held: HeldVersion | null,
+): HeldVersion | null {
+  let best: HeldVersion | null = null;
+  for (const e of entries) {
+    for (const v of [e.ready?.v, e.ready?.chg?.v, e.pub, e.prep]) {
+      if (!v || typeof v.n !== 'number' || typeof v.h !== 'string') continue;
+      if (held && (v.n < held.n || (v.n === held.n && v.h === held.h))) continue;
+      if (!best || v.n > best.n) best = { n: v.n, h: v.h };
+    }
+  }
+  return best;
 }
