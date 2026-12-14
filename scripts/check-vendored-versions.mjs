@@ -112,11 +112,14 @@ const MANUAL_REVIEW = [
     // margin is volume: at $0.031 the credit covers about 610 builds a cycle, so the previous
     // cycle's 719 pushes would not have fit. Whether to rebuild on every landing again is his
     // call; nothing was changed.
+    //
+    // Reviewed by the owner 2026-12-09 (issue #2318): the build cost review is done and billing
+    // is fine. Nothing was changed.
     id: 'vercel-build-cost',
     what:
       "the closed billing cycle's build spend and build count, to answer whether every-landing builds fit the $20 credit",
     whyNoVersion: 'a billing cycle closes on a date, and nothing in git moves when it does',
-    lastReviewed: '2026-10-08',
+    lastReviewed: '2026-12-09',
     intervalDays: 30,
   },
   {

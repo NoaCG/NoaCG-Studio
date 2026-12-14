@@ -50,7 +50,7 @@ const NAMED = [
 ];
 
 test('every named ease equals the bundled GSAP 3.15 bit for bit', () => {
-  assert.equal(gsap.version, '3.15.0');
+  assert.equal(gsap.version, '3.15.1');
   for (const name of NAMED) {
     const ours = ease.easeCurve(name), theirs = gsap.parseEase(name);
     assert.equal(typeof ours, 'function', `${name} is recognized`);
