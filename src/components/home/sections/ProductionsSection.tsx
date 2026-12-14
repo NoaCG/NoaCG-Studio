@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, renameShowChecked, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, type Show } from '../../../model/shows';
+import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
+import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
 import { commitDurableWrites } from '../../../model/durableStore';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
@@ -516,6 +518,13 @@ export default function ProductionsSection({
               // a deleted production left behind.
               if (r.hostedSlug) void unpublishControlShow(r.id).catch(() => undefined);
               deleteShow(r.id);
+              // What this browser kept for its audience goes when the delete is final: now on a
+              // build with no sync, else when the tombstone is purged (audience/localAudience.ts).
+              if (!isBackendConfigured()) void forgetKeptAudience([r.id]).catch(() => undefined);
+              else {
+                const tombstone = loadAllShows().find((s) => s.id === r.id && s.deleted);
+                if (tombstone) noteProductionDeleted(r.id, tombstone.updatedAt);
+              }
               setConfirmDelete(null);
               onChanged();
             }}
