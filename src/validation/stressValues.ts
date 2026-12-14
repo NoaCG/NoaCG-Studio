@@ -89,20 +89,24 @@ function stressNumber(value: string): string {
  *  a design could special-case. */
 const widest = (digits: number) => '1'.padEnd(digits, '8');
 
-/** A list cell that is a number ("42", "4.5", "42%", "$5", "3.5 km"): sign or currency, digits,
- *  decimals, unit. */
-const CELL_NUMBER = /^([-+\u2212]?[$€£¥]?)(\d+)((?:[.,]\d+)?)((?:\s?(?:%|‰|°[CF]?|\p{L}{1,6}\.?))?)$/u;
+/** A list cell that is a number ("42", "4.5", "1,250,000", "42%", "$5", "5 €", "3.5 km"): sign or
+ *  currency, digits (grouped in thousands or not), decimals, unit or currency. An ordinal ("1st",
+ *  "2nd") is a word, not a figure with a unit: "18st" is nothing an operator types. */
+const CELL_NUMBER = /^([-+\u2212]?[$€£¥]?)(\d{1,3}(?:([,.\u00a0 ])\d{3})+(?!\d)|\d+)((?:[.,]\d+)?)((?:\s?(?:%|‰|°[CF]?|[$€£¥]|(?!(?:st|nd|rd|th)$)\p{L}{1,12}\.?))?)$/u;
 
-/** A list cell's number one digit wider, in its own format: the same sign, currency, decimals and
- *  unit, so it is the graphic's number formatting that gets stressed ("42%" to "188%", "4.5" to
- *  "18.8"). Doubled as text ("42 42") it was never a wider number at all. No three-digit floor:
- *  that is the scoreboard calibration for a number FIELD; a list's count or share gets the one
- *  digit the issue asks for. Null when the cell is not a number. */
+/** A list cell's number one digit wider, in its own format: the same sign, currency, grouping,
+ *  decimals and unit, so it is the graphic's number formatting that gets stressed ("42%" to
+ *  "188%", "4.5" to "18.8", "1,250" to "18,888"). Doubled as text ("42 42") it was never a wider
+ *  number at all. No three-digit floor: that is the scoreboard calibration for a number FIELD; a
+ *  list's count or share gets the one digit the issue asks for. Null when the cell is not a
+ *  number. */
 function widenCellNumber(cell: string): string | null {
   const m = CELL_NUMBER.exec(cell.trim());
   if (!m) return null;
-  const [, sign, whole, decimals, unit] = m;
-  return `${sign}${widest(whole.length + 1)}${decimals.replace(/\d/g, '8')}${unit}`;
+  const [, sign, whole, group, decimals, unit] = m;
+  let digits = widest(whole.replace(/\D/g, '').length + 1);
+  if (group) digits = digits.replace(/\B(?=(\d{3})+$)/g, group);
+  return `${sign}${digits}${decimals.replace(/\d/g, '8')}${unit}`;
 }
 
 /** Line-based data (credits, tickers, quiz options, schedules): every line twice as long, so a
@@ -120,16 +124,18 @@ function stressLines(value: string): string {
 
 function stressLine(line: string): string {
   if (!line.trim()) return line;
+  // Markup with nothing after it ("Popcorn |", an option with no value yet): stress what comes
+  // before it and keep the markup once. A line of markup alone stays as it is.
+  const tail = /(?:\s*[|\t])+\s*$/.exec(line)?.[0] ?? '';
+  if (tail) {
+    const body = line.slice(0, -tail.length);
+    return body.replace(/^#\s*/, '').trim() ? `${stressLine(body)}${tail}` : line;
+  }
   const lead = /^(?:#\s*|[^]*[|\t]\s*)/.exec(line)?.[0] ?? '';
   const cell = line.slice(lead.length);
-  if (!cell.trim()) {
-    // Nothing after the markup: stress what comes before it, and keep the markup once.
-    const body = lead.replace(/(?:[\s|]|^#)+$/, '');
-    return body.trim() ? `${stressLine(body)}${lead.slice(body.length)}` : line;
-  }
+  if (!cell.trim()) return line;
   const wider = /[|\t]/.test(lead) ? widenCellNumber(cell) : null;
-  if (wider !== null) return `${lead}${wider}`;
-  return `${lead}${cell} ${cell}`;
+  return wider === null ? `${lead}${cell} ${cell}` : `${lead}${wider}`;
 }
 
 /** The stress data: every text doubled (a name field at least a long real name), every number
