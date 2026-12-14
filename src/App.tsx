@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 // NO OLD-EDITOR IMPORT, on purpose (owner, 2026-09-24). The old code editor (AppShell) was closed
 // then and deleted on 2026-10-17; nothing here may pull an editor shell (and Monaco behind it)
 // into the bundle every visitor downloads except the two surfaces below.
@@ -41,7 +41,11 @@ import StorageHealthNotice from './components/StorageHealthNotice';
 import AccountSaveNotice from './components/AccountSaveNotice';
 
 /** The production page's own fault (components/PanelBoundary): the outputs never depend on this page. */
-const PAGE_FAULT = 'This page stopped working. The outputs keep what is on air.';
+const productionPage = (key: string, page: ReactNode) => (
+  <PanelBoundary key={key} name="production" note="This page stopped working. The outputs keep what is on air.">
+    {page}
+  </PanelBoundary>
+);
 
 /** The page's own query string. Read once: only a document load can change it (the router writes
  *  the HASH, and carries the search along unchanged), so re-parsing it per render was the same
@@ -417,10 +421,10 @@ export default function App() {
     // opening it from Home does; its Data and Audience views keep the same one.
     // A crash in the page's own body ends here, not in a blank studio (#2317): the outputs keep
     // what they hold, and Try again opens the page afresh, as opening it from Home does.
-    : route.view === 'production' ? <PanelBoundary key={route.id} name="production" note={PAGE_FAULT}><ProductionPage id={route.id} sub={route.sub ?? null} /></PanelBoundary>
+    : route.view === 'production' ? productionPage(route.id, <ProductionPage id={route.id} sub={route.sub ?? null} />)
     // THE LIVE DOCK is the same page drawn as a 300 px column (obs-scenes OS6 K1): its own key, so
     // moving between the dock and the full page mounts a fresh session, as a new production does.
-    : route.view === 'dock' && route.id ? <PanelBoundary key={`dock:${route.id}`} name="production" note={PAGE_FAULT}><ProductionPage id={route.id} dock /></PanelBoundary>
+    : route.view === 'dock' && route.id ? productionPage(`dock:${route.id}`, <ProductionPage id={route.id} dock />)
     // THE PERMANENT DOCK LINK, bare `#/dock` (obs-scene-operations AC-9): the production this profile
     // picked for the account. An offline build has no account and no published production, so it
     // keeps landing on the productions list.

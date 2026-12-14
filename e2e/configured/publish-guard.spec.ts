@@ -46,6 +46,7 @@ import { awaitDurableReady, settleDurableWrites } from '../_durable';
 import {
   clearPublishedShows,
   readyOf,
+  receivedOf,
   E2E_TEAMMATE_EMAIL,
   E2E_TEAMMATE_PASSWORD,
   haveCreds,
@@ -869,17 +870,19 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     expect(DB_URL, 'the local stack names its database (configured-stack action)').toMatch(/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost):/);
     /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
     const hold = (lock: string, seconds: number) => {
-      const psql = spawn('psql', [DB_URL, '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const psql = spawn('psql', [DB_URL, '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '';
       let err = '';
       psql.stderr.on('data', (d) => (err += String(d)));
-      const ended = new Promise<void>((resolve) => psql.on('exit', () => resolve()));
+      const exit = new Promise<number | null>((resolve) => psql.on('exit', (code) => resolve(code)));
       const locked = new Promise<void>((resolve, reject) => {
-        psql.stdout.on('data', (d) => String(d).includes('held') && resolve());
-        void ended.then(() => reject(new Error(`psql ended before holding the lock: ${err}`)));
+        psql.stdout.on('data', (d) => (out += String(d)).includes('held') && resolve());
+        void exit.then(() => reject(new Error(`psql ended before holding the lock: ${err}`)));
       });
+      const ended = exit.then((code) => expect(code, `psql held the lock and committed: ${err}`).toBe(0));
       psql.stdin.end(`begin;\n${lock};\nselect 'held';\nselect pg_sleep(${seconds});\ncommit;\n`);
       let done = false;
-      void ended.then(() => (done = true));
+      void exit.then(() => (done = true));
       return { locked, ended, open: () => !done };
     };
 
@@ -889,12 +892,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     const air = await viewers.newPage();
     await air.goto(outputUrl(outputSlug, 'Desk A'));
     await expect.poll(async () => ((await readyOf(air)) as { v?: { n: number } } | null)?.v?.n ?? 0, { timeout: 60_000 }).toBeGreaterThan(0);
-    /** Renderer commands this output has received, on any road. */
-    const received = () =>
-      air.evaluate(() => {
-        const rx = (window as unknown as { __noacgLive: { summary(): { rx: Record<string, number> } } }).__noacgLive.summary().rx;
-        return Object.values(rx).reduce((a, b) => a + b, 0);
-      });
+    const received = () => receivedOf(air);
 
     // The page's own automatic publish, held at the network once it starts.
     let releasePublish = () => {};
@@ -922,6 +920,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     // The control: a held command head does hold a press, and the same reading sees it.
     await row.ended;
     releasePublish();
+    await page.unroute('**/rest/v1/rpc/control_publish_parts');
     const head = hold(`select 1 from public.control_heads where show_id = '${showId}' for update`, 6);
     await head.locked;
     const held = await received();

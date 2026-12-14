@@ -500,6 +500,7 @@ const BRIDGE_IO: BridgeWatchIo = {
  */
 /** A production with no folders, as one stable empty list. */
 const NO_FOLDERS: readonly ShowFolder[] = [];
+const DIALOG_FAULT = 'This dialog stopped working.';
 /** A hardware panel runs every panel verb here (docs/work-specs/hardware-panel-control/spec.md D5). */
 const PRODUCTION_PANEL_VERBS: ReadonlySet<PanelVerb> = new Set<PanelVerb>(PANEL_VERBS);
 /** The clip clock as a panel counts it, read at a publish: the store's times are the page's
@@ -5404,7 +5405,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
 
   // A panel that fails clears when it is given something else to show (components/PanelBoundary).
   const faultKey = editingCue?.id ?? selectedFolder?.id ?? null;
-  const dialogKey = [exportOpen, linksOpen, normalizeOpen, playoutSettingsOpen].join();
   return withTeamEdits(
     <ProductionShell
       show={show}
@@ -5575,8 +5575,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       sub={sub ?? null}
       onTab={() => navigate({ view: 'production', id: show.id })}
     >
-      <PanelBoundary name="data">
       {sub === 'data' && (
+        <PanelBoundary name="data">
         <AccountAuthoringGate>
         <ProductionDataWorkspace
           show={show}
@@ -5589,10 +5589,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
         />
         </AccountAuthoringGate>
+        </PanelBoundary>
       )}
-      </PanelBoundary>
-      <PanelBoundary name="audience">
       {sub === 'audience' && (
+        <PanelBoundary name="audience">
         <AccountAuthoringGate>
           <ProductionAudienceWorkspace
             show={show}
@@ -5610,8 +5610,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             }}
           />
         </AccountAuthoringGate>
+        </PanelBoundary>
       )}
-      </PanelBoundary>
       {/* THE PLAYOUT SURFACE STAYS MOUNTED behind a sub-page, hidden rather than unmounted.
           Unmounting it destroyed the PROGRAM monitor's iframes, so a trip to Data or Audience
           RELOADED every live graphic: a running match clock came back at its seed, and anything
@@ -5983,7 +5983,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
 
         {liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        <PanelBoundary name="editor" resetKey={faultKey} note="This editor stopped working. Typing not yet saved here was lost.">
+        <PanelBoundary name="editor" resetKey={faultKey}>
         {/* The editor. It edits the PREVIEW cue by default and says so; the switch points it at
             the cue already on air on that layer, where ✎ Update pushes edits live. */}
         {editingCue && poolGraphic && (
@@ -6345,9 +6345,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       />
       </PanelBoundary>
       </>)}
-      <PanelBoundary name="dialog" resetKey={dialogKey} note="This dialog stopped working.">
-      {exportOpen && <ProductionExportDialog show={show} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <PanelBoundary name="dialog" note={DIALOG_FAULT}><ProductionExportDialog show={show} onClose={() => setExportOpen(false)} /></PanelBoundary>}
       {linksOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <ProductionLinksDialog
           joinUrl={joinUrl}
           interactionHref={routeHash({ view: 'production', id: show.id, sub: 'audience' })}
@@ -6356,8 +6356,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           onCopy={copy}
           onClose={() => setLinksOpen(false)}
         />
+        </PanelBoundary>
       )}
       {normalizeOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <NormalizeAllDialog
           show={show}
           settings={playoutSettings}
@@ -6366,8 +6368,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           setShows={setShows}
           onClose={() => setNormalizeOpen(false)}
         />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <PlayoutSettingsDialog
           show={show}
           setShows={setShows}
@@ -6383,8 +6387,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             setPlayoutIsConfigured(playoutConfigured(loadPlayoutSettings()));
           }}
         />
+        </PanelBoundary>
       )}
-      </PanelBoundary>
     </ProductionShell>,
   );
 }
