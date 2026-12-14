@@ -3253,14 +3253,18 @@ export function stageShowJoin(
   showId: string,
   link: string,
   opts: { chosen?: string | null; adopt?: string | null; question?: string | null } = {},
-): { shows: Show[]; error: string | null; outcome: () => { plan: JoinPlan | null; cueId: string | null } } {
+): { shows: Show[]; error: string | null; outcome: () => { plan: JoinPlan | null; cueId: string | null; question: string | null } } {
   let plan: JoinPlan | null = null;
   let cueId: string | null = null;
+  // The question this write put on the cue, or null when it put none (no Question field, or a
+  // prepared cue that keeps its own), so the note never names a question the cue does not hold.
+  let question: string | null = null;
   const newId = uuid();
   const { shows, error } = patchShowChecked(showId, (show) => {
     const p = planJoinCue(show, opts.chosen ?? null, sampleCue(show, opts.adopt)?.id ?? null);
     plan = p;
     cueId = null;
+    question = null;
     if (p.kind !== 'update' && p.kind !== 'add') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const field = joinLinkField(graphic.template.fields ?? [])!;
@@ -3271,7 +3275,10 @@ export function stageShowJoin(
     // empty link keeps the question typed into it.
     const own = !cue || cue.label === JOIN_CUE_LABEL || untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields));
     const asks = opts.question && own ? joinQuestionField(graphic.template.fields ?? []) : null;
-    if (asks) values[asks] = opts.question!;
+    if (asks) {
+      values[asks] = opts.question!;
+      question = opts.question!;
+    }
     if (cue) {
       cue.values = { ...cue.values, ...values };
       // The cue it fills is the Join cue from now on, found by its label on the next press.
@@ -3284,7 +3291,7 @@ export function stageShowJoin(
     if (opts.chosen && opts.chosen === graphic.id) show.joinTarget = graphic.id;
     return true;
   }, true);
-  return { shows, error, outcome: () => (error ? { plan: null, cueId: null } : { plan, cueId }) };
+  return { shows, error, outcome: () => (error ? { plan: null, cueId: null, question: null } : { plan, cueId, question }) };
 }
 
 /**

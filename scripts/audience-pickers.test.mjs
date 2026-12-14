@@ -398,6 +398,7 @@ test('#3422: a question and its link on one cue - a vote board with a QR layer, 
     const first = shows.stageShowJoin(asks.id, linkFor('quiz'), { question: 'One word for tonight?' });
     const asked = first.outcome().cueId;
     assert.deepEqual(values(asked, asks), { f0: 'One word for tonight?', f1: linkFor('quiz') });
+    assert.equal(first.outcome().question, 'One word for tonight?', 'the note names the question written');
     const second = shows.stageShowJoin(asks.id, linkFor('quiz'), { question: 'Who wins?' });
     assert.equal(second.outcome().cueId, asked, 'a second press updates the same cue');
     assert.equal(values(asked, asks).f0, 'Who wins?');
@@ -414,6 +415,7 @@ test('#3422: a question and its link on one cue - a vote board with a QR layer, 
     shows.updateShowCue(prepared.id, theirs, { label: 'Halftime ask', values: { f0: 'Best goal?', f1: '' } });
     const onTheirs = shows.stageShowJoin(prepared.id, linkFor('prep'), { question: 'Who wins?' });
     assert.equal(onTheirs.outcome().cueId, theirs);
+    assert.equal(onTheirs.outcome().question, null, 'the note names no question the cue does not hold');
     assert.deepEqual(values(theirs, prepared), { f0: 'Best goal?', f1: linkFor('prep') });
 
     // A PLAIN JOIN CARD: the link only, as before, whatever question is selected.
@@ -421,6 +423,7 @@ test('#3422: a question and its link on one cue - a vote board with a QR layer, 
     shows.addGraphicToShow(plain.id, tpl('House Join Card', JOIN));
     const p = shows.stageShowJoin(plain.id, linkFor('plain'), { question: 'Who wins?' });
     assert.deepEqual(values(p.outcome().cueId, plain), { f0: '', f1: linkFor('plain') });
+    assert.equal(p.outcome().question, null);
   } finally {
     globalThis.localStorage = previous;
     rmSync(dir, { recursive: true, force: true });

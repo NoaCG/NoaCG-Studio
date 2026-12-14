@@ -2222,7 +2222,7 @@ export default function ProductionAudienceWorkspace({
       const staged = stageShowJoin(show.id, joinUrl, { chosen, adopt, question: selected?.text ?? null });
       setShows(staged.shows);
       const failure = staged.error ?? (await commitDurableWrites());
-      const { plan, cueId } = staged.outcome();
+      const { plan, cueId, question: asked } = staged.outcome();
       if (!failure && plan?.kind === 'choose') {
         setChoosingJoin(true);
         return;
@@ -2231,7 +2231,6 @@ export default function ProductionAudienceWorkspace({
       const written = plan && (plan.kind === 'update' || plan.kind === 'add') && cueId ? plan : null;
       const card = written ? staged.shows.find((x) => x.id === show.id)?.graphics.find((g) => g.id === written.graphicId) : undefined;
       const name = card?.name ?? 'the Join card';
-      const asked = selected && card && joinQuestionField(card.template.fields ?? []) ? selected.text : null;
       setNote(
         failure
           ? `The Join card cue was not saved: ${failure}`
