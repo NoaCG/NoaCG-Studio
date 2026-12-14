@@ -19,8 +19,8 @@ export default function AnalyticsConsentBanner() {
   }, []);
 
   const visible = isBackendConfigured() && !analyticsBlockedByBrowser() && consent === 'undecided';
-  // Docked at the top (#782): reserve its wrapped height, so every full-viewport page starts
-  // below it and its Next and footer stay uncovered (base.css `--consent-notice-height`).
+  // Over the full-screen wizard it docks at the top (#782): its measured height is what the
+  // wizard's shell starts below, so Next and the footer stay uncovered (template-gallery.css).
   useLayoutEffect(() => {
     const element = bar.current;
     if (!visible || !element) return;
