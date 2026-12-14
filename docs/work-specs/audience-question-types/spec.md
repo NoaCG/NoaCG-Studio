@@ -65,8 +65,10 @@ audience airs without the operator choosing it.
 - **D1 Three types, in this order: rating, quiz, Q and A.** Rating reuses the vote end to end;
   quiz reuses the vote plus the stored correct answer; Q and A needs new storage. Each step
   lands and ships alone.
-- **D2 A rating is a vote over numbered options.** The operator picks 1 to 5 or 1 to 10 and may
-  name the two ends ("Poor", "Great"). It stores and counts as a vote, so chat votes, Clear
+- **D2 A rating is a vote over numbered options.** The operator picks a scale from 1 to 3 up to
+  1 to 8 (default 1 to 5) and may name the two ends ("Poor", "Great"). Eight is today's option cap
+  (`src/model/questions.ts:39`) and the highest chat vote (`src/audience/chatVotes.ts:40`); a 1 to
+  10 scale would need both raised, so it is left out. It stores and counts as a vote, so chat votes, Clear
   results, allowChange, follow-on-air and the existing column boards work unchanged. New: an
   Average figure (one decimal) written into a field titled Average, which result graphics may
   carry.
@@ -93,7 +95,7 @@ Q and A, AC-7 closes.
 
 ### AC-1: A rating question is asked, answered and counted
 
-The operator adds a Rating question (scale 1 to 5 or 1 to 10, optional end labels), puts it live;
+The operator adds a Rating question (scale up to 1 to 8, optional end labels), puts it live;
 a phone shows the scale as one row of numbered buttons with the end labels; phone and chat votes
 ("4") count once each; Stop closes it; an older build reads and writes the question back
 unchanged. Layer: Node tests in `scripts/interaction-questions.test.mjs` and
