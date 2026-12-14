@@ -529,6 +529,33 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(chip).toHaveText(onAir ?? '');
 });
 
+test("a tab long in the background hands the vote follow's lock to a tab that opens in view at once (#3532)", async ({ page, context }) => {
+  // Two tabs of one browser, with its real Web Locks and BroadcastChannel. The old tab never reads
+  // again (its timers would run once a minute); the new one knocks, and the old one lets go.
+  const tab = async (p: Page) => {
+    await p.goto('/app#/home');
+    await p.waitForFunction(() => typeof (window as unknown as { __noacgImport?: unknown }).__noacgImport === 'function');
+    await p.evaluate(async () => {
+      const w = window as unknown as { __hidden: boolean; __lead: { held: () => boolean } };
+      const { handOffLead, webLockLead } = await __noacgImport('/src/control/webLockLead.ts');
+      w.__hidden = false;
+      w.__lead = handOffLead(() => webLockLead(navigator.locks, 'noacg-result-follow-e2e-3532'), () => w.__hidden);
+    });
+  };
+  const held = (p: Page) => p.evaluate(() => (window as unknown as { __lead: { held: () => boolean } }).__lead.held());
+  await tab(page);
+  await expect.poll(() => held(page)).toBe(true);
+  await page.evaluate(() => {
+    (window as unknown as { __hidden: boolean }).__hidden = true;
+  });
+  const fresh = await context.newPage();
+  await tab(fresh);
+  await expect.poll(() => held(fresh)).toBe(true);
+  expect(await held(page)).toBe(false);
+  await fresh.close();
+  await expect.poll(() => held(page)).toBe(true);
+});
+
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
   // The graphic's Language choice writes its document's <html lang> and nothing else, and the
   // staged count line reads that (control/voteCountWords.ts). Left alone, a graphic says English.
