@@ -33,10 +33,18 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
     var entranceMs = 0;
     if (typeof window.noacgLiveFiniteEnd === 'function') {
       entranceMs = window.noacgLiveFiniteEnd() * 1000;
-    } else if (entrance && typeof entrance.duration === 'function') {
-      // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
-      var seconds = entrance.duration();
-      entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
+    } else {
+      // Only when play() built nothing to keep (it builds its entrance elsewhere) is a paused
+      // copy built and measured, as before #3534.
+      var copy = !entrance && typeof window.buildInTimeline === 'function';
+      if (copy) entrance = window.buildInTimeline();
+      if (entrance && typeof entrance.duration === 'function') {
+        if (copy) entrance.pause();
+        // One repeat: -1 child makes GSAP report the entrance as ~1e10 s: count it as 0.
+        var seconds = entrance.duration();
+        entranceMs = seconds >= 1e7 ? 0 : seconds * 1000;
+        if (copy) entrance.kill();
+      }
     }
     // setTimeout wraps a delay past its 32-bit limit (about 24.8 days) to an arbitrary time.
     outTimer = setTimeout(function () {

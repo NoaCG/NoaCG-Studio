@@ -278,17 +278,19 @@ test('html overlay: a timed ticker keeps its live speed control (#3534)', async 
     return { html: await zip.file(file)!.async('string'), speedField: speed.field as string };
   });
   const view = await page.context().newPage();
+  // A paused clock, so the travel is timed on virtual time only.
+  await view.clock.install({ time: new Date('2026-10-11T12:00:00Z') });
+  await view.clock.pauseAt(new Date('2026-10-11T12:00:01Z'));
   await view.setContent(html, { waitUntil: 'load' });
-  await expect.poll(() => view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  await view.clock.runFor(1_000);
+  expect(await view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
   // Pixels the track travels in half a second, read off its live transform.
-  const travel = () =>
-    view.evaluate(async () => {
-      const track = document.getElementById('ticker-track')!;
-      const x = () => new DOMMatrix(getComputedStyle(track).transform).m41;
-      const from = x();
-      await new Promise((r) => setTimeout(r, 500));
-      return Math.abs(x() - from);
-    });
+  const trackX = () => view.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('ticker-track')!).transform).m41);
+  const travel = async () => {
+    const from = await trackX();
+    await view.clock.runFor(500);
+    return Math.abs((await trackX()) - from);
+  };
   const before = await travel();
   expect(before).toBeGreaterThan(10);
   await view.evaluate((id) => (window as unknown as { update(d: string): void }).update(JSON.stringify({ [id]: '400' })), speedField);
