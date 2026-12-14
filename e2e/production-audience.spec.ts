@@ -504,7 +504,7 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
   await expect(program.locator('body')).toContainText('4 votes · voting open', { timeout: 10_000 });
-  await expect(page.getByTestId('cue-candidate-f1').locator('textarea, input')).toHaveValue('Home | 2\nAway | 1\nNobody | 1');
+  await expect(page.getByTestId('cue-candidate-f1').locator('textarea')).toHaveValue('Home | 2\nAway | 1\nNobody | 1');
   await expect(page.getByTestId('cue-candidate-f2').locator('input')).toHaveValue('4 votes · voting open');
   await expect(chip).toHaveText(onAir ?? '');
   await expect(chip).not.toHaveText(/result/i);
@@ -2360,7 +2360,7 @@ test('after Stop, Close voting, Show result and Call the winner air the final co
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(audience.getByTestId('audience-tally-0')).toHaveText('4', { timeout: 10_000 });
   await expect(role('total')).toHaveText('6 votes · voting open', { timeout: 10_000 });
-  await expect(role('percent/1')).not.toHaveText('66.7%');
+  await expect(role('percent/1')).not.toHaveClass(/imported-design-on/);
   await expect(role('badge')).toHaveClass(/imported-design-on/);
   // Then Stop: the cue holds the final counts, and the board's state is untouched.
   await stopLive(audience, 'Encore?');
@@ -2374,6 +2374,7 @@ test('after Stop, Close voting, Show result and Call the winner air the final co
   await expect(role('total')).toHaveText('6 votes · voting closed');
   await page.getByTestId('cue-action-result').click();
   await expect(role('percent/1')).toHaveText('66.7%');
+  await expect(role('percent/1')).toHaveClass(/imported-design-on/);
   await expect(role('total')).toHaveText('6 votes · voting closed');
   await page.getByTestId('cue-action-call').click();
   await expect(role('winner/1')).toHaveClass(/imported-design-on/);
