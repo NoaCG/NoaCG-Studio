@@ -352,9 +352,9 @@ export function wallRewrite<R extends ReadAnswer>(
   // A card the receipt gives an answer missing from the reading stays (#3521): a reading is capped
   // at a page of rows, so missing is no proof the answer is gone. It keeps its place on the wall.
   // `keep` says no for an answer the caller knows is gone or changed (a Clear, the answer it follows).
-  const recorded = new Set((show.cues ?? []).find((c) => c.id === show.resultCues?.[wallKey(questionId)])?.stagedFrom?.cards?.map((w) => w.id));
+  // Only the receipt can name an answer the reading lacks (`wallCardsOf`), so `h.id` is recorded.
   held.forEach((h, at) => {
-    if (!h.id || !recorded.has(h.id) || !keep(h.id) || round.some((r) => r.id === h.id)) return;
+    if (!h.id || !keep(h.id) || round.some((r) => r.id === h.id)) return;
     const kept = keptCard(h.id, h);
     if (!kept) return;
     const next = out.findIndex((o) => o.at > at);
