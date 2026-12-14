@@ -1,5 +1,5 @@
 {
-  "revision": "574b60c67359210ff505851857b2dbe49ca92b66",
+  "revision": "03c2b31b861bf727d9fc6abba4f2b91773ea5318",
   "date": "2026-12-14",
   "browser": "Chromium 158.0.8127.88",
   "script": "e2e/walkthroughs/control-walkthroughs.ts",
@@ -21,7 +21,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 2141,
+          "wallMs": 2440,
           "estimateS": 17,
           "slips": [],
           "ways": [
@@ -39,7 +39,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 1663,
+          "wallMs": 1512,
           "estimateS": 7.9,
           "slips": [
             "the selection left the planned cue Leo Virta, Uusimaa"
@@ -59,7 +59,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 1192,
+          "wallMs": 1129,
           "estimateS": 6,
           "slips": [],
           "ways": [
@@ -77,7 +77,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 414,
+          "wallMs": 728,
           "estimateS": 7.3,
           "slips": [
             "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
@@ -97,7 +97,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 645,
+          "wallMs": 410,
           "estimateS": 8.6,
           "slips": [
             "the planned cue still named Emma Salo · 05 109 and was set back by hand",
@@ -118,7 +118,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 1059,
+          "wallMs": 1010,
           "estimateS": 8.3,
           "slips": [
             "the selection left the planned cue Leo Virta · 02 102"
@@ -179,7 +179,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 764,
+          "wallMs": 951,
           "estimateS": 6.1,
           "slips": [],
           "ways": [
@@ -197,7 +197,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 1,
-          "wallMs": 1443,
+          "wallMs": 1393,
           "estimateS": 7.6,
           "slips": [
             "the selection left the planned cue Leo Virta, Uusimaa"
@@ -217,7 +217,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 1100,
+          "wallMs": 1080,
           "estimateS": 6.4,
           "slips": [],
           "ways": [
@@ -235,7 +235,7 @@
           "modelledScrolls": 9,
           "switches": 2,
           "decisions": 3,
-          "wallMs": 2394,
+          "wallMs": 673,
           "estimateS": 9.7,
           "slips": [
             "Space took nothing: focus was still in the candidate menu",
@@ -256,7 +256,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 663,
+          "wallMs": 340,
           "estimateS": 8.6,
           "slips": [
             "the planned cue still named Emma Salo · 05 109 and was set back by hand",
@@ -277,7 +277,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 2,
-          "wallMs": 1084,
+          "wallMs": 966,
           "estimateS": 8.1,
           "slips": [
             "the selection left the planned cue Leo Virta · 02 102"
@@ -338,7 +338,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 2011,
+          "wallMs": 2567,
           "estimateS": 17,
           "slips": [],
           "ways": [
@@ -356,7 +356,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 1328,
+          "wallMs": 1539,
           "estimateS": 7.3,
           "slips": [
             "the selection left the planned cue Leo Virta, Uusimaa"
@@ -376,7 +376,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 938,
+          "wallMs": 976,
           "estimateS": 5.4,
           "slips": [],
           "ways": [
@@ -394,7 +394,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 514,
+          "wallMs": 546,
           "estimateS": 7.3,
           "slips": [
             "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
@@ -414,7 +414,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 353,
+          "wallMs": 611,
           "estimateS": 8.6,
           "slips": [
             "the planned cue still named Emma Salo · 05 109 and was set back by hand",
@@ -435,7 +435,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 1009,
+          "wallMs": 1049,
           "estimateS": 8.3,
           "slips": [
             "the selection left the planned cue Leo Virta · 02 102"
@@ -496,7 +496,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 955,
+          "wallMs": 962,
           "estimateS": 6.1,
           "slips": [],
           "ways": [
@@ -514,7 +514,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 1,
-          "wallMs": 1317,
+          "wallMs": 1774,
           "estimateS": 7,
           "slips": [
             "the selection left the planned cue Leo Virta, Uusimaa"
@@ -534,7 +534,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 1014,
+          "wallMs": 965,
           "estimateS": 5.8,
           "slips": [],
           "ways": [
@@ -552,7 +552,7 @@
           "modelledScrolls": 9,
           "switches": 2,
           "decisions": 3,
-          "wallMs": 2318,
+          "wallMs": 428,
           "estimateS": 9.7,
           "slips": [
             "Space took nothing: focus was still in the candidate menu",
@@ -573,7 +573,7 @@
           "modelledScrolls": 9,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 472,
+          "wallMs": 440,
           "estimateS": 8.6,
           "slips": [
             "the planned cue still named Emma Salo · 05 109 and was set back by hand",
@@ -594,7 +594,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 2,
-          "wallMs": 999,
+          "wallMs": 871,
           "estimateS": 8.1,
           "slips": [
             "the selection left the planned cue Leo Virta · 02 102"
@@ -655,7 +655,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 2679,
+          "wallMs": 3074,
           "estimateS": 22.2,
           "slips": [],
           "ways": [
@@ -673,7 +673,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 425,
+          "wallMs": 543,
           "estimateS": 4,
           "slips": [
             "the selection left the planned cue Strap: Jari Laine, doctor"
@@ -693,7 +693,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 391,
+          "wallMs": 389,
           "estimateS": 5.3,
           "slips": [],
           "ways": [
@@ -752,7 +752,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 1194,
+          "wallMs": 1498,
           "estimateS": 7.3,
           "slips": [],
           "ways": [
@@ -770,7 +770,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 1,
-          "wallMs": 451,
+          "wallMs": 411,
           "estimateS": 3.7,
           "slips": [
             "the selection left the planned cue Strap: Jari Laine, doctor"
@@ -790,7 +790,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 2,
-          "wallMs": 174,
+          "wallMs": 198,
           "estimateS": 4.7,
           "slips": [],
           "ways": [
@@ -849,7 +849,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 2941,
+          "wallMs": 2916,
           "estimateS": 22.2,
           "slips": [],
           "ways": [
@@ -867,7 +867,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 568,
+          "wallMs": 580,
           "estimateS": 4,
           "slips": [
             "the selection left the planned cue Strap: Jari Laine, doctor"
@@ -887,7 +887,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 308,
+          "wallMs": 311,
           "estimateS": 5.3,
           "slips": [],
           "ways": [
@@ -946,7 +946,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 1390,
+          "wallMs": 1323,
           "estimateS": 7.3,
           "slips": [],
           "ways": [
@@ -964,7 +964,7 @@
           "modelledScrolls": 0,
           "switches": 2,
           "decisions": 1,
-          "wallMs": 480,
+          "wallMs": 524,
           "estimateS": 3.7,
           "slips": [
             "the selection left the planned cue Strap: Jari Laine, doctor"
@@ -984,7 +984,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 2,
-          "wallMs": 232,
+          "wallMs": 190,
           "estimateS": 4.7,
           "slips": [],
           "ways": [
@@ -1043,7 +1043,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 265,
+          "wallMs": 308,
           "estimateS": 2.7,
           "slips": [],
           "ways": [
@@ -1061,7 +1061,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 458,
+          "wallMs": 490,
           "estimateS": 4,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1081,7 +1081,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 330,
+          "wallMs": 491,
           "estimateS": 5.3,
           "slips": [],
           "ways": [
@@ -1099,7 +1099,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 877,
+          "wallMs": 989,
           "estimateS": 7.9,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1119,7 +1119,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 3,
-          "wallMs": 741,
+          "wallMs": 815,
           "estimateS": 9.3,
           "slips": [],
           "ways": [
@@ -1188,7 +1188,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 198,
+          "wallMs": 241,
           "estimateS": 2.7,
           "slips": [],
           "ways": [
@@ -1206,7 +1206,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 33,
+          "wallMs": 73,
           "estimateS": 2,
           "slips": [],
           "ways": [
@@ -1224,7 +1224,7 @@
           "modelledScrolls": 0,
           "switches": 3,
           "decisions": 2,
-          "wallMs": 616,
+          "wallMs": 524,
           "estimateS": 6.8,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1244,7 +1244,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 2,
-          "wallMs": 487,
+          "wallMs": 467,
           "estimateS": 5,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1264,7 +1264,7 @@
           "modelledScrolls": 0,
           "switches": 5,
           "decisions": 3,
-          "wallMs": 904,
+          "wallMs": 879,
           "estimateS": 10.5,
           "slips": [],
           "ways": [
@@ -1333,7 +1333,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 252,
+          "wallMs": 304,
           "estimateS": 2.7,
           "slips": [],
           "ways": [
@@ -1351,7 +1351,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 433,
+          "wallMs": 443,
           "estimateS": 4,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1371,7 +1371,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 367,
+          "wallMs": 327,
           "estimateS": 5.3,
           "slips": [],
           "ways": [
@@ -1389,7 +1389,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 2,
-          "wallMs": 849,
+          "wallMs": 897,
           "estimateS": 7.9,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1409,7 +1409,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 3,
-          "wallMs": 739,
+          "wallMs": 773,
           "estimateS": 9.3,
           "slips": [],
           "ways": [
@@ -1478,7 +1478,7 @@
           "modelledScrolls": 0,
           "switches": 0,
           "decisions": 1,
-          "wallMs": 237,
+          "wallMs": 247,
           "estimateS": 2.7,
           "slips": [],
           "ways": [
@@ -1496,7 +1496,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 1,
-          "wallMs": 213,
+          "wallMs": 144,
           "estimateS": 2,
           "slips": [],
           "ways": [
@@ -1514,7 +1514,7 @@
           "modelledScrolls": 0,
           "switches": 3,
           "decisions": 2,
-          "wallMs": 478,
+          "wallMs": 446,
           "estimateS": 6.8,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1534,7 +1534,7 @@
           "modelledScrolls": 0,
           "switches": 1,
           "decisions": 2,
-          "wallMs": 548,
+          "wallMs": 615,
           "estimateS": 5,
           "slips": [
             "the selection left the planned cue Player: Jari Koski (9)"
@@ -1554,7 +1554,7 @@
           "modelledScrolls": 0,
           "switches": 5,
           "decisions": 3,
-          "wallMs": 615,
+          "wallMs": 895,
           "estimateS": 10.5,
           "slips": [],
           "ways": [
