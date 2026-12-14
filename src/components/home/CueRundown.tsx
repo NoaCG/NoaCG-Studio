@@ -18,8 +18,8 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
-import { accentColor, routeColor } from '../../model/outputSetup';
-import { CueAccentControl } from './RundownColors';
+import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
+import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { fieldDescriptors } from '../../control/controlModel';
@@ -376,6 +376,9 @@ export default function CueRundown({
   const questionsFor = useRef<ShowCue | null>(null);
   /** The open ⋯ menu, by ROW id: a cue's, or a folder header's. */
   const [menuRowId, setMenuRowId] = useState<string | null>(null);
+  /** The legend chip whose colour is open (a `rundownColors` key). */
+  const [chipOpen, setChipOpen] = useState<string | null>(null);
+  const legendRef = useRef<HTMLSpanElement | null>(null);
   const [shortcutCue, setShortcutCue] = useState<string | null>(null);
   /** Which removal in the open row menu is ARMED (`cue` / `graphic`). A cue holds values somebody
    *  typed and there is no undo behind the rundown, so a removal that also takes uploaded
@@ -415,6 +418,21 @@ export default function CueRundown({
    *  two or more to tell apart (plan §20.3). */
   const channelsUsed = playoutConfigured(playoutSettings) ? [...new Set(cues.map(channelOfCue))].sort((a, b) => a - b) : [];
   const toneChannels = channelsUsed.length > 1;
+  /** The channel NoaCG's own graphics air on, when a server is set up. */
+  const graphicsChannel = playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined;
+  const graphicsTone = graphicsRouteColor(show.rundownColors, graphicsChannel);
+  // A chip per channel the rows tell apart, and one for any route with its own colour, so an older
+  // production's colour can always be changed or reset (#2302).
+  const chipChannels = new Set<number>(toneChannels ? channelsUsed : []);
+  for (const key of Object.keys(show.rundownColors ?? {})) {
+    const n = /^channel:(\d+)$/.exec(key)?.[1];
+    if (n && accentColor(show.rundownColors?.[key])) chipChannels.add(Number(n));
+  }
+  const legendChips = [
+    ...(accentColor(show.rundownColors?.output) ? [{ route: 'output', channel: undefined as number | undefined, label: 'Output', title: 'NoaCG output', tone: routeColor(show.rundownColors) }] : []),
+    ...[...chipChannels].sort((a, b) => a - b).map((ch) => ({ route: `channel:${ch}`, channel: ch as number | undefined, label: channelLabel(playoutSettings, ch), title: channelTitle(playoutSettings, ch), tone: routeColor(show.rundownColors, ch) })),
+  ];
+  const openChip = legendChips.find((chip) => chip.route === chipOpen);
   const serverOnAir = serverOwnership.onAir;
   const replacedCues = new Map(Object.values(serverOwnership.replaced).map((r) => [r.cueId, r] as const));
   /** The cues a timed cue's Next cue will take, each with the countdown that will take it. */
@@ -630,15 +648,35 @@ export default function CueRundown({
       <div className="pd-rail-head">
         <h2>Cue rundown</h2>
         <span className="muted">{cues.length}</span>
-        {/* Which tone is which channel, in the studio's words (plan §20.3). */}
-        {toneChannels && (
-          <span className="pd-ch-legend" data-testid="channel-legend">
-            {channelsUsed.map((ch) => (
-              <span key={ch} style={{ '--pd-ch': routeColor(show.rundownColors, ch) } as CSSProperties} title={channelTitle(playoutSettings, ch)}>
-                {channelLabel(playoutSettings, ch)}
-              </span>
+        {/* Which tone is which channel, in the studio's words (plan §20.3). A chip sets its channel's
+            colour (#2302); an older production's own output colour keeps a chip until it is reset. */}
+        {legendChips.length > 0 && (
+          <span ref={legendRef} className="pd-ch-legend" data-testid="channel-legend">
+            {legendChips.map((chip) => (
+              <button
+                key={chip.route}
+                type="button"
+                className="pd-ch-chip"
+                style={{ '--pd-ch': chip.tone } as CSSProperties}
+                title={chip.title}
+                aria-haspopup="dialog"
+                aria-expanded={chipOpen === chip.route}
+                disabled={!authoring}
+                onClick={() => setChipOpen((o) => (o === chip.route ? null : chip.route))}
+                data-testid="channel-chip"
+              >
+                {chip.label}
+              </button>
             ))}
           </span>
+        )}
+        {/* Outside the legend, which clips its overflow: the open chip's colour. */}
+        {openChip && (
+          <div className="lib-menu-host pd-ch-color-host" data-holds-keys="">
+            <LibMenu open onClose={() => setChipOpen(null)} role="dialog" triggerRef={legendRef} testid="channel-color-menu">
+              <RouteColorControl show={show} route={openChip.route} name={openChip.title} setShows={setShows} fallback={routeColor(undefined, openChip.channel)} />
+            </LibMenu>
+          </div>
         )}
         <div className="spacer" />
         <div className="lib-menu-host pd-rundown-add">
@@ -847,7 +885,7 @@ export default function CueRundown({
           const carrier = `${playoutSettings.channel}-${playoutSettings.layer}`;
           const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
           const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
-          const routeTone = routeColor(show.rundownColors, playoutItem && !vmixItem ? channelOfCue(cue) : undefined);
+          const routeTone = playoutItem && !vmixItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsTone;
           // THE DIM SUMMARY after the name: what tells two cues of one graphic apart at a glance -
           // a graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with
           // no words (a logo, a picture) falls back to its name, as the old second line did.
@@ -908,7 +946,7 @@ export default function CueRundown({
               className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={rowTestId(row)}
               data-row={row.id}
-              style={{ '--pd-cue-accent': accentPreview?.cueId === cue.id ? accentPreview.color : accentColor(cue.accentColor) ?? routeTone } as CSSProperties}
+              style={{ '--pd-cue-accent': accentPreview?.cueId === cue.id ? accentPreview.color : cueColor(cue.accentColor, show.graphicColors?.[cue.sourceId], routeTone) } as CSSProperties}
               {...(drop ? { 'data-drop': 'refused' in drop ? 'refused' : drop.edge } : {})}
               {...(drop && !('refused' in drop) ? { 'data-drop-inside': String(drop.inside) } : {})}
               {...(litFolder && row.folderId === litFolder ? { 'data-drop-target': '' } : {})}
@@ -1175,7 +1213,7 @@ export default function CueRundown({
                   }}
                   testid="cue-actions-menu"
                 >
-                  <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={routeTone} onPreview={color => onAccentPreview(cue.id, color)} />
+                  <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
                   {(() => {
                     // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
                     const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
@@ -1187,6 +1225,10 @@ export default function CueRundown({
                       </button>
                     );
                   })()}
+                  {/* The graphic's colour, beside its pin: every cue of it wears it unless one sets its own. */}
+                  {(poolEntry || playoutItem) && !isControlCue(cue) && (
+                    <GraphicColorControl show={show} sourceId={cue.sourceId} name={poolEntry?.name ?? playoutItem!.name} setShows={setShows} fallback={routeTone} />
+                  )}
                   {(() => {
                     // A graphic in an OBS scene is base (its scene's ready look has it on) or on
                     // demand (obs-scene-operations AC-8). The role is the graphic's, in every cue of it.

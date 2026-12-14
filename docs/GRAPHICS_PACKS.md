@@ -37,6 +37,7 @@ rebuilt as ordinary wizard kits. To revert, restore `public/packs/index.json` an
       "name": "Uutishuone ticker",   // pool identity — unique within the pack
       "type": "ticker",              // a real TemplateType
       "layer": 10,                   // playout layer 1–100 (back = low)
+      "accentColor": "#7dd3fc",      // optional: the rundown colour of all its cues (#rrggbb)
       "html": "…", "css": "…", "js": "…",   // the complete template (definition inside the HTML)
       "assets": [{ "path": "images/x.png", "data": "data:…" }],  // optional, inlined
       "resolution": { "width": 1920, "height": 1080 },           // optional (default 1080p)
