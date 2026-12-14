@@ -27,7 +27,7 @@
 
 import type { LiveEntry, OutputHealth } from './livePath';
 import { readRun, type RunReport } from './runReport.ts';
-import { sceneScopeDigest } from '../model/obsScenes.ts';
+import { sceneScopeDigest, scenesDigest } from '../model/obsScenes.ts';
 
 // ── THE OUTPUT'S OWN ANSWER ──────────────────────────────────────────────────────────────────
 
@@ -247,7 +247,7 @@ export function readReadyStamp(value: unknown): ReadyStamp | undefined {
   const v = readHeld(s.v);
   if (!v) return undefined;
   const count = (n: unknown) => (typeof n === 'number' && n >= 0 ? Math.floor(n) : 0);
-  return { at: s.at, v, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems) };
+  return { at: s.at, v, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems), ...(typeof s.s === 'string' ? { s: s.s.slice(0, 16) } : {}) };
 }
 
 function readChange(value: unknown): ChangePrep | undefined {
@@ -381,6 +381,9 @@ export interface ReadyStamp {
   /** Lines that were amber, and lines that were red. */
   warnings: number;
   problems: number;
+  /** The published scenes it checked (model/obsScenes.ts `scenesDigest`, #3541). Absent: a stamp
+   *  from before it, or a page that did not know the scenes of that version. */
+  s?: string;
 }
 
 export type ReadyTone = 'ok' | 'warn' | 'bad' | 'idle';
@@ -593,16 +596,31 @@ export interface PublishedScenes {
  * takes it adopts the new number and a scene link takes the new scope with it, so a link on an older
  * number of the same graphics missed that publish: behind where the scope it reports is not the
  * published scene's. An ordinary output plays every graphic, so the same graphics are all it needs.
- * A link of a build before the scope report cannot say, and counts as differing. Without the scenes
- * of the version judged there is no evidence.
+ * A link of a build before the scope report cannot say: some of those never move their number on a
+ * publish of the same graphics, so it is no evidence. Nor is a list of scenes of another version
+ * than the one judged.
  */
 export function sceneScopeBehind(entry: Pick<LiveEntry, 'ready' | 'scene'>, published: HeldVersion | null, scenes: PublishedScenes | null | undefined): boolean {
   const v = entry.ready?.v;
-  if (!entry.scene || !v || !published || !scenes) return false;
+  if (!entry.scene || entry.scene.k === undefined || !v || !published || !scenes) return false;
   if (v.h !== published.h || v.n >= published.n) return false;
   if (scenes.v.n !== published.n || scenes.v.h !== published.h) return false;
   const scene = scenes.list.find((s) => s.id === entry.scene!.id);
   return entry.scene.k !== sceneScopeDigest(scene ? scene.graphics : []);
+}
+
+/** The stamp with the scenes it checked, when the page knows the scenes of the version it checked. */
+export function stampWithScenes(stamp: ReadyStamp, scenes: PublishedScenes | null | undefined): ReadyStamp {
+  return scenes && scenes.v.n === stamp.v.n && scenes.v.h === stamp.v.h ? { ...stamp, s: scenesDigest(scenes.list) } : stamp;
+}
+
+/** Does a Ready for Live check of the same graphics still cover the published version? A publish that
+ *  moves graphics between OBS scenes keeps `h`: the check stands only over the scenes it saw. Without
+ *  either side's scenes there is no evidence, and it stands as before. */
+function stampCoversScenes(stamp: ReadyStamp, published: HeldVersion, scenes: PublishedScenes | null | undefined): boolean {
+  if (stamp.v.n === published.n || stamp.s === undefined) return true;
+  if (!scenes || scenes.v.n !== published.n || scenes.v.h !== published.h) return true;
+  return stamp.s === scenesDigest(scenes.list);
 }
 
 /** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts). */
@@ -856,7 +874,7 @@ export function describeReadiness(input: {
   const changing = lines.find((l) => l.state.indexOf('new design at next Take') >= 0);
   if (changing) return summary('ok', changing.state, `Ready ${readyCount}/${total}`);
   const stamp = input.stamp;
-  if (stamp && published && stamp.v.h === published.h && stamp.problems === 0 && stamp.warnings === 0) {
+  if (stamp && published && stamp.v.h === published.h && stampCoversScenes(stamp, published, input.scenes) && stamp.problems === 0 && stamp.warnings === 0) {
     return summary('ok', `Ready for Live · ${of} · checked ${clockWords(stamp.at)}`, `Ready ${readyCount}/${total}`);
   }
   return summary('ok', `Ready for playout · ${of}`, `Ready ${readyCount}/${total}`);

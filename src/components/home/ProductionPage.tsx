@@ -342,7 +342,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useCopyAdoption } from './useCopyAdoption';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
-import { clockWords, sceneScopeBehind, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
+import { clockWords, sceneScopeBehind, stampWithScenes, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
 import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepareLive';
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
@@ -1555,8 +1555,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     recheckChanges: checkUnpublished,
     publish: () => preparePublishRef.current(),
     onPrep: (prep, endOf) => (prep ? setPrepRequest(prep) : endOf ? dropPrep(endOf) : setPrepRequest(null)),
-    onStamp: (stamp) => {
+    onStamp: (checked) => {
       if (!show) return;
+      // With the scenes it checked: a later publish that moves graphics between scenes is not covered.
+      const stamp = stampWithScenes(checked, publishedScenesAt);
       setReadyStamp(stamp);
       saveReadyMemory(show.id, { ...loadReadyMemory(show.id), stamp });
     },

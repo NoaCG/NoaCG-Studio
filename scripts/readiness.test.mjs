@@ -11,6 +11,8 @@ const {
   outputReadiness,
   readOutputReady,
   describeReadiness,
+  readReadyStamp,
+  stampWithScenes,
   rememberOutputs,
   forgetOutput,
   outputStateWords,
@@ -192,8 +194,9 @@ test('#3541: a scene link that missed a scene-only publish reads behind where it
   // The same membership, in any order: nothing it plays differs.
   const same = output({ scene: { id: 'desk', known: true, k: sceneScopeDigest(['Bug', 'Strap']) } });
   assert.equal(read({ published: V13same, scenes, peers: [same] }).summary.label, '● Ready for playout · 1 of 1 output');
-  // A link of a build before the scope report cannot say: on an older number it reads behind.
-  assert.equal(read({ published: V13same, scenes, peers: [output({ scene: { id: 'desk', known: true } })] }).summary.label, '▲ Behind: showing v12');
+  // A link of a build before the scope report cannot say, and some of those never move their number
+  // on a publish of the same graphics: no evidence.
+  assert.equal(read({ published: V13same, scenes, peers: [output({ scene: { id: 'desk', known: true } })] }).summary.label, '● Ready for playout · 1 of 1 output');
   // A scene the publish added: the link held nothing, and it now has graphics.
   const added = output({ scene: { id: 'desk', known: false, k: sceneScopeDigest([]) } });
   assert.equal(read({ published: V13same, scenes, peers: [added] }).summary.label, '▲ Behind: showing v12');
@@ -210,7 +213,30 @@ test('#3541: a scene link that missed a scene-only publish reads behind where it
   // An earlier Ready for Live check does not stand over it.
   const stamp = { at: new Date(2026, 9, 1, 14, 2).getTime(), v: V12, outputs: 1, ready: 1, warnings: 0, problems: 0 };
   assert.equal(read({ published: V13same, scenes, peers: [missed], stamp }).summary.label, '▲ Behind: showing v12');
+  // A stamp from before it says nothing of scenes, and stands as before.
   assert.equal(read({ published: V13same, scenes, peers: [same], stamp }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
+  // A check of v12 with its scenes stands over a publish that kept them (a cue-only one), not over
+  // one that moved a graphic between scenes, even once every link has taken it.
+  const before = { v: V12, list: [{ id: 'desk', name: 'Desk', graphics: ['Strap'] }] };
+  const checked = stampWithScenes(stamp, before);
+  assert.equal(typeof checked.s, 'string');
+  assert.equal(stampWithScenes(stamp, scenes), stamp, 'scenes of another version say nothing of this check');
+  const took = output({ ready: { n: 4, of: 4, v: V13same, is: [] }, scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap', 'Bug']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [took], stamp: checked }).summary.label, '● Ready for playout · 1 of 1 output');
+  const kept = { v: V13same, list: before.list };
+  const onKept = output({ ready: { n: 4, of: 4, v: V13same, is: [] }, scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap']) } });
+  assert.equal(read({ published: V13same, scenes: kept, peers: [onKept], stamp: checked }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
+  // It survives the trip through Presence and this browser's memory.
+  assert.equal(readReadyStamp(checked).s, checked.s);
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) };
+  try {
+    saveReadyMemory('stamp-scenes', { outputs: [], stamp: checked });
+    assert.equal(loadReadyMemory('stamp-scenes').stamp.s, checked.s);
+  } finally {
+    globalThis.localStorage = previous;
+  }
 });
 
 test('#3541: the scope digest is the set of graphic names, in any order', () => {
