@@ -9,6 +9,12 @@
 // and runs in Chromium 71 (CasparCG 2.3): ES2017, no imports. Anything that fails (no Worker, a
 // refused Blob URL, an error in the worker) answers null and the caller reads on its main thread as
 // before.
+//
+// A read ends on silence, as the main thread's own client does (`answeredFetch`): no headers within
+// the first-byte bound, or no body bytes for the silence bound. A body still arriving is never cut,
+// so a large copy on a slow link is read once (#3551). An ask the page ends stops its fetch.
+
+import { NO_ANSWER_MS } from '../backend/supabase';
 
 /**
  * The body of the worker. Two asks:
@@ -20,28 +26,113 @@
  *           name. A missing part or image reads the head once more; a second miss, no head, or two
  *           failed answers to one request answer `whole`, and the caller reads whole.
  *
+ * One ask runs at a time: a new one, or `{ cancel: id }`, stops the one before and its fetch, and an
+ * ask that was stopped writes nothing it would keep and posts no answer. While it reads it posts
+ * `{ id, alive: true }` at most once a second, so the page can tell a slow read from a dead worker.
+ *
  * Plain ES2017 with no spread, rest or helpers: it runs from its own text in Chromium 71.
  */
 export function readerMain(): void {
   const scope = self as unknown as { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: unknown) => void };
-  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[] };
+  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs: number; silenceMs: number; stop: AbortController };
   type Asset = { path: string; h?: string; data?: string };
   type Body = { assets?: Asset[] };
   type Ref = { key: string; p: string };
   const parts: { [d: string]: Body } = {};
   const images: { [h: string]: string } = {};
   let lastRefs: string[] = [];
+  let current: Ask | null = null;
+  let lastAlive = 0;
+
+  function alive(ask: Ask): void {
+    const now = Date.now();
+    if (now - lastAlive < 1000) return;
+    lastAlive = now;
+    scope.postMessage({ id: ask.id, alive: true });
+  }
+
+  /** One request, given up on silence. Fails with `quiet` set when the cloud went quiet. */
+  function once(ask: Ask, fn: string, args: object): Promise<unknown> {
+    const limit = new AbortController();
+    let quiet = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        quiet = true;
+        limit.abort();
+      }, ms);
+    };
+    const stop = () => limit.abort();
+    ask.stop.signal.addEventListener('abort', stop);
+    const settle = () => {
+      clearTimeout(timer);
+      ask.stop.signal.removeEventListener('abort', stop);
+    };
+    wait(ask.firstByteMs);
+    alive(ask);
+    return fetch(ask.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { apikey: ask.key, authorization: 'Bearer ' + ask.key, 'content-type': 'application/json' },
+      body: JSON.stringify(args),
+      cache: 'no-store',
+      signal: limit.signal,
+    })
+      .then((r) => {
+        alive(ask);
+        if (!r.ok) return Promise.reject(new Error('HTTP ' + r.status));
+        const body = r.body;
+        // An engine that cannot read the body as it arrives keeps the limit on the first byte only.
+        if (!body || typeof body.getReader !== 'function' || typeof TextDecoder !== 'function') {
+          clearTimeout(timer);
+          return r.json();
+        }
+        wait(ask.silenceMs);
+        const reader = body.getReader();
+        limit.signal.addEventListener('abort', () => reader.cancel().catch(() => undefined));
+        const decoder = new TextDecoder();
+        let text = '';
+        const pump = (): Promise<unknown> =>
+          reader.read().then((step) => {
+            if (limit.signal.aborted) throw new Error('aborted');
+            if (step.done) return JSON.parse(text + decoder.decode());
+            wait(ask.silenceMs);
+            alive(ask);
+            text += decoder.decode(step.value, { stream: true });
+            return pump();
+          });
+        return pump();
+      })
+      .then(
+        (value) => {
+          settle();
+          return value;
+        },
+        (err) => {
+          settle();
+          const failed = new Error(quiet ? 'The cloud did not answer.' : String((err && err.message) || err)) as Error & { quiet?: boolean };
+          failed.quiet = quiet;
+          throw failed;
+        },
+      );
+  }
 
   function call(ask: Ask, fn: string, args: object): Promise<unknown> {
-    const once = () =>
-      fetch(ask.url + '/rest/v1/rpc/' + fn, {
-        method: 'POST',
-        headers: { apikey: ask.key, authorization: 'Bearer ' + ask.key, 'content-type': 'application/json' },
-        body: JSON.stringify(args),
-        cache: 'no-store',
-      }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))));
-    // Two failed answers to one request: the caller reads whole.
-    return once().catch(() => once());
+    const ended = () => {
+      if (ask.stop.signal.aborted) throw new Error('ended');
+    };
+    // Two failed answers to one request: the caller reads whole. A cloud that went quiet is not asked
+    // again here, as the main thread's client does not retry one: the caller's own reads follow.
+    return once(ask, fn, args)
+      .catch((err: Error & { quiet?: boolean }) => {
+        if (err.quiet || ask.stop.signal.aborted) throw err;
+        return once(ask, fn, args);
+      })
+      .then((value) => {
+        // An ask that was stopped writes nothing: what it read is dropped here, before its caller runs.
+        ended();
+        return value;
+      });
   }
 
   function readWhole(ask: Ask): Promise<unknown> {
@@ -90,6 +181,7 @@ export function readerMain(): void {
         asking = more;
       }
       if (missing) continue;
+      if (ask.stop.signal.aborted) throw new Error('ended');
       const specs: { [d: string]: unknown } = {};
       compose.forEach((d) => {
         const body = parts[d];
@@ -121,30 +213,55 @@ export function readerMain(): void {
   }
 
   scope.onmessage = (e) => {
-    const ask = e.data as Ask;
-    const fail = (err: Error) => scope.postMessage({ id: ask.id, ok: false, error: String((err && err.message) || err) });
-    if (ask.mode === 'parts') {
-      readParts(ask).then((answer) => scope.postMessage(Object.assign({ id: ask.id, ok: true, parts: true }, answer)), fail);
+    const data = e.data as Ask | { cancel: number };
+    if ('cancel' in data) {
+      if (current && current.id === data.cancel) current.stop.abort();
       return;
     }
-    readWhole(ask).then((output) => scope.postMessage({ id: ask.id, ok: true, output: output }), fail);
+    const ask = data;
+    if (current) current.stop.abort();
+    ask.stop = new AbortController();
+    current = ask;
+    const answer = (m: object) => {
+      if (current === ask) current = null;
+      if (!ask.stop.signal.aborted) scope.postMessage(m);
+    };
+    const fail = (err: Error) => answer({ id: ask.id, ok: false, error: String((err && err.message) || err) });
+    if (ask.mode === 'parts') {
+      readParts(ask).then((got) => answer(Object.assign({ id: ask.id, ok: true, parts: true }, got)), fail);
+      return;
+    }
+    readWhole(ask).then((output) => answer({ id: ask.id, ok: true, output: output }), fail);
   };
 }
 
 let worker: Worker | null = null;
 let broken = false;
 let next = 1;
-/** Each pending ask's answer handler: the worker's whole answer, or undefined when it failed. */
-const waiting = new Map<number, (answer: WorkerAnswer | undefined) => void>();
+/** Each pending ask: its answer handler (the worker's whole answer, or undefined when it failed),
+ *  and what a sign of life from the worker does to it. */
+const waiting = new Map<number, { done: (answer: WorkerAnswer | undefined) => void; alive: () => void }>();
 
 interface WorkerAnswer {
   id: number;
   ok: boolean;
+  alive?: true;
   output?: unknown;
   parts?: true;
   whole?: true;
   head?: Record<string, unknown> | null;
   specs?: Record<string, unknown>;
+}
+
+/** A worker that failed is never asked again: every read waiting on it, and the next, go to the
+ *  main thread at once. */
+function retire(): void {
+  broken = true;
+  if (worker) worker.terminate();
+  worker = null;
+  const ended = Array.from(waiting.values());
+  waiting.clear();
+  ended.forEach((p) => p.done(undefined));
 }
 
 function start(): Worker | null {
@@ -154,18 +271,13 @@ function start(): Worker | null {
     worker = new Worker(url);
     worker.onmessage = (e: MessageEvent) => {
       const answer = e.data as WorkerAnswer;
-      const done = waiting.get(answer.id);
+      const pending = waiting.get(answer.id);
+      if (!pending) return;
+      if (answer.alive) return pending.alive();
       waiting.delete(answer.id);
-      if (done) done(answer.ok ? answer : undefined);
+      pending.done(answer.ok ? answer : undefined);
     };
-    worker.onerror = () => {
-      // A worker that failed is never asked again: the next read goes to the main thread at once.
-      broken = true;
-      if (worker) worker.terminate();
-      worker = null;
-      waiting.forEach((done) => done(undefined));
-      waiting.clear();
-    };
+    worker.onerror = retire;
   } catch {
     broken = true;
     worker = null;
@@ -173,37 +285,54 @@ function start(): Worker | null {
   return worker;
 }
 
-/** A worker that has not answered in this long is dropped and the page reads on the main thread. */
-const READ_TIMEOUT_MS = 60_000;
+/** The worker's limits are the main thread's client's own (`answeredFetch`): the same wait for the
+ *  first byte and for each silence in the body. */
+const LIMITS = { firstByteMs: NO_ANSWER_MS, silenceMs: NO_ANSWER_MS };
+/** A worker that shows no sign of life for longer than either limit, and a little more, is dead:
+ *  its own limits would have answered by then. */
+const DEAD_WORKER_MS = Math.max(LIMITS.firstByteMs, LIMITS.silenceMs) + 5_000;
 
 /**
- * The published `output` of the production behind `slug`, parsed off the main thread. Undefined:
- * the worker could not answer (read on the main thread instead); null: no such production. Each
- * answer the worker gave is counted on `window.__noacgWorkerReads`, so a check can tell an answer
- * from the main-thread fallback (G3 R12).
+ * Ask the worker; undefined when it could not answer. One ask at a time: one still waiting is
+ * ended, and the worker stops its fetch. Each answer the worker gave is counted on
+ * `window.__noacgWorkerReads`, so a check can tell an answer from the main-thread fallback (G3 R12).
  */
-/** Ask the worker; undefined when it could not answer in time. */
 function ask(message: Record<string, unknown>): Promise<WorkerAnswer | undefined> {
   const w = start();
   if (!w) return Promise.resolve(undefined);
+  const before = Array.from(waiting.entries());
+  waiting.clear();
+  before.forEach(([id, p]) => {
+    w.postMessage({ cancel: id });
+    p.done(undefined);
+  });
   const id = next++;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      waiting.delete(id);
-      resolve(undefined);
-    }, READ_TIMEOUT_MS);
-    waiting.set(id, (answer) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch = () => {
       clearTimeout(timer);
-      if (answer !== undefined) {
-        const counted = window as unknown as { __noacgWorkerReads?: number };
-        counted.__noacgWorkerReads = (counted.__noacgWorkerReads || 0) + 1;
-      }
-      resolve(answer);
+      timer = setTimeout(retire, DEAD_WORKER_MS);
+    };
+    waiting.set(id, {
+      alive: watch,
+      done: (answer) => {
+        clearTimeout(timer);
+        if (answer !== undefined) {
+          const counted = window as unknown as { __noacgWorkerReads?: number };
+          counted.__noacgWorkerReads = (counted.__noacgWorkerReads || 0) + 1;
+        }
+        resolve(answer);
+      },
     });
-    w.postMessage(Object.assign({ id: id }, message));
+    watch();
+    w.postMessage(Object.assign({ id: id }, LIMITS, message));
   });
 }
 
+/**
+ * The published `output` of the production behind `slug`, parsed off the main thread. Undefined:
+ * the worker could not answer (read on the main thread instead); null: no such production.
+ */
 export function readPublishedOffThread(url: string, key: string, slug: string): Promise<unknown | null | undefined> {
   return ask({ url: url, key: key, slug: slug }).then((answer) => (answer ? answer.output : undefined));
 }
