@@ -90,15 +90,17 @@ test('Lite profile is disabled and OpenRouter routing fails closed by default', 
   assert.equal(configured.structuredMode, 'json-schema');
 });
 
-test('the #3224 hold keeps Lite off even when AI_LITE_ENABLED is on, until AI_LITE_HOLD=0', () => {
+test('the #3224 hold keeps Lite off even when AI_LITE_ENABLED is on, until AI_LITE_HOLD is off', () => {
   process.env.AI_LITE_ENABLED = '1';
   process.env.AI_LITE_GATEWAY_PROVIDERS = 'audited/provider';
   delete process.env.AI_LITE_HOLD;
-  assert.equal(liteProfile().enabled, false);
+  assert.equal(liteProfile().enabled, false, 'held by default');
   process.env.AI_LITE_HOLD = '1';
-  assert.equal(liteProfile().enabled, false, 'only an explicit 0 lifts the hold');
-  process.env.AI_LITE_HOLD = '0';
-  assert.equal(liteProfile().enabled, true);
+  assert.equal(liteProfile().enabled, false);
+  for (const off of ['0', 'false']) {
+    process.env.AI_LITE_HOLD = off;
+    assert.equal(liteProfile().enabled, true, `AI_LITE_HOLD=${off} lifts it, read like every other flag`);
+  }
 });
 
 test('Lite permits an explicit server-only non-ZDR forced-tool route', () => {

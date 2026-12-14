@@ -317,7 +317,6 @@ function withEnv(values: Record<string, string | undefined>, run: () => void): v
 
 const ALL_ON = {
   AI_LITE_ENABLED: '1',
-  AI_LITE_HOLD: '0',
   AI_TASK_IMPORT_ANALYSIS_ENABLED: '1',
   AI_TASK_SVG_INTERPRETATION_ENABLED: '1',
   AI_SVG_INTERPRETATION_GATEWAY_PROVIDERS: 'typesafe-ai',

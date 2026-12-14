@@ -28,9 +28,10 @@ export const boolEnv = (name: string, fallback = false): boolean => {
  * model runs, so a person who tries it gets a failure every time. While held, the status answers
  * `enabled: false` (the wizard offers no Lite tier) and the generation and judge endpoints refuse
  * before calling the gateway. TO REOPEN, once the gateway account has been checked: delete this
- * function and its one use below, or set AI_LITE_HOLD=0 on the deployment.
+ * function and its two uses (the `enabled` line below and the bench preflight), or set
+ * AI_LITE_HOLD=0 on the deployment.
  */
-export const liteHeld = (): boolean => process.env.AI_LITE_HOLD?.trim() !== '0';
+export const liteHeld = (): boolean => boolEnv('AI_LITE_HOLD', true);
 
 export function envRoute(providerName: string | undefined, modelName: string | undefined, fallback: ModelRoute): ModelRoute {
   const provider = providerName?.trim() as AiProviderId | undefined;
