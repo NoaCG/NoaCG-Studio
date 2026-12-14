@@ -237,7 +237,7 @@ export default function MultiviewPage({ id }: { id: string }) {
   // reaches the tab when the topic says the stored version moved: the published output is read
   // again, once for each version said, and the cards draw it. A failed read is asked again a few
   // seconds later. A read: the tab still writes nothing.
-  const moved = output && joined ? publishedMoved(presence.peers, output.ver ?? null) : [];
+  const moved = output && joined ? publishedMoved(presence, output.ver ?? null) : [];
   const readFor = useRef(new Set<string>());
   const reading = useRef(false);
   const [retry, setRetry] = useState(0);
