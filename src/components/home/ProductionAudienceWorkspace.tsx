@@ -1817,6 +1817,12 @@ export default function ProductionAudienceWorkspace({
         adopt = made.cueId;
       } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
       const round = asked.round;
+      // A question this page has seen asked that the provider now reports never asked is a read
+      // that came back empty, not a question to prepare at zero.
+      if (!round && roundOf.has(q.id)) {
+        setNote('The counts could not be read, so nothing was written. Try again.');
+        return;
+      }
       if (!round) {
         await addResultsBeforeLive(q, chosen, adopt);
         return;

@@ -6,7 +6,7 @@
 // (never the Question, the status or the live switch, and never a write to the saved cue); on air,
 // each changed reading goes out once, an unchanged one sends nothing, a send that did not land is
 // tried again, and only the page that airs sends; off air nothing is sent, and a Take airs the
-// reading laid over the cue; a closed vote keeps its last reading until the saved cue says closed; a
+// reading laid over the cue; a closed vote keeps its final counts over the cue until the saved cue says closed; a
 // vote with no result cue and a failed read leave nothing following; readings never overlap.
 
 import assert from 'node:assert/strict';
@@ -177,16 +177,18 @@ test('a page that does not air never sends, though its cue still follows', async
   follow.dispose();
 });
 
-test('a closed vote stops following; its last reading stays over the cue until the saved cue says closed', async () => {
+test('a closed vote stops going on air; its final counts stay over the cue until the saved cue says closed', async () => {
   const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(2, 2) });
   await settle();
   assert.equal(state.sent.length, 1);
   state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
   state.counts = tally(9, 9);
   assert.equal(await tick(), FOLLOW_LIVE_MS);
-  // The saved cue still holds the zeros it was prepared with: a board press must not air them.
-  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 2\nAway | 2', f2: '4 votes · voting open' } });
+  // The saved cue still holds the zeros it was prepared with: a board press must not air them, so the
+  // final counts, worded closed, stay over it until the sweep's write arrives.
+  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 9\nAway | 9', f2: '18 votes · voting closed' } });
   assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+  assert.equal(state.timers[0].ms, FOLLOW_LIVE_MS, 'it keeps looking for the sweep at the live rate');
   // The closing sweep's write lands: the saved cue shows.
   state.record = show();
   state.record.cues[0].values = { f0: 'Who wins?', f1: 'Home | 2\nAway | 2', f2: '4 votes · voting closed', f3: 'closed' };

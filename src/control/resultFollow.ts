@@ -63,10 +63,11 @@ export function followValues(
   round: Pick<AudienceRound, 'question' | 'options'>,
   tally: Pick<AudienceTally, 'counts' | 'total'>,
   fields: readonly { field: string; title?: string }[],
+  closed = false,
 ): Record<string, string> | null {
   const map = pollFieldMap(fields);
   if (!map) return null;
-  const all = tallyValues(round, tally, map, false, false);
+  const all = tallyValues(round, tally, map, closed, false);
   const out: Record<string, string> = { [map.options]: all[map.options] };
   if (map.count) out[map.count] = all[map.count];
   return out;
@@ -92,6 +93,8 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
   let running = false;
   let again = false;
   let timer: unknown = null;
+  /** The vote this follow last followed, so its close is seen through to the saved cue. */
+  let last: ReturnType<typeof followTarget> = null;
 
   const schedule = (ms: number) => {
     if (timer !== null) io.clearTimeout(timer);
@@ -110,17 +113,24 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     const show = io.show();
     const target = followTarget(show, rounds);
     if (!target) {
-      // No open vote with a cue: nothing follows, and the saved cue (the closing sweep's final
-      // counts, or the operator's last press) is what shows. Until the sweep's write says closed,
-      // the last reading stays over it, so a board press never airs the zeros of a cue prepared
-      // before the vote, or an older press's counts.
-      figures.set((prev) => {
-        const kept = Object.fromEntries(Object.entries(prev).filter(([cueId]) => !resultCueSaysClosed(show, cueId)));
-        return Object.keys(kept).length === Object.keys(prev).length ? prev : kept;
-      });
       aired.clear();
+      // The vote just followed has closed, and the closing sweep's write has not reached this page:
+      // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
+      // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
+      const closed = last && rounds.find((r) => r.id === last!.round.id && r.closedAt);
+      if (last && closed && !resultCueSaysClosed(show, last.cueId)) {
+        const { cueId, fields } = last;
+        const tally = await io.tally(closed.id).catch(() => null);
+        const values = alive && tally ? followValues(closed, tally, fields, true) : null;
+        if (values) figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
+        return true;
+      }
+      // Nothing follows: the saved cue (the sweep's final counts, or the operator's last press) shows.
+      last = null;
+      figures.set((prev) => (Object.keys(prev).length ? {} : prev));
       return false;
     }
+    last = target;
     const tally = await io.tally(target.round.id).catch(() => null);
     if (!alive || !tally) return true;
     const values = followValues(target.round, tally, target.fields);
