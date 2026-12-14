@@ -386,6 +386,29 @@ export async function writeSyncBase(key: string, json: string | null): Promise<v
   await idbWrite(db, [[physical(SYNC_BASE_PREFIX + key), json]]);
 }
 
+/** THE ONE PRODUCTION A SIGN-IN BRINGS ALONG (components/home/useSignInBring.ts, #2948): its
+ *  package, written while the signed-out library is loaded and read back on the account's, so the
+ *  key is the plain one in every library. One slot, so an abandoned bring never piles up; the tab's
+ *  note names the token that must match. Never in the mirror, never synced. */
+const BRING_SLOT = '__bring-v1';
+
+export async function readBringSlot(): Promise<string | null> {
+  await hydrateDurableStore();
+  if (!db || !usingIndexedDb) return null;
+  const raw = await idbReadRecord(db, BRING_SLOT);
+  return typeof raw === 'string' ? raw : null;
+}
+
+/** Fill (or with null, empty) the slot. Rejects without IndexedDB or when it refused the write. */
+export async function writeBringSlot(json: string | null): Promise<void> {
+  await hydrateDurableStore();
+  if (!db || !usingIndexedDb) {
+    if (json === null) return;
+    throw new Error('Bringing a production needs browser storage. Enable IndexedDB and reopen.');
+  }
+  await idbWrite(db, [[BRING_SLOT, json]]);
+}
+
 export async function writeAudioBlob(hash: string, blob: Blob): Promise<void> {
   await hydrateDurableStore();
   if (!db || !usingIndexedDb) throw new Error('Saving shared sounds needs browser storage. Enable IndexedDB and reopen.');

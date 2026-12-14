@@ -142,6 +142,9 @@ export type ProductionPublishState = ReturnType<typeof useProductionPublish>;
 /** What the handlers read from the page: this render's values, and the page's own verbs. */
 interface PublishActionsIo {
   show: Show;
+  /** Signed out over a production with work: sign in and bring it into the account, then publish
+   *  there (home/bringOnSignIn.ts). Absent where the bring is not offered. */
+  bring?: (andPublish: boolean) => Promise<void>;
   setShows: (shows: Show[]) => void;
   setNote: Dispatch<SetStateAction<string | null>>;
   backendConfigured: boolean;
@@ -182,7 +185,7 @@ interface PublishActionsIo {
 export function publishActions(state: ProductionPublishState, io: PublishActionsIo) {
   const { setBusy, setPublishing, setCopied, nameDraft, setNameDraft, setNameNote, setRenamedFrom, setReplaceAsk, setVmixReplace, setStatusOpen, setSlotBusy, slotBusyRef, publishAfterSignIn, publishRef, vmixNoteRef } = state;
   const {
-    show, setShows, setNote, backendConfigured, authStatus, needsSignIn, openSignIn, user, outputUrl, browserOutputUrl,
+    show, setShows, setNote, backendConfigured, authStatus, needsSignIn, openSignIn, user, outputUrl, browserOutputUrl, bring,
     hostedSlug, slotReadable, outputSlot, onAirChanged, flushDraft, history, legacyCasparActivity, accountCaspar, publishedReaders,
     setPublishedReaders, setPublishedStamp, fastEventGraphicsRef, liveCueRef, onFirstPublish, onPublished, prepareFlow,
   } = io;
@@ -414,6 +417,13 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
   /** Publish; the version it wrote, or null when it did not (the note says why). The readiness
    *  flow owns preparation and reports the result in the status panel. */
   const publishNow = async (): Promise<HeldVersion | null> => {
+    // Signing in reloads onto the account's library, which does not hold this production: the bring
+    // moves it there first, and the moved production publishes when it opens. The in-page
+    // follow-through below would publish here, in the library the reload is leaving.
+    if (bring && needsSignIn && backendConfigured) {
+      await bring(true);
+      return null;
+    }
     if (accountBlocks(PUBLISH_NEEDS_ACCOUNT)) {
       // Only a real sign-in prompt is worth finishing; the "still checking" answer is not one.
       if (needsSignIn) publishAfterSignIn.current = true;
