@@ -1741,7 +1741,7 @@ test('a reject or anonymise made elsewhere rewrites the lower third this tab hol
   // a presenter or a chat source does: no page that holds this record follows it. Here the Playout
   // tab writes it. Nothing is pressed in the Interaction tab.
   const held = (await strip()).stagedFrom!.candidateId;
-  const elsewhere = (p: { status?: 'rejected'; anonymize?: boolean }) =>
+  const elsewhere = (p: { status?: 'rejected' | 'approved'; anonymize?: boolean }) =>
     page.evaluate(
       async ([id, answerId, change]) => {
         const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
@@ -1770,6 +1770,15 @@ test('a reject or anonymise made elsewhere rewrites the lower third this tab hol
   await expect(one.getByTestId('audience-note')).toContainText('empty now');
   // The other answer was never on the cue and stays as it was.
   await expect(answer(one, 2).getByTestId('answer-show')).toBeVisible();
+
+  // Approved again elsewhere and shown again here, a second reject elsewhere empties the cue again.
+  await elsewhere({ status: 'approved' });
+  await answer(one, 1).getByTestId('answer-show').click();
+  await expect(answer(one, 1).getByTestId('answer-on-strip')).toBeVisible();
+  await expect.poll(onCue).toEqual({ values: expect.stringContaining('Answer 1 from the desk'), held });
+  await elsewhere({ status: 'rejected' });
+  await expect(answer(one, 1)).toHaveCount(0);
+  await expect.poll(onCue).toEqual({ values: expect.not.stringContaining('Answer 1 from the desk'), held: null });
 });
 
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {

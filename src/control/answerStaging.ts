@@ -75,6 +75,9 @@ export interface ReadAnswer extends AnswerRow {
  *  - It is missing from `after`: left alone. A server reading is capped at a page of rows, so a
  *    missing answer is not proof it is gone.
  *  - `skip` holds answers this page is about to follow itself (an edit still being typed).
+ *
+ * Each result carries `key`, the cue's staging and the answer's state, so a caller that tries a
+ * rewrite once per key retries after a change or after the answer is shown on the cue again.
  */
 export function staleStrips<R extends ReadAnswer>(
   show: Pick<Show, 'cues' | 'resultCues'>,
@@ -82,8 +85,8 @@ export function staleStrips<R extends ReadAnswer>(
   after: readonly R[],
   air: (r: R) => AnswerAir,
   skip: ReadonlySet<string> = new Set(),
-): { questionId: string; answerId: string }[] {
-  const out: { questionId: string; answerId: string }[] = [];
+): { questionId: string; answerId: string; key: string }[] {
+  const out: { questionId: string; answerId: string; key: string }[] = [];
   for (const [key, cueId] of Object.entries(show.resultCues ?? {})) {
     if (!key.endsWith('#strip')) continue;
     const cue = (show.cues ?? []).find((c) => c.id === cueId);
@@ -92,12 +95,12 @@ export function staleStrips<R extends ReadAnswer>(
     const now = after.find((r) => r.id === receipt.candidateId);
     if (!now) continue;
     const questionId = key.slice(0, -'#strip'.length);
-    const stale = () => out.push({ questionId, answerId: now.id });
+    const want = air(now);
+    const stale = () => out.push({ questionId, answerId: now.id, key: JSON.stringify([receipt.at, now.id, now.status, want]) });
     if (now.status !== 'approved') {
       stale();
       continue;
     }
-    const want = air(now);
     const [bodyField, nameField] = receipt.fields;
     const shows = cue.values?.[bodyField] === want.body && (!nameField || cue.values?.[nameField] === want.author);
     const real = now.broadcastAuthor.trim();

@@ -1542,11 +1542,11 @@ export default function ProductionAudienceWorkspace({
     const current = loadShows().find((x) => x.id === show.id) ?? show;
     // Each change is tried once: a cue the rewrite cannot clear (a bound field, a graphic that no
     // longer takes messages) says so once rather than on every reading.
+    // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
+    // new attempt.
     const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys())).filter((s) => {
-      const r = rows.find((x) => x.id === s.answerId)!;
-      const key = JSON.stringify([s.answerId, r.status, broadcastValues(r)]);
-      if (stripTried.current.get(s.questionId) === key) return false;
-      stripTried.current.set(s.questionId, key);
+      if (stripTried.current.get(s.questionId) === s.key) return false;
+      stripTried.current.set(s.questionId, s.key);
       return true;
     });
     if (!stale.length) return;
