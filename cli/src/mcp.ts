@@ -50,27 +50,28 @@ const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about 
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
   paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
-  out: arg(z.string(), 'new dir (scaffold) or .noacgpack.json (pack)'),
-  type: arg(z.string(), 'a type id'),
-  design: arg(z.string(), 'a design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c; comma in a value: \\,'),
+  out: arg(z.string(), 'new dir, or .noacgpack.json (pack)'),
+  type: arg(z.string(), 'type id'),
+  design: arg(z.string(), 'design id, or "neutral"'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select: Label:select=a|b|c; comma in a value: \\,'),
   name: arg(z.string(), 'graphic/production name'),
-  values: arg(z.record(z.string(), z.string()), 'initial field values'),
+  values: arg(z.record(z.string(), z.string()), 'field values'),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
-  bench: arg(z.boolean(), 'live runtime bench (default true)'),
+  bench: arg(z.boolean(), 'runtime bench (default true)'),
   houseContract: arg(z.boolean(), 'editability errors (default true)'),
-  screenshots: arg(z.boolean(), 'off/onair/stress + each state reached, as images'),
+  screenshots: arg(z.boolean(), 'off/onair/stress + each state, as images'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(z.record(z.string(), z.string()), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'time since last op, e.g. 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
   topic: arg(z.string(), 'skill, or a topic it names'),
-  folder: arg(z.string(), 'a library folder'),
+  folder: arg(z.string(), 'library folder'),
   rundown: arg(z.array(z.record(z.string(), z.unknown())), '[{graphic,label,values}]'),
   production: arg(z.string(), 'production name or id'),
+  replace: arg(z.string(), 'graphic id: save as its new version'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
   share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see the skill's references/share.md"),
@@ -85,11 +86,11 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'at', 'background'],
   docs: ['topic'],
-  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract'],
+  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
-const COMMAND = z.enum(MCP_COMMANDS).describe('types: the graphic types NoaCG knows | scaffold: write a package | validate: gate + runtime bench, regenerates the package | inspect: the operator surface | screenshot: one frame, as an image | docs: a reference text | save: validate, deliver to the library (+production) | pack: graphics + rundown to Home, to Install');
+const COMMAND = z.enum(MCP_COMMANDS).describe('types: the graphic types | scaffold: write a package | validate: gate + bench, regenerates the package | inspect: the operator surface | screenshot: one frame, as an image | docs: a reference | save: validate, deliver to library (+production) | pack: graphics + rundown to Home, to Install');
 
 type InputShape = { command: typeof COMMAND } & { [K in ArgName]: z.ZodOptional<(typeof ARGUMENTS)[K]['schema']> };
 type Input = z.infer<z.ZodObject<InputShape>>;
@@ -157,6 +158,9 @@ export function framesContent(shot: ValidateFrames, limits = MCP_LIMITS): Conten
   if (shot.failure) content.push({ type: 'text', text: describeShotFailure(shot.failure, shot.unshot) });
   return content;
 }
+
+/** The save arguments as this tool names them, for a refusal about one. */
+const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"' };
 
 const refuse = (s: string): Result => ({ content: text(s), isError: true });
 
@@ -284,8 +288,10 @@ async function docs(input: Input): Promise<Result> {
 }
 
 /** One graphic (`path`) or several as one delivery (`paths`); the same set sent again answers its
- *  first delivery and saves nothing twice (docs/AGENT_SAVE.md §10). */
-async function save(input: Input): Promise<Result> {
+ *  first delivery and saves nothing twice (docs/AGENT_SAVE.md §10). `replace` is the terminal's
+ *  `--replace` (#3432): the same checks and the same door, through `savePackages`. `connect` is
+ *  there for a test to hand in a bridge. */
+export async function save(input: Input, connect: () => Promise<BridgeClient> = bridge): Promise<Result> {
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
@@ -293,13 +299,13 @@ async function save(input: Input): Promise<Result> {
   const production = input.production !== undefined
     ? { name: input.production, ...(input.rundown ? { cues: rundownFrom(input.rundown, 'rundown') } : {}) }
     : undefined;
-  const problem = saveArgsProblem(inputs, { name: input.name, production }, { name: '"name"', production: '"production"', layer: '"layer"' });
+  const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace }, MCP_SAVE_ARGS);
   if (problem) throw new UsageError(problem);
   // The cheapest refusal first: no key means no save, and that answer needs no browser.
   const origin = noacgUrl();
   if (!(await resolveKey(origin))) return refuse(notLoggedIn(origin));
-  const b = await bridge();
-  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}) }, b, () => undefined);
+  const b = await connect();
+  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}), ...(input.replace !== undefined ? { replace: input.replace } : {}) }, b, () => undefined);
   const lines = [...describeReports(outcome), describeSave(outcome).join('\n')];
   return { content: text(lines.join('\n\n')), isError: !outcome.ok };
 }
@@ -352,7 +358,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
     'noacg',
     {
       title: 'NoaCG broadcast graphics',
-      description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX / CasparCG / OGraf packages): make, check and deliver them. The verbs of the `noacg` terminal CLI; docs "skill" is the procedure, "contract" the rulebook.',
+      description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX/CasparCG/OGraf packages): make, check and deliver them. The verbs of the `noacg` CLI; docs "skill" is the procedure, "contract" the rulebook.',
       inputSchema: inputShape(),
     },
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
