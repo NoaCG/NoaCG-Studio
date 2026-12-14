@@ -461,15 +461,25 @@ to log in again or save library-only. A connector grant does not carry it. It ma
 productions only: it cannot add to, change, publish or play an existing one.
 
 **Adding to an existing production** (#3429, migration 0144). The same `--production` (and the
-request's `production.name`) first names one of the caller's own personal productions: by its id,
-or by its name, trimmed and ignoring case. One match ADDS the set to it, with
+request's `production.name`) first names one of the caller's productions: their own personal ones
+and the team productions of teams they are in, by its id, or by its name, trimmed and ignoring
+case. One match ADDS the set to it, with
 `productions:edit` on the credential (`noacg login` asks for both production lines in one consent,
 `scopes=productions:create,productions:edit`; a key without it is refused with 403, nothing
 written, saying to log in again). No match by name makes a new production as above. Refused with
 nothing written: an id that matches none of the caller's productions, a name several of them share
-(the refusal lists their ids), a team production (an add never writes a team record), `first` with
-nothing to add to, a `--layer` the production already uses, and an add after a last graphic cue
-timed to take the next cue (the new cue would air when that timer ends: `--first` is offered).
+(the refusal lists their ids, personal and team alike), `first` with nothing to add to, a
+`--layer` the production already uses, and an add after a last graphic cue timed to take the next
+cue (the new cue would air when that timer ends: `--first` is offered).
+
+A team production (#3451, migration 0146 `agent_deliver_into_team_production`) takes the same add
+by the same rules, written through the team record's own compare-and-swap (`team_production_save_v2`)
+with the caller as its author, over the row's token as read; a teammate's save in between moves the
+token and the add is built again (three tries, then 503, never an overwrite). To someone outside
+its team it is no production of theirs, as in the studio, which neither lists nor opens it for them:
+its id is answered as an unknown id, and its name finds nothing. Refused with nothing written as
+well: a suspended account (403), and a record that keeps its designs apart (0126's split form: 400,
+add in the studio).
 
 ```
  -> POST /api/me/graphic-sets { graphics: [...], production: { name: <existing name or id>, layers?, cues?, first?: true } }
