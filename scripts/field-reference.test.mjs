@@ -32,3 +32,59 @@ test('folder packages retain their real path contract, while production single-f
   const empty = fieldTableMd({ ...template, fields: [{ ...template.fields[1], value: '' }] }, { inlineAssets: true });
   assert.match(empty, /_\(empty\)_/);
 });
+
+// The "Sending values" examples are what an operator or agent pastes into a playout client, so
+// they must parse and carry the real values (#3580): no table escaping, line breaks kept, an
+// empty default sent empty.
+const awkward = { name: 'Poll', settings: {}, fields: [
+  { field: 'f0', title: 'Question', ftype: 'textfield', value: 'Which "snack" wins? <A & B>' },
+  { field: 'f1', title: 'Options', ftype: 'textarea', value: 'Popcorn | Nachos\nChocolate\r\n\tFruit |' },
+  { field: 'f2', title: 'Footer', ftype: 'textfield', value: '' },
+  { field: 'f3', title: 'Logo', ftype: 'filelist', value: 'images/logo.png' },
+  { field: 'f4', title: 'Call', ftype: 'textfield', value: 'VOTE NOW' },
+] };
+const expected = { f0: awkward.fields[0].value, f1: awkward.fields[1].value, f2: '', f4: 'VOTE NOW' };
+
+function codeBlockAfter(md, heading) {
+  const lines = md.slice(md.indexOf(heading) + heading.length).split('\n').slice(1);
+  while (lines[0] === '') lines.shift();
+  const block = [];
+  for (const line of lines) { if (!line.startsWith('    ')) break; block.push(line.slice(4)); }
+  return block.join('\n');
+}
+
+test('the JSON example parses and carries every value as it is', () => {
+  const md = fieldReferenceMd(awkward);
+  const json = codeBlockAfter(md, 'JSON (SPX, most CasparCG clients, the bundled control panel):');
+  assert.deepEqual(JSON.parse(json), expected);
+  assert.doesNotMatch(json, /…|\\\|/);
+});
+
+// Script tests launch no browser and the repo carries no XML parser, so the XML is read strictly
+// here: every line must be one known element, and no raw `<`, `&` or `"` may sit in a value.
+function decodeXmlAttr(raw) {
+  assert.doesNotMatch(raw, /[<"]|&(?!(?:amp|lt|gt|quot|apos|#9|#10|#13);)/, `unescaped character in ${raw}`);
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  return raw.replace(/&(amp|lt|gt|quot|apos|#9|#10|#13);/g, (_, e) => named[e] ?? String.fromCharCode(Number(e.slice(1))));
+}
+
+test('the XML example is well formed and carries the same values', () => {
+  const md = fieldReferenceMd(awkward);
+  const lines = codeBlockAfter(md, 'the same fields, same ids:').split('\n');
+  assert.equal(lines.shift(), '<templateData>');
+  assert.equal(lines.pop(), '</templateData>');
+  const parsed = Object.fromEntries(lines.map((line) => {
+    const m = /^ {2}<componentData id="([^"]*)"><data id="text" value="([^"]*)" \/><\/componentData>$/.exec(line);
+    assert.ok(m, `not a componentData line: ${line}`);
+    return [decodeXmlAttr(m[1]), decodeXmlAttr(m[2])];
+  }));
+  assert.deepEqual(parsed, expected);
+});
+
+test('the examples sit in code blocks while the table keeps its cell escaping', () => {
+  const md = fieldReferenceMd(awkward);
+  assert.match(md, /\| `f1` \| Options \| text \(multi-line\) \| `Popcorn \\\| Nachos Chocolate/);
+  assert.match(md, /\| `f2` \| Footer \| text \| _\(empty\)_ \|/);
+  assert.match(md, /\n {4}\{"f0": /);
+  assert.match(md, /\n {4}<templateData>\n {6}<componentData id="f0">/);
+});
