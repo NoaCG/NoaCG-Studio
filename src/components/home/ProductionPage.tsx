@@ -181,7 +181,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD } from '../../control/livePath';
@@ -192,8 +192,8 @@ import { FONTS } from '../../model/fonts';
 import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
 import { measureCue } from './measureCue';
-import { clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, stepAdjust } from '../../model/shows';
-import type { AdjustPatch, FontRef } from '../../model/adjust';
+import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, stepAdjust } from '../../model/shows';
+import { readAdjust, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
 import ProductionLook from './ProductionLook';
 import { publishedAdjustOf } from '../../control/hostedAdjust';
@@ -3053,17 +3053,21 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // page draws only what `drawnDraft` says changed ("typing a value never renders the page").
   const appliedLooks = usePacedPart(session.air, looksOf);
   const [adjustOpen, setAdjustOpen] = useState(false);
-  /** THE CUES EDITED ON THEIR OWN (issue #3421): the cues whose place and size block the operator
-   *  set to "Only this cue" before they have a record of their own, kept per cue while the page is
-   *  open. A copy (Duplicate or paste) starts here, so its first change is its own and the cue it
-   *  was copied from stays where it is. Page state: another operator's page starts on the graphic. */
+  /** THE CUES EDITED ON THEIR OWN (issues #3421, #3442): the rows of a cue's block (place and
+   *  size, type and colour) the operator set to "Only this cue" before the cue has a record of its
+   *  own there, kept per cue and row while the page is open, as `<cue id>:<row>`. A copy (Duplicate
+   *  or paste) starts with both, so its first change is its own and the cue it was copied from
+   *  stays as it is. Page state: another operator's page starts on the graphic. */
   const [ownScope, setOwnScope] = useState<ReadonlySet<string>>(() => new Set());
-  const scopeOwn = (cueId: string, on: boolean) =>
+  const scopeOwn = (cueId: string, rows: readonly AdjustRow[], on: boolean) =>
     setOwnScope((was) => {
-      if (was.has(cueId) === on) return was;
+      const keys = rows.map((row) => `${cueId}:${row}`);
+      if (keys.every((k) => was.has(k) === on)) return was;
       const next = new Set(was);
-      if (on) next.add(cueId);
-      else next.delete(cueId);
+      for (const k of keys) {
+        if (on) next.add(k);
+        else next.delete(k);
+      }
       return next;
     });
   const frameOf = (g: SavedGraphic, lib = library) => templateForSavedGraphic(g, lib).resolution;
@@ -4590,7 +4594,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
-    onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids])),
+    onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => [`${id}:place`, `${id}:style`])])),
   });
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
@@ -5961,27 +5965,36 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               const state = adjustStateOf(editingCue);
               if (!g || !state) return null;
               const mine = (show.cues ?? []).filter((c) => c.sourceId === g.id);
-              // "Only this cue" means something only beside another cue: a copy whose original is gone edits the graphic.
-              const scope = state.eff.own.length > 0 || (ownScope.has(editingCue.id) && mine.length > 1) ? 'cue' : 'graphic';
-              // The anchor is taken from the measurement as it stands at the press, not at this render.
+              // Each row decides its scope (issue #3442). "Only this cue" means something only beside
+              // another cue: a copy whose original is gone edits the graphic.
+              const only = (row: AdjustRow) => mine.length > 1 && ownScope.has(`${editingCue.id}:${row}`);
+              const scopes = adjustScopes(editingCue.adjust, { place: only('place'), style: only('style') });
+              // The anchor is taken from the measurement as it stands at the press, not at this render,
+              // and only for place and size, against the record the press writes: the graphic's own
+              // anchor for its default, the fold for the cue's exception.
               const anchorFor = <P extends AdjustPatch>(patch: P) => {
                 const now = adjustStateOf(editingCue) ?? state;
-                return withAnchor(now.eff, now.m, frameOf(g), patch);
+                const graphicNow = latestShow.current?.graphics.find((x) => x.id === g.id)?.adjust;
+                const atGraphic = readAdjust(graphicNow);
+                const anchorOf = scopes.place === 'cue' ? now.eff : { anchor: atGraphic.status === 'ok' ? atGraphic.record.anchor : undefined };
+                return withAnchor(anchorOf, now.m, frameOf(g), patch);
               };
-              const write = (patch: AdjustPatch) => {
-                const anchored = anchorFor(patch);
+              const write = (patch: AdjustPatch, row: AdjustRow) => {
+                const scope = scopes[row];
+                const sent = row === 'place' ? anchorFor(patch) : patch;
                 writeAdjust(
-                  () => (scope === 'cue' ? setCueAdjust(show.id, editingCue.id, anchored) : setGraphicAdjust(show.id, g.id, anchored)),
+                  () => (scope === 'cue' ? setCueAdjust(show.id, editingCue.id, sent) : setGraphicAdjust(show.id, g.id, sent)),
                   `Adjust ${g.name}`,
                 );
               };
+              const styleWrite = (patch: AdjustPatch) => write(patch, 'style');
               return (
                 <CueAdjust
                   graphicName={g.name}
                   cueCount={mine.length}
                   kept={keptWords(mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust))}
-                  scope={scope}
-                  setOnlyThisCue={(on) => scopeOwn(editingCue.id, on)}
+                  scopes={scopes}
+                  setOnlyThisCue={(row, on) => scopeOwn(editingCue.id, [row], on)}
                   measured={session.geometry as StorePart<unknown>}
                   stateOf={() => adjustStateOf(editingCue) ?? state}
                   measures={!isForeignGraphic(g.template)}
@@ -5991,15 +6004,16 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   write={write}
                   step={(by) => {
                     const anchored = anchorFor({});
-                    writeAdjust(() => stepAdjust(show.id, editingCue.id, scope, by, anchored), `Adjust ${g.name}`);
+                    writeAdjust(() => stepAdjust(show.id, editingCue.id, scopes.place, by, anchored), `Adjust ${g.name}`);
                   }}
-                  reset={(at) => {
-                    if (at === 'cue') scopeOwn(editingCue.id, false);
-                    writeAdjust(() => (at === 'cue' ? setCueAdjust(show.id, editingCue.id, null) : setGraphicAdjust(show.id, g.id, null)), `Reset ${g.name}`);
+                  reset={() => writeAdjust(() => setGraphicAdjust(show.id, g.id, null), `Reset ${g.name}`)}
+                  stop={(row) => {
+                    scopeOwn(editingCue.id, row ? [row] : ['place', 'style'], false);
+                    writeAdjust(() => (row ? clearCueAdjustRow(show.id, editingCue.id, row) : setCueAdjust(show.id, editingCue.id, null)), `Reset ${g.name}`);
                   }}
-                  promote={() => {
-                    scopeOwn(editingCue.id, false);
-                    writeAdjust(() => promoteCueAdjust(show.id, editingCue.id), `Adjust ${g.name}`);
+                  promote={(row) => {
+                    scopeOwn(editingCue.id, [row], false);
+                    writeAdjust(() => promoteCueAdjust(show.id, editingCue.id, row), `Adjust ${g.name}`);
                   }}
                   style={(() => {
                     const template = templateForSavedGraphic(g, library);
@@ -6017,9 +6031,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                       imported: styleCtx.imported,
                       bundled: FONTS,
                       design,
-                      asDesigned: (row: 'type' | 'colour') => write(asDesignedPatch(row, scope, g.adjust, reach)),
-                      designedFace: () => write({ font: asDesignedPatch('type', scope, g.adjust, reach).font }),
-                      pickFace: (next: FontRef, weight: string) => write(facePickPatch(next, weight, scope, g.adjust, design, styleCtx.imported)),
+                      asDesigned: (row: 'type' | 'colour') => styleWrite(asDesignedPatch(row, scopes.style, g.adjust, reach)),
+                      designedFace: () => styleWrite({ font: asDesignedPatch('type', scopes.style, g.adjust, reach).font }),
+                      pickFace: (next: FontRef, weight: string) => styleWrite(facePickPatch(next, weight, scopes.style, g.adjust, design, styleCtx.imported)),
                     };
                   })()}
                 />

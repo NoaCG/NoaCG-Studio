@@ -18,7 +18,7 @@
 //
 // Pure and Node-tested; type imports aside, it imports only ./adjust.ts and the floor table.
 
-import { readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type Zone9 } from '../model/adjust.ts';
+import { ownsRow, readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type Zone9 } from '../model/adjust.ts';
 import { typeFloorFor } from '../model/designRules.ts';
 
 /** A rectangle in a graphic document's px, which is production px: a frame sits at the stage
@@ -578,6 +578,22 @@ export function ownGeometry(raw: unknown): ('place' | 'position' | 'size')[] {
   if (r.x !== undefined || r.y !== undefined) out.push('position');
   if (r.scale !== undefined) out.push('size');
   return out;
+}
+
+/** WHAT EACH ROW OF THE BLOCK WRITES (issue #3442): the cue's own record for a row the cue holds,
+ *  or that the operator set to "Only this cue" on this page, else the graphic's default. Place and
+ *  size and type and colour decide apart, so a cue with only its own colour still moves with its
+ *  graphic, and a cue with only its own place still restyles with it. */
+export interface AdjustScopes {
+  place: 'cue' | 'graphic';
+  style: 'cue' | 'graphic';
+  /** The rows the cue's own record holds. */
+  own: { place: boolean; style: boolean };
+}
+
+export function adjustScopes(cueRaw: unknown, onlyThisCue: { place: boolean; style: boolean }): AdjustScopes {
+  const own = { place: ownsRow(cueRaw, 'place'), style: ownsRow(cueRaw, 'style') };
+  return { place: own.place || onlyThisCue.place ? 'cue' : 'graphic', style: own.style || onlyThisCue.style ? 'cue' : 'graphic', own };
 }
 
 /** The other cues that keep some of their own place and size, in words for the block: "1 cue keeps

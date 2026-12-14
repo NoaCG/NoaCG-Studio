@@ -194,11 +194,42 @@ export function stepPatch(graphicRaw: unknown, cueRaw: unknown, step: { x?: numb
 /** "USE FOR ALL" on the records: the members a cue's exception sets, to write onto its graphic's
  *  default (the cue's record then goes); null when the cue has none; the wording when either scope
  *  holds a later version's record. */
-export function promotedMembers(graphicRaw: unknown, cueRaw: unknown): AdjustPatch | null | string {
+export function promotedMembers(graphicRaw: unknown, cueRaw: unknown, row?: AdjustRow): AdjustPatch | null | string {
   const own = readAdjust(cueRaw);
   if (own.status === 'read-only' || readAdjust(graphicRaw).status === 'read-only') return ADJUST_READ_ONLY;
   if (own.status !== 'ok') return null;
   const { v: _v, ...members } = own.record;
-  return members;
+  if (!row) return members;
+  const picked = Object.fromEntries(Object.entries(members).filter(([k]) => (ROW_MEMBERS[row] as readonly string[]).includes(k))) as AdjustPatch;
+  return Object.keys(picked).length > 0 ? picked : null;
+}
+
+/** THE TWO ROWS OF THE BLOCK (issue #3442): place and size, and type and colour. Each decides its
+ *  own scope, so a cue with only its own colour still moves with its graphic. The anchor belongs to
+ *  place and size, but it never makes a cue own them: it is the pivot, stamped on a first write. */
+export type AdjustRow = 'place' | 'style';
+
+const ROW_MEMBERS = {
+  place: ['place', 'x', 'y', 'scale', 'anchor'],
+  style: ['vars', 'font', 'keepStyle'],
+} as const;
+const OWNING_PLACE = ['place', 'x', 'y', 'scale'] as const;
+
+/** A record holds a row of its own. A later version's record holds whatever it holds, so both. */
+export function ownsRow(raw: unknown, row: AdjustRow): boolean {
+  const read = readAdjust(raw);
+  if (read.status === 'read-only') return true;
+  if (read.status !== 'ok') return false;
+  const members: readonly string[] = row === 'place' ? OWNING_PLACE : ROW_MEMBERS.style;
+  return members.some((k) => read.record[k as keyof AdjustRecord] !== undefined);
+}
+
+/** The patch that takes one row out of a record and leaves the other: the anchor goes with place
+ *  and size, and with the style too when nothing of place and size is left for it to pivot. */
+export function rowClearPatch(raw: unknown, row: AdjustRow): AdjustPatch {
+  const patch: AdjustPatch = {};
+  for (const k of ROW_MEMBERS[row]) (patch as Record<string, null>)[k] = null;
+  if (row === 'style' && !ownsRow(raw, 'place')) patch.anchor = null;
+  return patch;
 }
 

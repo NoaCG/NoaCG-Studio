@@ -1240,3 +1240,84 @@ test('what other cues keep of their own place and size, member by member (issue 
   assert.equal(A.keptWords([{ v: 1, place: 'bl', scale: 0.9 }]), '1 cue keeps its own place and size');
   assert.equal(A.keptWords([{ v: 1, place: 'bl' }, { v: 1, scale: 0.9 }]), '2 cues keep their own place or size');
 });
+
+test('each part of the block decides its own scope: place and size, type and colour (issue #3442)', () => {
+  const none = { place: false, style: false };
+  const colour = { v: 1, vars: { accent: '#ff0000' } };
+  // A colour picked at a cue's scope stamps the pivot too: an anchor never makes the cue own a place.
+  assert.deepEqual(A.adjustScopes({ ...colour, anchor: 'bl' }, none), { place: 'graphic', style: 'cue', own: { place: false, style: true } }, 'a cue with only its own colour still moves with its graphic');
+  assert.deepEqual(A.adjustScopes({ v: 1, place: 'bl', anchor: 'bl' }, none), { place: 'cue', style: 'graphic', own: { place: true, style: false } }, 'a cue with only its own place still restyles with its graphic');
+  assert.deepEqual(A.adjustScopes({ v: 1, scale: 0.9 }, none).place, 'cue', 'a size of its own is place and size');
+  assert.deepEqual(A.adjustScopes({ v: 1, font: 'designed', keepStyle: true }, none).style, 'cue', 'as designed at the cue is its own style');
+  assert.deepEqual(A.adjustScopes(undefined, none), { place: 'graphic', style: 'graphic', own: none });
+  assert.deepEqual(A.adjustScopes(undefined, { place: true, style: false }), { place: 'cue', style: 'graphic', own: none }, '"Only this cue" is chosen per part');
+  assert.deepEqual(A.adjustScopes(colour, { place: true, style: false }).style, 'cue');
+  assert.deepEqual(A.adjustScopes({ v: 99, place: 'bl' }, none), { place: 'cue', style: 'cue', own: { place: true, style: true } }, 'a later version holds whatever it holds');
+
+  // One part out of a record, the other kept; the pivot goes with place and size, and with the style
+  // when nothing of place and size is left for it.
+  assert.deepEqual(adjust.patchAdjust({ v: 1, place: 'bl', anchor: 'bl', vars: { accent: '#ff0000' } }, adjust.rowClearPatch({ v: 1, place: 'bl', anchor: 'bl', vars: { accent: '#ff0000' } }, 'place')), { v: 1, vars: { accent: '#ff0000' } });
+  assert.equal(adjust.patchAdjust({ ...colour, anchor: 'bl' }, adjust.rowClearPatch({ ...colour, anchor: 'bl' }, 'style')), undefined);
+  assert.deepEqual(adjust.patchAdjust({ v: 1, x: 4, anchor: 'bl', font: 'designed', keepStyle: true }, adjust.rowClearPatch({ v: 1, x: 4, anchor: 'bl', font: 'designed' }, 'style')), { v: 1, x: 4, anchor: 'bl' });
+  assert.deepEqual(adjust.promotedMembers(undefined, { v: 1, place: 'bl', anchor: 'bl', vars: { accent: '#ff0000' } }, 'place'), { place: 'bl', anchor: 'bl' });
+  assert.deepEqual(adjust.promotedMembers(undefined, { v: 1, place: 'bl', anchor: 'bl', vars: { accent: '#ff0000' } }, 'style'), { vars: { accent: '#ff0000' } });
+  assert.equal(adjust.promotedMembers(undefined, { v: 1, place: 'bl' }, 'style'), null);
+
+  // As designed on the graphic's default, from a cue that owns its place: it removes, never masks.
+  const reach = { family: false, weight: false, colours: ['accent'] };
+  assert.deepEqual(St.asDesignedPatch('colour', 'graphic', { v: 1, vars: { accent: '#ff0000' } }, reach).vars, { accent: null });
+  assert.deepEqual(St.asDesignedPatch('colour', 'cue', { v: 1, vars: { accent: '#ff0000' } }, reach).vars, { accent: '' });
+});
+
+test('the doors for one part: a place press on the graphic leaves a cue its colour, and one part promotes or stops alone (issue #3442)', async () => {
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => stored.get(k) ?? null,
+    setItem: (k, v) => stored.set(k, String(v)),
+    removeItem: (k) => stored.delete(k),
+    key: (i) => [...stored.keys()][i] ?? null,
+    get length() {
+      return stored.size;
+    },
+  };
+  try {
+    const shows = await loadShowsModule();
+    const template = { name: 'Strap', type: 'lowerThird', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: '', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }], settings: {}, assets: [], layers: [] };
+    const show = shows.createShowNamed('Per row');
+    shows.addGraphicToShow(show.id, template);
+    const read = () => shows.loadShows().find((s) => s.id === show.id);
+    const g = read().graphics[0];
+    shows.addShowCue(show.id, g.id);
+    const [c1, c2] = read().cues;
+
+    shows.setCueAdjust(show.id, c2.id, { vars: { accent: '#ff0000' }, anchor: 'bl' });
+    const scopes = A.adjustScopes(read().cues[1].adjust, { place: false, style: false });
+    assert.equal(scopes.place, 'graphic');
+    shows.setGraphicAdjust(show.id, g.id, { place: 'br', anchor: 'bl' });
+    shows.stepAdjust(show.id, c2.id, scopes.place, { x: -2 });
+    assert.deepEqual(read().graphics[0].adjust, { v: 1, place: 'br', anchor: 'bl', x: -2 });
+    assert.deepEqual(read().cues[1].adjust, { v: 1, vars: { accent: '#ff0000' }, anchor: 'bl' }, 'the cue keeps its colour');
+    assert.equal(eff(read().graphics[0].adjust, read().cues[1].adjust).place, 'br', 'and moves with the graphic');
+
+    // A cue with both: Use for all on its place moves the place; its colour stays its own.
+    shows.setCueAdjust(show.id, c1.id, { place: 'tl', vars: { accent: '#00aaff' } });
+    assert.equal(shows.promoteCueAdjust(show.id, c1.id, 'place').error, null);
+    assert.equal(read().graphics[0].adjust.place, 'tl');
+    assert.deepEqual(read().cues[0].adjust, { v: 1, vars: { accent: '#00aaff' } });
+    // Stop its colour: the record goes, and the colour is the graphic's again.
+    assert.equal(shows.clearCueAdjustRow(show.id, c1.id, 'style').error, null);
+    assert.equal(read().cues[0].adjust, undefined);
+    // Stop the colour of the cue that kept only a colour and its pivot: nothing of it is left.
+    assert.equal(shows.clearCueAdjustRow(show.id, c2.id, 'style').error, null);
+    assert.equal(read().cues[1].adjust, undefined);
+
+    const all = JSON.parse(stored.get('spx-gfx-shows'));
+    all.find((s) => s.id === show.id).cues[0].adjust = { v: 2, place: 'tr' };
+    stored.set('spx-gfx-shows', JSON.stringify(all));
+    assert.equal(shows.clearCueAdjustRow(show.id, c1.id, 'place').error, adjust.ADJUST_READ_ONLY);
+    assert.equal(shows.promoteCueAdjust(show.id, c1.id, 'style').error, adjust.ADJUST_READ_ONLY);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});
