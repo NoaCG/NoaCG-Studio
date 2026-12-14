@@ -217,3 +217,19 @@ test('#3557: a parts read that failed otherwise still asks the worker for the wh
   assert.deepEqual(answer, OUTPUT);
   assert.equal(globalThis.__noacgWorkerReads, 1);
 });
+
+test('#3557: a cloud that answered the head and then went quiet still asks the worker for the whole copy', async (t) => {
+  const { reader, asked } = await page(t);
+  let answer = 'pending';
+  reader.readPublishedViaWorker('http://x', 'k', 's', true).then((a) => (answer = a));
+  await settle();
+  asked[0].late({ head: { ver: { n: 1, h: 'v1' }, graphics: [{ key: 'A', p: 'pa' }] } });
+  await settle();
+  assert.equal(asked[1].fn, 'control_output_parts');
+  await pass(t, RESOLVE_FIRST_BYTE_MS + 1);
+  // A blip, not a dead cloud: read whole off the main thread rather than parse it there.
+  assert.equal(asked[2]?.fn, 'control_output_resolve');
+  asked[2].late({ output: OUTPUT });
+  await settle();
+  assert.deepEqual(answer, OUTPUT);
+});
