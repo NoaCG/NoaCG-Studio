@@ -15,7 +15,7 @@ import JSZip from 'jszip';
 import gsapSource from '../../assets/gsap.min.js?raw';
 import { flexGapShimSource } from '../../assets/flexGapSupport';
 import { expandInset } from '../../assets/cssCompat';
-import { EVERY_FILE, PICTURE_EXTENSIONS } from '../../model/spxDefinition';
+import { EVERY_FILE, PICTURE_EXTENSIONS, timedOutMs } from '../../model/spxDefinition';
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
@@ -176,14 +176,6 @@ function spxManifestHint(template: SpxTemplate): Record<string, string> {
   const layer = String(spxLayerFor(template));
   const out = timedOutMs(template) !== null || template.settings.out === 'none' ? template.settings.out : 'manual';
   return { playlayer: layer, webplayout: layer, out };
-}
-
-/**
- * The hold in ms of a graphic set to leave by itself (the SPX `out` setting as a number), else
- * null: `manual` waits for Stop and `none` stays.
- */
-export function timedOutMs(template: SpxTemplate): number | null {
-  return /^\d+$/.test(template.settings.out ?? '') ? Number(template.settings.out) : null;
 }
 
 /**

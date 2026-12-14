@@ -236,6 +236,32 @@ test('html overlay: self-contained, autoplays with the Data panel values, contro
   await view.close();
 });
 
+test('html overlay: a timed graphic whose entrance loops forever still holds for its out time (#1347)', async ({ page }) => {
+  await page.goto('/app');
+  // tk01's marquee is a repeat: -1 tween inside the entrance, so GSAP reports the entrance as
+  // ~1e10 s. The automatic Out used to be scheduled at that plus the hold, past setTimeout's
+  // 32-bit limit, which the browser wraps to an arbitrary time: the strip never left.
+  const html = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('tk01')!.create({});
+    template.settings = { ...template.settings, out: '2000' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    const file = Object.keys(zip.files).find((n) => /\/[^/]+\.html$/.test(n) && !n.endsWith('controlpanel.html'))!;
+    return zip.file(file)!.async('string');
+  });
+  const view = await page.context().newPage();
+  await view.setContent(html, { waitUntil: 'load' });
+  // The strip that fades in, so "on air" means the entrance has settled.
+  const opacity = () => view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity));
+  await expect.poll(opacity).toBe(1); // on air…
+  await view.waitForTimeout(1000);
+  expect(await opacity(), 'still on air halfway through the hold').toBe(1);
+  // …then the hold expires and it leaves by itself.
+  await expect.poll(opacity, { timeout: 6000 }).toBeLessThan(0.1);
+  await view.close();
+});
+
 test('html overlay under OBS: the entrance waits for program and plays again on the next cut', async ({ page }) => {
   // OBS loads a browser source when the scene collection opens, so a load-time entrance ran off
   // air (docs/OBS_ON_A_REAL_HOST.md §2). Under OBS the overlay follows obsSourceActiveChanged, and
