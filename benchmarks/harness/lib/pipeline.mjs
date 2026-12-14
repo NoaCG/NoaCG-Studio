@@ -81,14 +81,22 @@ export function stressFile({ brief, descriptors, cellDir }) {
     }
   }
   // Then the positions the brief gave, where no labelled value already sits.
-  for (const [key, value] of entries) {
+  const routed = entries.map(([key, value]) => {
     const field = placed.get(key);
     const position = brief.stressPositions?.[key];
     const byPosition = !field && !isKey(key) && position && !taken.has(position);
     if (byPosition) taken.add(position);
-    const target = field ? field.key : byPosition ? position : key;
+    return { key, value, target: field ? field.key : byPosition ? position : key, matched: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped' };
+  });
+  // A key passed on as it is goes last and never overwrites a value placed under the same key (a
+  // raw `room` beside a `Venue` the label put on `room`): the map says it collided, not passed on.
+  for (const { key, value, target, matched } of [...routed.filter((r) => r.matched !== 'unmapped'), ...routed.filter((r) => r.matched === 'unmapped')]) {
+    if (stress[target] !== undefined) {
+      stressMap[key] = { key: null, matched: 'collided', with: target };
+      continue;
+    }
     stress[target] = value;
-    stressMap[key] = { key: target, matched: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped' };
+    stressMap[key] = { key: target, matched };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);

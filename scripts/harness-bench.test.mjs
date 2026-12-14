@@ -1139,6 +1139,12 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   // A picture keyed onto a text field is passed on as given: coverage moves it, and says where (#3573).
   const split = [{ key: 'f0', label: 'Event', kind: 'text' }, { key: 'f1', label: 'Day', kind: 'text' }, { key: 'f2', label: 'Room', kind: 'text' }, { key: 'f3', label: 'Logo', kind: 'image' }];
   assert.deepEqual(read({ stress: { f0: 'E', f2: 'dark: a leaf' } }, split).stress, { f0: 'E', f2: 'dark: a leaf' });
+  // A raw key never overwrites a value a label placed under it, whichever comes first in the brief.
+  const venue = [{ key: 'event', label: 'Event', kind: 'text' }, { key: 'room', label: 'Venue', kind: 'text' }];
+  for (const stress of [{ Venue: 'Hall B', room: 'dark: x' }, { room: 'dark: x', Venue: 'Hall B' }]) {
+    const out = read({ stress }, venue);
+    assert.deepEqual([out.stress, out.stressMap.Venue, out.stressMap.room], [{ room: 'Hall B' }, { key: 'room', matched: 'label' }, { key: null, matched: 'collided', with: 'room' }]);
+  }
 });
 
 test('stressMap records where coverage put each value, not a second guess at it (#3573)', () => {
