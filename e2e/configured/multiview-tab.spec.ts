@@ -7,12 +7,13 @@
 // nothing: no command, no publish, no lease claim and no Presence entry, whatever playout key is
 // pressed on it. Each of those is recorded on the wire, and the operator page's own recording is the
 // proof the recorders catch what they look for. A signed-out visitor gets the sign-in prompt, and
-// another account a plain refusal. The offline half (modes, cards, selection) is
+// another account a plain refusal. A graphic added to the published scene reaches both cards with no
+// Publish press (#3389). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
 // covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx
 
 import { test, expect, type Page } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, signIn, signInAs, SUPABASE_URL } from './_helpers';
@@ -58,12 +59,12 @@ async function tracksOf(p: Page): Promise<string[]> {
 }
 
 /** The production's command rows after `after`, as the log holds them. */
-async function logRows(op: Page, slug: string, after = 0): Promise<{ id: number; kind: string }[]> {
+async function logRows(op: Page, slug: string, after = 0): Promise<{ id: number; kind: string; graphic: string }[]> {
   return op.evaluate(
     async ({ slug, after }) => {
       const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
       return ((await hostedControlTail(slug, after)) ?? [])
-        .map((row) => ({ id: row.id, kind: (row.msg as { t: string }).t }))
+        .map((row) => ({ id: row.id, kind: (row.msg as { t: string }).t, graphic: row.graphic }))
         .filter((row) => ['play', 'stop', 'next', 'update', 'event', 'snap'].includes(row.kind));
     },
     { slug, after },
@@ -199,6 +200,37 @@ test('the multiview draws the published scene, and its tab follows air and sends
   await tab.waitForTimeout(4_000);
   expect(await logRows(page, slug!, from), 'no command from the tab').toEqual([]);
   await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on');
+
+  // #3389 (spec D11): with automatic updates off, a graphic added to the published scene goes out by
+  // itself. The scene's link carries it, both cards draw it, and the join takes it there, with no
+  // Publish press; the scene's graphic already on air is not touched.
+  await page.bringToFront();
+  await cueRow.getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
+  await expect(card.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  from = await head();
+  await addCatalogGraphic(page, id, 'Underline', desk);
+  const added = page.getByTestId('cue-list').locator('.pd-cue', { hasText: 'Underline' });
+  await expect(added).toHaveCount(1);
+  await expect(card.getByTestId('mv-on')).toHaveText('2 of 2 on', { timeout: 60_000 });
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('2 of 2 on', { timeout: 30_000 });
+  await expect(added).toHaveClass(/\bon-air\b/);
+  await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
+  await expect(card.getByTestId('mv-words')).toHaveCount(0);
+  // The published scene names both: what the scene's browser source draws.
+  const publishedDesk = await page.evaluate(
+    async ({ slug, desk }) => {
+      const { controlShowBySlug } = await __noacgImport('/src/control/hostedControl.ts');
+      const answer = await controlShowBySlug(slug);
+      return answer.ok ? ((answer.value?.output?.scenes ?? []).find((sc) => sc.id === desk)?.graphics ?? null) : null;
+    },
+    { slug: slug!, desk },
+  );
+  expect(publishedDesk).toEqual(['Hairline', 'Underline']);
+  // One Take, of the new graphic only: Hairline was neither taken again nor put out.
+  const since = (await logRows(page, slug!, from)).filter((r) => r.kind === 'play' || r.kind === 'stop');
+  expect(since.map((r) => `${r.kind} ${r.graphic}`)).toEqual(['play Underline']);
 
   // Over the whole visit the tab wrote nothing and put no entry on the topic.
   expect(tabWrites, 'the tab sends, publishes and claims nothing').toEqual([]);

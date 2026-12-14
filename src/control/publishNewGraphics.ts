@@ -10,19 +10,19 @@ import { getSupabase } from '../backend/supabase';
 import { confirmedRevision } from '../backend/savedRevision';
 import { publishAudio } from '../backend/productionAudio';
 import { loadGraphics, designEditedAt, templateForSavedGraphic } from '../model/library';
-import { obsScenesOf } from '../model/obsScenes';
+import { obsScenesOf, sceneRoleOf } from '../model/obsScenes';
 import type { Show } from '../model/shows';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { readPublishedOutput } from './publishedRead';
 import { buildPanelSpec, copyDigest, graphicSpec, outputCuesOf, readPublishedWhole, writeControlShow, type CuePublished, type OutputGraphicSpec, type OutputPayload } from './hostedControl';
-import { additiveRefusal, newGraphicNames, planAdditive, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, uploadSounds, type AddedGraphic, type AdditiveOutcome } from './additivePublish';
+import { additiveRefusal, newGraphicNames, planAdditive, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, uploadSounds, type AddedGraphic, type AdditiveOutcome, type SceneChange } from './additivePublish';
 import { readPayloadVersion, type PayloadVersion } from './payloadVersion';
 import { forgetOwnPublish, notePublishedBoxes, stampKey } from './publishParts';
 import { classifyFailure } from './autoPublish';
 
 /** What an attempt hands the page besides its outcome: the stamp stored now, and the payload when
- *  this attempt wrote it. */
-export type NewGraphicsResult = AdditiveOutcome & { ver?: PayloadVersion; output?: OutputPayload; record?: string | null };
+ *  this attempt wrote it, with the OBS scenes it changed (the page's join reads them). */
+export type NewGraphicsResult = AdditiveOutcome & { ver?: PayloadVersion; output?: OutputPayload; record?: string | null; scenes?: SceneChange };
 
 const DENIED_WORDS = 'this account cannot publish this production';
 
@@ -71,7 +71,9 @@ export async function publishNewGraphics(
       digest: await copyDigest(show, show.graphics.indexOf(g), g.template),
       edited: designEditedAt(g, library),
       panel: panels[k],
-      inScene: scenes.some((s) => s.graphics.includes(g.name)),
+      scenes: scenes.filter((s) => s.graphics.includes(g.name)).map((s) => s.id),
+      onDemand: sceneRoleOf(g) === 'on-demand',
+      sceneOrder: scenes.find((s) => s.graphics.includes(g.name))?.graphics,
     });
   }
   // Every refusal that needs no upload first: a refused add uploads nothing. The stored sounds must be
@@ -115,7 +117,7 @@ export async function publishNewGraphics(
   forgetOwnPublish(show.id);
   notePublishedBoxes(show.id, plan.ver, plan.output.cues);
   // The record this publication now matches, when adding was its only change since the last one.
-  return { kind: 'published', ver: plan.ver, output: plan.output, record: recordAfterAdd(show, names) };
+  return { kind: 'published', ver: plan.ver, output: plan.output, record: recordAfterAdd(show, names), ...(plan.scenes ? { scenes: plan.scenes } : {}) };
 }
 
 function outcomeOf(e: unknown): NewGraphicsResult {

@@ -16,7 +16,7 @@ import {
   type ControlSendItem,
   type OutputPayload,
 } from '../../control/hostedControl';
-import { multiviewCards, poseClock } from '../../control/multiview';
+import { multiviewCards, poseClock, publishedMoved } from '../../control/multiview';
 import { notReadyWords, sceneReadyViews } from '../../control/sceneReady';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
@@ -228,6 +228,27 @@ export default function MultiviewPage({ id }: { id: string }) {
     setNow(at);
     setWatch((w) => watchScenes(w, presence.peers, at));
   }, [joined, presence.peers]);
+
+  // A publish after the resolve (a press, an automatic one or a graphic added by itself, #3389)
+  // reaches the tab when the topic says the stored version moved: the published output is read
+  // again, once per version said, and the cards draw it. A read: the tab still writes nothing.
+  const moved = output && joined ? publishedMoved(presence.peers, output.ver ? { n: output.ver.n, h: output.ver.h } : null) : null;
+  const movedKey = moved ? `${moved.n}:${moved.h}` : null;
+  const reread = useRef<string | null>(null);
+  useEffect(() => {
+    if (!movedKey || !slug || reread.current === movedKey) return;
+    reread.current = movedKey;
+    let live = true;
+    void controlShowBySlug(slug).then((answer) => {
+      const next = answer.ok ? answer.value?.output : null;
+      if (!live || !next) return;
+      specs.current = clockSpecsFrom(next.graphics.map((g) => ({ key: g.key, html: g.html })));
+      setOutput(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [movedKey, slug]);
 
   const scenes = useMemo(() => output?.scenes ?? [], [output]);
   const rows = sceneRows({ scenes, peers: presence.peers, presence: joined ? 'joined' : presence.status, watch, expected: [], published: output?.ver ?? null, now }).rows;

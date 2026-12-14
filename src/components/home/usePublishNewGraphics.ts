@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { loadShows, type Show } from '../../model/shows';
-import { createAdditivePublisher, type AdditivePublisher, type AdditiveView } from '../../control/additivePublish';
+import { createAdditivePublisher, type AdditivePublisher, type AdditiveView, type SceneChange } from '../../control/additivePublish';
 import { publishNewGraphics } from '../../control/publishNewGraphics';
 import type { CuePublished, OutputPayload } from '../../control/hostedControl';
 import type { PayloadVersion } from '../../control/payloadVersion';
@@ -25,8 +25,8 @@ export function usePublishNewGraphics(o: {
   appearanceFor: { readonly current: ((show: Show, base?: PayloadVersion | null) => Promise<CuePublished | undefined>) | undefined };
   /** The stamp stored now: written by this page (`output` given, with the record digest it now
    *  matches when adding was the record's only change), or read. `from` is the stamp the page held
-   *  when the attempt started. */
-  onStamp: (ver: PayloadVersion, output: OutputPayload | undefined, record: string | null | undefined, from: PayloadVersion | null) => void;
+   *  when the attempt started. `scenes`: the OBS scenes this write changed, for the scene join. */
+  onStamp: (ver: PayloadVersion, output: OutputPayload | undefined, record: string | null | undefined, from: PayloadVersion | null, scenes?: SceneChange) => void;
 }): AdditiveView & { enabled: boolean } {
   const { show, enabled, names } = o;
   // A new graphic saved again (a gate fix, a design change) is a new attempt; nothing else is.
@@ -51,7 +51,7 @@ export function usePublishNewGraphics(o: {
         if (!record) return { kind: 'gone' };
         const measure = latest.current.appearanceFor.current;
         const result = await publishNewGraphics(record, measure ? (base) => measure(record, base) : undefined);
-        if (result.ver) latest.current.onStamp(result.ver, result.output, result.record, from);
+        if (result.ver) latest.current.onStamp(result.ver, result.output, result.record, from, result.scenes);
         return result;
       },
       changed: setView,
