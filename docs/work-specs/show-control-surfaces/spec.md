@@ -4,7 +4,8 @@ Revised for the owner's approval from the findings in issue #3604 (owner decisio
 there and on #3438). Answers #3438. Outcome served: production, rundown and playout (docs/GOALS.md,
 outcome 5). Phase A below is approved to build now; the show dashboard is planned on paper only and
 is built only if the measurement after phase A meets its gate. Graphics that share the screen are a
-separate spec, *Graphics that share the screen*, and are not part of this one. Related, built:
+separate spec, [*Graphics that share the screen*](../graphics-share-screen/spec.md), and are not
+part of this one. Related, built:
 [pinned live controls](../pinned-live-controls/spec.md), [control panel](../control-panel-any-graphic/spec.md).
 
 ## Why
