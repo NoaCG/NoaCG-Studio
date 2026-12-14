@@ -38,6 +38,7 @@
 // covers: supabase/migrations/0119_record_patches.sql, supabase/migrations/0120_publication_parts.sql
 // covers: src/backend/unitPatch.ts, src/backend/partialWrites.ts, src/backend/supabaseProvider.ts, src/backend/assets.ts, src/backend/productionAudio.ts, src/control/publishParts.ts
 
+import { execSync, spawn } from 'node:child_process';
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
@@ -45,6 +46,7 @@ import { awaitDurableReady, settleDurableWrites } from '../_durable';
 import {
   clearPublishedShows,
   readyOf,
+  receivedOf,
   E2E_TEAMMATE_EMAIL,
   E2E_TEAMMATE_PASSWORD,
   haveCreds,
@@ -851,6 +853,85 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     const t0 = Date.now();
     await expect.poll(() => holds(air), { timeout: 90_000, intervals: [1_000] }).toBe(target);
     test.info().annotations.push({ type: 'found-alone-ms', description: String(Date.now() - t0) });
+    await viewers.close();
+  });
+
+  // PUBLISH WRITES NEVER DELAY A TAKE (#2317, the phase 9 item of #2361). A slow publish once held
+  // every Take behind its database write (phase-9-latency-diagnosis.md). Now the page sends a press
+  // ahead of its own publish (control/sendsInFlight.ts), and the server's Take takes the production
+  // row only at KEY SHARE (0130), which a publish's NO KEY UPDATE of that row passes (0134). Here
+  // both are held open at once, the page's automatic publish at the network and a publish's row
+  // lock in the database, and a Take still reaches an open output at once. A held command head,
+  // which a Take does need, is the control: the same measurement sees that block.
+  // covers: supabase/migrations/0130_all_out_once.sql, supabase/migrations/0134_publish_parts_head_only.sql
+  test('a Take reaches the output while a publish write is held open, and a held command head is seen', async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    // The local stack's own database container (e2e/instruments/take-window.ts reaches it the same
+    // way): this describe runs only on a local stack, and the lock needs a session of its own.
+    const db = execSync(`docker ps --filter name=supabase_db_ --format '{{.Names}}'`).toString().trim().split('\n')[0];
+    expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
+    /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
+    const hold = (lock: string, seconds: number) => {
+      const psql = spawn('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      psql.stderr.on('data', (d) => (err += String(d)));
+      const exit = new Promise<number | null>((resolve) => psql.on('exit', (code) => resolve(code)));
+      const locked = new Promise<void>((resolve, reject) => {
+        psql.stdout.on('data', (d) => (out += String(d)).includes('held') && resolve());
+        void exit.then(() => reject(new Error(`psql ended before holding the lock: ${err}`)));
+      });
+      const ended = exit.then((code) => expect(code, `psql held the lock and committed: ${err}`).toBe(0));
+      psql.stdin.end(`begin;\n${lock};\nselect 'held';\nselect pg_sleep(${seconds});\ncommit;\n`);
+      let done = false;
+      void exit.then(() => (done = true));
+      return { locked, ended, open: () => !done };
+    };
+
+    const { showId, outputSlug } = await published(page, `Hold ${Date.now()}`);
+    const viewers = await browser.newContext();
+    await installDoor(viewers);
+    const air = await viewers.newPage();
+    await air.goto(outputUrl(outputSlug, 'Desk A'));
+    await expect.poll(async () => ((await readyOf(air)) as { v?: { n: number } } | null)?.v?.n ?? 0, { timeout: 60_000 }).toBeGreaterThan(0);
+    const received = () => receivedOf(air);
+
+    // The page's own automatic publish, held at the network once it starts.
+    let releasePublish = () => {};
+    const publishHeld = new Promise<void>((started) =>
+      void page.route('**/rest/v1/rpc/control_publish_parts', async (route) => {
+        started();
+        await new Promise<void>((release) => (releasePublish = release));
+        await route.continue().catch(() => undefined);
+      }),
+    );
+    await edit(page, showId, 'label', 'Held publish');
+    await publishHeld;
+    // …and a publish's row lock in the database, held as long as a slow write's commit would be.
+    const row = hold(`select 1 from public.control_shows where id = '${showId}' for no key update`, 12);
+    await row.locked;
+
+    const before = await received();
+    const t0 = Date.now();
+    await page.getByTestId('verb-take').click();
+    await expect.poll(received, { timeout: 3_000, message: 'the Take reached the output while the publish was held' }).toBeGreaterThan(before);
+    const ms = Date.now() - t0;
+    expect(row.open(), 'the row lock was still held when the Take aired').toBe(true);
+    test.info().annotations.push({ type: 'take-under-held-publish-ms', description: String(ms) });
+
+    // The control: a held command head does hold a press, and the same reading sees it.
+    await row.ended;
+    releasePublish();
+    await page.unroute('**/rest/v1/rpc/control_publish_parts');
+    const head = hold(`select 1 from public.control_heads where show_id = '${showId}' for update`, 6);
+    await head.locked;
+    const held = await received();
+    await page.getByTestId('verb-out').click();
+    await page.waitForTimeout(3_000);
+    expect(await received(), 'nothing reaches the output while the head is held').toBe(held);
+    await head.ended;
+    await expect.poll(received, { timeout: 20_000, message: 'the Out lands once the head is free' }).toBeGreaterThan(held);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await viewers.close();
   });
 
