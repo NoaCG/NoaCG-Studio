@@ -26,6 +26,10 @@ export function broadcastLine(name: string): KnockLine | null {
   };
 }
 
+/** How long a knock heard while waiting still counts at the grant: a hand-over down the queue
+ *  takes milliseconds. */
+const KNOCK_FRESH_MS = 5_000;
+
 /** Ask for `key` and hold it until `release`. A grant that arrives after `release` (the browser
  *  granted it, then the watch let go before the grant ran) lets go at once: otherwise this tab
  *  would keep the lock until it closes, and no other tab could lead.
@@ -39,13 +43,14 @@ export function webLockLead(locks: LockManager | undefined, key: string, granted
   if (!locks) return { held: () => true, release: () => {}, waiting: async () => false };
   let held = false;
   let released = false;
-  let knocked = false;
+  /** When this tab, still waiting, last heard a knock: acted on at the grant while fresh. */
+  let knockedAt = -Infinity;
   let free = () => {};
   const onKnocks: (() => void)[] = [];
   const knocks = line(`noacg-lock-wait ${key}`);
   knocks?.listen(() => {
     if (released) return;
-    if (!held) knocked = true;
+    if (!held) knockedAt = Date.now();
     else for (const run of onKnocks) run();
   });
   const asked = new AbortController();
@@ -54,8 +59,9 @@ export function webLockLead(locks: LockManager | undefined, key: string, granted
       if (released) return undefined;
       held = true;
       granted?.();
-      if (knocked) {
-        knocked = false;
+      // A knock from a tab that has since closed or been served is not acted on later.
+      if (Date.now() - knockedAt < KNOCK_FRESH_MS) {
+        knockedAt = -Infinity;
         for (const run of onKnocks) run();
       }
       return new Promise<void>((resolve) => {
@@ -95,15 +101,15 @@ export function webLockLead(locks: LockManager | undefined, key: string, granted
  * A LOCK THAT GOES TO A TAB IN VIEW (#3467): a lead asked for at once and held, which a tab out of
  * view lets go of when another tab of the browser waits for it, then asks again behind it. The
  * browser slows a background tab's timers, so a holder out of view would act late. `offer` is
- * called when the tab goes out of view and after each of its own readings (never before its send,
- * so two tabs out of view passing it back and forth each still send at their reading): a tab that
- * opens after this one went into the background knocks (#3532) when it asks or reads in view, and
- * the holder offers at once. `ask` is handed the grant's callback. The browser cannot say whether
- * the waiting tab is in view, so two background tabs may pass the lock back and forth at their
- * readings; harmless, as one tab holds it at a time, and never on knocks, as only a tab in view
- * knocks.
+ * called when the tab goes out of view and after each of its own readings, and runs on a knock
+ * (#3532): a tab waiting in view knocks when it asks and at each of its readings, so the holder
+ * offers at once rather than at its next slowed reading. Never while `busy` says this tab's send
+ * is out, so two tabs never send at once; the reading's own offer follows. `ask` is handed the
+ * grant's callback. The browser cannot say whether the waiting tab is in view, so two background
+ * tabs may pass the lock back and forth at their readings; harmless, as one tab holds it at a
+ * time, and never on knocks, as only a tab in view knocks.
  */
-export function handOffLead(ask: (granted: () => void) => Lead, hidden: () => boolean, granted: () => void = () => {}): { held: () => boolean; offer: () => void; release: () => void } {
+export function handOffLead(ask: (granted: () => void) => Lead, hidden: () => boolean, granted: () => void = () => {}, busy: () => boolean = () => false): { held: () => boolean; offer: () => void; release: () => void } {
   let lead: Lead | null = null;
   let offering = false;
   const want = () => {
@@ -118,12 +124,13 @@ export function handOffLead(ask: (granted: () => void) => Lead, hidden: () => bo
     const held = lead;
     // Waiting in view (it came into view, or reads while another holds it): knock (#3532).
     if (held && !held.held() && !hidden()) held.knock?.();
-    if (!held?.held() || !hidden() || offering) return;
+    // Mid-send (`busy`), a knock waits for the reading's own offer, so two tabs never send at once.
+    if (!held?.held() || !hidden() || offering || busy()) return;
     offering = true;
     void held.waiting().then(
       (others) => {
         offering = false;
-        if (!others || lead !== held || !hidden()) return;
+        if (!others || lead !== held || !hidden() || busy()) return;
         held.release();
         want();
       },
