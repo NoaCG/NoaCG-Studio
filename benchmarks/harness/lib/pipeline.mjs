@@ -48,9 +48,6 @@ export function missingActions(brief, buttons) {
   });
 }
 
-/** A stress value that describes a test picture, as `noacg coverage` reads it. */
-const isPicture = (value) => /^(bright|dark)\s*:/i.test(String(value).trim());
-
 /**
  * The brief as `noacg coverage --stress` reads it, written beside the cell. A brief keys a stress
  * value `f0`, `f1`... by position, which holds only for a package that keeps its type's field
@@ -58,8 +55,10 @@ const isPicture = (value) => /^(bright|dark)\s*:/i.test(String(value).trim());
  * field is instead (`question`, `speaker a`), and that key goes to the first field whose label
  * holds its words whole and in order, as `noacg inspect` lists it: a label that is exactly those
  * words first, and no field takes two values. A key no label holds keeps the position the brief
- * gave it (`stressPositions`, the exam's, lib/exam.mjs), or else is passed on, and coverage names it
- * unmapped. `stressMap` says where each value went and by what, for the check before the judge.
+ * gave it (`stressPositions`, the exam's, lib/exam.mjs), or else is passed on as it is.
+ * `stressMap` says, per brief key, which key the file carries (`key`) and how it was chosen
+ * (`matched`); where coverage then put it is coverage's own answer (`recordPlacement`), never
+ * worked out here: only coverage knows a file field's type and the hidden fields (#3573).
  */
 export function stressFile({ brief, descriptors, cellDir }) {
   const stress = {};
@@ -82,42 +81,49 @@ export function stressFile({ brief, descriptors, cellDir }) {
     }
   }
   // Then the positions the brief gave, where no labelled value already sits.
-  const moving = [];
-  // The fields a kept value lands on as coverage reads it, an `fN` key on its positional field too.
-  const holding = new Set();
-  for (const [key, value] of entries) {
+  const routed = entries.map(([key, value]) => {
     const field = placed.get(key);
     const position = brief.stressPositions?.[key];
     const byPosition = !field && !isKey(key) && position && !taken.has(position);
     if (byPosition) taken.add(position);
-    const target = field ? field.key : byPosition ? position : key;
-    // As coverage reads it: a field of that id, else an `fN` key by position.
-    const n = /^f(\d+)$/.exec(target)?.[1];
-    // `logo` and `background` are the brief's own, never a field's, as coverage reads them.
-    const own = key === 'logo' || key === 'background';
-    const at = own ? undefined : field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
-    // A test picture is never a text: coverage moves it to a free image field (#1435), so the map says so.
-    if (at?.kind && at.kind !== 'image' && isPicture(value)) {
-      moving.push([key, value, target, fields.indexOf(at), at]);
+    return { key, value, target: field ? field.key : byPosition ? position : key, matched: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped' };
+  });
+  // A key passed on as it is goes last and never overwrites a value placed under the same key (a
+  // raw `room` beside a `Venue` the label put on `room`): the map says it collided, not passed on.
+  for (const { key, value, target, matched } of [...routed.filter((r) => r.matched !== 'unmapped'), ...routed.filter((r) => r.matched === 'unmapped')]) {
+    if (stress[target] !== undefined) {
+      stressMap[key] = { key: null, matched: 'collided', with: target };
       continue;
     }
     stress[target] = value;
-    if (!own) holding.add(at?.key ?? target);
-    stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
-  }
-  const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key) && stress[d.key] === undefined);
-  // In field order, as coverage fills them.
-  for (const [key, value, target, , at] of moving.sort((a, b) => a[3] - b[3])) {
-    const to = free.shift();
-    // No image field free: kept under the key it came with, which coverage leaves out and names,
-    // unless another value already sits there.
-    if (to) stress[to.key] = value;
-    else if (stress[target] === undefined) stress[target] = value;
-    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: target, by: 'no image field', label: at.label ?? null };
+    stressMap[key] = { key: target, matched };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);
   return file;
+}
+
+/**
+ * Coverage's own placement (`noacg coverage --json`, `placement`) written into the stress file's
+ * `stressMap`: per brief key, the field that showed the value (`to`, null for none), by what
+ * rule or why not (`by`), and that field's label as `noacg inspect` lists it. A capture that
+ * reported no placement leaves `to` unset: nobody knows where the value went.
+ */
+export function recordPlacement(file, placement, descriptors) {
+  const doc = JSON.parse(readFileSync(file, 'utf8'));
+  for (const entry of Object.values(doc.stressMap ?? {})) {
+    // A file written before #3573 named the key it carried `to`, and how it was chosen `by`.
+    if (!('key' in entry)) Object.assign(entry, { key: entry.to ?? null, matched: entry.by ?? null });
+    delete entry.to;
+    delete entry.by;
+    delete entry.label;
+    const at = entry.key === null ? null : placement?.[entry.key];
+    if (!at) continue;
+    entry.to = at.to;
+    entry.by = at.by;
+    entry.label = (descriptors ?? []).find((d) => d.key === at.to)?.label ?? null;
+  }
+  writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
 }
 
 /** Do the three digests name one version? Null ones are reported, never assumed equal. */
@@ -163,6 +169,7 @@ export async function runCell({ arm, brief, cellDir, cli, ledger, entry, shape, 
     const stress = stressFile({ brief, descriptors: inspect.json?.inspection?.descriptors, cellDir });
     // A frame per moment: the judge reads the capture as it always has, whatever the agent's look was.
     const coverage = await cli(['coverage', result.zipFile, '--out', frames, '--stress', stress, '--frames', '--json'], { cwd: cellDir });
+    recordPlacement(stress, coverage.json?.placement, inspect.json?.inspection?.descriptors);
     cell.capture = { exit: coverage.code, dir: frames, frames: coverage.json?.frames ?? 0, crops: coverage.json?.crops ?? 0, findings: coverage.json?.findings ?? [], failures: coverage.json?.failures ?? [coverage.stderr.slice(-300)], digest: coverage.json?.digest ?? null };
     const validate = await cli(['validate', result.zipFile, '--json'], { cwd: cellDir });
     const merged = validate.json?.validation?.merged;
