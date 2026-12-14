@@ -145,8 +145,9 @@ test('reading a hostile report stays linear', () => {
     }
     return best;
   };
-  fastest(hostile(SMALL));
-  const small = Math.max(fastest(hostile(SMALL)), FLOOR_MS);
+  const smallState = hostile(SMALL);
+  fastest(smallState);
+  const small = Math.max(fastest(smallState), FLOOR_MS);
   const large = fastest(hostile(SMALL * RATIO), small * BOUND);
   assert.ok(large < small * BOUND, `${small} ms then ${large} ms for ${RATIO}x the input`);
 });
