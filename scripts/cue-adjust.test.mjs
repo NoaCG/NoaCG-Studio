@@ -1248,6 +1248,7 @@ test('what other cues keep of their own type and colour (issue #3496)', () => {
   assert.deepEqual(A.ownStyle({ v: 1, vars: { accent: '' }, keepStyle: true }), ['colour'], 'an "as designed" accent masks the default too');
   assert.deepEqual(A.ownStyle({ v: 1, vars: { 'display-weight': '700' } }), ['typeface']);
   assert.deepEqual(A.ownStyle({ v: 1, font: { fontId: 'inter' }, vars: { accent: '#ff0000' } }), ['typeface', 'colour']);
+  assert.deepEqual(A.ownStyle({ v: 1, vars: { 'panel-radius': '0' } }), [], 'a token the block never writes keeps nothing it restyles');
   assert.deepEqual(A.ownStyle({ v: 99 }), ['typeface', 'colour'], 'a later version keeps what it holds');
   assert.equal(A.keptStyleWords([undefined, { v: 1, scale: 0.9 }]), '');
   assert.equal(A.keptStyleWords([undefined, { v: 1, vars: { accent: '#ff0000' } }]), '1 cue keeps its own colour');

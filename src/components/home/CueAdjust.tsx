@@ -102,7 +102,7 @@ export default function CueAdjust({
   const whereOf = (at: 'cue' | 'graphic') => (at === 'cue' ? 'only this cue' : cueCount > 1 ? `all ${cueCount} ${graphicName} cues` : graphicName);
   const where = whereOf(scopes.place);
   const keptSum = scopes.place === 'graphic' && kept ? ` · ${kept}` : '';
-  const styleKeptSum = scopes.style === 'graphic' && keptStyle ? ` · ${keptStyle}` : '';
+  const styleKeptSum = style && scopes.style === 'graphic' && keptStyle ? ` · ${keptStyle}` : '';
   const floor = floorEstimate(m?.minText, limit === 'spans' ? 1 : s, category);
   const pivot = state.pivot;
   const locked = eff.readOnly;
@@ -136,7 +136,7 @@ export default function CueAdjust({
   // One part's scope differs from the other's: the summary names each with its own.
   const summary =
     scopes.style === scopes.place || (!styleSum && !scopes.own.style && !styleKeptSum)
-      ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}${scopes.style === scopes.place ? styleKeptSum : ''}`
+      ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}${styleKeptSum}`
       : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}${styleKeptSum}`;
   const scopeRow = (row: AdjustRow) =>
     cueCount > 1 && <ScopeRow row={row} scopes={scopes} cueCount={cueCount} graphicName={graphicName} locked={locked} setOnlyThisCue={setOnlyThisCue} promote={promote} stop={stop} />;

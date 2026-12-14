@@ -3130,7 +3130,7 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await page.getByTestId('adjust-place-bl').click();
   await first.click();
   await expect(all).toHaveText('All 3 cues');
-  // A restyle of the default names the cue that keeps its own colour (issue #3496).
+  // While type and colour edit the default, the block names the cue that keeps its own colour (issue #3496).
   await expect(summary).toHaveText(/^all 3 Hairline cues · bottom-left · 1 cue keeps its own colour$/);
 
   // Each member folds on its own: a cue with only its own size still follows a new place, so the
