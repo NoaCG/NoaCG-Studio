@@ -293,7 +293,7 @@ test('a burst of commands runs in order even while the entrance waits for its fo
 // its pin: one press each, and the quiz stays selected with the edit intact.
 
 test('a pinned cue airs and clears with one press and the selection and its edit stay; a pinned block\'s Out takes its own graphic off (AC-1, AC-3)', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(120_000);
   const errors = watchErrors(page);
   await page.goto('/app');
   await dropSvg(page, QUIZ_SVG);
