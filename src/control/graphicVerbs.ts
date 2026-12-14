@@ -381,7 +381,7 @@ const figuresOf = (msg: { t: string }): Record<string, string> | undefined => {
 /** What a press a later press of this page already replaced came to (#2655 R7): for a list of what
  *  each graphic came to and a press's mark, never the note line. */
 export const REPLACED_NOTE = 'A later press replaced it.';
-/** How long after an event on a graphic a vote's counts wait, so its step plays out (#3423). */
+/** How long after a Take or a step on a graphic a vote's counts wait, so it plays out (#3423). */
 export const FOLLOW_STEP_MS = 1_500;
 
 /** Refused at the session's end: nothing more is sent for a production that is closed (§4.1 R3). */
@@ -574,6 +574,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
+    for (const { graphic, msg } of batches.flat()) {
+      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t !== 'stop') stepAt.set(graphic, io.now());
+      if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
+      else boardMoved.add(graphic);
+    }
     // The record of the production this press was made in: a press still ending after its
     // production closed books nothing into the next one's (#2655).
     const debts = p.debts();
@@ -762,8 +768,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * attempt's time for its write (./failedSends.ts), so a link that never answers cannot hold the
    * next press; past it, the press counts from what this page sent, or the tree as it stands.
    */
-  /** When this page last pressed an event on each graphic: a vote's counts wait out its step. */
-  const eventAt = new Map<string, number>();
+  /** When this page last sent each graphic a command that plays something (a Take, Continue, an
+   *  event): a vote's counts wait out its step (`followFigures`). */
+  const stepAt = new Map<string, number>();
+  /** The graphics whose board the operator has moved on since its Take (Continue, an event): their
+   *  figures are the operator's from then on, riding those presses (`figuresFor`), not the vote's. */
+  const boardMoved = new Set<string>();
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => {
     // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
     // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.
@@ -932,15 +942,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * update of the cue's vote figures to the layer that holds it. No event goes with it, so the board
    * stays in its state and a board that holds its figures until Show result keeps holding them; only
    * the numbers behind them move. Sent only while the live marker names this cue and no press of
-   * this page names another, in the press order of its graphic, and never inside an event's step
-   * (a board rebuilds its rows on data, which would cut its Result animation short): the next
-   * reading sends it instead. A bound field is the tree's, so it is never sent here. Quiet: a send
-   * that did not land says nothing, and the next reading tries again.
+   * this page names another, and only between the cue's Take and the operator's first move of its
+   * board (Continue, Close voting, Show result, Call the winner): from then on its figures ride
+   * those presses. Never inside a Take's or a step's animation (a board rebuilds its rows on data,
+   * which would cut it short), and never behind a send of this page still out on the graphic, so a
+   * press is not kept waiting by it: the next reading sends it instead. A bound field is the tree's,
+   * so it is never sent here. Quiet: a send that did not land says nothing, and the next reading
+   * tries again.
    */
   const followFigures = async (cueId: string, values: Record<string, string>): Promise<boolean> => {
     const p = page();
     const graphic = Object.keys(session.air.get().liveCue).find((g) => session.air.get().liveCue[g] === cueId);
-    if (!graphic || holding(graphic) !== cueId) return false;
+    if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || ownSends.has(graphic)) return false;
     const cue = p.cueById?.(cueId);
     if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
     const keys = p.voteFigures?.(graphic) ?? [];
@@ -948,8 +961,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const data = Object.fromEntries(Object.entries(values).filter(([key]) => keys.includes(key) && !bound[key]));
     if (Object.keys(data).length === 0) return false;
     return afterPress(graphic, async () => {
-      if (holding(graphic) !== cueId) return false;
-      if (io.now() - (eventAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
+      if (holding(graphic) !== cueId || boardMoved.has(graphic)) return false;
+      if (io.now() - (stepAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
       const s = sender();
       const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data } }]], 'Update'));
       return sent.ok && reachedOutput(sent, graphic);
@@ -1421,10 +1434,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!still()) return Promise.resolve(refused(changedNote(graphic)));
     const bound = p.boundFields(graphic);
     const moved = io.movedKeys(button);
-    return afterPress(graphic, () => {
-      eventAt.set(graphic, io.now());
-      return pressEvent(s, p, sel, button, graphic, bound, moved, still);
-    }).then(outcomeOf);
+    return afterPress(graphic, () => pressEvent(s, p, sel, button, graphic, bound, moved, still)).then(outcomeOf);
   };
 
   /** Snap the live graphic straight to states (`{group: state}`; « Back and ⟲ Reset), with an

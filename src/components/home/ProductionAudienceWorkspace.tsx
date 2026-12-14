@@ -1810,7 +1810,6 @@ export default function ProductionAudienceWorkspace({
         await addResultsBeforeLive(q, on);
         return;
       }
-      if (!round.questionId) return;
       let chosen = on.graphicId ?? null;
       let adopt: string | null = null;
       const made = await bringIn(show, on);
@@ -1822,7 +1821,7 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, round.questionId)?.graphicId);
+      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
       // The round and its counts as the provider has them NOW, after every other wait of this
       // press (S28). A reading that fails writes nothing: this page's last reading is never written.
       const read = async () => {
@@ -1838,7 +1837,7 @@ export default function ProductionAudienceWorkspace({
       const result = await stageResults(
         show,
         {
-          questionId: round.questionId,
+          questionId: q.id,
           round: fresh.round,
           tally: fresh.tally,
           closed: fresh.round.closedAt !== null,
@@ -1860,7 +1859,7 @@ export default function ProductionAudienceWorkspace({
         },
       );
       if (!result.ok && result.choose) {
-        setChoosingResult(round.questionId);
+        setChoosingResult(q.id);
         setNote(result.message === 'Choose where results go.' ? null : result.message);
         return;
       }
@@ -1871,8 +1870,13 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
-  /** The result cue of a question that has never gone live: its words, every option at 0. */
+  /** The result cue of a question that has never gone live: its words, every option at 0, saying
+   *  neither open nor closed. Read again after every wait, as a live press is (S28, S29). */
   const addResultsBeforeLive = async (q: ShowQuestion, on: PickOn) => {
+    const roundOfQ = async () => {
+      const rounds = await backend.rounds().catch(() => null);
+      return rounds ? { round: rounds.filter((r) => r.questionId === q.id).pop() ?? null } : null;
+    };
     let chosen = on.graphicId ?? null;
     let adopt: string | null;
     const made = await bringIn(show, on);
@@ -1885,6 +1889,12 @@ export default function ProductionAudienceWorkspace({
       chosen = made.graphicId;
       adopt = made.cueId;
     } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+    // Gone live meanwhile (another tab, another operator): its counts are not written over with zeros.
+    const now = await roundOfQ();
+    if (!now || now.round) {
+      setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
+      return;
+    }
     const options = q.options ?? [];
     const result = await stageResults(
       show,
@@ -1897,8 +1907,21 @@ export default function ProductionAudienceWorkspace({
         label: resultLabel(q.text),
         chosen,
         adopt,
+        notYet: true,
       },
-      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+      {
+        stage: stageShowResult,
+        commit: commitDurableWrites,
+        setShows,
+        reread: loadShows,
+        // Gone live and stopped while this write was out: the closing write follows it at once.
+        recheck: async () => {
+          const again = await roundOfQ();
+          if (!again?.round?.closedAt) return again ? { closed: false, tally: { counts: options.map(() => 0), total: 0 } } : null;
+          const tally = await backend.tally(again.round.id).catch(() => null);
+          return tally ? { closed: true, tally } : null;
+        },
+      },
     );
     if (!result.ok && result.choose) {
       setChoosingResult(q.id);

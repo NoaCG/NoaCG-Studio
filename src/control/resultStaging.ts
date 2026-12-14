@@ -87,14 +87,16 @@ export interface ResultTally {
  * A round's counts as field values: the board's own `Label | count` lines, the count line (a
  * sentence for a human), the status (a token for the board) and whether the figures run live. The
  * live value is written on every stage, so unticking the switch takes the figures back off.
+ * `notYet`: a question that has never gone live (#3423), whose board says neither open nor closed.
  */
-export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean): Record<string, string> {
+export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean, notYet = false): Record<string, string> {
   const values: Record<string, string> = {
     [map.question]: round.question,
     [map.options]: round.options.map((label, i) => `${label} | ${tally.counts[i] ?? 0}`).join('\n'),
   };
-  if (map.count) values[map.count] = `${tally.total} ${tally.total === 1 ? 'vote' : 'votes'} · voting ${closed ? 'closed' : 'open'}`;
-  if (map.status) values[map.status] = closed ? POLL_STATUS_CLOSED : POLL_STATUS_OPEN;
+  const votes = `${tally.total} ${tally.total === 1 ? 'vote' : 'votes'}`;
+  if (map.count) values[map.count] = notYet ? votes : `${votes} · voting ${closed ? 'closed' : 'open'}`;
+  if (map.status) values[map.status] = notYet ? '' : closed ? POLL_STATUS_CLOSED : POLL_STATUS_OPEN;
   if (map.live) values[map.live] = liveFigures ? POLL_LIVE_ON : '';
   return values;
 }
@@ -210,12 +212,14 @@ export async function stageResults(
     chosen?: string | null;
     adopt?: string | null;
     closeOnly?: boolean;
+    /** A question that has never gone live (#3423): its words and every option at 0. */
+    notYet?: boolean;
   },
   deps: ResultStagingDeps,
 ): Promise<ResultOutcome> {
   const valuesFor = (fields: readonly Field[]) => {
     const map = pollFieldMap(fields);
-    return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures) : null;
+    return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed) : null;
   };
   const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly });
   deps.setShows(made.shows);

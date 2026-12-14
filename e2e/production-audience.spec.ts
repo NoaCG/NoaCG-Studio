@@ -481,19 +481,21 @@ test('a result cue is prepared before the question goes live, and its counts fol
       return results.length ? { count: results.length, values: results[0].values } : null;
     });
 
-  // Never live: the cue is added with the question's words and every option at 0.
+  // Never live: the cue is added with the question's words and every option at 0, and does not say
+  // voting is open before phones can vote.
   await addQuestion(audience, 'choice', 'Who scores first?', ['Home', 'Away', 'Nobody']);
   await expect(questionRow(audience, 'Who scores first?').getByTestId('question-live')).toHaveCount(0);
   await expect(audience.getByTestId('audience-round-stage')).toBeEnabled();
   await addResults(audience, 'House Vote');
   await expect(audience.getByTestId('audience-note')).toContainText('Its counts follow the vote once the question is live.');
-  await expect.poll(async () => (await staged())?.values).toMatchObject({ f0: 'Who scores first?', f1: 'Home | 0\nAway | 0\nNobody | 0', f2: '0 votes · voting open' });
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ f0: 'Who scores first?', f1: 'Home | 0\nAway | 0\nNobody | 0', f2: '0 votes' });
 
   // Taken before the stream, it airs at zero.
   await settleDurableWrites(audience);
   await page.locator('.pd-cue', { hasText: 'Vote — Who scores first?' }).click();
   await page.getByTestId('verb-take').click();
-  await expect(program.locator('body')).toContainText('0 votes · voting open');
+  await expect(program.locator('body')).toContainText('0 votes');
+  await expect(program.locator('body')).not.toContainText('voting open');
   const chip = page.getByTestId('machine-state-chip');
   const onAir = await chip.textContent();
   const taken = await log.count();
@@ -511,7 +513,7 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect(await log.count()).toBeGreaterThan(taken);
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(program.locator('body')).toContainText('8 votes · voting open', { timeout: 10_000 });
-  expect((await staged())!.values.f2).toBe('0 votes · voting open');
+  expect((await staged())!.values.f2).toBe('0 votes');
 
   // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
   await stopLive(audience, 'Who scores first?');

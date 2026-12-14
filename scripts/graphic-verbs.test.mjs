@@ -4478,7 +4478,7 @@ test('a press whose wait for another page\'s save gave up goes with what the pag
   await going;
 });
 
-test("a running vote's counts go to the layer holding its cue as one fields-only update, never inside an event's step (#3423)", async () => {
+test("a running vote's counts go to the layer holding its cue as one fields-only update, until the board is moved, and never inside a step (#3423)", async () => {
   let clock = 10_000;
   const cue = graphicCue('v1', 'Score', { f0: 'Encore?', f1: 'Yes | 0\nNo | 0', f2: '0 votes · voting open', f3: 'open' });
   const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1', 'f2', 'f3'] }, bound: { Score: { f2: 'vote/count' } }, ioWith: { now: () => clock } });
@@ -4487,6 +4487,8 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   await settle();
   // Only the board's figures, and never a bound one; no event goes with it.
   assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 2\nNo | 1' } } }]]);
+  // While it is out, another reading does not queue behind it.
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }), false);
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.equal(await going, true);
   assert.deepEqual(r.notes, [], 'quiet');
@@ -4495,19 +4497,33 @@ test("a running vote's counts go to the layer holding its cue as one fields-only
   assert.equal(await r.verbs.followFigures('v2', { f1: 'Yes | 9' }), false);
   assert.equal(r.sends.length, 1);
 
-  // An event on the board: the counts wait out its step, then go.
-  const pressing = r.verbs.event(sel({ selectedCue: cue, selectedGraphic: 'Score', selectedLayerLive: true, airCue: cue }), { event: 'result' });
+  // A failed send says so to the follow, which tries again.
+  const failing = r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' });
   await settle();
-  r.sends[1].answer.resolve({ ...noneLeft });
+  r.sends[1].answer.reject(new Error('down'));
+  assert.equal(await failing, false);
+
+  // The operator moves the board (Close voting): from then on its figures are the operator's.
+  const pressing = r.verbs.event(sel({ selectedCue: cue, selectedGraphic: 'Score', selectedLayerLive: true, airCue: cue }), { event: 'close' });
+  await settle();
+  r.sends[2].answer.resolve({ ...noneLeft });
   await pressing;
-  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' }), false);
-  assert.equal(r.sends.length, 2);
-  clock += 2_000;
-  const later = r.verbs.followFigures('v1', { f1: 'Yes | 3\nNo | 1' });
-  await settle();
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }), false);
   assert.equal(r.sends.length, 3);
-  r.sends[2].answer.reject(new Error('down'));
-  assert.equal(await later, false, 'a send that did not land says so to the follow, which tries again');
+
+  // A new Take hands the figures back to the vote, once its entrance has played.
+  const taking = r.verbs.take(cue);
+  await settle();
+  r.sends[3].answer.resolve({ ...noneLeft });
+  await taking;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' }), false, 'inside the entrance');
+  clock += 2_000;
+  const after = r.verbs.followFigures('v1', { f1: 'Yes | 4\nNo | 1' });
+  await settle();
+  assert.equal(r.sends.length, 5);
+  r.sends[4].answer.resolve({ ...noneLeft });
+  assert.equal(await after, true);
 
   // A cue with typed data is never sent native figures.
   const typed = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, typedAiring: ['Score'] });

@@ -26,6 +26,7 @@ import type { AudienceRound, AudienceTally } from '../audience/audienceTypes';
 import type { StorePart } from './storePart';
 import { storePart } from './storePart.ts';
 import { pollFieldMap, tallyValues } from './resultStaging.ts';
+import { POLL_STATUS_CLOSED } from '../model/voteFields.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
  *  whether one has opened (a change signal from the provider also asks at once). */
@@ -86,6 +87,17 @@ export function followTarget(
   return round && cue && pollFieldMap(fields) ? { round, cueId: cue.id, fields } : null;
 }
 
+/** Whether a question's saved result cue says its vote closed: its status token where the graphic has
+ *  one, else its count line. The closing sweep writes that, with the final counts. */
+export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null, cueId: string): boolean {
+  const cue = (show?.cues ?? []).find((c) => c.id === cueId);
+  const graphic = cue ? show!.graphics.find((g) => g.id === cue.sourceId) : undefined;
+  const map = graphic ? pollFieldMap(graphic.template.fields ?? []) : null;
+  if (!cue || !map) return true;
+  if (map.status && cue.values[map.status] === POLL_STATUS_CLOSED) return true;
+  return map.count ? /voting closed$/.test(cue.values[map.count] ?? '') : false;
+}
+
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
   !!a && Object.keys(b).length === Object.keys(a).length && Object.entries(b).every(([k, v]) => a[k] === v);
 
@@ -109,11 +121,17 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
   const read = async (): Promise<boolean> => {
     const rounds = await io.rounds().catch(() => null);
     if (!alive || !rounds) return false;
-    const target = followTarget(io.show(), rounds);
+    const show = io.show();
+    const target = followTarget(show, rounds);
     if (!target) {
       // No open vote with a cue: nothing follows, and the saved cue (the closing sweep's final
-      // counts, or the operator's last press) is what shows.
-      figures.set((prev) => (Object.keys(prev).length ? {} : prev));
+      // counts, or the operator's last press) is what shows. Until the sweep's write says closed,
+      // the last reading stays over it, so a board press never airs the zeros of a cue prepared
+      // before the vote, or an older press's counts.
+      figures.set((prev) => {
+        const kept = Object.fromEntries(Object.entries(prev).filter(([cueId]) => !resultCueSaysClosed(show, cueId)));
+        return Object.keys(kept).length === Object.keys(prev).length ? prev : kept;
+      });
       aired.clear();
       return false;
     }
@@ -124,7 +142,9 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     figures.set((prev) => (same(prev[target.cueId], values) && Object.keys(prev).length === 1 ? prev : { [target.cueId]: values }));
     for (const id of [...aired.keys()]) if (id !== target.cueId) aired.delete(id);
     if (!io.onAir(target.cueId)) {
-      aired.delete(target.cueId);
+      // A Take airs the cue with this reading laid over it, so a Take before the next reading
+      // has already sent it.
+      aired.set(target.cueId, values);
       return true;
     }
     if (io.airs() && !same(aired.get(target.cueId), values)) {

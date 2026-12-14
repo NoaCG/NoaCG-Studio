@@ -5,8 +5,9 @@
 // its vote is open the cue's Options and Vote count follow the provider's counts as live figures
 // (never the Question, the status or the live switch, and never a write to the saved cue); on air,
 // each changed reading goes out once, an unchanged one sends nothing, a send that did not land is
-// tried again, and only the page that airs sends; off air nothing is sent; a closed vote, a vote with
-// no result cue and a failed read leave nothing following; readings never overlap.
+// tried again, and only the page that airs sends; off air nothing is sent, and a Take airs the
+// reading laid over the cue; a closed vote keeps its last reading until the saved cue says closed; a
+// vote with no result cue and a failed read leave nothing following; readings never overlap.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -72,12 +73,12 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = tru
   return { follow, state, settle, tick };
 }
 
-test('a question that has never gone live gets its result cue with every option at 0', async () => {
+test('a question that has never gone live gets its result cue with every option at 0, saying neither open nor closed', async () => {
   const writes = [];
   const record = { id: 's1', graphics: show().graphics, cues: [], resultCues: {} };
   const result = await stageResults(
     record,
-    { questionId: 'q1', round: { question: 'Who wins?', options: ['Home', 'Away', 'Draw'] }, tally: { counts: [0, 0, 0], total: 0 }, closed: false, liveFigures: false, label: 'Vote — Who wins?', chosen: 'g1' },
+    { questionId: 'q1', round: { question: 'Who wins?', options: ['Home', 'Away', 'Draw'] }, tally: { counts: [0, 0, 0], total: 0 }, closed: false, liveFigures: false, label: 'Vote — Who wins?', chosen: 'g1', notYet: true },
     {
       stage: (_id, questionId, opts) => {
         const values = opts.valuesFor(boardFields);
@@ -92,7 +93,9 @@ test('a question that has never gone live gets its result cue with every option 
   assert.equal(result.ok, true);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].questionId, 'q1');
-  assert.deepEqual(writes[0].values, { f0: 'Who wins?', f1: 'Home | 0\nAway | 0\nDraw | 0', f2: '0 votes · voting open', f3: 'open', f4: '' });
+  assert.deepEqual(writes[0].values, { f0: 'Who wins?', f1: 'Home | 0\nAway | 0\nDraw | 0', f2: '0 votes', f3: '', f4: '' });
+  // Its closing write, should the vote open and close while it is out, says closed as any other does.
+  assert.equal(tallyValues({ question: 'Q', options: ['A'] }, { counts: [3], total: 3 }, pollFieldMap(boardFields), true, false, false).f2, '3 votes · voting closed');
 });
 
 test('the live figures are the Options and Vote count lines, worded as the saved cue is', () => {
@@ -154,10 +157,13 @@ test('on air each changed reading goes out once; a send that did not land goes a
   assert.equal(state.sent.length, 4);
   await tick();
   assert.equal(state.sent.length, 4);
-  // Off air and back on: the next reading sends, since a Take may have aired other figures.
+  // Off air, then taken: the Take aired the reading laid over the cue, so only a newer one goes.
   state.onAir = null;
   await tick();
   state.onAir = 'c1';
+  await tick();
+  assert.equal(state.sent.length, 4);
+  state.counts = tally(2, 1);
   await tick();
   assert.equal(state.sent.length, 5);
   follow.dispose();
@@ -171,15 +177,22 @@ test('a page that does not air never sends, though its cue still follows', async
   follow.dispose();
 });
 
-test('a closed vote stops following, and its saved cue shows again', async () => {
+test('a closed vote stops following; its last reading stays over the cue until the saved cue says closed', async () => {
   const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(2, 2) });
   await settle();
   assert.equal(state.sent.length, 1);
   state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
   state.counts = tally(9, 9);
   assert.equal(await tick(), FOLLOW_LIVE_MS);
-  assert.deepEqual(follow.figures.get(), {});
+  // The saved cue still holds the zeros it was prepared with: a board press must not air them.
+  assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 2\nAway | 2', f2: '4 votes · voting open' } });
   assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+  // The closing sweep's write lands: the saved cue shows.
+  state.record = show();
+  state.record.cues[0].values = { f0: 'Who wins?', f1: 'Home | 2\nAway | 2', f2: '4 votes · voting closed', f3: 'closed' };
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  assert.equal(state.sent.length, 1);
   // Nothing is open, so it only asks now and then whether a vote has opened.
   assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
   follow.dispose();
