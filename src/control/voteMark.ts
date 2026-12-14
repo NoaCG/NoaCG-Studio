@@ -14,3 +14,6 @@ export function readVoteMark(value: unknown): VoteMark | null {
   const v = value as Partial<VoteMark> | null;
   return v && typeof v === 'object' && typeof v.round === 'string' && typeof v.total === 'number' && Number.isFinite(v.total) ? { round: v.round, total: v.total } : null;
 }
+
+/** Whether `mark` is an older reading than `top`: the same round, with fewer votes. */
+export const behindMark = (top: VoteMark | null | undefined, mark: VoteMark): boolean => !!top && top.round === mark.round && mark.total < top.total;

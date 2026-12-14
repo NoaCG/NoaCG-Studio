@@ -3452,7 +3452,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     if (!messages || !followShowId) return;
     const lead = createFollowLead({
       ask: (granted) => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, `noacg-result-follow-${followShowId}`, granted),
-      hidden: () => document.visibilityState === 'hidden',
+      hidden: BRIDGE_IO.hidden,
       onVisibility: (run) => {
         document.addEventListener('visibilitychange', run);
         return () => document.removeEventListener('visibilitychange', run);
