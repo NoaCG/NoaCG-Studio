@@ -177,7 +177,7 @@ export default function ProductionsSection({
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
-  const members = useNamedMembers(teamState.members);
+  const members = useNamedMembers(teamState.members, { everyRefresh: true });
   // A team production's delete is a server round trip (and the team owner's alone), so it can
   // fail after the confirm - the reason lands on the card that asked.
   const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);

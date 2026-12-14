@@ -29,6 +29,7 @@ import {
   setShowSeedData,
   setShowSelections,
   deleteShow,
+  setGraphicColor,
   setShowGraphicLayer,
   updateShowCue,
   setGraphicSounds,
@@ -74,6 +75,8 @@ export interface PackGraphic {
   template: SpxTemplate;
   /** The playout layer the graphic installs on (1–100; back = low). */
   layer?: number;
+  /** The rundown colour of every cue of it (`Show.graphicColors`, #2302). */
+  accentColor?: string;
   /** Prepared cues. The first REPLACES the auto-seeded default cue; the rest append. */
   cues: PackCue[];
   /** The community pack the graphic was installed from, carried through an export so the
@@ -127,6 +130,8 @@ export interface PackGraphicFile {
   type: TemplateType;
   /** Playout layer 1-100 (back = low). Optional: a library graphic has no layer yet. */
   layer?: number;
+  /** The rundown colour of every cue of it (`Show.graphicColors`, #2302). Optional. */
+  accentColor?: string;
   html: string;
   css: string;
   js: string;
@@ -280,13 +285,18 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     }
     seenNames.add(graphicName);
     const layerNum = Number(entry.layer);
-    const layer = Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {};
+    const color = accentColor(entry.accentColor);
+    // Its playout intent: the layer it installs on and the colour of its cues.
+    const intent = {
+      ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
+      ...(color ? { accentColor: color } : {}),
+    };
     const cues = packCues(entry.cues);
 
     if (entry.recipe !== undefined) {
       const recipe = parseRecipe(entry.recipe);
       if (!recipe) return { pack: null, error: `“${graphicName}” has a recipe without a graphic type and a design.` };
-      graphics.push({ template: recipeStub(graphicName), recipe, ...layer, cues });
+      graphics.push({ template: recipeStub(graphicName), recipe, ...intent, cues });
       continue;
     }
 
@@ -305,7 +315,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         html: '', css: '', js: '', fields: [], settings: { ...DEFAULT_SETTINGS, description: graphicName },
         assets: packAssets(entry.assets), layers: [], ...(ograf ? { ograf } : {}), foreign: entry.foreign as SpxTemplate['foreign'],
       };
-      graphics.push({ template, ...layer, cues });
+      graphics.push({ template, ...intent, cues });
       continue;
     }
     const html = asString(entry.html);
@@ -347,7 +357,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(stamp ? { fromPack: stamp } : {}),
       ...(origin ? { origin } : {}),
       ...(entry.sounds ? { sounds: { ...entry.sounds as ProductionSounds, assets: (entry.sounds as ProductionSounds).assets.map(a=>{ const {storageKey:_cloud,...ref}=a; return ref; }) } } : {}),
-      ...layer,
+      ...intent,
       cues,
     });
   }
@@ -675,6 +685,7 @@ export async function installPack(
     if (!pooled) continue;
     if (g.sounds) { const result = setGraphicSounds(show.id,pooled.id,g.sounds,JSON.stringify(pooled.soundConfig ?? null)); if(result.error) throw new Error(result.error); }
     if (g.layer !== undefined) setShowGraphicLayer(show.id, pooled.id, g.layer);
+    if (g.accentColor) setGraphicColor(show.id, pooled.id, g.accentColor);
     if (g.cues.length) {
       // Every new pool graphic arrives with one auto-seeded cue (docs/CLOUD_PLAYOUT.md §2).
       // The pack's FIRST cue takes that slot over rather than leaving a default beside it;
@@ -788,6 +799,8 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     // The copy (live-publishing G1); with sounds, the pack carries them itself, as before.
     const template = g.soundConfig ? g.template : templateForSavedGraphic(g, library);
     const entry = await packGraphicEntry(template, { name: g.name, layer: graphicLayer(g) });
+    const color = accentColor(show.graphicColors?.[g.id]);
+    if (color) entry.accentColor = color;
     // A graphic installed from the community shelf stays one through Export and Import.
     const stamp = packStampFor(g, library);
     if (stamp) entry.fromPack = stamp;
