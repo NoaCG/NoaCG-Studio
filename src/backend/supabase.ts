@@ -19,6 +19,17 @@ export const NO_ANSWER_MS = 75_000;
 /** The answer waits on the body going out, so a request gets the time to send it on the slowest
  *  link worth waiting for, about 256 kbit/s. */
 const SEND_BYTES_PER_MS = 32;
+/**
+ * How long the output's payload resolve may wait for the server's first byte (#1063). PostgREST
+ * sends its headers only once the whole answer is built, so this bounds the server's work and not
+ * the transfer. A browser source reads as `anon`, whose statements end at 3 s; one where someone
+ * is signed in reads as `authenticated`, 8 s; PostgREST waits at most 10 s for a connection. A
+ * working server has answered inside that with room for a slow connection setup. The body that
+ * follows keeps `NO_ANSWER_MS` for each silence, so a slow link still gets its megabytes.
+ */
+export const RESOLVE_FIRST_BYTE_MS = 25_000;
+/** The resolve's reads, by path: the ones Prepare for Live and the output's boot wait on. */
+const RESOLVE_PATH = /^\/rest\/v1\/rpc\/control_output_(resolve|by_slug)$/;
 
 /** What a request ended by that limit fails with, wherever it shows up in a longer message. */
 export const NOT_ANSWERED = 'The cloud did not answer.';
@@ -76,7 +87,8 @@ export function answeredFetch(input: RequestInfo | URL, givenInit?: RequestInit)
   if (asked?.aborted) limit.abort(asked.reason);
   else asked?.addEventListener('abort', () => limit.abort(asked.reason), { once: true });
   const giveUp = () => limit.abort(new DOMException(NOT_ANSWERED, 'AbortError'));
-  let timer = setTimeout(giveUp, NO_ANSWER_MS + bodyBytes(init?.body) / SEND_BYTES_PER_MS);
+  const firstByte = RESOLVE_PATH.test(pathname) ? RESOLVE_FIRST_BYTE_MS : NO_ANSWER_MS;
+  let timer = setTimeout(giveUp, firstByte + bodyBytes(init?.body) / SEND_BYTES_PER_MS);
   const waitAgain = () => {
     clearTimeout(timer);
     timer = setTimeout(giveUp, NO_ANSWER_MS);

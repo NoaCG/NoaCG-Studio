@@ -14,7 +14,7 @@
 // the first-byte bound, or no body bytes for the silence bound. A body still arriving is never cut,
 // so a large copy on a slow link is read once (#3551). An ask the page ends stops its fetch.
 
-import { NO_ANSWER_MS } from '../backend/supabase';
+import { NO_ANSWER_MS, RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
 
 /**
  * The body of the worker. Two asks:
@@ -275,9 +275,9 @@ function start(): Worker | null {
   return worker;
 }
 
-/** The worker's limits are the main thread's client's own (`answeredFetch`): the same wait for the
- *  first byte and for each silence in the body. */
-const LIMITS = { firstByteMs: NO_ANSWER_MS, silenceMs: NO_ANSWER_MS };
+/** The worker's limits are the main thread's client's own for the resolve (`answeredFetch`): the
+ *  same wait for the first byte (#1063) and for each silence in the body. */
+const LIMITS = { firstByteMs: RESOLVE_FIRST_BYTE_MS, silenceMs: NO_ANSWER_MS };
 /** A worker that misses this many of its one-second beats is dead or hung, whatever the network
  *  does: its own limits bound the read. Wide, so a page busy with a heavy Take does not end it. */
 const DEAD_WORKER_MS = 15_000;
