@@ -5280,6 +5280,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cueOnAir: cueOnAirNow,
     // A Take still being sent counts: its Out is the press that stops it.
     folderOnAir: (f) => folderUp(f.id),
+    // A member whose On Out is owed by its folder (false in the map) is sent by the folder's Out.
+    folderOwesOut: (f) => (rundown.members.get(f.id) ?? []).some((c) => oscOwed.get(c.id) === false),
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });

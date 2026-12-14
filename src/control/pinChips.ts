@@ -22,6 +22,9 @@ export interface PinChip {
   play: boolean;
   /** It offers Out: a graphic cue, and every folder. */
   out: boolean;
+  /** Out has something to take off now, which is more than `live`: a folder whose OSC cues owe
+   *  their On Out messages is not on air (an OSC cue never is) and its Out still sends them. */
+  outReady: boolean;
   /** Its target is gone: drawn greyed with this reason, and Play and Out send nothing (D3). */
   gone: string | null;
   /** Why Play would be refused now, said on the greyed Play; Out is never greyed by it. */
@@ -35,6 +38,8 @@ export interface PinChipInput {
   isGraphic: (cue: ShowCue) => boolean;
   cueOnAir: (cue: ShowCue) => boolean;
   folderOnAir: (folder: ShowFolder) => boolean;
+  /** The folder owes On Out messages for OSC cues its Take sent: its Out is what sends them. */
+  folderOwesOut: (folder: ShowFolder) => boolean;
   /** Why a direct Take of the cue would not go now, or null. */
   playRefusal: (cue: ShowCue) => string | null;
   /** Why the folder's own Take would not go now, or null (asked only of a folder with Play). */
@@ -50,14 +55,16 @@ export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinC
   return pins.map((pin): PinChip => {
     if (pin.kind === 'cue') {
       const cue = input.cues.find((c) => c.id === pin.id);
-      if (!cue) return { ...pin, name: CUE_GONE, live: false, play: false, out: false, gone: CUE_GONE, refused: null };
-      return { ...pin, name: cue.label, live: input.cueOnAir(cue), play: true, out: input.isGraphic(cue), gone: null, refused: input.playRefusal(cue) };
+      if (!cue) return { ...pin, name: CUE_GONE, live: false, play: false, out: false, outReady: false, gone: CUE_GONE, refused: null };
+      const live = input.cueOnAir(cue);
+      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live, gone: null, refused: input.playRefusal(cue) };
     }
     const folder = input.folders.find((f) => f.id === pin.id);
-    if (!folder) return { ...pin, name: FOLDER_GONE, live: false, play: false, out: false, gone: FOLDER_GONE, refused: null };
+    if (!folder) return { ...pin, name: FOLDER_GONE, live: false, play: false, out: false, outReady: false, gone: FOLDER_GONE, refused: null };
     // A One-by-one folder takes nothing by itself (its press steps), so its chip is Out only.
     const play = folderMode(folder) !== 'manual';
-    return { ...pin, name: folder.name, live: input.folderOnAir(folder), play, out: true, gone: null, refused: play ? input.folderRefusal(folder) : null };
+    const live = input.folderOnAir(folder);
+    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder), gone: null, refused: play ? input.folderRefusal(folder) : null };
   });
 }
 

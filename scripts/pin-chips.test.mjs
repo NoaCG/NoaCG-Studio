@@ -27,6 +27,7 @@ const input = (over = {}) => ({
   isGraphic: (c) => !c.source,
   cueOnAir: (c) => c.id === 'sponsor',
   folderOnAir: (f) => f.id === 'all',
+  folderOwesOut: () => false,
   playRefusal: () => null,
   folderRefusal: () => null,
   ...over,
@@ -77,4 +78,14 @@ test('a folder\'s Play is refused while any of it is up, so a second press never
   assert.equal(f({ takeBlocked: 'Strap B and Strap C both air on layer 21.' }), 'Strap B and Strap C both air on layer 21.');
   assert.equal(f({ serverMembers: true, serverDown: true }), 'NoaCG Bridge is not connected.');
   assert.equal(f({ serverMembers: false, serverDown: true }), null);
+});
+
+test('a folder that owes its OSC cues\' On Out messages keeps its Out ready while nothing of it is on air', () => {
+  const [owing, idle] = pinChips([{ kind: 'folder', id: 'one' }, { kind: 'folder', id: 'run' }], input({ folderOwesOut: (f) => f.id === 'one' }));
+  assert.deepEqual([owing.live, owing.outReady], [false, true], 'not on air, and Out still sends what it owes');
+  assert.deepEqual([idle.live, idle.outReady], [false, false]);
+  const [onAir] = pinChips([{ kind: 'folder', id: 'all' }], input());
+  assert.equal(onAir.outReady, true);
+  const [cue] = pinChips([{ kind: 'cue', id: 'sponsor' }], input());
+  assert.equal(cue.outReady, true, 'a cue\'s Out is ready while it is on air');
 });

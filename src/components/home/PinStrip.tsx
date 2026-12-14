@@ -52,7 +52,7 @@ export default function PinStrip({
                 </button>
               )}
               {c.out && (
-                <button type="button" className="pd-pin-out" disabled={!c.live} onClick={() => onOut(c)} data-testid="pin-out" data-sends-first>
+                <button type="button" className="pd-pin-out" disabled={!c.outReady} onClick={() => onOut(c)} data-testid="pin-out" data-sends-first>
                   Out
                 </button>
               )}
