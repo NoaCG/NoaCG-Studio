@@ -27,7 +27,6 @@ import { stripRealtimeControl } from '../control/realtimeControl';
 import { GSAP_DETACH_JS, RENDER_RUNTIME_JS } from './runtimeScript';
 import type { SpxTemplate } from '../model/types';
 import { upgradeFontCss } from '../model/fonts';
-import { upgradeFieldWriter } from '../model/fieldWriterUpgrade';
 
 export interface ComposeRenderOptions {
   /** Must match the host page's color scheme (Remotion host sets light). */
@@ -107,7 +106,7 @@ export async function composeRenderDocument(
   const colorScheme = opts.colorScheme ?? 'light';
 
   // Polling blocks are for live operation, not rendering — remove them whole.
-  const js = stripRealtimeControl(stripChatGraphic(stripLiveData(preparePlacedTextOutput(upgradeFieldWriter(template.js)))));
+  const js = stripRealtimeControl(stripChatGraphic(stripLiveData(preparePlacedTextOutput(template.js))));
 
   let html = stripLocalAssetTags(inlineAssetRefs(template.html, template.assets));
   const css = await inlineBundledFonts(inlineAssetRefs(upgradeFontCss(template.css), template.assets));
