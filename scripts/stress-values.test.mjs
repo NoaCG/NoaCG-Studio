@@ -110,3 +110,14 @@ test('a text last cell and a line with no markup still double as before', () => 
   // An ordinal is a word, not a number with a unit.
   assert.equal(linesOf('Place | 1st'), 'Place | 1st 1st');
 });
+
+test('a long run of tabs or markup stresses in linear time', () => {
+  // A regex for "markup and spaces at the end" backtracked exponentially on tabs: 28 took 29 s.
+  for (const value of ['a' + '\t'.repeat(10_000) + 'x', 'a' + '| '.repeat(5_000) + 'x', 'a' + '\t'.repeat(10_000), '#' + ' \t'.repeat(5_000) + '|']) {
+    const start = performance.now();
+    linesOf(value);
+    assert.ok(performance.now() - start < 200, `${JSON.stringify(value.slice(0, 12))}... took ${Math.round(performance.now() - start)} ms`);
+  }
+  assert.equal(linesOf('a\t\t\tx'), 'a\t\t\tx x');
+  assert.equal(linesOf('a | | 5'), 'a | | 18');
+});
