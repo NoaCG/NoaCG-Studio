@@ -255,7 +255,10 @@ test('a reserved key says why, a taken key offers Move it here, and a removed sh
   await dialog.getByRole('textbox').press('F5');
   await expect(dialog.getByRole('alert')).toHaveText('F5, F11 and F12 belong to the browser.');
   await dialog.getByRole('textbox').press('Control+KeyC');
-  await expect(dialog.getByRole('alert')).toHaveText('The rundown uses Ctrl+C, X, V, Z and Y.');
+  await expect(dialog.getByRole('alert')).toHaveText('The rundown uses Ctrl+C, X, V, Z, Y and K.');
+  // `/` opens the rundown's find (show-control-surfaces AC-4).
+  await dialog.getByRole('textbox').press('/');
+  await expect(dialog.getByRole('alert')).toHaveText('/ is an operator key.');
   // A key VICTORY holds: nothing is saved until Move it here.
   await dialog.getByRole('textbox').press('v');
   await expect(dialog.getByTestId('shortcut-taken')).toContainText('Used by VICTORY');

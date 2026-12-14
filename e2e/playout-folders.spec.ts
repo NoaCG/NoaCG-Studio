@@ -1901,6 +1901,21 @@ test('the find reaches into a collapsed folder by the folder\'s name, and Escape
   await expect(folder(page, 'Opening titles').getByTestId('folder-toggle')).toHaveAttribute('aria-expanded', 'false');
   await expect(cue(page, 'BRAVO')).toHaveCount(0);
   await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+
+  // Opened and closed with nothing typed, the list stays where it was.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+  // Leaving the box for anything but a match puts the whole list back, so the keys never walk rows
+  // that are not drawn.
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('production-page').locator('.pd-monitors').first().click({ position: { x: 5, y: 5 } });
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
 });
 
 test('a cue that already had `/` as its shortcut keeps it; Ctrl+K still opens the find', async ({ page }) => {

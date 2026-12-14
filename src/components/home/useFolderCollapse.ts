@@ -30,8 +30,15 @@ export function useFolderCollapse(show: Pick<Show, 'id' | 'folders'> | null | un
     const s = latest.current;
     if (!s) return;
     const ids = new Set(s.ids);
-    if (!ids.delete(folderId)) ids.add(folderId);
-    if (s.writable) saveFolderCollapse(s.showId, ids);
+    const closed = !ids.delete(folderId);
+    if (closed) ids.add(folderId);
+    // Saved as this one change over the record as it stands now, so another tab's toggles survive.
+    if (s.writable) {
+      const stored = new Set(loadFolderCollapse(s.showId).ids ?? s.ids);
+      if (closed) stored.add(folderId);
+      else stored.delete(folderId);
+      saveFolderCollapse(s.showId, stored);
+    }
     latest.current = { ...s, ids };
     setState(latest.current);
   }, []);
