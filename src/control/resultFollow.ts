@@ -74,16 +74,18 @@ export interface ResultFollow {
 }
 
 /** The figures a reading puts on a result cue: its Options lines and its Vote count line, from the
- *  same `tallyValues` the saved cue is written with, so the two can never be worded differently. */
+ *  same `tallyValues` the saved cue is written with, in the graphic's language (`lang`), so the two
+ *  can never be worded differently. */
 export function followValues(
   round: Pick<FollowRound, 'question' | 'options'>,
   tally: FollowTally,
   fields: readonly { field: string; title?: string }[],
   closed = false,
+  lang = '',
 ): Record<string, string> | null {
   const map = pollFieldMap(fields);
   if (!map) return null;
-  const all = tallyValues(round, tally, map, closed, false);
+  const all = tallyValues(round, tally, map, closed, false, false, lang);
   const out: Record<string, string> = { [map.options]: all[map.options] };
   if (map.count) out[map.count] = all[map.count];
   return out;
@@ -93,10 +95,10 @@ export function followValues(
 export function followTarget(
   show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null,
   rounds: readonly FollowRound[],
-): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[] } | null {
+): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[]; lang: string } | null {
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
   const found = show && round ? resultCueMap(show, show.resultCues?.[round.questionId!]) : null;
-  return round && found ? { round, cueId: found.cue.id, fields: found.fields } : null;
+  return round && found ? { round, cueId: found.cue.id, fields: found.fields, lang: found.lang } : null;
 }
 
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
@@ -135,9 +137,9 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
       const closed = last && rounds.find((r) => r.id === last!.round.id && r.closedAt);
       if (last && closed && !resultCueSaysClosed(show, last.cueId)) {
-        const { cueId, fields } = last;
+        const { cueId, fields, lang } = last;
         const tally = await io.tally(closed.id).catch(() => null);
-        const values = alive && tally ? followValues(closed, tally, fields, true) : null;
+        const values = alive && tally ? followValues(closed, tally, fields, true, lang) : null;
         if (values) figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
         return true;
       }
@@ -149,7 +151,7 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     last = target;
     const tally = await io.tally(target.round.id).catch(() => null);
     if (!alive || !tally) return true;
-    const values = followValues(target.round, tally, target.fields);
+    const values = followValues(target.round, tally, target.fields, false, target.lang);
     if (!values) return true;
     figures.set((prev) => (same(prev[target.cueId], values) && Object.keys(prev).length === 1 ? prev : { [target.cueId]: values }));
     for (const id of [...aired.keys()]) if (id !== target.cueId) aired.delete(id);

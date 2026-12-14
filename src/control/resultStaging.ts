@@ -20,6 +20,7 @@
 import type { Show } from '../model/shows';
 import { planResultCue, type ResultPlan } from '../model/resultCues';
 import { lastTitled, voteBoardFields } from './messageStaging';
+import { countSays, graphicLanguage, voteCountLine } from './voteCountWords';
 import { POLL_LIVE_ON, POLL_LIVE_TITLE, POLL_STATUS_CLOSED, POLL_STATUS_OPEN, POLL_STATUS_TITLE } from '../model/voteFields';
 
 type Field = { field: string; title?: string };
@@ -91,14 +92,15 @@ export interface ResultTally {
  * sentence for a human), the status (a token for the board) and whether the figures run live. The
  * live value is written on every stage, so unticking the switch takes the figures back off.
  * `notYet`: a question that has never gone live (#3423), whose board says neither open nor closed.
+ * `lang`: the graphic's declared language (`graphicLanguage`), which the count line is worded in
+ * (#3419); '' keeps today's English.
  */
-export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean, notYet = false): Record<string, string> {
+export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean, notYet = false, lang = ''): Record<string, string> {
   const values: Record<string, string> = {
     [map.question]: round.question,
     [map.options]: round.options.map((label, i) => `${label} | ${tally.counts[i] ?? 0}`).join('\n'),
   };
-  const votes = `${tally.total} ${tally.total === 1 ? 'vote' : 'votes'}`;
-  if (map.count) values[map.count] = notYet ? votes : `${votes} · voting ${closed ? 'closed' : 'open'}`;
+  if (map.count) values[map.count] = voteCountLine(tally.total, lang, notYet ? null : closed ? 'closed' : 'open');
   if (map.status) values[map.status] = notYet ? '' : closed ? POLL_STATUS_CLOSED : POLL_STATUS_OPEN;
   if (map.live) values[map.live] = liveFigures ? POLL_LIVE_ON : '';
   return values;
@@ -158,11 +160,12 @@ export interface ClosableRound {
 
 /** A result cue and its graphic's vote fields, or null when the cue is gone or its graphic is no
  *  longer a result graphic. */
-export function resultCueMap(show: Pick<Show, 'graphics' | 'cues'>, cueId: string | undefined): { cue: NonNullable<Show['cues']>[number]; fields: readonly Field[]; map: PollFieldMap } | null {
+export function resultCueMap(show: Pick<Show, 'graphics' | 'cues'>, cueId: string | undefined): { cue: NonNullable<Show['cues']>[number]; fields: readonly Field[]; map: PollFieldMap; lang: string } | null {
   const cue = cueId ? (show.cues ?? []).find((c) => c.id === cueId) : undefined;
-  const fields = (cue ? show.graphics.find((x) => x.id === cue.sourceId) : undefined)?.template.fields ?? [];
+  const template = (cue ? show.graphics.find((x) => x.id === cue.sourceId) : undefined)?.template;
+  const fields = template?.fields ?? [];
   const map = cue ? pollFieldMap(fields) : null;
-  return cue && map ? { cue, fields, map } : null;
+  return cue && map ? { cue, fields, map, lang: graphicLanguage(template?.html) } : null;
 }
 
 /** Whether a result cue says its vote is in `state`: its status token where the graphic has one,
@@ -171,7 +174,7 @@ function cueSays(found: NonNullable<ReturnType<typeof resultCueMap>>, state: 'op
   const { cue, map } = found;
   if (map.status && cue.values[map.status]) return cue.values[map.status] === (state === 'open' ? POLL_STATUS_OPEN : POLL_STATUS_CLOSED);
   if (map.status && state === 'open') return false;
-  return map.count ? new RegExp(`voting ${state}$`).test(cue.values[map.count] ?? '') : false;
+  return map.count ? countSays(cue.values[map.count] ?? '', state) : false;
 }
 
 /** Whether a question's result cue still says voting is open: its status token where the graphic
@@ -215,7 +218,8 @@ export interface ResultStagingDeps {
     showId: string,
     questionId: string,
     opts: {
-      valuesFor: (fields: readonly Field[]) => Record<string, string> | null;
+      /** `html`: the graphic's document, for the language its count line is worded in (#3419). */
+      valuesFor: (fields: readonly Field[], html?: string) => Record<string, string> | null;
       label: string;
       chosen?: string | null;
       adopt?: string | null;
@@ -263,9 +267,9 @@ export async function stageResults(
   },
   deps: ResultStagingDeps,
 ): Promise<ResultOutcome> {
-  const valuesFor = (fields: readonly Field[]) => {
+  const valuesFor = (fields: readonly Field[], html?: string) => {
     const map = pollFieldMap(fields);
-    return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed) : null;
+    return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed, graphicLanguage(html)) : null;
   };
   const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink });
   deps.setShows(made.shows);

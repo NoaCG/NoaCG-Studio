@@ -1,3 +1,4 @@
+// guards: src/control/voteCountWords.ts
 // guards: src/control/resultStaging.ts
 // guards: src/model/resultCues.ts
 // guards: src/model/teamShowMerge.ts
@@ -20,6 +21,7 @@ import './lib/tsResolve.mjs';
 const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
 const { pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { graphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
 const graphic = (id, name, fields) => ({ id, name, type: 'x', savedAt: '', template: { name, fields } });
@@ -41,7 +43,7 @@ function store(initial) {
     if (plan.kind === 'choose' || (opts.closeOnly && plan.kind !== 'update')) return { shows: [s.record], error: null, outcome: () => ({ plan, cueId: null }) };
     if (s.refuse) return { shows: [s.record], error: s.refuse, outcome: () => ({ plan: null, cueId: null }) };
     const g = show.graphics.find((x) => x.id === plan.graphicId);
-    const values = opts.valuesFor(g.template.fields);
+    const values = opts.valuesFor(g.template.fields, g.template.html);
     let cue = plan.kind === 'update' ? show.cues.find((c) => c.id === plan.cueId) : undefined;
     if (!cue && opts.adopt) cue = show.cues.find((c) => c.id === opts.adopt);
     if (opts.adopt && cue?.id !== opts.adopt) show.cues = show.cues.filter((c) => c.id !== opts.adopt);
@@ -71,6 +73,56 @@ test('the field contract: Question and Options by title, the last match wins, a 
   const v = tallyValues(round, tally(3, 1), map, true, true);
   assert.deepEqual(v, { f9: 'Who wins?', f1: 'Home | 3\nAway | 1', f2: '4 votes · voting closed', f3: 'closed', f4: 'live' });
   assert.deepEqual(RESULT_BOARDS.map((b) => b.id), ['pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14']);
+});
+
+test('the count line is worded in the graphic\u2019s language, its number grouped that way (#3419)', () => {
+  const map = pollFieldMap([f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count')]);
+  const line = (a, b, closed, lang, notYet = false) => tallyValues(round, tally(a, b), map, closed, false, notYet, lang).f2;
+  // No language and English keep today's text exactly, ungrouped.
+  for (const lang of ['', 'en']) {
+    assert.equal(line(1000, 96, true, lang), '1096 votes · voting closed');
+    assert.equal(line(1, 0, false, lang), '1 vote · voting open');
+    assert.equal(line(0, 0, false, lang, true), '0 votes');
+  }
+  // Finnish: one and many, open and closed, grouped as Finnish writes it (a no-break space).
+  const fi = new Intl.NumberFormat('fi').format(1096);
+  assert.notEqual(fi, '1096');
+  assert.equal(line(1000, 96, true, 'fi'), `${fi} ääntä · äänestys suljettu`);
+  assert.equal(line(1000, 96, false, 'fi'), `${fi} ääntä · äänestys auki`);
+  assert.equal(line(1, 0, true, 'fi'), '1 ääni · äänestys suljettu');
+  assert.equal(line(1, 0, false, 'fi'), '1 ääni · äänestys auki');
+  assert.equal(line(2, 1, false, 'fi', true), '3 ääntä');
+  // The Options lines stay plain figures, which the boards read with parseFloat.
+  assert.equal(tallyValues(round, tally(1000, 96), map, true, false, false, 'fi').f1, 'Home | 1000\nAway | 96');
+  assert.equal(voteCountLine(1096, 'de', 'closed'), '1.096 Stimmen · Abstimmung geschlossen');
+  // A language not in the table keeps today's English.
+  assert.equal(voteCountLine(1096, 'ja', 'open'), '1096 votes · voting open');
+  // The declaration is the document's own <html lang>, region and quotes aside.
+  assert.equal(graphicLanguage('<!DOCTYPE html>\n<html lang="en">'), 'en');
+  assert.equal(graphicLanguage("<html class='x' lang='fi-FI'>"), 'fi-fi');
+  assert.equal(graphicLanguage('<html data-lang="fi" xml:lang="de" lang="en">'), 'en');
+  assert.equal(graphicLanguage('<!-- <html lang="fi"> -->\n<html lang="en">'), 'en');
+  assert.equal(graphicLanguage('<!-- a -->\n<!-- <html lang="fi"> -->\n<html lang="de">'), 'de');
+  assert.equal(graphicLanguage('<!-- <html lang="fi">'), '');
+  // A region keeps its own grouping and plurals; the words come from the language.
+  assert.equal(voteCountLine(0, 'pt-pt', null), `0 votos`);
+  assert.equal(voteCountLine(1096, 'fi-fi', 'closed'), line(1000, 96, true, 'fi'));
+  assert.equal(voteCountLine(1096, 'en-gb', 'open'), '1096 votes · voting open');
+  assert.equal(graphicLanguage('<html LANG=sv>'), 'sv');
+  assert.equal(graphicLanguage('<div lang="fi"></div>'), '');
+  assert.equal(graphicLanguage(undefined), '');
+});
+
+test('a press on a Finnish graphic stages Finnish; its cue reads open, then closed, without a status field (#3419)', async () => {
+  const fiBoard = { ...board('g-fi'), template: { ...board('g-fi').template, html: '<!DOCTYPE html>\n<html lang="fi">\n<body></body></html>' } };
+  const s = store({ id: 's', graphics: [fiBoard], cues: [], resultTarget: 'g-fi' });
+  assert.equal((await press(s, { tally: tally(1, 0) })).ok, true);
+  const cue = s.record.cues[0];
+  assert.equal(cue.values.f2, '1 ääni · äänestys auki');
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), true);
+  await press(s, { tally: tally(1000, 96), closed: true });
+  assert.equal(s.record.cues[0].values.f2, `${new Intl.NumberFormat('fi').format(1096)} ääntä · äänestys suljettu`);
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), false);
 });
 
 test('nothing is picked without a choice; the choice is remembered (S5)', async () => {

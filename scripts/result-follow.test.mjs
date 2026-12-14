@@ -1,4 +1,5 @@
 // guards: src/control/resultFollow.ts
+// guards: src/control/voteCountWords.ts
 //
 // A VOTE'S COUNTS FOLLOW IT (issue #3423), in Node. Pinned: a question that has never gone live gets
 // its result cue with every option at 0 (the staging rule, through the same `stageResults`); while
@@ -197,6 +198,24 @@ test('a closed vote stops going on air; its final counts stay over the cue until
   assert.equal(state.sent.length, 1);
   // Nothing is open, so it only asks now and then whether a vote has opened.
   assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+  follow.dispose();
+});
+
+test('a Finnish graphic follows in Finnish, open and then closed, as its saved cue is worded (#3419)', async () => {
+  const record = show();
+  record.graphics[0].template.html = '<!DOCTYPE html>\n<html lang="fi-FI">\n<body></body></html>';
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(1, 0), record });
+  await settle();
+  assert.deepEqual(state.sent[0].values, { f1: 'Home | 1\nAway | 0', f2: '1 ääni · äänestys auki' });
+  state.counts = tally(1000, 96);
+  await tick();
+  const many = `${new Intl.NumberFormat('fi').format(1096)} ääntä`;
+  assert.equal(state.sent[1].values.f2, `${many} · äänestys auki`);
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  await tick();
+  assert.equal(follow.figures.get().c1.f2, `${many} · äänestys suljettu`);
+  // The same words as the saved cue's: one module writes both.
+  assert.equal(followValues(open(), tally(1000, 96), boardFields, true, 'fi').f2, tallyValues(open(), tally(1000, 96), pollFieldMap(boardFields), true, false, false, 'fi').f2);
   follow.dispose();
 });
 
