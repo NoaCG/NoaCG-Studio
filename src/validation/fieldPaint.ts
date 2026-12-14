@@ -359,6 +359,9 @@ export async function unreachableFields(
   // would replace this precise finding with a vague one. A field the budget did not reach stays
   // reported, which is the safe side - it is the walk's ordinary answer.
   const deadline = Date.now() + SOLO_BUDGET_MS;
+  /** What the frame paints, as the second proof reads it: its marks and its words, kept apart so
+   *  a clock ticking in the words cannot spoil a reading of the marks, or the other way round. */
+  const frame = () => ({ marks: visibleMarks(doc, win), words: visibleText(doc, win) });
   const poses: Array<Record<string, string> | null> = [restore, ...targets.slice(0, MAX_WALKED_STATES)];
   try {
     for (const pose of poses) {
@@ -371,7 +374,7 @@ export async function unreachableFields(
       // A template that throws on update is the runtime bench's finding; what is left stays
       // reported (and the throw lands in the catch below).
       if (!(await drive(defaults))) break;
-      const d1 = visibleMarks(doc, win);
+      const d1 = frame();
       if (!(await drive(probing(missing)))) break;
       const painted = visibleText(doc, win);
       missing = missing.filter((d) => !shows(d.sentinel, painted));
@@ -386,27 +389,36 @@ export async function unreachableFields(
         const own = doc.getElementById(d.field.field);
         if (await paintsPlausibleNumber(d, defaults, drive, () => visibleText(doc, win, own))) missing = missing.filter((m) => m !== d);
       }
-      if (!missing.length) continue;
-      if (!(await drive(probing(missing)))) break;
-      // The second proof: the field is DRAWN rather than written - a cursor's colour, a QR code's
-      // path. It is driven with a `lookalike` of its own value, so only what the value draws can
-      // move. A field with an empty default cannot give it: that would only ask whether the field
-      // is empty, which a divider that appears for any value answers without drawing it.
+      // The second proof: the field is DRAWN or REFORMATTED rather than written verbatim - a
+      // cursor's colour, a QR code's path, a count of `1096` painted as "1 096 votes", a clock's
+      // `180` painted as "3:00" (#1244). No sentinel can survive a runtime that turns the value
+      // into a different string, so the field is driven with a `lookalike` of its own value
+      // instead, and what counts is that the frame's marks or its words follow that value. A field
+      // with an empty default cannot give it: that would only ask whether the field is empty,
+      // which a divider that appears for any value answers without drawing it.
       const drawable = missing.filter((d) => defaults[d.field.field].trim());
-      if (!drawable.length || visibleMarks(doc, win) === d1) continue;
+      if (!drawable.length) continue;
+      // The words count only in a frame whose words hold still at the defaults: a running clock or
+      // a ticker changes them by itself, and would spend the budget on every pose proving nothing.
+      if (!(await drive(defaults))) break;
+      const steadyWords = frame().words === d1.words;
+      if (!(await drive(probing(missing)))) break;
+      const moved = frame();
+      if (moved.marks === d1.marks && (!steadyWords || moved.words === d1.words)) continue;
       // Something moved. It counts only if both readings of each value agree - a frame that
       // changes on every update, or by itself, proves nothing - and only for the field that moved
       // it, so each is asked alone (the common case is one).
       for (const d of drawable) {
         if (Date.now() > deadline) break;
         const probe = { ...defaults, [d.field.field]: lookalike(defaults[d.field.field]) };
-        const readings: string[] = [];
+        const readings: Array<ReturnType<typeof frame>> = [];
         for (const values of [probe, probe, defaults]) {
           if (!(await drive(values))) break;
-          readings.push(visibleMarks(doc, win));
+          readings.push(frame());
         }
         const [p1, p2, d2] = readings;
-        if (readings.length === 3 && p1 === p2 && d2 === d1 && p1 !== d1) missing = missing.filter((m) => m !== d);
+        const follows = (k: 'marks' | 'words') => p1[k] === p2[k] && d2[k] === d1[k] && p1[k] !== d1[k];
+        if (readings.length === 3 && (follows('marks') || (steadyWords && follows('words')))) missing = missing.filter((m) => m !== d);
       }
     }
   } catch {
@@ -467,7 +479,7 @@ const MARK_PROPERTIES = [
  * The marks the frame draws, as one comparable string: every visible element's painted colour,
  * weight and size, and an SVG shape's geometry. What is PAINTED, never the class or an attribute
  * an update writes: a class with no rule behind it, a `data-*` or an `aria-label` changes nothing
- * anybody sees. Not its text either (`visibleText` is that question).
+ * anybody sees. Not its text: `visibleText` reads that, and the proof joins the two.
  */
 function visibleMarks(doc: Document, win: Window): string {
   const out: string[] = [];

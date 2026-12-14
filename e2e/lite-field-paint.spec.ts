@@ -700,3 +700,79 @@ test.describe('a REPORTED field is read, never painted', () => {
     expect(out).toContain('bench-field-unpainted');
   });
 });
+
+// THE REFORMATTED VALUE (#1244). A runtime that turns a field's value into a different string -
+// a vote count of `1096` painted "1 096 votes", a clock's `180` seconds painted "3:00" - can never
+// show a sentinel, and no value of the field would show verbatim either. Such a field was told it
+// "reaches no pixels" while every frame showed it, and agents changed working graphics to quiet
+// the warning. The proof that clears it is the one a drawn field already had: drive a lookalike of
+// its own value and see the frame follow it. A field whose value goes nowhere still fails.
+test.describe('a value the runtime reformats is a field that paints (#1244)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/app');
+  });
+
+  /** The two reformatting fields on the neutral spine, as an agent writes them, each painted
+   *  formatted into its own element. `hidden` hides those elements: the field reaches nothing. */
+  async function unpaintedOf(page: Page, paint: 'visible' | 'hidden'): Promise<string[]> {
+    return page.evaluate(async (where) => {
+      const api = await __noacgImport('/src/bridge/bridgeApi.ts');
+      const bench = await __noacgImport('/src/validation/runtimeBench.ts');
+      const { template } = await api.scaffold({
+        fields: [
+          { label: 'Vote count', kind: 'text', value: '1096' },
+          { label: 'Time left', kind: 'text', value: '180' },
+        ],
+      } as Parameters<typeof api.scaffold>[0]);
+      // The injected runtime writes #f0 and #f1: without them it would throw, the drive would stop
+      // at once, and the quiet case would pass while proving nothing.
+      if (!/id="f0"/.test(template.html) || !/id="f1"/.test(template.html)) return ['the spine no longer has #f0 and #f1'];
+      const target = (id: string) => `document.getElementById('${id}')`;
+      const js = `${template.js}
+;(function () {
+  var base = window.update;
+  window.update = function (data) {
+    if (base) base(data);
+    var o = {};
+    try { o = JSON.parse(data); } catch (e) { return; }
+    var votes = Math.round(Number(o.f0)) || 0;
+    var secs = Math.max(0, Math.round(Number(o.f1)) || 0);
+    ${target('f0')}.textContent = String(votes).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '\\u00a0') + ' votes';
+    ${target('f1')}.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  };
+})();`;
+      // Fixed boxes and tabular figures, as a clock or a counter is drawn: the words are the only
+      // thing a new value moves, so a proof that reads only colours and sizes sees nothing.
+      const boxes = '#f0, #f1 { display: block !important; width: 520px !important; font-variant-numeric: tabular-nums; }';
+      const css = `${template.css}\n${boxes}\n${where === 'hidden' ? '#f0, #f1 { display: none !important; }' : ''}\n`;
+      const result = await bench.benchTemplateRuntime({ ...template, js, css }, { fieldPaints: true });
+      return [...result.errors, ...result.warnings].filter((f) => f.rule === 'bench-field-unpainted').map((f) => f.message);
+    }, paint);
+  }
+
+  test('a vote count and a clock painted reformatted raise nothing', async ({ page }) => {
+    expect(await unpaintedOf(page, 'visible')).toEqual([]);
+  });
+
+  test('the same values painted where nothing shows still raise it, for both fields', async ({ page }) => {
+    const told = await unpaintedOf(page, 'hidden');
+    expect(told.join('\n')).toContain('(f0)');
+    expect(told.join('\n')).toContain('(f1)');
+  });
+
+  // A `Label | 47` lines field: the number column must stay a number, or the poll runtime skips
+  // the row and nothing paints (#929 fixed it for the catalog; these pin the CLI's path).
+  for (const design of ['ig02', 'ig11', 'ig12', 'ig13']) {
+    test(`the shipped poll design ${design}, scaffolded as the CLI does, raises nothing`, async ({ page }) => {
+      const findings = await page.evaluate(async (id) => {
+        const api = await __noacgImport('/src/bridge/bridgeApi.ts');
+        const { template } = await api.scaffold({ type: 'poll', design: id });
+        const result = await api.validate(template);
+        return [...result.merged.warnings, ...result.merged.errors]
+          .filter((f) => f.rule === 'bench-field-unpainted')
+          .map((f) => f.message);
+      }, design);
+      expect(findings).toEqual([]);
+    });
+  }
+});
