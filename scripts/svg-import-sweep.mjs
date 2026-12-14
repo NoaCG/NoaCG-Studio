@@ -654,10 +654,8 @@ async function walkLadder(page, fixture, base) {
     // Only the rungs the box is OFFERED: a band as wide as the frame is not offered the wider
     // ones (`spansFrameWidth`), and a rung the step never offers is not a case anyone can pick.
     // Leaving it out here is the intent; a select that refuses an OFFERED rung is still a skip.
-    const offered = hasModes
-      ? await modeSelect.evaluate((s) => [...s.options].map((o) => o.value)).catch(() => LADDER_MODES)
-      : [];
-    const modes = hasModes ? LADDER_MODES.filter((m) => offered.includes(m)) : ['(no growth control)'];
+    const offered = hasModes ? await modeSelect.evaluate((s) => [...s.options].map((o) => o.value)) : null;
+    const modes = offered ? LADDER_MODES.filter((m) => offered.includes(m)) : ['(no growth control)'];
 
     for (const mode of modes) {
       // A NEW OPTION IS A NEW DOCUMENT, so the datum waits for one - unless the select already
