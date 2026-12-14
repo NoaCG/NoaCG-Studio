@@ -66,7 +66,7 @@ test('the usernames watch re-asks on a schedule, retries a failed read and keeps
     const answers = [new Map([['a', 'ana']]), null, new Map([['a', 'ana']]), new Map([['a', 'ana_2']]), new Map()];
     let reads = 0;
     const seen = [];
-    const stop = watchUsernames(async () => answers[reads++], (names) => seen.push([...names]));
+    const { stop } = watchUsernames(async () => answers[reads++], (names) => seen.push([...names]));
     await flush();
     assert.equal(reads, 1);
     assert.deepEqual(seen, [[['a', 'ana']]]);
@@ -95,22 +95,84 @@ test('the usernames watch re-asks on a schedule, retries a failed read and keeps
     stop();
     reads = 0;
     const failing = watchUsernames(async () => { reads++; return null; }, () => assert.fail('no answer'));
+    failing.poke();
+    await flush();
+    assert.equal(reads, 1, 'a poke during a read that fails asks nothing more');
     await flush();
     for (const [wait, total] of [[USERNAMES_RETRY_MS, 2], [USERNAMES_RETRY_MS * 2, 3], [USERNAMES_RETRY_MS * 4, 4], [USERNAMES_EVERY_MS, 5], [USERNAMES_EVERY_MS, 6]]) {
       mock.timers.tick(wait - 1);
+      failing.poke();
       await flush();
-      assert.equal(reads, total - 1);
+      assert.equal(reads, total - 1, 'a poke while reads fail keeps the backoff');
       mock.timers.tick(1);
       await flush();
       assert.equal(reads, total);
     }
-    failing();
+    failing.stop();
     reads = 5;
     // Stopped, it asks nothing more.
     stop();
     mock.timers.tick(USERNAMES_EVERY_MS * 3);
     await flush();
     assert.equal(reads, 5);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a poke asks at once and restarts the interval; the same answer is not handed over again', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const flush = () => new Promise((r) => setImmediate(r));
+    const answers = [new Map([['a', 'ana']]), new Map([['a', 'ana']]), new Map([['a', 'ana_2']]), new Map([['a', 'ana_2']])];
+    let reads = 0;
+    const seen = [];
+    const w = watchUsernames(async () => answers[reads++], (names) => seen.push([...names]));
+    await flush();
+    w.poke();
+    await flush();
+    assert.equal(reads, 2);
+    assert.equal(seen.length, 1, 'an unchanged answer renders nothing');
+    w.poke();
+    await flush();
+    assert.deepEqual(seen.at(-1), [['a', 'ana_2']]);
+    // The interval runs from the poke's answer.
+    mock.timers.tick(USERNAMES_EVERY_MS - 1);
+    await flush();
+    assert.equal(reads, 3);
+    mock.timers.tick(1);
+    await flush();
+    assert.equal(reads, 4);
+    w.stop();
+    w.poke();
+    await flush();
+    assert.equal(reads, 4, 'a stopped watch ignores a poke');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a poke during a read asks once more when that read answers', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const flush = () => new Promise((r) => setImmediate(r));
+    let release;
+    let reads = 0;
+    const seen = [];
+    const w = watchUsernames(async () => {
+      reads++;
+      if (reads === 1) await new Promise((r) => { release = r; });
+      return new Map([['a', reads === 1 ? 'old' : 'new']]);
+    }, (names) => seen.push([...names]));
+    await flush();
+    w.poke();
+    w.poke();
+    release();
+    await flush();
+    await flush();
+    assert.equal(reads, 2, 'one more read, however many pokes');
+    assert.deepEqual(seen.at(-1), [['a', 'new']]);
+    w.stop();
   } finally {
     mock.timers.reset();
   }
