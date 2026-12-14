@@ -42,6 +42,8 @@ export const FOLLOW_IDLE_MS = 8_000;
  *  which this layer may not import). */
 export interface FollowRound {
   id: string;
+  /** Moves on Clear results, which keeps the round's id (`AudienceRound.revision`). */
+  revision?: number;
   kind: string;
   questionId: string | null;
   closedAt: string | null;
@@ -227,7 +229,8 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     last = target;
     const tally = await io.tally(target.round.id).catch(() => null);
     if (!alive || !tally) return true;
-    const mark = { round: target.round.id, total: tally.total };
+    // By revision too: Clear results keeps the round's id and starts its count again.
+    const mark = { round: `${target.round.id}@${target.round.revision ?? 0}`, total: tally.total };
     if (newest?.cueId === target.cueId && behindMark(newest, mark)) return true;
     const values = followValues(target.round, tally, target.fields, false, target.lang);
     if (!values) return true;
