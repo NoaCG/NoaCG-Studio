@@ -1142,7 +1142,7 @@ function svgFitCeiling(el, panel, pad) {
  *  edges of a 120-unit strip (#1144). A line merely tilted keeps the screen measure it always had. */
 function svgTurned(el) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
-  return !!m && m.d <= Math.abs(m.c);
+  return !!m && m.a * m.d - m.b * m.c !== 0 && m.d <= Math.abs(m.c);
 }
 
 /** How tall a TURNED line's block may run, in the line's own units - svgFitCeiling and

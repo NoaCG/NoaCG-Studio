@@ -427,6 +427,13 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     Mirroring the TOP rather than reading the drawn bottom gap is what leaves a lone line drawn
     high in a tall panel free to wrap into the space below it: that space is room, while the
     space above the first line is the margin.
+  - **A TURNED LINE'S ROOM DOWNWARD IS READ IN ITS OWN FRAME** (#1144). Both mirrors were read
+    off screen rectangles, so for a strip label reading bottom to top "below" ran along the
+    120-unit strip's length, and the floor of one line's own height took the line's screen
+    height, which is its length. A longer value wrapped to 7 to 13 lines across both long edges,
+    unreported. Where a line's own "down" points across the screen (`svgTurned`), the top pad,
+    the ceiling and that floor are measured through `svgLocalBox`; it then wraps inside the strip
+    or is reported, and takes no share of a panel's downward growth, which grows the other way.
   - **A WRAPPED LINE RESTARTS AT THE TEXT'S OWN X, and a layer with no `x` starts at 0** - SVG's
     own default, and exactly where Illustrator puts it, since Illustrator writes the position in
     the element's TRANSFORM. Left off, the second tspan continues from where the first ended and

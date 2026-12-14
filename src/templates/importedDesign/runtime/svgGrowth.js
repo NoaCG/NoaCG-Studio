@@ -1049,10 +1049,12 @@ function svgOfferHeights() {
     // (measureSvgRoom), it is one line filled and then shrunk, and it can neither claim the
     // growth (svgBlockExtras) nor wrap into it.
     var sharers = 0;
-    for (var i = 0; i < texts.length; i++) if (!svgFitPlaced(texts[i])) sharers++;
+    // A TURNED line is not one either (svgTurned): its block grows across the panel, which the
+    // panel's 'y' growth does not move, so it wraps into its own room alone.
+    for (var i = 0; i < texts.length; i++) if (!svgFitPlaced(texts[i]) && !svgTurned(texts[i])) sharers++;
     var each = sharers > 0 ? most / sharers : 0;
     for (var j = 0; j < texts.length; j++) {
-      svgFitExtraH[texts[j].id] = svgFitPlaced(texts[j]) ? 0 : each / svgUserScale(texts[j]);
+      svgFitExtraH[texts[j].id] = svgFitPlaced(texts[j]) || svgTurned(texts[j]) ? 0 : each / svgUserScale(texts[j]);
     }
   }
 }
@@ -1077,7 +1079,7 @@ function svgBlockExtras(rest) {
   for (var i = 0; i < rest.texts.length; i++) {
     var t = rest.texts[i];
     var room = svgFitRoom[t.id];
-    if (!room || !t.getBBox || svgFitPlaced(t)) { out.push(0); continue; }
+    if (!room || !t.getBBox || svgFitPlaced(t) || svgTurned(t)) { out.push(0); continue; }
     out.push(Math.max(0, (t.getBBox().height - room.height) * svgUserScale(t)));
   }
   return out;
