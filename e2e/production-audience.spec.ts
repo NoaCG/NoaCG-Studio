@@ -1781,6 +1781,88 @@ test('a reject or anonymise made elsewhere rewrites the lower third this tab hol
   await expect.poll(onCue).toEqual({ values: expect.not.stringContaining('Answer 1 from the desk'), held: null });
 });
 
+/** An Open question live with two approved answers, the first on its lower third and both on its
+ *  answer wall, and a hook that changes the audience provider as another device would (#3499). */
+async function twoDesksWall(page: Page, name: string) {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, name);
+  const one = await openWorkspace(page, 'audience');
+  const row = await addQuestion(one, 'open', 'What should we ask next?');
+  await goLive(one, 'What should we ask next?');
+  await row.click();
+  for (const [i, who] of ['Ana', 'Ben'].entries()) await paste(one, `Answer ${i + 1} from the desk`, who);
+  const panel = one.getByTestId('open-answers');
+  await panel.getByTestId('answers-approve-all').click();
+  const answer = (n: number) => panel.getByTestId('open-answer').filter({ hasText: `Answer ${n} from the desk` });
+  await answer(1).getByTestId('answer-show').click();
+  await panel.getByTestId('audience-choose-graphic').filter({ hasText: 'House Q&A' }).click();
+  await expect(answer(1).getByTestId('answer-on-strip')).toBeVisible();
+  await panel.getByTestId('answers-wall-stage').click();
+  await panel.getByTestId('wall-choose-board').filter({ hasText: 'House Answer Wall' }).click();
+  await expect(one.getByTestId('audience-note')).toContainText('with 2 approved answers');
+  const cues = async () => {
+    await settleDurableWrites(one);
+    const rec = await record(one, showId);
+    const text = (prefix: string) => Object.values(rec.cues.find((c) => c.label.startsWith(prefix))!.values).join('\n');
+    return { strip: text('Answer:'), wall: text('Answers:') };
+  };
+  // Straight to the audience provider, as another device's operator, a presenter or a chat source
+  // does: no page that holds this record follows it, and nothing is pressed in this tab.
+  const elsewhere = (verb: 'update' | 'stop' | 'clearResults', arg: unknown, change?: unknown) =>
+    page.evaluate(
+      async ([id, v, a, c]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        const audience = localAudienceFor(id, '');
+        if (v === 'stop') {
+          const round = (await audience.rounds()).find((r: { question: string; closedAt: string | null }) => r.question === a && !r.closedAt);
+          await audience.stop(round.id);
+        } else if (v === 'clearResults') {
+          const round = (await audience.rounds()).find((r: { question: string }) => r.question === a);
+          await audience.clearResults(round.questionId);
+        } else await audience.update(a, c);
+        await new Promise((r) => setTimeout(r));
+      },
+      [showId, verb, arg, change] as const,
+    );
+  const answerId = async (body: string) =>
+    page.evaluate(
+      async ([id, b]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        return (await localAudienceFor(id, '').list()).find((s: { body: string }) => s.body === b).id as string;
+      },
+      [showId, body] as const,
+    );
+  return { one, cues, elsewhere, answerId };
+}
+
+test('a reject or anonymise made elsewhere rewrites the answer wall cue of its round, with nothing pressed here (#3499)', async ({ page }) => {
+  const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Wall');
+  expect((await cues()).wall).toContain('Answer 2 from the desk | Ben');
+
+  // An anonymise elsewhere replaces the real name on the wall and keeps the answer.
+  const ben = await answerId('Answer 2 from the desk');
+  await elsewhere('update', ben, { anonymize: true });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 2 from the desk | Anonymous');
+  expect((await cues()).wall).not.toContain('Ben');
+
+  // A reject elsewhere takes the answer off the wall; the other card stays.
+  await elsewhere('update', ben, { status: 'rejected' });
+  await expect.poll(async () => (await cues()).wall).not.toContain('Answer 2 from the desk');
+  expect((await cues()).wall).toContain('Answer 1 from the desk | Ana');
+  await expect(one.getByTestId('audience-note')).toContainText('answer wall cue');
+});
+
+test('a question cleared elsewhere empties its lower third and answer wall cues, with nothing pressed here (#3499)', async ({ page }) => {
+  const { one, cues, elsewhere } = await twoDesksWall(page, 'Two Desks Clear');
+  expect(await cues()).toEqual({ strip: expect.stringContaining('Answer 1 from the desk'), wall: expect.stringContaining('Answer 2 from the desk') });
+
+  // Stopped and cleared on another device: its answers only go missing from this tab's reading.
+  await elsewhere('stop', 'What should we ask next?');
+  await elsewhere('clearResults', 'What should we ask next?');
+  await expect.poll(async () => JSON.stringify(await cues())).not.toContain('from the desk');
+  await expect(one.getByTestId('open-answers').getByTestId('open-answer')).toHaveCount(0);
+});
+
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Bound');

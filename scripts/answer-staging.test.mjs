@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { approvedAnswers, staleStrips, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
+const { approvedAnswers, clearedQuestions, staleStrips, staleWalls, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
 const { messageFields } = await import('../src/control/messageStaging.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
 const { wordCloudFields } = await import('../src/model/wordCloud.ts');
@@ -289,4 +289,53 @@ test('staleStrips: the key changes when the answer is staged on the cue again', 
   assert.notEqual(second.key, first.key); // shown again, then rejected again: tried again
   const [named] = staleStrips(staged('t1'), [sub()], [sub({ anonymize: true })], air);
   assert.notEqual(named.key, first.key);
+});
+
+// The answer wall's half (#3499): a reject, anonymise or rewording made elsewhere rewrites the wall
+// written from that answer's round, judged by what the wall shows; a clear is the revision moving on.
+test('staleWalls: a refreshed reading rewrites a wall only for a card it shows that is no longer approved or no longer right', () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const wall = (cards, round = 'r1') => ({
+    cues: [{ id: 'c9', sourceId: 'g2', label: 'Answers: Q', values: { h: 'Q', w: cards }, stagedFrom: { candidateId: `q1#wall@${round}`, fields: ['h', 'w'], at: '1' } }],
+    resultCues: { 'q1#wall': 'c9' },
+  });
+  const show = wall('Hello | Ana\nOther | Ben');
+  const ids = (out) => out.map((w) => w.questionId);
+
+  assert.deepEqual(staleWalls(show, [sub()], [sub()], air), []);
+  // Rejected or back to waiting while its card is on the wall: rewritten, the first reading too.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(show, null, [sub({ status: 'rejected' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'new' })], air)), ['q1']);
+  // Rejected and reworded at once: its old card is still found.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'rejected', broadcastBody: 'Changed' })], air)), ['q1']);
+  // Missing from the reading (capped at a page): left alone.
+  assert.deepEqual(staleWalls(show, [sub()], [], air), []);
+  // Anonymised while its card carries the real name: rewritten; already anonymous: not again.
+  assert.deepEqual(ids(staleWalls(show, null, [sub({ anonymize: true })], air)), ['q1']);
+  assert.deepEqual(staleWalls(wall('Hello | Anonymous'), null, [sub({ anonymize: true })], air), []);
+  // Reworded since the last reading: rewritten; the wall already showing it: not twice.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
+  assert.deepEqual(staleWalls(wall('Hello there | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
+  // A card the operator retyped by hand is not rewritten by a refresh.
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air), []);
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
+  // An answer of another round, one being typed here, and a reject never on the wall: left alone.
+  assert.deepEqual(staleWalls(wall('Hello | Ana', 'r0'), [sub()], [sub({ status: 'rejected' })], air), []);
+  assert.deepEqual(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1'])), []);
+  assert.deepEqual(staleWalls(show, [sub({ id: 'a3', broadcastBody: 'Never shown' })], [sub({ id: 'a3', broadcastBody: 'Never shown', status: 'rejected' })], air), []);
+  // The key moves with the change, so a caller trying each key once tries a new change again.
+  const k1 = staleWalls(show, null, [sub({ status: 'rejected' })], air)[0].key;
+  const k2 = staleWalls(show, null, [sub({ status: 'new' })], air)[0].key;
+  assert.notEqual(k1, k2);
+});
+
+test('clearedQuestions: a round whose revision moved on is a clear; nothing on the first reading or for another round', () => {
+  const round = (p = {}) => ({ id: 'r1', questionId: 'q1', revision: 1, ...p });
+  assert.deepEqual(clearedQuestions(null, [round({ revision: 2 })]), []);
+  assert.deepEqual(clearedQuestions([round()], [round()]), []);
+  assert.deepEqual(clearedQuestions([round()], [round({ revision: 2 })]), [{ questionId: 'q1', roundId: 'r1', revision: 2 }]);
+  // A new count is a new round, not a clear of the old one; an earlier count has no question.
+  assert.deepEqual(clearedQuestions([round()], [round({ id: 'r2' }), round({ questionId: null })]), []);
 });
