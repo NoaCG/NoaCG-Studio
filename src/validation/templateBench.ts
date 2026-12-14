@@ -160,7 +160,7 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
   // 4. Absolute URLs in the JS. Reported under the SAME rule as the HTML/CSS scan so the author
   //    reads one rule about one thing; publishGate.ts promotes it for sharing.
   //    A text field's default in the definition is content, not a load (#3431).
-  for (const url of withoutTextDefaults(js).match(JS_URL) ?? []) {
+  for (const url of withoutTextDefaults(template.html, js).match(JS_URL) ?? []) {
     if (isAllowedExternal(url)) continue;
     warnings.push({
       rule: 'external-dependency',

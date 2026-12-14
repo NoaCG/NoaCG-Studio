@@ -134,26 +134,29 @@ export function parseDefinition(html: string): ParsedDefinition | null {
 const TEXT_FTYPES = new Set(['textfield', 'textarea']);
 
 /**
- * The source with each text field's default value removed from the definition literal (#3431).
- * A link typed into a text field is content (a join card encodes it as a QR code), so the
- * share screen's URL scan must not read it as a network dependency. Only the exact quoted
- * default inside the definition goes; the same address anywhere else in the code still counts.
+ * `source` with each text field's default removed from the HTML's definition (#3431). A link
+ * typed into a text field is content (a join card encodes it as a QR code), so the share
+ * screen's URL scan must not read it as a network dependency. Only the definition parseDefinition
+ * reads is touched (no other code is evaluated), only as a `value:` entry, and never when a
+ * non-text field or setting carries the same string: the address anywhere else still counts.
  */
-export function withoutTextDefaults(source: string): string {
-  let out = source;
-  for (const literal of extractObjectLiterals(source)) {
+export function withoutTextDefaults(html: string, source: string): string {
+  for (const literal of extractObjectLiterals(html)) {
     const obj = evalObjectLiteral(literal);
     if (!obj) continue;
+    const { fields } = fromDefinitionObject(obj);
+    const elsewhere = JSON.stringify({ ...obj, DataFields: fields.filter((f) => !TEXT_FTYPES.has(f.ftype)) });
     let stripped = literal;
-    for (const field of fromDefinitionObject(obj).fields) {
-      if (!TEXT_FTYPES.has(field.ftype) || !field.value) continue;
-      for (const quoted of [JSON.stringify(field.value), `'${field.value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`]) {
-        stripped = stripped.split(quoted).join('""');
+    for (const { ftype, value } of fields) {
+      if (!TEXT_FTYPES.has(ftype) || !value || elsewhere.includes(JSON.stringify(value).slice(1, -1))) continue;
+      for (const quoted of [JSON.stringify(value), `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`]) {
+        const entry = new RegExp(`((?:\\bvalue|["']value["'])\\s*:\\s*)${quoted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g');
+        stripped = stripped.replace(entry, (_, key: string) => `${key}""`);
       }
     }
-    out = out.split(literal).join(stripped);
+    return source.split(literal).join(stripped);
   }
-  return out;
+  return source;
 }
 
 /** Serialize settings + fields into a pretty `window.SPXGCTemplateDefinition = {...};` string. */

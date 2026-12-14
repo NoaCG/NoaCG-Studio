@@ -55,6 +55,11 @@ test('a link that is a text field default is content, while a load from the netw
   // The same address loaded by code, or a file field pointing at the network, still counts.
   assert.ok(finding(withDefault([{ field: 'f0', ftype: 'textfield', title: 'Join link', value: link }], `const s="${link}";`)).length > 0);
   assert.ok(finding(withDefault([{ field: 'f0', ftype: 'filelist', title: 'Photo', value: 'https://example.org/p.png' }])).length > 0);
+  const photo = 'https://example.org/p.png';
+  assert.ok(finding(withDefault([{ field: 'f0', ftype: 'textfield', title: 'Link', value: photo }, { field: 'f1', ftype: 'filelist', title: 'Photo', value: photo }])).length > 0);
+  // Only the HTML's own definition is read: a definition-shaped literal in the JavaScript pane is code.
+  const pane = { ...fixture(), js: `var d={};d.SPXGCTemplateDefinition=${JSON.stringify({ DataFields: [{ field: 'f0', ftype: 'textfield', value: link }] })};` };
+  assert.ok(finding(pane).length > 0);
 });
 
 test('inline code is counted once against the unchanged UTF-8 512 KB budget', () => {
