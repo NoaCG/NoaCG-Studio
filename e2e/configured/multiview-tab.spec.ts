@@ -8,7 +8,7 @@
 // pressed on it. Each of those is recorded on the wire, and the operator page's own recording is the
 // proof the recorders catch what they look for. A signed-out visitor gets the sign-in prompt, and
 // another account a plain refusal. A graphic added to the published scene reaches both cards with no
-// Publish press (#3389). The offline half (modes, cards, selection) is
+// Publish press (#3389), and so does a published graphic put into it from outside any scene (#3528). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
 // covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts
 
@@ -231,6 +231,57 @@ test('the multiview draws the published scene, and its tab follows air and sends
   // One Take, of the new graphic only: Hairline was neither taken again nor put out.
   const since = (await logRows(page, slug!, from)).filter((r) => r.kind === 'play' || r.kind === 'stop');
   expect(since.map((r) => `${r.kind} ${r.graphic}`)).toEqual(['play Underline']);
+
+  // #3528: a published graphic in no scene, put into the published scene, goes out the same way.
+  // Byline is added outside any scene first, and goes out by itself as a new graphic (no join).
+  await addCatalogGraphic(page, id, 'Byline');
+  const byline = page.getByTestId('cue-list').locator('.pd-cue', { hasText: 'Byline' });
+  await expect(byline).toHaveCount(1);
+  const stored = (key: string) =>
+    page.evaluate(
+      async ({ slug, desk, key }) => {
+        const { controlShowBySlug } = await __noacgImport('/src/control/hostedControl.ts');
+        const { obsScenesOf } = await __noacgImport('/src/model/obsScenes.ts');
+        const answer = await controlShowBySlug(slug);
+        const output = answer.ok ? answer.value?.output : null;
+        const saved = obsScenesOf((await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)!);
+        return {
+          published: Object.keys(output?.ver?.g ?? {}),
+          desk: (output?.scenes ?? []).find((sc) => sc.id === desk)?.graphics ?? null,
+          saved: saved.find((sc) => sc.id === desk)?.graphics ?? null,
+        };
+      },
+      { slug: slug!, desk, key },
+    );
+  await expect.poll(async () => (await stored(id)).published.includes('Byline'), { message: 'Byline is published, outside the scene', timeout: 60_000 }).toBe(true);
+  expect((await stored(id)).desk).toEqual(['Hairline', 'Underline']);
+  await expect(byline).not.toHaveClass(/\bon-air\b/);
+  from = await head();
+  // Its cue put into Desk: no Publish press.
+  await page.evaluate(
+    async ({ key, desk }) => {
+      const S = await __noacgImport('/src/model/shows.ts');
+      const cue = S.loadShows().find((s) => s.id === key)!.cues!.find((c) => c.label.includes('Byline'))!.id;
+      const moved = S.moveCueIntoFolder(key, cue, desk);
+      if (moved.error || moved.refused) throw new Error(moved.error ?? moved.refused!);
+      const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+      if (failure) throw new Error(failure);
+      await new Promise((r) => setTimeout(r));
+    },
+    { key: id, desk },
+  );
+  await expect(card.getByTestId('mv-on')).toHaveText('3 of 3 on', { timeout: 60_000 });
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('3 of 3 on', { timeout: 30_000 });
+  await expect(byline).toHaveClass(/\bon-air\b/);
+  await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
+  await expect(card.getByTestId('mv-words')).toHaveCount(0);
+  // The published scene names it, in the saved scene's order: what the scene's browser source draws.
+  const after = await stored(id);
+  expect(after.desk).toEqual(after.saved);
+  expect([...after.desk!].sort()).toEqual(['Byline', 'Hairline', 'Underline']);
+  // One Take, of the moved graphic only: Hairline and Underline were neither taken again nor put out.
+  const sinceMove = (await logRows(page, slug!, from)).filter((r) => r.kind === 'play' || r.kind === 'stop');
+  expect(sinceMove.map((r) => `${r.kind} ${r.graphic}`)).toEqual(['play Byline']);
 
   // Over the whole visit the tab wrote nothing and put no entry on the topic.
   expect(tabWrites, 'the tab sends, publishes and claims nothing').toEqual([]);

@@ -347,7 +347,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
-import { newGraphicNames, notOnOutputsWhy, publishChangesDue, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
+import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1454,6 +1454,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // and a page whose publisher does not run yet keeps Publish changes (live-publishing G3 section 8).
     enabled: !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     names: notOnOutputs,
+    // A published graphic put into a published OBS scene (#3528): read against the scenes the page
+    // knows are published, and again against the stored row by the attempt.
+    moves: show && hostedSlug && publishedScenes && publishedStamp?.g && !autoPublish.active ? sceneAdditions(obsScenesOf(show), publishedScenes, publishedStamp.g) : null,
     // A readiness run waits for the outputs to settle on the version it read: a publish in between
     // would move them off it and the run would wait out its time, so the add waits for the run.
     busy: () => publishing || prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing' || !!autoPublish.view?.running,
@@ -1468,8 +1471,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       // holds the one the add started from (#3345).
       if (stampAfterAdd(publishedStamp, ver, from) !== ver) return;
       setPublishedStamp((cur) => stampAfterAdd(cur, ver, from));
-      if (!output) return;
+      // Written or read, the stored scenes: the multiview draws them, and a scene move already
+      // published elsewhere is not tried again.
       if (scenes) setPublishedScenes(scenes.after);
+      if (!output) return;
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
       if (record && at?.outputSlug) setShows(setShowOutputSlug(at.id, at.outputSlug, record));
