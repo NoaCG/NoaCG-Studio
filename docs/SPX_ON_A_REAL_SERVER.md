@@ -328,7 +328,9 @@ browser, and played through the controller's own functions while a second page l
   5) and keeps a declared layer that is already 1 to 5. The production package keeps the
   operator's layer order and renumbers it from 1 (`spxShowLayers`); its README names both
   numbers and says when there are more than SPX Solo's five. The embed sits on layer 1. The
-  CasparCG, overlay and OGraf flavours keep their numbers.
+  CasparCG, overlay and OGraf flavours keep their numbers. The dual NoaCG package
+  (`src/export/noacgPackage.ts`, what the CLI and the Bridge API write) is an SPX template too,
+  so its SPX half declares the same layer as the SPX export since #1048 (§13).
 - **The operator page is `controlpanel.shtml`** (`show_controlpanel.shtml` at a production's
   root). The name the backlog item proposed, `_controlpanel.html`, is hidden by 1.4.1 but was
   **still listed by 1.2.1**: a probe folder showed 1.2.1 hides only dot files and lists `_a.html`,
@@ -574,8 +576,12 @@ values in the exported `rundown.json`, the ticker's as `First story & more`, a l
   plain names. Since fixed in the package (see the summary at the top); not yet rewalked.
 - **Update on SPX 1.4.1 is unchanged.** It fails in SPX's renderer for both routes (an SPX defect,
   §2 and §10). The packages' README says Save, then Stop and Play.
-- **The dual NoaCG package keeps the template's own layer** (Hairline: 7), so on 1.4 every dual
-  package lands on layer 5: [#1048](https://github.com/NoaCG/NoaCG-Studio/issues/1048) (P3).
+- **The dual NoaCG package kept the template's own layer** (Hairline: 7), so on 1.4 every dual
+  package landed on layer 5: [#1048](https://github.com/NoaCG/NoaCG-Studio/issues/1048). Since
+  fixed in the package, not yet rewalked: its SPX half declares the layer the SPX export gives the
+  same graphic (`spxLayerFor`, Hairline: 2). The template's own layer travels in the NoaCG half
+  (`v_noacg.playout` in the manifest), and importing the package back restores it while the html
+  still declares the layer the package was written with. A layer edited in the html is kept.
 
 **Not tried here:** the output embed (unchanged since §9), a CasparCG server behind SPX, and the
 CasparCG single file played from SPX.

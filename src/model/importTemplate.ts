@@ -9,7 +9,7 @@
 import JSZip from 'jszip';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
-import { parseDefinition } from './spxDefinition';
+import { parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
 import { sourceHash } from './contentHash';
 import { DECLARED_VERSION, readOgrafDeclared, type OgrafDeclared } from './ografTyped';
 import {
@@ -58,7 +58,12 @@ export interface NoacgPackageInfo {
   type: TemplateType | null;
   sourceHash: string | null;
   stale: boolean;
+  /** The template's own layer (`v_noacg.playout`) and the SPX layer the package's sources were
+   *  written with (`v_spx`), both or neither; see `withOwnLayer`. */
+  playout?: { own: Layer; written: Layer };
 }
+
+type Layer = { playlayer: string; webplayout: string };
 
 export interface ImportedTemplateResult {
   template: SpxTemplate;
@@ -334,6 +339,7 @@ export async function importZipTemplate(fileName: string, data: ArrayBuffer): Pr
   const imported = importHtmlTemplate(fileName.replace(/\.zip$/i, '') || rel(entry), html, {
     css, js, assets, ...(noacg?.type ? { type: noacg.type } : {}),
   });
+  imported.template = withOwnLayer(imported.template, noacg?.playout);
   // A STRANGER'S OGraf manifest is kept on the graphic as it came (docs/work-specs/
   // playout-ograf-contract/spec.md, E1.2a): its data schema is what a cue's typed data is made for.
   // Ours is not: a NoaCG graphic stays native, its manifest generated from its own sources.
@@ -400,7 +406,26 @@ async function readNoacgBlock(
     const [h, c, j] = await Promise.all([readSource('html'), readSource('css'), readSource('js')]);
     stale = sourceHash({ html: h, css: c, js: j }) !== declared;
   }
-  return { type, sourceHash: declared, stale };
+  const layer = (v: unknown): Layer | null =>
+    isRecord(v) && typeof v.playlayer === 'string' && typeof v.webplayout === 'string'
+      ? { playlayer: v.playlayer, webplayout: v.webplayout }
+      : null;
+  const own = layer(block.playout);
+  const written = layer(manifest.v_spx);
+  return { type, sourceHash: declared, stale, ...(own && written ? { playout: { own, written } } : {}) };
+}
+
+/**
+ * The dual package's SPX half declares the SPX layer (`spxLayerFor`), not the template's own
+ * (#1048); its NoaCG half keeps the own one. Restore it while the sources still declare the layer
+ * the package was written with. A layer somebody edited in the sources is theirs and stays.
+ */
+function withOwnLayer(template: SpxTemplate, playout: NoacgPackageInfo['playout']): SpxTemplate {
+  if (!playout) return template;
+  const { playlayer, webplayout } = template.settings;
+  if (playlayer !== playout.written.playlayer || webplayout !== playout.written.webplayout) return template;
+  const settings = { ...template.settings, ...playout.own };
+  return { ...template, settings, html: replaceDefinitionInHtml(template.html, settings, template.fields) };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>

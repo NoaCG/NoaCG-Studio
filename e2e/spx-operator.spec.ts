@@ -78,6 +78,46 @@ test('the SPX export puts each kind of graphic on its own layer inside SPX Solo\
   expect(layers.tooHigh).toBe('2');
 });
 
+test('the dual NoaCG package plays on the SPX export\'s layer and keeps the graphic\'s own on a round trip', async ({ page }) => {
+  // The dual package is an SPX template too. It declared Hairline's own 7, so on SPX 1.4 Solo
+  // every dual package landed on layer 5 and two of them evicted each other (issue #1048).
+  const result = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const { importZipTemplate } = await __noacgImport('/src/model/importTemplate.ts');
+    type Template = ReturnType<NonNullable<ReturnType<typeof variantById>>['create']>;
+    const read = async (template: Template) => {
+      const zip = await buildGraphicPackage(template);
+      const html = await zip.file('hairline/hairline.html')!.async('string');
+      const manifest = JSON.parse(await zip.file('hairline/hairline.ograf.json')!.async('string'));
+      const back = await importZipTemplate('hairline.zip', await zip.generateAsync({ type: 'arraybuffer' }));
+      return {
+        play: html.match(/"playlayer":\s*"(\d+)"/)?.[1],
+        web: html.match(/"webplayout":\s*"(\d+)"/)?.[1],
+        readme: (await zip.file('hairline/README.md')!.async('string')).match(/plays on layer (\d+)/)?.[1],
+        spx: manifest.v_spx.webplayout,
+        own: manifest.v_noacg.playout,
+        back: { play: back.template.settings.playlayer, web: back.template.settings.webplayout },
+        stale: back.noacg?.stale,
+        template: back.template,
+      };
+    };
+    const hairline = variantById('lt01')!.create({});
+    const first = await read(hairline);
+    const { template, ...again } = await read(first.template); // what `noacg validate` regenerates
+    const chosen = await read({ ...hairline, settings: { ...hairline.settings, playlayer: '3', webplayout: '3' } });
+    return { own: hairline.settings.playlayer, first: { ...first, template: undefined }, again, chosen: chosen.web, regenerated: template.settings.playlayer };
+  });
+  expect(result.own).toBe('7');
+  // Every number in the package agrees with the SPX export's (the case above): 2.
+  expect(result.first).toMatchObject({ play: '2', web: '2', readme: '2', spx: '2', own: { playlayer: '7', webplayout: '7' } });
+  expect(result.first.back).toEqual({ play: '7', web: '7' });
+  expect(result.first.stale).toBe(false);
+  expect(result.again).toMatchObject({ play: '2', web: '2', back: { play: '7', web: '7' }, stale: false });
+  expect(result.regenerated).toBe('7');
+  expect(result.chosen).toBe('3');
+});
+
 test('the production package maps the operator\'s layer order onto SPX\'s range', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { spxShowLayers } = await __noacgImport('/src/export/showExport.ts');
