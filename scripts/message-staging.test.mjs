@@ -568,6 +568,11 @@ test("the backend's announcements reach the stores: a purge by its stamp, a team
     gone({ final: ['team'] });
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(keptIds(), ['kept']);
+    // The backend may not import this plane, so it names the event itself: the same name.
+    for (const file of ['syncController.ts', 'teamProductions.ts']) {
+      const source = await readFile(new URL(`../src/backend/${file}`, import.meta.url), 'utf8');
+      assert.ok(source.includes(`new CustomEvent('${local.PRODUCTIONS_GONE_EVENT}'`), file);
+    }
   } finally {
     stop();
     delete globalThis.window;

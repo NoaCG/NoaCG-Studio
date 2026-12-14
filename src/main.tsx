@@ -60,7 +60,10 @@ if (!diagMode) {
 // failure must end as a readable screen, never a white page.
 async function boot(): Promise<void> {
   await hydrateDurableStore();
-  const { startAutoSync } = await import('./backend/syncController');
+  // Followed before the first sync pass: its tombstone purge announces the productions whose
+  // delete became final once, and what this browser kept for their audience goes with them.
+  const [{ startAutoSync }, { followProductionsGone }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience')]);
+  followProductionsGone();
   startAutoSync();
   const { default: App } = await import('./App');
   ReactDOM.createRoot(document.getElementById('root')!).render(
