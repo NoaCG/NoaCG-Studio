@@ -16,6 +16,7 @@ import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './
 import type { StoredRecord } from './storage';
 import { purgeOldTombstones } from '../model/packets';
 import { loadShows, purgeOldShowTombstones, settleShowCopies } from '../model/shows';
+import { forgetPurgedAudience } from '../audience/localAudience';
 import { needsSettle } from '../model/copySettle';
 import type { SavedGraphic } from '../model/packets';
 import { purgeOldVideoTombstones } from '../model/videoProject';
@@ -308,7 +309,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
         const cutoff = tombstoneCutoff();
         await remote.purgeTombstones(cutoff);
         purgeOldTombstones(cutoff);
-        purgeOldShowTombstones(cutoff);
+        void forgetPurgedAudience(purgeOldShowTombstones(cutoff)).catch(() => undefined);
         purgeOldVideoTombstones(cutoff);
         purgeOldGraphicTombstones(cutoff);
       } catch {

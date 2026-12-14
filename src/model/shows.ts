@@ -3681,11 +3681,14 @@ export function deleteShow(showId: string): Show[] {
   return all.filter((s) => !s.deleted);
 }
 
-/** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). */
-export function purgeOldShowTombstones(beforeIso: string): void {
+/** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers
+ *  the tombstones it dropped, so what was kept for them can go too (audience/localAudience.ts). */
+export function purgeOldShowTombstones(beforeIso: string): Array<{ id: string; updatedAt: string }> {
   const all = loadAllShows();
   const kept = all.filter((s) => !s.deleted || s.updatedAt >= beforeIso);
-  if (kept.length !== all.length) saveAll(kept);
+  if (kept.length === all.length) return [];
+  saveAll(kept);
+  return all.filter((s) => s.deleted && s.updatedAt < beforeIso).map((s) => ({ id: s.id, updatedAt: s.updatedAt }));
 }
 
 /** The production's loudness target (control/loudness.ts); null goes back to the default. */
