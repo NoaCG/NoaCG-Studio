@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { getSupabase, hasSession } from './supabase';
+import { getSupabase, hasSession, sessionState } from './supabase';
 import { shownName, usernameProblem } from './usernameRules';
 
 /** PostgREST and Postgres codes for a table that is not there yet. */
@@ -64,6 +64,10 @@ export async function loadMyUsername(userId: string | null): Promise<void> {
  * The signed-in account's username, or null while none is chosen or known. Every surface that
  * shows or prefills it asks through here, so a read that failed is tried again where it is needed.
  */
+/** The signed-in account's username as this page last read or saved it, whoever it is for: a
+ *  members list asks again when it changes, so a rename shows at once. */
+export const useStoredUsername = (): string | null => store((s) => s.username);
+
 export function useMyUsername(userId: string | null | undefined): string | null {
   useEffect(() => {
     if (userId) void loadMyUsername(userId);
@@ -99,13 +103,16 @@ export async function setMyUsername(text: string): Promise<{ error: string | nul
 }
 
 /** The usernames the reader may see among `userIds` (themself and teammates, by RLS), or null for
- *  a read that failed and is worth asking again. Offline, signed out or before 0141 the answer is
- *  an empty map: there is nothing to retry. */
+ *  a read that failed or a session that lapsed, worth asking again. Offline, signed out or before
+ *  0141 the answer is an empty map: there is nothing to retry. A lapsed session sends nothing, so
+ *  the server never logs an anonymous refusal. */
 export async function readUsernames(userIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>();
   if (!userIds.length || missing) return out;
   const sb = await getSupabase();
   if (!sb) return out;
+  const session = await sessionState(sb);
+  if (session !== 'live') return session === 'lost' ? null : out;
   const { data, error } = await sb.from('usernames').select('user_id, username').in('user_id', [...new Set(userIds)]);
   if (error) return noteMissing(error) ? out : null;
   for (const row of (data ?? []) as { user_id: string; username: string }[]) out.set(row.user_id, row.username);
