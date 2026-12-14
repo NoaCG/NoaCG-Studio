@@ -90,6 +90,7 @@ import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScop
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
 import { TYPED_READER, typedOutputGate, type TypedValues } from '../model/ografTyped';
+import { sceneScopeDigest } from '../model/obsScenes';
 import type { ControlMessage } from '../control/controlModel';
 import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
@@ -321,6 +322,7 @@ async function boot(): Promise<void> {
       ...(obs ? { obs } : {}),
       ...(obsWhere.last !== undefined ? { last: obsWhere.last } : {}),
       ...(obsWhere.seen?.length ? { seen: obsWhere.seen } : {}),
+      k: sceneScopeDigest(sceneKeys),
     };
   };
   const soundBudget = createSoundBudget();

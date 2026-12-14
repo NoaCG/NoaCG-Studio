@@ -27,6 +27,8 @@ export interface RememberedStamp {
   ready: number;
   warnings: number;
   problems: number;
+  /** The published scenes it checked (control/readiness.ts `ReadyStamp.s`). Optional: no version bump. */
+  s?: string;
 }
 
 export interface ReadyMemory {
@@ -68,7 +70,7 @@ function readStamp(value: unknown): RememberedStamp | null {
     return null;
   }
   const count = (n: unknown) => (typeof n === 'number' && n >= 0 ? Math.floor(n) : 0);
-  return { at: s.at, v: { n: s.v.n, h: s.v.h }, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems) };
+  return { at: s.at, v: { n: s.v.n, h: s.v.h }, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems), ...(typeof s.s === 'string' ? { s: s.s.slice(0, 16) } : {}) };
 }
 
 function readLoaded(value: unknown): { casparLoaded?: NonNullable<ReadyMemory['casparLoaded']> } {

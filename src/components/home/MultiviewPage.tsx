@@ -266,7 +266,8 @@ export default function MultiviewPage({ id }: { id: string }) {
   }, [unreadKey, slug, id, retry]);
 
   const scenes = useMemo(() => output?.scenes ?? [], [output]);
-  const rows = sceneRows({ scenes, peers: presence.peers, presence: joined ? 'joined' : presence.status, watch, expected: [], published: output?.ver ?? null, now }).rows;
+  const publishedScenes = useMemo(() => (output?.ver ? { v: output.ver, list: scenes } : null), [output, scenes]);
+  const rows = sceneRows({ scenes, peers: presence.peers, presence: joined ? 'joined' : presence.status, watch, expected: [], published: output?.ver ?? null, publishedScenes, now }).rows;
   const cards = multiviewCards({
     scenes,
     published: output ? scenes : null,
