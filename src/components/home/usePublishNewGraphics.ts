@@ -36,12 +36,10 @@ export function usePublishNewGraphics(o: {
   const { show, enabled, names } = o;
   // A new graphic saved again (a gate fix, a design change) is a new attempt, and so is another
   // scene move; nothing else is.
-  const moved = enabled && o.moves?.length ? o.moves.map((m) => `${m.scene}|${m.graphic}`) : [];
-  const group = enabled && (names?.length || moved.length) ? [...(names ?? []), ...moved].join('\n') : undefined;
-  const key =
-    enabled && (names?.length || moved.length) && show
-      ? [...show.graphics.filter((g) => names?.includes(g.name)).map((g) => `${g.name}@${g.savedAt}`), ...moved].join('\n')
-      : null;
+  const moved = (o.moves ?? []).map((m) => `${m.scene}|${m.graphic}`);
+  const pending = enabled && (!!names?.length || moved.length > 0);
+  const group = pending ? [...(names ?? []), ...moved].join('\n') : undefined;
+  const key = pending && show ? [...show.graphics.filter((g) => names?.includes(g.name)).map((g) => `${g.name}@${g.savedAt}`), ...moved].join('\n') : null;
   const [view, setView] = useState<AdditiveView>({ running: false, refusal: null });
   const latest = useRef(o);
   latest.current = o;

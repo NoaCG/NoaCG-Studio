@@ -126,17 +126,19 @@ export interface PublishDue {
   drift: boolean;
   /** The pool has a graphic the published stamp does not name. */
   added: boolean;
+  /** A published graphic was put into a published OBS scene (`sceneAdditions`). */
+  moved?: boolean;
   /** The published stamp names a graphic the pool no longer has. */
   removed: boolean;
   /** The record changed and the published digests are not known. */
   unstamped: boolean;
 }
 
-/** Whether Publish changes is due: something only it can send. Added graphics are not, while this
- *  page adds them by itself (`addsByItself`: it runs here and has not refused them); offering the
+/** Whether Publish changes is due: something only it can send. Added graphics and scene moves are
+ *  not, while this page adds them by itself (`addsByItself`: it runs here and has not refused them); offering the
  *  press for them too showed a button that the add then took away under the operator's pointer. */
 export function publishChangesDue(due: PublishDue, addsByItself: boolean): boolean {
-  return due.drift || due.removed || due.unstamped || (due.added && !addsByItself);
+  return due.drift || due.removed || due.unstamped || ((due.added || !!due.moved) && !addsByItself);
 }
 
 /** What a graphic the outputs do not have yet waits for, said on its cue and at its Take. `adds`:
@@ -202,7 +204,7 @@ function storedScene(raw: { scenes?: unknown }, id: string): (ObsScene & Record<
 /** The stored scenes with each new graphic in its scene: an untouched entry is the same object, a
  *  touched one gains the names in its saved order while that order keeps the stored names' order
  *  (else after them), and its on-demand ones. */
-export function scenesWithAdded(stored: readonly unknown[], added: readonly Pick<AddedGraphic, 'name' | 'scenes' | 'onDemand' | 'sceneOrder'>[]): unknown[] {
+export function scenesWithAdded(stored: readonly unknown[], added: readonly MovedGraphic[]): unknown[] {
   return stored.map((entry) => {
     // An entry that is not a scene is left as stored: readers drop it.
     if (!readObsScenes([entry])) return entry;
@@ -251,9 +253,8 @@ async function check(output: unknown, candidates: readonly AddedGraphic[], uploa
   const added = candidates.filter((a) => !(a.name in base.g) && !keys.has(a.name));
   // Read again against what is stored (`sceneAdditions`): published, in no stored scene, its scene
   // stored. One a publish meanwhile put in a scene is not moved twice.
-  const storedScenes = readObsScenes(raw.scenes) ?? [];
-  const inScene = new Set(storedScenes.flatMap((s) => s.graphics));
-  const moved = movedIn.filter((m) => m.scenes.length === 1 && m.name in base.g && keys.has(m.name) && !inScene.has(m.name) && storedScenes.some((s) => s.id === m.scenes[0]));
+  const still = new Set(sceneAdditions(movedIn.map((m) => ({ id: m.scenes[0], name: '', graphics: [m.name] })), readObsScenes(raw.scenes) ?? [], base.g).map((j) => j.graphic));
+  const moved = movedIn.filter((m) => m.scenes.length === 1 && keys.has(m.name) && still.has(m.name));
   if (!added.length && !moved.length) return { kind: 'nothing' };
   const stage = raw.resolution;
   for (const a of added) {
