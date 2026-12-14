@@ -22,11 +22,12 @@ const SEND_BYTES_PER_MS = 32;
 /**
  * How long the output's payload resolve may wait for the server's first byte (#1063). PostgREST
  * sends its headers only once the whole answer is built, so this bounds the server's work and not
- * the transfer: the renderer reads as `anon`, whose statements end at 3 s, and PostgREST waits at
- * most 10 s for a connection, so a working server has answered well inside it. The body that
+ * the transfer. A browser source reads as `anon`, whose statements end at 3 s; one where someone
+ * is signed in reads as `authenticated`, 8 s; PostgREST waits at most 10 s for a connection. A
+ * working server has answered inside that with room for a slow connection setup. The body that
  * follows keeps `NO_ANSWER_MS` for each silence, so a slow link still gets its megabytes.
  */
-export const RESOLVE_FIRST_BYTE_MS = 20_000;
+export const RESOLVE_FIRST_BYTE_MS = 25_000;
 /** The resolve's reads, by path: the ones Prepare for Live and the output's boot wait on. */
 const RESOLVE_PATH = /^\/rest\/v1\/rpc\/control_output_(resolve|by_slug)$/;
 

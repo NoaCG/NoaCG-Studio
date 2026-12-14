@@ -26,7 +26,7 @@ import { RESOLVE_FIRST_BYTE_MS } from '../backend/supabase';
  */
 export function readerMain(): void {
   const scope = self as unknown as { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: unknown) => void };
-  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs?: number };
+  type Ask = { id: number; url: string; key: string; slug: string; mode?: string; hold?: string[]; firstByteMs: number };
   type Asset = { path: string; h?: string; data?: string };
   type Body = { assets?: Asset[] };
   type Ref = { key: string; p: string };
@@ -43,7 +43,7 @@ export function readerMain(): void {
       const timer = setTimeout(() => {
         unanswered = true;
         limit.abort();
-      }, ask.firstByteMs || 20000);
+      }, ask.firstByteMs);
       return fetch(ask.url + '/rest/v1/rpc/' + fn, {
         method: 'POST',
         headers: { apikey: ask.key, authorization: 'Bearer ' + ask.key, 'content-type': 'application/json' },
@@ -225,12 +225,12 @@ function ask(message: Record<string, unknown>): Promise<WorkerAnswer | undefined
       }
       resolve(answer);
     });
-    w.postMessage(Object.assign({ id: id }, message));
+    w.postMessage(Object.assign({ id: id, firstByteMs: RESOLVE_FIRST_BYTE_MS }, message));
   });
 }
 
 export function readPublishedOffThread(url: string, key: string, slug: string): Promise<unknown | null | undefined> {
-  return ask({ url: url, key: key, slug: slug, firstByteMs: RESOLVE_FIRST_BYTE_MS }).then((answer) => (answer ? answer.output : undefined));
+  return ask({ url: url, key: key, slug: slug }).then((answer) => (answer ? answer.output : undefined));
 }
 
 /** The graphic specs this page holds, by part digest: those of the version it holds and of the one
@@ -244,7 +244,7 @@ let heldSpecs = new Map<string, unknown>();
  * or undefined when the worker could not answer (read on the main thread instead).
  */
 export function readPublishedInParts(url: string, key: string, slug: string): Promise<unknown | null | 'whole' | undefined> {
-  return ask({ url: url, key: key, slug: slug, mode: 'parts', hold: Array.from(heldSpecs.keys()), firstByteMs: RESOLVE_FIRST_BYTE_MS }).then((answer) => {
+  return ask({ url: url, key: key, slug: slug, mode: 'parts', hold: Array.from(heldSpecs.keys()) }).then((answer) => {
     if (!answer) return undefined;
     if (answer.whole) return 'whole';
     const head = answer.head;

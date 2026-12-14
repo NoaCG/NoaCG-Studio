@@ -228,7 +228,9 @@ test('a version other than the one held is prepared at once; a re-check of the h
   clock += 15_000;
 });
 
-test('Prepare for Live: a payload read the server never answers ends at its bound, and the next request runs (#1063)', async () => {
+test('Prepare for Live: a payload read the server never answers ends at its bound, and the next request runs (#1063)', async (t) => {
+  const kept = { self: globalThis.self, fetch: globalThis.fetch };
+  t.after(() => Object.assign(globalThis, kept));
   const { readerMain } = await import('../src/output/payloadReader.ts');
   // The worker's read, over a server that connects and never answers: only its bound ends it.
   const pending = new Map();
