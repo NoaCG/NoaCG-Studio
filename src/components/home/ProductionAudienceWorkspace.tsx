@@ -1453,7 +1453,7 @@ export default function ProductionAudienceWorkspace({
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
-      const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id) : null;
+      const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
       setNote(emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
@@ -1578,7 +1578,7 @@ export default function ProductionAudienceWorkspace({
     const row = rows.find((x) => x.id === id);
     const questionId = rounds.find((r) => r.id === row?.roundId)?.questionId;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId));
+    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId, { keep: (x) => x !== id }));
     const words = said.filter(Boolean).join(' ');
     if (words) setNote(words);
   };
@@ -1599,9 +1599,10 @@ export default function ProductionAudienceWorkspace({
 
   /** Rewrite an existing answer wall cue (never adds one) from the approved answers now, keeping a
    *  card the operator retyped for an answer that did not change (`wallRewrite`; `before` is the
-   *  reading a wall that records no cards matches its lines against). When the answers cannot be
-   *  read, its cards are emptied rather than kept. Resolves to the note, or null. */
-  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null } = {}): Promise<string | null> => {
+   *  reading a wall that records no cards matches its lines against). A card of an answer the
+   *  reading leaves out is kept unless `on.keep` says no (a Clear, the answer being followed).
+   *  When the answers cannot be read, its cards are emptied rather than kept. Resolves to the note, or null. */
+  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null; keep?: (answerId: string) => boolean } = {}): Promise<string | null> => {
     const run = async () => {
       // The round the wall was written from (its receipt), its question as that round asked it.
       const roundId = wallRoundOf(loadShows().find((x) => x.id === show.id) ?? show, questionId);
@@ -1610,7 +1611,7 @@ export default function ProductionAudienceWorkspace({
       const fresh = await backend.list().catch(() => null);
       // The cue as stored now, after the read: a card typed meanwhile is the one kept.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
-      const cards = fresh ? wallRewrite(stored, questionId, roundId, fresh, on.before !== undefined ? on.before : lastReading.current, (r) => broadcastValues(r)) : [];
+      const cards = fresh ? wallRewrite(stored, questionId, roundId, fresh, on.before !== undefined ? on.before : lastReading.current, (r) => broadcastValues(r), on.keep) : [];
       const result = await writeWall(questionId, roundId, round?.question ?? '', cards, { closeOnly: true });
       if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the answer wall cue was emptied. Add it again once they are readable.';
       return result.ok && result.kind === 'none' ? null : result.message;
@@ -1675,7 +1676,7 @@ export default function ProductionAudienceWorkspace({
         const heldRound = held ? rows.find((r) => r.id === held)?.roundId : undefined;
         return [
           held && (!heldRound || heldRound === c.roundId) ? rewriteStrip(c.questionId, null).catch((err: Error) => `The lower third was not written: ${err.message}`) : null,
-          wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
+          wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId, { keep: () => false }).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
         ];
       }),
     ).then((said) => {
