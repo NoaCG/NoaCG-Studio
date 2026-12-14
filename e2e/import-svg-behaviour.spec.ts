@@ -1586,7 +1586,12 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
     await expect.poll(async () => { const now = await left(); return now >= before + by - 2 && now <= before + by; }).toBe(true);
   };
   await moved('addMinute', 60);
+  // The bar measures the adjusted count: a 5:00 length plus a minute is a 6:00 whole, so about
+  // five sixths of it is left, not a bar held full because more is left than the length.
+  const share = async () => (await barWidth()) / 520;
+  await expect.poll(async () => Math.abs((await share()) - (await left()) / 360)).toBeLessThan(0.02);
   await moved('removeMinute', -60);
+  await expect.poll(async () => Math.abs((await share()) - (await left()) / 300)).toBeLessThan(0.02);
   for (let i = 0; i < 5; i += 1) await page.getByTestId('cue-action-removeMinute').click();
   await expect(readout).toHaveText('0:00');
   await lit('expired');
