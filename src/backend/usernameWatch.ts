@@ -12,30 +12,58 @@ export const USERNAMES_RETRY_MS = 15_000;
 const same = (a: Map<string, string>, b: Map<string, string>) =>
   a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 
-/** Ask `read` now and keep asking; each answer that differs from the last goes to `onAnswer`.
- *  Returns the stop. */
+export interface UsernameWatch {
+  /** Ask now, outside the schedule: a surface's own refresh. During a read it asks once more when
+   *  that read answers (it may have left before the change the refresh is about); while reads are
+   *  failing it is ignored, so it never undoes the backoff. */
+  poke(): void;
+  stop(): void;
+}
+
+/** Ask `read` now and keep asking; each answer that differs from the last goes to `onAnswer`. */
 export function watchUsernames(
   read: UsernameRead,
   onAnswer: (names: Map<string, string>) => void,
   { every = USERNAMES_EVERY_MS, retry = USERNAMES_RETRY_MS } = {},
-): () => void {
+): UsernameWatch {
   let stopped = false;
+  let busy = false;
+  let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: Map<string, string> | null = null;
   let failures = 0;
   const ask = async () => {
+    busy = true;
     const answer = await read().catch(() => null);
+    busy = false;
     if (stopped) return;
     failures = answer ? 0 : failures + 1;
     if (answer && !(last && same(last, answer))) {
       last = answer;
       onAnswer(answer);
     }
+    if (again && answer) {
+      again = false;
+      void ask();
+      return;
+    }
+    again = false;
     timer = setTimeout(() => void ask(), answer ? every : Math.min(every, retry * 2 ** (failures - 1)));
   };
   void ask();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
+  return {
+    poke() {
+      if (stopped || failures) return;
+      if (busy) {
+        again = true;
+        return;
+      }
+      clearTimeout(timer);
+      void ask();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
   };
 }
