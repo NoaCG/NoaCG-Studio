@@ -341,7 +341,7 @@ export default function CreationWizard() {
   const catalog = useCatalog(open && needsCatalog);
   // Fresh wizard every time it opens, the walk back into a finished one, Continue, and the close:
   // what each does is the walk's (shell/walkState.ts `transition`), the IO the hook's.
-  const { rewind } = useWalkLifecycle({
+  const { rewind, settled } = useWalkLifecycle({
     open,
     state: walk,
     dispatch,
@@ -970,7 +970,7 @@ export default function CreationWizard() {
           <div className="wz-step" ref={stepRef} data-overflow={stepOverflow || undefined}>
             {/* A step that builds on catalog designs waits for them here (see needsCatalog). */}
             {needsCatalog && !catalog ? <CatalogLoading /> : <>
-            {stepId === 'start' && (
+            {stepId === 'start' && (settled || route.view !== 'new' || !route.step) && (
               <EntryStep
                 onBlankGraphic={blank.start} pendingBlank={blank.pending} canLeave={blank.canLeave}
                 onTemplates={() => dispatch({ type: 'walk', mode: 'template', step: 1 })}
