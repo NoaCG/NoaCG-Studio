@@ -378,6 +378,15 @@ test('wallRewrite and staleWalls: a reject or an anonymise rebuilds only the car
   assert.equal(s.record.cues[0].values.f2, 'Hello, tidied | Ana');
   assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }]);
   assert.equal(lines([sub()], s.record), 'Hello, tidied | Ana');
+  // Two cards swapped by hand: each is matched by its own card, so Ben's anonymise cannot leave his
+  // name under Ana's slot; an emptied line is not a card to keep.
+  const swapped = structuredClone(tidied);
+  swapped.cues[0].values.f2 = 'Second | Ben\nHello | Ana';
+  assert.equal(lines([sub(), ben({ anonymize: true })], swapped), 'Hello | Ana\nSecond | Anonymous');
+  assert.deepEqual(stale([sub(), ben({ anonymize: true })], swapped), ['q1']);
+  const emptied = structuredClone(tidied);
+  emptied.cues[0].values.f2 = '\nSecond | Ben';
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], emptied), 'Hello | Ana');
   // Lines added by hand: the receipt no longer lines up, so only exact cards are matched.
   retype('Hello, tidied | Ana', 'Hello, tidied | Ana\nExtra | Zed');
   assert.equal(lines([sub()], s.record), 'Hello | Ana');
