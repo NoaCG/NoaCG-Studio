@@ -25,8 +25,7 @@ import type { Show } from '../model/shows';
 import type { AudienceRound, AudienceTally } from '../audience/audienceTypes';
 import type { StorePart } from './storePart';
 import { storePart } from './storePart.ts';
-import { pollFieldMap, tallyValues } from './resultStaging.ts';
-import { POLL_STATUS_CLOSED } from '../model/voteFields.ts';
+import { pollFieldMap, resultCueMap, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
  *  whether one has opened (a change signal from the provider also asks at once). */
@@ -78,24 +77,9 @@ export function followTarget(
   show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null,
   rounds: readonly AudienceRound[],
 ): { round: AudienceRound; cueId: string; fields: readonly { field: string; title?: string }[] } | null {
-  if (!show) return null;
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
-  const cueId = round ? show.resultCues?.[round.questionId!] : undefined;
-  const cue = cueId ? (show.cues ?? []).find((c) => c.id === cueId) : undefined;
-  const graphic = cue ? show.graphics.find((g) => g.id === cue.sourceId) : undefined;
-  const fields = graphic?.template.fields ?? [];
-  return round && cue && pollFieldMap(fields) ? { round, cueId: cue.id, fields } : null;
-}
-
-/** Whether a question's saved result cue says its vote closed: its status token where the graphic has
- *  one, else its count line. The closing sweep writes that, with the final counts. */
-export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null, cueId: string): boolean {
-  const cue = (show?.cues ?? []).find((c) => c.id === cueId);
-  const graphic = cue ? show!.graphics.find((g) => g.id === cue.sourceId) : undefined;
-  const map = graphic ? pollFieldMap(graphic.template.fields ?? []) : null;
-  if (!cue || !map) return true;
-  if (map.status && cue.values[map.status] === POLL_STATUS_CLOSED) return true;
-  return map.count ? /voting closed$/.test(cue.values[map.count] ?? '') : false;
+  const found = show && round ? resultCueMap(show, show.resultCues?.[round.questionId!]) : null;
+  return round && found ? { round, cueId: found.cue.id, fields: found.fields } : null;
 }
 
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
@@ -119,6 +103,8 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
 
   /** One reading. A failed read changes nothing: the next one is a moment away. */
   const read = async (): Promise<boolean> => {
+    // A production with no result cue has nothing to follow: no provider read.
+    if (!Object.keys(io.show()?.resultCues ?? {}).length && !Object.keys(figures.get()).length) return false;
     const rounds = await io.rounds().catch(() => null);
     if (!alive || !rounds) return false;
     const show = io.show();

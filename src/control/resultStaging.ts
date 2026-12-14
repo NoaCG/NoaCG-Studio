@@ -136,16 +136,36 @@ export interface ClosableRound {
   closedAt: string | null;
 }
 
+/** A result cue and its graphic's vote fields, or null when the cue is gone or its graphic is no
+ *  longer a result graphic. */
+export function resultCueMap(show: Pick<Show, 'graphics' | 'cues'>, cueId: string | undefined): { cue: NonNullable<Show['cues']>[number]; fields: readonly Field[]; map: PollFieldMap } | null {
+  const cue = cueId ? (show.cues ?? []).find((c) => c.id === cueId) : undefined;
+  const fields = (cue ? show.graphics.find((x) => x.id === cue.sourceId) : undefined)?.template.fields ?? [];
+  const map = cue ? pollFieldMap(fields) : null;
+  return cue && map ? { cue, fields, map } : null;
+}
+
+/** Whether a result cue says its vote is in `state`: its status token where the graphic has one,
+ *  else its count line. */
+function cueSays(found: NonNullable<ReturnType<typeof resultCueMap>>, state: 'open' | 'closed'): boolean {
+  const { cue, map } = found;
+  if (map.status && cue.values[map.status]) return cue.values[map.status] === (state === 'open' ? POLL_STATUS_OPEN : POLL_STATUS_CLOSED);
+  if (map.status && state === 'open') return false;
+  return map.count ? new RegExp(`voting ${state}$`).test(cue.values[map.count] ?? '') : false;
+}
+
 /** Whether a question's result cue still says voting is open: its status token where the graphic
  *  has one, else its count line. False with no cue, or a graphic with neither field. */
 export function resultCueSaysOpen(show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>, questionId: string): boolean {
-  const cueId = show.resultCues?.[questionId];
-  const cue = cueId ? (show.cues ?? []).find((c) => c.id === cueId) : undefined;
-  const g = cue ? show.graphics.find((x) => x.id === cue.sourceId) : undefined;
-  const map = g ? pollFieldMap(g.template.fields ?? []) : null;
-  if (!cue || !map) return false;
-  if (map.status) return cue.values[map.status] === POLL_STATUS_OPEN;
-  return map.count ? /voting open$/.test(cue.values[map.count] ?? '') : false;
+  const found = resultCueMap(show, show.resultCues?.[questionId]);
+  return found ? cueSays(found, 'open') : false;
+}
+
+/** Whether a result cue says its vote closed, as the closing sweep writes it with the final counts.
+ *  True for a cue that is gone or no longer on a result graphic: there is nothing to wait for. */
+export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string): boolean {
+  const found = show ? resultCueMap(show, cueId) : null;
+  return found ? cueSays(found, 'closed') : true;
 }
 
 /**

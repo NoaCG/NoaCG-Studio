@@ -66,7 +66,7 @@ import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
-import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
+import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
 import { SHARED_NOT_MOVED, changedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
@@ -952,7 +952,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    */
   const followFigures = async (cueId: string, values: Record<string, string>): Promise<boolean> => {
     const p = page();
-    const graphic = Object.keys(session.air.get().liveCue).find((g) => session.air.get().liveCue[g] === cueId);
+    const graphic = layerOfCue(session.air.get().liveCue, cueId);
     if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || ownSends.has(graphic)) return false;
     const cue = p.cueById?.(cueId);
     if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;

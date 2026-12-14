@@ -1799,19 +1799,13 @@ export default function ProductionAudienceWorkspace({
   const addResults = async (q: ShowQuestion, on: PickOn = {}) => {
     if (!takeTurn()) return;
     try {
-      const rounds = await backend.rounds().catch(() => null);
-      if (!rounds) {
+      const asked = await latestRoundOf(q);
+      if (!asked) {
         setNote('The counts could not be read, so nothing was written. Try again.');
         return;
       }
-      const asked = rounds.filter((r) => r.questionId === q.id);
-      const round = asked[asked.length - 1];
-      if (!round) {
-        await addResultsBeforeLive(q, on);
-        return;
-      }
       let chosen = on.graphicId ?? null;
-      let adopt: string | null = null;
+      let adopt: string | null;
       const made = await bringIn(show, on);
       if (made) {
         if (made.shows) setShows(made.shows);
@@ -1822,6 +1816,11 @@ export default function ProductionAudienceWorkspace({
         chosen = made.graphicId;
         adopt = made.cueId;
       } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+      const round = asked.round;
+      if (!round) {
+        await addResultsBeforeLive(q, chosen, adopt);
+        return;
+      }
       // The round and its counts as the provider has them NOW, after every other wait of this
       // press (S28). A reading that fails writes nothing: this page's last reading is never written.
       const read = async () => {
@@ -1870,27 +1869,18 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
+  /** A question's newest round as the provider has it now (null: never asked), or null when the
+   *  rounds cannot be read. */
+  const latestRoundOf = async (q: ShowQuestion): Promise<{ round: AudienceRound | null } | null> => {
+    const rounds = await backend.rounds().catch(() => null);
+    return rounds ? { round: rounds.filter((r) => r.questionId === q.id).pop() ?? null } : null;
+  };
+
   /** The result cue of a question that has never gone live: its words, every option at 0, saying
    *  neither open nor closed. Read again after every wait, as a live press is (S28, S29). */
-  const addResultsBeforeLive = async (q: ShowQuestion, on: PickOn) => {
-    const roundOfQ = async () => {
-      const rounds = await backend.rounds().catch(() => null);
-      return rounds ? { round: rounds.filter((r) => r.questionId === q.id).pop() ?? null } : null;
-    };
-    let chosen = on.graphicId ?? null;
-    let adopt: string | null;
-    const made = await bringIn(show, on);
-    if (made) {
-      if (made.shows) setShows(made.shows);
-      if (made.error || !made.graphicId) {
-        setNote(`The vote board was not added: ${made.error}`);
-        return;
-      }
-      chosen = made.graphicId;
-      adopt = made.cueId;
-    } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+  const addResultsBeforeLive = async (q: ShowQuestion, chosen: string | null, adopt: string | null) => {
     // Gone live meanwhile (another tab, another operator): its counts are not written over with zeros.
-    const now = await roundOfQ();
+    const now = await latestRoundOf(q);
     if (!now || now.round) {
       setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
       return;
@@ -1916,7 +1906,7 @@ export default function ProductionAudienceWorkspace({
         reread: loadShows,
         // Gone live and stopped while this write was out: the closing write follows it at once.
         recheck: async () => {
-          const again = await roundOfQ();
+          const again = await latestRoundOf(q);
           if (!again?.round?.closedAt) return again ? { closed: false, tally: { counts: options.map(() => 0), total: 0 } } : null;
           const tally = await backend.tally(again.round.id).catch(() => null);
           return tally ? { closed: true, tally } : null;

@@ -99,6 +99,7 @@ import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type 
 import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueText } from '../../control/cueDraft';
 import { storePart, type StorePart } from '../../control/storePart';
 import { createResultFollow, type FollowFigures } from '../../control/resultFollow';
+import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
@@ -3439,7 +3440,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         rounds: () => messages.rounds(),
         tally: (roundId) => messages.tally(roundId),
         show: () => latestShow.current ?? null,
-        onAir: (cueId) => Object.keys(session.air.get().liveCue).find((g) => session.air.get().liveCue[g] === cueId) ?? null,
+        onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
         airs: () => !verbSender.current?.published || held || !locks,
         air: (cueId, values) => verbs.followFigures(cueId, values),
         setTimeout: (run, ms) => setTimeout(run, ms),
