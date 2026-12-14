@@ -721,6 +721,12 @@ function main(argv) {
   }
 
   if (command === 'enter') {
+    // An empty --from-json is not a spec list: the caller's output never arrived. Fail loudly rather
+    // than parse it; the workflow skips this step when there is nothing to enter.
+    if (flags.has('--from-json') && String(flags.get('--from-json')) === '') {
+      console.error('enter: --from-json is empty; the spec list was never set, so nothing was entered.');
+      return 2;
+    }
     const specs = flags.has('--from-json') ? JSON.parse(String(flags.get('--from-json'))) : rest;
     if (!Array.isArray(specs) || specs.length === 0) {
       console.error('enter: name at least one spec, or pass --from-json \'["e2e/x.spec.ts"]\'.');

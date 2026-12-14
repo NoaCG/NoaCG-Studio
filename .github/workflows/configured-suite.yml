@@ -544,7 +544,9 @@ jobs:
           done
 
       - name: Quarantine the specs that failed and then passed
-        if: ${{ needs.configured.outputs.enter != '[]' }}
+        if: ${{ needs.configured.outputs.enter != '' && needs.configured.outputs.enter != '[]' }}
+        # Empty output means the configured job never reached its verdict step (skipped or cancelled);
+        # the run is red there already, so this step only skips rather than reporting success.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}

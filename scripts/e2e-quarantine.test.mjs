@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { coverageGaps, incidentIssueAction, incidentIssueBody, quarantineIncidents } from './e2e-quarantine.mjs';
@@ -596,4 +598,14 @@ test('the open PR list is read past its first page of 100', () => {
   const bot = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
   const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [...people, bot] });
   assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [2633]);
+});
+
+test('enter with an empty --from-json is a named error, and leaves the store untouched', () => {
+  const script = fileURLToPath(new URL('./e2e-quarantine.mjs', import.meta.url));
+  const store = fileURLToPath(new URL('../e2e/quarantine.json', import.meta.url));
+  const before = readFileSync(store, 'utf8');
+  const r = spawnSync(process.execPath, [script, 'enter', '--from-json', ''], { encoding: 'utf8' });
+  assert.equal(r.status, 2, `exit status ${r.status}: ${r.stderr}`);
+  assert.match(r.stderr, /--from-json is empty/);
+  assert.equal(readFileSync(store, 'utf8'), before);
 });
