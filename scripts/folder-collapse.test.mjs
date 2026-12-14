@@ -7,22 +7,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { encodeFolderCollapse, readFolderCollapse, storedCollapse, withCollapse, FOLDER_COLLAPSE_VERSION } = await import('../src/model/folderCollapse.ts');
+const { encodeFolderCollapse, readFolderCollapse, storedCollapse, withCollapse } = await import('../src/model/folderCollapse.ts');
+const { DEVICE_IDS_VERSION } = await import('../src/model/deviceIds.ts');
 
 test('a record reads back what was written, stamped with the version', () => {
   const raw = encodeFolderCollapse(['b', 'a', 'a']);
-  assert.deepEqual(JSON.parse(raw), { v: FOLDER_COLLAPSE_VERSION, collapsed: ['a', 'b'] });
+  assert.deepEqual(JSON.parse(raw), { version: DEVICE_IDS_VERSION, ids: ['a', 'b'] });
   const read = readFolderCollapse(raw);
   assert.deepEqual([...read.ids], ['a', 'b']);
   assert.equal(read.writable, true);
   assert.deepEqual([...readFolderCollapse(encodeFolderCollapse([])).ids], []);
 });
 
-test('no record, a corrupt one, or an unstamped one reads as none; a newer one is read-only', () => {
+test('no record reads as none, a corrupt one as nothing closed, and a newer one is read-only', () => {
   assert.deepEqual(readFolderCollapse(null), { ids: null, writable: true });
-  assert.deepEqual(readFolderCollapse('{oops'), { ids: null, writable: true });
-  assert.deepEqual(readFolderCollapse('{"collapsed":["a"]}'), { ids: null, writable: true });
-  assert.deepEqual(readFolderCollapse(JSON.stringify({ v: FOLDER_COLLAPSE_VERSION + 1, collapsed: ['a'] })), { ids: null, writable: false });
+  assert.deepEqual([...readFolderCollapse('{oops').ids], []);
+  assert.deepEqual(readFolderCollapse(JSON.stringify({ version: DEVICE_IDS_VERSION + 1, ids: ['a'] })), { ids: null, writable: false });
 });
 
 test('the starting state is the production\'s stored flags', () => {

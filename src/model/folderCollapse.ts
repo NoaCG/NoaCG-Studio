@@ -10,34 +10,26 @@
 // Pure apart from the two storage helpers, so scripts/folder-collapse.test.mjs runs it in Node.
 
 import type { ShowFolder } from './shows';
+import { readDeviceIds, writeDeviceIds } from './deviceIds.ts';
 
 export const FOLDER_COLLAPSE_KEY = 'spx-gfx-folder-collapse:';
-
-/** Format version, stamped as `v`. 1: `{ v, collapsed: folderId[] }`. A newer record reads as none
- *  and is never written over. */
-export const FOLDER_COLLAPSE_VERSION = 1;
 
 export interface FolderCollapseRead {
   /** The folders this browser closed, or null when it has no record of its own. */
   ids: ReadonlySet<string> | null;
-  /** False only for a newer build's record. */
+  /** False only for a newer build's record, which is never written over. */
   writable: boolean;
 }
 
+/** The record is a device-local id list, in model/deviceIds.ts's versioned format. */
 export function readFolderCollapse(raw: string | null): FolderCollapseRead {
-  if (!raw) return { ids: null, writable: true };
-  try {
-    const rec = JSON.parse(raw) as { v?: unknown; collapsed?: unknown };
-    if (typeof rec?.v === 'number' && rec.v > FOLDER_COLLAPSE_VERSION) return { ids: null, writable: false };
-    if (rec?.v !== FOLDER_COLLAPSE_VERSION || !Array.isArray(rec.collapsed)) return { ids: null, writable: true };
-    return { ids: new Set(rec.collapsed.filter((id): id is string => typeof id === 'string')), writable: true };
-  } catch {
-    return { ids: null, writable: true };
-  }
+  if (raw === null) return { ids: null, writable: true };
+  const read = readDeviceIds(raw);
+  return { ids: read.writable ? new Set(read.ids) : null, writable: read.writable };
 }
 
 export function encodeFolderCollapse(ids: Iterable<string>): string {
-  return JSON.stringify({ v: FOLDER_COLLAPSE_VERSION, collapsed: [...new Set(ids)].sort() });
+  return writeDeviceIds([...new Set(ids)].sort());
 }
 
 /** Where a browser with no record starts: the folders the production still stores as collapsed. */
@@ -50,7 +42,7 @@ export function storedCollapse(folders: readonly ShowFolder[] | undefined): Read
 export function withCollapse(folders: readonly ShowFolder[], ids: ReadonlySet<string>): ShowFolder[] {
   return folders.map((f) => {
     const closed = ids.has(f.id);
-    if ((f.collapsed === true) === closed && (closed || f.collapsed === undefined)) return f;
+    if (closed ? f.collapsed === true : f.collapsed === undefined) return f;
     const { collapsed: _stored, ...rest } = f;
     return closed ? { ...rest, collapsed: true } : rest;
   });

@@ -448,9 +448,10 @@ export default function CueRundown({
       )
     : [];
   const activeAt = Math.max(0, Math.min(activeMatch, matchIds.length - 1));
-  const shownRows: RundownRow[] = finding
+  const cueById = finding ? new Map(cues.map((c) => [c.id, c] as const)) : null;
+  const shownRows: RundownRow[] = cueById
     ? matchIds.map((id): CueRow => {
-        const c = cues.find((x) => x.id === id)!;
+        const c = cueById.get(id)!;
         return { kind: 'cue', id, cue: c, no: (rundown.indexOf.get(id) ?? 0) + 1, folderId: c.folderId && rundown.folders.has(c.folderId) ? c.folderId : null };
       })
     : rundown.rows;

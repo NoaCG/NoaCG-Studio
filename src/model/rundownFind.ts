@@ -3,10 +3,10 @@
 // and accents, so "aino" finds "Äino" and "example aino" finds "Aino Example". Pure, so
 // scripts/rundown-find.test.mjs runs it in Node.
 
-/** Lowercase, accents dropped (NFD, combining marks removed). */
-export function foldText(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
+import { normalizeSearchText } from './taxonomy.ts';
+
+/** Lowercase, accents dropped: the fold Home's graphics search uses, so both find a word alike. */
+export const foldText = normalizeSearchText;
 
 /** The words of a query; none for a blank one. */
 export function findWords(query: string): string[] {

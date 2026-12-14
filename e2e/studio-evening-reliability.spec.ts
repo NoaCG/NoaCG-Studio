@@ -287,7 +287,7 @@ test('shortcuts bind by position with Ctrl, Alt and Shift, take Å, Ä and Ö, a
     { key: { code: 'Quote', key: 'ä' }, label: 'Ä' },
     { key: { code: 'Semicolon', key: 'ö' }, label: 'Ö' },
     { key: 'Shift+Digit1', label: 'Shift+1' },
-    { key: 'Control+KeyK', label: 'Ctrl+K' },
+    { key: 'Control+KeyJ', label: 'Ctrl+J' },
     { key: 'Control+Shift+KeyK', label: 'Ctrl+Shift+K' },
     { key: 'Alt+KeyK', label: 'Alt+K' },
     { key: 'F2', label: 'F2' },
