@@ -122,6 +122,24 @@ describe('the identity projection', () => {
     });
   });
 
+  test('a row the list marks holds the leaf and names its item, as a recipe\'s row does (#3592)', () => {
+    assert.deepEqual(held({ slots: [['20:00', 'News'], ['', 'Weather']] }), [{}, ['slots'], { slots: 'item 2: Needs a time and a programme' }]);
+    assert.deepEqual(held({ slots: [{ time: '20:00' }] }), [{}, ['slots'], { slots: 'item 1: Needs a time and a programme' }]);
+    const role = 'R'.repeat(49);
+    assert.deepEqual(held({ crew: [['Director', 'Aino'], [role, '']] }), [{}, ['crew'], { crew: 'item 2: A role without a name has at most 48 characters' }]);
+    // A record with more fields than the list reads writes its first cells, as a feed's records do.
+    assert.deepEqual(project({ slots: [['20:00', 'News', 'extra']], parties: ['PS', ['KOK', 225000, 'extra'], { party_id: 'SDP', votes: 215000, projected_seats: 44 }] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'PS\nKOK\t225000\nSDP\t215000',
+      'external.e1.slots': '20:00 | News',
+    });
+    // Rows the board reads as they are still write: a role at its label limit, a trailing empty cell.
+    assert.deepEqual(project({ slots: [['20:00', 'News', '']], crew: [['R'.repeat(48), '']], parties: [['KOK', 1, '']] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'KOK\t1',
+      'external.e1.slots': '20:00 | News',
+      'external.e1.crew': `${'R'.repeat(48)}:`,
+    });
+  });
+
   test('a list with no registered adapter, or an item that is not flat, is not a value', () => {
     const b = { Ticker: { f0: 'external.e1.parties' } };
     assert.deepEqual(project({ parties: ['a'] }, b).unfit, ['parties']);
