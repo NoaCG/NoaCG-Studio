@@ -248,3 +248,50 @@ ceiling decision, and #2165 says so.
   - `planFor` gained a `central` option so the replay can plan without the new entries.
     `scripts/e2e-plan-compare.mjs` (the old-against-new planner comparison) fails on today's planner:
     its temporary copy of the old planner has no `e2e/` folder, which the reader index reads.
+
+## 9. Outcome at expiry (2026-12-14)
+
+Recorded on the day `cf14-catalog-gate-extension` ends, for #2165. The extension is not renewed
+and no ceiling moves. **Outcome: the graphics tier stays under its ceiling with the catalog gate
+counted again**, so no repayment item had to land first.
+
+**The ceiling.** Version 3 of `scripts/growth-ceilings.json` (owner decision 2026-11-11, #1967)
+set graphics to 20 per landing, from the 10 this file and #2165 were written against. That
+version is the reviewed ceilings decision #2165 asked for; its reduction plan brings the line to
+19 by 2026-12-14 and to 10 by 2027-01-11.
+
+**Measured** with `node scripts/growth-report.mjs collect` (budget 550, complete evidence, the gate
+job present in `measurement.jobs`):
+
+| Window | Landings | Graphics per landing | Of which the catalog gate | Per day | Share after expiry |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-11-30 to 12-07 (weekly-audit run 47911732467) | 204 | 18.6 | 18.4 | 77.3 / 115 | 93% |
+| 2026-12-06 to 12-13 (collected 2026-12-14, not published) | 251 | 15.1 | 15.1 | 87.2 / 115 | 76% |
+
+Both counts include jobs a re-run attempt only copied (#2168), so they read high, not low.
+
+**After expiry** (`assessTiers` with the second window, dated 2026-12-15): graphics reads 15.1 of
+20 per landing, 76%, status ok; nothing credits the gate (`ci04-catalog-gate` ended 2026-11-30).
+The refuse line is 95%, 19.0 per landing, so about 3.9 per landing of graphics growth remains
+before an addition is refused. A new whole-catalog spec, priced at 4.1 test-minutes per run times
+2.61 runs per landing (about 10.7), would still be refused. With the first window's 18.6 the tier
+would read 93% and refuse anything from 0.4 per landing. The week-to-week swing is wide, so the
+next weekly reports decide which side it settles on.
+
+**Reduction steps.** The step due 2026-12-14 (target 19, work: run the catalog gate once per commit,
+which is #2165 item 3) reads met on both windows. The weekly report turns that into an owner
+action to land the reviewed version that lowers the line from 20 to 19. That version is the
+owner's, not this record's: at the first window's 18.6 a line of 19 would sit at 98%, so one high
+week would become a cost breach.
+
+**Next, toward 10 by 2027-01-11** (#2165): the gate is the whole graphics per-landing cost, so the
+target needs the gate itself near 10 per landing.
+- Item 3: the main push reuses a green merge-group gate on the same commit (cf16 section 5,
+  about 3.0 per landing in cf16's window). The cheaper and better-bounded candidate.
+- Item 1: a pull request head reuses a passing gate result when nothing in the catalog reach
+  changed. Measured at 13.4 of 23.6 on 2026-11-04; it changes what a pull request's gate accepts,
+  so it needs written rules and a fresh review before code. Not built here.
+- The split of today's cost by trigger (pull request, merge queue, push) is not measured: the
+  weekly report samples 11 of 431 pull request runs. On 2026-11-04 the merge queue and push alone
+  were 10.2. Unless that split has fallen, 10 by 2027-01-11 needs item 1 and item 3 both, or the
+  owner's decision on the step.
