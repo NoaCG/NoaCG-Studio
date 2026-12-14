@@ -355,7 +355,11 @@ export function writePresence(dir, state, { now = Date.now(), by = null, ttlMs =
  * not been taught about presence, a typo, a state from a newer version of this file - lands on
  * `present`, which is the answer that cannot hurt anybody.
  */
-export function freeMemFloorFor(presence, policy = POLICY) {
+export function freeMemFloorFor(presence, policy = POLICY, awayFloorMb = null) {
+  // A LIVE `floor` DECLARATION (`declaredAwayFloorMb`) replaces the away figure and nothing else:
+  // the owner's rule lowers the floor for a window he is away, and asks first while he is at the
+  // computer, so a declaration made at 14:00 on a weekday waits for the evening.
+  if (presence === 'away' && Number.isFinite(awayFloorMb)) return awayFloorMb;
   const floors = policy.freeMemFloorMb;
   // A POLICY ON THE PRE-2026-09-16 SHAPE carried one number for every job, and `policy` is a
   // documented option of the exported `schedule`. Read that number as both floors rather than
@@ -364,6 +368,95 @@ export function freeMemFloorFor(presence, policy = POLICY) {
   // suite admitted on 100 MB free. An old shape has to degrade, never misbehave.
   if (typeof floors === 'number') return floors;
   return presence === 'away' ? floors.away : floors.present;
+}
+
+// --- floor: lower the away floor for a window ------------------------------------------------
+//
+// The jobs rule says to lower the free-RAM floor for an away window rather than leave browser
+// work waiting, and `NOACG_JOBS_FREE_MB` could only do that by restarting the shared runner
+// (#3403). This is the same shape as presence: a sidecar the runner re-reads on every pass, with
+// a deadline, so a lowered floor cannot outlive the night it was set for.
+
+/**
+ * The lowest away floor a declaration may set. One worker took 1816 MB at worst (the 2026-10-10
+ * table in `scripts/e2e-workers.mjs`), and below 3200 MB the ladder runs one worker, so a browser
+ * job admitted here still leaves the gigabyte #855 promises. `e2e-workers.test.mjs` pins the two.
+ */
+export const FLOOR_MIN_MB = 1816 + 1024;
+/** The same bound as the `floor` command takes it, rounded up to a tenth of a gigabyte. */
+export const FLOOR_MIN_GB = Math.ceil(FLOOR_MIN_MB / 102.4) / 10;
+
+/** A declaration stands this long unless `--for` says less, and never longer than this. */
+export const FLOOR_TTL_MS = 12 * 60 * 60 * 1000;
+
+function floorPath(dir) {
+  return join(dir, 'floor.json');
+}
+
+/**
+ * The declared away floor, as the scheduler should believe it right now. `mb` is null when there
+ * is no live declaration; a reader also gets `expired` (a deadline passed or was never readable)
+ * and `ignored` (a hand-edited figure under `FLOOR_MIN_MB`, or no number at all), so it can say
+ * why the default is back.
+ */
+export function readFloor(dir, now = Date.now()) {
+  const none = { mb: null, setAt: null, setBy: null, until: null, expired: false, ignored: false };
+  if (!dir) return none;
+  let record;
+  try {
+    record = JSON.parse(readFileSync(floorPath(dir), 'utf8'));
+  } catch {
+    return none;
+  }
+  if (!record || typeof record !== 'object') return none;
+  const setAt = Number.isFinite(record.setAt) ? record.setAt : null;
+  const until = Number.isFinite(record.until) ? record.until : null;
+  const setBy = typeof record.setBy === 'string' ? record.setBy : null;
+  const seen = { ...none, setAt, setBy, until };
+  if (!Number.isFinite(record.mb) || record.mb < FLOOR_MIN_MB) return { ...seen, ignored: true };
+  if (until === null || now >= until) return { ...seen, expired: true };
+  return { ...seen, mb: record.mb };
+}
+
+/**
+ * The away floor the scheduler should use in place of `POLICY.freeMemFloorMb.away`, or null for
+ * the default. `NOACG_JOBS_FREE_MB` still wins: an operator who pinned the floor at runner start
+ * pinned both figures, and a file should not loosen that.
+ */
+export function declaredAwayFloorMb(dir, now = Date.now()) {
+  if (overrideFloorMb() !== null) return null;
+  return readFloor(dir, now).mb;
+}
+
+/**
+ * Why `mb` cannot be declared, or null when it can. Raising past the at-the-desk floor is refused
+ * too: it would hold every job for up to twelve hours, which is not what this is for.
+ */
+export function floorProblem(mb, policy = POLICY) {
+  if (!Number.isFinite(mb)) return 'the floor is a number of gigabytes, for example 3';
+  if (mb < FLOOR_MIN_MB) {
+    return `${(mb / 1024).toFixed(1)} GB is under the lowest floor, ${FLOOR_MIN_GB} GB:`
+      + ' one browser worker takes up to 1.8 GB and the machine keeps a gigabyte free (#855)';
+  }
+  const ceiling = freeMemFloorFor('present', policy);
+  if (mb > ceiling) return `${(mb / 1024).toFixed(1)} GB is over the at-the-desk floor, ${(ceiling / 1024).toFixed(1)} GB`;
+  return null;
+}
+
+/** Declare an away floor until `now + ttlMs`. Throws with `floorProblem`'s sentence when refused. */
+export function writeFloor(dir, mb, { now = Date.now(), by = null, ttlMs = FLOOR_TTL_MS } = {}) {
+  const wrong = floorProblem(mb);
+  if (wrong) throw new Error(wrong);
+  const record = { mb: Math.round(mb), setAt: now, setBy: by, until: now + Math.min(ttlMs, FLOOR_TTL_MS) };
+  writeFileSync(floorPath(dir), `${JSON.stringify(record, null, 1)}\n`);
+  return record;
+}
+
+/** End a declaration early. Returns whether there was one to end. */
+export function clearFloor(dir) {
+  if (!existsSync(floorPath(dir))) return false;
+  rmSync(floorPath(dir), { force: true });
+  return true;
 }
 
 /**
@@ -953,7 +1046,7 @@ export function dependencyDecision(job, byId) {
  */
 export function schedule(jobs, {
   freeMemMb, outsideRuns = 0, policy = POLICY, aheadOfMain = () => true, now = Date.now(),
-  presence = 'present', alone = false, execution = null,
+  presence = 'present', alone = false, execution = null, awayFloorMb = null,
 }) {
   // Presence moves the RAM floor and NOTHING ELSE. It is not part of `capacity` below: the budget
   // is about how much of this machine agent work may occupy at once, which the owner set by the
@@ -963,7 +1056,7 @@ export function schedule(jobs, {
   // A cloud worker holds no RAM floor: only the laptop watches memory (owner, 2026-10-17), and
   // a cloud run sizes its browser workers from the memory it has when it starts.
   const cloud = execution?.kind === 'cloud';
-  const freeMemFloorMb = cloud ? 0 : freeMemFloorFor(presence, policy);
+  const freeMemFloorMb = cloud ? 0 : freeMemFloorFor(presence, policy, awayFloorMb);
   const byId = new Map(jobs.map((j) => [j.id, j]));
   const running = jobs.filter((j) => j.state === 'running');
   const budget = cloud ? { mode: 'cloud', slots: 1, why: `${execution.provider} worker resources; laptop schedule does not apply` } : budgetMode({ now, alone, policy });
@@ -1081,8 +1174,12 @@ export function schedule(jobs, {
       // THE MEMORY IT NAMES IS COMPUTED, never the literal gigabyte between today's two floors.
       // The owner has been asked whether `away` should go lower still, and the sentence must not
       // be the thing that goes stale when he answers.
-      const awayNeedsMb = freeMemFloorFor('away', policy) * cost;
+      const awayNeedsMb = freeMemFloorFor('away', policy, awayFloorMb) * cost;
       const awayWouldStart = !cloud && presence !== 'away' && budgetedMb >= awayNeedsMb;
+      // AWAY ALREADY, AND THE ONLY THING LEFT IS THE FLOOR ITSELF: name the command that lowers it
+      // for the window, which is what the jobs rule says to do (#3403).
+      const lowerWouldStart = !cloud && presence === 'away' && !Number.isFinite(awayFloorMb)
+        && overrideFloorMb() === null && budgetedMb >= FLOOR_MIN_MB * cost;
       waiting.push({
         job,
         // BOTH FIGURES, because they answer different questions and only one of them is the
@@ -1096,7 +1193,9 @@ export function schedule(jobs, {
           + (awayWouldStart
             ? ` - the at-the-desk floor holds ${((needsMb - awayNeedsMb) / 1024).toFixed(1)} GB back for whoever is`
               + ' at the keyboard; `npm run jobs -- presence away --for 30` releases it for half an hour'
-            : ''),
+            : lowerWouldStart
+              ? ` - nobody is at the machine; \`npm run jobs -- floor <GB> --for 8h\` lowers the floor for the window, to ${FLOOR_MIN_GB} GB at the lowest`
+              : ''),
       });
       continue;
     }
