@@ -574,17 +574,19 @@ function buildOutTimeline() {
 pre-play, entrance, doubled-text stress, exit, replay), regenerates the OGraf half, and the
 operator gets two inputs + Take/Update/Next/Out.
 
-## 8. Interaction fields (poll results, join card, word cloud)
+## 8. Interaction fields (results, join card, word cloud, answer wall, message)
 
 The Interaction page offers a graphic in its pickers by its field TITLES. These titles stay in
 English whatever language is on air: a poll board for a Finnish show still has fields titled
 `Question` and `Options`, and only the words it draws are Finnish. A graphic whose fields are
 titled in another language never appears in the pickers, and nothing warns. `noacg inspect`
 prints `Interaction fits: Results, Join card` (or `none`), and names the missing title when a
-graphic nearly fits.
+graphic carries a field only Results, Word cloud or Answer wall uses (Options, Vote status, Live
+figures, Words, Answer cards) but lacks one it needs.
 
 Titles match case-blind; any one title in a row fills that field. Imported artwork may carry a
-designer's layer with the same title: the LAST field with the title is the one written.
+designer's layer with the same title: Message writes the FIRST field with the title, every other
+picker the LAST.
 
 | Picker | Field titles (any one) | Needed | Receives |
 | --- | --- | --- | --- |

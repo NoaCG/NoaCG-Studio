@@ -58,7 +58,8 @@ export function describeInspection(i: BridgeInspection): string {
 export function describeInteraction(fit: NonNullable<BridgeInspection['interaction']>): string[] {
   return [
     `Interaction fits: ${fit.fits.join(', ') || 'none'}`,
-    ...fit.near.map((n) => `Not ${n.picker}: no field titled ${n.missing.join(' and ')} (these titles stay in English: noacg docs contract)`),
+    ...fit.near.map((n) => `Not ${n.picker}: no field titled ${n.missing.join(' and ')}`),
+    ...(fit.near.length ? ['Interaction finds fields by their English titles, whatever language is on air (noacg docs contract).'] : []),
   ];
 }
 

@@ -6,14 +6,15 @@
 // (audiencePickers.ts `fitsPicker`), so what inspect says is what the Interaction page offers.
 // scripts/interaction-fit.test.mjs fails when the skill's table and this list drift apart.
 //
-// A NEAR MISS is a picker with two needed fields where the graphic has one and lacks the other: the
-// usual cause is a title written in the on-air language. A field a fitting picker already uses is
-// no evidence (a vote board's Question does not make it a near word cloud).
+// A NEAR MISS is a picker the graphic lacks a needed field for while it carries one of the picker's
+// OWN fields (`signal`: Options, Vote status, Live figures, Words, Answer cards), usually because
+// the missing title was written in the on-air language. A shared or everyday title is no evidence:
+// a quiz's Question, a lower third's Heading or a card's Name says nothing about a vote.
 //
 // Pure and Node-importable: it reads field lists, nothing else.
 
 import { fitsPicker, type PickerKind } from './audiencePickers';
-import { BODY_TITLES, NAME_TITLES, QUIZ_EVIDENCE_TITLES, VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './messageStaging';
+import { BODY_TITLES, NAME_TITLES, VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './messageStaging';
 import { VOTE_COUNT_TITLES } from './resultStaging';
 import { WALL_CARDS_TITLE, WALL_HEADING_TITLE } from './answerStaging';
 import { JOIN_LINK_TITLE } from '../model/joinCues';
@@ -22,10 +23,12 @@ import { WORD_QUESTION_TITLES, WORD_WORDS_TITLES } from '../model/wordCloud';
 
 type Field = { field: string; title?: string };
 
-/** One field a picker reads: any one of `titles` (lower case, matched trimmed and case-blind). */
+/** One field a picker reads: any one of `titles` (lower case, matched trimmed and case-blind).
+ *  `signal`: only this picker uses these titles, so carrying one makes a missing field a near miss. */
 export interface PickerField {
   titles: readonly string[];
   needed: boolean;
+  signal?: boolean;
 }
 
 export interface InteractionPicker {
@@ -33,8 +36,6 @@ export interface InteractionPicker {
   /** The picker as the Interaction page names it. */
   name: string;
   fields: readonly PickerField[];
-  /** Titles that keep a graphic out of this picker even when its fields match. */
-  excludedBy?: readonly string[];
 }
 
 const lower = (t: string) => t.toLowerCase();
@@ -45,10 +46,10 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
     name: 'Results',
     fields: [
       { titles: VOTE_QUESTION_TITLES, needed: true },
-      { titles: VOTE_OPTIONS_TITLES, needed: true },
+      { titles: VOTE_OPTIONS_TITLES, needed: true, signal: true },
       { titles: VOTE_COUNT_TITLES, needed: false },
-      { titles: [lower(POLL_STATUS_TITLE)], needed: false },
-      { titles: [lower(POLL_LIVE_TITLE)], needed: false },
+      { titles: [lower(POLL_STATUS_TITLE)], needed: false, signal: true },
+      { titles: [lower(POLL_LIVE_TITLE)], needed: false, signal: true },
     ],
   },
   { kind: 'join', name: 'Join card', fields: [{ titles: [lower(JOIN_LINK_TITLE)], needed: true }] },
@@ -57,7 +58,7 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
     name: 'Word cloud',
     fields: [
       { titles: WORD_QUESTION_TITLES, needed: true },
-      { titles: WORD_WORDS_TITLES, needed: true },
+      { titles: WORD_WORDS_TITLES, needed: true, signal: true },
     ],
   },
   {
@@ -65,7 +66,7 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
     name: 'Answer wall',
     fields: [
       { titles: [WALL_HEADING_TITLE], needed: true },
-      { titles: [WALL_CARDS_TITLE], needed: true },
+      { titles: [WALL_CARDS_TITLE], needed: true, signal: true },
     ],
   },
   {
@@ -75,8 +76,8 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
       { titles: BODY_TITLES, needed: true },
       { titles: NAME_TITLES, needed: false },
     ],
-    // A vote board's or word cloud's Question is the question asked, and a quiz's is the quiz's.
-    excludedBy: QUIZ_EVIDENCE_TITLES,
+    // Never a graphic that fits Results or Word cloud, nor a quiz (QUIZ_EVIDENCE_TITLES): fitsPicker
+    // carries those rules, and the skill's table states them in words.
   },
 ];
 
@@ -98,18 +99,12 @@ function lastTitled(fields: readonly Field[], titles: readonly string[]): string
 }
 
 export function interactionFit(fields: readonly Field[]): InteractionFit {
-  const fitting = INTERACTION_PICKERS.filter((p) => fitsPicker(p.kind, fields));
-  const used = new Set(
-    fitting.filter((p) => p.kind !== 'message').flatMap((p) => p.fields.map((f) => lastTitled(fields, f.titles)).filter((id): id is string => id !== null)),
-  );
+  const fits = INTERACTION_PICKERS.filter((p) => fitsPicker(p.kind, fields));
   const near: InteractionFit['near'] = [];
   for (const p of INTERACTION_PICKERS) {
-    const needed = p.fields.filter((f) => f.needed);
-    if (fitting.includes(p) || needed.length < 2) continue;
-    const found = needed.map((f) => lastTitled(fields, f.titles));
-    const evidence = found.filter((id): id is string => id !== null && !used.has(id));
-    const missing = needed.filter((_, i) => found[i] === null).map((f) => displayTitle(f.titles[0]));
-    if (evidence.length && missing.length) near.push({ picker: p.name, missing });
+    if (fits.includes(p) || !p.fields.some((f) => f.signal && lastTitled(fields, f.titles))) continue;
+    const missing = p.fields.filter((f) => f.needed && !lastTitled(fields, f.titles)).map((f) => displayTitle(f.titles[0]));
+    if (missing.length) near.push({ picker: p.name, missing });
   }
-  return { fits: fitting.map((p) => p.name), near };
+  return { fits: fits.map((p) => p.name), near };
 }

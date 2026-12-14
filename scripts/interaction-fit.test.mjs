@@ -71,8 +71,15 @@ test('interactionFit names the pickers that offer a graphic, and a near miss by 
   assert.deepEqual(interactionFit([f('f0', 'Instructions'), f('f1', 'Join link')]), { fits: ['Join card'], near: [] });
   assert.deepEqual(interactionFit([f('f0', 'Name'), f('f1', 'Role')]), { fits: [], near: [] });
   assert.deepEqual(interactionFit([f('f0', 'Kysymys'), f('f1', 'Options')]), { fits: [], near: [{ picker: 'Results', missing: ['Question'] }] });
-  assert.deepEqual(interactionFit([f('f0', 'Heading'), f('f1', 'Vastaukset')]), { fits: [], near: [{ picker: 'Answer wall', missing: ['Answer cards'] }] });
+  assert.deepEqual(interactionFit([f('f0', 'Question'), f('f1', 'Vaihtoehdot'), f('f2', 'Vote status')]).near, [{ picker: 'Results', missing: ['Options'] }]);
+  assert.deepEqual(interactionFit([f('f0', 'Kysymys'), f('f1', 'Words')]), { fits: [], near: [{ picker: 'Word cloud', missing: ['Question'] }] });
+  assert.deepEqual(interactionFit([f('f0', 'Otsikko'), f('f1', 'Answer cards')]), { fits: [], near: [{ picker: 'Answer wall', missing: ['Heading'] }] });
   assert.deepEqual(interactionFit([f('f0', 'Question'), f('f1', 'Words')]), { fits: ['Word cloud'], near: [] });
+});
+
+test('a shared or everyday title is no near miss: a quiz, a Q&A card, a lower third with a Heading', () => {
   const quiz = [f('f0', 'Question'), f('f1', 'Answer A'), f('f2', 'Correct answer')];
-  assert.equal(interactionFit(quiz).fits.includes('Message'), false, 'a quiz is no message card');
+  assert.deepEqual(interactionFit(quiz), { fits: [], near: [] }, 'a quiz is no message card and no near vote board');
+  assert.deepEqual(interactionFit([f('f0', 'Question'), f('f1', 'Name')]), { fits: ['Message'], near: [] });
+  assert.deepEqual(interactionFit([f('f0', 'Heading'), f('f1', 'Name')]), { fits: [], near: [] });
 });

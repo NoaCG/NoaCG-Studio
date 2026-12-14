@@ -1951,7 +1951,7 @@ await import('../../scripts/lib/tsResolve.mjs');
 const { interactionFit } = await import('../../src/control/interactionFit.ts');
 const { describeInteraction } = await import('../dist/commands/inspect.js');
 const titled = (...titles) => titles.map((title, i) => ({ field: `f${i}`, title }));
-const fitLines = (...titles) => describeInspection({ ...inspection([], [], []), interaction: interactionFit(titled(...titles)) }).split('\n').filter((l) => /^(Interaction fits|Not )/.test(l));
+const fitLines = (...titles) => describeInspection({ ...inspection([], [], []), interaction: interactionFit(titled(...titles)) }).split('\n').filter((l) => /^(Interaction|Not )/.test(l));
 
 test('inspect says which Interaction pickers a graphic fits, and the missing title of a near miss (#3430)', () => {
   assert.deepEqual(fitLines('Question', 'Options', 'Vote count', 'Vote status'), ['Interaction fits: Results'], 'a vote board');
@@ -1960,11 +1960,12 @@ test('inspect says which Interaction pickers a graphic fits, and the missing tit
   assert.deepEqual(fitLines('Name', 'Role'), ['Interaction fits: none'], 'a graphic no picker offers');
   assert.deepEqual(
     fitLines('Fråga', 'Options', 'Röster'),
-    ['Interaction fits: none', 'Not Results: no field titled Question (these titles stay in English: noacg docs contract)'],
+    ['Interaction fits: none', 'Not Results: no field titled Question', 'Interaction finds fields by their English titles, whatever language is on air (noacg docs contract).'],
     'a vote board with its question titled in Swedish',
   );
   assert.ok(!describeInspection(inspection([], [], [])).includes('Interaction'), 'an older bridge that says nothing prints nothing');
-  assert.deepEqual(describeInteraction({ fits: [], near: [{ picker: 'Word cloud', missing: ['Words'] }] })[1], 'Not Word cloud: no field titled Words (these titles stay in English: noacg docs contract)');
+  assert.deepEqual(fitLines('Question', 'Answer A', 'Correct answer'), ['Interaction fits: none'], 'a quiz board is no near miss');
+  assert.deepEqual(describeInteraction({ fits: [], near: [{ picker: 'Word cloud', missing: ['Words'] }] })[1], 'Not Word cloud: no field titled Words');
 });
 
 const arrow = (event) => ({ from: 'a', to: 'b', trigger: 'operator', event });
