@@ -1833,7 +1833,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   /** Which folders THIS browser has closed (show-control-surfaces AC-5): drawn from here, never
    *  written to the production. */
   const folderCollapse = useFolderCollapse(show);
-  const folders = useMemo(() => withCollapse(show?.folders ?? NO_FOLDERS, folderCollapse.collapsed), [show, folderCollapse.collapsed]);
+  const storedFolders = show?.folders;
+  const folders = useMemo(() => withCollapse(storedFolders ?? NO_FOLDERS, folderCollapse.collapsed), [storedFolders, folderCollapse.collapsed]);
   /** The rundown as it is drawn: a header for each run of a folder, its cues under it unless it is
    *  collapsed (model/rundownRows.ts). It only reads: nothing reorders here. */
   const rundown = useMemo(() => rundownView({ cues, folders }), [cues, folders]);
