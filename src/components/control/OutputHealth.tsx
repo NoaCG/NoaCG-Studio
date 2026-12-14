@@ -28,6 +28,7 @@ import {
   type ExpectedOutput,
   type HeldVersion,
   type OutputLine,
+  type PublishedScenes,
   type ReadyStamp,
 } from '../../control/readiness';
 import { type PrepRequest } from '../../control/prepareLive';
@@ -250,6 +251,8 @@ export interface ReadyInputs {
   expected: ExpectedOutput[];
   /** This page's own last stamp (the production page's Prepare for Live). */
   stamp?: ReadyStamp | null;
+  /** The published OBS scenes this page knows, with their version (readiness.ts `sceneScopeBehind`). */
+  scenes?: PublishedScenes | null;
   /** Offered on a gone output's line when this page keeps the list (the production page). */
   onForget?: (id: string) => void;
 }
@@ -259,7 +262,7 @@ export interface ReadyInputs {
  * production page rolls the summary into its one playout status and lists the outputs in its
  * Playout panel (`ReadyOutputList`).
  */
-export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, onForget }: ReadyInputs) {
+export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, scenes, onForget }: ReadyInputs) {
   const operators = presence.operators;
   // A page that keeps the list (the production page, where Forget is) answers for itself; the
   // hosted page counts what the production page announces.
@@ -287,6 +290,7 @@ export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, 
     expected: allExpected,
     published: knownVersion,
     stamp: newestStamp,
+    scenes,
     fallback,
     now,
   });
