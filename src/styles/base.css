@@ -40,10 +40,10 @@
      wizard's shell. Above every piece of ordinary page chrome (the tallest is the mobile
      topbar at 60) and below the notices that must stay readable over it. */
   --z-fullscreen-surface: 70;
-  /* Passive, unrequested notices: the analytics consent banner (docked at the top) and the boot
-     storage-health warning (bottom corner). Below popovers too - the storage notice sits where
-     the production Links popover's own footer lands, so a notice that outranked popovers would
-     cover ⟳ Publish changes instead of a dialog. */
+  /* Passive, unrequested notices, parked in a screen corner: the analytics consent banner and
+     the boot storage-health warning. Below popovers too - both notices sit bottom-corner,
+     which is where the production Links popover's own footer lands, so a notice that outranked
+     popovers would cover ⟳ Publish changes instead of a dialog. */
   --z-notice: 80;
   /* Menus, dropdowns and popovers - opened by a click, closed by the next one. */
   --z-popover: 90;
@@ -66,11 +66,6 @@ html, body, #root {
   background: var(--bg);
   color: var(--text);
 }
-/* THE CONSENT NOTICE DOCKS AT THE TOP (owner, 2026-12-14, #782): every app page fills the viewport,
-   so a corner notice covered a page's own controls (the wizard's Next on a laptop, its footer on a
-   phone). The notice reserves its height here, as the account notice reserves the bottom, and
-   each full-viewport shell subtracts it (components/AnalyticsConsentBanner.tsx). */
-body { padding-top: var(--consent-notice-height, 0px); }
 
 /* EVERY LINK IN THE APP IS AMBER (owner, 2026-08-27). The app never declared a colour for
    `a`, so an in-app link to the docs rendered in the browser's default #0000EE - the one
