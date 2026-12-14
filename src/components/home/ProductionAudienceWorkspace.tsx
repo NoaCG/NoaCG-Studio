@@ -977,9 +977,13 @@ export default function ProductionAudienceWorkspace({
   const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
   const stripTried = useRef(new Map<string, string>());
   const wallTried = useRef(new Map<string, string>());
-  /** The rounds as last read, and the revision each question's cues were last emptied for (#3499). */
+  /** Answers this page is following itself right now: a refresh landing meanwhile leaves them. */
+  const following = useRef(new Set<string>());
+  /** The rounds as last read, the revision each round's cues were last emptied for, and the
+   *  questions this page is clearing itself right now (#3499). */
   const lastRounds = useRef<readonly AudienceRound[] | null>(null);
   const clearFollowed = useRef(new Map<string, number>());
+  const clearing = useRef(new Set<string>());
   const [filter, setFilter] = useState<'inbox' | 'approved' | 'shortlist' | 'all'>('inbox');
   /** Which question's messages the list shows: all, none, one question (`q:<id>`) or the
    *  questions no longer in the list. */
@@ -1157,6 +1161,7 @@ export default function ProductionAudienceWorkspace({
     readRows.current = false;
     lastReading.current = null;
     lastRounds.current = null;
+    clearFollowed.current.clear();
     const refresh = () => {
       void backend.list().then(
         (list) => {
@@ -1442,8 +1447,9 @@ export default function ProductionAudienceWorkspace({
     setArmedClear(null);
     setBusy(true);
     try {
-      const cleared = await backend.clearResults(q.id);
-      if (cleared) clearFollowed.current.set(q.id, cleared.revision);
+      clearing.current.add(q.id);
+      const cleared = await backend.clearResults(q.id).finally(() => clearing.current.delete(q.id));
+      if (cleared) clearFollowed.current.set(cleared.id, cleared.revision);
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
@@ -1540,13 +1546,19 @@ export default function ProductionAudienceWorkspace({
 
   /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
   const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
+    // From the press on: a refresh the update itself starts leaves this answer to this page.
+    following.current.add(id);
     try {
-      await backend.update(id, p);
-    } catch (err) {
-      setNote(`The message was not changed: ${(err as Error).message}`);
-      return;
+      try {
+        await backend.update(id, p);
+      } catch (err) {
+        setNote(`The message was not changed: ${(err as Error).message}`);
+        return;
+      }
+      await followAnswerNow(id);
+    } finally {
+      following.current.delete(id);
     }
-    await followAnswer(id);
   };
 
   /** The lower thirds holding this answer, and its question's wall, written again from the
@@ -1559,8 +1571,6 @@ export default function ProductionAudienceWorkspace({
       following.current.delete(id);
     }
   };
-  /** Answers this page is following itself right now: a refresh landing meanwhile leaves them. */
-  const following = useRef(new Set<string>());
   const followAnswerNow = async (id: string) => {
     const said = await followStrips(id);
     // The wall written from this answer's round follows, when the answer was approved (so it could
@@ -1648,8 +1658,8 @@ export default function ProductionAudienceWorkspace({
     lastRounds.current = rounds;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
     const due = clearedQuestions(before, rounds).filter((c) => {
-      if ((clearFollowed.current.get(c.questionId) ?? 0) >= c.revision) return false;
-      clearFollowed.current.set(c.questionId, c.revision);
+      if (clearing.current.has(c.questionId) || (clearFollowed.current.get(c.roundId) ?? 0) >= c.revision) return false;
+      clearFollowed.current.set(c.roundId, c.revision);
       return true;
     });
     if (!due.length) return;
