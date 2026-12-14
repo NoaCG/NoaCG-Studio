@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "cc23851d29064ca504eeb33ed36da5a8720d921c65adc72af360f006ea98226e",
+  "authority": {
+    "status": "draft",
+    "source": "Issue #3437: the owner's Direction binds this spec; the owner approves it before anything is built. Not yet agreed."
+  },
+  "review": null
+}
