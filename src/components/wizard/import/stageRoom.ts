@@ -244,6 +244,7 @@ export function roomsOf(
     .map((o) => ({ o, r: rectOf(o) }))
     .filter(({ r }) => r.width > 0 && r.height > 0);
   const topPads = new Map<Element, number>();
+  const boundSet = new Set(bound);
   for (const { el, boxEl, align } of lines) {
     const box = rectOf(el);
     if (!(box.width > 0)) continue;
@@ -283,7 +284,9 @@ export function roomsOf(
         const reach = Math.max(textW, (at - keep - before.edge) * (centred ? 2 : 1) * scale);
         room.width = Math.min(room.width, reach);
         if (!before.cap) {
-          facing.push({ near: before.near, right: el, at, centred, reach: at - room.width / scale / (centred ? 2 : 1) });
+          // Only BOUND lines share a gap, as the runtime pairs only what `svgFitNodes` walks: a
+          // row kept as artwork is never a line of its own, so it pens like any drawn thing.
+          if (boundSet.has(el)) facing.push({ near: before.near, right: el, at, centred, reach: at - room.width / scale / (centred ? 2 : 1) });
           room.penned = true;
         }
       }
