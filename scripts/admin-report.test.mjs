@@ -20,7 +20,9 @@ test('AI results are counted per week, per profile and per reason', () => {
   assert.match(section, /group by 1, 2, 3, 4, 5/);
   assert.match(section, /g\.profile, g\.status/);
   // Enough weeks to see a run, bounded so the report stays small.
-  assert.match(section, /date_trunc\('week', now\(\)\) - interval '7 weeks'/);
+  assert.match(section, /date_trunc\('week', now\(\)\) - interval '8 weeks'/);
+  // Finished weeks only, so a partial week never reads as a failing profile.
+  assert.match(section, /g\.created_at < date_trunc\('week', now\(\)\)/);
 });
 
 test('internal accounts are told apart, not mixed into the external numbers', () => {

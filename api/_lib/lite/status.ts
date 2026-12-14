@@ -47,7 +47,8 @@ export default {
       skinEnabled: profile.skinEnabled,
       // Only claim the judge when it would actually run: enabled, priced, allowlisted,
       // catalog-approved, keyed - the same gate the judge endpoint itself applies.
-      skinJudgeEnabled: liteJudgeConfigured(profile)
+      skinJudgeEnabled: profile.enabled
+        && liteJudgeConfigured(profile)
         && approvedModelRoute(profile.judgeRoute)
         && Boolean(managedAiKey(profile.judgeRoute.provider)),
       limits: profile.limits,

@@ -15,9 +15,10 @@ one compact weekly report in this private chat. Routines report; implementation 
    Flag new feedback and the entire unresolved backlog, even when its entries are older than the
    reporting window. Counts and categories suffice; no emails, user ids or feedback text in the
    routine. State that feedback totals include internal accounts. From `ai_results_by_week`
-   (eight weeks, external and internal apart), flag any AI profile with no `usable` or `accepted`
-   result in the latest week, and any failure reason that recurs week after week, naming the
-   reason (for example `provider_rejected:403`). Mention disabled
+   (the last eight finished weeks, external and internal apart), flag any AI profile with no
+   `usable` or `accepted` result in the latest week, any profile that had results earlier and
+   none that week, and any failure reason that recurs week after week, naming the reason (for
+   example `provider_rejected:403`). Mention disabled
    features/routes, expiring grants and operator changes when they need attention.
 3. Read current `api/_lib/aiModelCatalog.ts`, `docs/AI_TASK_REGISTRY.md`, and the harness plan
    under `docs/work-specs/harness-ladder/` if present. Research provider release notes and current

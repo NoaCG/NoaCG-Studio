@@ -26,13 +26,15 @@ with windows as (
   -- AI results by reason per week, so a run of identical failures shows up as the same row
   -- repeating week after week (#3224: every Lite result for two months was one refusal).
   -- reason: the stored failure or decline code (e.g. provider_rejected:403), else the status.
+  -- Finished weeks only: a partial week read early on a Monday looks like a failing profile.
   select date_trunc('week', g.created_at)::date as week, g.profile, g.status,
     coalesce(nullif(g.rejection_reason, ''), g.status) as reason,
     (i.user_id is not null) as internal,
     count(*) as generations, count(distinct g.user_id) as accounts
   from public.ai_generations g
   left join public.admin_internal_user_ids() i(user_id) on i.user_id = g.user_id
-  where g.created_at >= date_trunc('week', now()) - interval '7 weeks'
+  where g.created_at >= date_trunc('week', now()) - interval '8 weeks'
+    and g.created_at < date_trunc('week', now())
   group by 1, 2, 3, 4, 5
 ), audit as (
   select action, count(*) as changes from public.admin_audit_log

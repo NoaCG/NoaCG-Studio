@@ -354,8 +354,9 @@ test('while Lite is held, its status is off and both Lite routes refuse before a
   const status = await liteStatus.fetch(new Request('https://noacg.test/api/ai/lite/status', {
     headers: { authorization: `Bearer ${TOKEN}` },
   }));
-  const answer = await status.json() as { enabled: boolean; available: boolean; reason?: string };
-  assert.deepEqual([answer.enabled, answer.available, answer.reason], [false, false, 'disabled']);
+  const answer = await status.json() as { enabled: boolean; available: boolean; reason?: string; skinJudgeEnabled: boolean };
+  // The judge is configured in this environment, but a held Lite does not offer it either.
+  assert.deepEqual([answer.enabled, answer.available, answer.reason, answer.skinJudgeEnabled], [false, false, 'disabled', false]);
   // A deliberate hold is not a blip: the client must not offer "try again".
   await assertRefusedWithNothingPaid(await liteGenerations.fetch(post('/api/ai/lite/generations', liteRequest())), 'generation', false);
   await assertRefusedWithNothingPaid(await liteJudge.fetch(post('/api/ai/lite/judge', judgeRequest(generationId))), 'judge', false);

@@ -26,7 +26,7 @@
 //
 // SPENDS NOTHING and reaches NO network. Pure resolution over environments.
 
-import { liteProfile } from './aiLiteProfile.js';
+import { liteHeld, liteProfile } from './aiLiteProfile.js';
 import { importAnalysisProfile } from './aiImportAnalysisProfile.js';
 import { importAnalysisTaskProfile, liteTaskProfile, taskConfigured } from './aiTaskRegistry.js';
 import { approvedModelEntry, fundedModelRoute, modelRouteKey } from './aiModelCatalog.js';
@@ -341,8 +341,9 @@ export function benchCredentialFindings(
       message: `${enabledFlag} is not truthy - the profile would refuse every request.`,
     });
   }
-  // The #3224 hold (aiLiteProfile.liteHeld) turns Lite off whatever AI_LITE_ENABLED says.
-  if (enabledFlag === 'AI_LITE_ENABLED' && (ambient.AI_LITE_HOLD ?? '').trim() !== '0') {
+  // The #3224 hold turns Lite off whatever AI_LITE_ENABLED says; read through the profile's own
+  // rule so deleting liteHeld() lifts this too.
+  if (enabledFlag === 'AI_LITE_ENABLED' && underEnv({ AI_LITE_HOLD: ambient.AI_LITE_HOLD }, liteHeld)) {
     findings.push({
       severity: 'error',
       code: 'feature-disabled',
