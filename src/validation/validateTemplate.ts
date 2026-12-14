@@ -133,22 +133,40 @@ function htmlIds(html: string): Set<string> {
 }
 
 /** Collect every URL reference in the HTML (src/href/data-lottie) and CSS (url(...)). */
-function collectRefs(html: string, css: string): string[] {
+function collectRefs(html: string, css: string, textFieldIds: ReadonlySet<string>): string[] {
   const refs: string[] = [];
   const htmlRe = /\b(?:src|href|data-lottie)=["']([^"']+)["']/gi;
   let m: RegExpExecArray | null;
-  while ((m = htmlRe.exec(html))) refs.push(m[1]);
+  while ((m = htmlRe.exec(html))) {
+    // A text field's value is content the graphic shows, not something it loads: an <a href>
+    // bound to a text/textarea field (e.g. a Join link) is skipped. Only <a href> qualifies;
+    // an <img src> or other loader still loads from the network, whatever its id is bound to.
+    if (m[0].toLowerCase().startsWith('href')) {
+      const tagStart = html.lastIndexOf('<', m.index);
+      const tagEnd = html.indexOf('>', m.index);
+      const tag = tagStart >= 0 && tagEnd > m.index ? html.slice(tagStart, tagEnd + 1) : '';
+      const isAnchor = /^<a\s/i.test(tag);
+      // Whitespace before `id` makes this the attribute itself, not a suffix like data-id.
+      const id = /\sid=["']([^"']+)["']/i.exec(tag)?.[1];
+      if (isAnchor && id && textFieldIds.has(id)) continue;
+    }
+    refs.push(m[1]);
+  }
   const cssRe = /url\(\s*['"]?([^'")]+)['"]?\s*\)/gi;
   while ((m = cssRe.exec(css))) refs.push(m[1]);
   return refs;
 }
 
 /** Classify URL references from HTML + CSS into external, absolute-root, and relative buckets. */
-function classifyRefs(html: string, css: string): { external: string[]; absolute: string[]; relative: string[] } {
+function classifyRefs(
+  html: string,
+  css: string,
+  textFieldIds: ReadonlySet<string>,
+): { external: string[]; absolute: string[]; relative: string[] } {
   const external: string[] = [];
   const absolute: string[] = [];
   const relative: string[] = [];
-  for (const url of collectRefs(html, css)) {
+  for (const url of collectRefs(html, css, textFieldIds)) {
     if (/^data:/i.test(url)) continue; // inline data URLs are self-contained
     if (/^https?:\/\//i.test(url) || url.startsWith('//')) {
       if (!isAllowedExternal(url)) external.push(url);
@@ -235,7 +253,10 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
 
   // 4. Asset paths (HTML + CSS): absolute-root (error), external deps (warn),
   //    and relative assets/ references that won't be in the exported package (warn).
-  const { external, absolute, relative } = classifyRefs(template.html, template.css);
+  const textFieldIds = new Set(
+    (parsed?.fields ?? []).filter((f) => f.ftype === 'textfield' || f.ftype === 'textarea').map((f) => f.field),
+  );
+  const { external, absolute, relative } = classifyRefs(template.html, template.css, textFieldIds);
   for (const url of absolute) {
     errors.push({
       rule: 'absolute-path',
