@@ -17,7 +17,7 @@
    sets the size the student actually reads. */
 .wz-modal.wz-wizard {
   width: 100vw;
-  height: calc(100dvh - var(--account-notice-height, 0px));
+  height: calc(100dvh - var(--account-notice-height, 0px) - var(--consent-notice-height, 0px));
   max-width: none;
   border-radius: 0;
   border: none;
