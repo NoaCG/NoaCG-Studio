@@ -52,7 +52,8 @@ import { fileURLToPath } from 'node:url';
 
 import { ghJsonLines, mainPushRuns } from './ci-failure-set.mjs';
 import { planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
-import { alarmOwner, findAlarmIssue, issueNumber, routeOrWarn } from './alarm-owner.mjs';
+import { alarmOwner, findAlarmIssue, ghText, issueNumber, routeOrWarn } from './alarm-owner.mjs';
+import { MATRIX_FILE, loadMatrix, proofSpecs } from './template-coverage.mjs';
 import { BOT_IDENTITY, alreadyQueued, configureBotIdentity, queuePullRequest, spawnRunner } from './queue-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -194,31 +195,20 @@ export function coverageGaps(plan, incidents) {
   });
 }
 
-/** The coverage matrix whose covered rows name their proof specs (scripts/template-coverage.mjs). */
-export const COVERAGE_MATRIX = 'docs/template-library/coverage.json';
-
-/**
- * The specs a covered coverage row names as its proof, each with the rows it proves. Pure. Wider
- * than validateMatrix's own check (it needs no case or file on disk), which errs toward never
- * quarantining a proof.
- * @param {{ rows?: { kind: string, id: string, status: string, proof?: { test?: string } }[] } | null} matrix
- * @returns {Map<string, string[]>} spec path -> `kind:id` of each row it proves
- */
-export function coverageProofs(matrix) {
-  const proofs = new Map();
-  for (const row of matrix?.rows ?? []) {
-    const test = row.status === 'covered' ? row.proof?.test : '';
-    if (!test) continue;
-    const spec = specPath(test);
-    proofs.set(spec, [...(proofs.get(spec) ?? []), `${row.kind}:${row.id}`]);
-  }
-  return proofs;
+/** The coverage proofs in this checkout; a missing matrix proves nothing. */
+export function readCoverageProofs() {
+  return proofSpecs(existsSync(path.join(ROOT, MATRIX_FILE)) ? loadMatrix(ROOT) : null);
 }
 
-/** The coverage proofs at `root` (a checkout); a missing matrix proves nothing. */
-export function readCoverageProofs(root = ROOT) {
-  const file = path.join(root, COVERAGE_MATRIX);
-  return coverageProofs(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null);
+/**
+ * The proofs of the checkout AND of origin/main, the tree an entry is written on: a row that
+ * landed since this commit makes its proof unquarantinable too. Unread origin/main: the checkout's.
+ */
+export function proofsForEntry(git = spawnRunner('git')) {
+  const local = existsSync(path.join(ROOT, MATRIX_FILE)) ? loadMatrix(ROOT).rows : [];
+  git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { allowFailure: true });
+  const main = git(['show', `refs/remotes/origin/main:${MATRIX_FILE}`], { allowFailure: true });
+  return proofSpecs({ rows: [...local, ...(main.status === 0 ? JSON.parse(main.out).rows ?? [] : [])] });
 }
 
 /** Which flaky specs go into the store and which are coverage proofs that never can. Pure. */
@@ -238,7 +228,7 @@ export function proofFlakeBody({ spec, rows, runUrl }) {
   return [
     `\`${spec}\` failed and then passed on the same commit (${runUrl || 'run url unknown'}): a flake.`,
     '',
-    `It is the coverage proof for ${rows.length} row(s) of \`${COVERAGE_MATRIX}\` (${shown}${more}), so it is not quarantined: \`scripts/template-coverage.test.mjs\` fails while a proof is in \`e2e/quarantine.json\`, and the entry could never land. It stays in the blocking gate.`,
+    `It is the coverage proof for ${rows.length} row(s) of \`${MATRIX_FILE}\` (${shown}${more}), so it is not quarantined: \`scripts/template-coverage.test.mjs\` fails while a proof is in \`e2e/quarantine.json\`, and the entry could never land. It stays in the blocking gate.`,
     '',
     'To repair: read the failing log, find the race and make the spec wait for the state it reads (e2e/AGENTS.md: fault-inject a race you cannot reproduce). Never loosen the coverage check, skip the test or quarantine the spec. Each later fail-then-pass of this spec comments here.',
   ].join('\n');
@@ -248,23 +238,23 @@ export function proofFlakeBody({ spec, rows, runUrl }) {
  * Open or update the one flake issue for a coverage proof, and assign it to the owner, so the
  * flake has a repair owner and no pull request is opened. `gh` returns stdout text and throws on
  * failure; REST only, so it works where gh refuses GraphQL.
- * @returns {{ kind: 'create' | 'comment', number: number }}
+ * @returns {{ kind: 'create' | 'comment' | 'none', number: number }}
  */
-export function reportProofFlake({ spec, rows, runUrl, repo, login, gh }) {
+export function reportProofFlake({ spec, rows, runUrl, repo, login, gh = ghText }) {
   const title = proofFlakeTitle(spec);
   const existing = findAlarmIssue(title, { repo, gh });
-  let number;
-  let kind;
-  if (existing) {
-    number = existing.number;
-    kind = 'comment';
-    gh(['api', '-X', 'POST', `repos/${repo}/issues/${number}/comments`, '-f', `body=Failed and then passed again: ${runUrl || 'run url unknown'}. Still a coverage proof, so still not quarantined.`]);
-  } else {
-    kind = 'create';
-    number = issueNumber(gh(['api', '-X', 'POST', `repos/${repo}/issues`, '-f', `title=${title}`, '-f', `body=${proofFlakeBody({ spec, rows, runUrl })}`, '-f', 'labels[]=bug', '-f', 'labels[]=P2', '-f', 'labels[]=area: e2e']));
+  if (!existing) {
+    const number = issueNumber(gh(['api', '-X', 'POST', `repos/${repo}/issues`, '-f', `title=${title}`, '-f', `body=${proofFlakeBody({ spec, rows, runUrl })}`, '-f', 'labels[]=bug', '-f', 'labels[]=P2', '-f', 'labels[]=area: e2e']));
+    routeOrWarn(number, { login, repo, gh });
+    return { kind: 'create', number };
   }
+  const { number } = existing;
+  // A re-run of the same workflow run reports it once.
+  const names = (text) => String(text ?? '').includes(runUrl);
+  const said = runUrl && (names(existing.body) || JSON.parse(gh(['api', '-X', 'GET', `repos/${repo}/issues/${number}/comments?per_page=100`]) || '[]').some((c) => names(c.body)));
+  if (!said) gh(['api', '-X', 'POST', `repos/${repo}/issues/${number}/comments`, '-f', `body=Failed and then passed again: ${runUrl || 'run url unknown'}. Still a coverage proof, so still not quarantined.`]);
   routeOrWarn(number, { login, repo, gh });
-  return { kind, number };
+  return { kind: said ? 'none' : 'comment', number };
 }
 
 /** The commit status one quarantined spec's run posts (quarantine.yml, through `status` below). */
@@ -889,24 +879,21 @@ function main(argv) {
       return 2;
     }
     const date = today();
-    const proofs = readCoverageProofs();
-    const split = splitProofs([...new Set(specs.map(specPath))], proofs);
-    if (split.proofs.length) {
-      for (const spec of split.proofs) {
-        if (!queue) {
-          console.log(`quarantine: ${spec} is a coverage proof (${proofs.get(spec).length} row(s)), so it is not entered; with --queue it opens or updates "${proofFlakeTitle(spec)}".`);
-          continue;
-        }
-        if (!repo) {
-          console.error('enter --queue: GH_REPO (or GITHUB_REPOSITORY) must name the repository for a coverage proof\'s flake issue.');
-          return 2;
-        }
-        const ghText = (args) => spawnRunner('gh')(args).out;
-        const { kind, number } = reportProofFlake({ spec, rows: proofs.get(spec), runUrl, repo, login: alarmOwner().login, gh: ghText });
-        console.log(`::warning title=Quarantine::${spec} is a coverage proof, so it is not quarantined; flake issue #${number} ${kind === 'create' ? 'opened' : 'updated'}.`);
+    const proofs = queue ? proofsForEntry() : readCoverageProofs();
+    const { quarantine: targets, proofs: flaky } = splitProofs([...new Set(specs.map(specPath))], proofs);
+    for (const spec of flaky) {
+      if (!queue) {
+        console.log(`quarantine: ${spec} is a coverage proof (${proofs.get(spec).length} row(s)), so it is not entered; with --queue it opens or updates "${proofFlakeTitle(spec)}".`);
+        continue;
+      }
+      // One issue failing to file never keeps the other flakes out of quarantine.
+      try {
+        const { kind, number } = reportProofFlake({ spec, rows: proofs.get(spec), runUrl, repo: repo || '{owner}/{repo}', login: alarmOwner().login });
+        console.log(`::warning title=Quarantine::${spec} is a coverage proof, so it is not quarantined; flake issue #${number} ${{ create: 'opened', comment: 'updated', none: 'already names this run' }[kind]}.`);
+      } catch (e) {
+        console.log(`::warning title=Quarantine::${spec} is a coverage proof, so it is not quarantined, and its flake issue could not be filed - ${String(e?.message ?? e).split('\n')[0]}`);
       }
     }
-    const targets = split.quarantine;
     if (targets.length === 0) return 0;
     const one = targets.length === 1;
     const configured = targets.every(isConfiguredSpec);
@@ -921,8 +908,7 @@ function main(argv) {
       ].join('\n'),
       mechanism: `quarantine entry for ${targets.join(', ')}`,
       runUrl,
-      // Read again on the tree the entry is written on (origin/main), which may hold a newer matrix.
-      mutate: (store) => enter(store, splitProofs(targets, readCoverageProofs()).quarantine, { date, run: runUrl }).store,
+      mutate: (store) => enter(store, targets, { date, run: runUrl }).store,
       describe: `entered ${targets.join(', ')}`,
     });
   }

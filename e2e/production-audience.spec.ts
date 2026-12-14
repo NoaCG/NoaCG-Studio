@@ -1933,6 +1933,7 @@ test('a wall card the operator retyped keeps its text when another answer is ano
     const cards = cue.stagedFrom.fields[1];
     updateShowCue(show.id, cue.id, { values: { ...cue.values, [cards]: cue.values[cards].replace('Answer 1 from the desk | Ana', 'Answer 1, tidied | Ana') } });
     window.dispatchEvent(new Event('spx-data-changed'));
+    await new Promise((r) => setTimeout(r));
   });
   await expect.poll(async () => (await cues()).wall).toContain('Answer 1, tidied | Ana');
 
