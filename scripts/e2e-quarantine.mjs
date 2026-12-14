@@ -35,17 +35,25 @@
 // `noacg/quarantine/<spec>` status. `matrix` leaves those specs out of quarantine.yml's jobs, and
 // `release-due` counts them like any other.
 //
+// A COVERAGE PROOF IS NEVER QUARANTINED (issue #3605). A spec that a covered row of
+// docs/template-library/coverage.json names as its proof cannot leave the blocking gate:
+// scripts/template-coverage.mjs fails while it is quarantined, so its entry would be a bot pull
+// request that can never land and has no repair owner (#3537). `enter` routes such a spec to one
+// open issue per spec instead, `Flaky coverage proof: <spec>`, assigned to the owner, and enters
+// only the rest. The race is then fixed in the spec, never by loosening the coverage check.
+//
 // Identity is the repo-relative path (`e2e/anim-engine.spec.ts`), the same string the failure set
 // and the annotations use; scripts/e2e-spec-names.mjs converts to the planner's bare name.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ghJsonLines, mainPushRuns } from './ci-failure-set.mjs';
 import { planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
-import { alarmOwner, findAlarmIssue, routeOrWarn } from './alarm-owner.mjs';
+import { alarmOwner, findAlarmIssue, ghText, issueNumber, routeOrWarn } from './alarm-owner.mjs';
+import { MATRIX_FILE, loadMatrix, proofSpecs } from './template-coverage.mjs';
 import { BOT_IDENTITY, alreadyQueued, configureBotIdentity, queuePullRequest, spawnRunner } from './queue-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -185,6 +193,68 @@ export function coverageGaps(plan, incidents) {
       summary: `- Coverage gap: \`${spec}\` (${what}) is selected and not blocking here.`,
     };
   });
+}
+
+/** The coverage proofs in this checkout; a missing matrix proves nothing. */
+export function readCoverageProofs() {
+  return proofSpecs(existsSync(path.join(ROOT, MATRIX_FILE)) ? loadMatrix(ROOT) : null);
+}
+
+/**
+ * The proofs of the checkout AND of origin/main, the tree an entry is written on: a row that
+ * landed since this commit makes its proof unquarantinable too. Unread origin/main: the checkout's.
+ */
+export function proofsForEntry(git = spawnRunner('git')) {
+  const local = existsSync(path.join(ROOT, MATRIX_FILE)) ? loadMatrix(ROOT).rows : [];
+  git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { allowFailure: true });
+  const main = git(['show', `refs/remotes/origin/main:${MATRIX_FILE}`], { allowFailure: true });
+  return proofSpecs({ rows: [...local, ...(main.status === 0 ? JSON.parse(main.out).rows ?? [] : [])] });
+}
+
+/** Which flaky specs go into the store and which are coverage proofs that never can. Pure. */
+export function splitProofs(targets, proofs) {
+  return { quarantine: targets.filter((s) => !proofs.has(s)), proofs: targets.filter((s) => proofs.has(s)) };
+}
+
+export const proofFlakeTitle = (spec) => `Flaky coverage proof: ${spec}`;
+
+/** How many proved rows the issue lists before it summarises the rest. */
+const PROOF_ROWS_SHOWN = 12;
+
+/** The flake issue's body for one coverage proof. Pure. */
+export function proofFlakeBody({ spec, rows, runUrl }) {
+  const shown = rows.slice(0, PROOF_ROWS_SHOWN).map((r) => `\`${r}\``).join(', ');
+  const more = rows.length > PROOF_ROWS_SHOWN ? ` and ${rows.length - PROOF_ROWS_SHOWN} more` : '';
+  return [
+    `\`${spec}\` failed and then passed on the same commit (${runUrl || 'run url unknown'}): a flake.`,
+    '',
+    `It is the coverage proof for ${rows.length} row(s) of \`${MATRIX_FILE}\` (${shown}${more}), so it is not quarantined: \`scripts/template-coverage.test.mjs\` fails while a proof is in \`e2e/quarantine.json\`, and the entry could never land. It stays in the blocking gate.`,
+    '',
+    'To repair: read the failing log, find the race and make the spec wait for the state it reads (e2e/AGENTS.md: fault-inject a race you cannot reproduce). Never loosen the coverage check, skip the test or quarantine the spec. Each later fail-then-pass of this spec comments here.',
+  ].join('\n');
+}
+
+/**
+ * Open or update the one flake issue for a coverage proof, and assign it to the owner, so the
+ * flake has a repair owner and no pull request is opened. `gh` returns stdout text and throws on
+ * failure; REST only, so it works where gh refuses GraphQL.
+ * @returns {{ kind: 'create' | 'comment' | 'none', number: number }}
+ */
+export function reportProofFlake({ spec, rows, runUrl, repo, login, gh = ghText }) {
+  const title = proofFlakeTitle(spec);
+  const existing = findAlarmIssue(title, { repo, gh });
+  if (!existing) {
+    const number = issueNumber(gh(['api', '-X', 'POST', `repos/${repo}/issues`, '-f', `title=${title}`, '-f', `body=${proofFlakeBody({ spec, rows, runUrl })}`, '-f', 'labels[]=bug', '-f', 'labels[]=P2', '-f', 'labels[]=area: e2e']));
+    routeOrWarn(number, { login, repo, gh });
+    return { kind: 'create', number };
+  }
+  const { number } = existing;
+  // A re-run of the same workflow run reports it once.
+  const names = (text) => String(text ?? '').includes(runUrl);
+  const said = runUrl && (names(existing.body) || JSON.parse(gh(['api', '-X', 'GET', `repos/${repo}/issues/${number}/comments?per_page=100`]) || '[]').some((c) => names(c.body)));
+  if (!said) gh(['api', '-X', 'POST', `repos/${repo}/issues/${number}/comments`, '-f', `body=Failed and then passed again: ${runUrl || 'run url unknown'}. Still a coverage proof, so still not quarantined.`]);
+  routeOrWarn(number, { login, repo, gh });
+  return { kind: said ? 'none' : 'comment', number };
 }
 
 /** The commit status one quarantined spec's run posts (quarantine.yml, through `status` below). */
@@ -698,7 +768,10 @@ function applyStoreChange({ queue, branch, title, body, mechanism, runUrl, mutat
     console.log(`quarantine: ${describe} (written locally; commit it or use --queue).`);
     return 0;
   }
-  const result = queueStoreChange({ branch, title, body, mechanism, runUrl, mutate });
+  // The landing queues with the bot's App token when the workflow passes one (NOACG_BOT_GH_TOKEN),
+  // so the step's own GH_TOKEN can stay the workflow token, which may write issues.
+  const gh = spawnRunner('gh', { token: process.env.NOACG_BOT_GH_TOKEN ?? '' });
+  const result = queueStoreChange({ branch, title, body, mechanism, runUrl, mutate, gh });
   console.log(result.skipped ? `quarantine: ${result.skipped}` : `quarantine: queued ${result.url}`);
   return 0;
 }
@@ -806,7 +879,22 @@ function main(argv) {
       return 2;
     }
     const date = today();
-    const targets = specs.map(specPath);
+    const proofs = queue ? proofsForEntry() : readCoverageProofs();
+    const { quarantine: targets, proofs: flaky } = splitProofs([...new Set(specs.map(specPath))], proofs);
+    for (const spec of flaky) {
+      if (!queue) {
+        console.log(`quarantine: ${spec} is a coverage proof (${proofs.get(spec).length} row(s)), so it is not entered; with --queue it opens or updates "${proofFlakeTitle(spec)}".`);
+        continue;
+      }
+      // One issue failing to file never keeps the other flakes out of quarantine.
+      try {
+        const { kind, number } = reportProofFlake({ spec, rows: proofs.get(spec), runUrl, repo: repo || '{owner}/{repo}', login: alarmOwner().login });
+        console.log(`::warning title=Quarantine::${spec} is a coverage proof, so it is not quarantined; flake issue #${number} ${{ create: 'opened', comment: 'updated', none: 'already names this run' }[kind]}.`);
+      } catch (e) {
+        console.log(`::warning title=Quarantine::${spec} is a coverage proof, so it is not quarantined, and its flake issue could not be filed - ${String(e?.message ?? e).split('\n')[0]}`);
+      }
+    }
+    if (targets.length === 0) return 0;
     const one = targets.length === 1;
     const configured = targets.every(isConfiguredSpec);
     return applyStoreChange({
