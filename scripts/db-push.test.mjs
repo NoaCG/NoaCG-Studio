@@ -1,3 +1,4 @@
+// guards: .github/workflows/**, .github/actions/**, scripts/connector-oauth-spike.mjs
 // The guard on `npm run db:push` is this classifier, not the prose that describes it.
 //
 // `scripts/db-push.mjs` applies pending migrations to the hosted project unattended. The only thing
@@ -1461,7 +1462,7 @@ test('a hand-run push uses the CLI build CI pins, and every pin names the same b
       else if (/\.ya?ml$/.test(e.name)) {
         const text = readFileSync(p, 'utf8');
         const uses = [...text.matchAll(/supabase\/setup-cli@/g)].length;
-        const versions = [...text.matchAll(/supabase\/setup-cli@\S+\s+with:\s+version:\s*(\S+)/g)].map((m) => m[1]);
+        const versions = [...text.matchAll(/supabase\/setup-cli@\S+\s+with:\s+version:[ \t]*['"]?([^'"\s]+)/g)].map((m) => m[1]);
         for (const v of versions) pins.push([p, v]);
         for (let i = versions.length; i < uses; i++) pins.push([p, 'unpinned']);
       }
@@ -1469,7 +1470,9 @@ test('a hand-run push uses the CLI build CI pins, and every pin names the same b
   };
   const root = new URL('../', import.meta.url);
   walk(fileURLToPath(new URL('.github', root)));
-  pins.push(['scripts/connector-oauth-spike.mjs', readFileSync(new URL('scripts/connector-oauth-spike.mjs', root), 'utf8').match(/PINNED_CLI = '([^']+)'/)[1]]);
+  const spikePin = readFileSync(new URL('scripts/connector-oauth-spike.mjs', root), 'utf8').match(/PINNED_CLI = ['"]([^'"]+)['"]/);
+  assert.ok(spikePin, 'scripts/connector-oauth-spike.mjs no longer declares PINNED_CLI');
+  pins.push(['scripts/connector-oauth-spike.mjs', spikePin[1]]);
   assert.ok(pins.length >= 5, `found only ${pins.length} pins`);
   for (const [file, version] of pins) assert.equal(version, SUPABASE_CLI, `${file} pins the Supabase CLI at ${version}`);
   assert.ok(isPinnedCli(`${SUPABASE_CLI}\n`));
