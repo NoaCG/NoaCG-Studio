@@ -1677,6 +1677,31 @@ test('svg import: two boxes in one graphic grow differently', async ({ page }) =
   expect(Math.abs(grown.longAnswer.board.h - grown.rest.board.h)).toBeLessThan(2);
 });
 
+// A BAND AS WIDE AS THE FRAME CANNOT GET WIDER ON AIR (issue #778: the corpus ticker and sponsor
+// strap). Widening it moves nothing the audience sees, so a new user offered "gets wider" picks a
+// dead end. The narrower panel beside it is the control case: its offer and default stay as they
+// were.
+const BAND_AND_PANEL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <rect id="Panel" x="120" y="120" width="760" height="120" fill="#0d1017"/>
+  <text id="Name" x="150" y="196" font-size="44" fill="#ffffff">Anna Virtanen</text>
+  <rect id="Band" x="0" y="960" width="1920" height="88" fill="#0d1017"/>
+  <text id="Sponsor" x="80" y="1016" font-size="32" fill="#ffffff">Supported by the city library</text>
+</svg>`;
+
+test('svg import: a band as wide as the frame is not offered "gets wider"', async ({ page }) => {
+  await dropSvgMarkup(page, BAND_AND_PANEL_SVG, 'band-and-panel.svg');
+  await page.locator('.wz-next').click();
+  await expect(boxGrows(page)).toHaveCount(2);
+  const offers = (n: number) =>
+    boxGrow(page, n).evaluate((s) => [...(s as HTMLSelectElement).options].map((o) => o.value));
+  // The panel: every rung, and the measured default it always had.
+  expect(await offers(0)).toEqual(['grow-x', 'grow-xy', 'grow-y', 'shrink']);
+  await expect(boxGrow(page, 0)).toHaveValue('grow-xy');
+  // The band: only the rungs that can still show, and not defaulted to widening.
+  expect(await offers(1)).toEqual(['grow-y', 'shrink']);
+  await expect(boxGrow(page, 1)).toHaveValue('shrink');
+});
+
 // ── HOW FAR A BOX MAY GET, AND THE VALUES THE LINE CANNOT REACH ───────────────────────────
 // "It can be dragged, but never past the frame's safe margin and never inside the box as drawn,
 // so a wrong value is unreachable rather than warned about" (docs/TEXT_BOX_BINDING.md, rung 4).

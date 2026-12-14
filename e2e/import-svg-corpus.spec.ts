@@ -686,7 +686,10 @@ async function overgrown(page: Page, slug: string): Promise<string[]> {
   const samples = page.locator('[data-testid^="map-svg-sample-"]:enabled');
   const n = await samples.count();
   if (n === 0) return []; // nothing to type, so nothing can ask the panel to grow
-  await mode.selectOption('grow-xy');
+  // The widest rung the box is OFFERED: a band as wide as the frame is not offered the wider
+  // ones, and its getting taller still has a cap to keep.
+  const offered = await mode.evaluate((s) => [...(s as HTMLSelectElement).options].map((o) => o.value));
+  await mode.selectOption(offered.includes('grow-xy') ? 'grow-xy' : 'grow-y');
   const rest = await overhang(page);
   // A DISTINCT VALUE PER FIELD, so the wait can prove the LAST fill landed. Filling every box
   // with one string leaves `awaitPainted` satisfied by the first field's document, and a rebuild
