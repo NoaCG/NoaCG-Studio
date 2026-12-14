@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "7670af154290643f8119ef6fe722068a8f510f90f3d7cd69ddc6873837d742f6",
+  "authority": {
+    "status": "draft",
+    "source": "Issue #3435: the owner's Direction (O1 to O4) binds this spec; D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+  },
+  "review": null
+}
