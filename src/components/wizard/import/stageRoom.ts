@@ -18,6 +18,7 @@
 
 import { SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_WRAPPED_LINE_ATTR } from '../../../assets/svgImport';
+import { transformedBox } from '../../../assets/svgGeometry';
 
 /** Everything that can bound a line - `SVG_DRAWN_RECT` and the rest, as the runtime asks it. */
 const DRAWN = 'text, tspan, image, rect:not([data-noacg-area]), path, polygon, ellipse, circle';
@@ -62,6 +63,10 @@ const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect();
   return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
 };
+
+/** Everything drawn that can bound a line, with where it sits: read once per pass, since nothing
+ *  moves while the room is measured. */
+type Drawn = { o: Element; r: Rect }[];
 
 const isText = (o: Element) => /^(text|tspan)$/i.test(o.tagName);
 
@@ -114,16 +119,14 @@ function isEndCap(o: Element, r: Rect, panel: Rect, dir: 1 | -1): boolean {
 }
 
 /** `svgFitNeighbour`. */
-function neighbour(root: Element, el: Element, panel: Rect, dir: 1 | -1, loose: boolean, skip: (o: Element) => boolean) {
+function neighbour(drawn: Drawn, el: Element, panel: Rect, dir: 1 | -1, loose: boolean) {
   const box = rectOf(el);
   const left = dir < 0;
   let edge = left ? panel.left : panel.right;
   let near: Element | null = null;
   let cap = false;
-  for (const o of root.querySelectorAll(DRAWN)) {
-    if (o === el || o.contains(el) || el.contains(o) || skip(o)) continue;
-    const r = rectOf(o);
-    if (!(r.width > 0) || !(r.height > 0)) continue;
+  for (const { o, r } of drawn) {
+    if (o === el || o.contains(el) || el.contains(o)) continue;
     if (r.width * r.height >= panel.width * panel.height) continue;
     if (!insidePanel(r, panel, loose ? o : null)) continue;
     if (r.bottom < box.top + 1 || r.top > box.bottom - 1) continue;
@@ -151,13 +154,11 @@ function panelTopPad(panel: Rect, bound: Element[]): number {
 }
 
 /** `svgFitCeiling`. */
-function ceiling(root: Element, el: Element, panel: Rect, pad: number, loose: boolean, skip: (o: Element) => boolean): number {
+function ceiling(drawn: Drawn, el: Element, panel: Rect, pad: number, loose: boolean): number {
   const box = rectOf(el);
   let top = panel.bottom - pad;
-  for (const o of root.querySelectorAll(DRAWN)) {
-    if (o === el || o.contains(el) || el.contains(o) || skip(o)) continue;
-    const r = rectOf(o);
-    if (!(r.width > 0) || !(r.height > 0)) continue;
+  for (const { o, r } of drawn) {
+    if (o === el || o.contains(el) || el.contains(o)) continue;
     if (r.width * r.height >= panel.width * panel.height) continue;
     if (!insidePanel(r, panel, loose ? o : null)) continue;
     if (r.right < box.left + 1 || r.left > box.right - 1) continue;
@@ -174,22 +175,10 @@ function cut(out: Omit<Rect, 'width' | 'height'>, r: Omit<Rect, 'width' | 'heigh
   if (r.bottom < out.bottom) out.bottom = r.bottom;
 }
 
-function mapRect(m: DOMMatrix, x: number, y: number, w: number, h: number, into: Omit<Rect, 'width' | 'height'> | null) {
-  let out = into;
-  for (const px0 of [x, x + w]) {
-    for (const py0 of [y, y + h]) {
-      const px = m.a * px0 + m.c * py0 + m.e;
-      const py = m.b * px0 + m.d * py0 + m.f;
-      if (!out) out = { left: px, right: px, top: py, bottom: py };
-      else {
-        out.left = Math.min(out.left, px);
-        out.right = Math.max(out.right, px);
-        out.top = Math.min(out.top, py);
-        out.bottom = Math.max(out.bottom, py);
-      }
-    }
-  }
-  return out;
+/** A user-space rectangle mapped through a matrix to screen px, as the extent of its corners. */
+function mapRect(m: DOMMatrix, x: number, y: number, width: number, height: number): Omit<Rect, 'width' | 'height'> {
+  const b = transformedBox({ x, y, width, height }, m);
+  return { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height };
 }
 
 /** `svgFrameOf`: the artwork's viewport cut by every nested viewport and clip above the line. */
@@ -202,8 +191,7 @@ function frameOf(root: SVGSVGElement, el: Element): Omit<Rect, 'width' | 'height
         const ov = getComputedStyle(a).overflow;
         const m = (a.parentNode as SVGGraphicsElement | null)?.getScreenCTM?.();
         if (ov !== 'visible' && ov !== 'auto' && m) {
-          const vp = mapRect(m, a.x.baseVal.value, a.y.baseVal.value, a.width.baseVal.value, a.height.baseVal.value, null);
-          if (vp) cut(out, vp);
+          cut(out, mapRect(m, a.x.baseVal.value, a.y.baseVal.value, a.width.baseVal.value, a.height.baseVal.value));
         }
       }
       const id = /url\(\s*["']?#([^"')\s]+)["']?\s*\)/.exec(getComputedStyle(a).clipPath || a.getAttribute('clip-path') || '');
@@ -216,7 +204,10 @@ function frameOf(root: SVGSVGElement, el: Element): Omit<Rect, 'width' | 'height
             if (!c.getBBox) continue;
             const bb = c.getBBox();
             const own = c.transform?.baseVal?.consolidate?.();
-            clip = mapRect(own ? ctm.multiply(own.matrix) : ctm, bb.x, bb.y, bb.width, bb.height, clip);
+            const r = mapRect(own ? ctm.multiply(own.matrix) : ctm, bb.x, bb.y, bb.width, bb.height);
+            clip = clip
+              ? { left: Math.min(clip.left, r.left), right: Math.max(clip.right, r.right), top: Math.min(clip.top, r.top), bottom: Math.max(clip.bottom, r.bottom) }
+              : r;
           }
         }
         if (clip) cut(out, clip);
@@ -248,6 +239,11 @@ export function roomsOf(
   const measured = new Map<Element, { box: Rect; scale: number; gap: number; at: number | null }>();
   const facing: { near: Element | null; right: Element; at: number; centred: boolean; reach: number }[] = [];
   const widths = new Map<Element, number>();
+  const drawn: Drawn = [...root.querySelectorAll(DRAWN)]
+    .filter((o) => !skip(o))
+    .map((o) => ({ o, r: rectOf(o) }))
+    .filter(({ r }) => r.width > 0 && r.height > 0);
+  const topPads = new Map<Element, number>();
   for (const { el, boxEl, align } of lines) {
     const box = rectOf(el);
     if (!(box.width > 0)) continue;
@@ -266,7 +262,7 @@ export function roomsOf(
     widths.set(el, textW);
     const room: Room = { width: textW, height: 0, top: 0, penned: false };
     const inset = box.left - panel.left;
-    const bnd = neighbour(root, el, panel, 1, align.loose, skip);
+    const bnd = neighbour(drawn, el, panel, 1, align.loose);
     room.penned = bnd.edge < panel.right - 0.5 && !bnd.cap;
     const gap = (size * 0.5) / scale;
     const pad = room.penned || inset < 0 ? gap : inset;
@@ -279,7 +275,7 @@ export function roomsOf(
     if (align.width > 0 && !room.penned) room.width = Math.max(textW, align.width);
     if (align.h === 'end' || align.h === 'middle') {
       const centred = align.h === 'middle';
-      const before = neighbour(root, el, panel, -1, align.loose, skip);
+      const before = neighbour(drawn, el, panel, -1, align.loose);
       if (before.edge > panel.left + 0.5) {
         const shift = align.anchor != null ? (align.anchor - (own.x + (centred ? own.width / 2 : own.width))) / scale : 0;
         const at = (centred ? (box.left + box.right) / 2 : box.right) + shift;
@@ -292,7 +288,8 @@ export function roomsOf(
         }
       }
     }
-    room.height = Math.max(box.height * scale, (ceiling(root, el, panel, panelTopPad(panel, bound), align.loose, skip) - box.top) * scale);
+    if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
+    room.height = Math.max(box.height * scale, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose) - box.top) * scale);
     // A line the author sent to an edge stands the snap away from where it was drawn.
     room.height = Math.max(box.height * scale, room.height - align.stand);
     room.top = own.y + align.stand;

@@ -541,7 +541,7 @@ export default function MapSvgFieldsStep({
   /** Plate -> its swatch colour and the name the checklist heads it with. */
   const [boxLooks, setBoxLooks] = useState<Record<string, { fill: string; name: string }>>({});
   /** Text row -> its box, the room round it and the alignment it was drawn with, all in the
-   *  LINE's own units (`boxFitOf`). What the preview overlay draws while that row is hovered. */
+   *  LINE's own units (`boxFitsOf`). What the preview overlay draws while that row is hovered. */
   const [boxFits, setBoxFits] = useState<Record<string, BoxFit>>({});
   /** Text row -> the box its room is measured in: the holder the runtime measures in, which may
    *  be the backplate the checklist does not group by. */
