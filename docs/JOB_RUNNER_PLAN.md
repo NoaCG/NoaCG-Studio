@@ -440,3 +440,9 @@ table above with its own date.
 explicit operator override is not something a presence flag should be able to loosen or tighten. A
 runner keeps the environment it was started with, so change it and restart the runner. Presence
 itself needs no restart; that is the whole reason it is a file.
+
+To lower the away floor for a window without a restart, `npm run jobs -- floor <GB> --for <hours>h`
+writes `floor.json`, which the running runner re-reads each pass. It moves only the away floor,
+expires within twelve hours, refuses anything under 2.8 GB (one browser worker's worst measured
+take plus the gigabyte #855 keeps free), and `floor off` ends it. `npm run jobs -- floor` shows the
+floor in force and until when; a runner started with `NOACG_JOBS_FREE_MB` ignores the file.

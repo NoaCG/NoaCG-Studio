@@ -36,6 +36,13 @@ import {
   finishedSince,
   flagValue,
   freeMemFloorFor,
+  FLOOR_MIN_MB,
+  FLOOR_TTL_MS,
+  clearFloor,
+  declaredAwayFloorMb,
+  floorProblem,
+  readFloor,
+  writeFloor,
   giveUpReason,
   hasFlag,
   landingRow,
@@ -2124,4 +2131,65 @@ test('advisory idle evidence neither releases the browser slot nor reaps a live 
   assert.deepEqual(observed, baseline);
   assert.deepEqual(observed.start, []);
   assert.deepEqual(reapDead([live], () => true, facts.now), []);
+});
+
+test('a declared away floor is re-read, bounded below, and expires on its own (#3403)', { skip: process.env.NOACG_JOBS_FREE_MB && 'the floor is pinned by NOACG_JOBS_FREE_MB' }, () => {
+  const dir = tempQueue();
+  const night = Date.UTC(2026, 11, 10, 22, 0, 0);
+  const browser = { id: 'j-0001', state: 'waiting', command: 'npx playwright test e2e/a.spec.ts', createdAt: night, kind: 'gate', branch: 'b', checkout: '/w' };
+  const reading = { now: night, freeMemMb: 3000, presence: 'away' };
+
+  // Nothing declared: 3.0 GB free holds a browser job under the 3.5 GB away floor, and the reason
+  // names the command that lowers it.
+  assert.equal(declaredAwayFloorMb(dir, night), null);
+  const held = schedule([browser], { ...reading, awayFloorMb: declaredAwayFloorMb(dir, night) });
+  assert.equal(held.start.length, 0);
+  assert.match(held.waiting[0].reason, /jobs -- floor <GB> --for 8h/);
+
+  // Declared, and read back on the next pass: the same reading now starts it.
+  writeFloor(dir, 2.9 * 1024, { now: night, by: 'night wave', ttlMs: 8 * 60 * 60 * 1000 });
+  assert.equal(readFloor(dir, night).setBy, 'night wave');
+  assert.equal(schedule([browser], { ...reading, awayFloorMb: declaredAwayFloorMb(dir, night) }).start.length, 1);
+
+  // Only the away floor moves: with somebody at the machine the rule asks first.
+  assert.equal(freeMemFloorFor('present', POLICY, declaredAwayFloorMb(dir, night)), POLICY.freeMemFloorMb.present);
+  assert.equal(schedule([browser], { ...reading, presence: 'present', awayFloorMb: declaredAwayFloorMb(dir, night) }).start.length, 0);
+
+  // It expires like presence: a minute past the window the default is back, and says why.
+  const later = night + 8 * 60 * 60 * 1000 + 60_000;
+  assert.equal(declaredAwayFloorMb(dir, later), null);
+  assert.equal(readFloor(dir, later).expired, true);
+
+  // Never longer than twelve hours, whatever the caller asks.
+  assert.equal(writeFloor(dir, 3000, { now: night, ttlMs: 48 * 60 * 60 * 1000 }).until, night + FLOOR_TTL_MS);
+  assert.equal(declaredAwayFloorMb(dir, night + FLOOR_TTL_MS - 60_000), 3000);
+
+  // `off` ends it at once.
+  assert.equal(clearFloor(dir), true);
+  assert.equal(declaredAwayFloorMb(dir, night), null);
+  assert.equal(clearFloor(dir), false);
+});
+
+test('the away floor never goes below what one browser job needs, by command or by hand', () => {
+  const dir = tempQueue();
+  const now = Date.UTC(2026, 11, 10, 22, 0, 0);
+  assert.match(floorProblem(2.5 * 1024), /under the lowest floor, 2\.8 GB.*#855/);
+  assert.throws(() => writeFloor(dir, 2.5 * 1024, { now }), /under the lowest floor/);
+  assert.equal(floorProblem(FLOOR_MIN_MB), null);
+  assert.match(floorProblem(POLICY.freeMemFloorMb.away + 1), /over the default away floor.*only lowers/);
+  assert.match(floorProblem(2836), /^2\.77 GB is under/, 'the refusal never rounds up to the bound it refuses');
+  assert.match(floorProblem(Number.NaN), /number of gigabytes/);
+
+  // A hand-edited file is held to the same bound, and junk is no declaration.
+  for (const junk of [
+    { mb: 1024, until: now + 1e6 }, { mb: 'low', until: now + 1e6 }, { mb: 3000 }, null, [], 7,
+    { mb: 20000, until: now + 1e6 }, // over the default: no command would write it
+    { mb: 3000, setAt: now, until: now + 365 * 24 * 60 * 60 * 1000 }, // a year: past the twelve hours
+  ]) {
+    writeFileSync(join(dir, 'floor.json'), JSON.stringify(junk));
+    assert.equal(declaredAwayFloorMb(dir, now), null, `${JSON.stringify(junk)} must not move the floor`);
+  }
+  writeFileSync(join(dir, 'floor.json'), '{ torn');
+  assert.equal(readFloor(dir, now).mb, null);
+  assert.equal(readFloor(null, now).mb, null);
 });
