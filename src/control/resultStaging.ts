@@ -203,6 +203,7 @@ export interface ResultStagingDeps {
       chosen?: string | null;
       adopt?: string | null;
       closeOnly?: boolean;
+      joinLink?: (joinSlug: string) => string;
     },
   ) => { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } };
   commit: () => Promise<string | null>;
@@ -237,6 +238,11 @@ export async function stageResults(
     closeOnly?: boolean;
     /** A question that has never gone live (#3423): its words and every option at 0. */
     notYet?: boolean;
+    /** The operator's press only (#3422): the production's link for its stored join name, written
+     *  into the same cue when its graphic has a Join link field (a vote board with a QR layer). The
+     *  closing write and the follow never pass it, so a renamed link moves only by the operator's
+     *  relink, and an unpublished production leaves the field as it is. */
+    joinLink?: (joinSlug: string) => string;
   },
   deps: ResultStagingDeps,
 ): Promise<ResultOutcome> {
@@ -244,7 +250,7 @@ export async function stageResults(
     const map = pollFieldMap(fields);
     return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed) : null;
   };
-  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly });
+  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink });
   deps.setShows(made.shows);
   if (made.error) return { ok: false, choose: false, message: `No result was written: ${made.error}` };
   // This tab's run: when it found nowhere to write, nothing was written and the operator chooses.
@@ -282,7 +288,7 @@ export async function stageResults(
   if (!input.closed && !input.closeOnly && deps.recheck) {
     const now = await deps.recheck();
     if (now?.closed) {
-      const closing = await stageResults(show, { ...input, tally: now.tally, closed: true, closeOnly: true, chosen: null, adopt: null }, { ...deps, recheck: undefined });
+      const closing = await stageResults(show, { ...input, tally: now.tally, closed: true, closeOnly: true, chosen: null, adopt: null, joinLink: undefined }, { ...deps, recheck: undefined });
       if (!closing.ok) return closing;
       if (closing.kind === 'updated') {
         return { ...closing, message: `✓ Voting closed meanwhile, so the result cue on “${closing.graphic}” carries the final counts. Take it when you want them on air.` };

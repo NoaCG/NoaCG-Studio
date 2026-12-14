@@ -41,7 +41,7 @@ import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
 import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
-import { JOIN_CUE_LABEL, joinLinkField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
+import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
 import { loadGraphics, type GraphicDoc } from './library';
@@ -3165,6 +3165,10 @@ export function stageShowResult(
     /** A rewrite of an answer's cue writes only while the cue still holds that answer (its receipt
      *  names it), on the record as stored: one shown meanwhile is left alone. */
     holding?: string;
+    /** The operator's press (#3422): on a graphic that also has a Join link field, the production's
+     *  current link for its join name AS STORED goes into the same cue, so a name another tab took
+     *  meanwhile is never written as a dead link. No join name leaves the field as it is. */
+    joinLink?: (joinSlug: string) => string;
   },
 ): { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } } {
   // The write is REBASED: the mutator runs on this tab's copy, then again on the stored record when
@@ -3193,7 +3197,9 @@ export function stageShowResult(
     }
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
-    const values = opts.valuesFor(graphic.template.fields ?? [])!;
+    const values = { ...opts.valuesFor(graphic.template.fields ?? [])! };
+    const linkField = opts.joinLink && show.joinSlug ? joinLinkField(graphic.template.fields ?? []) : null;
+    if (linkField) values[linkField] = opts.joinLink!(show.joinSlug!);
     // A receipt is a prepared message: refused on a bound field, on the record as stored (rebased).
     const receipt = opts.stagedFrom?.(graphic.template.fields ?? []) ?? undefined;
     const bound = boundMessageField(show, graphic, receipt);
@@ -3239,12 +3245,14 @@ export function stageShowResult(
  * `planJoinCue`, decided on the record as stored when the write runs): the card's Join cue gets
  * the production's current link, or the card gets one cue holding it. One Join cue per card, so a
  * second press, a renamed link or a reload never adds a blank or second cue. An explicit pick
- * (`chosen`) is remembered as `joinTarget`. Nothing airs.
+ * (`chosen`) is remembered as `joinTarget`. A card with a Question field (and no Options) also
+ * takes `question`, the one selected on the Interaction page (#3422); null leaves it as it is.
+ * Nothing airs.
  */
 export function stageShowJoin(
   showId: string,
   link: string,
-  opts: { chosen?: string | null; adopt?: string | null } = {},
+  opts: { chosen?: string | null; adopt?: string | null; question?: string | null } = {},
 ): { shows: Show[]; error: string | null; outcome: () => { plan: JoinPlan | null; cueId: string | null } } {
   let plan: JoinPlan | null = null;
   let cueId: string | null = null;
@@ -3256,13 +3264,16 @@ export function stageShowJoin(
     if (p.kind !== 'update' && p.kind !== 'add') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const field = joinLinkField(graphic.template.fields ?? [])!;
+    const values: Record<string, string> = { [field]: link };
+    const asks = opts.question ? joinQuestionField(graphic.template.fields ?? []) : null;
+    if (asks) values[asks] = opts.question!;
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
     if (cue) {
-      cue.values = { ...cue.values, [field]: link };
+      cue.values = { ...cue.values, ...values };
       // The cue it fills is the Join cue from now on, found by its label on the next press.
       cue.label = JOIN_CUE_LABEL;
     } else {
-      cue = { id: newId, sourceId: graphic.id, label: JOIN_CUE_LABEL, values: { ...seedValues(graphic.template.fields), [field]: link } };
+      cue = { id: newId, sourceId: graphic.id, label: JOIN_CUE_LABEL, values: { ...seedValues(graphic.template.fields), ...values } };
       show.cues = appendCue(show.cues ?? [], cue);
     }
     cueId = cue.id;

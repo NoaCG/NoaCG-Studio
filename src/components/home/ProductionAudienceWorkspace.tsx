@@ -78,7 +78,7 @@ import {
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
 import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
-import { joinCardOf, joinCuesWithName } from '../../model/joinCues';
+import { joinCardOf, joinCuesWithName, joinQuestionField } from '../../model/joinCues';
 import {
   chatIntakeFor,
   chatPlatformWord,
@@ -1761,6 +1761,11 @@ export default function ProductionAudienceWorkspace({
     });
   };
 
+  /** The operator's Add results press puts the production's join link into a result cue whose
+   *  graphic has a Join link field (a vote board with a QR layer, #3422), read for the join name as
+   *  stored when the write runs. Unpublished there is no join name, and the field is left alone. */
+  const linkForResult = joinPageUrl;
+
   /** Write a question's result through the one staging function (control/resultStaging.ts). */
   const writeResult = (
     round: AudienceRound,
@@ -1850,6 +1855,7 @@ export default function ProductionAudienceWorkspace({
           label: resultLabel(fresh.round.question),
           chosen,
           adopt,
+          joinLink: linkForResult,
         },
         {
           stage: stageShowResult,
@@ -1904,6 +1910,7 @@ export default function ProductionAudienceWorkspace({
         chosen,
         adopt,
         notYet: true,
+        joinLink: linkForResult,
       },
       {
         stage: stageShowResult,
@@ -2166,6 +2173,15 @@ export default function ProductionAudienceWorkspace({
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
+  /** A Join card with a Question field shows the selected question beside its code (#3422), so the
+   *  button says which question goes with the link. */
+  const joinCardGraphic = joinCardName ? show.graphics.find((g) => g.id === joinCard) : undefined;
+  const joinAsks = selected && joinCardGraphic && joinQuestionField(joinCardGraphic.template.fields ?? []) ? selected.text : null;
+  const joinButtonWords = joinAsks
+    ? `Add Join card with “${joinAsks.length > 40 ? `${joinAsks.slice(0, 39)}…` : joinAsks}” to rundown on ${joinCardName}`
+    : joinCardName
+      ? `Add Join card to rundown on ${joinCardName}`
+      : 'Add Join card to rundown';
 
   /**
    * "Add Join card to rundown" (svg-template-library "Pickers and targets"): the production's
@@ -2202,7 +2218,7 @@ export default function ProductionAudienceWorkspace({
         const card = joinCardOf(show);
         adopt = storedSeededCue(show, card === 'choose' ? null : card);
       }
-      const staged = stageShowJoin(show.id, joinUrl, { chosen, adopt });
+      const staged = stageShowJoin(show.id, joinUrl, { chosen, adopt, question: selected?.text ?? null });
       setShows(staged.shows);
       const failure = staged.error ?? (await commitDurableWrites());
       const { plan, cueId } = staged.outcome();
@@ -2212,12 +2228,14 @@ export default function ProductionAudienceWorkspace({
       }
       setChoosingJoin(false);
       const written = plan && (plan.kind === 'update' || plan.kind === 'add') && cueId ? plan : null;
-      const name = written ? staged.shows.find((x) => x.id === show.id)?.graphics.find((g) => g.id === written.graphicId)?.name ?? 'the Join card' : '';
+      const card = written ? staged.shows.find((x) => x.id === show.id)?.graphics.find((g) => g.id === written.graphicId) : undefined;
+      const name = card?.name ?? 'the Join card';
+      const asked = selected && card && joinQuestionField(card.template.fields ?? []) ? selected.text : null;
       setNote(
         failure
           ? `The Join card cue was not saved: ${failure}`
           : written
-            ? `✓ The Join card cue on “${name}” has the current link. Take it when you want it on air.`
+            ? `✓ The Join card cue on “${name}” has ${asked ? `“${asked}” and ` : ''}the current link. Take it when you want it on air.`
             : 'No Join card cue was written: the production has no Join card now. Press Add Join card again.',
       );
     } finally {
@@ -2590,7 +2608,7 @@ export default function ProductionAudienceWorkspace({
                   </div>
                   <div className="pd-aud-round-actions">
                     <button disabled={qrBusy} onClick={() => void addJoin()} data-testid="join-card-add">
-                      {joinCardName ? `Add Join card to rundown on ${joinCardName}` : 'Add Join card to rundown'}
+                      {joinButtonWords}
                     </button>
                     {joinItems.some((i) => i.group !== 'built-in') && (
                       <button disabled={qrBusy} onClick={() => setChoosingJoin(true)} data-testid="join-target-change">

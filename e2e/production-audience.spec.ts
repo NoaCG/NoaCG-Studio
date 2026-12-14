@@ -524,6 +524,96 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(chip).toHaveText(onAir ?? '');
 });
 
+test('a question and its join link go on one cue: a vote board with a QR layer, a Join card with a Question layer; a renamed link moves both (#3422)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  const showId = await productionFor(page, 'Cup Night');
+  // Two imported designs, built by the studio's own import: a vote board with a QR layer, and a
+  // card with only a Question text layer beside its QR layer. The production is published (its
+  // join name is stored), so it has a link.
+  const made = await page.evaluate(async (id) => {
+    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+    const { IMPORTED_SVG } = await __noacgImport('/src/templates/importedDesign/svg.ts');
+    const { initialDraft, mergeDraft, draftToOptions } = await __noacgImport('/src/components/wizard/draft/core.ts');
+    const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const build = (name: string, markup: string) => {
+      const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+      return { ...IMPORTED_SVG.create(draftToOptions(IMPORTED_SVG, mergeDraft(initialDraft(), patch))), name };
+    };
+    const rows = [1, 2, 3, 4]
+      .map((n) => `<text id="Option ${n}" x="60" y="${170 + n * 90}" font-family="Arial" font-size="32" fill="#fff">Option ${n}</text><rect id="Bar ${n}" x="360" y="${140 + n * 90}" width="600" height="40" fill="#f2a900"/>`)
+      .join('');
+    const qr = '<rect id="QR" x="1020" y="400" width="240" height="240" fill="#888"/>';
+    const vote = build('Vote with code', `<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="700" viewBox="0 0 1300 700"><rect id="Plate" width="1300" height="700" fill="#101820"/><text id="Question" x="60" y="120" font-family="Arial" font-size="48" fill="#fff">Which way?</text>${rows}<text id="Vote count" x="60" y="660" font-family="Arial" font-size="28" fill="#ccc">0 votes</text>${qr}</svg>`);
+    const asks = build('Question with code', `<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="700" viewBox="0 0 1300 700"><rect id="Plate" width="1300" height="700" fill="#101820"/><text id="Question" x="60" y="120" font-family="Arial" font-size="48" fill="#fff">Ask here</text>${qr}</svg>`);
+    for (const t of [vote, asks]) {
+      const added = shows.addGraphicToShow(id, t);
+      if (added.error) throw new Error(added.error);
+    }
+    shows.setShowAudienceSlugs(id, { joinSlug: 'cup-night' });
+    return { vote: vote.fields.map((f: { title?: string }) => f.title), asks: asks.fields.map((f: { title?: string }) => f.title) };
+  }, showId);
+  expect(made.vote).toEqual(expect.arrayContaining(['Question', 'Options', 'Join link']));
+  expect(made.asks).toEqual(expect.arrayContaining(['Question', 'Join link']));
+  expect(made.asks).not.toContain('Options');
+  await settleDurableWrites(page);
+
+  const audience = await openWorkspace(page, 'audience');
+  const link = (name: string) => audience.evaluate(async (n) => (await __noacgImport('/src/control/hostedControl.ts')).joinPageUrl(n), name);
+  const cuesOn = (graphic: string) =>
+    audience.evaluate(async ({ id, graphic }) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows().find((s) => s.id === id)!;
+      const g = show.graphics.find((x) => x.name === graphic)!;
+      const title = (field: string) => (g.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      return (show.cues ?? [])
+        .filter((c) => c.sourceId === g.id)
+        .map((c) => ({ label: c.label, values: Object.fromEntries(Object.entries(c.values).filter(([, v]) => v !== '').map(([k, v]) => [title(k), v])) }));
+    }, { id: showId, graphic });
+
+  // FROM THE QUESTION: Add results to rundown on the vote board with a QR layer makes one cue with
+  // the question, its options and the production's link, before the question goes live.
+  await addQuestion(audience, 'choice', 'Who lifts the cup?', ['North', 'South']);
+  await addResults(audience, 'Vote with code');
+  const cupLink = await link('cup-night');
+  await expect
+    .poll(async () => (await cuesOn('Vote with code')).filter((c) => c.label.startsWith('Vote —')).map((c) => c.values))
+    .toEqual([expect.objectContaining({ Question: 'Who lifts the cup?', Options: 'North | 0\nSouth | 0', 'Join link': cupLink })]);
+
+  // A Join card with a Question layer takes the question selected on this page with the link
+  // (what Add Join card to rundown writes; the button itself needs the published service).
+  await settleDurableWrites(audience);
+  await audience.evaluate(async ({ id, link }) => {
+    const { stageShowJoin } = await __noacgImport('/src/model/shows.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const card = loadShows().find((s) => s.id === id)!.graphics.find((g) => g.name === 'Question with code')!;
+    const staged = stageShowJoin(id, link, { chosen: card.id, question: 'Who lifts the cup?' });
+    if (staged.error) throw new Error(staged.error);
+    await new Promise((r) => setTimeout(r));
+  }, { id: showId, link: cupLink });
+  await expect.poll(async () => (await cuesOn('Question with code')).filter((c) => c.label === 'Join card').map((c) => c.values)).toEqual([
+    expect.objectContaining({ Question: 'Who lifts the cup?', 'Join link': cupLink }),
+  ]);
+
+  // A RENAMED LINK moves both cues, and nothing else in them.
+  await settleDurableWrites(audience);
+  const renamed = await link('cup-final');
+  const moved = await audience.evaluate(async ({ id, to }) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    shows.setShowAudienceSlugs(id, { joinSlug: 'cup-final' });
+    const staged = shows.relinkShowJoinCues(id, ['cup-night'], 'cup-final', to);
+    await new Promise((r) => setTimeout(r));
+    return staged.outcome();
+  }, { id: showId, to: renamed });
+  expect(moved).toBeGreaterThanOrEqual(2);
+  await expect
+    .poll(async () => [...(await cuesOn('Vote with code')), ...(await cuesOn('Question with code'))].filter((c) => c.label.startsWith('Vote —') || c.label === 'Join card').map((c) => c.values))
+    .toEqual([
+      expect.objectContaining({ Question: 'Who lifts the cup?', Options: 'North | 0\nSouth | 0', 'Join link': renamed }),
+      expect.objectContaining({ Question: 'Who lifts the cup?', 'Join link': renamed }),
+    ]);
+});
+
 test('a second operator tab updates the same result cue; a graphic without the fields gets a new cue (AC-9)', async ({ page }) => {
   // Two Interaction tabs of one production stand for two operators of one browser; a synced
   // second operator reads the same saved link (Node: scripts/result-staging.test.mjs).
