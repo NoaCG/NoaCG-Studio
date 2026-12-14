@@ -210,3 +210,75 @@ test('an unsent edit to the on-air cue is still said on its rundown row after an
   await page.getByTestId('verb-update').click();
   await expect(page.getByTestId('cue-unsent-mark')).toHaveCount(0);
 });
+
+// A PANEL THAT CRASHES STAYS IN ITS PLACE (#2317, owner decision 2026-12-14): playout keeps
+// working when the rest of the page breaks. Each panel of the production page is its own error
+// boundary (src/components/PanelBoundary.tsx); the verb bar, the keys and the page's session sit
+// above them, so a fault in the editor, the rundown or the monitors leaves Take and Out airing.
+// The fault is forced through the boundary's test seam, which makes the named panel throw in render.
+// covers: src/components/PanelBoundary.tsx, src/App.tsx
+test('a panel that crashes shows a note in its place, and Take and Out keep airing', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await productionOnAir(page, 'Panel Fault');
+  const chip = page.getByTestId('live-cue-chip');
+  const program = page.getByTestId('program-stage');
+  const fail = (name: string | null) =>
+    page.evaluate(async (n) => {
+      const { failPanelForTest } = await __noacgImport('/src/components/PanelBoundary.tsx');
+      failPanelForTest(n);
+    }, name);
+
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(chip).not.toContainText('nothing on air');
+  await expect(program).toHaveAttribute('data-plays', '1');
+
+  // The editor, the panel above it, the rundown and the log fail together.
+  for (const name of ['editor', 'control', 'rundown', 'log']) await fail(name);
+  for (const name of ['editor', 'control', 'rundown', 'log']) await expect(page.getByTestId(`panel-fault-${name}`)).toBeVisible();
+  await expect(page.getByTestId('panel-fault-editor')).toContainText('Typing not yet saved here was lost');
+  // Out and Take still air: the chip moves and PROGRAM plays the entrance again.
+  await page.getByTestId('verb-out').click();
+  await expect(chip).toContainText('nothing on air');
+  await page.getByTestId('verb-take').click();
+  await expect(chip).not.toContainText('nothing on air');
+  await expect(program).toHaveAttribute('data-plays', '2');
+  // …and so do the keys.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('0');
+  await expect(chip).toContainText('nothing on air');
+
+  // Try again brings a panel back once it no longer fails.
+  await fail(null);
+  await page.getByTestId('panel-fault-editor').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('panel-fault-editor')).toHaveCount(0);
+  await page.getByTestId('panel-fault-rundown').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('panel-fault-rundown')).toHaveCount(0);
+
+  // The monitors fail: the verbs still move air, and Try again shows PROGRAM airing what is up.
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(chip).not.toContainText('nothing on air');
+  await fail('monitors');
+  await expect(page.getByTestId('panel-fault-monitors')).toBeVisible();
+  await page.getByTestId('verb-out').click();
+  await expect(chip).toContainText('nothing on air');
+  await page.getByTestId('verb-take').click();
+  await expect(chip).not.toContainText('nothing on air');
+  await fail(null);
+  await page.getByTestId('panel-fault-monitors').getByRole('button', { name: 'Try again' }).click();
+  // Rebuilt from air as it stands (a settled picture, not a new entrance), read inside the layer.
+  await expect
+    .poll(async () => {
+      const frame = await (await page.locator('[data-testid="program-stage"] iframe[title="Hairline"]').elementHandle())?.contentFrame();
+      return frame ? frame.evaluate(`(() => { const root = document.querySelector(NOACG_ANIM.root); return root ? getComputedStyle(root).opacity : 'no root'; })()`) : 'no frame';
+    })
+    .toBe('1');
+
+  // A fault in the page itself ends in a note, not a blank studio, and Try again opens it afresh.
+  await fail('production');
+  await expect(page.getByTestId('panel-fault-production')).toContainText('The outputs keep what is on air');
+  await fail(null);
+  await page.getByTestId('panel-fault-production').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+});
