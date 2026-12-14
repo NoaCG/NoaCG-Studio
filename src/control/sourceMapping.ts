@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { cellText, fillList, splitBy, splitProblem, valueFor } from './contentFormats.js';
+import { cellText, fillList, splitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -93,8 +93,13 @@ function rowOf(item: unknown): string[] | null {
   return out;
 }
 
+/** The first row a list fill marks: the native list would skip it or drop cells on air, so the
+ *  leaf holds instead (the recipe and the identity path alike, as the paste preview flags it). */
+const markedRow = (fill: ListFill) => fill.rows.find((r) => r.problem);
+
 /** One leaf's value as text before the fields judge it, null when it is not a value, or what to
- *  correct when a cell would split on air. */
+ *  correct when a cell would split on air or the list marks a row. An object item is read
+ *  positionally (`Object.values` order): a schedule item's time must be its first key. */
 function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell | null {
   if (!Array.isArray(value)) {
     const text = scalarText(value);
@@ -115,7 +120,15 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
     }
     rows.push(row);
   }
-  return { text: fillList({ adapter, main: 'text' }, rows).values.text ?? '' };
+  const format = { adapter, main: 'text' } as const;
+  const fill = fillList(format, rows);
+  const bad = markedRow(fill);
+  if (bad) {
+    // A row's mark depends on that row alone, so the first item marked on its own is the one.
+    const at = rows.findIndex((row) => markedRow(fillList(format, [row])));
+    return { problem: `item ${at + 1}: ${bad.problem}` };
+  }
+  return { text: fill.values.text ?? '' };
 }
 
 // ── E1.2a: the typed foreign target adapter ──────────────────────────────────────────────────
@@ -438,7 +451,7 @@ function outputText(
   // The native list drops a first row that reads as its pasted header ("Time | Programme") and
   // blank rows at either end. A recipe's rows are records: one dropped is a record lost, so hold.
   if (fill.rows.length !== rows.length) return { problem: 'a record reads as the list\'s header or as a blank row at its end, which the list would drop' };
-  const bad = fill.rows.find((r) => r.problem);
+  const bad = markedRow(fill);
   if (bad) return { problem: `${JSON.stringify(bad.text)}: ${bad.problem}` };
   return { text: fill.values.text ?? '' };
 }

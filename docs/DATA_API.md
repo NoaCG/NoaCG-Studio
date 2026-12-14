@@ -241,7 +241,9 @@ are the ones above. It never takes, continues, resets or clears a graphic.
 fields to `external.<id>.<leaf>`: `external.e1.status` reads `status` from the answer, and a list
 (`external.e1.candidates`) goes through the list adapter its leaf names in `lists` (`lines`,
 `schedule` or `credits`). A record is one row of its values in order; an empty list clears the
-field; anything else (an object, null, a list with no adapter) keeps the field as it is. A live
+field; anything else (an object, null, a list with no adapter) keeps the field as it is. So does a
+row the list would mark, as the paste preview does (a schedule item without a time, a ticker item
+with three cells): the source names the item to correct. A live
 candidates' collection (a recipe in the production's `collections`, `docs/work-specs/
 playout-election-package/spec.md`) is the exception no field binds: the route writes its leaf,
 `external.<id>.<from>`, as the JSON text of the object the answer holds there (`{schemaRevision,
