@@ -2651,7 +2651,7 @@ span.pd-mv-name { cursor: default; }
 .pd-rundown .pd-ch-legend > .pd-ch-chip { appearance: none; box-sizing: border-box; margin: 0; height: auto; min-height: 0; background: none; border: 0; border-left: 3px solid var(--pd-ch); border-radius: 0; box-shadow: none; padding: 0 0 0 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font: inherit; line-height: inherit; }
 .pd-rundown .pd-ch-legend > .pd-ch-chip:hover, .pd-rundown .pd-ch-legend > .pd-ch-chip[aria-expanded=true] { color: var(--text); }
 .pd-rundown .pd-ch-legend > .pd-ch-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pd-rundown .pd-ch-legend > .pd-ch-chip:disabled { cursor: default; }
+.pd-rundown .pd-ch-legend > .pd-ch-chip:disabled { cursor: default; opacity: 1; }
 .pd-ch-color-host { position: relative; flex: none; align-self: flex-end; }
 .pd-ch-color-host .pd-cue-highlight-control { padding: 5px 9px; }
 .pd-rundown .pd-fold-guide { position: absolute; left: -8px; top: -3px; bottom: -3px; width: 1px; background: rgba(203, 213, 225, 0.3); pointer-events: none; }
