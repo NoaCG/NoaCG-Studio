@@ -2278,8 +2278,8 @@ test('scaffold names the type it was asked for, not its SPX category (#769)', ()
 
 test('the skill says the stress frame widens number fields, and what it does to list lines (#769)', async () => {
   // "widens every number" read as covering the numbers inside a list line ("Popcorn | 42"),
-  // which the stress frame doubles with their line instead.
+  // which the stress frame doubled as text until #3581; now they get a digit more.
   const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
   assert.match(skill, /widens every number field/);
-  assert.match(skill, /doubles a list line's last cell/);
+  assert.match(skill, /doubles a list line's last cell \(a number there gets a digit more/);
 });
