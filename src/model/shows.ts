@@ -3152,7 +3152,9 @@ export function stageShowResult(
   showId: string,
   questionId: string,
   opts: {
-    valuesFor: (fields: readonly { field: string; title?: string }[]) => Record<string, string> | null;
+    /** `html`: the graphic's document, passed on the write only (the language a vote's count line is
+     *  worded in, #3419); whether a graphic can take the values never depends on it. */
+    valuesFor: (fields: readonly { field: string; title?: string }[], html?: string) => Record<string, string> | null;
     label: string;
     chosen?: string | null;
     adopt?: string | null;
@@ -3197,7 +3199,7 @@ export function stageShowResult(
     }
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
-    const values = { ...opts.valuesFor(graphic.template.fields ?? [])! };
+    const values = { ...opts.valuesFor(graphic.template.fields ?? [], graphic.template.html)! };
     const linkField = opts.joinLink && show.joinSlug ? joinLinkField(graphic.template.fields ?? []) : null;
     if (linkField) values[linkField] = opts.joinLink!(show.joinSlug!);
     // A receipt is a prepared message: refused on a bound field, on the record as stored (rebased).
