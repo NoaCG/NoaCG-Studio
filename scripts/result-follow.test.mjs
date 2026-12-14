@@ -1,5 +1,6 @@
 // guards: src/control/resultFollow.ts
 // guards: src/control/voteCountWords.ts
+// guards: src/control/livePath.ts
 //
 // A VOTE'S COUNTS FOLLOW IT (issue #3423), in Node. Pinned: a question that has never gone live gets
 // its result cue with every option at 0 (the staging rule, through the same `stageResults`); while
@@ -14,7 +15,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { createResultFollow, followValues, followTarget, FOLLOW_LIVE_MS, FOLLOW_IDLE_MS } = await import('../src/control/resultFollow.ts');
+const { createFollowLead, createResultFollow, followSends, followValues, followTarget, FOLLOW_LIVE_MS, FOLLOW_IDLE_MS } = await import('../src/control/resultFollow.ts');
+const { readLiveEntry } = await import('../src/control/livePath.ts');
 const { stageResults, tallyValues, pollFieldMap } = await import('../src/control/resultStaging.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
@@ -29,7 +31,7 @@ const tally = (a, b) => ({ roundId: 'r1', counts: [a, b], total: a + b });
 
 /** A follow over a scripted provider and a hand-cranked clock. */
 function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = true, landed = true, record = show() } = {}) {
-  const state = { rounds, counts, onAir, airs, landed, record, sent: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
+  const state = { rounds, counts, onAir, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
   const follow = createResultFollow({
     rounds: async () => {
       state.reads += 1;
@@ -47,10 +49,13 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = tru
     show: () => state.record,
     onAir: (cueId) => (state.onAir === cueId ? 'House Vote' : null),
     airs: () => state.airs,
-    air: async (cueId, values) => {
+    air: async (cueId, values, mark) => {
       state.sent.push({ cueId, values });
+      state.marks.push(mark);
+      state.order.push('air');
       return state.landed;
     },
+    read: () => state.order.push('read'),
     setTimeout: (run, ms) => {
       const t = { run, ms };
       state.timers.push(t);
@@ -176,6 +181,141 @@ test('a page that does not air never sends, though its cue still follows', async
   assert.deepEqual(state.sent, []);
   assert.equal(follow.figures.get().c1.f2, '4 votes · voting open');
   follow.dispose();
+});
+
+test('a reading with fewer votes than one already shown is neither shown nor sent; a new round starts over (#3467)', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(5, 3) });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  // A slower read comes back with an older count.
+  state.counts = tally(4, 3);
+  await tick();
+  assert.equal(state.sent.length, 1, 'an older reading is not sent');
+  assert.equal(follow.figures.get().c1.f2, '8 votes · voting open', 'nor shown');
+  state.counts = tally(6, 3);
+  await tick();
+  assert.equal(state.sent.length, 2);
+  assert.equal(state.sent[1].values.f2, '9 votes · voting open');
+  // The question goes live again: a new round counts from zero, on the same cue.
+  state.rounds = [open({ id: 'r2' })];
+  state.counts = tally(1, 0);
+  await tick();
+  assert.equal(state.sent.length, 3);
+  assert.equal(state.sent[2].values.f2, '1 vote · voting open');
+  follow.dispose();
+});
+
+test('after Stop, Clear results and reopening the same round, the smaller new count follows on air: the mark names the revision (#3531 review)', async () => {
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(5, 3) });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  // Stop, then Clear results: the provider keeps the round id and moves its revision on.
+  state.rounds = [open({ closedAt: '2026-01-01T10:00:00Z' })];
+  await tick();
+  state.rounds = [open({ revision: 2 })];
+  state.counts = tally(1, 0);
+  await tick();
+  assert.equal(state.sent.length, 2, 'the new count goes');
+  assert.equal(state.sent[1].values.f2, '1 vote · voting open');
+  // The verbs and the log compare marks by round: the cleared vote is another one.
+  assert.notEqual(state.marks[1].round, state.marks[0].round);
+  follow.dispose();
+});
+
+test('one page sends across browsers: the lowest offering page in view, else a lock holder while nobody offers (#3467)', () => {
+  const page = (id, fol, surface = 'production') => ({ id, surface, ...(fol ? { fol: 1 } : {}) });
+  // No lock in this browser: never.
+  assert.equal(followSends({ id: 'b', holds: false, offers: false }, []), false);
+  // Alone, or Presence not joined: the browser's holder sends, as before.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, []), true);
+  assert.equal(followSends({ id: 'b', holds: true, offers: false }, []), true);
+  // Two operators in view: the lower id sends, and each page reaches the same answer.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', true)]), false);
+  assert.equal(followSends({ id: 'a', holds: true, offers: true }, [page('b', true)]), true);
+  // A page in view wins over one out of view, whatever their ids.
+  assert.equal(followSends({ id: 'a', holds: true, offers: false }, [page('b', true)]), false);
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', false)]), true);
+  // Every operator out of view: no page offers, so each holder sends rather than none.
+  assert.equal(followSends({ id: 'b', holds: true, offers: false }, [page('a', false)]), true);
+  // The offer rides the page's Presence entry, read off the wire like any other field.
+  assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 1 }).fol, 1);
+  assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 'yes' }).fol, undefined);
+  // The hosted control page and this page's own entry do not count.
+  assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', true, 'hosted'), page('b', true)]), true);
+});
+
+test("each send carries its round and total, and the reading's end (where the lock is handed on) comes after the send (#3467)", async () => {
+  const { follow, state, settle } = rig({ onAir: 'c1', counts: tally(2, 1) });
+  await settle();
+  assert.deepEqual(state.marks, [{ round: 'r1@1', total: 3 }]);
+  assert.deepEqual(state.order, ['air', 'read']);
+  follow.dispose();
+});
+
+/** One browser's lock for the follow: granted in order, as Web Locks grant it. */
+function fakeLocks() {
+  const queue = [];
+  const grant = () => {
+    const next = queue.find((l) => !l.gone);
+    if (next && !next.isHeld) {
+      next.isHeld = true;
+      next.granted();
+    }
+  };
+  return {
+    ask: (granted) => {
+      const l = { granted, isHeld: false, gone: false };
+      queue.push(l);
+      grant();
+      return {
+        held: () => l.isHeld && !l.gone,
+        release: () => {
+          l.gone = true;
+          queue.splice(queue.indexOf(l), 1);
+          grant();
+        },
+        waiting: async () => queue.some((o) => o !== l && !o.gone && !o.isHeld),
+      };
+    },
+  };
+}
+
+test('two tabs both out of view each still send at their reading, passing the lock between them; a tab in view keeps it (#3467)', async () => {
+  const locks = fakeLocks();
+  const tab = (hidden) => {
+    const view = { hidden, offered: [] };
+    const lead = createFollowLead({ ask: locks.ask, hidden: () => view.hidden, onVisibility: () => () => {}, id: () => 'p1', others: () => [], offered: (o) => view.offered.push(o) });
+    return { view, lead };
+  };
+  const a = tab(true);
+  const b = tab(true);
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await null;
+  };
+  // A's reading: it holds the lock, so it sends; then, B waiting, it hands the lock on.
+  assert.equal(a.lead.sends(), true);
+  a.lead.look();
+  await settle();
+  assert.equal(a.lead.sends(), false);
+  // B's reading: it sends, then hands back.
+  assert.equal(b.lead.sends(), true);
+  b.lead.look();
+  await settle();
+  assert.equal(a.lead.sends(), true);
+  // In view, A keeps it and offers.
+  a.view.hidden = false;
+  a.lead.look();
+  await settle();
+  assert.equal(a.lead.sends(), true);
+  assert.equal(a.view.offered.at(-1), true);
+  // The grant is announced when it arrives: B, out of view, does not offer; A closes and B holds.
+  a.lead.dispose();
+  assert.equal(a.view.offered.at(-1), false);
+  assert.equal(b.lead.sends(), true);
+  b.view.hidden = false;
+  b.lead.look();
+  assert.equal(b.view.offered.at(-1), true);
+  b.lead.dispose();
 });
 
 test('a closed vote stops going on air; its final counts stay over the cue until the saved cue says closed', async () => {
