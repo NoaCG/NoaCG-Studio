@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/voteCountWords.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
@@ -522,6 +522,53 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect((await staged())!.count).toBe(1);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
   await expect(chip).toHaveText(onAir ?? '');
+});
+
+test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
+  // The graphic's Language choice writes its document's <html lang> and nothing else, and the
+  // staged count line reads that (control/voteCountWords.ts). Left alone, a graphic says English.
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  const library = (id: string) =>
+    page.evaluate(async (gid) => (await __noacgImport('/src/model/library.ts')).graphicById(gid)?.template.html ?? '', id);
+  const id = await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().saved.graphicId as string);
+  const before = await library(id);
+  expect(before).toContain('<html lang="en">');
+  await page.goto(`/app#/control/${id}`);
+  const language = page.getByTestId('control-language');
+  await expect(language).toHaveValue('en');
+  await language.selectOption({ label: 'Suomi' });
+  await expect(language).toHaveValue('fi');
+  await settleDurableWrites(page);
+  expect(await library(id)).toBe(before.replace('<html lang="en">', '<html lang="fi">'));
+
+  await page.evaluate(async (gid) => {
+    const { createShowNamedChecked, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { graphicById } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    const { show } = createShowNamedChecked('Derby Night');
+    const { error } = addGraphicToShow(show.id, graphicById(gid)!.template, { graphicId: gid });
+    const failure = error ?? (await commitDurableWrites());
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id: show.id });
+    await new Promise((resolve) => setTimeout(resolve));
+  }, id);
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  const audience = await openWorkspace(page, 'audience');
+  await addQuestion(audience, 'choice', 'Kuka voittaa?', ['Koti', 'Vieras', 'Tasapeli']);
+  await goLive(audience, 'Kuka voittaa?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await audience.getByTestId('audience-round-stage').click();
+  await audience.getByTestId('result-choose-graphic').filter({ hasText: 'House Vote' }).click();
+  await expect
+    .poll(async () =>
+      audience.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        return (loadShows()[0].cues ?? []).find((c) => c.label.startsWith('Vote —'))?.values.f2;
+      }),
+    )
+    .toBe('4 ääntä · äänestys auki');
 });
 
 test('a question and its join link go on one cue: a vote board with a QR layer, a Join card with a Question layer; a renamed link moves both (#3422)', async ({ page }) => {
@@ -1400,7 +1447,7 @@ test('a result staged while the rundown cannot save says so, and staging again a
   await addQuestion(audience, 'choice', 'Who wins the derby?', ['The home side', 'The visitors']);
   await goLive(audience, 'Who wins the derby?');
   await audience.getByTestId('audience-simulate-votes').click();
-  await expect(audience.getByTestId('audience-tally-0')).not.toHaveText('0', { timeout: 10_000 });
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
   const votes = async () => (await cueLabels(audience)).filter((l) => l.startsWith('Vote —')).length;
 
   // Where results go is chosen first, so the refused write below is the cue's alone.

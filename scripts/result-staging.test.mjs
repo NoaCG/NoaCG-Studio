@@ -11,7 +11,8 @@
 // cue or a graphic without the fields gets a new cue with a note; nothing is picked without a
 // choice; Change then a pick moves the result to a new cue; Stop finalises only an existing cue
 // and never adds one; staging writes only the result fields; a refused write says so; a team merge
-// keeps both questions' links; and the staging module imports nothing that can send to an output.
+// keeps both questions' links; the graphic's Language choice writes its <html lang> and nothing
+// else (#3489); and the staging module imports nothing that can send to an output.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -21,7 +22,7 @@ import './lib/tsResolve.mjs';
 const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
 const { pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
-const { graphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
+const { GRAPHIC_LANGUAGES, graphicLanguage, languageChoice, setGraphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
 const graphic = (id, name, fields) => ({ id, name, type: 'x', savedAt: '', template: { name, fields } });
@@ -410,4 +411,33 @@ test('#3422: the operator press hands the stored-link reader to the write; the c
     { closeOnly: false, joinLink: 'function' },
     { closeOnly: true, joinLink: 'undefined' },
   ]);
+});
+
+test("a graphic's Language choice writes its <html lang> and nothing else (#3489)", () => {
+  // The choices: English first, then every language the count line has words for.
+  assert.equal(GRAPHIC_LANGUAGES[0].code, 'en');
+  for (const { code } of GRAPHIC_LANGUAGES.slice(1)) assert.notEqual(voteCountLine(2, code, 'open'), '2 votes · voting open', code);
+  assert.ok(GRAPHIC_LANGUAGES.some((l) => l.code === 'fi' && l.name === 'Suomi'));
+
+  const doc = '<!DOCTYPE html>\n<!-- <html lang="de"> -->\n<html lang="en">\n<head><meta lang="en"></head><body lang="en"><p>lang="en"</p></body>\n</html>';
+  const fi = setGraphicLanguage(doc, 'fi');
+  assert.equal(fi, doc.replace('<html lang="en">', '<html lang="fi">'));
+  assert.equal(graphicLanguage(fi), 'fi');
+  assert.equal(voteCountLine(1096, graphicLanguage(fi), 'open'), `${new Intl.NumberFormat('fi').format(1096)} ääntä · äänestys auki`);
+  // Back to English is the document it started as.
+  assert.equal(setGraphicLanguage(fi, 'en'), doc);
+  // Other quotings and spacing: only the value changes; a root with no lang gains one.
+  assert.equal(setGraphicLanguage("<html class='x' lang='en-GB' dir=ltr>", 'sv'), '<html class=\'x\' lang="sv" dir=ltr>');
+  assert.equal(setGraphicLanguage('<html LANG=en>', 'de'), '<html lang="de">');
+  assert.equal(setGraphicLanguage('<html data-lang="x" xml:lang="y" class="a">', 'fi'), '<html lang="fi" data-lang="x" xml:lang="y" class="a">');
+  // No root tag: nothing to write, and the choice is not offered.
+  assert.equal(setGraphicLanguage('<div lang="en"></div>', 'fi'), '<div lang="en"></div>');
+  assert.equal(languageChoice('<div></div>'), null);
+  // What the choice shows: none or English is English, a region is its language, an unlisted one
+  // is shown as written.
+  assert.equal(languageChoice('<html>'), 'en');
+  assert.equal(languageChoice('<html lang="en-US">'), 'en');
+  assert.equal(languageChoice('<html lang="fi-FI">'), 'fi');
+  assert.equal(languageChoice('<html lang="nn">'), 'nb');
+  assert.equal(languageChoice('<html lang="ja">'), 'ja');
 });
