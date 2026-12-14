@@ -128,7 +128,7 @@ export default function ProductionShell({
   const team = show.teamId ? teamState.teams.find((t) => t.id === show.teamId) ?? null : null;
   const head = teamState.heads[show.id];
   // This team's members by the username each chose, as Home names them (#3283); none off a team.
-  const members = useNamedMembers(teamState.members.filter((m) => m.teamId === show.teamId));
+  const members = useNamedMembers(teamState.members.filter((m) => m.teamId === show.teamId), { live: true });
   const saving = teamState.saving[show.id];
   const teamNote = teamState.notes[show.id];
   // A personal production another device of this account saved meanwhile (backend/sync.ts, #2562).
