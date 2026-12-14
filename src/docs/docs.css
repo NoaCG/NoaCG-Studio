@@ -393,6 +393,10 @@ td strong { color: var(--paper); }
   /* Paper gets the whole document, whichever page was on screen. */
   .doc-hero { display: block !important; }
   .doc-body [hidden] { display: block !important; content-visibility: visible !important; }
+  /* Every agent's steps, each under its name, whichever agent was picked on screen. */
+  .agent-routes .agent-tabs, .agent-routes .agent-alt { display: none !important; }
+  .agent-routes .agent-panel { display: block !important; }
+  .agent-routes .agent-panel::before { content: attr(data-label); font-weight: 600; }
   .docs-paged .doc-body section { padding: 32px 0 4px; }
   .docs-paged .doc-body section section { padding: 0; }
   .docs-paged .doc-body section + section { border-top: 1px solid var(--line); margin-top: 32px; }
@@ -457,3 +461,32 @@ td strong { color: var(--paper); }
   letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint);
 }
 .doc-pager .next { grid-column: 2; text-align: right; }
+
+/* ONE WAY IN FOR EACH CODING AGENT (src/docs/agentRoutes.ts), on the docs and the Tools page.
+   Three radios pick the agent and only its panel shows, with no JavaScript: the radios come
+   first, so `:checked ~` reaches the panels. The radios are hidden but focusable; their labels
+   are the visible choice, and the focused one wears the focus ring. */
+.agent-routes { margin: 14px 0 6px; }
+.agent-routes .agent-pick { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.agent-routes .agent-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.agent-routes .agent-tabs label {
+  padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px;
+  font-size: 14px; color: var(--faint); cursor: pointer; user-select: none;
+}
+.agent-routes .agent-tabs label:hover { color: var(--paper); }
+.agent-routes .agent-panel { display: none; }
+.agent-routes .agent-panel ol { margin: 0; }
+.agent-routes .agent-panel li p { margin: 0 0 6px; }
+.agent-routes .agent-alt, .agent-routes .agent-save { font-size: 14px; margin: 8px 0 0; }
+.agent-routes .agent-alt label { color: var(--amber); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+#agent-claude:checked ~ .agent-tabs label[for="agent-claude"],
+#agent-codex:checked ~ .agent-tabs label[for="agent-codex"],
+#agent-other:checked ~ .agent-tabs label[for="agent-other"] {
+  color: var(--amber); border-color: color-mix(in srgb, var(--amber) 60%, transparent);
+}
+#agent-claude:focus-visible ~ .agent-tabs label[for="agent-claude"],
+#agent-codex:focus-visible ~ .agent-tabs label[for="agent-codex"],
+#agent-other:focus-visible ~ .agent-tabs label[for="agent-other"] { outline: 2px solid var(--amber); outline-offset: 2px; }
+#agent-claude:checked ~ .agent-panel[data-agent="claude"],
+#agent-codex:checked ~ .agent-panel[data-agent="codex"],
+#agent-other:checked ~ .agent-panel[data-agent="other"] { display: block; }

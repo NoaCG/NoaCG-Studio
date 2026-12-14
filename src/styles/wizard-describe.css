@@ -273,24 +273,28 @@
   margin-top: 6px;
 }
 .ai-agent-route-foot { margin: 4px 0 0; }
-/* A labelled command block and its Copy button. `user-select: all` stays, so one click still
+/* The agent picker: three radios, the same choice the Tools page and the docs offer
+   (src/docs/agentRoutes.ts). Only the picked agent's steps render under it. */
+.ai-agent-picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; font-size: 13px; }
+.ai-agent-pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+/* The way to the prompt reads as a link; two classes so `.wz-wizard button` does not win. */
+.hint .ai-agent-alt {
+  padding: 0; border: 0; background: none; font: inherit;
+  color: var(--accent); text-decoration: underline; cursor: pointer;
+}
+/* A command block and its Copy button. `user-select: all` stays, so one click still
    selects both lines for anyone who copies by hand; the button is for everyone else, above all on
    a phone, where a partial selection looks like a whole one until the paste fails. The button
-   sits on the label's row, not over the block, so a line that scrolls sideways on a phone never
+   sits on its own row above the block, so a line that scrolls sideways on a phone never
    runs under it. */
 .ai-agent-cmd-wrap {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   /* Blocks of different line counts sit side by side (Claude Code's is one line, Codex's two):
-     keep both labels on the top row instead of spreading the spare height into it. */
+     keep both Copy buttons on the top row instead of spreading the spare height into it. */
   align-content: start;
   column-gap: 8px;
-}
-.ai-agent-cmd-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-mid);
 }
 .ai-agent-cmd-wrap .ai-agent-cmd { grid-column: 1 / -1; grid-row: 2; }
 /* Two classes, so the wizard's 15px `.wz-wizard button` does not win. */
@@ -319,6 +323,8 @@
   white-space: pre;
   user-select: all;
 }
+/* The prompt is prose, so it wraps instead of scrolling sideways. */
+.ai-agent-cmd.ai-agent-cmd--prose { white-space: pre-wrap; overflow-wrap: break-word; }
 /* Inline commands wear the app's `code.inline` (wizard-and-dialogs.css), not a rule of their own. */
 .ai-agent-pointer { margin: 0 0 8px; }
 

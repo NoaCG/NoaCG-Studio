@@ -424,6 +424,7 @@ export const DEV_SERVER_OUTSIDE_CATALOG = new Set([
   'scripts/whats-new.mjs',
   'scripts/roadmap.mjs',
   'scripts/agent-prompt.mjs',
+  'src/docs/agentRoutes.ts', // the agent steps on /tools and /docs
 ]);
 
 /**

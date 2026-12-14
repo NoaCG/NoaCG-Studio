@@ -14,7 +14,8 @@ import { dataApiPlugin } from './scripts/dataDevPlugin.mjs';
 import { renderLatestHtml, renderUpdatesHtml } from './scripts/whats-new.mjs';
 import { renderNowHtml, renderRoadmapHtml } from './scripts/roadmap.mjs';
 import { renderSiteChrome } from './scripts/site-nav.mjs';
-import { AGENT_PROMPT_MARKER, renderAgentPrompt } from './scripts/agent-prompt.mjs';
+import { CLI_VERSION, renderAgentPrompt } from './scripts/agent-prompt.mjs';
+import { AGENT_ROUTES_MARKER, renderAgentRoutes } from './src/docs/agentRoutes';
 import { SVG_GALLERY_MARKER, contentType, libraryDownload, libraryDownloads, renderSvgGallery } from './scripts/svg-files.mjs';
 import { appCleanUrl } from './scripts/app-clean-url.mjs';
 import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
@@ -52,8 +53,8 @@ const GENERATED: Record<string, () => string> = {
   // The landing's What's new section: the newest update and the roadmap's Now items.
   '<!--whats-new:latest-->': () => renderLatestHtml(),
   '<!--roadmap:now-->': () => renderNowHtml(),
-  // The coding-agent prompt, on Downloads and in the docs (scripts/agent-prompt.mjs).
-  [AGENT_PROMPT_MARKER]: () => renderAgentPrompt(),
+  // One way in for each coding agent, prompt included, on Tools and in the docs (src/docs/agentRoutes.ts).
+  [AGENT_ROUTES_MARKER]: () => renderAgentRoutes(renderAgentPrompt()),
   // The Template Library: every SVG template by package, with its previews (scripts/svg-files.mjs).
   [SVG_GALLERY_MARKER]: () => renderSvgGallery(),
 };
@@ -219,6 +220,9 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __NOACG_BUILD__: JSON.stringify(buildStamp()),
       __NOACG_E2E__: JSON.stringify(e2e),
+      // The reviewed CLI version, so the studio's Create with AI card shows the same paste-in
+      // prompt as the Tools page and the docs (src/docs/agentRoutes.ts).
+      __NOACG_CLI_VERSION__: JSON.stringify(CLI_VERSION),
     },
     // renderApiPlugin mounts the real api/render handlers on the dev server, so the cloud
     // render loop runs fully offline (local Remotion executor) during development.
