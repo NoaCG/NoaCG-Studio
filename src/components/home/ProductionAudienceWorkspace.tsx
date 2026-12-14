@@ -52,7 +52,7 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
-import { approvedAnswers, stageAnswerStrip, stageAnswerWall, staleStrips, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
+import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -976,6 +976,10 @@ export default function ProductionAudienceWorkspace({
   /** The reading before the latest, and each held cue's last rewrite tried (#3448, `staleStrips`). */
   const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
   const stripTried = useRef(new Map<string, string>());
+  const wallTried = useRef(new Map<string, string>());
+  /** The rounds as last read, and the revision each question's cues were last emptied for (#3499). */
+  const lastRounds = useRef<readonly AudienceRound[] | null>(null);
+  const clearFollowed = useRef(new Map<string, number>());
   const [filter, setFilter] = useState<'inbox' | 'approved' | 'shortlist' | 'all'>('inbox');
   /** Which question's messages the list shows: all, none, one question (`q:<id>`) or the
    *  questions no longer in the list. */
@@ -1152,6 +1156,7 @@ export default function ProductionAudienceWorkspace({
     // Another provider (a production just published) starts its readings afresh.
     readRows.current = false;
     lastReading.current = null;
+    lastRounds.current = null;
     const refresh = () => {
       void backend.list().then(
         (list) => {
@@ -1437,7 +1442,8 @@ export default function ProductionAudienceWorkspace({
     setArmedClear(null);
     setBusy(true);
     try {
-      await backend.clearResults(q.id);
+      const cleared = await backend.clearResults(q.id);
+      if (cleared) clearFollowed.current.set(q.id, cleared.revision);
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
@@ -1532,32 +1538,6 @@ export default function ProductionAudienceWorkspace({
   };
   const stripQueue = useRef<Promise<unknown>>(Promise.resolve());
 
-  /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
-   *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
-   *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
-  useEffect(() => {
-    if (!readRows.current) return;
-    const before = lastReading.current;
-    lastReading.current = rows;
-    const current = loadShows().find((x) => x.id === show.id) ?? show;
-    // Each change is tried once: a cue the rewrite cannot clear (a bound field, a graphic that no
-    // longer takes messages) says so once rather than on every reading.
-    // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
-    // new attempt.
-    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys())).filter((s) => {
-      if (stripTried.current.get(s.questionId) === s.key) return false;
-      stripTried.current.set(s.questionId, s.key);
-      return true;
-    });
-    if (!stale.length) return;
-    void Promise.all(stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`))).then((said) => {
-      const words = said.filter(Boolean).join(' ');
-      if (words) setNote(words);
-    });
-    // Only a new reading runs it; the rewrite reads everything else when its turn comes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
-
   /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
   const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
     try {
@@ -1614,6 +1594,72 @@ export default function ProductionAudienceWorkspace({
     wallQueue.current = next.catch(() => null);
     return next;
   };
+
+  /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
+   *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
+   *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
+  useEffect(() => {
+    if (!readRows.current) return;
+    const before = lastReading.current;
+    lastReading.current = rows;
+    const current = loadShows().find((x) => x.id === show.id) ?? show;
+    // Each change is tried once: a cue the rewrite cannot clear (a bound field, a graphic that no
+    // longer takes messages) says so once rather than on every reading.
+    // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
+    // new attempt.
+    const typing = new Set(editTimers.current.keys());
+    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), typing).filter((s) => {
+      if (stripTried.current.get(s.questionId) === s.key) return false;
+      stripTried.current.set(s.questionId, s.key);
+      return true;
+    });
+    // The wall written from the answer's round follows the same way (#3499; `staleWalls`).
+    const walls = staleWalls(current, before, rows, (r) => broadcastValues(r), typing).filter((w) => {
+      if (wallTried.current.get(w.questionId) === w.key) return false;
+      wallTried.current.set(w.questionId, w.key);
+      return true;
+    });
+    if (!stale.length && !walls.length) return;
+    void Promise.all([
+      ...stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`)),
+      ...walls.map((w) => rewriteWall(w.questionId).catch((err: Error) => `The answer wall was not written: ${err.message}`)),
+    ]).then((said) => {
+      const words = said.filter(Boolean).join(' ');
+      if (words) setNote(words);
+    });
+    // Only a new reading runs it; the rewrite reads everything else when its turn comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  /** A Clear made elsewhere arrives as the round's revision moving on: that question's lower third
+   *  and wall are emptied as this page's own Clear empties them (#3499; `clearedQuestions`). */
+  useEffect(() => {
+    const before = lastRounds.current;
+    lastRounds.current = rounds;
+    const current = loadShows().find((x) => x.id === show.id) ?? show;
+    const due = clearedQuestions(before, rounds).filter((c) => {
+      if ((clearFollowed.current.get(c.questionId) ?? 0) >= c.revision) return false;
+      clearFollowed.current.set(c.questionId, c.revision);
+      return true;
+    });
+    if (!due.length) return;
+    void Promise.all(
+      due.flatMap((c) => {
+        // A lower third holding an answer of another count of the question keeps it.
+        const held = stripAnswerId(current, c.questionId);
+        const heldRound = held ? rows.find((r) => r.id === held)?.roundId : undefined;
+        return [
+          held && (!heldRound || heldRound === c.roundId) ? rewriteStrip(c.questionId, null).catch((err: Error) => `The lower third was not written: ${err.message}`) : null,
+          wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
+        ];
+      }),
+    ).then((said) => {
+      const words = said.filter(Boolean).join(' ');
+      if (words) setNote(words);
+    });
+    // Only a new reading of the rounds runs it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rounds]);
 
   /** "Add answer wall to rundown": every approved answer, one card each. The first press asks
    *  where (the production's answer walls, or the catalog's); the pick is remembered. */
