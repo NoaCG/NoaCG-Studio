@@ -15,7 +15,7 @@ let clientPromise: Promise<SupabaseClient | null> | null = null;
  * chip amber with nothing able to run behind it (#2090). It is past the minute after which the chip
  * turns amber, so a save that is merely slow keeps its chance to land.
  */
-const NO_ANSWER_MS = 75_000;
+export const NO_ANSWER_MS = 75_000;
 /** The answer waits on the body going out, so a request gets the time to send it on the slowest
  *  link worth waiting for, about 256 kbit/s. */
 const SEND_BYTES_PER_MS = 32;
