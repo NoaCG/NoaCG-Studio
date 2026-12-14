@@ -43,6 +43,20 @@ test('inline runtime meets the same network and frame safety checks as the JavaS
   assert.ok(publishGate(fixture(runtime + 'const source="https://example.com/asset";'), true).errors.some(e => e.rule === 'external-dependency'));
 });
 
+test('a link that is a text field default is content, while a load from the network still fails (#3431)', () => {
+  const link = 'https://example.org/j/abc';
+  const withDefault = (fields, extra = '') => ({ ...fixture(), html: `<div id="f0"></div><script>window.SPXGCTemplateDefinition=${JSON.stringify({ description: 'Join', DataFields: fields })};${runtime}${extra}</script>` });
+  const join = withDefault([{ field: 'f0', ftype: 'textfield', title: 'Join link', value: link }, { field: 'f1', ftype: 'textarea', title: 'Note', value: `Scan or open ${link}` }]);
+  const finding = t => [...publishGate(t, true).errors, ...validateTemplate(t).warnings].filter(e => e.rule === 'external-dependency');
+  assert.deepEqual(finding(join), []);
+  assert.equal(publishGate(join, true).ok, true);
+  const image = { ...join, html: join.html + `<img src="https://example.org/photo.png">` };
+  assert.ok(publishGate(image, true).errors.some(e => e.rule === 'external-dependency' && e.message.includes('photo.png')));
+  // The same address loaded by code, or a file field pointing at the network, still counts.
+  assert.ok(finding(withDefault([{ field: 'f0', ftype: 'textfield', title: 'Join link', value: link }], `const s="${link}";`)).length > 0);
+  assert.ok(finding(withDefault([{ field: 'f0', ftype: 'filelist', title: 'Photo', value: 'https://example.org/p.png' }])).length > 0);
+});
+
 test('inline code is counted once against the unchanged UTF-8 512 KB budget', () => {
   const template = fixture();
   const bytes = new TextEncoder().encode(template.html + template.css + template.js).length;

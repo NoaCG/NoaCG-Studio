@@ -130,6 +130,32 @@ export function parseDefinition(html: string): ParsedDefinition | null {
   return null;
 }
 
+/** Field types whose value is text the graphic shows or encodes, never something it loads. */
+const TEXT_FTYPES = new Set(['textfield', 'textarea']);
+
+/**
+ * The source with each text field's default value removed from the definition literal (#3431).
+ * A link typed into a text field is content (a join card encodes it as a QR code), so the
+ * share screen's URL scan must not read it as a network dependency. Only the exact quoted
+ * default inside the definition goes; the same address anywhere else in the code still counts.
+ */
+export function withoutTextDefaults(source: string): string {
+  let out = source;
+  for (const literal of extractObjectLiterals(source)) {
+    const obj = evalObjectLiteral(literal);
+    if (!obj) continue;
+    let stripped = literal;
+    for (const field of fromDefinitionObject(obj).fields) {
+      if (!TEXT_FTYPES.has(field.ftype) || !field.value) continue;
+      for (const quoted of [JSON.stringify(field.value), `'${field.value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`]) {
+        stripped = stripped.split(quoted).join('""');
+      }
+    }
+    out = out.split(literal).join(stripped);
+  }
+  return out;
+}
+
 /** Serialize settings + fields into a pretty `window.SPXGCTemplateDefinition = {...};` string. */
 export function serializeDefinition(settings: SpxSettings, fields: SpxField[]): string {
   const def: Record<string, unknown> = {
