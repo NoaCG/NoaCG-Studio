@@ -76,7 +76,7 @@ import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
-import { readPublishedInParts, readPublishedOffThread } from './payloadReader';
+import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
 import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
@@ -735,9 +735,8 @@ async function boot(): Promise<void> {
       // copy is megabytes, and commands keep running meanwhile. Otherwise read here, as before.
       const cfg = loadBackendConfig();
       // In parts first (live-publishing G4 section 5): the head, then only what this page lacks. No
-      // current head, or parts missing twice, reads the whole copy as before.
-      const inParts = cfg.url && cfg.anonKey && !OLD_BUILD_FOR_SPECS && !PARTS_OFF_FOR_SPECS ? await readPublishedInParts(cfg.url, cfg.anonKey, outputSlug) : 'whole';
-      const off = inParts !== 'whole' && inParts !== undefined ? inParts : cfg.url && cfg.anonKey ? await readPublishedOffThread(cfg.url, cfg.anonKey, outputSlug) : undefined;
+      // current head, or parts missing twice, reads the whole copy as before; a quiet cloud reads here.
+      const off = cfg.url && cfg.anonKey ? await readPublishedViaWorker(cfg.url, cfg.anonKey, outputSlug, !OLD_BUILD_FOR_SPECS && !PARTS_OFF_FOR_SPECS) : undefined;
       let whole: OutputPayload | null;
       if (off !== undefined) whole = readOutputPayload(off);
       else {
