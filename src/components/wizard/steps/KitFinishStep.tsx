@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { pickedOrDefault } from './pickedOrDefault';
 import MiniPreview from '../MiniPreview';
 import type { SpxTemplate } from '../../../model/types';
 import type { Show } from '../../../model/shows';
@@ -82,7 +83,10 @@ export default function KitFinishStep({
   // A kit usually IS a show, so a NEW production is the default - unlike the single-graphic
   // Finish, which defaults to the most recent one. The exception is the wizard opened FOR a
   // production, where building a second one beside it is not what was asked for.
-  const [dest, setDest] = useState<string>(() =>
+  // Derived until the reader picks, as in FinishStep: the list is re-read while the hub shows,
+  // and a picked production that is deleted meanwhile falls back to this default (#3488).
+  const [picked, setDest] = useState<string | null>(null);
+  const dest = pickedOrDefault(picked, productions, () =>
     defaultProductionId && productions.some((p) => p.id === defaultProductionId)
       ? defaultProductionId
       : 'new',

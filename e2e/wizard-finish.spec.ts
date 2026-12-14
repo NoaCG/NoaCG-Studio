@@ -63,6 +63,59 @@ test('finish: productions are listed newest first and the newest is preselected 
   await expect(pick.locator('option:checked')).toContainText('Newer Show');
 });
 
+/** Make a production in a SECOND tab of the same browser, as a reader coming back to the wizard
+ *  would have, and wait for its write to land so the first tab adopts it. */
+async function makeShowInAnotherTab(page: Page, name: string): Promise<void> {
+  const other = await page.context().newPage();
+  await other.goto('/app');
+  await awaitDurableReady(other);
+  await other.evaluate(async (n) => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed(n);
+    await new Promise((r) => setTimeout(r));
+  }, name);
+  await settleDurableWrites(other);
+  await other.close();
+}
+
+test('finish: a production made in another tab while Finish is open is listed and preselected (#3488)', async ({ page }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Older Show');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await toFinishStep(page);
+  const pick = page.getByTestId('wz-finish-production');
+  await expect(pick.locator('option:checked')).toContainText('Older Show');
+
+  await makeShowInAnotherTab(page, 'Made Elsewhere');
+  await expect(pick.locator('option')).toHaveText([/^Made Elsewhere/, /^Older Show/, /New production/]);
+  await expect(pick.locator('option:checked')).toContainText('Made Elsewhere');
+});
+
+test('finish: a reader\'s own production pick survives another tab making one (#3488)', async ({ page }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    createShowNamed('Older Show');
+    await new Promise((r) => setTimeout(r, 5));
+    createShowNamed('Newer Show');
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await toFinishStep(page);
+  const pick = page.getByTestId('wz-finish-production');
+  await pick.selectOption({ label: 'Older Show (0 graphics)' });
+
+  await makeShowInAnotherTab(page, 'Made Elsewhere');
+  await expect(pick.locator('option').first()).toHaveText(/^Made Elsewhere/);
+  await expect(pick.locator('option:checked')).toContainText('Older Show');
+});
+
 test('finish: the production door saves, pools with a seeded cue, and lands on the production page', async ({ page }) => {
   await toFinishStep(page);
   await page.getByTestId('wz-finish-name').fill('Guest Strap');
