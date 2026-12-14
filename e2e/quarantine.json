@@ -6,11 +6,6 @@
       "since": "2026-12-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49410114430"
-    },
-    "e2e/docs.spec.ts": {
-      "since": "2026-12-14",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49303376347"
     }
   },
   "released": {
@@ -117,6 +112,10 @@
     "e2e/cross-tab.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
+    },
+    "e2e/docs.spec.ts": {
+      "count": 4,
+      "last": "2026-12-14"
     },
     "e2e/editor-arrangement.spec.ts": {
       "count": 5,
