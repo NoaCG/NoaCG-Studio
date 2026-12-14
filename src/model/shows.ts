@@ -164,6 +164,9 @@ export interface MessageReceipt {
   fields: string[];
   /** ISO, when it was prepared. */
   at: string;
+  /** An answer wall only: the answer each card line was written from and the card its words made
+   *  then, in line order, so a rewrite can tell a card the operator retyped (control/answerStaging.ts). */
+  cards?: { id: string; card: string }[];
 }
 
 /** What a timed cue does when its time is up: play its layer off, take the next graphic cue in the
