@@ -245,7 +245,8 @@ export async function stageAnswerStrip(
 // All of a question's approved answers as cards on one full-screen graphic, its one wall cue kept
 // under `wallKey(questionId)`. Written from the approved answers at the press, at most
 // `WALL_MAX`, oldest first; a reject or an anonymise of one of its answers rewrites it from the
-// approved answers then, made on this page or elsewhere (`staleWalls`, `clearedQuestions`). Its fields are titled Heading and Answer cards, titles no
+// approved answers then, made on this page or elsewhere (`staleWalls`, `clearedQuestions`), keeping a
+// card the operator retyped for an answer that did not change (`wallRewrite`). Its fields are titled Heading and Answer cards, titles no
 // vote board, word cloud or message card uses, so none of those ever takes it.
 
 /** The catalog answer walls offered when the production has none (src/templates/audience). */
@@ -266,16 +267,95 @@ export function wallRoundOf(show: Pick<Show, 'cues' | 'resultCues'>, questionId:
   return receipt?.startsWith(prefix) ? receipt.slice(prefix.length) || null : null;
 }
 
+/** A card the wall writes: an answer's on-air values, with the line the operator typed when kept. */
+export interface WallCard extends AnswerAir {
+  /** The answer it is, recorded on the cue's receipt so a later rewrite knows its card. */
+  id?: string;
+  card?: string;
+}
+
+/** The wall's card lines, each with the answer it holds and the card that answer's words made when
+ *  written. From the receipt (`MessageReceipt.cards`) while the lines are in their written places;
+ *  for a wall written before it, or a line added or moved by hand, a line is an answer's only
+ *  when it is that answer's card, now, at `before` or under its real name. */
+function wallCardsOf<R extends ReadAnswer>(
+  show: Pick<Show, 'cues' | 'resultCues'>,
+  questionId: string,
+  round: readonly R[],
+  before: readonly R[] | null,
+  air: (r: R) => AnswerAir,
+): { line: string; id: string | null; wrote: string; known: boolean }[] {
+  const cueId = show.resultCues?.[wallKey(questionId)];
+  const cue = (show.cues ?? []).find((c) => c.id === cueId);
+  const field = cue?.stagedFrom?.fields[1];
+  const text = field ? String(cue?.values?.[field] ?? '') : '';
+  const lines = text ? text.split('\n') : [];
+  const written = cue?.stagedFrom?.cards;
+  const aligned = written && written.length === lines.length ? written : null;
+  // A slot is trusted while its line is its card as written. A retyped line is trusted by its place
+  // only while no line moved: once one line is another slot's card, places say nothing (#3522).
+  const moved = !!aligned && lines.some((line, i) => aligned[i].card !== line && aligned.some((w) => w.card === line));
+  const trusted = (line: string, i: number) => !!aligned && (aligned[i].card === line || (!moved && !aligned.some((w) => w.card === line)));
+  const used = new Set<string>(aligned ? aligned.filter((_, i) => trusted(lines[i], i)).map((w) => w.id) : []);
+  return lines.map((line, i) => {
+    if (aligned && trusted(line, i)) return { line, id: aligned[i].id, wrote: aligned[i].card, known: true };
+    const owner = written?.find((w) => !used.has(w.id) && w.card === line)?.id
+      ?? round.find((r) => {
+        const prev = before?.find((x) => x.id === r.id);
+        // Its card as it airs now or did at `before`, or with its real name (an anonymise not yet on it).
+        const cards = [air(r), ...(prev ? [air(prev)] : [])].flatMap((a) => [a, { ...a, author: r.broadcastAuthor.trim() }]);
+        return !used.has(r.id) && cards.some((a) => wallLines([a]) === line);
+      })?.id;
+    if (owner) used.add(owner);
+    return { line, id: owner ?? null, wrote: line, known: false };
+  });
+}
+
+/** The name a card line ends with (` | name`), or null. */
+const cardName = (line: string): string | null => {
+  const at = line.lastIndexOf(' | ');
+  return at < 0 ? null : line.slice(at + 3).trim();
+};
+
+/** The card an approved answer gets on a rewrite (#3513): the line the wall holds for it when the
+ *  operator retyped it (an emptied line is not a card), its words and name are as written, and the
+ *  line still carries that name; else its card now. So a reworded or anonymised answer is rebuilt,
+ *  a rejected one has none, and a line that may be another answer's is never kept under this one. */
+function wallCardFor(want: AnswerAir & { id: string }, held: { line: string; wrote: string } | undefined): WallCard {
+  const fresh = wallLines([want]);
+  return held && held.line.trim() && held.line !== held.wrote && held.wrote === fresh && cardName(held.line) === cardName(fresh)
+    ? { ...want, card: held.line }
+    : want;
+}
+
+/**
+ * The cards a rewrite of a question's wall writes: the round's approved answers in wall order,
+ * each keeping the line the operator typed on it while the answer is unchanged (#3513). One rule
+ * for this page's own reject, anonymise or edit and for one made elsewhere (`staleWalls`).
+ */
+export function wallRewrite<R extends ReadAnswer>(
+  show: Pick<Show, 'cues' | 'resultCues'>,
+  questionId: string,
+  roundId: string,
+  fresh: readonly R[],
+  before: readonly R[] | null,
+  air: (r: R) => AnswerAir,
+): WallCard[] {
+  const round = fresh.filter((r) => r.roundId === roundId);
+  const held = wallCardsOf(show, questionId, round, before, air);
+  return approvedAnswers(round, roundId).map((r) => wallCardFor({ ...air(r), id: r.id }, held.find((h) => h.id === r.id)));
+}
+
 /**
  * The answer walls a refreshed answer list makes stale (#3499), the wall's half of `staleStrips`:
  * a reject, an anonymise or a rewording made elsewhere reaches this page only as a new reading,
  * so the caller rewrites each wall returned the way its own reject does (`rewriteWall`).
  *
- * Only answers of the round the wall was written from (`wallRoundOf`) count, and only by what the
- * wall SHOWS, so a card the operator retyped by hand is never rewritten by a refresh:
- *  - an answer no longer approved whose card is on the wall: stale;
- *  - an anonymised answer whose card still carries its real name: stale, on any reading;
- *  - an approved answer whose words moved since `before`, its old card on the wall: stale.
+ * Only answers of the round the wall was written from (`wallRoundOf`) with a card on it count:
+ *  - one no longer approved: stale (for a wall that does not record its cards, only when it was
+ *    approved at the last reading, or on the first);
+ *  - an approved one whose card a rewrite would write differently (`wallRewrite`): stale. So a
+ *    reworded or anonymised answer is followed, and a card retyped for an unchanged one is not.
  * A missing answer is left alone (a reading is capped at a page of rows); a clear made elsewhere is
  * `clearedQuestions`. `skip` holds answers this page is about to follow itself.
  */
@@ -287,36 +367,27 @@ export function staleWalls<R extends ReadAnswer>(
   skip: ReadonlySet<string> = new Set(),
 ): { questionId: string; key: string }[] {
   const out: { questionId: string; key: string }[] = [];
-  const card = (a: AnswerAir) => wallLines([a]);
   for (const [key, cueId] of Object.entries(show.resultCues ?? {})) {
     if (!key.endsWith('#wall')) continue;
     const questionId = key.slice(0, -'#wall'.length);
     const roundId = wallRoundOf(show, questionId);
     const cue = (show.cues ?? []).find((c) => c.id === cueId);
-    const cards = cue?.stagedFrom?.fields[1];
-    if (!roundId || !cue || !cards) continue;
-    const shown = new Set(String(cue.values?.[cards] ?? '').split('\n'));
+    if (!roundId || !cue?.stagedFrom?.fields[1]) continue;
+    const round = after.filter((r) => r.roundId === roundId);
     const changed: string[] = [];
-    for (const now of after) {
-      if (now.roundId !== roundId || skip.has(now.id)) continue;
-      const want = air(now);
+    for (const held of wallCardsOf(show, questionId, round, before, air)) {
+      const now = held.id ? round.find((r) => r.id === held.id) : undefined;
+      if (!now || skip.has(now.id)) continue;
       const prev = before?.find((r) => r.id === now.id);
-      const had = prev ? air(prev) : null;
-      const onWall = shown.has(card(want)) || (had !== null && shown.has(card(had)));
       if (now.status !== 'approved') {
-        // Only one that could be on it: approved at the last reading, or the first reading.
-        if (onWall && (!prev || prev.status === 'approved')) changed.push(`${now.id}:${now.status}`);
+        if (held.known || !prev || prev.status === 'approved') changed.push(`${now.id}:${now.status}`);
         continue;
       }
-      const real = now.broadcastAuthor.trim();
-      const bodies = had ? [want.body, had.body] : [want.body];
-      if (now.anonymize && real && real !== want.author && bodies.some((body) => shown.has(card({ body, author: real })))) {
-        changed.push(`${now.id}:anonymous`);
-        continue;
-      }
-      if (had && card(had) !== card(want) && shown.has(card(had)) && !shown.has(card(want))) changed.push(`${now.id}:${card(want)}`);
+      const next = wallCardFor({ ...air(now), id: now.id }, held);
+      const line = next.card ?? wallLines([next]);
+      if (line !== held.line) changed.push(`${now.id}:${line}`);
     }
-    if (changed.length) out.push({ questionId, key: JSON.stringify([cue.stagedFrom?.at, changed]) });
+    if (changed.length) out.push({ questionId, key: JSON.stringify([cue.stagedFrom.at, changed]) });
   }
   return out;
 }
@@ -358,15 +429,15 @@ export function wallFields(fields: readonly Field[]): { heading: string; cards: 
 
 /** The cards as the wall reads them: one `answer | name` line each. A line break in an answer is
  *  a space, and a `|` in a name a `/`, since the wall takes the text after the last `|` as the name. */
-export function wallLines(answers: readonly AnswerAir[]): string {
+export function wallLines(answers: readonly WallCard[]): string {
   return answers
     .slice(0, WALL_MAX)
-    .map((a) => `${a.body.replace(/\s*\n\s*/g, ' ')} | ${a.author.replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ')}`)
+    .map((a) => a.card ?? `${a.body.replace(/\s*\n\s*/g, ' ')} | ${a.author.replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ')}`)
     .join('\n');
 }
 
 /** The values the wall's fields get, or null when the graphic is not one. */
-export function wallValues(fields: readonly Field[], question: string, answers: readonly AnswerAir[]): Record<string, string> | null {
+export function wallValues(fields: readonly Field[], question: string, answers: readonly WallCard[]): Record<string, string> | null {
   const at = wallFields(fields);
   return at ? { [at.heading]: question, [at.cards]: wallLines(answers) } : null;
 }
@@ -393,7 +464,7 @@ export function wallDestinations(show: Pick<Show, 'graphics'>): { graphicId: str
  */
 export async function stageAnswerWall(
   show: Pick<Show, 'id' | 'graphics'>,
-  input: { questionId: string; roundId: string; question: string; answers: readonly AnswerAir[]; label: string; at: string; chosen?: string | null; adopt?: string | null; closeOnly?: boolean },
+  input: { questionId: string; roundId: string; question: string; answers: readonly WallCard[]; label: string; at: string; chosen?: string | null; adopt?: string | null; closeOnly?: boolean },
   deps: Omit<AnswerStagingDeps, 'stage'> & {
     stage: (
       showId: string,
@@ -423,7 +494,10 @@ export async function stageAnswerWall(
     // message, and a Change to another wall empties the cue it leaves (model/shows.ts).
     stagedFrom: (fields) => {
       const at = wallFields(fields);
-      return at ? { candidateId: `${wallKey(input.questionId)}@${input.roundId}`, fields: [at.heading, at.cards], at: input.at } : null;
+      if (!at) return null;
+      const shown = answers.slice(0, WALL_MAX);
+      const cards = shown.every((a) => a.id) ? shown.map((a) => ({ id: a.id as string, card: wallLines([{ body: a.body, author: a.author }]) })) : undefined;
+      return { candidateId: `${wallKey(input.questionId)}@${input.roundId}`, fields: [at.heading, at.cards], at: input.at, ...(cards ? { cards } : {}) };
     },
   });
   deps.setShows(made.shows);

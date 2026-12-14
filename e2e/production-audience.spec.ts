@@ -1906,6 +1906,31 @@ test('a reject or anonymise made elsewhere rewrites the answer wall cue of its r
   await expect(one.getByTestId('audience-note')).toContainText('answer wall cue');
 });
 
+test('a wall card the operator retyped keeps its text when another answer is anonymised elsewhere or rejected here (#3513)', async ({ page }) => {
+  const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Tidied');
+  // The operator tidies Ana's card on the wall cue, as the cue editor writes it.
+  await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
+    const cue = show.cues.find((c: { label: string }) => c.label.startsWith('Answers:'));
+    const cards = cue.stagedFrom.fields[1];
+    updateShowCue(show.id, cue.id, { values: { ...cue.values, [cards]: cue.values[cards].replace('Answer 1 from the desk | Ana', 'Answer 1, tidied | Ana') } });
+    window.dispatchEvent(new Event('spx-data-changed'));
+  });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 1, tidied | Ana');
+
+  // Ben anonymised on another device: his card follows, Ana's keeps the tidied words.
+  await elsewhere('update', await answerId('Answer 2 from the desk'), { anonymize: true });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 1, tidied | Ana\nAnswer 2 from the desk | Anonymous');
+
+  // Ben rejected on this page: his card goes, Ana's still keeps the tidied words.
+  const panel = one.getByTestId('open-answers');
+  await panel.getByTestId('open-answer').filter({ hasText: 'Answer 2 from the desk' }).getByTestId('answer-reject').click();
+  await expect.poll(async () => (await cues()).wall).not.toContain('Answer 2 from the desk');
+  expect((await cues()).wall).toContain('Answer 1, tidied | Ana');
+  expect((await cues()).wall).not.toContain('Answer 1 from the desk');
+});
+
 test('a question cleared elsewhere empties its lower third and answer wall cues, with nothing pressed here (#3499)', async ({ page }) => {
   const { one, cues, elsewhere } = await twoDesksWall(page, 'Two Desks Clear');
   expect(await cues()).toEqual({ strip: expect.stringContaining('Answer 1 from the desk'), wall: expect.stringContaining('Answer 2 from the desk') });
