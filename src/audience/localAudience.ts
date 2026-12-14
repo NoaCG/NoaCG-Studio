@@ -411,12 +411,10 @@ export async function forgetPurgedAudience(purged: ReadonlyArray<{ id: string; u
  *  their delete marks. A store written by a newer build is left as it is. */
 export async function forgetKeptAudience(showIds: readonly string[], unmark: readonly string[] = showIds): Promise<void> {
   const { store, writable, marks } = readInbox();
-  if (writable) {
-    const before = Object.keys(store).length + Object.keys(marks).length;
-    const nextMarks = { ...marks };
+  if (writable && (showIds.some((id) => id in store) || unmark.some((id) => id in marks))) {
     for (const id of showIds) delete store[id];
-    for (const id of unmark) delete nextMarks[id];
-    if (Object.keys(store).length + Object.keys(nextMarks).length !== before) writeInbox(store, nextMarks);
+    for (const id of unmark) delete marks[id];
+    writeInbox(store, marks);
   }
   if (showIds.length === 0) return;
   // The room store is one value for every production, so this write takes the lock every room
