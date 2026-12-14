@@ -11,9 +11,10 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { sceneRows, watchScenes, forgetScene, loadedScenes, EMPTY_WATCH, obsWords } = await import('../src/control/obsSceneRows.ts');
-const { obsEvent, OBS_ARRIVAL_MS, OBS_SHARED_MS, OBS_SEEN_MAX } = await import('../src/output/sceneScope.ts');
+const { obsEvent, scopePayload, OBS_ARRIVAL_MS, OBS_SHARED_MS, OBS_SEEN_MAX } = await import('../src/output/sceneScope.ts');
 const { rememberOutputs, unwatchedOutputs, MAX_EXPECTED_OUTPUTS, NOT_ANSWERING_MS } = await import('../src/control/readiness.ts');
 const { readLiveEntry } = await import('../src/control/livePath.ts');
+const sceneModel = await import('../src/model/obsScenes.ts');
 
 const V = { n: 3, h: 'hhh' };
 const SCENES = [
@@ -43,6 +44,20 @@ function link(id, scene, over = {}) {
 
 const rowsOf = (over = {}) =>
   sceneRows({ scenes: SCENES, peers: [], presence: 'joined', watch: EMPTY_WATCH, expected: [], published: V, now: 100_000, ...over });
+
+test('#3541: a scene link that missed a scene-only publish reads behind on its row; the link and the page digest its scope alike', () => {
+  const { sceneScopeDigest } = sceneModel;
+  const after = { n: 4, h: 'hhh' };
+  const list = [{ id: 'scA', name: 'Gameplay', graphics: ['A1', 'B1'] }, ...SCENES.slice(1)];
+  // What the link reports is the digest of the keys it scoped (output/sceneScope.ts), read off the wire.
+  const held = scopePayload({ graphics: [], cues: [], scenes: SCENES, resolution: { width: 1920, height: 1080 } }, 'scA').keys;
+  const wire = readLiveEntry(link('o1', 'scA', { scene: { id: 'scA', known: true, k: sceneScopeDigest(held) } }));
+  assert.equal(wire.scene.k, sceneScopeDigest(SCENES[0].graphics));
+  const behind = rowsOf({ peers: [wire], published: after, publishedScenes: { v: after, list } }).rows.find((r) => r.id === 'scA');
+  assert.equal(behind.state, 'Behind: showing v3');
+  const current = rowsOf({ peers: [wire], published: after, publishedScenes: { v: after, list: SCENES } }).rows.find((r) => r.id === 'scA');
+  assert.equal(current.state, 'Ready, connected');
+});
 
 test('M3, M4: each load state and the OBS position, in the panel words', () => {
   // Nothing loaded yet: grey, no position.
