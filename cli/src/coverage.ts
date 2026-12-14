@@ -176,8 +176,9 @@ export function sidesOf(fields: SpxTemplate['fields']): [string[], string[]] | n
 /** The brief's stress values keyed by this package's field ids. A brief keys them `f0`, `f1`...
  *  in its type's field order; a package that names its fields so takes them by id, any other by
  *  position among its data fields. A value that describes a test picture (`bright:`, `dark:`) is
- *  never a text: when its place is not an image field, it goes to the next free image field in
- *  field order, or is left out (`homeless`) when none is free (#1435). */
+ *  never a text: when its place is not a picture field, it goes to the next free one in field
+ *  order, or is left out (`homeless`) when none is free (#1435). `imageKeys`: the fields that
+ *  hold pictures. A text that happens to start `Dark:` is read as a picture too. */
 export function mapStress(stress: Record<string, string>, dataKeys: string[], imageKeys: string[] = []): { values: Record<string, string>; unmapped: string[]; homeless: string[] } {
   const values: Record<string, string> = {};
   const unmapped: string[] = [];
@@ -216,7 +217,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
-  const { values: stress, unmapped, homeless } = mapStress(input.stress ?? {}, dataKeys, imageKeys);
+  const { values: stress, unmapped, homeless } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
   if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
 

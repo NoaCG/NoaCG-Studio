@@ -89,20 +89,23 @@ export function stressFile({ brief, descriptors, cellDir }) {
     const byPosition = !field && !isKey(key) && position && !taken.has(position);
     if (byPosition) taken.add(position);
     const target = field ? field.key : byPosition ? position : key;
-    const at = field ?? fields.find((d) => d.key === target);
+    // As coverage reads it: a field of that id, else an `fN` key by position.
+    const n = /^f(\d+)$/.exec(target)?.[1];
+    const at = field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
     // A test picture is never a text: coverage moves it to a free image field (#1435), so the map says so.
     if (at?.kind && at.kind !== 'image' && isPicture(value)) {
-      moving.push([key, value]);
+      moving.push([key, value, at]);
       continue;
     }
     stress[target] = value;
     stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
   }
   const free = fields.filter((d) => d.kind === 'image' && stress[d.key] === undefined);
-  for (const [key, value] of moving) {
-    const to = free.shift();
-    stress[to?.key ?? key] = value;
-    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: null, by: 'no image field', label: null };
+  for (const [key, value, at] of moving) {
+    // No image field free: written on the field it was placed on, which coverage leaves out and names.
+    const to = free.shift() ?? at;
+    stress[to.key] = value;
+    stressMap[key] = { to: to.key, by: to === at ? 'no image field' : 'picture', label: to.label ?? null };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);
