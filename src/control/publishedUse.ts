@@ -16,7 +16,7 @@ export const UNUSED_DAYS = 30;
 export const ON_AIR_WINDOW_MS = DAY_MS;
 
 /** What says a published production was used: the output's heartbeat (`output_seen_at`), the
- *  newest row of its command log, and its last publish. */
+ *  newest row of its command log, and its last publication. */
 export interface UseSignals {
   outputSeenAt?: string | null;
   lastCommandAt?: string | null;
@@ -38,6 +38,23 @@ export function lastUse(signals: UseSignals): string | null {
     if (t !== null && (best === null || t > best)) best = t;
   }
   return best === null ? null : new Date(best).toISOString();
+}
+
+/** A published row this account can read: its id, the output's heartbeat, and when its current
+ *  publication was written. */
+export interface PublishedRow {
+  id: string;
+  outputSeenAt: string | null;
+  publishedAt: string | null;
+}
+
+/** The row as the server answers `id, output_seen_at, ver:published_ver`. The publication's time is
+ *  the stamp's `at` (payloadVersion.ts), which every publish that changes what outputs show writes,
+ *  automatic ones included: the local record's `publishedAt` moves only on a full publish from this
+ *  device, so a production live-published today would otherwise read as unused. */
+export function publishedRowFrom(raw: { id: string; output_seen_at?: string | null; ver?: unknown }): PublishedRow {
+  const at = raw.ver && typeof raw.ver === 'object' ? (raw.ver as { at?: unknown }).at : undefined;
+  return { id: raw.id, outputSeenAt: raw.output_seen_at ?? null, publishedAt: typeof at === 'string' ? at : null };
 }
 
 /** Whole days since `iso`, or null when it is unknown. */

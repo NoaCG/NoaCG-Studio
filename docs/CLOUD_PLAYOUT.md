@@ -1003,8 +1003,10 @@ so the productions list now helps without taking anything down by itself:
 - **Last use.** Each published card says when it was last used: the latest of the output heartbeat
   (`output_seen_at`), the newest operator command in its log (a play, stop, update, step or
   graphic button from a sending page, never a data source's update, a ping or an output report;
-  the log keeps about a week, since every publish prunes older rows) and the production's last
-  publish. With live publishing a saved edit republishes, so editing counts as use. Whether a card
+  the log keeps about a week, since every publish prunes older rows) and the time of its current
+  publication (the stamp's `at` in `published_ver`, read from the server: automatic publishing
+  writes it there and never on the local record). With live publishing a saved edit that changes
+  what outputs show republishes, so editing counts as use. Whether a card
   is published at all is read from the server row, not the local slug: a republish writes the same
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
