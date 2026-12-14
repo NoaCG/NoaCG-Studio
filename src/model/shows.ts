@@ -3265,9 +3265,13 @@ export function stageShowJoin(
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const field = joinLinkField(graphic.template.fields ?? [])!;
     const values: Record<string, string> = { [field]: link };
-    const asks = opts.question ? joinQuestionField(graphic.template.fields ?? []) : null;
-    if (asks) values[asks] = opts.question!;
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
+    // The question goes only into the card's own Join cue: one this press labelled before, its
+    // untouched sample cue, or a new one. A cue the operator prepared and the plan found by its
+    // empty link keeps the question typed into it.
+    const own = !cue || cue.label === JOIN_CUE_LABEL || untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields));
+    const asks = opts.question && own ? joinQuestionField(graphic.template.fields ?? []) : null;
+    if (asks) values[asks] = opts.question!;
     if (cue) {
       cue.values = { ...cue.values, ...values };
       // The cue it fills is the Join cue from now on, found by its label on the next press.

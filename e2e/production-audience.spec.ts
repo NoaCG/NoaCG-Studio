@@ -572,13 +572,28 @@ test('a question and its join link go on one cue: a vote board with a QR layer, 
     }, { id: showId, graphic });
 
   // FROM THE QUESTION: Add results to rundown on the vote board with a QR layer makes one cue with
-  // the question, its options and the production's link, before the question goes live.
+  // the question and its options, before the question goes live. This build offers no link (no
+  // backend), so the press leaves the Join link alone, as Add Join card does.
   await addQuestion(audience, 'choice', 'Who lifts the cup?', ['North', 'South']);
   await addResults(audience, 'Vote with code');
+  const resultCue = async () => (await cuesOn('Vote with code')).filter((c) => c.label.startsWith('Vote —')).map((c) => c.values);
+  await expect.poll(resultCue).toEqual([expect.objectContaining({ Question: 'Who lifts the cup?', Options: 'North | 0\nSouth | 0' })]);
+  expect((await resultCue())[0]['Join link'], 'no link where the page offers none').toBeUndefined();
+  // Published, the press hands the write the link for the join name as stored: the same cue then
+  // carries the question, its options and the link.
   const cupLink = await link('cup-night');
-  await expect
-    .poll(async () => (await cuesOn('Vote with code')).filter((c) => c.label.startsWith('Vote —')).map((c) => c.values))
-    .toEqual([expect.objectContaining({ Question: 'Who lifts the cup?', Options: 'North | 0\nSouth | 0', 'Join link': cupLink })]);
+  await settleDurableWrites(audience);
+  await audience.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { joinPageUrl } = await __noacgImport('/src/control/hostedControl.ts');
+    const { pollFieldMap } = await __noacgImport('/src/control/resultStaging.ts');
+    const show = shows.loadShows().find((s) => s.id === id)!;
+    const questionId = Object.keys(show.resultCues ?? {})[0];
+    const staged = shows.stageShowResult(id, questionId, { valuesFor: (fields) => (pollFieldMap(fields) ? {} : null), label: 'unused', joinLink: joinPageUrl });
+    if (staged.error) throw new Error(staged.error);
+    await new Promise((r) => setTimeout(r));
+  }, showId);
+  await expect.poll(resultCue).toEqual([expect.objectContaining({ Question: 'Who lifts the cup?', Options: 'North | 0\nSouth | 0', 'Join link': cupLink })]);
 
   // A Join card with a Question layer takes the question selected on this page with the link
   // (what Add Join card to rundown writes; the button itself needs the published service).

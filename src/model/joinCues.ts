@@ -32,6 +32,7 @@
 import type { Show } from './shows';
 import { readResultCues } from './resultCues.ts';
 import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './voteFields.ts';
+import { wordCloudFields } from './wordCloud.ts';
 
 type Field = { field: string; title?: string };
 
@@ -55,12 +56,18 @@ function lastTitled(fields: readonly Field[], wanted: readonly string[]): string
   return found;
 }
 
-/** Where a Join card shows a question: its Question field, or null for a card with none and for a
- *  vote board (Question and Options), whose question comes with its result. */
+/** Where a Join card shows a question: its Question field, or null for a card with none, for a
+ *  vote board (Question and Options), whose question comes with its result, for a word cloud
+ *  (Question and Words), whose heading comes with its words, and for a Q&A card (a Name field),
+ *  whose Question is an audience member's message. */
 export function joinQuestionField(fields: readonly Field[]): string | null {
-  if (!joinLinkField(fields) || lastTitled(fields, VOTE_OPTIONS_TITLES)) return null;
+  if (!joinLinkField(fields) || lastTitled(fields, VOTE_OPTIONS_TITLES) || wordCloudFields(fields) || lastTitled(fields, QA_NAME_TITLES)) return null;
   return lastTitled(fields, VOTE_QUESTION_TITLES);
 }
+
+/** The name titles a Q&A card's asker goes by (control/messageStaging.ts NAME_TITLES, which the
+ *  model layer cannot import; scripts/audience-pickers.test.mjs holds the two lists equal). */
+export const QA_NAME_TITLES = ['name', 'author', 'from', 'sender', 'handle', 'asked by'] as const;
 
 export type JoinPlan =
   /** Write the link into this cue of the card. */

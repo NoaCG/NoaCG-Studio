@@ -1763,8 +1763,9 @@ export default function ProductionAudienceWorkspace({
 
   /** The operator's Add results press puts the production's join link into a result cue whose
    *  graphic has a Join link field (a vote board with a QR layer, #3422), read for the join name as
-   *  stored when the write runs. Unpublished there is no join name, and the field is left alone. */
-  const linkForResult = joinPageUrl;
+   *  stored when the write runs. Where this page offers no link (unpublished, or a build with no
+   *  backend), the field is left alone, as Add Join card does. */
+  const linkForResult = live ? joinPageUrl : undefined;
 
   /** Write a question's result through the one staging function (control/resultStaging.ts). */
   const writeResult = (
@@ -2178,7 +2179,7 @@ export default function ProductionAudienceWorkspace({
   const joinCardGraphic = joinCardName ? show.graphics.find((g) => g.id === joinCard) : undefined;
   const joinAsks = selected && joinCardGraphic && joinQuestionField(joinCardGraphic.template.fields ?? []) ? selected.text : null;
   const joinButtonWords = joinAsks
-    ? `Add Join card with “${joinAsks.length > 40 ? `${joinAsks.slice(0, 39)}…` : joinAsks}” to rundown on ${joinCardName}`
+    ? `Add Join card with “${shortQuestion(joinAsks)}” to rundown on ${joinCardName}`
     : joinCardName
       ? `Add Join card to rundown on ${joinCardName}`
       : 'Add Join card to rundown';
@@ -3072,4 +3073,10 @@ function WordPanel({
       {choosing && round && <DesignPicker kind="words" items={clouds} busy={busy} onPick={(on) => onStage(on)} onCancel={() => onChoose(false)} />}
     </>
   );
+}
+
+/** A question short enough for a button, cut by characters so an emoji is never split. */
+function shortQuestion(text: string): string {
+  const chars = Array.from(text);
+  return chars.length > 40 ? `${chars.slice(0, 39).join('')}…` : text;
 }

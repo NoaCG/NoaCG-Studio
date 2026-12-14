@@ -25,8 +25,8 @@ import './lib/tsResolve.mjs';
 const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, catalogLeftover, joinPress } = await import('../src/control/audiencePickers.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
-const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues, joinQuestionField } = await import('../src/model/joinCues.ts');
-const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages } = await import('../src/control/messageStaging.ts');
+const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues, joinQuestionField, QA_NAME_TITLES } = await import('../src/model/joinCues.ts');
+const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages, NAME_TITLES } = await import('../src/control/messageStaging.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
 const graphic = (id, name, fields, extra = {}) => ({ id, name, type: 'x', savedAt: '', template: { name, fields }, ...extra });
@@ -407,6 +407,15 @@ test('#3422: a question and its link on one cue - a vote board with a QR layer, 
     assert.equal(shows.relinkShowJoinCues(asks.id, ['quiz'], 'quiz-2', linkFor('quiz-2')).outcome(), 1);
     assert.deepEqual(values(asked, asks), { f0: 'Who wins?', f1: linkFor('quiz-2') });
 
+    // A cue the operator prepared on the card, found by its empty link, keeps its own question.
+    const prepared = shows.createShowNamed('Prepared night');
+    shows.addGraphicToShow(prepared.id, tpl('Question with code', ASKS));
+    const theirs = shows.loadShows().find((x) => x.id === prepared.id).cues[0].id;
+    shows.updateShowCue(prepared.id, theirs, { label: 'Halftime ask', values: { f0: 'Best goal?', f1: '' } });
+    const onTheirs = shows.stageShowJoin(prepared.id, linkFor('prep'), { question: 'Who wins?' });
+    assert.equal(onTheirs.outcome().cueId, theirs);
+    assert.deepEqual(values(theirs, prepared), { f0: 'Best goal?', f1: linkFor('prep') });
+
     // A PLAIN JOIN CARD: the link only, as before, whatever question is selected.
     const plain = shows.createShowNamed('Plain night');
     shows.addGraphicToShow(plain.id, tpl('House Join Card', JOIN));
@@ -423,6 +432,9 @@ test('#3422: which Join cards show a question, and a result cue is never the Joi
   assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Join link')]), null, 'a vote board: its question comes with its result');
   assert.equal(joinQuestionField(JOIN), null);
   assert.equal(joinQuestionField([f('f0', 'Question')]), null, 'not a Join card');
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Words'), f('f2', 'Join link')]), null, 'a word cloud: its heading comes with its words');
+  assert.equal(joinQuestionField([f('f0', 'Question'), f('f1', 'Asked by'), f('f2', 'Join link')]), null, 'a Q&A card: its Question is a message');
+  assert.deepEqual([...QA_NAME_TITLES], [...NAME_TITLES], 'the model keeps the message name titles');
   // The result cue on a board with a QR layer has no link yet: Add Join card still leaves it alone.
   const show = { graphics: [graphic('b', 'Vote with code', [...VOTE, f('f5', 'Join link')])], cues: [{ id: 'r', sourceId: 'b', label: 'Vote', values: { f5: '' } }], resultCues: { q1: 'r' } };
   assert.deepEqual(planJoinCue(show), { kind: 'add', graphicId: 'b' });
