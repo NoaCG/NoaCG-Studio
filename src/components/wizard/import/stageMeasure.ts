@@ -25,12 +25,32 @@
 import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
-import { SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
+import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
+import { alignWidth, roomsOf, type RoomAlign, type RoomLine } from './stageRoom';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
-import type { SvgOutlineDraft } from './draft';
+import type { SvgFontDraft, SvgOutlineDraft } from './draft';
+import { svgFontCss } from '../../../templates/importedDesign/svgFonts';
+import type { DesignSvg } from '../../../model/wizard';
 import type { FillLayer } from './fieldAutoMap';
+
+/**
+ * THE FACES THE STAGE LAYS ITS TEXT OUT IN: the template's own `@font-face` rules (`svgFontCss`),
+ * so a line is measured in the face and the WEIGHT it airs in. Illustrator names a face
+ * "Archivo-Bold" and states no weight, and the template pins that name to the one weight it
+ * states; a stage without the rule measured that text in a fallback face, and every width, centre
+ * and room read off it was another font's. Served from the app's own `/fonts/` (`base`). A
+ * fetched or uploaded face is left out: it is registered with the document under the same name
+ * when it arrives (`registerAppFont`), and its asset path is not served here.
+ */
+export function stageFontCss(fonts: SvgFontDraft[], base = '/fonts/'): string {
+  const bundled = fonts
+    .filter((f) => f.fontId && !f.customFont)
+    .map((f) => ({ family: f.family, fontId: f.fontId ?? undefined, ...(f.weight !== null ? { weight: f.weight } : {}) }));
+  if (!bundled.length) return '';
+  return svgFontCss({ fonts: bundled } as Pick<DesignSvg, 'fonts'> as DesignSvg).replace(/url\("fonts\//g, `url("${base}`);
+}
 
 /** Is this marker one of the file's TEXT layers? The one place that answers it, because three
  *  rules turn on it and a fourth spelling of it is how the offered set and the committed set
@@ -603,7 +623,7 @@ export function panelOfEachLine(
  * alignment control needs - the alignment READ OFF THE DRAWING (kept apart from `align`, which
  * the row swaps a declared answer into) and the nudge the file recorded.
  */
-export type BoxFit = Pick<PreviewBoxOverlay, 'box' | 'insetX' | 'insetY'> & {
+export type BoxFit = Pick<PreviewBoxOverlay, 'box' | 'insetX' | 'insetY' | 'room'> & {
   /** How the designer aligned the block, in the reader's words. The grid's "read from your
    *  drawing" answer, and the one the runtime derives when nobody declares otherwise. The
    *  overlay's own `align` is this or the row's declared answer (`alignOf`). */
@@ -666,8 +686,8 @@ function ownBandOf(
   own: DOMRect,
   box: { x: number; y: number; width: number; height: number },
   centred: boolean,
-): { top: number; bottom: number } {
-  const band = { top: box.y, bottom: box.y + box.height };
+): { top: number; bottom: number; trimmed: boolean } {
+  const band = { top: box.y, bottom: box.y + box.height, trimmed: false };
   const root = boxEl.ownerSVGElement;
   const toText = textEl.getScreenCTM();
   if (!root || !toText) return band;
@@ -694,16 +714,24 @@ function ownBandOf(
       if (!above || at.y + at.height > above.edge) above = { edge: at.y + at.height, text };
     }
   }
-  if (below && !below.text && below.edge < band.bottom) band.bottom = below.edge;
+  if (below && !below.text && below.edge < band.bottom) {
+    band.bottom = below.edge;
+    band.trimmed = true;
+  }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
   return band;
 }
 
-export function boxFitOf(
-  stage: HTMLElement,
-  textId: string,
-  boxId: string,
-): BoxFit | null {
+/** What `boxFitOf` measures before the room: the fit as the drawing gives it, the line as the
+ *  room port needs it, and the old mirrored vertical margin `growCapOf` counts lines in. */
+interface FitParts {
+  fit: Omit<BoxFit, 'room' | 'insetX' | 'insetY'>;
+  line: RoomLine;
+  own: DOMRect;
+  mirrorInsetY: number;
+}
+
+function fitParts(stage: HTMLElement, textId: string, boxId: string): FitParts | null {
   const textEl = markerEl(stage, textId) as SVGGraphicsElement | null;
   const boxEl = markerEl(stage, boxId) as SVGGraphicsElement | null;
   if (!textEl?.getBBox || !textEl.getScreenCTM || !boxEl?.getBBox || !boxEl.getScreenCTM) return null;
@@ -738,35 +766,121 @@ export function boxFitOf(
   // The block's own height stands in where the file styles the type some other way, which is the
   // runtime's own fallback.
   const type = parseFloat(getComputedStyle(textEl).fontSize) || own.height;
+  // HELD OUTRIGHT, or only sat on (`svgFitPanel`'s loose test, `svgFitLoose`): a line hanging
+  // over its bar's edge counts text sitting on the bar the same way as furniture, and keeps the
+  // height it was drawn at.
+  const r = textEl.getBoundingClientRect();
+  const b = boxEl.getBoundingClientRect();
+  const trim = emTrim(textEl);
+  const loose = !(b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + trim + 1 && b.bottom >= r.bottom - trim - 1
+    && b.width * b.height > r.width * r.height);
+  // The runtime's own words for the alignment, and where the line grows from sideways: a
+  // centred line snaps to the box's middle when it was drawn there, an end line grows from its
+  // drawn right edge, a start line from where it stands (`svgAlignOf`).
+  const word = { left: 'start', centred: 'middle', right: 'end' } as const;
+  const h = word[align.h];
+  const anchor = h === 'end' ? own.x + own.width : h === 'middle' ? (align.h === placed ? boxCx : cx) : null;
+  const local = { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
+  const roomAlign: RoomAlign = {
+    h,
+    v: align.v,
+    box: local,
+    band,
+    anchor,
+    width: alignWidth(h, anchor, local, own, type, svgFitValueOf(textEl)),
+    boxCy: loose ? cy : boxCy,
+    loose,
+  };
   /** The margin kept on one axis: the tighter of the two gaps, and no wider than the typographic
    *  one where that axis is centring rather than margin. `cap` is null on an axis where the gap
    *  really is a margin, and the mirror is the whole answer. */
   const keep = (before: number, after: number, cap: number | null) =>
     Math.max(0, cap === null ? Math.min(before, after) : Math.min(before, after, cap));
   return {
-    box,
-    insetX: keep(
-      own.x - box.x,
-      box.x + box.width - (own.x + own.width),
-      // A centred line of words keeps half its type; a centred figure only its own bearings.
-      align.h === 'centred' ? (isSvgFigure(textEl.textContent ?? '') ? 0 : type * 0.5) : null,
-    ),
-    insetY: keep(
+    fit: {
+      box,
+      drawn: align,
+      // The runtime's own two rules: sideways there is a snap only for a line both DRAWN and read
+      // as centred (a stated middle composed elsewhere stays where it was drawn), and downwards
+      // for any middle line. On the owner's board: 41 px to the left and 12 px up, in the line's
+      // own frame.
+      nudge: {
+        x: align.h === 'centred' && placed === 'centred' ? cx - boxCx : 0,
+        y: align.v === 'middle' ? cy - boxCy : 0,
+      },
+      type,
+    },
+    line: { el: textEl, boxEl, align: roomAlign },
+    own,
+    mirrorInsetY: keep(
       own.y - band.top,
       band.bottom - (own.y + own.height),
       align.v === 'top' ? null : (type * SVG_LINE_HEIGHT) / 2,
     ),
-    drawn: align,
-    // The runtime's own two rules: sideways there is a snap only for a line both DRAWN and read
-    // as centred (a stated middle composed elsewhere stays where it was drawn), and downwards
-    // for any middle line. On the owner's board: 41 px to the left and 12 px up, in the line's
-    // own frame.
-    nudge: {
-      x: align.h === 'centred' && placed === 'centred' ? cx - boxCx : 0,
-      y: align.v === 'middle' ? cy - boxCy : 0,
-    },
-    type,
   };
+}
+
+/** The drawn text of a line as the runtime reads it (`svgFitValue`): a block's lines joined by
+ *  a space, since `textContent` runs them together. */
+function svgFitValueOf(el: Element): string {
+  const kids = [...el.children];
+  if (kids.length && kids[0].hasAttribute(SVG_WRAPPED_LINE_ATTR)) return kids.map((k) => k.textContent ?? '').join(' ');
+  return el.textContent ?? '';
+}
+
+/**
+ * THE ROOM ROUND EACH LINE, AND HOW IT WAS ALIGNED, for every line and the box it is measured in.
+ *
+ * The room is the runtime's own (`roomsOf`, the port of `measureSvgRoom`), so the inside the
+ * preview draws is the room the graphic airs with: it stops at a neighbour, keeps the gap to a
+ * line drawn under it, and so on. `insetX` and `insetY` are the margin that room leaves on the
+ * side a longer value fills, and `room` is the rectangle itself. `boundIds` are every bound line
+ * (what the runtime walks), and `skip` names layers the built graphic will not draw.
+ */
+export function boxFitsOf(
+  stage: HTMLElement,
+  pairs: [string, string][],
+  boundIds: string[],
+  skip: (o: Element) => boolean = () => false,
+): Record<string, BoxFit> {
+  const parts = new Map<string, FitParts>();
+  for (const [lineId, boxId] of pairs) {
+    const p = fitParts(stage, lineId, boxId);
+    if (p) parts.set(lineId, p);
+  }
+  const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el);
+  const rooms = roomsOf(stage, [...parts.values()].map((p) => p.line), bound, skip);
+  const out: Record<string, BoxFit> = {};
+  for (const [lineId, p] of parts) {
+    const room = rooms.get(p.line.el);
+    if (!room) continue;
+    const { h, v, box, band, anchor, boxCy } = p.line.align;
+    const own = p.own;
+    const W = room.width;
+    const H = room.height;
+    // The margin left between the room's far end and the box, on the side a longer value fills.
+    const insetX = h === 'middle' ? Math.min(anchor! - box.left, box.right - anchor!) - W / 2
+      : h === 'end' ? (anchor ?? own.x + own.width) - box.left - W
+      : box.right - (anchor ?? own.x) - W;
+    const insetY = v === 'middle' ? Math.min(boxCy - band.top, band.bottom - boxCy) - H / 2
+      : v === 'bottom' ? room.top + own.height - H - band.top
+      : band.bottom - (room.top + H);
+    const ax = anchor ?? own.x;
+    const x = h === 'middle' ? ax - W / 2 : h === 'end' ? ax - W : ax;
+    const y = v === 'middle' ? boxCy - H / 2 : v === 'bottom' ? room.top + own.height - H : room.top;
+    out[lineId] = {
+      ...p.fit,
+      insetX: Math.max(0, insetX),
+      insetY: Math.max(0, insetY),
+      room: { x, y, width: W, height: H },
+    };
+  }
+  return out;
+}
+
+/** One line's fit, with no other line to share a gap with. */
+export function boxFitOf(stage: HTMLElement, textId: string, boxId: string, boundIds: string[] = [textId]): BoxFit | null {
+  return boxFitsOf(stage, [[textId, boxId]], boundIds)[textId] ?? null;
 }
 
 /**
@@ -879,15 +993,16 @@ export function growCapOf(
     }
     const lines = lineIds
       .map((id) => {
-        const fit = boxFitOf(stage, id, boxId);
+        const parts = fitParts(stage, id, boxId);
         const el = markerEl(stage, id) as SVGGraphicsElement | null;
         const m = el?.getScreenCTM?.();
-        if (!fit || !m) return null;
+        if (!parts || !m) return null;
+        const fit = parts.fit;
         // The line's own units into this stage's px, so the count is arithmetic on one scale.
         const k = Math.hypot(m.a, m.b) || 1;
         return {
           line: fit.type * SVG_LINE_HEIGHT * k,
-          inside: Math.max(0, (fit.box.height - 2 * fit.insetY) * k),
+          inside: Math.max(0, (fit.box.height - 2 * parts.mirrorInsetY) * k),
         };
       })
       .filter((l): l is { line: number; inside: number } => !!l);

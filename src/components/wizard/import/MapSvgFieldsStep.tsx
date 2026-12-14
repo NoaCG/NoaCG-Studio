@@ -50,7 +50,8 @@ import {
   alignOf,
   nudgeOffered,
   nudgeWords,
-  boxFitOf,
+  boxFitsOf,
+  stageFontCss,
   capClamped,
   capLines,
   growCapOf,
@@ -428,6 +429,11 @@ export default function MapSvgFieldsStep({
     ...draft.svgOutlines.filter((f) => f.box).map((f) => f.candidateId),
   ].join('|');
   const allMarkerIds = useMemo(() => (allLineKey ? allLineKey.split('|') : []), [allLineKey]);
+  // The rows the built graphic will not draw at all (`takenOff`): they bound no other line's room.
+  const goneKey = draft.svgFields
+    .filter((f) => takenOff(f, pollDrivenLayers(draft.svgBehaviour)))
+    .map((f) => f.candidateId)
+    .join('|');
   const placedLines = useMemo(
     () => draft.designFields.map((f) => ({ x: f.x, y: f.y, fontSize: f.fontSize ?? 0 })),
     [draft.designFields],
@@ -456,6 +462,8 @@ export default function MapSvgFieldsStep({
     fonts.addEventListener('loadingdone', landed);
     return () => fonts.removeEventListener('loadingdone', landed);
   }, []);
+  // The faces the graphic ships, so the stage measures its text in them (`stageFontCss`).
+  const stageFaces = useMemo(() => stageFontCss(draft.svgFonts), [draft.svgFonts]);
   const fontKey = `${draft.svgFonts
     .map((f) => `${f.family}:${f.customFont?.asset.path ?? f.fontId ?? ''}`)
     .join('|')}#${fontsLanded}`;
@@ -526,6 +534,9 @@ export default function MapSvgFieldsStep({
   /** Text row -> its box, the room round it and the alignment it was drawn with, all in the
    *  LINE's own units (`boxFitOf`). What the preview overlay draws while that row is hovered. */
   const [boxFits, setBoxFits] = useState<Record<string, BoxFit>>({});
+  /** Text row -> the box its room is measured in: the holder the runtime measures in, which may
+   *  be the backplate the checklist does not group by. */
+  const [roomBoxOfRow, setRoomBoxOfRow] = useState<Record<string, string>>({});
   /** Text rows whose room holds a second line (`lineCanWrap`): the rows where "wraps" and "one
    *  line" paint different things, and so the only rows offered that choice. */
   const [wrapRoom, setWrapRoom] = useState<Set<string>>(new Set());
@@ -540,6 +551,7 @@ export default function MapSvgFieldsStep({
       setBoxOfRow({});
       setBoxLooks({});
       setBoxFits({});
+      setRoomBoxOfRow({});
       setWrapRoom(new Set());
       return;
     }
@@ -558,16 +570,20 @@ export default function MapSvgFieldsStep({
       if (!svg.shapes.some((sh) => sh.id === boxId)) looks[boxId] = { fill: 'transparent', name: 'Text box' };
     }
     setBoxLooks(looks);
-    const fits: Record<string, BoxFit> = {};
-    for (const [lineId, boxId] of Object.entries(grouped)) {
-      const fit = boxFitOf(stage, lineId, boxId);
-      if (fit) fits[lineId] = fit;
-    }
-    setBoxFits(fits);
+    // THE ROOM IS MEASURED IN THE BOX THE RUNTIME MEASURES IN - the holder, a full-frame
+    // backplate included - so what the preview draws while a row is hovered is what airs, even
+    // where the checklist heads that row "On the artwork".
+    const gone = new Set(goneKey ? goneKey.split('|') : []);
+    const skip = (o: Element) => {
+      const id = o.closest(`[${SVG_CANDIDATE_ATTR}]`)?.getAttribute(SVG_CANDIDATE_ATTR);
+      return !!id && gone.has(id);
+    };
+    setRoomBoxOfRow(holders);
+    setBoxFits(boxFitsOf(stage, Object.entries(holders), boundMarkerIds, skip));
     // Asked with the line's HOLDER, a backplate included: that is the room the runtime wraps into,
     // even though the checklist does not group by a backplate.
     setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds))));
-  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup]);
+  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup, goneKey]);
 
   // ── WHERE EVERY LAYER SITS, FOR THE UNMATCHED COUNT (fieldAutoMap.ts, `isPlate`) ──
   // The notice says how many layers nothing is using, and without geometry it counts the board's
@@ -617,7 +633,7 @@ export default function MapSvgFieldsStep({
   // so the overlay is re-sent when the grid is clicked and not while the reader types.
   const hoveredAlign = pointedId ? draft.svgFields.find((f) => f.candidateId === pointedId)?.align : undefined;
   useEffect(() => {
-    const boxId = pointedId && !boxFor ? boxOfRow[pointedId] : undefined;
+    const boxId = pointedId && !boxFor ? roomBoxOfRow[pointedId] : undefined;
     const fit = pointedId ? boxFits[pointedId] : undefined;
     onBoxOverlay(
       boxId && fit
@@ -626,11 +642,12 @@ export default function MapSvgFieldsStep({
             box: fit.box,
             insetX: fit.insetX,
             insetY: fit.insetY,
+            room: fit.room,
             align: alignOf(hoveredAlign, fit),
           }
         : null,
     );
-  }, [pointedId, boxOfRow, boxFits, onBoxOverlay, hoveredAlign, boxFor]);
+  }, [pointedId, roomBoxOfRow, boxFits, onBoxOverlay, hoveredAlign, boxFor]);
   useEffect(() => () => onBoxOverlay(null), [onBoxOverlay]);
 
   // ── GROWTH IS CHOSEN PER BOX (docs/TEXT_BOX_BINDING.md, rung 4) ──
@@ -1284,6 +1301,7 @@ export default function MapSvgFieldsStep({
           exact: k is 1, with no rounding from a fitted-down box. Hidden from assistive tech
           and untabbable; nothing here is for reading. */}
       <div className="map-svg-measure" aria-hidden="true">
+        {stageFaces && <style>{stageFaces}</style>}
         <div
           className="map-svg-stage"
           ref={stageRef}
