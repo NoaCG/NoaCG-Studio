@@ -530,7 +530,14 @@ test("a graphic set to Finnish on its control page stages its result line in Fin
   await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
   const library = (id: string) =>
     page.evaluate(async (gid) => (await __noacgImport('/src/model/library.ts')).graphicById(gid)?.template.html ?? '', id);
-  const id = await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().saved.graphicId as string);
+  const id = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { doc, error } = createGraphic(useTemplateStore.getState().template, { name: 'House Vote' });
+    if (error) throw new Error(error);
+    return doc.id as string;
+  });
+  await settleDurableWrites(page);
   const before = await library(id);
   expect(before).toContain('<html lang="en">');
   await page.goto(`/app#/control/${id}`);
