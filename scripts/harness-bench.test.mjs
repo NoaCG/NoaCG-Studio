@@ -1142,13 +1142,22 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   const logo = read({ stress: { f0: 'E', f1: 'D', f2: 'dark: a leaf' } }, split);
   assert.deepEqual([logo.stress, logo.stressMap.f2], [{ f0: 'E', f1: 'D', f3: 'dark: a leaf' }, { to: 'f3', by: 'picture', label: 'Logo' }]);
   const nowhere = read({ stress: { f2: 'dark: a leaf' } }, split.slice(0, 3));
-  assert.deepEqual([nowhere.stress, nowhere.stressMap.f2], [{ f2: 'dark: a leaf' }, { to: 'f2', by: 'no image field', label: 'Room' }]);
+  assert.deepEqual([nowhere.stress, nowhere.stressMap.f2], [{ f2: 'dark: a leaf' }, { to: 'f2', by: 'no image field', label: null }]);
   // A package that names its own fields: `f2` is its third field, as coverage reads it.
   const named = read({ stress: { f2: 'dark: a leaf' } }, split.map((d, i) => ({ ...d, key: ['event', 'day', 'room', 'logo'][i] })));
   assert.deepEqual([named.stress, named.stressMap.f2.to], [{ logo: 'dark: a leaf' }, 'logo']);
   // A picture kept by position on an image field holds it: a moved one takes the next (review on #3570).
   const two = read({ stress: { f0: 'dark: first', f1: 'bright: second' } }, [{ key: 'name', kind: 'text' }, { key: 'crest', kind: 'image' }, { key: 'badge', kind: 'image' }]);
   assert.deepEqual([two.stressMap.f0.to, two.stress.badge, two.stress.f1], ['badge', 'dark: first', 'bright: second']);
+  // A homeless picture never overwrites a value a label placed on its field.
+  const named3 = [{ key: 'event', label: 'Event', kind: 'text' }, { key: 'day', label: 'Day', kind: 'text' }, { key: 'room', label: 'Room', kind: 'text' }];
+  assert.deepEqual(read({ stress: { Room: 'Hall B', f2: 'dark: a leaf' } }, named3).stress, { room: 'Hall B', f2: 'dark: a leaf' });
+  // Moved pictures fill the image fields in field order, whatever order the brief lists them in.
+  const order = read({ stress: { f1: 'dark: a', f0: 'bright: b' } }, [{ key: 'name', kind: 'text' }, { key: 'day', kind: 'text' }, { key: 'crest', kind: 'image' }, { key: 'badge', kind: 'image' }]);
+  assert.deepEqual([order.stress.crest, order.stress.badge], ['bright: b', 'dark: a']);
+  // The brief's logo is its own key, never a field's: a field named logo stays free for a moved picture.
+  const own = read({ stress: { logo: 'bright: crest', f0: 'dark: x' } }, [{ key: 'name', kind: 'text' }, { key: 'logo', kind: 'image' }]);
+  assert.deepEqual(own.stressMap.f0, { to: 'logo', by: 'picture', label: null });
 });
 
 /** Cells and judge answers for an exam tally: `rows` [{ h, r, pair }] per brief. */

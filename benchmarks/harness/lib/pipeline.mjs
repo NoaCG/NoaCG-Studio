@@ -93,22 +93,25 @@ export function stressFile({ brief, descriptors, cellDir }) {
     const target = field ? field.key : byPosition ? position : key;
     // As coverage reads it: a field of that id, else an `fN` key by position.
     const n = /^f(\d+)$/.exec(target)?.[1];
-    const at = field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
+    // `logo` and `background` are the brief's own, never a field's, as coverage reads them.
+    const own = key === 'logo' || key === 'background';
+    const at = own ? undefined : field ?? fields.find((d) => d.key === target) ?? (n !== undefined ? fields[Number(n)] : undefined);
     // A test picture is never a text: coverage moves it to a free image field (#1435), so the map says so.
     if (at?.kind && at.kind !== 'image' && isPicture(value)) {
-      moving.push([key, value, at]);
+      moving.push([key, value, target, fields.indexOf(at)]);
       continue;
     }
     stress[target] = value;
-    holding.add(at?.key ?? target);
+    if (!own) holding.add(at?.key ?? target);
     stressMap[key] = { to: target, by: field ? 'label' : isKey(key) ? 'key' : byPosition ? 'position' : 'unmapped', label: at?.label ?? null };
   }
   const free = fields.filter((d) => d.kind === 'image' && !holding.has(d.key));
-  for (const [key, value, at] of moving) {
-    // No image field free: written on the field it was placed on, which coverage leaves out and names.
-    const to = free.shift() ?? at;
-    stress[to.key] = value;
-    stressMap[key] = { to: to.key, by: to === at ? 'no image field' : 'picture', label: to.label ?? null };
+  // In field order, as coverage fills them.
+  for (const [key, value, target] of moving.sort((a, b) => a[3] - b[3])) {
+    const to = free.shift();
+    // No image field free: kept under the key it came with, which coverage leaves out and names.
+    stress[to?.key ?? target] = value;
+    stressMap[key] = to ? { to: to.key, by: 'picture', label: to.label ?? null } : { to: target, by: 'no image field', label: null };
   }
   const file = path.join(cellDir, 'stress.json');
   writeFileSync(file, `${JSON.stringify({ ...brief, stress, stressMap }, null, 2)}\n`);
