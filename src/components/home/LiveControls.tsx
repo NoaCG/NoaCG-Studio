@@ -9,6 +9,8 @@ export interface LiveBlockView {
   selected: boolean;
   /** The cue live on its layer, or null off air. */
   cue: string | null;
+  /** A pinned block's own Out (show-control-surfaces AC-3): takes this graphic off, whatever is selected. */
+  out?: { live: boolean; press: () => void };
   actions: Omit<ComponentProps<typeof CueActions>, 'pin' | 'heading'>;
 }
 
@@ -38,7 +40,7 @@ export default function LiveControls({ blocks, onPin, readOnly }: { blocks: Live
           data-graphic={b.graphic}
           data-selected={b.selected || undefined}
         >
-          <CueActions {...b.actions} pin={pin(b)} heading={{ graphic: b.graphic, cue: b.cue }} />
+          <CueActions {...b.actions} pin={pin(b)} heading={{ graphic: b.graphic, cue: b.cue, out: b.out }} />
         </div>
       ))}
     </div>

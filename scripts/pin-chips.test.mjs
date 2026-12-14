@@ -1,0 +1,70 @@
+// guards: src/control/pinChips.ts
+//
+// THE PIN STRIP'S CHIPS (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2, D3): which
+// presses each pinned cue or folder offers, its name and on-air state read from the rundown as it
+// stands, and the greyed chip of a gone target. The presses themselves are the rundown's own paths,
+// proved in e2e/dashboard-operator-walk.spec.ts and e2e/playout-folders.spec.ts.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { pinChips, CUE_GONE, FOLDER_GONE } = await import('../src/control/pinChips.ts');
+
+const cues = [
+  { id: 'sponsor', sourceId: 'g-sponsor', label: 'Sponsor', values: {} },
+  { id: 'clip', sourceId: 'p-clip', label: 'Opener clip', values: {}, source: 'server' },
+  { id: 'osc', sourceId: '', label: 'Lights', values: {}, source: 'osc' },
+];
+const folders = [
+  { id: 'all', name: 'Results', mode: 'together' },
+  { id: 'run', name: 'Clips', mode: 'through' },
+  { id: 'one', name: 'Straps', mode: 'manual' },
+  { id: 'new', name: 'From a newer build', mode: 'carousel' },
+];
+const input = (over = {}) => ({
+  cues,
+  folders,
+  isGraphic: (c) => !c.source,
+  cueOnAir: (c) => c.id === 'sponsor',
+  folderOnAir: (f) => f.id === 'all',
+  playRefusal: () => null,
+  folderRefusal: () => null,
+  ...over,
+});
+const shape = (chips) => chips.map((c) => `${c.kind}:${c.name}|${c.play ? 'play' : ''}|${c.out ? 'out' : ''}|${c.live ? 'live' : ''}|${c.gone ?? ''}|${c.refused ?? ''}`);
+
+test('a graphic cue offers Play and Out; a server or OSC cue offers Play only; in pin order with current names', () => {
+  const chips = pinChips([{ kind: 'cue', id: 'osc' }, { kind: 'cue', id: 'sponsor' }, { kind: 'cue', id: 'clip' }], input());
+  assert.deepEqual(shape(chips), ['cue:Lights|play||||', 'cue:Sponsor|play|out|live||', 'cue:Opener clip|play||||']);
+  assert.deepEqual(chips.map((c) => c.id), ['osc', 'sponsor', 'clip']);
+});
+
+test('All together and Play through folders offer Play and Out; One by one, and a mode this build does not know, Out only', () => {
+  const chips = pinChips(folders.map((f) => ({ kind: 'folder', id: f.id })), input());
+  assert.deepEqual(shape(chips), ['folder:Results|play|out|live||', 'folder:Clips|play|out|||', 'folder:Straps||out|||', 'folder:From a newer build||out|||']);
+});
+
+test('a gone cue or folder is greyed with its reason and offers nothing to send (D3)', () => {
+  const chips = pinChips([{ kind: 'cue', id: 'deleted' }, { kind: 'folder', id: 'removed' }], input());
+  assert.deepEqual(shape(chips), [`cue:${CUE_GONE}||||${CUE_GONE}|`, `folder:${FOLDER_GONE}||||${FOLDER_GONE}|`]);
+  assert.equal(CUE_GONE, 'This cue was deleted');
+});
+
+test('a refused Play is said on the chip, and its Out stays offered', () => {
+  const [chip] = pinChips([{ kind: 'cue', id: 'sponsor' }], input({ playRefusal: () => 'NoaCG Bridge is not connected.' }));
+  assert.equal(chip.refused, 'NoaCG Bridge is not connected.');
+  assert.ok(chip.play && chip.out);
+});
+
+test('a cue and a folder sharing an id resolve each to its own kind', () => {
+  const chips = pinChips([{ kind: 'folder', id: 'sponsor' }, { kind: 'cue', id: 'sponsor' }], input());
+  assert.deepEqual(chips.map((c) => c.name), [FOLDER_GONE, 'Sponsor']);
+});
+
+test('a folder whose Take would be refused says so on its Play; a One by one folder is never asked', () => {
+  const asked = [];
+  const chips = pinChips([{ kind: 'folder', id: 'all' }, { kind: 'folder', id: 'one' }], input({ folderRefusal: (f) => (asked.push(f.id), 'This folder has no cues yet.') }));
+  assert.deepEqual(chips.map((c) => c.refused), ['This folder has no cues yet.', null]);
+  assert.deepEqual(asked, ['all']);
+  assert.ok(chips[0].out, 'its Out stays offered');
+});

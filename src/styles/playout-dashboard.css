@@ -1647,6 +1647,22 @@ span.pd-mv-name { cursor: default; }
   .pd-live-stack button { min-height: 40px; }
 }
 
+/* THE PIN STRIP (home/PinStrip.tsx, show-control-surfaces AC-1/AC-2): compact chips that wrap,
+   each a dot, the name and its own Play and Out. On air reads red like a rundown row; a gone
+   target is greyed and says why in its name. */
+.pd-pin-strip { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+.pd-pin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2, #14161c); max-width: 100%; min-width: 0; }
+.pd-pin-chip.live { border-color: rgba(239, 68, 68, 0.85); background: rgba(239, 68, 68, 0.09); }
+.pd-pin-chip.gone { opacity: 0.55; }
+.pd-pin-dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--text-dim, #9aa1ad); flex: 0 0 auto; }
+.pd-pin-chip.live .pd-pin-dot { background: #ef4444; border-color: #ef4444; }
+.pd-pin-name { font-size: 12.5px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-pin-chip button { font-size: 11.5px; padding: 3px 9px; line-height: 1.2; }
+.pd-live-out { font-size: 11.5px; padding: 3px 10px; }
+@media (max-width: 900px) {
+  .pd-pin-chip button { min-height: 40px; }
+}
+
 /* RESET - the ⚡ block's head, beside Arrange (#2181): the graphic back to its first step, still
    on air. Quiet like Arrange, because it is not a beat of the show. */
 .pd-actions-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
