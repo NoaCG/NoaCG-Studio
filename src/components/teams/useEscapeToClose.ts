@@ -12,14 +12,19 @@
 // one overlay that can actually sit on top: these dialogs ARE `aria-modal`, so the generic test
 // would match themselves and never fire.
 
+// It also asks `useEscapeTurn` (spaceKey.ts), so a dialog opened over another Escape surface (the
+// wizard behind Settings) is the only one that answers.
+
 import { useEffect } from 'react';
+import { useEscapeTurn } from '../spaceKey';
 
 export function useEscapeToClose(close: () => void): void {
+  const myTurn = useEscapeTurn();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.auth-gate')) close();
+      if (e.key === 'Escape' && myTurn() && !document.querySelector('.auth-gate')) close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [close]);
+  }, [close, myTurn]);
 }
