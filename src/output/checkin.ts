@@ -283,15 +283,18 @@ export const FAILED_RETRY_BEATS = 5;
  * whether the beat did a check-in's whole work: true for the new call, and for the old heartbeat on
  * a server without it (there is no session row to keep); false for a miss and for the old heartbeat
  * standing in after a failure, which leaves this page's session row unwritten. The pace below
- * tries again at the normal pace after a false one.
+ * tries again at the normal pace after a false one, and with `retry` (a parked page whose last beat
+ * missed): then the new call is asked again at once, because a parked page's session row would
+ * otherwise go unwritten past 0140's 10 minutes.
  */
-export function createCheckin(io: CheckinIo): () => Promise<boolean> {
+export function createCheckin(io: CheckinIo): (retry?: boolean) => Promise<boolean> {
   /** Beats still to send as the old heartbeat before the new call is tried again. */
   let oldBeats = 0;
   /** Why the old heartbeat stands in: the server has no new call, or the new call failed. */
   let absent = false;
-  return async () => {
+  return async (retry = false) => {
     try {
+      if (retry && !absent) oldBeats = 0;
       if (oldBeats > 0) {
         oldBeats -= 1;
         return (await io.seen()) && absent;
@@ -364,8 +367,9 @@ export interface PaceIo {
   now(): number;
   /** One timer; the answer cancels it. */
   setTimer(ms: number, run: () => void): () => void;
-  /** One beat; resolves whether it did its whole work (`createCheckin`). */
-  beat(): Promise<boolean>;
+  /** One beat; resolves whether it did its whole work (`createCheckin`). `retry`: the last beat
+   *  missed while parked, so the check-in itself is asked again now. */
+  beat(retry: boolean): Promise<boolean>;
   /** Where the last command's time is kept across a reload; this page's sessionStorage when left out. */
   storage?: Kept | null;
   /** The page's last command or load (`keptActivity`); `now()` when left out. */
@@ -399,6 +403,8 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
   let beating = false;
   /** Beat again as soon as the one out ends (a wake that came while it ran). */
   let owed = false;
+  /** The last beat missed while the page was parked. */
+  let missedParked = false;
   const parked = () => io.now() - lastActivity >= parkAfterMs;
   const arm = (ms: number) => {
     if (cancel) cancel();
@@ -423,6 +429,7 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
       settled = true;
       stopCap();
       beating = false;
+      missedParked = !landed && parked();
       if (owed) {
         owed = false;
         run();
@@ -433,7 +440,7 @@ export function createCheckinPace(io: PaceIo): CheckinPace {
     const stopCap = io.setTimer(capMs, () => finish(false));
     let pending: Promise<boolean>;
     try {
-      pending = io.beat();
+      pending = io.beat(missedParked);
     } catch {
       pending = Promise.resolve(false);
     }

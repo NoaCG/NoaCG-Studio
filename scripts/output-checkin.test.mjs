@@ -359,24 +359,39 @@ test('a parked beat that misses, throws or never answers is tried again at the n
   assert.deepEqual(beats.slice(11), [1_500, 1_600, 2_100, 2_200, 2_700, 2_840, 3_340]);
 });
 
-test('a parked output whose check-in fails beats at the normal pace until the check-in is back', async () => {
+test('a parked output whose check-in fails asks the check-in again a normal interval on, so its session row continues', async () => {
   const clock = fakeClock();
   const calls = [];
-  let server = 'ok';
+  const answers = new Map([[1_500, 'failed'], [1_600, 'failed']]);
   const beat = createCheckin({
     info: async () => INFO,
-    checkin: async () => { calls.push(['checkin', clock.now()]); return server; },
+    checkin: async () => { calls.push(['checkin', clock.now()]); return answers.get(clock.now()) || 'ok'; },
     seen: async () => { calls.push(['seen', clock.now()]); return true; },
   });
   createCheckinPace({ ...SHORT, now: clock.now, setTimer: clock.setTimer, beat });
   await clock.advance(1_000);
-  server = 'failed';
   calls.length = 0;
-  await clock.advance(1_200);
-  // The session row is written only by the check-in: from the failure at 1,500 it is tried again
-  // FAILED_RETRY_BEATS normal beats on, never five slow ones.
-  const checkins = calls.filter(([k]) => k === 'checkin').map(([, at]) => at);
-  assert.deepEqual(checkins.slice(0, 2), [1_500, 1_500 + FAILED_RETRY_BEATS * 100]);
+  await clock.advance(1_300);
+  // The session row is written only by the check-in. After the failure at 1,500 (the old heartbeat
+  // stands in) the check-in itself is asked at 1,600, and again at 1,700 after a second failure,
+  // instead of FAILED_RETRY_BEATS beats later; then the slow pace again.
+  assert.deepEqual(calls, [
+    ['checkin', 1_500], ['seen', 1_500],
+    ['checkin', 1_600], ['seen', 1_600],
+    ['checkin', 1_700],
+    ['checkin', 2_200],
+  ]);
+  // Awake, a failure keeps today's spacing: a server in trouble is not asked twice a minute.
+  const awake = fakeClock();
+  const awakeCalls = [];
+  const awakeBeat = createCheckin({
+    info: async () => INFO,
+    checkin: async () => { awakeCalls.push('checkin'); return awake.now() === 200 ? 'failed' : 'ok'; },
+    seen: async () => { awakeCalls.push('seen'); return true; },
+  });
+  createCheckinPace({ ...SHORT, now: awake.now, setTimer: awake.setTimer, beat: awakeBeat });
+  await awake.advance(800);
+  assert.deepEqual(awakeCalls, ['checkin', 'checkin', 'checkin', 'seen', 'seen', 'seen', 'seen', 'seen', 'checkin', 'checkin']);
 });
 
 test('a command during a parked beat beats again as soon as that one ends', async () => {
@@ -446,6 +461,7 @@ test('what counts as a command: what operators, panels and data feeds send, not 
 test('the slow pace, with one missed call, stays inside every 10-minute window that reads the beat', async () => {
   const { QUIET_MINUTES } = await import('./db-push.mjs');
   const { OUTPUT_FRESH_MS, describeOutputHealth } = await import('../src/control/livePath.ts');
+  // A parked beat that misses is asked again, as a check-in, a normal interval later.
   const worstSilence = PARKED_BEAT_MS + BEAT_CAP_MS + NORMAL_BEAT_MS;
   // The quiet window for migrations and the session row (0140) both allow 10 minutes.
   assert.equal(QUIET_MINUTES, 10);
