@@ -70,14 +70,31 @@ test('results: a rating board is offered for a rating only, and a rating is offe
   const show = { graphics: [graphic('p1', 'Results band', VOTE), graphic('p2', 'Rating band', RATING)] };
   const library = [saved('s1', 'Saved rating', RATING), saved('s2', 'Saved vote', VOTE)];
   assert.equal(fitsPicker('results', RATING), false);
-  assert.equal(fitsPicker('results', RATING, true), true);
-  assert.equal(fitsPicker('results', VOTE, true), true);
+  assert.equal(fitsPicker('results', RATING, { kind: 'rating' }), true);
+  assert.equal(fitsPicker('results', VOTE, { kind: 'rating' }), true);
   const vote = pickerItems(show, library, 'results');
   assert.deepEqual(vote.filter((i) => i.group !== 'built-in').map((i) => i.id), ['p1', 's2']);
   assert.equal(vote.some((i) => i.id === 'pl15' || i.id === 'pl16'), false);
-  const rating = pickerItems(show, library, 'results', true);
+  const rating = pickerItems(show, library, 'results', { kind: 'rating' });
   assert.deepEqual(rating.filter((i) => i.group !== 'built-in').map((i) => i.id), ['p1', 'p2', 's1', 's2']);
   assert.deepEqual(rating.filter((i) => i.group === 'built-in').slice(0, 3).map((i) => i.id), ['pl15', 'pl16', 'pl01']);
+});
+
+// A QUIZ (audience-question-types AC-4, D6): its own boards first, then the catalog quiz boards
+// with rows for its options, then every vote board; neither quiz kind is offered for another vote.
+test('results: a quiz is offered its own boards and the catalog quiz boards that fit its options; a vote never is', () => {
+  const QUIZ = [...VOTE, f('f5', 'Correct answer'), f('f6', 'Correct')];
+  const show = { graphics: [graphic('p1', 'Results band', VOTE), graphic('p2', 'Quiz band', QUIZ)] };
+  assert.equal(fitsPicker('results', QUIZ), false);
+  assert.equal(fitsPicker('results', QUIZ, { kind: 'rating' }), false);
+  assert.equal(fitsPicker('results', QUIZ, { kind: 'quiz' }), true);
+  const vote = pickerItems(show, [], 'results');
+  assert.equal(vote.some((i) => /^(pl17|pl18|qz)/.test(i.id) || i.id === 'p2'), false);
+  const built = (n) => pickerItems(show, [], 'results', { kind: 'quiz', options: n }).filter((i) => i.group === 'built-in').map((i) => i.id);
+  assert.deepEqual(built(4).slice(0, 9), ['pl17', 'pl18', 'qz01', 'qz02', 'qz03', 'qz04', 'qz13', 'qz14', 'qz15']);
+  assert.deepEqual(built(3).slice(0, 9), ['pl17', 'pl18', 'qz09', 'qz10', 'qz11', 'qz12', 'qz13', 'qz14', 'qz15']);
+  assert.deepEqual(built(6).slice(0, 3), ['pl17', 'pl18', 'pl01']);
+  assert.deepEqual(pickerItems(show, [], 'results', { kind: 'quiz', options: 4 }).filter((i) => i.group === 'production').map((i) => i.id), ['p1', 'p2']);
 });
 
 // #3426: a card with a Question layer and Option layers takes the vote's fields but draws no

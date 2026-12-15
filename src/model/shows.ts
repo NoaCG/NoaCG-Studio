@@ -40,8 +40,8 @@ import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
 import { addPoolCopy, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
-import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
-import { scrubHiddenWords } from './wordCues';
+import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
+import { scrubAudienceCues } from './quizCues';
 import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
@@ -625,6 +625,9 @@ export interface Show {
    *  question, nor that question on a rating board. ADDITIVE optional, kept off the published
    *  record like `resultTarget`. */
   ratingTarget?: string;
+  /** The graphic a QUIZ's results go on, once chosen (audience-question-types D6), apart from the
+   *  other two for the same reason. ADDITIVE optional, kept off the published record. */
+  quizTarget?: string;
   /** Where a Word question's word cloud goes: the pool graphic id chosen for "Add word cloud to
    *  rundown", remembered like `resultTarget` (control/wordStaging.ts, interaction phase 6 W7).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
@@ -741,7 +744,7 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
     // W11 (interaction phase 6): no write leaves a hidden word on a cue carrying its question's
     // words, whichever writer put it there (a press, a paste of an earlier copy, a duplicate, an
     // edit). A no-op for a production with no hidden words.
-    if (!show.deleted) scrubHiddenWords(show);
+    if (!show.deleted) scrubAudienceCues(show);
     if (show.teamId) writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
     else personal.push(show);
   }
@@ -1382,7 +1385,7 @@ function patchShowChecked(
   const frozen = separateAfterWrite(show, scenes) ?? selectionFrozen(kept, show, undefined, write) ?? typedFrozen(typed, show, undefined, typedWrite) ?? controlFrozen(control, show, undefined, controlWrite);
   if (frozen) return { shows: loadShows(), error: frozen };
   show.updatedAt = at;
-  scrubHiddenWords(show); // W11: this tab's copy too, before the rebased pass decides the stored one
+  scrubAudienceCues(show); // W11: this tab's copy too, before the rebased pass decides the stored one
   if (!rebased || show.teamId || teamShowIds().has(showId)) {
     const edited = draft && show.cues?.find(cue => cue.id === draft.cueId);
     return { shows: visible(), error: saveAll(all, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined) };
@@ -1437,7 +1440,7 @@ function storedPatch(
     if (!again) return null;
     const separatedFresh = separateAfterWrite(fresh, scenesFresh);
     if (separatedFresh) return separatedFresh;
-    scrubHiddenWords(fresh); // W11 uses the stored rule, including after a cross-tab change.
+    scrubAudienceCues(fresh); // W11 uses the stored rule, including after a cross-tab change.
     const frozenFresh = selectionFrozen(keptFresh, fresh, undefined, write) ?? typedFrozen(typedFresh, fresh, undefined, typedWrite) ?? controlFrozen(controlFresh, fresh, undefined, controlWrite);
     if (frozenFresh) return frozenFresh;
     fresh.updatedAt = at;
@@ -3164,8 +3167,24 @@ export function setShowWordHidden(showId: string, questionId: string, key: strin
     const listed = JSON.stringify(next) !== JSON.stringify(before);
     if (listed) show.questions = next;
     // W6, W11: off every cue that carries the question's words, on the record this write lands on.
-    const scrubbed = scrubHiddenWords(show);
+    const scrubbed = scrubAudienceCues(show);
     return listed || scrubbed;
+  }, true);
+}
+
+/**
+ * Reveal a quiz's closed count (`round`), or take the reveal back (null), in ONE rebased write
+ * (audience-question-types AC-3). Taking it back empties the answer from every cue carrying the quiz
+ * in the same write (quizCues.ts); revealing writes no cue: the result press that follows does. A
+ * record write; nothing airs.
+ */
+export function setShowQuizRevealed(showId: string, questionId: string, round: string | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const before = readQuestions(show.questions);
+    const next = setQuizRevealed(before, questionId, round);
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    show.questions = next;
+    return true;
   }, true);
 }
 
@@ -3217,7 +3236,7 @@ export function stageShowResult(
   opts: {
     /** `html`: the graphic's document, passed on the write only (the language a vote's count line is
      *  worded in, #3419); whether a graphic can take the values never depends on it. */
-    valuesFor: (fields: readonly { field: string; title?: string }[], html?: string) => Record<string, string> | null;
+    valuesFor: (fields: readonly { field: string; title?: string }[], html?: string, show?: Show) => Record<string, string> | null;
     label: string;
     chosen?: string | null;
     adopt?: string | null;
@@ -3243,7 +3262,6 @@ export function stageShowResult(
   let plan: ResultPlan | null = null;
   let cueId: string | null = null;
   const newId = uuid();
-  const takes = (fields: readonly { field: string; title?: string }[]) => opts.valuesFor(fields) !== null;
   // Stop's close-only write must reach the stored record even when this tab's copy has no link
   // yet (S13): its first pass then changes nothing but still returns true, so the rebased pass
   // runs and decides. A team production is not rebased (its merge carries the link), so it skips.
@@ -3252,6 +3270,9 @@ export function stageShowResult(
   const { shows, error } = patchShowChecked(showId, (show) => {
     const local = firstPass;
     firstPass = false;
+    // Asked of the record this pass writes: what a graphic can take may depend on it (a quiz's own
+    // question, audience-question-types D3).
+    const takes = (fields: readonly { field: string; title?: string }[]) => opts.valuesFor(fields, undefined, show) !== null;
     const p = planResultCue(show, questionId, takes, opts.chosen, opts.target);
     plan = p;
     cueId = null;
@@ -3262,7 +3283,7 @@ export function stageShowResult(
     }
     if (p.kind === 'choose') return false;
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
-    const values = { ...opts.valuesFor(graphic.template.fields ?? [], graphic.template.html)! };
+    const values = { ...opts.valuesFor(graphic.template.fields ?? [], graphic.template.html, show)! };
     const linkField = opts.joinLink && show.joinSlug ? joinLinkField(graphic.template.fields ?? []) : null;
     if (linkField) values[linkField] = opts.joinLink!(show.joinSlug!);
     // A receipt is a prepared message: refused on a bound field, on the record as stored (rebased).

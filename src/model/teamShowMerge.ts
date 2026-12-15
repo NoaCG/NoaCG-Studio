@@ -40,7 +40,7 @@ import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleFolders } from './showFolders.ts';
 import { freeName } from './poolIdentity.ts';
-import { scrubHiddenWords } from './wordCues.ts';
+import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
 const FIELD_LABEL: Record<string, string> = {
@@ -112,7 +112,7 @@ export function guardMergedCueDrafts(
     const baseline = baselines.get(cue.id);
     return checkedIds.has(cue.id) && baseline ? overlayCueText(cue, baseline) : { ...cue };
   }) };
-  scrubHiddenWords(fallback);
+  scrubAudienceCues(fallback);
   const fallbackById = new Map(fallback.cues.map(cue => [cue.id, cue]));
   let refused = false;
   doc.cues = doc.cues.map(cue => {
@@ -383,7 +383,7 @@ export function mergeTeamShow(
   // list hides, whichever side hid it.
   // The three-way merge can reuse input cues. Keep the returned server baseline intact.
   if (merged.cues) merged.cues = merged.cues.map(cue => ({ ...cue }));
-  scrubHiddenWords(merged);
+  scrubAudienceCues(merged);
   const dropped = dropBindingsOnPreparedFields(doc as unknown as Show);
   if ((dropBindingsOnStoppedReaders(doc as unknown as Show) || dropped) && !lost.includes(FIELD_LABEL.bindings)) {
     lost.push(FIELD_LABEL.bindings);
