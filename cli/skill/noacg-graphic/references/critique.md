@@ -1,12 +1,6 @@
-# Critique and improve (OPT-IN - only when asked; steps 1 to 3 also run once on a first build)
+# Critique and improve (OPT-IN - only when asked)
 
-**First build.** The skill's step 3 runs steps 1 to 3 below once on every graphic made new from
-a brief, before the report. Use the frames `noacg validate --screenshots` already rendered (no
-`critique-before` or `critique-after` folders), judge them over the grounds those frames show,
-make at most three changes, validate again, and name the changes in one line. Skip step 4. When
-every line passes, change nothing. Everything below is the full critique, for when it is asked.
-
-Run the full critique only when the user asks for it ("critique my graphic", "make it better",
+Run this only when the user asks for it ("critique my graphic", "make it better",
 `/noacg:graphic --critique ./my-graphic`) or says yes when you offer it. It is a taste check on YOUR design, judged
 against the brief and against the bar a paying broadcaster sets. It is not NoaCG's house look:
 that is the separate guidelines switch (`design-notes.md`), and this check never imports it.
