@@ -109,6 +109,21 @@ test('an imported design takes its empty lines as they are; a catalog design rea
   assert.equal(draftToOptions(hairline, mergeDraft(empty, { lines })).lines, lines);
 });
 
+test('a role on the imported font follows it out when the font is replaced or cleared, and nothing else moves (#3599)', () => {
+  const face = (family) => ({ family, format: 'woff2', asset: { path: `fonts/${family}.woff2`, data: 'data:font/woff2;base64,AA==' } });
+  const onRole = mergeDraft(initialDraft(), {
+    customFont: face('Role Face'),
+    cssVarOverrides: { 'font-heading': '"Role Face", Arial, sans-serif', 'font-label': '"Role Face Sans", sans-serif', accent: '#123456' },
+  });
+  const others = { 'font-label': '"Role Face Sans", sans-serif', accent: '#123456' };
+  assert.deepEqual(mergeDraft(onRole, { customFont: null }).cssVarOverrides, others, 'cleared (a brand set to None)');
+  assert.deepEqual(mergeDraft(onRole, { customFont: face('Brand Face'), fontId: 'custom' }).cssVarOverrides, others, 'replaced (another brand)');
+  assert.equal(mergeDraft(onRole, { customFont: { ...face('role face') } }).cssVarOverrides, onRole.cssVarOverrides, 'the same face by name keeps its roles');
+  assert.equal(mergeDraft(onRole, { fontId: 'inter' }).cssVarOverrides, onRole.cssVarOverrides, 'a patch that leaves the font alone leaves them alone');
+  const explicit = { 'font-heading': '"Brand Face", Arial, sans-serif' };
+  assert.equal(mergeDraft(onRole, { customFont: face('Brand Face'), cssVarOverrides: explicit }).cssVarOverrides, explicit, 'a patch that sets the roles itself wins');
+});
+
 test('a palette resolves by id, and a captured or custom palette travels as itself', () => {
   const known = PALETTES[3];
   assert.deepEqual(draftToOptions(hairline, mergeDraft(initialDraft(), { paletteId: known.id })).palette, paletteById(known.id));
@@ -330,6 +345,74 @@ test('buildDraftTemplate: a heading weight on a single-weight face is drawn as t
     });
     assert.equal(seen.weight, '900', 'the override is kept: it weights the design\'s other faces too');
     assert.equal(seen.face, '100 900', 'and Bebas Neue declares every weight, so 900 draws the file, never a smear');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('buildDraftTemplate: an imported font applied to one role changes that role only, and ships its face and file (#3599)', async () => {
+  const scripts = await Promise.all([
+    browserScript(src('components/wizard/draft.ts'), 'NOACG_DRAFT'),
+    browserScript(src('templates/catalog.ts'), 'NOACG_CATALOG'),
+    browserScript(src('model/fonts.ts'), 'NOACG_FONTS'),
+  ]);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const content of scripts) await page.addScriptTag({ content });
+    const seen = await page.evaluate(() => {
+      const { initialDraft, mergeDraft, buildDraftTemplate } = window.NOACG_DRAFT;
+      const { customFontStack, numericFontStack, FONTS, fontStack } = window.NOACG_FONTS;
+      const fontVars = (css) =>
+        Object.fromEntries([...css.matchAll(/--(font-[\w-]+):\s*([^;]+);/g)].map(([, n, v]) => [n, v.trim()]));
+      const pick = (variant) =>
+        mergeDraft(initialDraft(), { category: variant.category, variantId: variant.id, lines: variant.suggestedLines.map((l) => ({ ...l })) });
+      // A design whose label face is its OWN (not the heading's), so a heading-only pick that
+      // leaked into every role would show.
+      const variant = window.NOACG_CATALOG.variantsFor('lower-third').find((v) => {
+        const vars = fontVars(buildDraftTemplate(v, pick(v)).css);
+        return vars['font-label'] && !vars['font-label'].includes('--font-heading');
+      });
+      if (!variant) return { missing: true };
+      const font = { family: 'Role Face', format: 'woff2', asset: { path: 'fonts/role-face.woff2', data: 'data:font/woff2;base64,AA==' } };
+      const picked = pick(variant);
+      const base = buildDraftTemplate(variant, picked);
+      const heading = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, cssVarOverrides: { 'font-heading': customFontStack(font) } }));
+      const label = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, cssVarOverrides: { 'font-label': customFontStack(font) } }));
+      const all = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, fontId: 'custom' }));
+      const allPlusRole = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, fontId: 'custom', cssVarOverrides: { 'font-label': customFontStack(font) } }));
+      const other = FONTS.find((f) => !base.css.includes(`fonts/${f.file}`));
+      const bundledHeading = buildDraftTemplate(variant, mergeDraft(picked, { cssVarOverrides: { 'font-heading': fontStack(other) } }));
+      const faces = (css) => css.split('url("fonts/role-face.woff2")').length - 1;
+      const files = (t) => t.assets.filter((a) => a.path === font.asset.path).length;
+      const firstFamily = (css) => /font-family:\s*"([^"]+)"/.exec(css)?.[1];
+      return {
+        stack: customFontStack(font),
+        numericStack: numericFontStack(font),
+        base: fontVars(base.css),
+        heading: fontVars(heading.css),
+        label: fontVars(label.css),
+        faces: { heading: faces(heading.css), label: faces(label.css), all: faces(all.css), allPlusRole: faces(allPlusRole.css), base: faces(base.css) },
+        files: { heading: files(heading), label: files(label), all: files(all), allPlusRole: files(allPlusRole), base: files(base) },
+        firstFamily: { base: firstFamily(base.css), heading: firstFamily(heading.css), bundledHeading: firstFamily(bundledHeading.css) },
+        bundledShips: bundledHeading.css.includes(`fonts/${other.file}`),
+      };
+    });
+    assert.ok(!seen.missing, 'no lower third has a label face of its own to tell the roles apart');
+    assert.equal(seen.heading['font-heading'], seen.stack, 'Heading takes the imported face');
+    // Numbers that followed the heading follow it to a face that can hold their width; this one
+    // was never measured, so they take the numeric fallback (model/fonts.ts numericFontStack).
+    const numericFollows = seen.base['font-numeric'] === 'var(--font-heading)';
+    if (numericFollows) assert.equal(seen.heading['font-numeric'], seen.numericStack, 'numbers that followed the heading leave an unmeasured face');
+    const unchanged = { 'font-heading': seen.base['font-heading'], ...(numericFollows ? { 'font-numeric': seen.base['font-numeric'] } : {}) };
+    assert.deepEqual({ ...seen.heading, ...unchanged }, seen.base, 'and every other typeface role is as it was');
+    assert.equal(seen.label['font-label'], seen.stack, 'Label takes the imported face');
+    assert.equal(seen.label['font-heading'], seen.base['font-heading'], 'and the heading keeps the design\'s face');
+    assert.deepEqual(seen.faces, { heading: 1, label: 1, all: 1, allPlusRole: 1, base: 0 }, 'one @font-face wherever the face is used, never a second');
+    assert.deepEqual(seen.files, { heading: 1, label: 1, all: 1, allPlusRole: 1, base: 0 }, 'and its file rides as one asset');
+    assert.equal(seen.firstFamily.heading, seen.firstFamily.base, 'the design\'s own face still reads first, so a look saved from it keeps the main typeface');
+    assert.equal(seen.bundledShips, true, 'a bundled face on the heading ships too');
+    assert.equal(seen.firstFamily.bundledHeading, seen.firstFamily.base, 'and is added after the design\'s own face, for the same reason');
   } finally {
     await browser.close();
   }
