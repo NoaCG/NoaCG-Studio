@@ -29,10 +29,10 @@ async function load(entry) {
 }
 
 const { listCssVariables, getCssVariable, parseCssColor, formatCssColor } = await load(path.join(projectRoot, 'src/model/cssVars.ts'));
-const { rootVarsCss } = await load(path.join(projectRoot, 'src/templates/shared/base.ts'));
+const { rootVarsCss, zoneDecls } = await load(path.join(projectRoot, 'src/templates/shared/base.ts'));
 const { FAMILY_TOKENS, TOKEN_VARS } = await load(path.join(projectRoot, 'src/model/themeTokens.ts'));
 const { fontStack, fontById } = await load(path.join(projectRoot, 'src/model/fonts.ts'));
-const { readRootVars, writeRootVar, parseColor, formatColor, controlFor } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
+const { readRootVars, writeRootVar, parseColor, formatColor, controlFor, readPlacement, writePlacement } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
 
 /** A stylesheet that reads every theme token, so the block declares all of them. */
 const readsEveryToken = `.x { ${Object.values(TOKEN_VARS).map((name, i) => `--r${i}: var(${name});`).join(' ')} }`;
@@ -101,4 +101,26 @@ test('a colour is read and written back as the studio reads and writes it', () =
     assert.equal(formatColor(parseColor(value)), formatCssColor(studio), value);
   }
   for (const value of ['red', 'hsl(20 80% 50%)', '0 4px 12px rgba(0,0,0,.4)', 'var(--accent)', '#12345']) assert.equal(parseColor(value), null, value);
+});
+
+// The position pair (docs/work-specs/agent-live-preview/spec.md, AC-2) reads the anchor numbers
+// the studio's zones write. Every zone, nudged either way, at two sizes: the pair is there, reads
+// the nudged numbers, and a write lands on the number the studio would have written.
+test('the preview reads every anchor zone the studio writes as a position pair', () => {
+  for (const res of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
+    for (const v of ['top', 'mid', 'bottom']) {
+      for (const h of ['left', 'center', 'right']) {
+        for (const nudge of [{ x: 0, y: 0 }, { x: -30, y: 45 }]) {
+          const decls = zoneDecls(`${v}-${h}`, nudge, res);
+          const css = `.lt {\n  position: absolute;\n${decls.map((d) => `  ${d.prop}: ${d.value};`).join('\n')}\n}\n`;
+          const places = readPlacement(css, '.lt', res);
+          const want = (axis) => decls.find((d) => d.value !== 'auto' && (axis === 'x' ? ['left', 'right'] : ['top', 'bottom']).includes(d.prop));
+          assert.deepEqual(places.map((p) => `${p.prop}: ${p.prefix}${p.value}${p.suffix}`), ['x', 'y'].map((a) => `${want(a).prop}: ${want(a).value}`), `${v}-${h} ${JSON.stringify(nudge)}`);
+          const moved = writePlacement(css, '.lt', res, 'x', places[0].value + 12).css;
+          const again = zoneDecls(`${v}-${h}`, { x: nudge.x + (want('x').prop === 'right' ? -12 : 12), y: nudge.y }, res);
+          assert.ok(moved.includes(`${want('x').prop}: ${again.find((d) => d.prop === want('x').prop).value};`), `${v}-${h}: a move is the studio's own nudge`);
+        }
+      }
+    }
+  }
 });

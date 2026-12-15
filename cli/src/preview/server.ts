@@ -23,7 +23,7 @@ import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
-import { controlOf, type Placement, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
+import { controlOf, placementRange, placementValue, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -624,22 +624,15 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     }
   };
   const frame = () => ({ width: pkg.width, height: pkg.height });
-  const placement = (style: string | undefined, script: string | undefined) => {
-    const selector = script ? readRootSelector(script) : null;
-    return { selector, places: style && selector ? readPlacement(style, selector, frame()) : [] };
-  };
   const tuneState = async (): Promise<TuneState> => {
     const [style, script] = await Promise.all([source(STYLE), source(SCRIPT)]);
     const speed = script ? readSpeed(script.text) : null;
-    const { selector, places } = placement(style?.text, script?.text);
+    const selector = script ? readRootSelector(script.text) : null;
+    const places = style && selector ? readPlacement(style.text, selector, frame()) : [];
     return {
       vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })) : [],
       speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
-      place: places.map((p) => {
-        const size = p.axis === 'x' ? pkg.width : pkg.height;
-        const [min, max] = p.from === 'centre' ? [-Math.round(size / 2), Math.round(size / 2)] : [0, size];
-        return { axis: p.axis, prop: p.prop, from: p.from, selector: selector as string, value: p.value, prefix: p.prefix, suffix: p.suffix, min: Math.min(min, Math.floor(p.value)), max: Math.max(max, Math.ceil(p.value)), step: 1 };
-      }),
+      place: places.map((p) => ({ axis: p.axis, prop: p.prop, from: p.from, selector: selector as string, value: p.value, prefix: p.prefix, suffix: p.suffix, ...placementRange(p, frame()) })),
       undo: history.length,
     };
   };
@@ -650,7 +643,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     if (target.kind === 'speed') return state.speed ? String(state.speed.value) : null;
     if (target.kind === 'place') {
       const p = state.place.find((q) => q.axis === target.axis);
-      return p ? `${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null;
+      return p ? `${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null; // as placementValue writes it
     }
     return state.vars.find((v) => v.name === target.name)?.value ?? null;
   };
@@ -660,7 +653,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const put = async (target: Target, value: string): Promise<{ ok: true; name: string; from: string; to: string; check: string; back: string } | { ok: false; error: string }> => {
     // By the target, not the name: a stylesheet may well declare a `--speed` of its own.
     const rel = target.kind === 'speed' ? SCRIPT : STYLE;
-    const found = await source(rel);
+    // A position also needs the script, for the root it names: read beside the stylesheet.
+    const [found, script] = await Promise.all([source(rel), target.kind === 'place' ? source(SCRIPT) : null]);
     if (!found) return { ok: false, error: `This package has no ${rel}.` };
     let text: string;
     let done: { ok: true; name: string; from: string; to: string; check: string; back: string };
@@ -671,16 +665,12 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       const to = String(readSpeed(text));
       done = { ok: true, name: 'speed', from: String(next.from), to, check: to, back: String(next.from) };
     } else if (target.kind === 'place') {
-      const script = await source(SCRIPT);
-      const { selector, places } = placement(found.text, script?.text);
+      const selector = script ? readRootSelector(script.text) : null;
       const next = selector ? writePlacement(found.text, selector, frame(), target.axis, Number(value)) : null;
-      if (!selector || !next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
+      if (!next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
       text = next.css;
-      const was = places.find((p) => p.axis === target.axis);
-      const now = placement(text, script?.text).places.find((p) => p.axis === target.axis);
-      if (!was || !now) return { ok: false, error: 'This graphic has no position control on that axis.' };
-      const at = (p: Placement) => `${p.prefix}${p.value}${p.suffix}`;
-      done = { ok: true, name: now.prop, from: at(was), to: at(now), check: `${now.prop}: ${at(now)}`, back: String(was.value) };
+      const to = placementValue(next.to);
+      done = { ok: true, name: next.to.prop, from: placementValue(next.from), to, check: `${next.to.prop}: ${to}`, back: String(next.from.value) };
     } else {
       const next = writeRootVar(found.text, target.name, value);
       if (!next) return { ok: false, error: `--${target.name} is not declared in :root, or "${value}" is not a value of its kind.` };
