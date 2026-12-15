@@ -19,6 +19,7 @@ import type { Show } from './shows';
 import { readQuestions } from './questions.ts';
 import { readResultCues } from './resultCues.ts';
 import { scrubHiddenWords } from './wordCues.ts';
+import { lastTitled } from './wordCloud.ts';
 
 /** The field a quiz result's correct option goes in, as its letter (A..H): the title the catalog
  *  quiz boards already give theirs (templates/quiz/shared.ts). */
@@ -28,11 +29,7 @@ export const QUIZ_RIGHT_TITLE = 'Correct';
 
 type Field = { field: string; title?: string };
 
-const titled = (fields: readonly Field[], title: string): string | null => {
-  let found: string | null = null;
-  for (const f of fields) if ((f.title ?? '').trim().toLowerCase() === title.toLowerCase()) found = f.field;
-  return found;
-};
+const titled = (fields: readonly Field[], title: string): string | null => lastTitled(fields, [title.toLowerCase()]);
 
 /** A graphic's quiz answer fields and its question field, or null when it has no answer field. */
 export function quizAnswerFields(fields: readonly Field[]): { correct: string | null; right: string | null; question: string | null } | null {
@@ -44,6 +41,8 @@ export function quizAnswerFields(fields: readonly Field[]): { correct: string | 
 /** Empty the answer fields on every cue that carries a quiz not revealed. Changes `show` in place;
  *  true when a cue changed. */
 export function scrubUnrevealedQuiz(show: Pick<Show, 'questions' | 'cues' | 'graphics' | 'resultCues'>): boolean {
+  // Every write runs this: a production with no quiz is not read any further.
+  if (!Array.isArray(show.questions) || !show.questions.some((q) => (q as { type?: unknown } | null)?.type === 'quiz')) return false;
   const quizzes = readQuestions(show.questions).filter((q) => q.type === 'quiz');
   const hidden = quizzes.filter((q) => !q.revealed);
   if (!hidden.length || !show.cues?.length) return false;

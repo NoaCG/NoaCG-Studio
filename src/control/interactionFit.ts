@@ -104,7 +104,7 @@ const hasTitle = (fields: readonly Field[], titles: readonly string[]): boolean 
 
 export function interactionFit(fields: readonly Field[]): InteractionFit {
   // Results of any kind: a rating board takes only a rating, a quiz board only a quiz (D6).
-  const fits = INTERACTION_PICKERS.filter((p) => VOTE_KINDS.some((kind) => fitsPicker(p.kind, fields, { kind })));
+  const fits = INTERACTION_PICKERS.filter((p) => (p.kind === 'results' ? VOTE_KINDS.some((kind) => fitsPicker(p.kind, fields, { kind })) : fitsPicker(p.kind, fields)));
   const near: InteractionFit['near'] = [];
   for (const p of INTERACTION_PICKERS) {
     if (fits.includes(p) || !p.fields.some((f) => f.signal && hasTitle(fields, f.titles))) continue;
