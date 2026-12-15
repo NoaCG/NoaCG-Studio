@@ -19,6 +19,7 @@
 // size a scoreboard is ever set.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { keepWordsWholeCss } from '../shared/standard';
 import { defineScoreboardVariant } from './shared';
 import { teamColoursRuntimeJs } from './boardRuntimes';
 import { clipOneLineCss, clockSpanHtml, colourHoldersHtml, scorebugFields } from './scorebugShared';
@@ -113,8 +114,8 @@ ${colourHoldersHtml('f6', 'f7', '#12409f', '#6b2fa0')}
 /* The club-code cell - the club colour is the ground, not an ornament beside the words. */
 .scoreboard-name-cell {
   flex: 1 1 0;                     /* the two club cells share the stage's spare room between them */
-  padding-left: calc(24px * var(--scale));  /* codes get more air than figures do */
-  padding-right: calc(24px * var(--scale)); /* symmetric, so the cell reads as a block */
+  /* The printed-cell padding: the code is centred in an equal share of the stage, so a short
+     code shows the cell's full colour either side and a long club name gets the room. */
 }
 .scoreboard-name-a { background: var(--team-a, var(--accent)); }   /* home club colour */
 .scoreboard-name-b { background: var(--team-b, var(--text-dim)); }  /* away club colour */
@@ -126,10 +127,13 @@ ${colourHoldersHtml('f6', 'f7', '#12409f', '#6b2fa0')}
   line-height: 1.05;               /* one tight row */
   letter-spacing: 0.02em;          /* caps on colour need a hair of air */
   text-transform: uppercase;       /* codes are caps, whatever the operator types */
+  text-align: center;              /* a name on two rows stays centred in its cell */
   color: #ffffff;                  /* white on the club colour, whichever colour they chose */
 }
 
-${clipOneLineCss('.scoreboard-team', 190)}
+/* A club name takes its whole cell. It shrinks toward the type floor first (the stage fit),
+   then wraps at its space, and "MÖNCHENGLADBACH" never breaks inside the word (#3108). */
+${keepWordsWholeCss('scoreboard', 'scoreboard-team')}
 
 /* The score cell - the PANEL's own ground. A score is the figure the eye goes to, so it gets
    the graphic's printed surface (paper in the editorial palettes, the panel in any other), and
@@ -200,7 +204,9 @@ ${clipOneLineCss('.scoreboard-phase', 150)}
     hasAccent: true,
     // The stage: the width this board holds a full match at (two long club names, two-digit
     // scores) without giving any of them up. Short names leave the room where the anchor is.
-    stageWidth: 960,
+    // 1060, not 960 (#3108): the two club cells share the stage's spare width, and at the type
+    // floor "MÖNCHENGLADBACH" needs about 228px of cell beside three-digit scores and the clock.
+    stageWidth: 1060,
     fields: scorebugFields({
       teamA: 'ARC', scoreA: '2', teamB: 'YLE', scoreB: '1',
       period: '2ND', clock: '67:14', colourA: '#12409f', colourB: '#6b2fa0',
