@@ -116,7 +116,7 @@ test("the cue verbs answer the dispatcher's view, never a second rule: each is o
   }
 });
 
-const folder = (extra = {}) => ({ name: 'Opening', up: false, stepped: false, step: null, stepBlocked: null, takeBlocked: null, serverMembers: false, labelOf: (id) => id, ...extra });
+const folder = (extra = {}) => ({ name: 'Opening', up: false, stepped: false, owesOut: false, step: null, stepBlocked: null, takeBlocked: null, serverMembers: false, labelOf: (id) => id, ...extra });
 const heldView = (f, extra = {}, more = {}) => view({ selectedCue: null, selectedGraphic: null, folder: f, ...extra }, more);
 
 test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it off once up or started; the cue verbs act on nothing', () => {
@@ -133,6 +133,12 @@ test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it o
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ serverMembers: true, takeBlocked: 'x' }), { bridgeDown: true })), { do: 'none' });
   assert.deepEqual(decideVerb('out', press(), heldView(folder())), { do: 'none' });
   assert.deepEqual(decideVerb('out', press(), heldView(folder({ up: true }))), { do: 'folder-out', folderId: 'F' });
+  // A folder that still owes On Out messages is taken out by 0 with nothing up (issue #3628).
+  assert.deepEqual(decideVerb('out', press(), heldView(folder({ owesOut: true }))), { do: 'folder-out', folderId: 'F' });
+  for (const f of [folder(), folder({ up: true }), folder({ stepped: true }), folder({ owesOut: true })]) {
+    const v = heldView(f);
+    assert.equal(decideVerb('out', press(), v).do !== 'none', !v.disabled.out, 'the key goes exactly when the button does');
+  }
   assert.deepEqual(decideVerb('out', press(), heldView(folder({ stepped: true }))), { do: 'folder-out', folderId: 'F' });
   for (const key of ['retake', 'update', 'next', 'pause', 'resume']) assert.deepEqual(decideVerb(key, press(), heldView(folder({ up: true }))), { do: 'none' }, key);
   // A held key fires once.
