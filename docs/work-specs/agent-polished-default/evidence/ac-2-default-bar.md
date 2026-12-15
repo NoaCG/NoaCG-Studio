@@ -143,7 +143,7 @@ misses, leave the default look as it is and stop.
 
 | | short (16) | long (15) |
 |---|---|---|
-| preferred by the judge: new / old | 7 / 4 | 2 / 3 (judging stopped at 7 of 12 pairs) |
+| preferred by the judge: new / old | 7 / 4 | 2 / 3 (judging stopped at 7 of 11 pairs) |
 | ties | 4 | 2 |
 | lost by default (new not handed in) | 1 (league table) | 3 (choir vote, futsal card, race clock) |
 | bar | new wins at least 11: **misses (7)** | not finished: the short miss already decides |
@@ -161,7 +161,7 @@ misses, leave the default look as it is and stop.
   mistake), but the pair judge still split the rest of the near-identical designs both ways.
 - On long briefs the new skill handed in 11 of 15 against 14: three more sessions ended early
   with a NOT READY or no record, the same early stop as in round 1, despite the added line.
-- The long-set pair judging was stopped after 7 of its 12 pairs, when the judge model's usage
+- The long-set pair judging was stopped after 7 of its 11 pairs, when the judge model's usage
   limit paused it with no reset time, since the short-set miss already decides the round.
 
 ## Outcome
@@ -179,5 +179,5 @@ Two findings outlast the miss and are worth a later spec of their own:
   old skill, 2 for round 1's new skill and 4 for round 2's (live vote failed in all three). A look
   pass that costs a hand-in costs more than it gains.
 
-Round 2 spend: $0 credit. Notional: 31 builds $52.78; 22 pair readings $280.12 (15 short, 7
-long); 45 new short singles $56.27.
+Round 2 spend: $0 credit. Notional: 31 builds $52.78; 22 pairs $280.12 (15 short, 7
+long, each in both orders); 45 new short singles $56.27.
