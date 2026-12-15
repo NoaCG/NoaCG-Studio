@@ -872,6 +872,8 @@ if (isMain) {
     const summaryFile = path.join(runDir, 'summary.json');
     const ranAs = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')).phase ?? null : null;
     const phase = value('phase', ranAs);
+    // A short-prompt run is judged by its own runner, never with the exam judge's weekly cap.
+    if (/^S/.test(phase ?? '')) fail(`${runDir} is a short-prompt ${phase} run: judge it with scripts/short-bench.mjs --judge`);
     if (ranAs && phase !== ranAs) fail(`${runDir} is a ${ranAs} run, not ${phase}`);
     // A run still going has no summary.json yet; guessing its phase would hand a ladder run to the
     // exam's judge, whose weekly cap is kept for the exam (D8).

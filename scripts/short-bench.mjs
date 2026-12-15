@@ -11,7 +11,7 @@
 //   node scripts/short-bench.mjs --judge <runDir> [--concurrency 1-4]
 //                         SUBSCRIPTION. The ladder's frozen judge on every cell, singles only, three
 //                         readings a graphic (harness-ladder D8 as amended).
-//   node scripts/short-bench.mjs --tally <runDir>
+//   node scripts/short-bench.mjs --tally <runDir> [--stage <name>]
 //                         FREE. Delivered, usable (airable with no basic mistake, validator clean,
 //                         no missing action) and cost per brief, counted as the ladder counts
 //                         (tallyRung), written to tally.json.
@@ -34,7 +34,7 @@ import { makeCli, CLI_ENTRY } from '../benchmarks/harness/lib/cli.mjs';
 import { buildGallery } from '../benchmarks/harness/lib/gallery.mjs';
 import { LEDGER_FILE, PHASE, readLedger, writeLedger } from '../benchmarks/harness/lib/ledger.mjs';
 import { ladderJudge, rungMarkdown, SINGLE_READINGS, tallyRung } from '../benchmarks/harness/lib/ladder.mjs';
-import { checkSubscriptionAuth, claudeExecutable, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
+import { checkSubscriptionAuth, claudeExecutable, sessionProxyEnv, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SHORT_BRIEFS = path.join(ROOT, 'benchmarks', 'harness', 'short', 'briefs.json');
@@ -57,8 +57,8 @@ export function shortPhase(phase) {
  *  session's own proxy. Neither: refused. */
 export function funding({ token = mainEnv().CLAUDE_CODE_OAUTH_TOKEN, from = process.env } = {}) {
   if (token) return { token, sessionProxy: false };
-  if (from.CLAUDE_CODE_REMOTE === 'true') return { token: null, sessionProxy: true };
-  throw new Error('no CLAUDE_CODE_OAUTH_TOKEN in the main checkout .env, and not a Claude Code cloud session: nothing can reach the subscription');
+  if (sessionProxyEnv(from)) return { token: null, sessionProxy: true };
+  throw new Error('no CLAUDE_CODE_OAUTH_TOKEN in the main checkout .env, and no Claude Code cloud session proxy (CLAUDE_CODE_REMOTE, its session id and ANTHROPIC_BASE_URL): nothing can reach the subscription');
 }
 
 const argv = process.argv.slice(2);
@@ -98,23 +98,48 @@ async function run() {
   const runDir = path.resolve(value('out', path.join(os.tmpdir(), 'noacg-short', `${phase}-${stage}-${stamp()}`)));
   if (runDir.startsWith(ROOT + path.sep)) fail(`--out must be outside the repository (${ROOT}): a session there would load this repo's instructions`);
   mkdirSync(runDir, { recursive: true });
-  const arm = { ...orFail(() => subscriptionArm({ claude: claudeExecutable(), ...funding(), model, effort, url })), id: stage };
+  const funds = orFail(() => funding());
+  const arm = { ...orFail(() => subscriptionArm({ claude: claudeExecutable(), ...funds, model, effort, url })), id: stage };
   const auth = orFail(() => arm.preflight(path.join(runDir, 'preflight')));
-  console.log(`SHORT ${phase} ${stage}: ${briefs.length} brief(s), ${model} at ${effort}, the subscription's ${auth.authMethod}${funding().sessionProxy ? " through this cloud session's proxy" : ''}, ${lanes} lane(s), against ${url} -> ${runDir}`);
+  console.log(`SHORT ${phase} ${stage}: ${briefs.length} brief(s), ${model} at ${effort}, the subscription's ${auth.authMethod}${funds.sessionProxy ? " through this cloud session's proxy" : ''}, ${lanes} lane(s), against ${url} -> ${runDir}`);
   const ledger = readLedger(LEDGER_FILE);
+  // Each cell's entries go to the ledger as read from disk at that moment, so another run writing
+  // the ledger meanwhile keeps its own entries.
+  let written = ledger.entries.length;
+  const record = () => {
+    const fresh = readLedger(LEDGER_FILE);
+    fresh.entries.push(...ledger.entries.slice(written));
+    written = ledger.entries.length;
+    writeLedger(LEDGER_FILE, fresh);
+  };
+  // Resumed into the same directory, a run skips a cell that already ran (not paused or refused).
+  const pending = briefs.filter((b) => !ranIn(runDir, `${b.id}.${stage}`));
+  if (pending.length < briefs.length) console.log(`  ${briefs.length - pending.length} cell(s) already ran in ${runDir}, not run again`);
   const api = await loadHarnessApi();
   try {
-    const cells = briefs.map((brief, i) => ({ id: `${brief.id}.${stage}`, brief, arm, ...(lanes > 1 ? { lane: `lane-${i % lanes}` } : {}) }));
-    await runCells({ cells, runDir, cli, ledger, entry: { phase, stage, budgetCents: 1, requireReview: true }, api, runId: `${phase}-${stage}-${stamp()}`, lanes: true, onCell: () => writeLedger(LEDGER_FILE, ledger) });
-    // A run resumed into the same directory (a paused cell run again) keeps its earlier cells: the
-    // summary and the gallery are of every cell there.
+    const cells = pending.map((brief, i) => ({ id: `${brief.id}.${stage}`, brief, arm, ...(lanes > 1 ? { lane: `lane-${i % lanes}` } : {}) }));
+    await runCells({ cells, runDir, cli, ledger, entry: { phase, stage, budgetCents: 1, requireReview: true }, api, runId: `${phase}-${stage}-${stamp()}`, lanes: true, onCell: record });
+    // The summary and the gallery are of every cell in the directory, every stage's; each stage
+    // keeps its own model and effort.
     const done = runCellsIn(runDir);
     const gallery = buildGallery({ runDir, cells: done, briefs: shortBriefs() });
-    writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ phase, stage, model, effort, url, runDir, cells: done.map((d) => ({ id: d.id, ...d.cell })), gallery }, null, 2)}\n`);
+    const summaryFile = path.join(runDir, 'summary.json');
+    const before = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : {};
+    if (before.phase && before.phase !== phase) fail(`${runDir} holds a ${before.phase} run, not ${phase}`);
+    const stages = { ...(before.stages ?? {}), [stage]: { model, effort, url } };
+    writeFileSync(summaryFile, `${JSON.stringify({ phase, stages, runDir, cells: done.map((d) => ({ id: d.id, ...d.cell })), gallery }, null, 2)}\n`);
     console.log(`Gallery: ${gallery.review}`);
   } finally {
     await api.cleanup();
   }
+}
+
+/** Whether the run directory holds a cell that ran: anything but paused or refused. */
+export function ranIn(runDir, id) {
+  const file = path.join(runDir, 'cells', id, 'cell.json');
+  if (!existsSync(file)) return false;
+  const cell = JSON.parse(readFileSync(file, 'utf8'));
+  return !cell.refused && !['paused', 'refused'].includes(cell.outcome);
 }
 
 /** Every cell a run directory holds, in the shape runCells returns. */
@@ -131,7 +156,7 @@ async function judge() {
   if (!existsSync(path.join(runDir, 'cells'))) fail('--judge needs a run directory holding cells/');
   const summary = JSON.parse(readFileSync(path.join(runDir, 'summary.json'), 'utf8'));
   const claude = claudeExecutable();
-  const env = orFail(() => subscriptionEnv({ ...funding(), home: path.join(runDir, 'judge', 'home'), pathDirs: [path.dirname(process.execPath), path.dirname(claude), '/usr/bin'] }));
+  const env = orFail(() => subscriptionEnv({ ...funding(), home: path.join(runDir, 'judge', 'home'), pathDirs: [path.dirname(process.execPath), path.dirname(claude), process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin'] }));
   orFail(() => checkSubscriptionAuth({ claude, env }));
   const concurrency = Number(value('concurrency', '2'));
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) fail('--concurrency takes 1 to 4');
@@ -139,13 +164,18 @@ async function judge() {
   console.log(`Judged with ${r.judge.model} (${r.judge.fingerprint.slice(0, 12)}): ${r.file}`);
 }
 
-/** A run's figures, counted as a ladder rung over the short set's order, with no screen or match. */
-export function tallyShort({ runDir, root = ROOT, briefsFile = SHORT_BRIEFS }) {
-  const cellsDir = path.join(runDir, 'cells');
-  const cells = readdirSync(cellsDir).filter((d) => existsSync(path.join(cellsDir, d, 'cell.json'))).map((d) => JSON.parse(readFileSync(path.join(cellsDir, d, 'cell.json'), 'utf8')));
+/** One stage's figures, counted as a ladder rung over the whole short set (a brief with no cell
+ *  reads as not run, and the verdict as incomplete), with no screen or match. A directory holding
+ *  one stage needs no `stage`. */
+export function tallyShort({ runDir, stage = null, root = ROOT, briefsFile = SHORT_BRIEFS }) {
+  const all = runCellsIn(runDir).map((d) => d.cell);
+  const stages = [...new Set(all.map((c) => c.arm))];
+  if (!stage && stages.length > 1) throw new Error(`${runDir} holds the stages ${stages.join(', ')}: name one with --stage`);
+  const arm = stage ?? stages[0];
+  const cells = all.filter((c) => c.arm === arm);
   const file = path.join(runDir, 'judgements.jsonl');
-  const judgements = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  const order = [...new Set(cells.map((c) => c.brief))].sort((a, b) => shortBriefs([], briefsFile).findIndex((x) => x.id === a) - shortBriefs([], briefsFile).findIndex((x) => x.id === b));
+  const judgements = (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((j) => String(j.id).endsWith(`.${arm}`));
+  const order = shortBriefs([], briefsFile).map((b) => b.id);
   return tallyRung({ cells, judgements, fingerprint: ladderJudge(root).fingerprint, order, match: false });
 }
 
@@ -155,9 +185,10 @@ if (isMain) {
   else if (argv.includes('--judge')) await judge();
   else if (argv.includes('--tally')) {
     const runDir = path.resolve(value('tally', ''));
-    const tally = orFail(() => tallyShort({ runDir }));
-    writeFileSync(path.join(runDir, 'tally.json'), `${JSON.stringify(tally, null, 2)}\n`);
+    const stage = value('stage', null);
+    const tally = orFail(() => tallyShort({ runDir, stage }));
+    writeFileSync(path.join(runDir, stage ? `tally.${stage}.json` : 'tally.json'), `${JSON.stringify(tally, null, 2)}\n`);
     console.log(rungMarkdown(path.basename(runDir), tally));
-    console.log(`\n${path.join(runDir, 'tally.json')}`);
+    console.log(`\n${path.join(runDir, stage ? `tally.${stage}.json` : 'tally.json')}`);
   } else fail('--run S<n> ..., --judge <runDir> or --tally <runDir>');
 }

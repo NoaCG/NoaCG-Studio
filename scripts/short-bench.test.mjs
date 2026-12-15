@@ -5,16 +5,16 @@
 // how a cloud session's children reach the subscription without a key.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { EARLIER_BRIEF_FILES } from '../benchmarks/harness/lib/ladder.mjs';
+import { EARLIER_BRIEF_FILES, ladderJudge } from '../benchmarks/harness/lib/ladder.mjs';
 import { appendEntry, emptyLedger } from '../benchmarks/harness/lib/ledger.mjs';
 import { assertNoKeys, SESSION_PROXY, sessionProxyEnv, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 import { refuseBuild } from './harness-bench.mjs';
-import { funding, SHORT_BRIEFS, shortBriefs, shortPhase } from './short-bench.mjs';
+import { funding, ranIn, SHORT_BRIEFS, shortBriefs, shortPhase, tallyShort } from './short-bench.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'short-bench-'));
@@ -59,16 +59,17 @@ test('S phases: the ledger takes them, the harness bench does not build them', (
 });
 
 test('a cloud session\'s children reach the subscription through its proxy, and nothing else of ours', () => {
-  const cloud = { CLAUDE_CODE_REMOTE: 'true', ANTHROPIC_BASE_URL: 'https://proxy.example', HTTPS_PROXY: 'http://p:1', NODE_EXTRA_CA_CERTS: '/ca.pem', OPENAI_API_KEY: 'k', ANTHROPIC_BENCH_API_KEY: 'b', GH_TOKEN: 'g' };
+  const cloud = { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1', ANTHROPIC_BASE_URL: 'https://proxy.example', HTTPS_PROXY: 'http://p:1', NODE_EXTRA_CA_CERTS: '/ca.pem', OPENAI_API_KEY: 'k', ANTHROPIC_BENCH_API_KEY: 'b', GH_TOKEN: 'g' };
   assert.equal(sessionProxyEnv({ ANTHROPIC_BASE_URL: 'https://x' }), null, 'not a cloud session');
-  assert.equal(sessionProxyEnv({ CLAUDE_CODE_REMOTE: 'true' }), null, 'no proxy to use');
+  assert.equal(sessionProxyEnv({ CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1' }), null, 'no proxy to use');
+  assert.equal(sessionProxyEnv({ CLAUDE_CODE_REMOTE: 'true', ANTHROPIC_BASE_URL: 'https://x' }), null, 'no cloud session id');
   assert.deepEqual(sessionProxyEnv(cloud), { ANTHROPIC_BASE_URL: 'https://proxy.example', [SESSION_PROXY]: '1', HTTPS_PROXY: 'http://p:1', NODE_EXTRA_CA_CERTS: '/ca.pem' });
 
   const home = tmp();
   const env = subscriptionEnv({ token: null, sessionProxy: true, home, pathDirs: ['/bin'], from: cloud });
   assert.equal(env.ANTHROPIC_BASE_URL, 'https://proxy.example');
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
-  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_BENCH_API_KEY', 'GH_TOKEN', 'CLAUDE_CODE_REMOTE']) assert.equal(env[k], undefined, `${k} stays out`);
+  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_BENCH_API_KEY', 'GH_TOKEN', 'CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_REMOTE_SESSION_ID']) assert.equal(env[k], undefined, `${k} stays out`);
   assert.doesNotThrow(() => assertNoKeys(env));
   // The base URL passes only beside the marker and without a token; any key still refuses.
   assert.throws(() => assertNoKeys({ ...env, ANTHROPIC_API_KEY: 'k' }), /ANTHROPIC_API_KEY/);
@@ -84,7 +85,34 @@ test('a cloud session\'s children reach the subscription through its proxy, and 
 });
 
 test('the bench funds its children with the token first, a cloud session\'s proxy second, else nothing', () => {
-  assert.deepEqual(funding({ token: 't', from: { CLAUDE_CODE_REMOTE: 'true' } }), { token: 't', sessionProxy: false });
-  assert.deepEqual(funding({ token: undefined, from: { CLAUDE_CODE_REMOTE: 'true' } }), { token: null, sessionProxy: true });
+  const cloud = { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1', ANTHROPIC_BASE_URL: 'https://proxy.example' };
+  assert.deepEqual(funding({ token: 't', from: cloud }), { token: 't', sessionProxy: false });
+  assert.deepEqual(funding({ token: undefined, from: cloud }), { token: null, sessionProxy: true });
+  assert.throws(() => funding({ token: undefined, from: { CLAUDE_CODE_REMOTE: 'true' } }), /no Claude Code cloud session proxy/);
   assert.throws(() => funding({ token: undefined, from: {} }), /nothing can reach the subscription/);
+});
+
+test('two stages in one run directory: each tallies alone, over the whole set, and a resumed run skips what ran', () => {
+  const runDir = tmp();
+  const fingerprint = ladderJudge(ROOT).fingerprint;
+  const cell = (brief, arm, outcome) => {
+    const dir = path.join(runDir, 'cells', `${brief}.${arm}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, model: 'm', outcome, notionalUsd: 1, wallSeconds: 100, shape: { ok: true }, validation: { ok: true, errors: [] }, operator: { missing: [] } }));
+  };
+  cell('short-up-next', 'baseline', 'delivered');
+  cell('short-up-next', 'polished', 'delivered');
+  cell('short-guest-quote', 'polished', 'paused');
+  const reading = (id, airable) => JSON.stringify({ judge: fingerprint, task: 'single', id, brief: id.split('.')[0], answer: { airable, basicMistakes: [] } });
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), [1, 2, 3].flatMap(() => [reading('short-up-next.baseline', true), reading('short-up-next.polished', false)]).join('\n') + '\n');
+  assert.throws(() => tallyShort({ runDir }), /name one with --stage/);
+  const base = tallyShort({ runDir, stage: 'baseline' });
+  const pol = tallyShort({ runDir, stage: 'polished' });
+  assert.equal(base.all.briefs, 16, 'the whole set, so a missing brief shows');
+  assert.equal(base.verdict, 'incomplete');
+  assert.equal(base.rows.find((r) => r.brief === 'short-up-next').usable, true);
+  assert.equal(pol.rows.find((r) => r.brief === 'short-up-next').usable, false, "the polished cell is judged by its own readings only");
+  assert.equal(ranIn(runDir, 'short-up-next.baseline'), true);
+  assert.equal(ranIn(runDir, 'short-guest-quote.polished'), false, 'a paused cell runs again');
+  assert.equal(ranIn(runDir, 'short-quick-poll.baseline'), false);
 });

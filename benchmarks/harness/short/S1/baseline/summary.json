@@ -1,9 +1,12 @@
 {
   "phase": "S1",
-  "stage": "baseline",
-  "model": "claude-opus-5-5",
-  "effort": "high",
-  "url": "https://noacg.studio",
+  "stages": {
+    "baseline": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "url": "https://noacg.studio"
+    }
+  },
   "runDir": "<runDir>",
   "cells": [
     {
