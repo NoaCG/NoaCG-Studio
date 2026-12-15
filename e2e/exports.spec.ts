@@ -16,6 +16,7 @@ import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import nodePath from 'node:path';
 import { installDoor } from './_door';
+import { relayServe, routeOrigin } from './_relay';
 import { pathToFileURL } from 'node:url';
 import { graphicMarker, readPageHead } from '../cli/src/playout/adapters/obs.ts';
 
@@ -1506,4 +1507,87 @@ test('a Google font picked in the studio ships with its copyright line and licen
       expect(note!.startsWith('# Font licenses'), 'the bundled-font notice still opens the file').toBe(true);
     }
   }
+});
+
+// THE PIN STRIP ON THE EXPORTED CONTROLLER (docs/work-specs/show-control-surfaces/spec.md AC-7). The
+// studio's pins are baked at export: a pinned cue the controller airs is a chip with its own Play
+// and Out, in pin order; a pinned folder (folders do not travel) and a pinned live candidate cue
+// (left out of the controller, E7.1) are named once under the strip, never redirected. A chip
+// presses its own cue and never moves the selection.
+test('the exported controller carries the pin strip for the cues it airs and names the pins it leaves out (show-control-surfaces AC-7)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const exported = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { withPinnedItem } = await __noacgImport('/src/model/profile.ts');
+    const show = shows.createShowNamed('Pin Night');
+    shows.addGraphicToShow(show.id, { ...variantById('sb03')!.create({}), name: 'House Score' });
+    shows.addGraphicToShow(show.id, { ...variantById('sb22')!.create({}), name: 'Podiums' });
+    const added = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.setShowGraphicLayer(show.id, added.graphics[0].id, 20);
+    shows.setShowGraphicLayer(show.id, added.graphics[1].id, 21);
+    const [scoreCue, podiumCue] = added.cues!;
+    shows.updateShowCue(show.id, scoreCue.id, { label: 'Score up' });
+    shows.updateShowCue(show.id, podiumCue.id, { label: 'Count bug' });
+    shows.addShowCue(show.id, added.graphics[0].id, { label: 'Halftime' });
+    const halftime = shows.loadShows().find((s) => s.id === show.id)!.cues!.find((c) => c.label === 'Halftime')!;
+    const { folderId } = shows.addFolderFromSelection(show.id, [halftime.id], 'Results');
+    let profile = withPinnedItem(undefined, { kind: 'folder', id: folderId! }, true);
+    profile = withPinnedItem(profile, { kind: 'cue', id: podiumCue.id }, true);
+    profile = withPinnedItem(profile, { kind: 'cue', id: scoreCue.id }, true);
+    shows.setShowProfile(show.id, profile);
+    // The count bug shows a live candidate: the cue carries a selection (E7.1).
+    const saved = shows.loadShows().find((s) => s.id === show.id)!;
+    const withCandidate = { ...saved, cues: saved.cues!.map((c) => (c.id === podiumCue.id ? { ...c, selection: { v: 1, recipe: 'r', key: [1] } } : c)) };
+    const zip = await buildShowZipFor(withCandidate as typeof saved, 'html-overlay');
+    const files: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) {
+      if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    }
+    return { files, scoreId: scoreCue.id };
+  });
+
+  const { serve, rows } = relayServe(new Map(Object.entries(exported.files)));
+  const origin = 'http://pin-strip-host.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+
+  // The strip holds the cue alone; the other two pins are said once under it.
+  const chips = ctl.getByTestId('pin-strip').getByTestId('pin-chip');
+  await expect(chips).toHaveCount(1);
+  const chip = chips.first();
+  await expect(chip).toHaveAttribute('data-id', exported.scoreId);
+  await expect(chip.locator('.pin-name')).toHaveText('Score up');
+  await expect(ctl.getByTestId('pin-left-out')).toHaveText('Left out here: Results (folder), Count bug (live candidate).');
+  const out = chip.getByTestId('pin-out');
+  await expect(out).toBeDisabled();
+
+  // Another cue selected: Play airs the pinned cue and the selection stays where it was.
+  await ctl.locator('.cue', { hasText: 'Halftime' }).click();
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+  const program = () => rows.filter((r) => r.stream === 'program');
+  const before = program().length;
+  await chip.getByTestId('pin-play').click();
+  await expect(chip).toHaveAttribute('data-live', 'true', { timeout: 10_000 });
+  await expect(ctl.locator('.cue', { hasText: 'Score up' })).toHaveClass(/on-air/);
+  expect(program().slice(before).map((r) => (r.msg as { t: string; cue?: string }).t)).toEqual(['update', 'play', 'cue']);
+  expect(program().slice(before).every((r) => r.graphic === 'House Score')).toBe(true);
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+
+  // Out clears it, and the chip greys its Out again.
+  await expect(out).toBeEnabled();
+  await out.click();
+  await expect(chip).not.toHaveAttribute('data-live', 'true', { timeout: 10_000 });
+  expect(program().slice(-2)).toMatchObject([
+    { graphic: 'House Score', msg: { t: 'stop' } },
+    { graphic: 'House Score', msg: { t: 'cue', cue: null } },
+  ]);
+  await expect(out).toBeDisabled();
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+  await ctl.close();
 });
