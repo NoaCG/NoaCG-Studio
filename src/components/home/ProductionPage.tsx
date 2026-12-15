@@ -1362,11 +1362,6 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // noted production's package is installed in the account and opened; a Publish press that asked
   // for the bring then publishes it, once, as soon as the account may write.
   const brought = useBroughtProduction({ routeId: id, found: !!show, authoring: authoringAllowed, open: openCarried });
-  const showIdNow = show?.id;
-  useEffect(() => {
-    if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
-    if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
-  }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
@@ -1586,6 +1581,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     },
     ping: (id) => (hostedSlug ? controlPingSeq(hostedSlug, id) : Promise.resolve({ ok: false, unavailable: true, detail: 'not published' })),
   });
+  // The brought production's publish (see the bring above). Declared AFTER usePrepareForLive: its
+  // effect resets the run on every production change, and the page can mount already signed in
+  // (one shared sign-in state, #3608), so a publish started before that reset was cancelled by it.
+  const showIdNow = show?.id;
+  useEffect(() => {
+    if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
+    if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+  }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const { announce } = livePresence;
   useEffect(() => {
     announce({ pub: publishedVer, exp: announcedExpected(expectedOutputs, livePresence), stamp: readyStamp, prep: prepRequest, fol: followOffers });
