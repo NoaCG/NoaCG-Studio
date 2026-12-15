@@ -2,7 +2,8 @@
 // needs: browser
 // guards: src/templates/importedDesign/runtime/svgFit.js, src/templates/importedDesign/svg.ts
 //
-// A TURNED LINE'S ROOM IS READ IN ITS OWN FRAME (#1144, #3598).
+// A TURNED LINE'S ROOM IS READ IN ITS OWN FRAME (#1144, #3598), AND A WRAPPED LINE'S ROOM BELOW IS
+// SEARCHED UNDER THE RUN ITS BLOCK FILLS (#3652).
 //
 // A strip label reading bottom to top wraps ACROSS the strip, so its room is the strip's width
 // less the margins the designer drew, never the strip's length. And only what is RENDERED bounds
@@ -208,13 +209,31 @@ test('two lines stacked in a scaled plate never wrap into each other', async () 
   assert.deepEqual(out.over.sort(), ['f1', 'f2'], 'both values too long for their rooms are reported');
 });
 
-// A small label in the plate's corner is not a line of the question's stack: drawn above it but off
-// to the side of its run, it leaves the centred question the room above and below it.
-test('a label beside a centred line\'s run does not hold it', async () => {
+// A LABEL OVER THE RUN A BLOCK FILLS HOLDS IT (#3652). A small label in the plate's corner sits
+// beside the centred figure as drawn, but a long value fills the plate, so rising about its middle
+// it would paint over the label: the label holds it, and it grows downward from where it stands.
+test('a label over the run a centred line fills holds it', async () => {
   const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await p.setContent(CLOCK
     .replace(/<text id="f2"[^]*?<\/text>/, '<text transform="matrix(1 0 0 1 12 30)" fill="#bbb" font-size="16">Q3</text>')
     .replace('<text id="f1" transform="matrix(1 0 0 1 40 118)"', '<text id="f1" transform="matrix(1 0 0 1 220 118)" text-anchor="middle"'));
+  await p.addScriptTag({ content: FIT });
+  const held = await p.evaluate(() => {
+    window.svgRestAndMeasure();
+    return !!window.svgFitRoom.f1.held;
+  });
+  await p.close();
+  assert.equal(held, true);
+});
+
+// A label off to the side of that run is not a line of its stack: drawn above and to the left of a
+// line that starts in the plate's right half and fills rightwards, it leaves the line the room above.
+test('a label beside the run a line fills does not hold it', async () => {
+  const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await p.setContent(CLOCK
+    .replace(/<text id="f2"[^]*?<\/text>/, '<text transform="matrix(1 0 0 1 12 30)" fill="#bbb" font-size="16">Q3</text>')
+    .replace('<text id="f1" transform="matrix(1 0 0 1 40 118)" fill="#fff" font-family="monospace" font-size="64">21:45</text>',
+      '<text id="f1" transform="matrix(1 0 0 1 240 180)" fill="#fff" font-size="22">Away</text>'));
   await p.addScriptTag({ content: FIT });
   const out = await p.evaluate(() => {
     window.svgRestAndMeasure();
@@ -223,5 +242,55 @@ test('a label beside a centred line\'s run does not hold it', async () => {
   });
   await p.close();
   assert.equal(out.held, false);
-  assert.ok(out.height > out.own + 20, `room ${out.height} grows about the line, past its own ${out.own}`);
+  assert.ok(out.height > out.own + 20, `room ${out.height} grows above the line, past its own ${out.own}`);
+});
+
+// THE ROOM BELOW A LINE IS SEARCHED UNDER THE RUN ITS BLOCK FILLS (#3652). A scoreboard plate as
+// jev-svg scoreboard-2 draws it: a team name at the left, its score below it and to its right. A
+// long name wrapped down across the whole plate and covered the score, which sat outside the
+// short name's drawn width. It may wrap only where nothing is drawn under the run it fills, so it
+// keeps clear of the score or is reported too long.
+const SCORE = `<!doctype html><html><head><style>
+  body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1000px;height:1240px}
+</style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 620" font-family="sans-serif" fill="#fff">
+  <rect x="40" y="60" width="420" height="500" fill="#26243d"/>
+  <text id="f1" x="80" y="190" font-size="32">Lipa</text>
+  <text id="f2" x="350" y="265" font-size="66">2</text>
+</svg></div></div></body></html>`;
+
+test('a long name never wraps down over the score drawn below and beside it', async () => {
+  const p = await browser.newPage({ viewport: { width: 1000, height: 1240 } });
+  await p.setContent(SCORE);
+  await p.addScriptTag({ content: FIT });
+  const out = await p.evaluate((value) => {
+    window.refitSvgText();
+    document.getElementById('f1').textContent = value;
+    window.refitSvgText();
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    return { name: box('f1').bottom, score: box('f2').top, over: window.noacgTextOverflow() };
+  }, LADDER_VALUES.over1);
+  await p.close();
+  assert.ok(out.name <= out.score + 0.5 || out.over.includes('f1'), `the name (bottom ${out.name}) paints over the score (top ${out.score}), unreported`);
+});
+
+// The same plate the other way up, as jev-svg score-clock-2 draws it: a score centred at the
+// bottom of its plate, the team name above it and to its left. A long score rose about its
+// bottom across the whole plate and covered the name.
+test('a long score never rises over the name drawn above and beside it', async () => {
+  const p = await browser.newPage({ viewport: { width: 1000, height: 1240 } });
+  await p.setContent(SCORE
+    .replace('<rect x="40" y="60" width="420" height="500" fill="#26243d"/>', '<rect x="35" y="65" width="290" height="280" fill="#335961"/>')
+    .replace('<text id="f1" x="80" y="190" font-size="32">Lipa</text>', '<text id="f1" x="65" y="135" font-size="31">Wrzos</text>')
+    .replace('<text id="f2" x="350" y="265" font-size="66">2</text>', '<text id="f2" x="180" y="270" font-size="90" text-anchor="middle">0</text>'));
+  await p.addScriptTag({ content: FIT });
+  const out = await p.evaluate((value) => {
+    window.refitSvgText();
+    document.getElementById('f2').textContent = value;
+    window.refitSvgText();
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    return { name: box('f1').bottom, score: box('f2').top, over: window.noacgTextOverflow() };
+  }, LADDER_VALUES.short);
+  await p.close();
+  assert.ok(out.score >= out.name - 0.5 || out.over.includes('f2'), `the score (top ${out.score}) paints over the name (bottom ${out.name}), unreported`);
 });
