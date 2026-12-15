@@ -21,14 +21,22 @@
 --     set at its path (production_data_set_path, 0125), and only where the held tree still holds
 --     that path as `data` does (production_data_holds, 0149's walk): a list the feed removed,
 --     shrank past the element or retyped while paused stays the feed's, never padded or forced;
+--   - a list a binding names as one field, at its path or above it (a ticker's `headlines`), whole,
+--     as before: mixing its elements would air a value nobody sent;
 --   - a list the write grows or shrinks (0137's add and remove, a whole-list replacement), whole,
 --     as before: which held element an index means is not knowable then. #3662 follows that up.
 --
 -- A held `/update` is superseded by the fields those same writes name: the patch without its lists,
--- each moved leaf and each whole list. So an edit of `drivers.0.gap` no longer drops a held value
--- for a field bound to `drivers.2.gap`. Inside a list, a leaf that repeats what air shows names
--- nothing, so it does not win over the feed's held value for that leaf at Resume (outside a list it
--- still does). The doors drop such a leaf before here anyway (0088), so nothing changes for them.
+-- and every field at, under or above each moved leaf or whole list. So an edit of `drivers.0.gap`
+-- no longer drops a held value for a field bound to `drivers.2.gap`.
+--
+-- Known limit: inside a list, a press of the value air already shows moves no leaf, so the feed's
+-- held value for that leaf, or a held `/update` for it, still airs at Resume. Outside a list such a
+-- press still wins, as 0100 says. control_data_apply cannot tell that write from the list around
+-- it; the doors would have to pass the paths they wrote (#3663).
+--
+-- Pause's conformance table (scripts/data-pause-conformance.mjs), with list cases added for this
+-- file, runs against the new body in the self-check below, as 0100's ran against its own.
 --
 -- What does not change: the signature, the grants, the answer, the update rows, the command budget,
 -- the API's own paused branch, Resume, and every unpaused write (the body is 0100's word for word
@@ -43,38 +51,44 @@ set lock_timeout = '100ms';
 set statement_timeout = '10s';
 
 -- ── 1. Helpers ────────────────────────────────────────────────────────────────────────────────
--- The leaves where p_after differs from p_before, under p_at. An element whose keys changed, or a
--- list inside it that changed length, or a value whose type changed, is one write of its whole value.
-create or replace function public.production_data_leaf_writes(p_before jsonb, p_after jsonb, p_at text[])
+-- The leaves where p_after differs from p_before, under p_at. A value a binding names as one field
+-- (p_bound, dotted paths), an element whose keys changed, a list inside it that changed length, or a
+-- value whose type changed, is one write of its whole value.
+create or replace function public.production_data_leaf_writes(p_before jsonb, p_after jsonb, p_at text[], p_bound text[])
 returns table (w_at text[], w_value jsonb) language plpgsql immutable set search_path = '' as $$
 declare
   v_key text;
   i int;
 begin
   if p_after is not distinct from p_before then return; end if;
+  if array_to_string(p_at, '.') = any (p_bound) then
+    return query select p_at, p_after;
+    return;
+  end if;
   if jsonb_typeof(p_after) = 'array' and jsonb_typeof(p_before) = 'array'
      and jsonb_array_length(p_after) = jsonb_array_length(p_before) then
     for i in 0 .. jsonb_array_length(p_after) - 1 loop
       return query select l.w_at, l.w_value
-        from public.production_data_leaf_writes(p_before->i, p_after->i, p_at || i::text) l;
+        from public.production_data_leaf_writes(p_before->i, p_after->i, p_at || i::text, p_bound) l;
     end loop;
     return;
   end if;
   if jsonb_typeof(p_after) = 'object' and jsonb_typeof(p_before) = 'object'
      and p_after ?& array(select jsonb_object_keys(p_before)) and p_before ?& array(select jsonb_object_keys(p_after)) then
-    for v_key in select k from jsonb_object_keys(p_after) k loop
+    for v_key in select k.k from jsonb_object_keys(p_after) k(k) loop
       return query select l.w_at, l.w_value
-        from public.production_data_leaf_writes(p_before->v_key, p_after->v_key, p_at || v_key) l;
+        from public.production_data_leaf_writes(p_before->v_key, p_after->v_key, p_at || v_key, p_bound) l;
     end loop;
     return;
   end if;
   return query select p_at, p_after;
 end $$;
-revoke execute on function public.production_data_leaf_writes(jsonb, jsonb, text[]) from public, anon, authenticated;
+revoke execute on function public.production_data_leaf_writes(jsonb, jsonb, text[], text[]) from public, anon, authenticated;
 
 -- Every list a merge patch carries, as writes against the tree it is merged onto: a list that keeps
--- its length as its moved leaves (w_whole false), any other list whole (w_whole true).
-create or replace function public.production_data_list_writes(p_before jsonb, p_patch jsonb, p_at text[] default '{}')
+-- its length as its moved leaves (w_whole false); a list a binding names as one field, at its path or
+-- above it, or a list that grew or shrank, whole (w_whole true).
+create or replace function public.production_data_list_writes(p_before jsonb, p_patch jsonb, p_bound text[], p_at text[] default '{}')
 returns table (w_at text[], w_value jsonb, w_whole boolean) language plpgsql immutable set search_path = '' as $$
 declare
   v_key text;
@@ -86,18 +100,21 @@ begin
     v_was := case when jsonb_typeof(p_before) = 'object' then p_before->v_key end;
     if jsonb_typeof(v_val) = 'object' then
       return query select l.w_at, l.w_value, l.w_whole
-        from public.production_data_list_writes(v_was, v_val, p_at || v_key) l;
+        from public.production_data_list_writes(v_was, v_val, p_bound, p_at || v_key) l;
     elsif jsonb_typeof(v_val) = 'array' then
-      if jsonb_typeof(v_was) = 'array' and jsonb_array_length(v_was) = jsonb_array_length(v_val) then
+      if jsonb_typeof(v_was) = 'array' and jsonb_array_length(v_was) = jsonb_array_length(v_val)
+         and not exists (select 1 from unnest(p_bound) b
+                          where b = array_to_string(p_at || v_key, '.')
+                             or starts_with(array_to_string(p_at || v_key, '.'), b || '.')) then
         return query select l.w_at, l.w_value, false
-          from public.production_data_leaf_writes(v_was, v_val, p_at || v_key) l;
+          from public.production_data_leaf_writes(v_was, v_val, p_at || v_key, p_bound) l;
       else
         return query select p_at || v_key, v_val, true;
       end if;
     end if;
   end loop;
 end $$;
-revoke execute on function public.production_data_list_writes(jsonb, jsonb, text[]) from public, anon, authenticated;
+revoke execute on function public.production_data_list_writes(jsonb, jsonb, text[], text[]) from public, anon, authenticated;
 
 -- Whether p_tree holds p_at as the tree the write was made on did: a list where a segment indexes,
 -- holding that element, and an object where it names a key, which only the leaf's own key may lack
@@ -159,6 +176,7 @@ declare
   v_writes jsonb := '[]'::jsonb;
   v_pending int;
   v_list record;
+  v_bound text[];
 begin
   if p_patch is null or jsonb_typeof(p_patch) <> 'object' then
     raise exception 'not a data patch';
@@ -212,22 +230,27 @@ begin
 
   if v_paused then
     -- An operator write while the API is paused: it airs as usual, joins the API's tree so the
-    -- last value wins at Resume, and supersedes any held /update for the fields it names (a press
-    -- of the value air already shows still comes after the API's). A list joins by the leaves the
-    -- write moved, where the API's tree still holds them, so the API's other values stay (0150).
+    -- last value wins at Resume, and supersedes any held /update for the fields it names (outside
+    -- a list, a press of the value air already shows still comes after the API's). A list joins by
+    -- the leaves the write moved, where the API's tree still holds them, so the API's other values
+    -- stay (0150).
     v_pending_tree := coalesce(v_pending_tree, v_before, '{}'::jsonb);
     v_next_pending := public.jsonb_merge_patch(v_pending_tree, public.production_data_without_lists(p_patch));
     v_held := public.production_data_held_without(v_held,
       public.production_data_addressed(public.production_data_without_lists(p_patch), v_bindings));
+    v_bound := array(
+      select f.value
+      from jsonb_each(case when jsonb_typeof(v_bindings) = 'object' then v_bindings else '{}'::jsonb end) g
+      cross join lateral jsonb_each_text(case when jsonb_typeof(g.value) = 'object' then g.value else '{}'::jsonb end) f);
     for v_list in select l.w_at, l.w_value, l.w_whole
-                    from public.production_data_list_writes(v_before, p_patch) l loop
+                    from public.production_data_list_writes(v_before, p_patch, v_bound) l loop
       if v_list.w_whole then
         v_next_pending := public.jsonb_merge_patch(v_next_pending, public.production_data_nested(v_list.w_at, v_list.w_value));
       elsif public.production_data_holds(v_next_pending, v_list.w_at) then
         v_next_pending := public.production_data_set_path(v_next_pending, v_list.w_at, v_list.w_value);
       end if;
       v_held := public.production_data_held_without(v_held,
-        public.production_data_addressed(public.production_data_nested(v_list.w_at, v_list.w_value), v_bindings));
+        public.production_data_addressed(public.production_data_nested(v_list.w_at, 'null'::jsonb), v_bindings));
     end loop;
     update public.control_shows s
        set data = v_after,
@@ -255,20 +278,59 @@ revoke execute on function public.control_data_apply(uuid, jsonb, text) from pub
 grant execute on function public.control_data_apply(uuid, jsonb, text) to service_role;
 
 -- ── 3. Prove it, or refuse to apply ───────────────────────────────────────────────────────────
--- Privileges, then CALLED through both doors on a throwaway production, in a block that is always
--- rolled back (0137's shape), so nothing it writes stays. The case is #3648's own: the feed is
--- paused and moves drivers.2.gap to +1.5, then an edit of drivers.0.gap airs; Resume must air +1.5.
+-- Privileges, then CALLED, in a block that is always rolled back, so nothing it writes stays, with a
+-- throwaway account of its own (0100's shape), so it runs on a fresh instance too:
+--   (a) Pause's conformance table, scripts/data-pause-conformance.mjs embedded as written there
+--       (scripts/data-pause.test.mjs fails the build when the two differ), on the new body, with
+--       0100's runner: every case on its own throwaway production;
+--   (b) #3648's own case through both doors: the feed is paused and moves drivers.2.gap to +1.5,
+--       then the hosted page's press, and later the owner's Data view, edits drivers.0.gap; Resume
+--       must air +1.5, and keep a held /update for drivers.2.gap.
 do $$
 declare
+  v_cases jsonb := $pause$[
+    {"name":"a paused patch keeps the tree and writes no row; Resume sends the final value once","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"patch","patch":{"api":{"bug":{"score":3}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"3"}}],"data_after":{"api":{"bug":{"score":3}}}},
+    {"name":"an operator press airs at once while paused and is not sent again by Resume","bindings":{"Bug":{"f0":"api.bug.score","f1":"show.title"}},"data":{"api":{"bug":{"score":1}},"show":{"title":"A"}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"press","patch":{"show":{"title":"B"}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"operator","data":{"f1":"B"}},{"graphic":"Bug","src":"api","data":{"f0":"2"}}],"data_after":{"api":{"bug":{"score":2}},"show":{"title":"B"}}},
+    {"name":"a press on a path the API holds wins and Resume sends nothing for it","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"press","patch":{"api":{"bug":{"score":5}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"operator","data":{"f0":"5"}}],"data_after":{"api":{"bug":{"score":5}}}},
+    {"name":"a press of the value the API holds still airs, because air is the paused tree","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":3}}}},{"op":"sheet","patch":{"api":{"bug":{"score":3}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"sheet","data":{"f0":"3"}}],"data_after":{"api":{"bug":{"score":3}}}},
+    {"name":"a null while paused deletes the path and Resume sends nothing for it, as an unpaused null","bindings":{"Bug":{"f0":"api.bug.score","f1":"api.bug.name"}},"data":{"api":{"bug":{"score":1,"name":"A"}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2,"name":"B"}}}},{"op":"patch","patch":{"api":{"bug":{"score":null}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f1":"B"}}],"data_after":{"api":{"bug":{"name":"B"}}}},
+    {"name":"a value sent after a null while paused is the final value","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":null}}}},{"op":"patch","patch":{"api":{"bug":{"score":4}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"4"}}],"data_after":{"api":{"bug":{"score":4}}}},
+    {"name":"Resume after an unchanged value sends nothing","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"patch","patch":{"api":{"bug":{"score":1}}}},{"op":"resume"}],"rows":[],"data_after":{"api":{"bug":{"score":1}}}},
+    {"name":"an /update while paused is held newest per field and sent after the diff, one row per graphic","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Card","data":{"f0":"a","f1":"b"}},{"op":"update","graphic":"Card","data":{"f0":"c"}},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"2"}},{"graphic":"Card","src":"api","data":{"f0":"c","f1":"b"}}],"data_after":{"api":{"bug":{"score":2}}}},
+    {"name":"a held /update to a bound field is laid over the diff in the same row","bindings":{"Bug":{"f0":"api.bug.score","f1":"api.bug.name"}},"data":{"api":{"bug":{"score":1,"name":"A"}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2,"name":"B"}}}},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"9","f1":"B"}}],"data_after":{"api":{"bug":{"score":2,"name":"B"}}}},
+    {"name":"pausing twice holds once, and a second Resume sends nothing more","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"resume"},{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"pause"},{"op":"resume"},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"2"}}],"data_after":{"api":{"bug":{"score":2}}}},
+    {"name":"unpaused, a patch and an /update air at once as before","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"update","graphic":"Card","data":{"f0":"x"}}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"2"}},{"graphic":"Card","src":"api","data":{"f0":"x"}}],"data_after":{"api":{"bug":{"score":2}}}},
+    {"name":"while paused, operators read the on-air tree; Resume makes the API's tree the tree","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"data","expect":{"api":{"bug":{"score":1}}}},{"op":"resume"},{"op":"data","expect":{"api":{"bug":{"score":2}}}}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"2"}}],"data_after":{"api":{"bug":{"score":2}}}},
+    {"name":"a press after a held /update supersedes it","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"press","patch":{"api":{"bug":{"score":5}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"operator","data":{"f0":"5"}}],"data_after":{"api":{"bug":{"score":5}}}},
+    {"name":"a /patch after a held /update moves the field, so the patch's value is final","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"api","data":{"f0":"2"}}],"data_after":{"api":{"bug":{"score":2}}}},
+    {"name":"a value the API sends after a press is the final value","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"press","patch":{"api":{"bug":{"score":5}}}},{"op":"patch","patch":{"api":{"bug":{"score":3}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"operator","data":{"f0":"5"}},{"graphic":"Bug","src":"api","data":{"f0":"3"}}],"data_after":{"api":{"bug":{"score":3}}}},
+    {"name":"the owner's Data view airs while paused and is not a receipt","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"owner","patch":{"api":{"bug":{"score":4}}}},{"op":"resume"}],"rows":[{"graphic":"Bug","src":"operator","data":{"f0":"4"}}],"data_after":{"api":{"bug":{"score":4}}}},
+    {"name":"a press of the value air already shows, after a held /update, still wins","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"patch","patch":{"api":{"bug":{"score":2}}}},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"press","patch":{"api":{"bug":{"score":1}}}},{"op":"resume"}],"rows":[],"data_after":{"api":{"bug":{"score":1}}}},
+    {"name":"a null after a held /update deletes the path, so the held value is dropped and the field keeps what it showed","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"patch","patch":{"api":{"bug":{"score":null}}}},{"op":"resume"}],"rows":[],"data_after":{"api":{"bug":{}}}},
+    {"name":"a later /patch that repeats the tree's value still supersedes a held /update","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"patch","patch":{"api":{"bug":{"score":1}}}},{"op":"resume"}],"rows":[],"data_after":{"api":{"bug":{"score":1}}}},
+    {"name":"a null that deletes a whole branch supersedes a held /update for a field under it","bindings":{"Bug":{"f0":"api.bug.score"}},"data":{"api":{"bug":{"score":1}}},"steps":[{"op":"pause"},{"op":"update","graphic":"Bug","data":{"f0":"9"}},{"op":"patch","patch":{"api":{"bug":null}}},{"op":"resume"}],"rows":[],"data_after":{"api":{}}},
+    {"name":"a press on one list row while paused keeps the API's value in another row","bindings":{"Grid":{"f0":"drivers.0.gap","f2":"drivers.2.gap"}},"data":{"drivers":[{"gap":1},{"gap":2},{"gap":3}]},"steps":[{"op":"pause"},{"op":"patch","patch":{"drivers":[{"gap":1},{"gap":2},{"gap":9}]}},{"op":"press","patch":{"drivers":[{"gap":5},{"gap":2},{"gap":3}]}},{"op":"resume"}],"rows":[{"graphic":"Grid","src":"operator","data":{"f0":"5"}},{"graphic":"Grid","src":"api","data":{"f2":"9"}}],"data_after":{"drivers":[{"gap":5},{"gap":2},{"gap":9}]}},
+    {"name":"the owner's edit of one list row while paused keeps a held /update for another row","bindings":{"Grid":{"f0":"drivers.0.gap","f2":"drivers.2.gap"}},"data":{"drivers":[{"gap":1},{"gap":2},{"gap":3}]},"steps":[{"op":"pause"},{"op":"update","graphic":"Grid","data":{"f2":"x"}},{"op":"owner","patch":{"drivers":[{"gap":5},{"gap":2},{"gap":3}]}},{"op":"resume"}],"rows":[{"graphic":"Grid","src":"operator","data":{"f0":"5"}},{"graphic":"Grid","src":"api","data":{"f2":"x"}}],"data_after":{"drivers":[{"gap":5},{"gap":2},{"gap":3}]}},
+    {"name":"a list the API removed while paused stays removed after a press on one of its rows","bindings":{"Grid":{"f0":"drivers.0.gap","f2":"drivers.2.gap"}},"data":{"drivers":[{"gap":1},{"gap":2},{"gap":3}]},"steps":[{"op":"pause"},{"op":"patch","patch":{"drivers":null}},{"op":"sheet","patch":{"drivers":[{"gap":5},{"gap":2},{"gap":3}]}},{"op":"resume"}],"rows":[{"graphic":"Grid","src":"sheet","data":{"f0":"5"}}],"data_after":{}},
+    {"name":"a list bound as one field is written whole while paused, never mixed with the API's","bindings":{"Tick":{"f0":"lines"}},"data":{"lines":["a","b","c"]},"steps":[{"op":"pause"},{"op":"patch","patch":{"lines":["x","y","z"]}},{"op":"press","patch":{"lines":["a","B","c"]}},{"op":"resume"}],"rows":[{"graphic":"Tick","src":"operator","data":{"f0":"a\nB\nc"}}],"data_after":{"lines":["a","B","c"]}},
+    {"name":"a press that takes a key out of a list row supersedes a held /update for it","bindings":{"Grid":{"f0":"drivers.0.pit"}},"data":{"drivers":[{"gap":1,"pit":"OUT"}]},"steps":[{"op":"pause"},{"op":"update","graphic":"Grid","data":{"f0":"IN"}},{"op":"press","patch":{"drivers":[{"gap":1}]}},{"op":"resume"}],"rows":[],"data_after":{"drivers":[{"gap":1}]}}
+  ]$pause$::jsonb;
   v_role  text := current_role;
-  v_owner uuid;
-  v_show  uuid := gen_random_uuid();
+  v_user  uuid := gen_random_uuid();
+  v_case  jsonb;
+  v_step  jsonb;
+  v_show  uuid;
   v_slug  text;
+  v_key   text;
+  v_paused boolean;
   v_ans   jsonb;
-  v_row   record;
+  v_event bigint;
+  v_rows  jsonb;
+  v_got   jsonb;
+  v_n     int := 0;
   v_fn    text;
 begin
-  foreach v_fn in array array['production_data_leaf_writes(jsonb,jsonb,text[])', 'production_data_list_writes(jsonb,jsonb,text[])',
+  foreach v_fn in array array['production_data_leaf_writes(jsonb,jsonb,text[],text[])', 'production_data_list_writes(jsonb,jsonb,text[],text[])',
                               'production_data_holds(jsonb,text[])', 'production_data_without_lists(jsonb)'] loop
     if has_function_privilege('anon', 'public.' || v_fn, 'execute')
        or has_function_privilege('authenticated', 'public.' || v_fn, 'execute') then
@@ -281,23 +343,89 @@ begin
     raise exception '0150 self-check failed: control_data_apply lost or gained a grant';
   end if;
 
-  select u.id into v_owner from auth.users u where not public.feature_denied_for(u.id, 'control.hosted') limit 1;
-  if v_owner is null then
-    raise notice '0150 self-check skipped the call: no account on this instance may use hosted control';
-    return;
-  end if;
-
   begin
+    begin
+      insert into auth.users (id, instance_id, aud, role, email)
+      values (v_user, '00000000-0000-0000-0000-000000000000',
+              'authenticated', 'authenticated', '0150-self-check@noacg.invalid');
+    exception when others then
+      raise notice '0150 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
+      return;
+    end;
+    if public.feature_denied_for(v_user, 'control.hosted') then
+      raise notice '0150 self-check: hosted control is switched off on this instance, skipping the behavioural half';
+      raise exception '0150 self-check passed';
+    end if;
+
+    -- (a) The conformance table, 0100's runner.
+    for v_case in select c.value from jsonb_array_elements(v_cases) c loop
+      v_n := v_n + 1;
+      v_show := gen_random_uuid();
+      insert into public.control_shows (id, owner_id, title, data, bindings)
+        values (v_show, v_user, '0150 self-check ' || v_n, v_case->'data', v_case->'bindings')
+        returning slug, data_key into v_slug, v_key;
+      v_paused := false;
+      for v_step in select s.value from jsonb_array_elements(v_case->'steps') s loop
+        case v_step->>'op'
+          when 'patch' then
+            v_ans := public.control_data_patch(v_key, v_step->'patch');
+            if v_paused and ((v_ans->>'paused')::boolean is not true or jsonb_array_length(v_ans->'writes') <> 0) then
+              raise exception '0150 self-check failed: %: a paused patch did not say so or wrote (%)', v_case->>'name', v_ans;
+            end if;
+          when 'update' then
+            v_event := public.control_data_send(v_key, v_step->>'graphic', v_step->'data');
+            if v_paused is distinct from (v_event is null) then
+              raise exception '0150 self-check failed: %: an /update answered % while paused=%', v_case->>'name', v_event, v_paused;
+            end if;
+          when 'press' then perform public.control_data_apply(v_show, v_step->'patch', 'operator');
+          when 'owner' then
+            perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
+            perform public.control_data_owner_patch(v_show, v_step->'patch');
+            perform set_config('request.jwt.claims', '', true);
+          when 'data' then
+            select s.data into v_got from public.control_shows s where s.id = v_show;
+            if v_got is distinct from (v_step->'expect') then
+              raise exception '0150 self-check failed: % - operators read %, expected %', v_case->>'name', v_got, v_step->'expect';
+            end if;
+          when 'sheet' then perform public.control_data_apply(v_show, v_step->'patch', 'sheet');
+          when 'pause' then
+            v_ans := public.control_data_pause_by_slug(v_slug, true);
+            v_paused := true;
+          when 'resume' then
+            v_ans := public.control_data_pause_by_slug(v_slug, false);
+            v_paused := false;
+          else raise exception '0150 self-check: unknown step %', v_step;
+        end case;
+      end loop;
+      select coalesce(jsonb_agg(jsonb_build_object('graphic', e.graphic, 'src', e.msg->>'src', 'data', e.msg->'data') order by e.id), '[]'::jsonb)
+        into v_rows
+        from public.control_events e
+        where e.show_id = v_show and e.msg->>'t' = 'update';
+      if v_rows is distinct from (v_case->'rows') then
+        raise exception '0150 self-check failed: % - rows %, expected %', v_case->>'name', v_rows, v_case->'rows';
+      end if;
+      select s.data into v_got from public.control_shows s where s.id = v_show;
+      if v_got is distinct from (v_case->'data_after') then
+        raise exception '0150 self-check failed: % - data %, expected %', v_case->>'name', v_got, v_case->'data_after';
+      end if;
+      if (select s.data_paused or s.data_pending is not null or s.data_held is not null
+                 or (s.data_received_at is null) = exists (
+                      select 1 from jsonb_array_elements(v_case->'steps') x where x.value->>'op' in ('patch', 'update'))
+            from public.control_shows s where s.id = v_show) is distinct from false then
+        raise exception '0150 self-check failed: % - the row was not left unpaused, empty and with an honest receipt', v_case->>'name';
+      end if;
+    end loop;
+
+    -- (b) The doors. The hosted page's press first.
+    v_show := gen_random_uuid();
     insert into public.control_shows (id, owner_id, title, output, data, bindings)
-      values (v_show, v_owner, '0150 self-check', '{"v":1,"graphics":[{"key":"Grid"}],"cues":[]}'::jsonb,
+      values (v_show, v_user, '0150 self-check doors', '{"v":1,"graphics":[{"key":"Grid"}],"cues":[]}'::jsonb,
               '{"drivers":[{"name":"Ada","gap":"+0.1"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.0"}],"title":"A"}'::jsonb,
               '{"Grid":{"f0":"drivers.0.gap","f1":"drivers.1.gap","f2":"drivers.2.gap","f9":"title"}}'::jsonb)
-      returning slug into v_slug;
-
-    -- (a) The hosted page's press. Pause, the feed's figure, the press, Resume.
+      returning slug, data_key into v_slug, v_key;
     perform public.control_data_pause_by_slug(v_slug, true);
-    perform public.control_data_apply(v_show,
-      '{"drivers":[{"name":"Ada","gap":"+0.1"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.5"}]}'::jsonb, 'api');
+    perform public.control_data_patch(v_key,
+      '{"drivers":[{"name":"Ada","gap":"+0.1"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.5"}]}'::jsonb);
     set local role anon;
     v_ans := public.control_data_adjust_by_slug(v_slug, jsonb_build_array(
       jsonb_build_object('id', gen_random_uuid(), 'path', 'drivers.0.gap', 'text', '+0.2')));
@@ -313,12 +441,12 @@ begin
       raise exception '0150 self-check failed: a press during a pause undid the feed''s figure (%)', v_ans;
     end if;
 
-    -- (b) The owner's Data view, the same way, with a held /update for a field under the list.
+    -- Then the owner's Data view, with a held /update for a field under the list.
     perform public.control_data_pause_by_slug(v_slug, true);
-    perform public.control_data_apply(v_show,
-      '{"drivers":[{"name":"Ada","gap":"+0.2"},{"name":"Ben","gap":"+0.9"},{"name":"Cy","gap":"+1.5"}]}'::jsonb, 'api');
-    update public.control_shows s set data_held = '{"Grid":{"f2":"+2.0"}}'::jsonb where s.id = v_show;
-    perform set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+    perform public.control_data_patch(v_key,
+      '{"drivers":[{"name":"Ada","gap":"+0.2"},{"name":"Ben","gap":"+0.9"},{"name":"Cy","gap":"+1.5"}]}'::jsonb);
+    perform public.control_data_send(v_key, 'Grid', '{"f2":"+2.0"}'::jsonb);
+    perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
     set local role authenticated;
     perform public.control_data_owner_set(v_show, '{}'::jsonb, '[{"path":"drivers.0.gap","value":"+0.3"}]'::jsonb);
     execute format('set local role %I', v_role);
@@ -329,32 +457,10 @@ begin
       raise exception '0150 self-check failed: an owner edit during a pause undid the feed''s values (%)', v_ans;
     end if;
 
-    -- (c) A list the feed removed while paused stays removed; a value outside a list that repeats
-    -- air still wins at Resume (0100); unpaused, a write airs and is stored as before.
-    perform public.control_data_pause_by_slug(v_slug, true);
-    perform public.control_data_apply(v_show, '{"drivers":null,"title":"C"}'::jsonb, 'api');
-    perform public.control_data_apply(v_show,
-      '{"drivers":[{"name":"Ada","gap":"+0.4"},{"name":"Ben","gap":"+0.9"},{"name":"Cy","gap":"+1.5"}],"title":"A"}'::jsonb, 'operator');
-    perform public.control_data_pause_by_slug(v_slug, false);
-    if (select s.data from public.control_shows s where s.id = v_show) is distinct from '{"title":"A"}'::jsonb then
-      raise exception '0150 self-check failed: a list the feed removed came back, or a repeated value lost (%)',
-        (select s.data from public.control_shows s where s.id = v_show);
-    end if;
-    v_ans := public.control_data_apply(v_show, '{"drivers":[{"gap":"+7"}]}'::jsonb, 'operator');
-    if v_ans->'data' is distinct from '{"title":"A","drivers":[{"gap":"+7"}]}'::jsonb
-       or (select s.data_pending from public.control_shows s where s.id = v_show) is not null
-       or jsonb_array_length(v_ans->'writes') <> 1 then
-      raise exception '0150 self-check failed: an unpaused write changed (%)', v_ans;
-    end if;
-
     raise exception '0150 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
-    if sqlerrm = 'hosted control is switched off for this page' then
-      raise notice '0150 self-check skipped the call: hosted control is switched off for the account it used';
-    elsif sqlerrm <> '0150 self-check passed' then
-      raise;
-    end if;
+    if sqlerrm <> '0150 self-check passed' then raise; end if;
   end;
 end $$;
 
