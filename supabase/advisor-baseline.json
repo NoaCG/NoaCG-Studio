@@ -918,6 +918,11 @@
       "level": "INFO",
       "detail": "Table \\`public.agent_operations\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_agent_review_items": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.agent_review_items\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_ai_consents": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",

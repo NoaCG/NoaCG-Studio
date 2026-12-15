@@ -100,7 +100,10 @@ const ACCEPTED_CLASSES = {
     'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run. ' +
     'production_typed_follows (0139, which typed graphics the server is following for a show) is ' +
     'read and written only by 0139\'s control_typed_follow_* functions, with every client ' +
-    'privilege revoked.',
+    'privilege revoked. ' +
+    'agent_review_items (0158, #3436) holds the briefs of agent deliveries from accounts that allow ' +
+    'NoaCG to use their data to improve it; only the service role writes (the set door) and reads ' +
+    '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
