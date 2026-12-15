@@ -82,7 +82,7 @@ import type { SavedGraphic } from '../model/packets';
 
 // 'packet' is retired (packages removed): the kind is gone from SyncKind, so those cloud rows
 // are simply never fetched or pushed again - they stay inert, nothing is destroyed.
-export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'video', 'graphic'];
+export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'video', 'graphic', 'profile'];
 
 /** Per account (model/accountScope.ts): each library carries its own bookmark and debts, so one
  *  account's history never shapes another's merges and survives the other signing in. */
@@ -161,6 +161,11 @@ export interface SyncMerge {
   /** The cloud version's own time. */
   at: string;
 }
+
+/** Singleton kinds whose local provider MERGES a pulled version with its own instead of replacing
+ *  it (LocalStorageProvider.put). A cloud change of one is pulled even when this side changed too,
+ *  because the merge keeps both. */
+const MERGED_ON_PULL: SyncKind[] = ['profile'];
 
 // Looks/shows/graphics reconcile by id; singletons (brand, project) reconcile by KIND — there is at most
 // one per user, and its id differs between local (a local uuid) and cloud (a per-user deterministic
@@ -251,6 +256,12 @@ export function reconcile(
       // tombstone — a "conflicted copy" of a delete is meaningless, so the remote edit just wins).
       plan.toLocal.push(r);
       if (!l.deleted) plan.conflicts.push(l);
+    } else if (MERGED_ON_PULL.includes(l.kind) && remoteChanged && !l.deleted && !r.deleted) {
+      // The account profile merges field by field (model/accountProfile.ts): a cloud version that
+      // changed is always pulled, never pushed over, and the local provider merges it with this
+      // side's. A merge that is more than the cloud's version is newer than both, so the next
+      // pass sends it up.
+      plan.toLocal.push(r);
     } else if (localChanged === remoteChanged ? l.updatedAt > r.updatedAt : localChanged) {
       // When only one side changed, that side wins whatever the two clocks say: an edit of a
       // version pulled from a device whose clock runs ahead is still dated before that version.

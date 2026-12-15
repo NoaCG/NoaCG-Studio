@@ -9,7 +9,8 @@ import {
   type SavedLook,
 } from '../../../model/packets';
 import { commitDurableWrites } from '../../../model/durableStore';
-import { getDefaultBrandId, setDefaultBrand } from '../../../model/brand';
+import { setDefaultBrand } from '../../../model/brand';
+import { useAccountProfile } from '../../profile/useAccountProfile';
 import { slug } from '../../../model/slug';
 import { IconDownload, IconPalette, IconUpload } from '../../icons';
 import BrandEditor from '../../brand/BrandEditor';
@@ -20,10 +21,11 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
   const template = useTemplateStore(s => s.template);
   const [newLookName, setNewLookName] = useState('');
   const [editing, setEditing] = useState<SavedLook | 'new' | null>(null);
-  // WHICH look new graphics start from, as a POINTER rather than a copy (model/brand.ts): the
-  // row that owns it wears the star, and pressing "Use for new graphics" on another row moves
-  // it. Held in state so the star moves on the press instead of on the next visit.
-  const [defaultId, setDefaultId] = useState<string | null>(() => getDefaultBrandId());
+  // WHICH look new graphics start from, as a POINTER rather than a copy (model/brand.ts), kept in
+  // the account profile: the row that owns it wears the star, and pressing "Use for new graphics"
+  // on another row moves it. Read again on every data change, so a choice made in another
+  // browser moves the star when its sync arrives.
+  const { defaultBrandId: defaultId } = useAccountProfile();
   const [note, setNote] = useState<string | null>(null);
   const importInput = useRef<HTMLInputElement>(null);
 
@@ -117,7 +119,6 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
           <button
             onClick={() => {
               setDefaultBrand(look.id);
-              setDefaultId(look.id);
               setNote(`✓ "${look.name}" is now the brand for new graphics.`);
             }}
             title="Preselect this brand where something has to choose one: a production's new graphics, and the star on Home"
@@ -142,7 +143,7 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
               // The pointer goes with the record it named. `loadBrand` already resolves a dead
               // id to null, so this is tidiness rather than correctness - but a star that is
               // still SET on nothing would come back the moment an id was reused.
-              if (look.id === defaultId) { setDefaultBrand(null); setDefaultId(null); }
+              if (look.id === defaultId) setDefaultBrand(null);
               onChanged();
             }}
             title="Delete this look"
