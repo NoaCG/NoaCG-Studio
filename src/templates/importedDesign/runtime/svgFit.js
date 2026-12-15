@@ -833,6 +833,10 @@ function svgOwnBand(el, panelEl, box, own, centred) {
   }
   if (below && !below.text && below.edge < band.bottom) { band.bottom = below.edge; band.trimmed = true; }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
+  // A TEXT nearest over or under the line is another line of the stack inside this band: it trims
+  // nothing, but the block may not grow into it (measureSvgRoom, #3641).
+  band.textAbove = !!(above && above.text);
+  band.textBelow = !!(below && below.text);
   band.cy = (band.top + band.bottom) / 2;
   return band;
 }
@@ -1597,6 +1601,14 @@ function measureSvgRoom() {
         // Only in a band a PLATE closes: a bottom line over its box's own edge keeps half a line.
         var farPad = align.v === 'bottom' && band.trimmed ? Math.min(half, Math.max(0, drawnGap)) : half;
         var inside = { top: band.top + farPad, bottom: band.bottom - half };
+        // ANOTHER LINE OF THE STACK IN THIS BAND KEEPS THE WHOLE GAP THE DESIGNER DREW (#3641), as
+        // svgFitCeiling keeps it below a top line. The band says nothing about a clock drawn over
+        // its zone or a title over its subtitle, so both took the whole plate and painted over each
+        // other. A line under another one may not rise into it: it keeps the downward answer above
+        // and its block is painted downward, as a top line's is (room.held). A line over another
+        // one grows about its middle no further down than its own drawn bottom.
+        if (drawnBox && band.textBelow) inside.bottom = Math.min(inside.bottom, drawnBox.y + drawnBox.height);
+        if (band.textAbove) room.held = true;
         // Symmetric about where the block will actually STAND, which for a centred one is the
         // box's middle rather than the height it happened to be drawn at (svgSnapY moves it
         // there). Measured about the drawn centre instead, a block drawn a few units off the
@@ -1612,7 +1624,7 @@ function measureSvgRoom() {
           : mid + (el.getBBox ? el.getBBox().height : 0) / 2 - inside.top;
         // Never LESS than the downward answer: this rule may only ever find room the old one
         // could not see, so a design the mirror already served keeps exactly what it had.
-        if (symmetric > room.height) room.height = symmetric;
+        if (symmetric > room.height && !room.held) room.height = symmetric;
       }
     } else if (!panel && box.width > 0) {
       // NO PANEL OF ITS OWN (owner, 2026-11-20; review of the same day). This used to leave the
@@ -2001,7 +2013,8 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
  *  composed downward and never moves. */
 function svgRise(room, lines) {
   var v = room && room.align ? room.align.v : 'top';
-  if (lines < 2 || v === 'top') return 0;
+  // A block held under another line of its stack grows downward, as a top line does (#3641).
+  if (lines < 2 || v === 'top' || (room && room.held)) return 0;
   return v === 'middle' ? (lines - 1) / 2 : lines - 1;
 }
 
@@ -2026,6 +2039,8 @@ function svgRise(room, lines) {
 function svgRecentre(el, room) {
   var align = room && room.align;
   if (!align || align.v !== 'middle' || align.boxCy == null || !el.getBBox) return;
+  // Nor one held under another line of its stack: its wrapped block grows downward (svgRise).
+  if (room.held && el.querySelectorAll('tspan[data-noacg-line]').length > 1) return;
   var first = el.querySelector('tspan[data-noacg-line]');
   if (!first) return;
   var bb = el.getBBox();
