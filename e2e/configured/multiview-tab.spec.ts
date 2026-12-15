@@ -313,6 +313,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
     if (marked.error) throw new Error(marked.error);
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
+    await new Promise((r) => setTimeout(r));
     return made.folderId;
   }, id);
   // A scene not published yet waits for Publish changes, as before.
@@ -329,6 +330,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
       if (also.error) throw new Error(also.error);
       const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
       if (failure) throw new Error(failure);
+      await new Promise((r) => setTimeout(r));
     },
     { key: id, wide },
   );

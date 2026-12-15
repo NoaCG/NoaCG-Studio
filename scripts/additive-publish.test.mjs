@@ -44,7 +44,7 @@ async function stored() {
 
 async function added(name, over = {}) {
   const s = spec(name, '.join{}', over.spec);
-  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrder ? { sceneOrders: { [over.scenes[0]]: over.sceneOrder } } : {}), ...(over.sceneOrders ? { sceneOrders: over.sceneOrders } : {}) };
+  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrder || over.sceneOrders ? { sceneOrders: over.sceneOrders ?? { [over.scenes[0]]: over.sceneOrder } } : {}) };
 }
 
 test('the new graphics are the pool names the published stamp does not name, in pool order', () => {
