@@ -444,3 +444,42 @@ test('a scene link reports every OBS scene it went on program in, a shared sourc
   await page.waitForTimeout(6_000);
   expect(await sceneOf(page)).toEqual({ id: 'scA', known: true, obs: 'hidden', last: 'Replay', seen: ['Gameplay', 'Replay'] });
 });
+
+test('one cue in two scenes: each scene link builds it, one Take, update and Out reach both, and leaving one scene drops it there only (obs-overlay-default AC-5)', async ({ browser }) => {
+  // A1's cue lives in Gameplay and is also in the Desk (`alsoIn`): the publish names A1 in both.
+  const both: Scene[] = [SCENES[0], { ...SCENES[1], graphics: ['B1', 'B2', 'A1'] }, SCENES[2]];
+  let published: unknown = production(1, both);
+  const open = async (scene: string, n: number) => {
+    const page = await browser.newPage();
+    await standInBackend(page, () => published);
+    await page.goto(`/output?production=scene-probe&scene=${scene}`);
+    await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(n);
+    return page;
+  };
+  const textOf = async (page: Page, key: string) => {
+    const doc = await (await page.locator(`iframe[title="${key}"]:not([data-prepared])`).elementHandle())?.contentFrame();
+    return doc ? doc.evaluate(() => document.getElementById('f0')?.textContent ?? null) : null;
+  };
+  const game = await open('scA', 2);
+  const desk = await open('scB', 3);
+  expect(await built(game)).toEqual(['A1', 'A2']);
+  expect(await built(desk)).toEqual(['A1', 'B1', 'B2']);
+
+  // The operator's one Take, one update and one Out are one command each for the graphic A1, which
+  // every link holding it reads.
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'update', data: { f0: '2-1' } });
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'play' });
+  await expect.poll(() => Promise.all([stateOf(game, 'A1'), stateOf(desk, 'A1')]), { timeout: 15_000 }).toEqual(['in', 'in']);
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'update', data: { f0: '3-1' } });
+  await expect.poll(() => Promise.all([textOf(game, 'A1'), textOf(desk, 'A1')])).toEqual(['3-1', '3-1']);
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'stop' });
+  await expect.poll(() => Promise.all([stateOf(game, 'A1'), stateOf(desk, 'A1')])).toEqual(['off', 'off']);
+
+  // Out of the Desk again: the Desk's link drops it at that publish; Gameplay keeps it.
+  published = production(2, SCENES);
+  for (const page of [game, desk]) await prepare(page, 'p2', 2);
+  await expect.poll(() => built(desk), { timeout: 30_000 }).toEqual(['B1', 'B2']);
+  expect(await built(game)).toEqual(['A1', 'A2']);
+  await game.close();
+  await desk.close();
+});
