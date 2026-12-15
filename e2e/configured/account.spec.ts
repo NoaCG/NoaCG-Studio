@@ -1,5 +1,6 @@
 // covers: src/backend/auth.ts, src/components/auth/{AuthStatus,SignInDialog,accountCopy,useAuthState}.{ts,tsx}, src/components/SettingsDialog.tsx
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
+// covers: supabase/migrations/0155_profile_kind.sql, src/model/accountProfile.ts, src/components/profile/{ProfileSettings,useAccountProfile}.{ts,tsx}, src/components/home/GraphicRow.tsx
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -14,6 +15,7 @@ import {
   settleSync,
   signIn,
   signInAs,
+  signInOnHome,
   SUPABASE_URL,
   wipeMyGraphics,
 } from './_helpers';
@@ -254,5 +256,90 @@ test.describe('username', () => {
     await page.reload();
     await expect(page.getByTestId('home-page')).toBeVisible();
     await expect(page.getByTestId('auth-state')).toHaveText(`Second_${run}`);
+  });
+});
+
+// THE ACCOUNT STYLE PROFILE (docs/work-specs/account-style-profile/spec.md AC-1, #3435): the
+// working mode, the default brand and a favourite with its note are set in one browser and read
+// back in another, and a brand made before the profile existed still applies unchanged.
+test.describe('account style profile', () => {
+  test.skip(!haveCreds, 'needs E2E_EMAIL/E2E_PASSWORD');
+  const domain = E2E_EMAIL.split('@')[1] || 'noacg.local';
+  const email = `e2e-profile@${domain}`;
+  const password = 'noacg-e2e-profile-pw';
+  const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
+  let admin: SupabaseClient;
+  let id = '';
+
+  test.beforeAll(async () => {
+    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    id = await mintAccount(admin, email, password);
+  });
+  test.afterAll(async () => {
+    if (id) await admin.auth.admin.deleteUser(id);
+  });
+
+  async function openBrandSettings(page: Page) {
+    await page.getByTestId('account-button').click();
+    await page.getByTestId('account-menu').getByRole('menuitem', { name: /Settings/ }).click();
+    await expect(page.getByTestId('settings')).toBeVisible();
+    await expect(page.getByTestId('profile-settings')).toBeVisible();
+  }
+
+  test('mode, default brand and a favourite with its note follow the account to another browser', async ({ browser }) => {
+    const first = await (await browser.newContext()).newPage();
+    await signInOnHome(first, email, password);
+    // A brand saved the way every brand was before the profile, and a graphic to star.
+    const brand = {
+      styleTag: 'minimal',
+      palette: { id: 'captured', name: 'Captured', styleTags: ['minimal'], accent: '#d4a017', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)', panel: 'rgba(12,14,18,0.92)' },
+      fontId: 'oswald',
+      customFont: null,
+      notes: 'Calm, no exclamation marks',
+    };
+    const lookId = await first.evaluate(async (b) => {
+      const { createLook } = await __noacgImport('/src/model/packets.ts');
+      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+      const { createGraphic } = await __noacgImport('/src/model/library.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const look = createLook('Club gold', b);
+      const made = createGraphic({ ...variantsFor('lower-third')[0].create({}), name: 'Winner card' }, { name: 'Winner card' });
+      if (made.error) throw new Error(made.error);
+      const failure = await commitDurableWrites();
+      if (failure) throw new Error(failure);
+      return look.id;
+    }, brand);
+
+    await openBrandSettings(first);
+    await first.getByTestId('profile-mode').selectOption('interview');
+    await first.getByTestId('profile-default-brand').selectOption(lookId);
+    await first.keyboard.press('Escape');
+    await first.goto('/app#/home/graphics');
+    const row = first.locator('.lib-row', { hasText: 'Winner card' });
+    await row.getByTestId('row-menu').click();
+    await first.getByTestId('favourite-graphic').click();
+    await row.getByTestId('favourite-note').fill('keep the gold edge');
+    await row.getByTestId('favourite-note').press('Enter');
+    await expect(row.getByTestId('favourite-star')).toHaveAttribute('title', /keep the gold edge/);
+    await first.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
+    await settleSync(first);
+
+    // The account holds one profile row with all three.
+    const row0 = await admin.from('documents').select('body').eq('user_id', id).eq('kind', 'profile').eq('deleted', false);
+    expect(row0.data).toHaveLength(1);
+    expect(row0.data![0].body).toMatchObject({ mode: 'interview', defaultBrandId: lookId, favourites: [{ note: 'keep the gold edge' }] });
+
+    // A second browser profile, signed in to the same account, shows the same values.
+    const second = await (await browser.newContext()).newPage();
+    await signInOnHome(second, email, password);
+    await openBrandSettings(second);
+    await expect(second.getByTestId('profile-mode')).toHaveValue('interview');
+    await expect(second.getByTestId('profile-default-brand')).toHaveValue(lookId);
+    await second.keyboard.press('Escape');
+    await second.goto('/app#/home/graphics');
+    await expect(second.locator('.lib-row', { hasText: 'Winner card' }).getByTestId('favourite-star')).toHaveAttribute('title', /keep the gold edge/);
+    // The brand made before the profile applies exactly as it was saved.
+    const applied = await second.evaluate(async () => (await __noacgImport('/src/model/packets.ts')).loadBrand());
+    expect(applied).toMatchObject(brand);
   });
 });
