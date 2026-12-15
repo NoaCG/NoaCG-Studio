@@ -194,7 +194,12 @@ const ACCEPTED_CLASSES = {
     'control_output_head, control_output_parts and control_output_assets (0120, live-publishing G4) ' +
     'are the output-slug doors of control_output_resolve read in pieces: the head is the payload ' +
     'without graphic bodies, a part is one graphic of that production, and an image is answered only ' +
-    'when a part of that production names it, so a slug holder reads nothing resolve did not answer.',
+    'when a part of that production names it, so a slug holder reads nothing resolve did not answer. ' +
+    'audience_nickname (0159, the quiz leaderboard) is a phone door like audience_submit: it takes the ' +
+    'join slug, checks the kill switch, refuses unless the production asks for nicknames, and inserts ' +
+    'one submission under the guard trigger\'s caps. audience_quiz_points (0159) is a control-slug ' +
+    'read like audience_votes_export: it answers only approved nicknames and their points, never a ' +
+    'device token, and stores nothing.',
   authenticated_security_definer_function_executable:
     'Signed-in callers reaching the same control and entitlement helpers. The definer rights ' +
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +
