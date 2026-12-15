@@ -30,7 +30,8 @@ export interface NewConnectorGrant {
 export interface ConnectorStore {
   /** The live grant for this user and client (and the last-used stamp), null when none. */
   resolveGrant(userId: string, clientId: string): Promise<{ id: string; permissions: string[] } | null>;
-  /** Record a grant. A live grant for the same user and client is returned as it is, with
+  /** Record a grant. A live grant for the same user and client is returned (widened by any
+   *  permission the new consent listed that it lacks), with
    *  `created: false`. */
   createGrant(row: NewConnectorGrant): Promise<{ row: ConnectorGrantRow; created: boolean }>;
   /** The user's live grants, newest first. */
@@ -68,6 +69,13 @@ function toRow(row: GrantRowDb): ConnectorGrantRow {
   };
 }
 
+/** A live grant's permissions with the ones a new consent listed added, or null when it already
+ *  holds them all. Only ever adds: a consent never takes back what an earlier one allowed. */
+export function widenedPermissions(held: readonly string[], approved: readonly string[]): string[] | null {
+  const missing = approved.filter((p) => !held.includes(p));
+  return missing.length ? [...held, ...missing] : null;
+}
+
 export function supabaseConnectorStore(): ConnectorStore {
   const liveGrant = async (userId: string, clientId: string): Promise<ConnectorGrantRow | null> => {
     const { data, error } = await (await db())
@@ -94,10 +102,22 @@ export function supabaseConnectorStore(): ConnectorStore {
         .select(COLUMNS)
         .single();
       if (!error) return { row: toRow(data as GrantRowDb), created: true };
-      // 23505: a live grant for this client already exists (a second Allow); keep that one.
+      // 23505: a live grant for this client already exists (a second Allow); keep that one, with
+      // any permission this consent card listed that it lacks (a grant from before the permission
+      // existed, reconnected to get it).
       const existing = error.code === '23505' ? await liveGrant(row.userId, row.clientId) : null;
       if (!existing) throw new Error(error.message);
-      return { row: existing, created: false };
+      const widened = widenedPermissions(existing.permissions, row.permissions);
+      if (!widened) return { row: existing, created: false };
+      const { data: updated, error: unwritten } = await (await db())
+        .from('connector_grants')
+        .update({ permissions: widened })
+        .eq('id', existing.id)
+        .is('revoked_at', null)
+        .select(COLUMNS)
+        .single();
+      if (unwritten) throw new Error(unwritten.message);
+      return { row: toRow(updated as GrantRowDb), created: false };
     },
     async listGrants(userId) {
       const { data, error } = await (await db())
@@ -145,7 +165,10 @@ export function memoryConnectorStore(now: () => string = () => new Date().toISOS
     },
     async createGrant(row) {
       const existing = live(row.userId, row.clientId);
-      if (existing) return { row: existing, created: false };
+      if (existing) {
+        existing.permissions = widenedPermissions(existing.permissions, row.permissions) ?? existing.permissions;
+        return { row: existing, created: false };
+      }
       counter += 1;
       const grant: ConnectorGrantRow = {
         id: `00000000-0000-4000-9000-${String(counter).padStart(12, '0')}`,

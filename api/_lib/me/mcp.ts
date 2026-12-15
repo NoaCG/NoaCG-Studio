@@ -37,6 +37,7 @@ import { checkConnectorRateLimit } from '../rateLimit.js';
 import { resolvePrincipal, type PrincipalDeps } from '../principal.js';
 import { permits, type PermissionKey, type Principal } from '../../../src/entitlements/permissions.js';
 import { createReadTools } from './connectorTools.js';
+import { readProfile, supabaseProfileStore } from './profile.js';
 import { createSendTool } from './connectorSend.js';
 
 export const MCP_PATH = '/mcp';
@@ -86,7 +87,16 @@ export interface McpToolContext {
 }
 
 /** The connector's tools. */
-export const TOOLS: readonly McpTool[] = [...createReadTools(), createSendTool()];
+export const TOOLS: readonly McpTool[] = [
+  // The profile without its brands: the library answer beside it lists them, notes included.
+  ...createReadTools({
+    profile: async (userId) => {
+      const { brands: _listedBeside, ...profile } = await readProfile(supabaseProfileStore(), userId);
+      return profile;
+    },
+  }),
+  createSendTool(),
+];
 
 export interface McpDeps extends PrincipalDeps {
   enabled?: () => Promise<boolean>;

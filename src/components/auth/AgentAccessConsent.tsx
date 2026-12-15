@@ -168,7 +168,7 @@ function ConsentCard({ request }: { request: AgentAccessRequest }) {
         ))}
       </ul>
       <p className="hint">
-        It cannot publish or play a production, use AI, read your other work, or delete anything.
+        It cannot publish or play a production, use AI, read anything not listed here, or delete anything.
         The key is yours to revoke at any time in Settings → Account → Agent access.
       </p>
       {/* WHICH ACCOUNT, on which deployment: what `noacg whoami` and every delivery receipt will

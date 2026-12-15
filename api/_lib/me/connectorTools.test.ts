@@ -8,6 +8,8 @@ import { beforeEach, test } from 'node:test';
 import {
   CATALOG_MAX_TYPES,
   createReadTools,
+  PROFILE_RECONNECT,
+  PROFILE_UNREADABLE,
   fieldsView,
   libraryView,
   LIBRARY_FIELDS_UP_TO,
@@ -245,7 +247,7 @@ const CLIENT = '6c1f0c3e-6a0e-4a43-9d0a-1c2b3d4e5f60';
 const TOKEN = 'connector-token';
 const PRODUCTION = '0b7e3d58-4f0e-4b8f-9d61-6f3c2a1b0c9d';
 
-async function endpoint(permissions: string[], rows: LibraryRows = ROWS) {
+async function endpoint(permissions: string[], rows: LibraryRows = ROWS, profile?: (userId: string) => Promise<unknown>) {
   const asked: string[] = [];
   const library: LibraryStore = {
     async library(userId) {
@@ -273,7 +275,7 @@ async function endpoint(permissions: string[], rows: LibraryRows = ROWS) {
     configured: () => true,
     enabled: async () => true,
     verifyConnector: async (token) => (token === TOKEN ? { userId: USER, clientId: CLIENT } : null),
-    tools: createReadTools({ library, fetch: fetchIndex }),
+    tools: createReadTools({ library, fetch: fetchIndex, profile }),
   });
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await handler.fetch(
@@ -327,6 +329,20 @@ test('a wide list is names and ids; a few graphics, by search or id, carry their
   const byId = await wide.call('noacg_library', { query: WIDE_ID });
   assert.deepEqual((byId.structuredContent!.graphics as Array<{ id: string }>).map((g) => g.id), [WIDE_ID]);
   assert.equal(wide.asked[wide.asked.length - 1], `fields:${USER}:${WIDE_ID}`);
+});
+
+test('a plain noacg_library call carries the profile with profile:read, and asks an older grant to reconnect', async () => {
+  const profile = async (userId: string) => ({ mode: 'interview', for: userId });
+  const granted = await endpoint(['graphics:read', 'profile:read'], ROWS, profile);
+  assert.deepEqual((await granted.call('noacg_library')).structuredContent!.profile, { mode: 'interview', for: USER });
+  assert.equal((await granted.call('noacg_library', { query: 'score' })).structuredContent!.profile, undefined, 'a search is not the session start');
+  const older = await endpoint(['graphics:read'], ROWS, profile);
+  assert.equal((await older.call('noacg_library')).structuredContent!.profile, PROFILE_RECONNECT);
+  const failing = await endpoint(['graphics:read', 'profile:read'], ROWS, async () => { throw new Error('22P02'); });
+  const answered = await failing.call('noacg_library');
+  assert.notEqual(answered.isError, true, 'a profile that cannot be read never fails the library answer');
+  assert.equal(answered.structuredContent!.profile, PROFILE_UNREADABLE);
+  assert.ok(Array.isArray(answered.structuredContent!.graphics));
 });
 
 test('noacg_catalog is public data, read from the index on the request\'s own origin', async () => {

@@ -371,3 +371,12 @@ export function explainFailure(f: ApiFailure): string {
       return f.message;
   }
 }
+
+/** GET a read door as this key (`noacg profile`). A refusal throws as the other doors' do. */
+export async function getAsAgent<T>(origin: string, key: string, door: string): Promise<T> {
+  const response = await fetch(`${origin}/api/me/${door}`, {
+    headers: { authorization: `Bearer ${key}`, 'x-noacg-cli-version': cliVersion() },
+  });
+  if (!response.ok) throw new ApiError(await failureOf(response));
+  return (await response.json()) as T;
+}
