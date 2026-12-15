@@ -15,7 +15,7 @@ type Field = { field: string; title?: string };
 
 /** The production key that remembers where a question's result goes. An Open question's lower
  *  third remembers where messages go (`messageTarget`): one answer is one message on air. */
-export type ResultTargetKey = 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget';
+export type ResultTargetKey = 'resultTarget' | 'ratingTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget';
 
 /** Why a question with a mapped cue gets a new one: its cue is gone, its graphic can no longer
  *  take results (S3), or the operator chose another graphic after Change (S16). */
@@ -49,7 +49,7 @@ export function readResultCues(value: unknown): Record<string, string> {
  *   elimination.
  */
 export function planResultCue(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'ratingTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget'>,
   questionId: string,
   takes: (fields: readonly Field[]) => boolean,
   chosen?: string | null,

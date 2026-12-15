@@ -615,6 +615,11 @@ export interface Show {
    *  remembered like `messageTarget` (model/resultCues.ts, interaction phase 3 S5). ADDITIVE
    *  OPTIONAL; absent = not chosen yet. */
   resultTarget?: string;
+  /** The graphic a RATING's results go on, once chosen (audience-question-types D6): apart from
+   *  `resultTarget` so a rating never lands on a plain vote board picked for a Multiple choice
+   *  question, nor that question on a rating board. ADDITIVE optional, kept off the published
+   *  record like `resultTarget`. */
+  ratingTarget?: string;
   /** Where a Word question's word cloud goes: the pool graphic id chosen for "Add word cloud to
    *  rundown", remembered like `resultTarget` (control/wordStaging.ts, interaction phase 6 W7).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
