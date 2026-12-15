@@ -20,6 +20,7 @@
 // that can live in one tab's memory. Clear results is how a rehearsal's answers are removed.
 // SIMULATED rows stay in memory, as before: invented questions must never accumulate.
 
+import { libraryAccount } from '../model/accountScope.ts';
 import { uuid } from '../model/id.ts';
 import { QUESTION_LIMITS, isQuestionId } from '../model/questions.ts';
 import { cleanWord, type WordTally } from '../model/wordCloud.ts';
@@ -84,6 +85,9 @@ export interface LocalAudienceOptions {
   /** Keep operator-added candidates in browser storage under this production. Absent = memory
    *  only (a Node test, or a provider nobody reloads). */
   showId?: string;
+  /** Who the kept entry belongs to (`ownerOfProduction`), asked at each write. Absent on a
+   *  rehearsal phone, which records no owner. */
+  owner?: () => string;
 }
 
 /** Where operator-added candidates are kept: production id -> rows. Plain localStorage, as the
@@ -135,16 +139,66 @@ function readRow(raw: unknown): AudienceSubmission | null {
  *  `noteProductionDeleted`. */
 type DeleteMarks = Record<string, string>;
 
+/**
+ * WHOSE ENTRY THIS IS (#3553). Both stores are browser-wide, but productions are per library
+ * (model/accountScope.ts), so a production missing from the loaded library proves nothing on its
+ * own: the entry may be another account's, the signed-out workspace's, or a team's. So each entry
+ * records, when it is CREATED, the library it was made in: an account id, `team` for a team
+ * production, or `signed-out`. Later writes refresh `at` and keep `by` (a team production makes it
+ * `team`). ADDITIVE OPTIONAL in both envelopes: an older build rewrites a store without it, and its
+ * entries are then unowned. An entry that exists with no owner (written before this, or rewritten
+ * by an older build) is never given one: its history is unknown, so `sweepOrphanedAudience` never
+ * removes it.
+ */
+export interface EntryOwner {
+  by: string;
+  at: string;
+}
+type Owners = Record<string, EntryOwner>;
+
+export const TEAM_OWNER = 'team';
+export const SIGNED_OUT_OWNER = 'signed-out';
+
+function readOwners(raw: unknown): Owners {
+  const owners: Owners = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return owners;
+  for (const [showId, o] of Object.entries(raw as Record<string, unknown>)) {
+    const r = o as Partial<EntryOwner> | null;
+    if (r && text(r.by) && r.by && text(r.at)) owners[showId] = { by: r.by, at: r.at };
+  }
+  return owners;
+}
+
+/** The owner the operator's page names for a production: `team`, else the loaded library. */
+export function ownerOfProduction(team: boolean): string {
+  return team ? TEAM_OWNER : libraryAccount() ?? SIGNED_OUT_OWNER;
+}
+
+/** The owners after a write to `showId`'s entry by a writer that names `now` as its owner (none on
+ *  a rehearsal phone, which cannot tell); `had` = the store held an entry for it before. */
+function stampOwner(owners: Owners, showId: string, had: boolean, now: string | undefined): Owners {
+  const known = owners[showId];
+  if (known ? false : had || !now) return owners;
+  const by = now === TEAM_OWNER ? TEAM_OWNER : known?.by ?? (now as string);
+  return { ...owners, [showId]: { by, at: new Date().toISOString() } };
+}
+
+/** Only the owners of entries the store still holds. */
+function ownersOf(owners: Owners, held: object): Owners {
+  return Object.fromEntries(Object.entries(owners).filter(([id]) => id in held));
+}
+
 /** The store, and whether this build may write it. Unreadable is empty and writable, never a
  *  crash on the way into the Messages view; a newer version is read-only. */
-export function readInbox(): { store: InboxStore; writable: boolean; marks: DeleteMarks } {
+export function readInbox(): { store: InboxStore; writable: boolean; marks: DeleteMarks; owners: Owners } {
+  const empty = () => ({ store: {}, writable: true, marks: {}, owners: {} });
   try {
     const raw = globalThis.localStorage?.getItem(LOCAL_INBOX_KEY);
-    if (!raw) return { store: {}, writable: true, marks: {} };
-    const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown; deleted?: unknown } | null;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { store: {}, writable: true, marks: {} };
+    if (!raw) return empty();
+    const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown; deleted?: unknown; owners?: unknown } | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty();
     const writable = parsed.v === LOCAL_INBOX_VERSION;
-    if (typeof parsed.v !== 'number' || parsed.v < LOCAL_INBOX_VERSION) return { store: {}, writable: true, marks: {} };
+    if (typeof parsed.v !== 'number' || parsed.v < LOCAL_INBOX_VERSION) return empty();
     const store: InboxStore = {};
     const inbox = parsed.inbox && typeof parsed.inbox === 'object' ? (parsed.inbox as Record<string, unknown>) : {};
     for (const [showId, rows] of Object.entries(inbox)) {
@@ -156,22 +210,24 @@ export function readInbox(): { store: InboxStore; writable: boolean; marks: Dele
     if (parsed.deleted && typeof parsed.deleted === 'object' && !Array.isArray(parsed.deleted)) {
       for (const [showId, stamp] of Object.entries(parsed.deleted as Record<string, unknown>)) if (text(stamp)) marks[showId] = stamp;
     }
-    return { store, writable, marks };
+    return { store, writable, marks, owners: ownersOf(readOwners(parsed.owners), store) };
   } catch {
-    return { store: {}, writable: true, marks: {} };
+    return empty();
   }
 }
 
 /** False when the browser refused the write (quota, private mode) or the store is newer. The
- *  delete marks are carried over as stored unless `marks` replaces them. */
-function writeInbox(store: InboxStore, marks?: DeleteMarks): boolean {
+ *  delete marks and owners are carried over as stored unless `marks` or `owners` replaces them;
+ *  an owner whose entry is gone goes with it. */
+function writeInbox(store: InboxStore, marks?: DeleteMarks, owners?: Owners): boolean {
   try {
     const current = readInbox();
     if (!globalThis.localStorage || !current.writable) return false;
     const deleted = marks ?? current.marks;
-    const envelope = Object.keys(deleted).length > 0
-      ? { v: LOCAL_INBOX_VERSION, inbox: store, deleted }
-      : { v: LOCAL_INBOX_VERSION, inbox: store };
+    const kept = ownersOf(owners ?? current.owners, store);
+    const envelope: Record<string, unknown> = { v: LOCAL_INBOX_VERSION, inbox: store };
+    if (Object.keys(deleted).length > 0) envelope.deleted = deleted;
+    if (Object.keys(kept).length > 0) envelope.owners = kept;
     globalThis.localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
     return true;
   } catch {
@@ -338,41 +394,55 @@ function readRoomOf(raw: unknown, name: string): Room {
 
 /** The last store read, by its raw text: every provider call reads the room, and most reads find
  *  the text unchanged, so it is parsed once per change rather than once per call. */
-let lastRead: { raw: string; result: { rooms: Record<string, unknown>; writable: boolean } } | null = null;
+let lastRead: { raw: string; result: RoomsRead } | null = null;
+
+interface RoomsRead {
+  rooms: Record<string, unknown>;
+  writable: boolean;
+  owners: Owners;
+}
 
 /** Every production's room, and whether this build may write the store. Treat the result as read
  *  only: it is shared with the next read of the same text. */
-function readRooms(): { rooms: Record<string, unknown>; writable: boolean } {
+function readRooms(): RoomsRead {
   try {
     const raw = globalThis.localStorage?.getItem(LOCAL_ROOM_KEY);
-    if (!raw) return { rooms: {}, writable: true };
+    if (!raw) return { rooms: {}, writable: true, owners: {} };
     if (lastRead?.raw === raw) return lastRead.result;
     const result = parseRooms(raw);
     lastRead = { raw, result };
     return result;
   } catch {
-    return { rooms: {}, writable: true };
+    return { rooms: {}, writable: true, owners: {} };
   }
 }
 
-function parseRooms(raw: string): { rooms: Record<string, unknown>; writable: boolean } {
+function parseRooms(raw: string): RoomsRead {
   try {
-    const parsed = JSON.parse(raw) as { v?: unknown; rooms?: unknown } | null;
+    const parsed = JSON.parse(raw) as { v?: unknown; rooms?: unknown; owners?: unknown } | null;
     if (!parsed || typeof parsed !== 'object' || typeof parsed.v !== 'number' || parsed.v < LOCAL_ROOM_VERSION) {
-      return { rooms: {}, writable: true };
+      return { rooms: {}, writable: true, owners: {} };
     }
     const rooms = parsed.rooms && typeof parsed.rooms === 'object' ? (parsed.rooms as Record<string, unknown>) : {};
-    return { rooms, writable: parsed.v === LOCAL_ROOM_VERSION };
+    return { rooms, writable: parsed.v === LOCAL_ROOM_VERSION, owners: ownersOf(readOwners(parsed.owners), rooms) };
   } catch {
-    return { rooms: {}, writable: true };
+    return { rooms: {}, writable: true, owners: {} };
   }
 }
 
-function writeRoom(showId: string, room: Room): boolean {
+/** Write the whole room store, with the owners of the rooms it still holds. */
+function writeRooms(rooms: Record<string, unknown>, owners: Owners): void {
+  const kept = ownersOf(owners, rooms);
+  const envelope: Record<string, unknown> = { v: LOCAL_ROOM_VERSION, rooms };
+  if (Object.keys(kept).length > 0) envelope.owners = kept;
+  globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify(envelope));
+}
+
+function writeRoom(showId: string, room: Room, owner: string | undefined): boolean {
   try {
-    const { rooms, writable } = readRooms();
+    const { rooms, writable, owners } = readRooms();
     if (!globalThis.localStorage || !writable) return false;
-    globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify({ v: LOCAL_ROOM_VERSION, rooms: { ...rooms, [showId]: room } }));
+    writeRooms({ ...rooms, [showId]: room }, stampOwner(owners, showId, showId in rooms, owner));
     return true;
   } catch {
     return false;
@@ -420,12 +490,12 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
   // The room store is one value for every production, so this write takes the lock every room
   // change takes (`exclusive` below), or it could undo another tab's change to another room.
   const run = () => {
-    const { rooms, writable: roomWritable } = readRooms();
+    const { rooms, writable: roomWritable, owners } = readRooms();
     if (!globalThis.localStorage || !roomWritable || !showIds.some((id) => id in rooms)) return;
     const next = { ...rooms };
     for (const id of showIds) delete next[id];
     try {
-      globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify({ v: LOCAL_ROOM_VERSION, rooms: next }));
+      writeRooms(next, owners);
     } catch {
       // A refused write keeps the room; the next delete of it tries again.
     }
@@ -435,16 +505,88 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
   else run();
 }
 
+/** How long an owned entry must go unwritten before a sweep may take it. A production made in
+ *  another tab moments ago may not have reached this tab's copy of the library yet, while its
+ *  messages, in plain localStorage, already have. */
+export const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * ENTRIES LEFT BY DELETES THIS BROWSER NEVER SAW (#3553). `present` is every production the
+ * signed-in `account` has: its personal records, tombstones included, and every team production it
+ * can see. An entry is removed only when its recorded owner is that account, which is also the
+ * library loaded here, it is not in `present`, and it has not been written for SWEEP_AFTER_MS. So a
+ * tombstoned production keeps its entries until its purge, a production moved to a team is kept
+ * (it is a team production the account can see), and unowned, `team`, `signed-out` and other
+ * accounts' entries are never touched. Answers the ids it removed.
+ */
+export async function sweepOrphanedAudience(
+  account: string,
+  present: { personal: readonly string[]; team: readonly string[] },
+  now = Date.now(),
+): Promise<string[]> {
+  if (!account || account !== libraryAccount()) return [];
+  const team = new Set(present.team);
+  const known = new Set([...present.personal, ...present.team]);
+  // An entry of a production the account sees in a team is the team's from now on (a move made
+  // here or on another device), so leaving that team later never reads as its delete.
+  const adopt = (owners: Owners): Owners =>
+    Object.fromEntries(Object.entries(owners).map(([id, o]) => [id, team.has(id) && o.by === account ? { ...o, by: TEAM_OWNER } : o]));
+  const orphaned = (owners: Owners, held: object) =>
+    Object.keys(held).filter((id) => {
+      const owner = owners[id];
+      return owner?.by === account && !known.has(id) && now - Date.parse(owner.at) >= SWEEP_AFTER_MS;
+    });
+  const ownsAny = (owners: Owners) => Object.values(owners).some((o) => o.by === account);
+  const removed = new Set<string>();
+  const { store, writable, marks, owners } = readInbox();
+  const fromInbox = writable ? orphaned(owners, store) : [];
+  const inboxOwners = adopt(owners);
+  if (writable && (fromInbox.length > 0 || Object.keys(owners).some((id) => owners[id].by !== inboxOwners[id].by))) {
+    for (const id of fromInbox) {
+      delete store[id];
+      delete marks[id];
+    }
+    if (writeInbox(store, marks, inboxOwners)) fromInbox.forEach((id) => removed.add(id));
+  }
+  const run = () => {
+    const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
+    if (!roomWritable || !globalThis.localStorage || !ownsAny(roomOwners)) return;
+    const fromRooms = orphaned(roomOwners, rooms);
+    const nextOwners = adopt(roomOwners);
+    if (fromRooms.length === 0 && Object.keys(roomOwners).every((id) => roomOwners[id].by === nextOwners[id].by)) return;
+    const next = { ...rooms };
+    for (const id of fromRooms) delete next[id];
+    try {
+      writeRooms(next, nextOwners);
+      fromRooms.forEach((id) => removed.add(id));
+    } catch {
+      // A refused write keeps the rooms; the next sweep tries again.
+    }
+  };
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
+  else run();
+  return [...removed];
+}
+
 /** Announced by the backend, which may not import this plane: `{ purged }` from the sync
- *  controller's tombstone purge, `{ final }` from a team owner's server delete. */
+ *  controller's tombstone purge, `{ final }` from a team owner's server delete, `{ present }` from
+ *  a complete read of the signed-in account's team productions (backend/teamProductions.ts). */
 export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
+
+interface ProductionsGone {
+  purged?: Array<{ id: string; updatedAt: string }>;
+  final?: string[];
+  present?: { account: string; personal: string[]; team: string[] };
+}
 
 /** Follow those announcements for the life of the page (main.tsx, before sync starts). */
 export function followProductionsGone(): () => void {
   const onGone = (e: Event) => {
-    const detail = (e as CustomEvent<{ purged?: Array<{ id: string; updatedAt: string }>; final?: string[] }>).detail ?? {};
+    const detail = (e as CustomEvent<ProductionsGone>).detail ?? {};
     if (detail.purged?.length) void forgetPurgedAudience(detail.purged).catch(() => undefined);
     if (detail.final?.length) void forgetKeptAudience(detail.final).catch(() => undefined);
+    if (detail.present) void sweepOrphanedAudience(detail.present.account, detail.present).catch(() => undefined);
   };
   window.addEventListener(PRODUCTIONS_GONE_EVENT, onGone);
   return () => window.removeEventListener(PRODUCTIONS_GONE_EVENT, onGone);
@@ -498,10 +640,10 @@ export interface LocalAudience extends AudienceBackend, JoinAudience {
  */
 const byProduction = new Map<string, LocalAudience>();
 
-export function localAudienceFor(showId: string, productionName: string): LocalAudience {
+export function localAudienceFor(showId: string, productionName: string, owner?: () => string): LocalAudience {
   const existing = byProduction.get(showId);
   if (existing) return existing;
-  const made = createLocalAudience({ productionName, showId });
+  const made = createLocalAudience({ productionName, showId, owner });
   byProduction.set(showId, made);
   return made;
 }
@@ -521,10 +663,11 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       keptInMemory = rows;
       return true;
     }
-    const { store } = readInbox();
+    const { store, owners } = readInbox();
+    const had = options.showId in store;
     if (rows.length > 0) store[options.showId] = rows;
     else delete store[options.showId];
-    return writeInbox(store);
+    return writeInbox(store, undefined, rows.length > 0 ? stampOwner(owners, options.showId, had, options.owner?.()) : owners);
   };
   /** The room: browser storage per production, else memory. Each write reads it fresh, so two
    *  tabs never write a room one of them read before the other's change. */
@@ -540,7 +683,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       roomInMemory = next;
       return true;
     }
-    return writeRoom(options.showId, next);
+    return writeRoom(options.showId, next, options.owner?.());
   };
   const mustSave = (next: Room) => {
     if (!saveRoom(next)) throw new Error('This browser refused to keep the change.');

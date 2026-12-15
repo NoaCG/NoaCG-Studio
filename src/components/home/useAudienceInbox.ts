@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Show } from '../../model/shows';
 import type { ObservableAudience } from '../../audience/audienceTypes';
-import { localAudienceFor, moveKeptMessages } from '../../audience/localAudience';
+import { localAudienceFor, moveKeptMessages, ownerOfProduction } from '../../audience/localAudience';
+import { teamShowIds } from '../../model/teamShows';
 import { createSupabaseAudience } from '../../audience/audienceData';
 import { isBackendConfigured } from '../../backend/config';
 
@@ -24,7 +25,11 @@ export function useMessagesBackend(show: Pick<Show, 'id' | 'name' | 'hostedSlug'
   const slug = show?.hostedSlug;
   const live = Boolean(slug) && isBackendConfigured();
   const backend = useMemo<ObservableAudience | null>(
-    () => (!id ? null : live && slug ? createSupabaseAudience({ controlSlug: slug }) : localAudienceFor(id, name)),
+    () =>
+      !id ? null
+      : live && slug ? createSupabaseAudience({ controlSlug: slug })
+      // Asked at each write, so a production moved into a team records `team` from then on.
+      : localAudienceFor(id, name, () => ownerOfProduction(teamShowIds().has(id))),
     [live, slug, id, name],
   );
   // Published: the messages kept in this browser before publishing join the published inbox.
