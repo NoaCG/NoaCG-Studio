@@ -39,7 +39,7 @@ import { cueFieldsKey, cueTextKey } from './rundownHistory.ts';
 import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleFolders } from './showFolders.ts';
-import { keepAlsoInScenes } from './obsScenes.ts';
+import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
 import { scrubHiddenWords } from './wordCues.ts';
 
@@ -365,6 +365,9 @@ export function mergeTeamShow(
     if (settled.folders.length) doc.folders = settled.folders;
     else delete doc.folders;
   }
+  // D8 on the merged record: a further scene that is no longer a scene, or gone, ends here, as a
+  // write ends it, so marking it again later brings nothing back.
+  pruneAlsoIn(doc as unknown as Pick<Show, 'folders' | 'cues'>);
   const merged = doc as unknown as Show;
   const applied = new Map(inherited.filter(draft => cueTextKey(merged, draft.cueId) === draft.after)
     .map(draft => [draft.cueId, draft]));

@@ -361,3 +361,33 @@ test('obs-overlay-default AC-4: a team merge in which each side removes one of a
   assert.ok(merged.folders.some((f) => f.id === 'game'), 'the scene stays');
   assert.deepEqual(obsScenesOf(merged).map((s) => [s.id, s.graphics]), [['desk', ['Lower third']], ['game', ['Lower third']]]);
 });
+
+test('obs-overlay-default D8: "Also in" added on one side and the scene unmarked on the other merge to no membership; a scene marked again never brings an old one back', () => {
+  const base = {
+    ...production(),
+    graphics: [pool('lt', 'Lower third'), pool('clock', 'Clock')],
+    folders: [
+      { id: 'desk', name: 'Desk', mode: 'manual', obsScene: true },
+      { id: 'game', name: 'Game', mode: 'manual', obsScene: true },
+    ],
+    cues: [cue('d1', 'lt', 'desk'), cue('g1', 'clock', 'game')],
+  };
+  const mine = structuredClone(base);
+  mine.cues[0].alsoIn = ['game'];
+  const theirs = structuredClone(base);
+  delete theirs.folders.find((f) => f.id === 'game').obsScene;
+  const merged = mergeTeamShow(base, mine, theirs, '2026-12-15T00:00:00.000Z').doc;
+  assert.equal('alsoIn' in merged.cues.find((c) => c.id === 'd1'), false, 'Game is no scene: the membership ends with the merge');
+  // Still a scene on both sides: the membership stays.
+  const kept = mergeTeamShow(base, mine, structuredClone(base), '2026-12-15T00:00:00.000Z').doc;
+  assert.deepEqual(kept.cues.find((c) => c.id === 'd1').alsoIn, ['game']);
+  // A record that came with a stale one (an older build unmarked Game and kept the field): marking
+  // Game again starts it empty of further cues.
+  const stale = structuredClone(theirs);
+  stale.cues[0].alsoIn = ['game'];
+  withStore([stale], () => {
+    assert.equal(setFolderObsScene('p1', 'game', true).error, null);
+    assert.equal('alsoIn' in read().cues.find((c) => c.id === 'd1'), false);
+    assert.deepEqual(obsScenesOf(read()).find((s) => s.id === 'game').graphics, ['Clock']);
+  });
+});
