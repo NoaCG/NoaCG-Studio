@@ -221,7 +221,13 @@ export function reconcile(
       continue;
     }
     if (!l || !r) continue;
-    if (l.updatedAt === r.updatedAt) continue; // same version — already in sync
+    if (l.updatedAt === r.updatedAt) {
+      // Same version - already in sync. A kind that MERGES can carry one time over two different
+      // contents (two edits in one millisecond, two merges of different pairs), so a version this
+      // side has not seen in the cloud before is pulled once and merged; the merge is idempotent.
+      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && pending?.cloud?.get(key) !== r.updatedAt) plan.toLocal.push(r);
+      continue;
+    }
 
     // A record whose last push FAILED is locally-changed no matter what the bookmark says — its
     // edit never reached the cloud, so the bookmark can't vouch for it.

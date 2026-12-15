@@ -20,7 +20,7 @@
 // an older value of the same field.
 
 import { accountKey } from './accountScope';
-import { EPOCH, FAVOURITE_NOTE_MAX, favouritesOf, isRecord, mergeProfiles, newId, normalizeProfile, type AccountProfile, type Favourite, type WorkingMode } from './accountProfileShape';
+import { EPOCH, FAVOURITE_NOTE_MAX, favouritesOf, isRecord, mergeProfiles, newestStamp, newId, normalizeProfile, sameContent, type AccountProfile, type Favourite, type WorkingMode } from './accountProfileShape';
 
 export * from './accountProfileShape';
 
@@ -78,7 +78,10 @@ export function applyPulledProfile(body: unknown): void {
   const theirs = normalizeProfile(body);
   if (!theirs) throw new Error('This profile was saved by a newer NoaCG. Reload the page to update.');
   const ours = loadProfile() ?? (legacyDefaultBrand() ? firstProfile() : null);
-  if (!saveProfileRecord(ours ? mergeProfiles(ours, theirs) : theirs)) {
+  const next = ours ? mergeProfiles(ours, theirs) : theirs;
+  // A pull that changes nothing writes nothing, so it starts no further pass.
+  if (ours && next.updatedAt === ours.updatedAt && sameContent(next, ours)) return;
+  if (!saveProfileRecord(next)) {
     throw new Error(storedIsNewer() ? 'This profile was saved by a newer NoaCG. Reload the page to update.' : 'The profile could not be stored in this browser.');
   }
 }
@@ -131,7 +134,9 @@ function legacyDefaultBrand(): string | null {
 function updateProfile(change: (profile: AccountProfile, now: string) => AccountProfile): boolean {
   if (storedIsNewer()) return false;
   const current = loadProfile() ?? firstProfile();
-  const now = new Date().toISOString();
+  // Later than anything already in it, not merely this device's clock: after a pull from a device
+  // whose clock runs ahead, an edit made here must still be the newer value when the two merge.
+  const now = new Date(Math.max(Date.now(), newestStamp(current) + 1)).toISOString();
   return saveProfileRecord({ ...change({ ...current, favourites: [...current.favourites] }, now), updatedAt: now });
 }
 

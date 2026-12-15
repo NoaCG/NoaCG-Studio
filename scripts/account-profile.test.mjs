@@ -13,8 +13,13 @@ const compile = (file) => ts.transpileModule(readFileSync(new URL(`../src/${file
 }).outputText;
 
 /** One browser: its own localStorage, the profile model and the sync engine over it. */
-function browser() {
+function browser({ clockAheadMs = 0 } = {}) {
   const store = new Map();
+  // A device whose clock runs ahead: every Date it makes is shifted, as on a real machine.
+  const SkewedDate = clockAheadMs === 0 ? Date : class extends Date {
+    constructor(...args) { super(...(args.length ? args : [Date.now() + clockAheadMs])); }
+    static now() { return Date.now() + clockAheadMs; }
+  };
   const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const accountScope = { accountKey: (key) => `${key}@owner` };
   const load = (file, stubs) => {
@@ -27,7 +32,7 @@ function browser() {
       },
       localStorage,
       crypto,
-      Date,
+      Date: SkewedDate,
       JSON,
     });
     return exports;
@@ -262,4 +267,42 @@ test('starring a graphic that is already starred keeps its note', async () => {
   assert.deepEqual(starred(b), ['g1:keep the gold edge']);
   b.profile.setFavourite('g1', '');
   assert.deepEqual(starred(b), ['g1:'], 'an empty note given on purpose clears it');
+});
+
+test("an edit after a pull from a device whose clock runs ahead still wins the merge", async () => {
+  const account = cloud();
+  const ahead = browser({ clockAheadMs: 60_000 });
+  const here = browser();
+  ahead.profile.setFavourite('g1', 'from the fast clock');
+  await ahead.sync(account);
+  await here.sync(account);
+  assert.deepEqual(starred(here), ['g1:from the fast clock']);
+  here.profile.removeFavourite('g1');
+  here.profile.setWorkingMode('interview');
+  for (let i = 0; i < 2; i++) {
+    await here.sync(account);
+    await ahead.sync(account);
+  }
+  for (const b of [here, ahead]) {
+    assert.deepEqual(starred(b), [], 'the unstar made later, by a slower clock, is not lost');
+    assert.equal(b.profile.loadProfile().mode, 'interview');
+  }
+});
+
+test('two different profiles that carry the same time still merge', async () => {
+  const account = cloud();
+  const a = browser();
+  const b = browser();
+  const at = '2026-12-15T10:00:00.000Z';
+  const record = (graphicId) => JSON.stringify({ version: 1, id: graphicId, favourites: [{ graphicId, note: '', at }], updatedAt: at });
+  a.store.set('spx-gfx-profile@owner', record('from-a'));
+  b.store.set('spx-gfx-profile@owner', record('from-b'));
+  await a.sync(account);
+  for (let i = 0; i < 2; i++) {
+    await b.sync(account);
+    await a.sync(account);
+  }
+  for (const x of [a, b]) assert.deepEqual(starred(x), ['from-a:', 'from-b:']);
+  const quiet = [await a.sync(account), await b.sync(account)].map((r) => r.pushed + r.pulled);
+  assert.deepEqual(quiet, [0, 0], 'once merged, a pass moves nothing');
 });
