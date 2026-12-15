@@ -1,0 +1,112 @@
+{
+  "costUnread": false,
+  "brief": "timer-qa",
+  "arm": "timer-baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "c1fa58f7-adf0-4a8c-8e36-969fedb4ba79",
+  "costCents": 0,
+  "notionalUsd": 1.1155632,
+  "wallSeconds": 130,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0108d84bc550351d16af0fcd60542809a08ba93787ca0b446ea1a273341131f3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<scratch>/S3-timer/cells/timer-qa.timer-baseline/frames",
+    "frames": 63,
+    "crops": 1,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 2,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41",
+    "benchValidated": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41",
+    "reviewed": "sha256:e39609abd35ff8e7b60afcdbb4358fcac514ca8d7b49ad9315a94a40460ecb41",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 25,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
