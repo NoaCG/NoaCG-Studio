@@ -1612,9 +1612,10 @@ function svgRunBand(el, panelEl, band, run) {
     if (r.width * r.height >= panel.width * panel.height || !svgInsidePanel(r, panel)) continue;
     var at = svgLocalBox(o, el);
     if (!at || at.right < run.left + 1 || at.left > run.right - 1) continue;
-    if (at.top >= own.y + own.height - 1 && at.top <= band.bottom + 1) {
+    // Strictly inside the band: an edge the band already stops at keeps the margin it keeps there.
+    if (at.top >= own.y + own.height - 1 && at.top < band.bottom - 1) {
       if (out.bottom === null || at.top < out.bottom) out.bottom = at.top;
-    } else if (at.bottom <= own.y + 1 && at.bottom >= band.top - 1) {
+    } else if (at.bottom <= own.y + 1 && at.bottom > band.top + 1) {
       if (out.top === null || at.bottom > out.top) out.top = at.bottom;
     }
   }
