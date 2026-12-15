@@ -528,7 +528,7 @@ test('position: the root rule\'s anchor numbers are read for every anchor kind, 
       assert.equal(css.slice(p.start, p.end), String(p.value), 'the span is the number itself');
       assert.equal(`${p.prefix}${p.value}${p.suffix}`, css.slice(p.start - p.prefix.length, p.end + p.suffix.length));
       const moved = writePlacement(css, '.lt', HD, p.axis, p.value - 40);
-      assert.equal(moved.from, p.value);
+      assert.deepEqual([moved.from.value, moved.to.value], [p.value, p.value - 40]);
       // Only the number's text differs; the declaration, its comment and every other rule stay.
       assert.equal(moved.css.replace(String(p.value - 40), '§'), css.slice(0, p.start) + '§' + css.slice(p.end), `${h} ${v} ${p.axis}`);
       assert.equal(readPlacement(moved.css, '.lt', HD).find((q) => q.axis === p.axis).value, p.value - 40);
@@ -558,7 +558,7 @@ test('position: no pair for a full-frame root, another rule that places the root
   none(scaffoldCss('left', 'top').replace('.lt {', '.stage .lt {'), 'no rule for the root itself');
   none(scaffoldCss('left', 'top').replace('  opacity: 0;', '  &.is-wide { left: 40px; }\n  opacity: 0;'), 'a nested rule');
   none(scaffoldCss('left', 'top', '.lt[data-mode="a b"] { top: 0; }\n'), 'an attribute with a space');
-  none(':root { --a: 1px; }\n#stage { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }\n'.replace(/#stage/g, '.lt'), 'full frame in percent');
+  none(':root { --a: 1px; }\n.lt { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }\n', 'full frame in percent');
   // These are fine: a rule for another element, or one that names the root but does not place it.
   assert.equal(readPlacement(scaffoldCss('left', 'top', '.lt-text { left: 2px; }\nbody[data-state="on"] .lt { opacity: 1; }\n.lt::before { position: absolute; left: 0; top: 0; }\n.lt .tag, .lt > .bar { top: -20px; }\n.lt:after { left: 0; }\n'), '.lt', HD).length, 2, 'its parts and its pseudo-elements are not the root');
   // An axis written another way has no control; the other axis keeps its own.
@@ -821,15 +821,12 @@ test('position over the wire: the pair is offered, a move writes one number, und
     [{ axis: 'x' }, 'no value'],
     [{ axis: 'x', value: 10, name: 'gap' }, 'two kinds at once'],
     [{ axis: 'x', value: 10, speed: 2 }, 'two kinds at once, with a speed'],
-    [{ axis: 'x', value: 10, selector: 'body', prop: 'top' }, 'the page cannot say where'],
   ]) {
-    const res = await post('tune', body);
-    if (why === 'the page cannot say where') {
-      // Where the number sits is read from the file: a selector or a property sent along is ignored.
-      assert.equal(res.status, 200, why);
-      assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('bottom: 80px;', 'bottom: 140px;').replace('left: 80px;', 'left: 10px;'), why);
-    } else assert.equal(res.status, 400, why);
+    assert.equal((await post('tune', body)).status, 400, why);
   }
+  // Where the number sits is read from the file: a selector or a property sent along is ignored.
+  assert.equal((await post('tune', { axis: 'x', value: 10, selector: 'body', prop: 'top' })).status, 200);
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('bottom: 80px;', 'bottom: 140px;').replace('left: 80px;', 'left: 10px;'));
   // Undo steps back through both, the last first.
   assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'left', from: '10px', to: '80px' });
   assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'bottom', from: '140px', to: '80px' });

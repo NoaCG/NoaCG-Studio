@@ -265,7 +265,8 @@ function animKeySpan(source: string, key: string, value: string): { start: numbe
   const js = maskNonCode(source, true, false);
   const open = /\bvar\s+NOACG_ANIM\s*=\s*\{/.exec(js);
   if (!open) return null;
-  const at = new RegExp(`^(?:"${key}"|'${key}'|${key})\\s*:\\s*${value}`);
+  // Sticky: tried at one index without copying the text after it.
+  const at = new RegExp(`(?:"${key}"|'${key}'|${key})\\s*:\\s*${value}`, 'y');
   let depth = 1;
   let quote = '';
   for (let i = open.index + open[0].length; i < js.length && depth > 0; i++) {
@@ -279,7 +280,8 @@ function animKeySpan(source: string, key: string, value: string): { start: numbe
     else if (ch === '}' || ch === ']') depth--;
     else if (depth === 1) {
       // A key at the top level only: a step may carry a `speed` of its own one day.
-      const found = at.exec(js.slice(i, i + 200));
+      at.lastIndex = i;
+      const found = at.exec(js);
       const before = i === 0 ? '' : js[i - 1];
       if (found && !/[\w$"']/.test(before)) return { start: i + found[0].length - found[1].length, end: i + found[0].length };
       if (ch === '"' || ch === "'") quote = ch;
@@ -445,10 +447,22 @@ export function readPlacement(css: string, selector: string, frame: { width: num
   return out;
 }
 
+/** The declaration's value as written, with the number `n` (the one it holds by default). */
+export const placementValue = (p: Placement, n: number = p.value): string => `${p.prefix}${n}${p.suffix}`;
+
+/** Where a position slider starts and ends: an inset across the frame, an offset either way from
+ *  its centre, and always wide enough for the value it holds. */
+export function placementRange(p: Placement, frame: { width: number; height: number }): { min: number; max: number; step: number } {
+  const size = p.axis === 'x' ? frame.width : frame.height;
+  const [min, max] = p.from === 'centre' ? [-Math.round(size / 2), Math.round(size / 2)] : [0, size];
+  return { min: Math.min(min, Math.floor(p.value)), max: Math.max(max, Math.ceil(p.value)), step: 1 };
+}
+
 /** The stylesheet with one axis of the root's placement moved to `value` px, every other byte
- *  kept, or null when that axis has no control or the number is not one. */
-export function writePlacement(css: string, selector: string, frame: { width: number; height: number }, axis: 'x' | 'y', value: number): { css: string; from: number } | null {
+ *  kept, with that axis before and after; or null when it has no control or the number is not one. */
+export function writePlacement(css: string, selector: string, frame: { width: number; height: number }, axis: 'x' | 'y', value: number): { css: string; from: Placement; to: Placement } | null {
   const found = readPlacement(css, selector, frame).find((p) => p.axis === axis);
   if (!found || typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100000) return null;
-  return { css: css.slice(0, found.start) + String(Math.round(value * 10) / 10) + css.slice(found.end), from: found.value };
+  const text = String(Math.round(value * 10) / 10);
+  return { css: css.slice(0, found.start) + text + css.slice(found.end), from: found, to: { ...found, value: Number(text), end: found.start + text.length } };
 }
