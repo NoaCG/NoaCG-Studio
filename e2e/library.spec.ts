@@ -175,6 +175,34 @@ test('a favourite note typed and left without Enter survives a reload; Escape ta
   await expect(star).toHaveAttribute('title', 'Favourite: keep the gold edge');
 });
 
+// The profile is per account, not per tab: a star and its note set in one tab show in another
+// without a reload, and starring there again never clears the note.
+test('a favourite set in one tab shows in another at once, and starring there keeps its note', async ({ page, context }) => {
+  await page.goto('/app#/home/graphics');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic({ ...variantsFor('lower-third')[0].create({}), name: 'Winner card' }, { name: 'Winner card' });
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  const other = await context.newPage();
+  await other.goto('/app#/home/graphics');
+  const otherRow = other.locator('.lib-row', { hasText: 'Winner card' });
+  await expect(otherRow).toBeVisible();
+
+  const row = page.locator('.lib-row', { hasText: 'Winner card' });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('favourite-graphic').click();
+  await row.getByTestId('favourite-note').fill('keep the gold edge');
+  await row.getByTestId('favourite-note').press('Enter');
+
+  await expect(otherRow.getByTestId('favourite-star')).toHaveAttribute('title', 'Favourite: keep the gold edge');
+  await otherRow.getByTestId('row-menu').click();
+  await expect(otherRow.getByTestId('unfavourite-graphic')).toBeVisible();
+});
+
 test('a first-ever visit is offered creation, not a door to an empty Home', async ({ page }) => {
   // Nothing saved anywhere (a fresh context): "Continue working" would be the loudest card on
   // the screen and would lead to an empty Home, so it stays away until there IS work.
