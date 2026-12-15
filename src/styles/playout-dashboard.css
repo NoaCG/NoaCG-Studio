@@ -2210,8 +2210,12 @@ span.pd-mv-name { cursor: default; }
   min-height: 0;
 }
 .pd-rail-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px 7px; flex: none; }
-.pd-rail-head h2 { font-size: 13px; margin: 0; }
+.pd-rail-head h2 { font-size: 13px; margin: 0; white-space: nowrap; }
 .pd-rail-head .spacer { flex: 1; }
+/* The find box takes the head's free width (show-control-surfaces AC-4), so it costs no row. */
+.pd-rail-head .pd-find { flex: 1; min-width: 60px; font-size: 12px; padding: 4px 8px; }
+.pd-rundown .pd-find-none { margin: 0; padding: 8px 12px 0; }
+.pd-rundown .pd-cue[data-testid="rundown-find-match"][aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 /* The Add door stays beside the title; both its menu and the existing server picker
    hang from it, so shortcuts remain visible without scrolling to the rail's foot. */
 .pd-rundown-add { flex: none; }

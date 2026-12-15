@@ -255,7 +255,10 @@ test('a reserved key says why, a taken key offers Move it here, and a removed sh
   await dialog.getByRole('textbox').press('F5');
   await expect(dialog.getByRole('alert')).toHaveText('F5, F11 and F12 belong to the browser.');
   await dialog.getByRole('textbox').press('Control+KeyC');
-  await expect(dialog.getByRole('alert')).toHaveText('The rundown uses Ctrl+C, X, V, Z and Y.');
+  await expect(dialog.getByRole('alert')).toHaveText('The rundown uses Ctrl+C, X, V, Z, Y and K.');
+  // `/` opens the rundown's find (show-control-surfaces AC-4).
+  await dialog.getByRole('textbox').press('/');
+  await expect(dialog.getByRole('alert')).toHaveText('/ is an operator key.');
   // A key VICTORY holds: nothing is saved until Move it here.
   await dialog.getByRole('textbox').press('v');
   await expect(dialog.getByTestId('shortcut-taken')).toContainText('Used by VICTORY');
@@ -284,7 +287,7 @@ test('shortcuts bind by position with Ctrl, Alt and Shift, take Å, Ä and Ö, a
     { key: { code: 'Quote', key: 'ä' }, label: 'Ä' },
     { key: { code: 'Semicolon', key: 'ö' }, label: 'Ö' },
     { key: 'Shift+Digit1', label: 'Shift+1' },
-    { key: 'Control+KeyK', label: 'Ctrl+K' },
+    { key: 'Control+KeyJ', label: 'Ctrl+J' },
     { key: 'Control+Shift+KeyK', label: 'Ctrl+Shift+K' },
     { key: 'Alt+KeyK', label: 'Alt+K' },
     { key: 'F2', label: 'F2' },

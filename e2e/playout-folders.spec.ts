@@ -6,7 +6,8 @@
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
-// covers: src/components/home/ProductionShell.tsx
+// covers: src/components/home/ProductionShell.tsx, src/components/home/useFolderCollapse.ts
+// covers: src/model/{folderCollapse,rundownFind}.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -258,6 +259,8 @@ test('the arrow keys walk the rows as drawn: a header is a stop, a collapsed fol
   await expect(folder(page, 'Folder 1')).toHaveClass(/selected/);
 
   // Collapsed: its cues are gone from the list and from the walk, and the header carries the count.
+  // Collapse is this screen's, not the production's: the toggle writes nothing (AC-5).
+  const writes = await countWrites(page);
   await folder(page, 'Folder 1').getByTestId('folder-toggle').click();
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
   await parkFocusOffControls(page);
@@ -267,8 +270,46 @@ test('the arrow keys walk the rows as drawn: a header is a stop, a collapsed fol
   await expect(folder(page, 'Folder 1')).toHaveClass(/selected/);
   await expect(folder(page, 'Folder 1').getByTestId('folder-count')).toHaveText('2');
 
-  // Collapse is the record's: it survives a reload, and nothing opens it by itself.
+  expect(await writes()).toBe(0);
+
+  // It survives a reload in this browser, nothing opens it by itself, and the production does not
+  // carry it.
   await settleDurableWrites(page);
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
+  const stored = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    return m.loadShows().find((s) => s.name === 'Evening News')!.folders!.map((f) => f.collapsed ?? null);
+  });
+  expect(stored).toEqual([null]);
+});
+
+test('opening a folder is personal: a stored collapse is only where a browser starts, and another tab and the production keep theirs', async ({ page }) => {
+  await production(page, CLIPS, { folders: [{ labels: ['ALPHA', 'BRAVO'], collapsed: true }] });
+  // A browser with no record of its own starts from what the production stored.
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByTestId('cue-list').locator('.pd-folder')).toHaveCount(1);
+  const writes = await countWrites(page);
+  await folder(page, 'Folder 1').getByTestId('folder-toggle').click();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', 'CHARLIE']);
+  expect(await writes()).toBe(0);
+  // The other tab still shows it as it was.
+  await expect(other.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+  await other.close();
+  // Reloaded, this browser keeps it open; the production still stores it collapsed.
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', 'CHARLIE']);
+  const stored = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    return m.loadShows().find((s) => s.name === 'Evening News')!.folders!.map((f) => f.collapsed ?? null);
+  });
+  expect(stored).toEqual([true]);
+  // A browser with no record of its own (this one, its record dropped) sees it as stored.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('spx-gfx-folder-collapse:')) localStorage.removeItem(key);
+  });
   await page.reload();
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
 });
@@ -1849,6 +1890,116 @@ test('the list follows the air into a collapsed folder: its header comes into vi
   await expect(header).toHaveClass(/on-air/);
   await expect(header).toBeInViewport();
   await expect(header.getByTestId('folder-toggle')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the find: `/` and a few words find a cue, Down and Enter select it without airing it, and SPACE takes it', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  const many = Array.from({ length: 24 }, (_, i) => ({ name: `FILLER_${String(i + 1).padStart(2, '0')}`, mediaKind: 'movie', frames: 250, fps: 25 }));
+  await production(page, [...many, ...CLIPS], { folders: [{ labels: ['ALPHA', 'BRAVO', 'CHARLIE'], collapsed: true }] });
+  const find = page.getByTestId('rundown-find');
+  const matches = list(page).getByTestId('rundown-find-match');
+  const active = matches.and(page.locator('[aria-current="true"]'));
+  await selectCue(page, 'Hairline');
+  await parkFocusOffControls(page);
+
+  // Typing in a cue's own field never opens the find.
+  await page.locator('.pd-cue-title').first().click();
+  await page.keyboard.press('/');
+  await expect(find).not.toBeFocused();
+  await expect(page.locator('.pd-cue-title').first()).toHaveValue(/\/$/);
+  await page.keyboard.press('Backspace');
+  await parkFocusOffControls(page);
+
+  // Every word, any case and accent: FILLER_02, 12, 20 to 24, in rundown order, the first active.
+  await page.keyboard.press('/');
+  await expect(find).toBeFocused();
+  await page.keyboard.type('fÏll 2');
+  await expect(matches.locator('.pd-cue-label strong')).toHaveText(['FILLER_02', 'FILLER_12', 'FILLER_20', 'FILLER_21', 'FILLER_22', 'FILLER_23', 'FILLER_24']);
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('FILLER_02');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await expect(active).toContainText('FILLER_20');
+  await page.keyboard.press('Enter');
+
+  // Selected, in view, the list whole again, and nothing aired.
+  await expect(find).toHaveValue('');
+  await expect(cue(page, 'FILLER_20').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(cue(page, 'FILLER_20')).toBeInViewport();
+  await expect(folder(page, 'Folder 1')).toHaveCount(1);
+  await expect(list(page).locator('.pd-cue.on-air, .pd-cue.up-here')).toHaveCount(0);
+  expect(sent(fake)).toEqual([]);
+  // Focus is back on the rundown, so SPACE takes the cue it chose.
+  await expect(find).not.toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(() => sent(fake)).toEqual(['take 2-10 FILLER_20']);
+});
+
+test('the find reaches into a collapsed folder by the folder\'s name, and Escape puts the selection, the scroll and the folder back', async ({ page }) => {
+  const many = Array.from({ length: 24 }, (_, i) => ({ name: `FILLER_${String(i + 1).padStart(2, '0')}`, mediaKind: 'movie', frames: 250, fps: 25 }));
+  await production(page, [...many, ...CLIPS], { folders: [{ labels: ['ALPHA', 'BRAVO', 'CHARLIE'], name: 'Opening titles', collapsed: true }] });
+  await selectCue(page, 'FILLER_03');
+  await list(page).evaluate((l) => l.scrollTo({ top: 120 }));
+  const before = await list(page).evaluate((l) => l.scrollTop);
+  await parkFocusOffControls(page);
+
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('rundown-find')).toBeFocused();
+  await page.keyboard.type('opening bravo');
+  await expect(list(page).getByTestId('rundown-find-match').locator('.pd-cue-label strong')).toHaveText(['BRAVO']);
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(folder(page, 'Opening titles').getByTestId('folder-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(cue(page, 'BRAVO')).toHaveCount(0);
+  await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+
+  // Opened and closed with nothing typed, the list stays where it was.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+  // Leaving the box for anything but a match puts the whole list back, so the keys never walk rows
+  // that are not drawn.
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('production-page').locator('.pd-monitors').first().click({ position: { x: 5, y: 5 } });
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  // A match's ⋯ menu is not a match: pressing it leaves the find too, so the arrows that follow walk
+  // the whole list.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await list(page).getByTestId('rundown-find-match').getByTestId('cue-menu').click();
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+});
+
+test('a cue that already had `/` as its shortcut keeps it; Ctrl+K still opens the find', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  await production(page, CLIPS);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    const bravo = show.cues!.find((c) => c.label === 'BRAVO')!;
+    const { error } = m.setCueShortcut(show.id, bravo.id, '@Slash:/');
+    if (error) throw new Error(error);
+  });
+  await expect(cue(page, 'BRAVO').locator('.pd-cue-hotkey')).toHaveText('/');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await expect.poll(() => sent(fake)).toEqual(['take 2-10 BRAVO']);
+  await expect(page.getByTestId('rundown-find')).not.toBeFocused();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('rundown-find')).toBeFocused();
 });
 
 // ── Play through, seeded ─────────────────────────────────────────────────────────────────────

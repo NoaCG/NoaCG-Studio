@@ -56,7 +56,11 @@ export type PlayoutVerb =
   | 'paste'
   | 'select-clear'
   | 'extend-prev'
-  | 'extend-next';
+  | 'extend-next'
+  // `/` or Ctrl+K (Cmd+K): put the caret in the rundown's find box (docs/work-specs/
+  // show-control-surfaces/spec.md AC-4). It airs nothing. A cue shortcut saved on either press
+  // before they were taken keeps firing its cue (see `usePlayoutVerbKeys`).
+  | 'find';
 
 /** How a verb was pressed: `repeat` for a key's auto-repeat while it is held, which a surface may
  *  refuse for a verb that must happen once (a folder's Take fires several actions). */
@@ -134,8 +138,13 @@ function textSelected(): boolean {
 /** Verbs a held key fires once, not once per auto-repeat: each press means the opposite of the last. */
 const NO_REPEAT = new Set<PlayoutVerb>(['take', 'retake', 'update', 'next', 'out', 'trigger-cue', 'pause-toggle', 'hold']);
 
+/** The find box's key. Not in KEY_MAP: a cue shortcut saved on `/` before it was taken keeps
+ *  firing, so it is matched only after the cue shortcuts. By character, whatever Shift: `/` is
+ *  Shift+7 on a Finnish or German keyboard. */
+const FIND_KEY = '/';
+
 /** The operator's own keys, by character: no cue shortcut may take one, with or without Shift. */
-export const VERB_KEYS: ReadonlySet<string> = new Set(Object.keys(KEY_MAP));
+export const VERB_KEYS: ReadonlySet<string> = new Set([...Object.keys(KEY_MAP), FIND_KEY]);
 
 export function cueShortcutReserved(key: string): boolean {
   return !normalizeCueShortcut(key) || !!KEY_MAP[key.replace('shift+', '')];
@@ -188,10 +197,14 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       // a shortcut saved before positions were (`v`, `shift+f`).
       let verb = e.ctrlKey || e.metaKey || e.altKey ? undefined : KEY_MAP[e.key.toLowerCase()];
       if (!verb) {
-        if (e.metaKey || document.querySelector(HOLDS_KEYS)) return;
-        const ids = pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
+        if (document.querySelector(HOLDS_KEYS)) return;
+        // Ctrl+K by the letter the layout prints, or by position where that is not a Latin letter.
+        const k = e.key.toLowerCase() === 'k' || (e.code === 'KeyK' && !/^[a-z]$/i.test(e.key));
+        const find = !e.altKey && (e.ctrlKey || e.metaKey ? k && !e.shiftKey : e.key === FIND_KEY);
+        const ids = e.metaKey ? [] : pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
         const cue = ids.filter((id) => id.includes('@') || !cueShortcutReserved(id)).map((id) => shortcuts[id]).find(Boolean);
         if (cue) { e.preventDefault(); if (!e.repeat) onKey('trigger-cue', { repeat: false, cue }); }
+        else if (find) { e.preventDefault(); if (!e.repeat) onKey('find', { repeat: false }); }
         return;
       }
       // Shift with Up or Down extends the selection; the cursor stays where it is.

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "06347fbb038a8cc76a333f141a001394d36a6c7cae3d0911c7b091e91700a5e1",
+  "specSha256": "2b1768b567e5196204e809f27be03beaea1a22afd4a36215416182caa46c98cc",
   "authority": {
     "status": "agreed",
     "source": "Owner decisions 2026-12-14 in #3604 and on #3438: phase A (AC-1 to AC-7) is approved to build now; the dashboard is planned on paper only and built only if the after receipt (AC-8) meets its gate. #3438 keeps needs-owner until the owner approves this revised text."

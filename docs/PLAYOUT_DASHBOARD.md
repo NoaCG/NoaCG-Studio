@@ -664,7 +664,8 @@ rundown and decides what one Take of it does. Only the production page has folde
   `1 ON AIR` for a One-by-one folder, `NOT TAKEN` when its last Take put nothing up), and for
   Play through the slot it plays on. Its cues sit in under it by one step. A collapsed folder
   carries what its hidden cues would show: the tally, a layer clash (the badge opens the folder and
-  the repair) and "replaced on the server". Collapse is saved with the production.
+  the repair) and "replaced on the server". Collapse belongs to this browser, one record per production (src/model/folderCollapse.ts); a
+  production's stored `collapsed` is only where a browser with no record starts.
 - **Moving**: drag by the grip. Where it lands is the third of the row under the pointer: the
   middle third moves a row as it always did, and the top and bottom thirds land before or after that
   row and join its folder. On a header the top quarter lands above the folder and the rest **last in
