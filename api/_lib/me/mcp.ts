@@ -88,7 +88,13 @@ export interface McpToolContext {
 
 /** The connector's tools. */
 export const TOOLS: readonly McpTool[] = [
-  ...createReadTools({ profile: (userId) => readProfile(supabaseProfileStore(), userId) }),
+  // The profile without its brands: the library answer beside it lists them, notes included.
+  ...createReadTools({
+    profile: async (userId) => {
+      const { brands: _listedBeside, ...profile } = await readProfile(supabaseProfileStore(), userId);
+      return profile;
+    },
+  }),
   createSendTool(),
 ];
 

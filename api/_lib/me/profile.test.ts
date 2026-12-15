@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { createProfileHandler, MAX_FAVOURITE_COPY_CHARS, pickFavourite, profileView, type ProfileStore } from './profile.js';
+import { createProfileHandler, MAX_FAVOURITE_COPY_BYTES, pickFavourite, profileView, type ProfileStore } from './profile.js';
 import { memoryAgentAccessStore } from '../agentAccessStore.js';
 import { sha256 } from '../http.js';
 import { AGENT_KEY_PREFIX } from '../../../src/entitlements/permissions.js';
@@ -28,6 +28,9 @@ const KEY = `${AGENT_KEY_PREFIX}${'ab'.repeat(32)}`;
 const OLD_KEY = `${AGENT_KEY_PREFIX}${'cd'.repeat(32)}`;
 const OTHER_KEY = `${AGENT_KEY_PREFIX}${'ef'.repeat(32)}`;
 const AT = '2026-12-15T10:00:00.000Z';
+const WINNER = 'aaaaaaaa-1111-4111-8111-111111111111';
+const GONE = 'bbbbbbbb-2222-4222-8222-222222222222';
+const UNSTARRED = 'cccccccc-3333-4333-8333-333333333333';
 
 const PROFILE = {
   version: 1,
@@ -37,9 +40,10 @@ const PROFILE = {
   defaultBrandId: 'look-gold',
   defaultBrandAt: AT,
   favourites: [
-    { graphicId: 'g-winner', note: 'keep the gold edge', at: AT },
-    { graphicId: 'g-gone', note: 'deleted since', at: AT },
-    { graphicId: 'g-unstarred', note: '', at: AT, removed: true },
+    { graphicId: WINNER, note: 'keep the gold edge', at: AT },
+    { graphicId: GONE, note: 'deleted since', at: AT },
+    { graphicId: UNSTARRED, note: '', at: AT, removed: true },
+    { graphicId: 'starter-lower-third', note: 'not a library id', at: AT },
   ],
   updatedAt: AT,
 };
@@ -61,11 +65,11 @@ function store(): ProfileStore & { asked: string[] } {
     },
     async graphics(userId, ids) {
       asked.push(`graphics:${userId}:${[...ids].join(',')}`);
-      const all = [{ id: 'g-winner', name: 'Winner card', type: 'lower-third' }, { id: 'g-unstarred', name: 'Old', type: 'bug' }];
+      const all = [{ id: WINNER, name: 'Winner card', type: 'lower-third' }, { id: UNSTARRED, name: 'Old', type: 'bug' }];
       return userId === USER ? all.filter((g) => ids.includes(g.id)) : [];
     },
     async template(userId, id) {
-      if (userId !== USER || id !== 'g-winner') return null;
+      if (userId !== USER || id !== WINNER) return null;
       return { name: 'Winner card', type: 'lower-third', html: '<div id="f0"></div>', assets: [{ path: 'images/edge.png', data: `spx-storage:${USER}/doc/abc` }] };
     },
     async asset(_userId, key) {
@@ -108,7 +112,7 @@ test('the view is the profile the studio wrote: mode, default brand, brands with
       { id: 'look-gold', name: 'Club gold', notes: 'Calm, no exclamation marks', colors: { accent: '#d4a017', text: '#ffffff', panel: '#101114' }, font: 'oswald', logo: true },
       { id: 'look-plain', name: 'Plain' },
     ],
-    favourites: [{ id: 'g-winner', name: 'Winner card', type: 'lower-third', note: 'keep the gold edge' }],
+    favourites: [{ id: WINNER, name: 'Winner card', type: 'lower-third', note: 'keep the gold edge' }],
   });
 });
 
@@ -120,13 +124,42 @@ test('another account reads its own profile, which is empty: the default mode, n
 test('a favourite is copied by name or id with its files inlined; an unknown name lists the favourites', async () => {
   const { get } = await world();
   const copy = (await (await get('?favourite=winner%20CARD')).json()) as { graphic: { id: string }; template: { assets: Array<{ data: string }> } };
-  assert.equal(copy.graphic.id, 'g-winner');
+  assert.equal(copy.graphic.id, WINNER);
   assert.equal(copy.template.assets[0].data, 'data:image/png;base64,AAAA');
-  assert.equal((await get('?favourite=g-winner')).status, 200);
+  assert.equal((await get(`?favourite=${WINNER}`)).status, 200);
   const unknown = await get('?favourite=Old');
   assert.equal(unknown.status, 404, 'an unstarred graphic is not a favourite');
-  assert.match(((await unknown.json()) as { error: { message: string } }).error.message, /"Winner card" \(g-winner\)/);
+  assert.match(((await unknown.json()) as { error: { message: string } }).error.message, new RegExp(`"Winner card" \\(${WINNER}\\)`));
   assert.equal((await get('?favourite=Winner%20card', OTHER_KEY)).status, 404, "another account's favourite is never copied");
+});
+
+test('an id that is not a library id never reaches the query, and an empty name is refused', async () => {
+  const { get, profiles } = await world();
+  await get();
+  assert.ok(profiles.asked.some((a) => a === `graphics:${USER}:${WINNER},${GONE}`), profiles.asked.join(' | '));
+  assert.equal((await get('?favourite=')).status, 400);
+});
+
+test('a favourite whose files pass the cap is refused before the rest are downloaded', async () => {
+  const keys = memoryAgentAccessStore();
+  await keys.createKey({ userId: USER, name: 'Claude Code', keyHash: sha256(KEY), prefix: 'a', scopes: ['profile:read'] });
+  const base = store();
+  let downloads = 0;
+  const huge = `data:video/mp4;base64,${'A'.repeat(MAX_FAVOURITE_COPY_BYTES)}`;
+  const profiles: ProfileStore = {
+    ...base,
+    async template() {
+      return { name: 'Intro', assets: [1, 2, 3].map((i) => ({ path: `media/${i}.mp4`, data: `spx-storage:${USER}/doc/${i}` })) };
+    },
+    async asset() {
+      downloads += 1;
+      return huge;
+    },
+  };
+  const handler = createProfileHandler({ store: keys, profiles, configured: () => true });
+  const res = await handler.fetch(new Request(`https://noacg.test/api/me/profile?favourite=${WINNER}`, { headers: { authorization: `Bearer ${KEY}` } }));
+  assert.equal(res.status, 413);
+  assert.equal(downloads, 1);
 });
 
 test('two favourites with one name are refused by name and picked by id', () => {
@@ -137,5 +170,5 @@ test('two favourites with one name are refused by name and picked by id', () => 
 
 test('a pure view of no profile at all is the default, and a copy limit stays under the platform response cap', () => {
   assert.deepEqual(profileView(null, [], []), { mode: 'just-do-it', modeChosen: false, defaultBrand: null, brands: [], favourites: [] });
-  assert.ok(MAX_FAVOURITE_COPY_CHARS < 4_500_000);
+  assert.ok(MAX_FAVOURITE_COPY_BYTES < 4_500_000);
 });

@@ -486,8 +486,11 @@ export interface ReadToolsDeps {
   profile?: (userId: string) => Promise<unknown>;
 }
 
-/** What a plain library call says to a grant made before `profile:read` existed. */
-export const PROFILE_RECONNECT = 'Reconnect NoaCG to share the profile: agent mode, brand notes and favourite graphics.';
+/** What a plain library call says to a grant made before `profile:read` existed. Connecting again
+ *  adds it (connectorStore.ts `widenedPermissions`). */
+export const PROFILE_RECONNECT = 'Connect NoaCG again (sign in and Allow) to share the profile: agent mode, default brand and favourite graphics.';
+/** What it says when the profile could not be read this time. */
+export const PROFILE_UNREADABLE = 'The profile could not be read this time; the library above is complete.';
 
 export function createReadTools(deps: ReadToolsDeps = {}): McpTool[] {
   const store = deps.library ?? supabaseLibraryStore();
@@ -538,11 +541,16 @@ export function createReadTools(deps: ReadToolsDeps = {}): McpTool[] {
         // Fields are read for a few answered graphics only: a stored field can hold an inlined file,
         // and a wide list with every field would cost the user thousands of tokens.
         const query = text(args.query);
+        // The account profile rides on the plain call, the one a session starts with (spec D3), read
+        // beside the library. A profile that cannot be read leaves the library answer as it was.
+        const reading = query.trim() || !deps.profile ? null
+          : permits(principal, 'profile:read') ? deps.profile(userId).catch((e: unknown) => {
+            console.error('[connector] profile', e instanceof Error ? e.message : e);
+            return PROFILE_UNREADABLE;
+          })
+            : Promise.resolve(PROFILE_RECONNECT);
         const library = libraryView(await store.library(userId), query);
-        // The account profile rides on the plain call, the one a session starts with (spec D3).
-        const view = query.trim() || !deps.profile ? library
-          : permits(principal, 'profile:read') ? { ...library, profile: await deps.profile(userId) }
-            : { ...library, profile: PROFILE_RECONNECT };
+        const view = reading ? { ...library, profile: await reading } : library;
         if (view.graphics.length > LIBRARY_FIELDS_UP_TO) return result(view);
         const fields = await store.graphicFields(userId, view.graphics.map((g) => g.id));
         return result({ ...view, graphics: view.graphics.map((g) => ({ ...g, fields: fieldsView(fields.get(g.id)) })) });

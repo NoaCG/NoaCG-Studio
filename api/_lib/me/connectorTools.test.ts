@@ -9,6 +9,7 @@ import {
   CATALOG_MAX_TYPES,
   createReadTools,
   PROFILE_RECONNECT,
+  PROFILE_UNREADABLE,
   fieldsView,
   libraryView,
   LIBRARY_FIELDS_UP_TO,
@@ -337,6 +338,11 @@ test('a plain noacg_library call carries the profile with profile:read, and asks
   assert.equal((await granted.call('noacg_library', { query: 'score' })).structuredContent!.profile, undefined, 'a search is not the session start');
   const older = await endpoint(['graphics:read'], ROWS, profile);
   assert.equal((await older.call('noacg_library')).structuredContent!.profile, PROFILE_RECONNECT);
+  const failing = await endpoint(['graphics:read', 'profile:read'], ROWS, async () => { throw new Error('22P02'); });
+  const answered = await failing.call('noacg_library');
+  assert.notEqual(answered.isError, true, 'a profile that cannot be read never fails the library answer');
+  assert.equal(answered.structuredContent!.profile, PROFILE_UNREADABLE);
+  assert.ok(Array.isArray(answered.structuredContent!.graphics));
 });
 
 test('noacg_catalog is public data, read from the index on the request\'s own origin', async () => {

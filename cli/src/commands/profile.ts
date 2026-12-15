@@ -58,23 +58,28 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
  *  A brand's notes are its tone, so they keep more than a favourite's. */
 const NOTE_STEPS: Array<[number, number]> = [[400, 200], [200, 120], [160, 80], [120, 50], [90, 30], [60, 0], [0, 0]];
 
-/** The profile as text, at most PROFILE_TEXT_MAX_BYTES: notes are shortened until it fits, and the
- *  last line says so when they were (`--json` has them whole). Pure. */
+/** The profile as text, at most PROFILE_TEXT_MAX_BYTES. Notes are shortened step by step until it
+ *  fits; an account too large even without notes lists its first brands and favourites and says
+ *  how many more there are. The last line says what was left out (`--json` has it all). Pure. */
 export function profileText(view: ProfileView): string {
-  let text = '';
+  const fits = (text: string) => Buffer.byteLength(text) <= PROFILE_TEXT_MAX_BYTES;
   for (const [brandMax, favouriteMax] of NOTE_STEPS) {
-    text = profileLines(view, brandMax, favouriteMax).join('\n');
-    if (Buffer.byteLength(text) <= PROFILE_TEXT_MAX_BYTES) break;
+    const text = profileLines(view, brandMax, favouriteMax, Infinity).join('\n');
+    if (fits(text)) return text;
   }
-  return text;
+  for (let items = Math.max(view.brands.length, view.favourites.length) - 1; items > 0; items--) {
+    const text = profileLines(view, 0, 0, items).join('\n');
+    if (fits(text)) return text;
+  }
+  return profileLines(view, 0, 0, 0).join('\n');
 }
 
-function profileLines(view: ProfileView, brandMax: number, favouriteMax: number): string[] {
+function profileLines(view: ProfileView, brandMax: number, favouriteMax: number, items: number): string[] {
   const shortened = { any: false };
   const note = (text: string | undefined, max: number) => {
     if (!text) return '';
     const flat = oneLine(text);
-    const shown = cut(flat, max);
+    const shown = max > 0 ? cut(flat, max) : '';
     if (shown !== flat) shortened.any = true;
     return shown;
   };
@@ -83,18 +88,22 @@ function profileLines(view: ProfileView, brandMax: number, favouriteMax: number)
     `Default brand: ${view.defaultBrand ? view.defaultBrand.name : 'none'}`,
   ];
   lines.push(view.brands.length ? `Brands (also called styles), ${view.brands.length}:` : 'Brands: none');
-  for (const b of view.brands) {
+  for (const b of view.brands.slice(0, items)) {
     const colors = b.colors ? Object.entries(b.colors).map(([k, v]) => `${k} ${v}`).join(', ') : '';
     const parts = [colors, b.font ? `font ${b.font}` : '', b.logo ? 'logo' : ''].filter(Boolean).join('; ');
     const said = note(b.notes, brandMax);
     lines.push(`- ${cut(b.name, 60)}${b.id === view.defaultBrand?.id ? ' [default]' : ''}${parts ? `: ${parts}` : ''}${said ? `. Notes: "${said}"` : ''}`);
   }
+  if (view.brands.length > items) lines.push(`- and ${view.brands.length - items} more`);
   lines.push(view.favourites.length ? `Favourite graphics, ${view.favourites.length} (copy one with \`noacg profile favourite <name>\`):` : 'Favourite graphics: none');
-  for (const f of view.favourites) {
+  for (const f of view.favourites.slice(0, items)) {
     const said = note(f.note, favouriteMax);
     lines.push(`- ${cut(f.name, 60)} (${f.type})${said ? `: "${said}"` : ''}`);
   }
-  if (shortened.any) lines.push('Some notes are shortened here; `noacg profile --json` has them whole.');
+  if (view.favourites.length > items) lines.push(`- and ${view.favourites.length - items} more`);
+  if (shortened.any || view.brands.length > items || view.favourites.length > items) {
+    lines.push('Some of it is shortened here to stay short; `noacg profile --json` has it all.');
+  }
   return lines;
 }
 

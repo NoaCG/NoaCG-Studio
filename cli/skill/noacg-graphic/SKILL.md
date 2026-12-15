@@ -273,8 +273,9 @@ renders, never f7…f26.
 ## The user's brand
 
 When the user gives a website, a logo, pictures, colours or fonts, the graphics carry THAT brand;
-never invent one they did not give. A brand from their profile counts as given: its colours, font
-and logo, with its notes as the tone.
+never invent one they did not give. A brand from their profile counts as given: its colours and
+font, with its notes as the tone. The profile does not carry the logo file; use a logo only when
+the user gives one.
 
 - **Where to take it from**: the files they gave first, then their website: the colours and
   `font-family` in its stylesheet and its logo file (often an SVG in the header). Fetch them; a
