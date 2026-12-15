@@ -24,6 +24,7 @@ import { callToActionType, goalMeterType, milestoneTrackType } from './goals';
 import { agendaType, pollType } from './dataBoards';
 import { livePollType } from './livePoll';
 import { resultBoardType } from './resultBoard';
+import { ratingBoardType } from './ratingBoard';
 import {
   chatHighlightType,
   communityRequestType,
@@ -134,6 +135,7 @@ export const TYPES: GraphicType[] = [
   twoAnswerBoardType,   // …and at two: the pick is data, so the machine never changed
   livePollType,       // the vote WHILE it happens — the operator closes it
   resultBoardType,    // the vote's RESULT: three layouts by three placements, with a Figures choice
+  ratingBoardType,    // a rating's RESULT: columns for its scale with the average, lower third and full
   // The AUDIENCE family (types/audience.ts): what the people watching sent in. Two of the five
   // carry no machine at all, which is the "persist a machine only when the derived one is
   // wrong" rule showing its work.

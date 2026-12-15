@@ -48,7 +48,7 @@ const STAGE: Record<ResultPlacement, { width: number; zone: 'mid-center' | 'bott
 
 /** A rating's sample (audience-question-types D5): a 1 to 5 scale with its end labels, and its
  *  average to one decimal, as result staging writes them (control/resultStaging.ts). */
-const RATING_SAMPLE = {
+export const RATING_BOARD_SAMPLES = {
   question: 'How was tonight’s show?',
   options: '1 · Poor | 120\n2 | 340\n3 | 1210\n4 | 2480\n5 · Great | 1930',
   footnote: '6,080 votes · voting closed',
@@ -244,12 +244,12 @@ function sampleAverage(options: string): string {
 
 function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[], average: string | null = null): string {
   const rating = average !== null;
-  const sample = rating ? RATING_SAMPLE : SAMPLE;
+  const sample = rating ? RATING_BOARD_SAMPLES : SAMPLE;
   // The average comes first in the markup so an empty one (no votes yet) also hides its word:
   // \`.poll-avg-value:empty ~ .poll-avg-label\`. The row order puts the word first on screen.
   const averageHtml = rating ? `
         <!-- The average: a rating's one figure, filled by result staging (field Average). -->
-        <div class="poll-avg"><span id="f5" class="poll-avg-value">${average}</span><span id="f6" class="poll-avg-label">${RATING_SAMPLE.averageLabel}</span></div>` : '';
+        <div class="poll-avg"><span id="f5" class="poll-avg-value">${average}</span><span id="f6" class="poll-avg-label">${RATING_BOARD_SAMPLES.averageLabel}</span></div>` : '';
   const donut = layout === 'donut' ? `
         <!-- The ring: painted from the options' shares by pollDonutPaint(). -->
         <div class="poll-donut" aria-hidden="true"></div>` : '';
@@ -659,7 +659,7 @@ function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacemen
   const description = rating
     ? `A rating's result as columns on ${PLACEMENT_WORDS[placement]}: a scale of 1 to 3 up to 1 to 8, each number's share or count, and the average.`
     : `The vote's result as ${LAYOUT_WORDS[layout]} on ${PLACEMENT_WORDS[placement]}: two to eight options, the share, the count or both.`;
-  const sample = rating ? RATING_SAMPLE : SAMPLE;
+  const sample = rating ? RATING_BOARD_SAMPLES : SAMPLE;
   return definePollVariant(
     {
       id,
@@ -682,7 +682,7 @@ function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacemen
     },
     { name, description, uicolor: '4' },
     (o) => {
-      const average = rating ? sampleAverage(o.lines[1]?.sample || RATING_SAMPLE.options) : null;
+      const average = rating ? sampleAverage(o.lines[1]?.sample || RATING_BOARD_SAMPLES.options) : null;
       return {
       // Columns at the side need the most width per option: eight of them with their figures.
       stageWidth: layout === 'up' && placement === 'side' ? 780 : STAGE[placement].width,
@@ -704,7 +704,7 @@ ${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
             revealOnResult: ['.poll-avg'],
             extraFields: [
               { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: average ?? '' },
-              { field: 'f6', ftype: 'textfield' as const, title: 'Average label', value: RATING_SAMPLE.averageLabel },
+              { field: 'f6', ftype: 'textfield' as const, title: 'Average label', value: RATING_BOARD_SAMPLES.averageLabel },
             ],
           }
         : {}),
@@ -714,6 +714,9 @@ ${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
 }
 
 export const RESULT_BOARD_SAMPLES = SAMPLE;
+
+/** The rating boards' sample average, from their sample counts. */
+export const RATING_BOARD_SAMPLE_AVERAGE = sampleAverage(RATING_BOARD_SAMPLES.options);
 
 /** Every layout in every placement, by id: pl06..pl14. */
 export const RESULT_BOARD_GRID: readonly { id: string; layout: ResultLayout; placement: ResultPlacement }[] = [
