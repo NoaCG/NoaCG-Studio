@@ -14,6 +14,7 @@ import {
   recipeEnvelopeError,
   selectedFields,
   selectionFrozen,
+  labelAfterPick,
   selectionKeep,
   selectionReadOnly,
   type SelectionWrite,
@@ -22,6 +23,7 @@ import {
   type BindingEntry,
   type CollectionRecipe,
   type CueSelection,
+  type OwnLabel,
   type JsonObject,
   type ProductionBindings,
   type SourceRecipe,
@@ -154,6 +156,10 @@ export interface ShowCue {
    *  each of the graphic's custom actions carries when pressed, as typed JSON, read only through
    *  ./ografTyped.ts `readTypedArgs`. Written only by `setCueTypedArgs`; a draft, valid or not. */
   typedArgs?: TypedArgs | { v?: unknown; [later: string]: unknown };
+  /** ADDITIVE OPTIONAL (#3613). The label this cue had before a Live candidate pick renamed it, and
+   *  the person it named then (./productionData.ts `labelAfterPick`). Written only by
+   *  `setCueSelection`, dropped when the label is typed. Absent on every cue before it. */
+  ownLabel?: OwnLabel | { [later: string]: unknown };
 }
 
 /** Where a prepared message came from, kept on its cue. */
@@ -1901,7 +1907,11 @@ function patchCueFields(show: Show, cue: ShowCue, patch: Parameters<typeof updat
   // comes from the source, and Fill makes a detached copy.
   const live = patch.values ? selectedFields(cue, show.collections).filter((f) => patch.values![f] !== undefined && patch.values![f] !== cue.values[f]) : [];
   if (live.length) return 'This cue shows a live candidate, so its connected fields cannot be typed into.';
-  if (patch.label !== undefined) cue.label = patch.label;
+  if (patch.label !== undefined && patch.label !== cue.label) {
+    cue.label = patch.label;
+    // A label typed after a pick is the operator's own: a later pick does not undo it (#3613).
+    delete cue.ownLabel;
+  }
   if (patch.values) cue.values = { ...cue.values, ...patch.values };
   if (patch.stagedFrom) cue.stagedFrom = { ...patch.stagedFrom, fields: [...patch.stagedFrom.fields] };
   if (patch.note === null) delete cue.note;
@@ -1980,8 +1990,11 @@ export function setCueSelection(
       // Judged on a copy first: a refusal leaves this read untouched, since the page is handed it.
       const refused = check(show, { ...cue, selection });
       if (refused) return refused;
+      const named = labelAfterPick(cue, selection, label);
       cue.selection = structuredClone(selection);
-      if (label) cue.label = label(cue.label);
+      cue.label = named.label;
+      if (named.ownLabel) cue.ownLabel = named.ownLabel;
+      else delete cue.ownLabel;
     } else {
       delete cue.selection;
       if (snapshot) cue.values = { ...cue.values, ...snapshot };
