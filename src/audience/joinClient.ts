@@ -8,7 +8,7 @@
 // quiet window.
 
 import { REFUSED, createSupabaseAudience, joinWrite } from './audienceData';
-import type { JoinAudience, SubmitResult } from './audienceTypes';
+import { cleanNickname, NICKNAME_REFUSED, type JoinAudience, type SubmitResult } from './audienceTypes';
 
 export function createJoinAudience(joinSlug: string): JoinAudience {
   // Named methods on a named object (audienceData.ts), so taking them off it keeps their provider.
@@ -27,6 +27,11 @@ export function createJoinAudience(joinSlug: string): JoinAudience {
       });
       // Every refusal that says what it is passes through; the rest read as a vote.
       return result.error === REFUSED ? { ok: false, error: 'That vote could not be counted.' } : result;
+    },
+    async nickname(deviceToken, name): Promise<SubmitResult> {
+      const clean = cleanNickname(name);
+      if (!clean) return { ok: false, error: NICKNAME_REFUSED };
+      return joinWrite('audience_nickname', { p_join_slug: joinSlug, p_device: deviceToken, p_nickname: clean });
     },
   };
 }

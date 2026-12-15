@@ -361,3 +361,39 @@ function audienceWallPaint() {
     host.appendChild(card);
   }
 }`;
+
+
+/**
+ * The leaderboard runtime (audience-question-types AC-8): every row's place, from the points. The
+ * names and points are ordinary fields (`Name N`, `Points N`) the staging writes best first; the
+ * place is DERIVED, never a field: 1 + how many named rows have more points, so a tie shares a
+ * place (1, 1, 3), the rule `noacgRankPlace` keeps for an imported ranking. A row with no name is
+ * not drawn, so a cue written before the first reveal shows the title and no rows. Data, never
+ * state: new points repaint on update().
+ */
+export const AUDIENCE_RANK_JS = `// ---- The leaderboard ----
+
+// audienceRankPaint(): write each row's place, mark the leaders, and take out the rows with no name.
+function audienceRankPaint() {
+  var rows = document.querySelectorAll('.audience-rank');
+  var root = document.querySelector('.audience');
+  var read = [];
+  for (var i = 0; i < rows.length; i++) {
+    var name = rows[i].querySelector('.audience-rank-name');
+    var points = rows[i].querySelector('.audience-rank-points');
+    var value = points ? parseFloat(points.textContent.replace(',', '.')) : NaN;
+    read.push({ row: rows[i], named: !!name && name.textContent.trim() !== '', value: isNaN(value) ? 0 : value });
+  }
+  var shown = 0;
+  for (var j = 0; j < read.length; j++) {
+    var r = read[j];
+    var place = r.row.querySelector('.audience-rank-place');
+    var better = 0;
+    for (var k = 0; k < read.length; k++) if (read[k].named && read[k].value > r.value) better++;
+    r.row.classList.toggle('audience-rank-empty', !r.named);
+    r.row.classList.toggle('audience-rank-top', r.named && better === 0);
+    if (place) place.textContent = r.named ? String(better + 1) : '';
+    if (r.named) shown++;
+  }
+  if (root) root.classList.toggle('audience-board-empty', shown === 0);
+}`;

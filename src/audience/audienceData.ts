@@ -24,6 +24,7 @@ import type { ChatVoteOutcome } from './chatVotes.ts';
 import { getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import type { WordTally } from '../model/wordCloud';
+import type { QuizScore } from '../model/leaderboard';
 import {
   AUDIENCE_LIMITS,
   OPERATOR_ADD_MAX,
@@ -31,6 +32,7 @@ import {
   NOT_SENT,
   QUESTION_CLOSED,
   TOO_MANY_VOTES,
+  NICKNAME_REFUSED,
   VOTE_FINAL,
   WORD_ALREADY_SENT,
   clampProvenance,
@@ -87,10 +89,12 @@ interface JoinRow {
       /** 0127; absent from a server that has not run it (then a vote can change, as before). */
       allowChange?: boolean;
     } | null;
+    /** 0159; absent from a server that has not run it (then no nickname field). */
+    nicknames?: boolean;
   };
   brand: AudienceBrand | null;
   /** `roundId` from 0114: the round each was filed under, so a phone knows its word is in. */
-  mine: { id: string; body: string; createdAt: string; roundId?: string | null; word?: boolean }[];
+  mine: { id: string; body: string; createdAt: string; roundId?: string | null; word?: boolean; nickname?: boolean }[];
   my_vote: number | null;
 }
 
@@ -209,6 +213,8 @@ function refusalOf(message: string): SubmitResult {
   if (/your vote is already in/.test(message)) return { ok: false, error: VOTE_FINAL };
   // The round's burst cap (0127): a big room voting at once, not this phone's fault.
   if (/too many votes at once/.test(message)) return { ok: false, error: TOO_MANY_VOTES };
+  // A nickname's length (0159): said, so the phone can fix it.
+  if (/nickname is 1 to 24 characters/.test(message)) return { ok: false, error: NICKNAME_REFUSED };
   return { ok: false, error: REFUSED };
 }
 
@@ -222,7 +228,7 @@ function refusalOf(message: string): SubmitResult {
  * option buttons stayed greyed with no message: the vote was simply lost (studio session,
  * 2026-11-23). A plain request has no file to fetch, and every outcome is an answer, never a throw.
  */
-export async function joinWrite(fn: 'audience_vote' | 'audience_submit', args: Record<string, unknown>): Promise<SubmitResult> {
+export async function joinWrite(fn: 'audience_vote' | 'audience_submit' | 'audience_nickname', args: Record<string, unknown>): Promise<SubmitResult> {
   const cfg = loadBackendConfig();
   if (!isBackendConfigured(cfg)) return { ok: false, error: REFUSED };
   let res: Response;
@@ -332,6 +338,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
                 allowChange: round.allowChange !== false,
               }
             : null,
+          nicknames: row.state?.nicknames === true,
         },
         brand: row.brand ?? null,
         mine: Array.isArray(row.mine) ? row.mine : [],
@@ -435,6 +442,24 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       // throws on an error, so a failed read is never taken for "no page yet".
       const raw = await operator<unknown>(() => sb.rpc('audience_set_join', { p_slug: control(), p_patch: {} }));
       return ((raw ?? {}) as { brand?: AudienceBrand | null }).brand ?? null;
+    },
+
+    async askNicknames(): Promise<void> {
+      const sb = await client();
+      await operator<unknown>(() => sb.rpc('audience_set_join', { p_slug: control(), p_patch: { nicknames: true } }));
+    },
+
+    async quizPoints(answers): Promise<QuizScore[]> {
+      if (answers.length === 0) return [];
+      const sb = await client();
+      // One jsonb list, never a set of rows (0159), so a big room is never cut at a page.
+      const raw = await operator<unknown>(() =>
+        sb.rpc('audience_quiz_points', { p_slug: control(), p_answers: answers.map((a) => ({ round: a.roundId, option: a.option })) }),
+      );
+      return (Array.isArray(raw) ? raw : []).flatMap((x) => {
+        const v = x as Partial<QuizScore>;
+        return typeof v.name === 'string' && typeof v.points === 'number' ? [{ name: v.name, points: v.points }] : [];
+      });
     },
 
     async setPage(brand): Promise<void> {

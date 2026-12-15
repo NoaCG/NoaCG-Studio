@@ -20,13 +20,15 @@ import { css, joinColours, type Rgb } from './joinColours';
 import { pageWords } from '../model/joinPage.ts';
 import { cleanWord, WORD_MAX } from '../model/wordCloud.ts';
 import { ratingParts, ratingScale } from '../model/questions.ts';
-import { AUDIENCE_LIMITS, JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT, NOT_SENT, WORD_REFUSED, type AudienceBrand, type JoinView, type RoundTarget, type SubmitResult } from './audienceTypes';
+import { AUDIENCE_LIMITS, cleanNickname, JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT, NICKNAME_MAX, NOT_SENT, WORD_REFUSED, type AudienceBrand, type JoinView, type RoundTarget, type SubmitResult } from './audienceTypes';
 
 export interface JoinSurfaceClient {
   load(): Promise<JoinView>;
   /** An answer to the live Open question this page READ (interaction spec R6). */
   submit(author: string, body: string, target: RoundTarget): Promise<SubmitResult>;
   vote(roundId: string, option: number, revision: number): Promise<SubmitResult>;
+  /** This phone's nickname for the quiz leaderboard (AC-8). Absent: the page offers no field. */
+  nickname?(name: string): Promise<SubmitResult>;
 }
 
 export interface JoinSurfaceOptions {
@@ -238,7 +240,7 @@ export function mountJoinSurface(
   let pick: { round: string; revision: number; option: number } | null = null;
   let timer = 0;
   // Kept across renders so a re-poll mid-typing never clears what someone is writing.
-  const draft = { author: '', body: '', word: '' };
+  const draft = { author: '', body: '', word: '', nickname: null as string | null };
 
   const pollMs = options.pollMs ?? 5_000;
   const polling = options.poll !== false;
@@ -289,6 +291,7 @@ export function mountJoinSurface(
     const { state } = view;
     if (!state.open) {
       root.appendChild(el('p', 'nj-waiting', pageWords(brand?.waiting, JOIN_PAGE_LIMITS.waiting) || JOIN_WAITING_DEFAULT));
+      renderNickname();
       // A send refused because the question closed says so here too (R14).
       renderNote();
       renderMine();
@@ -304,6 +307,7 @@ export function mountJoinSurface(
     else if (state.round) renderRound();
     else root.appendChild(el('p', 'nj-waiting', 'Standing by.'));
 
+    renderNickname();
     renderNote();
     renderMine();
   };
@@ -494,9 +498,62 @@ export function mountJoinSurface(
     root.appendChild(card);
   };
 
+  /** The quiz leaderboard's nickname (AC-8): once the production asks for one. It goes to the team
+   *  like a message and shows on the leaderboard only once they approve it. */
+  const renderNickname = () => {
+    if (!view?.state.nicknames || !client.nickname) return;
+    const sent = view.mine.filter((m) => m.nickname).pop()?.body ?? '';
+    const card = el('div', 'nj-card');
+    card.setAttribute('data-testid', 'nj-nickname');
+    const field = el('div', 'nj-field');
+    const label = el('label', 'nj-label', 'Nickname for the leaderboard');
+    label.htmlFor = 'nj-nickname';
+    const input = el('input');
+    input.id = 'nj-nickname';
+    input.type = 'text';
+    input.maxLength = NICKNAME_MAX * 2; // UTF-16 units; the send counts characters
+    input.autocomplete = 'off';
+    input.value = draft.nickname ?? sent;
+    field.append(label, input);
+    const save = el('button', 'nj-send', 'Save');
+    save.type = 'button';
+    const sync = () => {
+      draft.nickname = input.value;
+      const typed = cleanNickname(input.value);
+      save.disabled = busy || typed === null || typed === sent;
+    };
+    input.addEventListener('input', sync);
+    save.addEventListener('click', () => void nameNow(input.value));
+    card.append(field, save);
+    root.appendChild(card);
+    sync();
+  };
+
+  const nameNow = async (name: string) => {
+    if (busy || !client.nickname) return;
+    busy = true;
+    note = null;
+    render();
+    let result: SubmitResult;
+    try {
+      result = await client.nickname(name);
+    } catch {
+      result = { ok: false, error: NOT_SENT };
+    } finally {
+      busy = false;
+    }
+    if (result.ok) draft.nickname = null;
+    note = result.ok
+      ? { text: 'Saved. It shows on the leaderboard once the team approves it.', bad: false, round: view?.state.round?.id }
+      : { text: result.error ?? 'That could not be sent right now.', bad: true };
+    await load();
+    render();
+  };
+
   const renderMine = () => {
     // A Word question's words are not messages: the live one has its own card, earlier ones go.
-    const items = (view?.mine ?? []).filter((m) => !m.word);
+    // A nickname has its own field.
+    const items = (view?.mine ?? []).filter((m) => !m.word && !m.nickname);
     if (!items.length) return;
     const card = el('div', 'nj-card');
     card.appendChild(el('p', 'nj-label', 'What you sent'));

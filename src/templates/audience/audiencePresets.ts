@@ -47,6 +47,11 @@ function entranceLines(cfg: PresetConfig, lead: string): string[] {
     { opacity: 0, y: 14 },
     { opacity: 1, y: 0, duration: 0.45 / animSpeed, ease: easeIn }, '-=0.3');`);
   }
+  if (has(cfg, 'audience-board')) {
+    out.push(`  tl.fromTo('.audience-board',                   // the leaderboard's rows arrive as one block
+    { opacity: 0, y: 14 },
+    { opacity: 1, y: 0, duration: 0.45 / animSpeed, ease: easeIn }, '-=0.3');`);
+  }
   if (has(cfg, 'audience-by')) {
     out.push(`  tl.fromTo('.audience-by',                       // the attribution settles in last
     { opacity: 0, y: 8 },

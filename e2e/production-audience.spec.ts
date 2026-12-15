@@ -1,5 +1,5 @@
 // covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers}.tsx
-// covers: src/model/questions.ts, src/model/quizCues.ts
+// covers: src/model/questions.ts, src/model/quizCues.ts, src/model/leaderboard.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/voteCountWords.ts, src/control/voteMark.ts, src/control/eventLog.ts, src/control/webLockLead.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/leaderboardStaging.ts, src/control/voteCountWords.ts, src/control/voteMark.ts, src/control/eventLog.ts, src/control/webLockLead.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
@@ -701,6 +701,128 @@ test('a quiz keeps its answer off phones and cues until Reveal, then marks it on
   await audience.getByTestId('question-run-new').click();
   await expect(questionRow(audience, 'Largest planet?').getByTestId('question-live')).toBeVisible();
   await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': '', Correct: '' });
+});
+
+test('quiz points add up on a leaderboard of approved nicknames only, through Update (audience-question-types AC-8)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  // `let`: the journey closes Interaction and opens it again.
+  let audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Leaderboard Lower"]');
+  /** The leaderboard cue's rows as staged: Name N and Points N by title. */
+  const board = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const cue = (show.cues ?? []).find((c) => c.label === 'Quiz leaderboard');
+      const g = show.graphics.find((x) => x.id === cue?.sourceId);
+      const title = (field: string) => (g?.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      if (!cue) return null;
+      const values = Object.fromEntries(Object.entries(cue.values).map(([k, v]) => [title(k), v]));
+      const rows: string[] = [];
+      for (let n = 1; `Name ${n}` in values; n++) if (values[`Name ${n}`]) rows.push(`${values[`Name ${n}`]} ${values[`Points ${n}`]}`);
+      return { graphic: g?.name, rows, all: JSON.stringify(cue.values) };
+    });
+  /** Two phones (and one with no nickname) act through the rehearsal room, as the join page does. */
+  const phones = async (act: { nickname?: [string, string][]; vote?: [string, number][] }) =>
+    audience.evaluate(async (act) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { localAudienceFor, LOCAL_ROOM_KEY } = await __noacgImport('/src/audience/localAudience.ts');
+      const show = loadShows()[0];
+      const room = localAudienceFor(show.id, show.name);
+      const said: boolean[] = [];
+      for (const [device, name] of act.nickname ?? []) said.push((await room.nickname(device, name)).ok);
+      const round = (await room.joinView('phone-x')).state.round;
+      for (const [device, option] of act.vote ?? []) said.push(round ? (await room.vote(device, round.id, option, round.revision)).ok : false);
+      // A rehearsal phone is another tab: its change reaches the workspace as a storage event.
+      window.dispatchEvent(new StorageEvent('storage', { key: LOCAL_ROOM_KEY }));
+      return said;
+    }, act);
+  const addQuiz = async (text: string, options: string[], correct: number) => {
+    await audience.getByTestId('question-add').click();
+    await audience.getByTestId('question-type-quiz').click();
+    await audience.getByTestId('question-text').fill(text);
+    await fillOptions(audience, options);
+    await audience.getByTestId('question-correct').selectOption(String(correct));
+    await audience.getByTestId('question-save').click();
+    await expect(questionRow(audience, text)).toContainText('Quiz');
+  };
+
+  // A quiz goes live: from then on phones may give a nickname, and the phone page offers it.
+  await addQuiz('Largest planet?', ['Mars', 'Jupiter', 'Saturn'], 1);
+  await goLive(audience, 'Largest planet?');
+  await audience.getByTestId('audience-preview-details').locator('summary').click();
+  await expect(audience.getByTestId('audience-preview').getByTestId('nj-nickname')).toBeVisible();
+  expect(await phones({ nickname: [['phone-ana', 'Ana'], ['phone-ben', 'Ben']], vote: [['phone-ana', 1], ['phone-ben', 1], ['phone-cy', 0]] })).toEqual([true, true, true, true, true]);
+
+  // The leaderboard is staged before any reveal: a cue with no rows.
+  await audience.getByTestId('audience-leaderboard-stage').click();
+  await audience.getByTestId('leaderboard-choose-board').filter({ hasText: 'Leaderboard Lower' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText('has no rows yet');
+  await expect.poll(async () => (await board())?.rows).toEqual([]);
+  expect((await board())?.graphic).toBe('Leaderboard Lower');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Quiz leaderboard' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).not.toContainText('Ana');
+
+  // Revealed, but nobody approved: still no rows. Two right phones, neither named on air.
+  await stopLive(audience, 'Largest planet?');
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect(audience.getByTestId('audience-quiz-reveal')).toHaveText('Answer revealed');
+  await expect.poll(async () => (await board())?.rows).toEqual([]);
+
+  // Ana approved in Messages: the cue follows by itself; air only on Update. Ben is never approved.
+  await audience.getByTestId('message-question-filter').selectOption('nicknames');
+  const ana = audience.locator('[data-testid^="audience-row-"]', { hasText: 'Ana' });
+  await expect(audience.locator('[data-testid^="audience-row-"]')).toHaveCount(2);
+  await expect(ana.getByTestId('audience-prepare')).toHaveCount(0);
+  await ana.getByTestId('audience-approve-nickname').click();
+  await expect.poll(async () => (await board())?.rows).toEqual(['Ana 1']);
+  await expect(program.locator('body')).not.toContainText('Ana');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Quiz leaderboard' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('body')).toContainText('Ana');
+
+  // A second quiz, revealed: Ana adds a point; a reveal is counted once however often the board is
+  // rewritten (an anonymise and its undo rewrite it twice more).
+  await addQuiz('Smallest planet?', ['Mercury', 'Mars'], 0);
+  await goLive(audience, 'Smallest planet?');
+  expect(await phones({ vote: [['phone-ana', 0], ['phone-ben', 0], ['phone-cy', 1]] })).toEqual([true, true, true]);
+  await stopLive(audience, 'Smallest planet?');
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect.poll(async () => (await board())?.rows).toEqual(['Ana 2']);
+  // Approved, it has left the inbox: the operator finds it under All.
+  await audience.getByTestId('audience-filter-all').click();
+  // The box follows the saved row, so it is clicked and then read back.
+  await ana.getByTestId('audience-anonymize').click();
+  await expect(ana.getByTestId('audience-anonymize')).toBeChecked();
+  await expect.poll(async () => (await board())?.rows).toEqual([]);
+  await ana.getByTestId('audience-anonymize').click();
+  await expect(ana.getByTestId('audience-anonymize')).not.toBeChecked();
+  await expect.poll(async () => (await board())?.rows).toEqual(['Ana 2']);
+
+  // Ben, right twice and never approved, is on no cue and not on air.
+  expect((await board())?.all).not.toContain('Ben');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Quiz leaderboard' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('body')).toContainText('2');
+  await expect(program.locator('body')).not.toContainText('Ben');
+
+  // Ana renames herself while Interaction is closed: her newest nickname waits for approval, so she
+  // is unnamed, and the cue follows as soon as Interaction reads Messages again.
+  await settleDurableWrites(audience);
+  await audience.close();
+  expect(await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+    const show = loadShows()[0];
+    return (await localAudienceFor(show.id, show.name).nickname('phone-ana', 'Ana Two')).ok;
+  })).toBe(true);
+  audience = await openWorkspace(page, 'audience');
+  await expect.poll(async () => (await board())?.rows).toEqual([]);
 });
 
 test('a catalog quiz board takes a quiz by the same press, and its Continue calls no answer before Reveal (audience-question-types AC-4)', async ({ page }) => {

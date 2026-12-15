@@ -630,6 +630,8 @@ picker the LAST.
 | Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |
 | Answer wall | Heading | yes | the question text |
 | Answer wall | Answer cards | yes | one `answer \| name` line per approved answer, at most 12 |
+| Leaderboard | Name 1 | yes | the quiz's top nickname (approved ones only, most points first); Name 2, Name 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last name is empty |
+| Leaderboard | Points 1 | yes | that row's points, `3`; Points 2, Points 3 and on go with their Name |
 | Message | Message, Question, Comment, Body, Text, Request | yes | the audience message |
 | Message | Name, Author, From, Sender, Handle, Asked by | no | the sender's name |
 

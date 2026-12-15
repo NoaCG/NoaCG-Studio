@@ -24,10 +24,17 @@ import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStag
 import { drawsScores, fitsResult, QUIZ_BOARDS, resultDestinations, RESULT_BOARDS, type VoteKind } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
+import { leaderboardDestinations, takesLeaderboard } from './leaderboardStaging';
 
 type Field = { field: string; title?: string };
 
-export type PickerKind = 'join' | 'results' | 'message' | 'words' | 'wall';
+export type PickerKind = 'join' | 'results' | 'message' | 'words' | 'wall' | 'leaderboard';
+
+/** The catalog's quiz leaderboards (AC-8): a top five lower third and a top ten full board. */
+export const LEADERBOARD_BOARDS: readonly { id: string; name: string }[] = [
+  { id: 'lb01', name: 'Leaderboard Lower' },
+  { id: 'lb02', name: 'Leaderboard Full' },
+];
 
 /** The catalog Join cards (templates/audience/joinCard.ts): the house card, and the code alone. */
 export const JOIN_CARDS: readonly { id: string; name: string }[] = [
@@ -76,10 +83,11 @@ export function fitsPicker(kind: PickerKind, fields: readonly Field[], vote: Vot
   if (kind === 'results') return fitsResult(fields, vote.kind, vote.options ?? 0);
   if (kind === 'message') return takesMessages(fields);
   if (kind === 'wall') return wallFields(fields) !== null;
+  if (kind === 'leaderboard') return takesLeaderboard(fields);
   return wordCloudFields(fields) !== null;
 }
 
-const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on', wall: 'Answer wall on' };
+const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on', wall: 'Answer wall on', leaderboard: 'Leaderboard on' };
 const FROM: Record<PickerGroup, string> = { production: 'in this production', saved: 'saved design', 'built-in': 'built-in' };
 
 /** The production's own graphics the feature can use, as staging names them. */
@@ -93,7 +101,9 @@ function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTa
           ? messageDestinations(show)
           : kind === 'wall'
             ? wallDestinations(show)
-            : wordDestinations(show);
+            : kind === 'leaderboard'
+              ? leaderboardDestinations(show)
+              : wordDestinations(show);
   return pool.map((d) => ({ id: d.graphicId, name: d.name }));
 }
 
@@ -111,6 +121,7 @@ function builtIns(kind: PickerKind, vote: VoteFit): { id: string; name: string }
   }
   if (kind === 'message') return MESSAGE_CARDS.map((name) => ({ id: name, name }));
   if (kind === 'wall') return [...ANSWER_WALLS];
+  if (kind === 'leaderboard') return [...LEADERBOARD_BOARDS];
   return [...WORD_CLOUDS];
 }
 

@@ -77,6 +77,15 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
       { titles: [WALL_CARDS_TITLE], needed: true, signal: true },
     ],
   },
+  // The quiz leaderboard (audience-question-types AC-8): rows from 1, as many as have both fields.
+  {
+    kind: 'leaderboard',
+    name: 'Leaderboard',
+    fields: [
+      { titles: ['name 1'], needed: true, signal: true },
+      { titles: ['points 1'], needed: true },
+    ],
+  },
   {
     kind: 'message',
     name: 'Message',
