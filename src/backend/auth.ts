@@ -158,10 +158,11 @@ export async function getSignedInUserId(): Promise<string | null> {
 // for the session once and every part of the screen changes at the same moment. Before it, each
 // `useAuthState` call read the session itself, and a signed-in person could see "Not signed in"
 // in one place while another already showed their name. The Supabase listener stays for the
-// page's life: sign-out and account switches reload the page, which resets this module.
+// page's life, and so does the state it reports; nothing per account belongs here.
 let current: AuthState = { status: 'loading', user: null };
 const listeners = new Set<(state: AuthState) => void>();
 let started = false;
+const AUTH_RETRY_MS = 5000;
 
 function fromSession(session: { user: User; expires_at?: number } | null): AuthState {
   return session
@@ -171,7 +172,14 @@ function fromSession(session: { user: User; expires_at?: number } | null): AuthS
 
 function emit(state: AuthState): void {
   current = state;
-  for (const listener of [...listeners]) listener(state);
+  for (const listener of [...listeners]) {
+    // One failing listener must not leave the ones after it showing the old state.
+    try {
+      listener(state);
+    } catch (e) {
+      queueMicrotask(() => { throw e; });
+    }
+  }
 }
 
 function startAuthStore(): void {
@@ -181,9 +189,12 @@ function startAuthStore(): void {
     let sb: Awaited<ReturnType<typeof getSupabase>>;
     try {
       sb = await getSupabase();
-    } catch {
-      // getSupabase drops a failed chunk load so the next caller retries; so does the store.
+    } catch (e) {
+      // getSupabase drops a failed chunk load so a later call retries; the store asks again
+      // while anyone is listening, so consumers mounted at boot do not stay 'loading'.
+      console.warn('[auth] could not load the sign-in client; retrying', e);
       started = false;
+      setTimeout(() => { if (listeners.size) startAuthStore(); }, AUTH_RETRY_MS);
       return;
     }
     if (!sb) {
@@ -215,8 +226,9 @@ export function watchAuth(onChange: () => void): () => void {
 }
 
 /**
- * Subscribe to auth state. Calls back with the state once it is known (at once when it already
- * is), then on every change; never with 'loading'. Returns an unsubscribe fn. With no backend it
+ * Subscribe to auth state. Calls back with the state once it is known, then on every change; never
+ * with 'loading'. When the state is already known the first call happens synchronously, inside
+ * this call, so a callback must not use the returned unsubscribe fn on that first call. Returns an unsubscribe fn. With no backend it
  * reports 'signed-in' so a misconfigured gate can never trap the user.
  */
 export function subscribeAuth(cb: (state: AuthState) => void): () => void {

@@ -16,10 +16,16 @@ const HOOK = compile('../src/components/auth/useAuthState.ts');
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+// Timers and rethrown listener errors the store schedules are held here for the test to inspect.
+const timers = [];
+const rethrown = [];
+const runTimers = () => timers.splice(0).forEach(fn => fn());
+
 function load(code, stubs) {
   const exports = {};
   vm.runInNewContext(code, {
-    exports, window: { location: { origin: 'https://x', pathname: '/app' } }, setTimeout, clearTimeout,
+    exports, window: { location: { origin: 'https://x', pathname: '/app' } }, queueMicrotask: fn => rethrown.push(fn),
+    console: { warn: () => {} }, setTimeout: fn => { timers.push(fn); return 0; }, clearTimeout: () => {},
     require: name => { assert.ok(name in stubs, `unexpected dependency: ${name}`); return stubs[name]; },
   });
   return exports;
@@ -69,10 +75,21 @@ function miniReact() {
       const inst = current, i = inst.cursor++;
       if (!(i in inst.slots)) { inst.slots[i] = true; inst.effects.push(fn); }
     },
+    // Like React: re-render only when the snapshot changed (Object.is), and check once more on
+    // subscribing for a change that landed between render and subscribe.
     useSyncExternalStore(subscribe, getSnapshot) {
       const inst = current, i = inst.cursor++;
-      if (!(i in inst.slots)) { inst.slots[i] = true; inst.effects.push(() => subscribe(() => inst.render())); }
-      return getSnapshot();
+      const snapshot = getSnapshot();
+      assert.equal(getSnapshot(), snapshot, 'getSnapshot must return the same object for the same state');
+      if (!(i in inst.slots)) {
+        inst.effects.push(() => {
+          const check = () => { if (!Object.is(getSnapshot(), inst.slots[i])) inst.render(); };
+          subscribe(check);
+          check();
+        });
+      }
+      inst.slots[i] = snapshot;
+      return snapshot;
     },
   };
   const mount = hook => {
@@ -169,14 +186,31 @@ test('a change event before the first read lands wins over the read', async () =
   assert.deepEqual(seen, ['signed-in']);
 });
 
-test('a failed client load is retried by the next subscriber instead of staying loading', async () => {
+test('a listener that throws does not stop the others from hearing the change', async () => {
+  const fake = fakeClient();
+  const auth = loadAuth(async () => fake.client);
+  const mountConsumer = loadHook(auth);
+  auth.subscribeAuth(s => { if (s.status === 'signed-out') throw new Error('boom'); });
+  const consumer = mountConsumer();
+  await flush();
+  fake.reads.forEach(resolve => resolve(session));
+  await flush();
+  rethrown.length = 0;
+  fake.fire('SIGNED_OUT', null);
+  assert.equal(consumer.value.status, 'signed-out');
+  assert.equal(rethrown.length, 1, 'the error still surfaces');
+  assert.throws(rethrown[0], /boom/);
+});
+
+test('a failed client load is retried, so consumers mounted at boot do not stay loading', async () => {
   const fake = fakeClient();
   let attempts = 0;
   const auth = loadAuth(async () => { attempts++; if (attempts === 1) throw new Error('chunk'); return fake.client; });
   const seen = [];
-  auth.subscribeAuth(() => {});
-  await flush();
   auth.subscribeAuth(s => seen.push(s.status));
+  await flush();
+  assert.equal(attempts, 1);
+  runTimers();
   await flush();
   fake.reads.forEach(resolve => resolve(session));
   await flush();

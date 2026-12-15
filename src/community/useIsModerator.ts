@@ -21,10 +21,12 @@ export function useIsModerator(): boolean {
   useEffect(() => {
     if (!isBackendConfigured()) return;
     let alive = true;
+    let latest = 0; // only the newest answer counts; an older one can land after a sign-out
     const unsub = subscribeAuth((state) => {
+      const ask = ++latest;
       if (state.status === 'signed-in' && state.user) {
         void isModerator().then((m) => {
-          if (alive) setModerator(m);
+          if (alive && ask === latest) setModerator(m);
         });
       } else if (alive) {
         setModerator(false);
