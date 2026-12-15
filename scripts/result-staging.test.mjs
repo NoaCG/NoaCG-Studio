@@ -590,6 +590,15 @@ test('a quiz board takes only a quiz, a catalog answer board only one whose opti
   assert.equal(voteKindOf(quizShow([]), 'q1', quizRound), 'quiz');
 });
 
+test('a board press carries the figures and, on a quiz board, the answer once revealed (AC-4)', async () => {
+  const { resultFigureFields } = await import('../src/control/resultStaging.ts');
+  assert.deepEqual(resultFigureFields(board('g').template.fields), ['f1', 'f2']);
+  assert.deepEqual(resultFigureFields(quizBoard('g').template.fields), ['f1', 'f2', 'f5', 'f6']);
+  // A catalog answer board: the answer key and the audience shares ride Continue and its events.
+  assert.deepEqual(resultFigureFields(answerBoard('g').template.fields), ['f5', 'f7']);
+  assert.deepEqual(resultFigureFields(strap.template.fields), []);
+});
+
 test('a catalog quiz board takes the question, its rows, the audience shares and the letter only after the reveal (AC-4)', async () => {
   const s = store(quizShow([answerBoard('g-qz', 4, true)], quizQ({ options: ['Mars', 'Jupiter', 'Saturn'] })));
   const three = { ...quizRound, options: ['Mars', 'Jupiter', 'Saturn'] };
