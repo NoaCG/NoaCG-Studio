@@ -10,8 +10,8 @@
 -- operator who added G5 during the pause replaced the feed's list, and Resume aired it without B7.
 --
 -- The fix sits in control_data_adjust_by_slug, the one door that still knows the operation: after
--- the door has written, for each list an add or a remove moved on air, the held tree takes the
--- operations, folded in press order onto the list it holds (production_data_pressed, 0137, as the
+-- the door has written, for each list it wrote because an add or a remove moved it, the held tree
+-- takes the batch's adds and removes on that list, folded in press order onto the list it holds (production_data_pressed, 0137, as the
 -- page folds them). So the feed's B7 stays, G5 joins it, and Resume airs both. A remove takes the
 -- line off the feed's list; a line the feed already removed leaves its list as it is; a list the
 -- feed took out starts again with the operator's line, and a remove leaves it out. A value the feed
@@ -23,17 +23,25 @@
 -- it is the operator's own operation, applied to the feed's own list, so every line aired was sent
 -- by one of them. A `text` press on such a list still joins whole.
 --
+-- The fold reads the feed's list as 0137 reads air's: lines trimmed, blanks dropped, the result in
+-- the type the list had. So a list the feed sent with a blank line or a line holding a newline
+-- airs tidied the way air's own list is after a press.
+--
 -- Where the operation cannot be placed safely, the door's whole list stays, as 0152 left it:
 --   - another press in the batch is on a path inside the list (which held element an index means
 --     is not knowable);
 --   - the list is an element of another list on air (`rounds.0.called`);
---   - the held tree has no place for it (the feed retyped or removed a branch above it), or the
---     list the feed holds is not a list of plain values.
+--   - the held tree has no place for it (the feed retyped a branch above it to a value, or removed
+--     it: then, as with 0152, the door's write brings that branch back), or the feed holds the
+--     field as a number, true or false, or an object, or the list holds something that is not a
+--     plain value.
 -- An owner edit in the Data view that adds or deletes a row still replaces the feed's list: it
 -- carries no operation, only the list it ends with, and there is no safe element mapping (#3662).
 --
 -- Known limit, as 0152's: a list press that changes nothing on air (an add of a line air already
--- shows) writes nothing, so it does not join the held tree (#3663).
+-- shows) writes nothing, so it does not join the held tree (#3663). In a batch where another add
+-- or remove on the same list does write, it joins with the rest: the batch's operations are
+-- replayed in order, as the page made them.
 --
 -- Pause's conformance table (scripts/data-pause-conformance.mjs), with list press cases added for
 -- this file and a 'list' step that presses through this function as a signed-out page does, runs
@@ -83,7 +91,7 @@ declare
   v_paused boolean;                        -- Another system is paused (0154)
   v_pending jsonb;                         -- its held tree, as this call found it
   v_next jsonb;                            -- its held tree, as the door left it
-  v_lists text[];                          -- each list an add or a remove moved on air
+  v_lists text[];                          -- each list the door wrote for an add or a remove
   v_fold jsonb;                            -- the held tree the operations fold onto
   v_p text;
 begin
@@ -225,8 +233,8 @@ begin
   end if;
 
   -- 5b. Another system paused (0154, #3662): the door laid the list air now shows on the held tree
-  --    whole, as 0152 does for a list that changed length. For each list an add or a remove moved
-  --    on air, the held tree takes the operations instead, folded in press order onto the list it
+  --    whole, as 0152 does for a list that changed length. For each list the door wrote because an
+  --    add or a remove moved it, the held tree takes the operations instead, folded in press order onto the list it
   --    holds, so the lines the paused feed added stay and Resume airs both. Only where every press
   --    on or under that list is an add or a remove at it, no list on air holds it as an element, and
   --    the held tree has a place for it; anywhere else the door's whole list stays, as before.
@@ -235,8 +243,7 @@ begin
       from jsonb_array_elements(v_applied) x
      where (coalesce(jsonb_typeof(x.value #> '{press,add}'), '') = 'string'
             or coalesce(jsonb_typeof(x.value #> '{press,remove}'), '') = 'string')
-       and (v_result->'data') #> string_to_array(x.value->>'path', '.')
-           is distinct from v_stored #> string_to_array(x.value->>'path', '.');
+       and x.value->>'path' = any (v_units);
     select s.data_pending into v_next from public.control_shows s where s.id = v_show;
     v_fold := coalesce(v_pending, v_stored);
     foreach v_p in array v_lists loop
@@ -248,7 +255,8 @@ begin
                     and (coalesce(jsonb_typeof(x.value #> '{press,add}'), '') = 'string'
                          or coalesce(jsonb_typeof(x.value #> '{press,remove}'), '') = 'string')));
       continue when public.production_data_patch_unit(v_stored, v_at) is distinct from v_at
-                 or not public.production_data_holds(v_fold, v_at);
+                 or not public.production_data_holds(v_fold, v_at)
+                 or coalesce(jsonb_typeof(v_fold #> v_at), 'null') not in ('array', 'string', 'null');
       v_new := v_fold #> v_at;
       for v_press in select x.value->'press' from jsonb_array_elements(v_applied) x where x.value->>'path' = v_p loop
         v_new := public.production_data_pressed(v_new, v_press);
@@ -325,7 +333,10 @@ declare
     {"name":"a list the API sends after a list press while paused is the final list","bindings":{"Board":{"f0":"called"}},"data":{"called":["B1"]},"steps":[{"op":"pause"},{"op":"list","path":"called","add":"G5"},{"op":"patch","patch":{"called":["B1","B7"]}},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}},{"graphic":"Board","src":"api","data":{"f0":"B1\nB7"}}],"data_after":{"called":["B1","B7"]}},
     {"name":"a list press after a held /update for the list supersedes it","bindings":{"Board":{"f0":"called"}},"data":{"called":["B1"]},"steps":[{"op":"pause"},{"op":"update","graphic":"Board","data":{"f0":"X"}},{"op":"list","path":"called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}}],"data_after":{"called":["B1","G5"]}},
     {"name":"a list add while paused on a list the API removed starts the API's list again","bindings":{"Board":{"f0":"called"}},"data":{"called":["B1"]},"steps":[{"op":"pause"},{"op":"patch","patch":{"called":null}},{"op":"list","path":"called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}},{"graphic":"Board","src":"api","data":{"f0":"G5"}}],"data_after":{"called":["G5"]}},
-    {"name":"a list held as lines of text takes a list add while paused the same way","bindings":{"Board":{"f0":"called"}},"data":{"called":"B1"},"steps":[{"op":"pause"},{"op":"patch","patch":{"called":"B1\nB7"}},{"op":"list","path":"called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}},{"graphic":"Board","src":"api","data":{"f0":"B1\nB7\nG5"}}],"data_after":{"called":"B1\nB7\nG5"}}
+    {"name":"a list held as lines of text takes a list add while paused the same way","bindings":{"Board":{"f0":"called"}},"data":{"called":"B1"},"steps":[{"op":"pause"},{"op":"patch","patch":{"called":"B1\nB7"}},{"op":"list","path":"called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}},{"graphic":"Board","src":"api","data":{"f0":"B1\nB7\nG5"}}],"data_after":{"called":"B1\nB7\nG5"}},
+    {"name":"an add and a remove of one line in one batch while paused leave the API's list as it held it","bindings":{"Board":{"f0":"called"}},"data":{"called":["B1"]},"steps":[{"op":"pause"},{"op":"patch","patch":{"called":["B1","B7"]}},{"op":"list","presses":[{"path":"called","add":"G5"},{"path":"called","remove":"G5"}]},{"op":"resume"}],"rows":[{"graphic":"Board","src":"api","data":{"f0":"B1\nB7"}}],"data_after":{"called":["B1","B7"]}},
+    {"name":"a list inside a list row takes a list press while paused whole, over the API's list, as before","bindings":{"Board":{"f0":"rounds.0.called"}},"data":{"rounds":[{"called":["B1"]}]},"steps":[{"op":"pause"},{"op":"patch","patch":{"rounds":[{"called":["B1","B7"]}]}},{"op":"list","path":"rounds.0.called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}}],"data_after":{"rounds":[{"called":["B1","G5"]}]}},
+    {"name":"a list the API turned into a number while paused takes a list press whole, as before","bindings":{"Board":{"f0":"called"}},"data":{"called":["B1"]},"steps":[{"op":"pause"},{"op":"patch","patch":{"called":7}},{"op":"list","path":"called","add":"G5"},{"op":"resume"}],"rows":[{"graphic":"Board","src":"operator","data":{"f0":"B1\nG5"}}],"data_after":{"called":["B1","G5"]}}
   ]$pause$::jsonb;
   v_role  text := current_role;
   v_user  uuid := gen_random_uuid();
@@ -402,10 +413,12 @@ begin
             end if;
           when 'list' then
             set local role anon;
-            v_ans := public.control_data_adjust_by_slug(v_slug,
-              jsonb_build_array((v_step - 'op') || jsonb_build_object('id', gen_random_uuid())));
+            select jsonb_agg(p.value || jsonb_build_object('id', gen_random_uuid()) order by p.ordinality)
+              into v_got
+              from jsonb_array_elements(coalesce(v_step->'presses', jsonb_build_array(v_step - 'op'))) with ordinality p;
+            v_ans := public.control_data_adjust_by_slug(v_slug, v_got);
             execute format('set local role %I', v_role);
-            if jsonb_array_length(v_ans->'landed') <> 1 then
+            if jsonb_array_length(v_ans->'landed') <> jsonb_array_length(v_got) then
               raise exception '0154 self-check failed: %: the list press did not land (%)', v_case->>'name', v_ans;
             end if;
           when 'sheet' then perform public.control_data_apply(v_show, v_step->'patch', 'sheet');
