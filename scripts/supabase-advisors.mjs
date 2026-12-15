@@ -195,9 +195,9 @@ const ACCEPTED_CLASSES = {
     'are the output-slug doors of control_output_resolve read in pieces: the head is the payload ' +
     'without graphic bodies, a part is one graphic of that production, and an image is answered only ' +
     'when a part of that production names it, so a slug holder reads nothing resolve did not answer. ' +
-    'audience_nickname (0158, the quiz leaderboard) is a phone door like audience_submit: it takes the ' +
+    'audience_nickname (0159, the quiz leaderboard) is a phone door like audience_submit: it takes the ' +
     'join slug, checks the kill switch, refuses unless the production asks for nicknames, and inserts ' +
-    'one submission under the guard trigger\'s caps. audience_quiz_points (0158) is a control-slug ' +
+    'one submission under the guard trigger\'s caps. audience_quiz_points (0159) is a control-slug ' +
     'read like audience_votes_export: it answers only approved nicknames and their points, never a ' +
     'device token, and stores nothing.',
   authenticated_security_definer_function_executable:

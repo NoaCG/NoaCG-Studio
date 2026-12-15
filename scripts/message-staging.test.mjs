@@ -729,7 +729,7 @@ test('the audience backend interface has no method that airs anything', async ()
     'goLive',
     'joinView',
     'list',
-    // The quiz leaderboard's read (0158): approved nicknames and their points, nothing written.
+    // The quiz leaderboard's read (0159): approved nicknames and their points, nothing written.
     'quizPoints',
     'rounds',
     'settleImported',

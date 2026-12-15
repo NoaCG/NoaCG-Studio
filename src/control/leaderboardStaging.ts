@@ -84,7 +84,7 @@ export async function restageLeaderboards(show: Pick<Show, 'id' | 'resultCues'>,
   return null;
 }
 
-/** What the operator reads while the server does not have the points read yet (migration 0158 waits
+/** What the operator reads while the server does not have the points read yet (migration 0159 waits
  *  for a moment with nothing on air before it applies). */
 export const LEADERBOARD_UNAVAILABLE = 'The leaderboard is waiting for a server update, so it shows no rows yet. Nothing else is affected.';
 

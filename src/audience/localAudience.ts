@@ -848,7 +848,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         if (!r.nicknames) return { ok: false, error: 'That could not be sent right now.' };
         const clean = cleanNickname(name);
         if (!clean) return { ok: false, error: NICKNAME_REFUSED };
-        // The same name again is not a new row (0158).
+        // The same name again is not a new row (0159).
         const newest = r.answers.filter((s) => s.device === deviceToken && isNickname(s)).pop();
         if (newest?.body === clean) return { ok: true, error: null };
         r.answers.push({ ...make('', clean, null), source: NICKNAME_SOURCE, device: deviceToken });
@@ -869,7 +869,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
     },
 
     async quizPoints(answers): Promise<QuizScore[]> {
-      // The same rule as 0158's audience_quiz_points: closed rounds of this room, each once, phone
+      // The same rule as 0159's audience_quiz_points: closed rounds of this room, each once, phone
       // votes only, and a phone's newest nickname decides.
       const r = room();
       const closed = new Map<string, number>();

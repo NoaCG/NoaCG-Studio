@@ -1,6 +1,6 @@
-// guards: supabase/migrations/0158_audience_quiz_leaderboard.sql
+// guards: supabase/migrations/0159_audience_quiz_leaderboard.sql
 //
-// Static guards on migration 0158, the quiz leaderboard's server half (audience-question-types
+// Static guards on migration 0159, the quiz leaderboard's server half (audience-question-types
 // AC-8). The migration's own self-check calls every function against a throwaway production; these
 // hold the shape a reviewer relies on when reading it: a nickname leaves the server only once
 // approved, only closed rounds count and each once, no device token is ever answered, only the
@@ -11,12 +11,12 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { classifyMigration, livePathProblem } from './db-push.mjs';
 
-const sql = await readFile(new URL('../supabase/migrations/0158_audience_quiz_leaderboard.sql', import.meta.url), 'utf8');
+const sql = await readFile(new URL('../supabase/migrations/0159_audience_quiz_leaderboard.sql', import.meta.url), 'utf8');
 const code = sql.replace(/--[^\n]*/g, '');
 
 const body = (name) => {
   const m = new RegExp(String.raw`create (?:or replace )?function public\.${name}\([\s\S]*?\$\$;`, 'i').exec(code);
-  assert.ok(m, `${name} is not defined in 0158`);
+  assert.ok(m, `${name} is not defined in 0159`);
   return m[0];
 };
 
@@ -63,7 +63,7 @@ test('the join resolve still hands a phone no answer key, and says which message
 });
 
 test('functions only: it passes the live-path gate and ends at ordinary timeouts (#3688)', () => {
-  const classified = classifyMigration('0158', 'audience_quiz_leaderboard', sql);
+  const classified = classifyMigration('0159', 'audience_quiz_leaderboard', sql);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
   assert.equal(classified.livePath.is, true);
   assert.equal(livePathProblem(classified), null);

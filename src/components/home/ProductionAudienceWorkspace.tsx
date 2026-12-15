@@ -1460,7 +1460,7 @@ export default function ProductionAudienceWorkspace({
 
   /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
    *  unreadable reading is null. */
-  // A server whose 0158 has not applied yet reads as no rows with a note (readPoints).
+  // A server whose 0159 has not applied yet reads as no rows with a note (readPoints).
   const quizScores = (stored: Show) => readPoints(() => backend.quizPoints(revealedAnswers(stored.questions)));
 
   /** Every leaderboard cue rewritten from the points now; never adds one. Unreadable, the cues are

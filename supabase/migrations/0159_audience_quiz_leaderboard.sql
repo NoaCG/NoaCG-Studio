@@ -342,11 +342,11 @@ declare
 begin
   if has_function_privilege('public', 'public.audience_quiz_points(text, jsonb)', 'execute')
      or has_function_privilege('public', 'public.audience_nickname(text, text, text)', 'execute') then
-    raise exception '0158 self-check failed: a new function is executable by public';
+    raise exception '0159 self-check failed: a new function is executable by public';
   end if;
   select u.id into v_owner from auth.users u order by u.created_at limit 1;
   if v_owner is null then
-    raise notice '0158 self-check skipped: no account here';
+    raise notice '0159 self-check skipped: no account here';
     return;
   end if;
   begin
@@ -355,40 +355,40 @@ begin
 
     -- No nickname before the production asks for one.
     begin
-      perform public.audience_nickname(v_join, 'phone-ana-0158', 'Ana');
+      perform public.audience_nickname(v_join, 'phone-ana-0159', 'Ana');
       v_fail := false;
     exception when check_violation then
       v_fail := true;
     end;
     if not v_fail then
-      raise exception '0158 self-check failed: a nickname was taken while none was asked for';
+      raise exception '0159 self-check failed: a nickname was taken while none was asked for';
     end if;
     perform public.audience_set_join(v_slug, '{"nicknames":true}');
-    if (select (j.state->>'nicknames')::boolean from public.audience_join_by_slug(v_join, 'phone-ana-0158') j) is not true then
-      raise exception '0158 self-check failed: the join resolve does not say nicknames are asked for';
+    if (select (j.state->>'nicknames')::boolean from public.audience_join_by_slug(v_join, 'phone-ana-0159') j) is not true then
+      raise exception '0159 self-check failed: the join resolve does not say nicknames are asked for';
     end if;
 
     -- Two phones vote on a closed question: Ana right, Ben right too.
-    v_q1 := public.audience_go_live(v_slug, '{"id":"q-0158-a","type":"choice","text":"Largest?","options":["Mars","Jupiter"]}');
-    perform public.audience_vote(v_join, 'phone-ana-0158', (v_q1->>'id')::uuid, 1, 1);
-    perform public.audience_vote(v_join, 'phone-ben-0158', (v_q1->>'id')::uuid, 1, 1);
+    v_q1 := public.audience_go_live(v_slug, '{"id":"q-0159-a","type":"choice","text":"Largest?","options":["Mars","Jupiter"]}');
+    perform public.audience_vote(v_join, 'phone-ana-0159', (v_q1->>'id')::uuid, 1, 1);
+    perform public.audience_vote(v_join, 'phone-ben-0159', (v_q1->>'id')::uuid, 1, 1);
     perform public.audience_stop(v_slug, (v_q1->>'id')::uuid);
-    perform public.audience_nickname(v_join, 'phone-ana-0158', 'Ana');
-    perform public.audience_nickname(v_join, 'phone-ana-0158', 'Ana');
-    perform public.audience_nickname(v_join, 'phone-ben-0158', 'Ben');
+    perform public.audience_nickname(v_join, 'phone-ana-0159', 'Ana');
+    perform public.audience_nickname(v_join, 'phone-ana-0159', 'Ana');
+    perform public.audience_nickname(v_join, 'phone-ben-0159', 'Ben');
     if (select count(*) from public.audience_submissions x where x.show_id = v_show and x.source = 'Nickname') <> 2 then
-      raise exception '0158 self-check failed: the same nickname sent twice made two rows';
+      raise exception '0159 self-check failed: the same nickname sent twice made two rows';
     end if;
-    if (select (j.mine->0->>'nickname')::boolean from public.audience_join_by_slug(v_join, 'phone-ana-0158') j) is not true then
-      raise exception '0158 self-check failed: the phone cannot tell its nickname from a message';
+    if (select (j.mine->0->>'nickname')::boolean from public.audience_join_by_slug(v_join, 'phone-ana-0159') j) is not true then
+      raise exception '0159 self-check failed: the phone cannot tell its nickname from a message';
     end if;
-    select x.id into v_ana from public.audience_submissions x where x.show_id = v_show and x.device_token = 'phone-ana-0158';
-    select x.id into v_ben from public.audience_submissions x where x.show_id = v_show and x.device_token = 'phone-ben-0158';
+    select x.id into v_ana from public.audience_submissions x where x.show_id = v_show and x.device_token = 'phone-ana-0159';
+    select x.id into v_ben from public.audience_submissions x where x.show_id = v_show and x.device_token = 'phone-ben-0159';
 
     -- Nothing approved: no row, whatever the points.
     v_got := public.audience_quiz_points(v_slug, jsonb_build_array(jsonb_build_object('round', v_q1->>'id', 'option', 1)));
     if v_got <> '[]'::jsonb then
-      raise exception '0158 self-check failed: an unapproved nickname left the server: %', v_got;
+      raise exception '0159 self-check failed: an unapproved nickname left the server: %', v_got;
     end if;
     -- Ana approved, Ben rejected; the round listed twice counts once.
     perform public.audience_update(v_slug, v_ana, '{"status":"approved"}');
@@ -397,34 +397,34 @@ begin
       jsonb_build_object('round', v_q1->>'id', 'option', 1),
       jsonb_build_object('round', v_q1->>'id', 'option', 1)));
     if v_got <> '[{"name":"Ana","points":1}]'::jsonb then
-      raise exception '0158 self-check failed: points read %', v_got;
+      raise exception '0159 self-check failed: points read %', v_got;
     end if;
     -- An open round gives nothing.
-    v_q2 := public.audience_go_live(v_slug, '{"id":"q-0158-b","type":"choice","text":"Smallest?","options":["Mercury","Mars"]}');
-    perform public.audience_vote(v_join, 'phone-ana-0158', (v_q2->>'id')::uuid, 0, 1);
+    v_q2 := public.audience_go_live(v_slug, '{"id":"q-0159-b","type":"choice","text":"Smallest?","options":["Mercury","Mars"]}');
+    perform public.audience_vote(v_join, 'phone-ana-0159', (v_q2->>'id')::uuid, 0, 1);
     v_got := public.audience_quiz_points(v_slug, jsonb_build_array(
       jsonb_build_object('round', v_q1->>'id', 'option', 1),
       jsonb_build_object('round', v_q2->>'id', 'option', 0)));
     if v_got <> '[{"name":"Ana","points":1}]'::jsonb then
-      raise exception '0158 self-check failed: an open round counted: %', v_got;
+      raise exception '0159 self-check failed: an open round counted: %', v_got;
     end if;
     -- A newer nickname waiting for approval makes the phone unnamed.
-    perform public.audience_nickname(v_join, 'phone-ana-0158', 'Ana Two');
+    perform public.audience_nickname(v_join, 'phone-ana-0159', 'Ana Two');
     v_got := public.audience_quiz_points(v_slug, jsonb_build_array(jsonb_build_object('round', v_q1->>'id', 'option', 1)));
     if v_got <> '[]'::jsonb then
-      raise exception '0158 self-check failed: a pending newer nickname kept the old one on: %', v_got;
+      raise exception '0159 self-check failed: a pending newer nickname kept the old one on: %', v_got;
     end if;
     -- An operator import cannot pass for a nickname.
     perform public.audience_operator_add(v_slug, '[{"body":"Mallory","source":"Nickname"}]');
     if exists (select 1 from public.audience_submissions x
                 where x.show_id = v_show and x.device_token like 'operator\_%' and x.source = 'Nickname') then
-      raise exception '0158 self-check failed: an operator row kept the Nickname source';
+      raise exception '0159 self-check failed: an operator row kept the Nickname source';
     end if;
-    raise exception '0158 self-check passed';
+    raise exception '0159 self-check passed';
   exception when others then
     if sqlerrm = 'audience participation is switched off for this page' then
-      raise notice '0158 self-check skipped: the first account here may not use the audience feature';
-    elsif sqlerrm <> '0158 self-check passed' then
+      raise notice '0159 self-check skipped: the first account here may not use the audience feature';
+    elsif sqlerrm <> '0159 self-check passed' then
       raise;
     end if;
   end;
