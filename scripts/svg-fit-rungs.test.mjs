@@ -90,10 +90,7 @@ const MIRROR_FINDINGS = [
 ];
 const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors', 'overlap'];
 /** The corpus files on which the runtime breaks a rung today (D10), by rung. */
-const RUNG_FINDINGS = {
-  // A panel growing sideways fills under a line drawn beside it (#3666).
-  overlap: ['ticker-strip-3840'],
-};
+const RUNG_FINDINGS = {};
 
 const SPECS = [
   ['assets/svgImport.ts', 'NOACG_SVG'],
@@ -119,9 +116,8 @@ const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
   .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
 /** The jev designs on which a rung asked of them breaks today, by rung. */
 const JEV_RUNG_FINDINGS = {
-  // lower-third-1: a panel growing sideways fills under a label drawn beside it (#3666).
   // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
-  overlap: ['jev/lower-third-1', 'jev/credits-3'],
+  overlap: ['jev/credits-3'],
 };
 /** The rungs asked of the jev designs. */
 const JEV_RULES = ['overlap'];
