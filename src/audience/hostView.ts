@@ -26,12 +26,14 @@ export interface HostView {
   items: HostItem[];
 }
 
-/** The page for a presenter slug, or null for every refusal (unknown, unpublished, offline). */
+/** The page for a presenter slug, or null for every refusal (unknown, unpublished, offline). A
+ *  request that did not get an answer throws, so the page can keep what it shows through a blip. */
 export async function hostViewBySlug(presenterSlug: string): Promise<HostView | null> {
   const sb = await getSupabase();
   if (!sb) return null;
   const { data, error } = await sb.rpc('host_view_by_slug', { p_presenter_slug: presenterSlug });
-  if (error || !data || typeof data !== 'object') return null;
+  if (error) throw new Error(error.message);
+  if (!data || typeof data !== 'object') return null;
   return readHostView(data);
 }
 
