@@ -52,7 +52,8 @@ export const RATING = { min: 3, max: 8, default: 5, label: 30 } as const;
 
 /** Between a rating option's number and its end label. Chosen so no hand-written vote option reads
  *  as a scale by accident. */
-const LABEL_JOIN = ' · ';
+export const RATING_LABEL_JOIN = ' · ';
+const LABEL_JOIN = RATING_LABEL_JOIN;
 
 /** A rating's options as they go live, the end labels carried on the first and last ("1 · Poor",
  *  "2", .. "5 · Great"): the server knows only a vote's options, and phones read the scale back
@@ -85,6 +86,14 @@ export function ratingScale(options: readonly string[]): { scale: number; low: s
     else high = label;
   }
   return { scale: n, low, high };
+}
+
+/**
+ * Whether a vote's options are a rating's: the one test every part uses (phones, chat votes, the
+ * export, and the results' picker, button, write and follow), so they can never disagree about it.
+ */
+export function isRatingRound(round: { options: readonly string[] }): boolean {
+  return ratingScale(round.options) !== null;
 }
 
 /** A rating option's number alone ("1 · Poor" is "1"), and its end label (or ''). */
@@ -279,7 +288,7 @@ export function makeQuestion(
   const policy = allowChange ? {} : { allowChange: false as const };
   if (type === 'rating') return { question: { id, type, text: clean, ...ratingFields(rating?.scale, rating?.low, rating?.high), ...policy } };
   if (type !== 'choice') return { question: { id, type, text: clean } };
-  return { question: { id, type, text: clean, options: cleanOptions(options), ...(allowChange ? {} : { allowChange: false as const }) } };
+  return { question: { id, type, text: clean, options: cleanOptions(options), ...policy } };
 }
 
 /**

@@ -67,6 +67,7 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
+  isRatingRound,
   isVoteType,
   makeQuestion,
   moveQuestion,
@@ -102,7 +103,6 @@ import { parseSheetLink } from '../../control/sheetSource';
 import { uuid } from '../../model/id';
 import {
   drawsScores,
-  isRatingRound,
   pollFieldMap,
   rememberedResultTarget,
   resultDestinationOf,
@@ -2309,6 +2309,8 @@ export default function ProductionAudienceWorkspace({
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
   const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedRating), [show, library, selectedRating]);
+  /** Where the selected question's Add results press would write, as the button names it. */
+  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedRating) : null;
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2557,14 +2559,14 @@ export default function ProductionAudienceWorkspace({
                       onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
-                      {resultDestinationOf(show, selected.id, selectedRating) ? `Add results to rundown on ${resultDestinationOf(show, selected.id, selectedRating)!.name}` : 'Add results to rundown'}
-                      {noScoresOn(show, resultDestinationOf(show, selected.id, selectedRating)) && (
+                      {selectedDestination ? `Add results to rundown on ${selectedDestination.name}` : 'Add results to rundown'}
+                      {noScoresOn(show, selectedDestination) && (
                         <span className="pd-aud-noscores" data-testid="result-no-scores">
                           No scores
                         </span>
                       )}
                     </button>
-                    {(resultTarget || resultDestinationOf(show, selected.id, selectedRating)) && (
+                    {(resultTarget || selectedDestination) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
                         Change
                       </button>
