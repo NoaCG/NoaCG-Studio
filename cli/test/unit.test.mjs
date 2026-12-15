@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { fieldListNotes, mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { fieldListNotes, mappingLines, scaffoldedLine, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -1182,6 +1182,31 @@ test('status reads back by id, and an unknown id says nothing is visible to this
   assert.equal(bad, 2, 'a malformed id is a usage error');
 });
 
+test('status by a production id prints the latest delivery into it, marked as an add', async (t) => {
+  const production = '7d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5';
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(new URL(req.url, 'http://x').searchParams.get('id'));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ receipt: {
+      version: 1, operationId: '1c8d4e5f-6071-4b82-9ca3-b4c5d6e7f809', deployment: 'https://noacg.test',
+      account: { id: 'u1', email: 'maker@example.test' }, destination: 'production', state: 'saved',
+      resources: [
+        { kind: 'graphic', id: 'g9', state: 'saved', link: 'https://noacg.test/app#/graphic/g9' },
+        { kind: 'production', id: production, state: 'saved', link: `https://noacg.test/app#/production/${production}`, added: true },
+      ],
+      link: `https://noacg.test/app#/production/${production}`, nextAction: null, verified: true, checkedAt: '2026-12-01T00:00:00.000Z',
+    } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const r = await run(['status', production], { NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: `${AGENT_KEY_PREFIX}${'e'.repeat(32)}` });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(asked, [production]);
+  assert.match(r.stdout, /Added to an existing production in maker@example\.test on https:\/\/noacg\.test \(confirmed by reading it back from the account\) -> https:\/\/noacg\.test\/app#\/production\/7d1e2f30/);
+  assert.match(r.stdout, /Operation 1c8d4e5f-6071-4b82-9ca3-b4c5d6e7f809\./);
+});
+
 // ---------------------------------------------------------------- a set, as one delivery
 //
 // docs/AGENT_SAVE.md §10: `noacg save a b c` sends every graphic in one request under an operation
@@ -1833,12 +1858,30 @@ test('a re-derived SPX steps count is reported, in the summary and on the html i
   assert.match(await fs.readFile(path.join(dir, 'grown_path.html'), 'utf8'), /"steps": "2"/);
 });
 
+test('`noacg docs recipe <id>` prints a recipe and refuses an unknown id with the list (agent-graphic-recipes AC-1)', async () => {
+  const { recipeIds } = await import('../dist/commands/docs.js');
+  const ids = await recipeIds();
+  assert.ok(ids.includes('timer'), `the timer recipe ships: ${ids.join(', ')}`);
+  const printed = JSON.parse((await run(['docs', 'recipe', 'timer', '--json'])).stdout);
+  assert.equal(printed.ok, true);
+  assert.equal(printed.text, await readDoc('recipe timer'));
+  assert.match(printed.text, /^# Recipe: timer/);
+  const unknown = await run(['docs', 'recipe', 'no-such-kind', '--json']);
+  assert.equal(unknown.code, 2, 'an unknown recipe is a usage error');
+  assert.match(JSON.parse(unknown.stdout).error, new RegExp(`Unknown recipe "no-such-kind"\\. Recipes: ${ids.join(', ')}`));
+  assert.match(JSON.parse((await run(['docs', 'recipe', '--json'])).stdout).error, /Name a recipe\. Recipes: /);
+  assert.match(JSON.parse((await run(['docs', 'recipe', 'timer', 'extra', '--json'])).stdout).error, /one recipe id/);
+  assert.deepEqual(JSON.parse((await run(['docs', '--json'])).stdout).recipes, ids, 'the topic list names the recipes too');
+});
+
 test('every file or doc the printed docs name exists for a CLI user (issue #769)', async () => {
-  const { readDoc, docTopics } = await import('../dist/commands/docs.js');
-  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).map((f) => f.replace(/\.md$/, ''));
+  const { readDoc, docTopics, recipeIds } = await import('../dist/commands/docs.js');
+  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+  const recipes = (await recipeIds()).map((id) => `recipe ${id}`);
+  assert.ok(recipes.length, 'the skill ships at least one recipe (agent-graphic-recipes AC-1)');
   // The files of a graphic package and the user's own project instructions: things the reader has.
   const theirs = new Set(['FIELDS.md', 'README.md', 'GETTING-ON-AIR.md', 'CLAUDE.md', 'AGENTS.md']);
-  for (const topic of [...new Set([...docTopics(), ...refs])]) {
+  for (const topic of [...new Set([...docTopics(), ...refs]), ...recipes]) {
     const text = await readDoc(topic);
     // A repository path is something only a NoaCG checkout has.
     for (const m of text.matchAll(/(?<![\w./-])(?:src|docs|scripts|cli|e2e|benchmarks|public)\/[\w./-]+/g)) {
@@ -1849,7 +1892,7 @@ test('every file or doc the printed docs name exists for a CLI user (issue #769)
       assert.ok(theirs.has(m[0]), `noacg docs ${topic} names ${m[0]}, a file a CLI user does not have`);
     }
     if (topic === 'contract') assert.match(text, /<!-- now-playing\.html -->/, 'a comment inside an example is part of it');
-    for (const m of text.matchAll(/`noacg docs ([a-z-]+)`/g)) {
+    for (const m of text.matchAll(/`noacg docs ((?:recipe )?[a-z-]+)`/g)) {
       await assert.doesNotReject(readDoc(m[1]), `noacg docs ${topic} points at noacg docs ${m[1]}, which does not print`);
     }
   }
@@ -2215,4 +2258,264 @@ test('save --replace sends one new version to its own door, says where it shows,
   assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, production: { name: 'Evening' } }), /does not take --production/);
   assert.match(saveArgsProblem(['a'], { replace: GRAPHIC, folder: 'x' }), /leave out --name and --folder/);
   assert.equal(saveArgsProblem(['a'], { replace: GRAPHIC }), null);
+
+  // The MCP tool's "replace" goes through the same savePackages and door, and answers the same text (#3459).
+  const { save: mcpSave } = await import('../dist/mcp.js');
+  const sent = seen.length;
+  // The tool also prints each validation report, so this bridge answers a whole one.
+  const reporting = { ...fakeBridge, validate: async () => ({ ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engines: [], engineHeadline: 'Fine everywhere.' }) };
+  const viaMcp = await mcpSave({ command: 'save', path: inputs[0], replace: GRAPHIC, bench: false }, async () => reporting);
+  assert.notEqual(viaMcp.isError, true, viaMcp.content[0].text);
+  assert.equal(seen.length, sent + 1);
+  assert.equal(seen[sent].path, '/api/me/graphic-replace');
+  assert.equal(seen[sent].body.replace, GRAPHIC);
+  assert.match(viaMcp.content.at(-1).text, /Saved a new version of "Strap" - the same graphic, no new copy:/);
+  assert.match(viaMcp.content.at(-1).text, /- production "Evening" -> https:\/\/noacg\.test\/app#\/production\/p1/);
+});
+
+test('screenshot --help names every op --event takes, not only presses (#769)', async () => {
+  // The help said "--event runs operator presses", so an agent checking that an update moves its
+  // bars found `--event "f1=..."` only by guessing from coverage.json.
+  const shot = await run(['screenshot', '--help']);
+  const text = shot.stdout.replace(/\s+/g, ' ');
+  for (const op of ['take', 'next', 'out', 'field=value', 'wait:<time>']) assert.ok(text.includes(op), `--help does not name ${op}`);
+});
+
+test('coverage --help says what the --stress file holds (#769)', async () => {
+  // The format was only in the error a wrong file drew.
+  const cov = await run(['coverage', '--help']);
+  assert.match(cov.stdout.replace(/\s+/g, ' '), /--stress .*JSON object of field id = value/);
+});
+
+test('scaffold names the type it was asked for, not its SPX category (#769)', () => {
+  // `scaffold --type live-poll` printed `Scaffolded "Snack poll" (poll)`.
+  const template = { name: 'Snack poll', type: 'poll' };
+  assert.match(scaffoldedLine('live-poll', template, '/x'), /^Scaffolded "Snack poll" \(live-poll\) into /);
+  assert.match(scaffoldedLine(undefined, template, '/x'), /^Scaffolded "Snack poll" into /);
+});
+
+test('the skill says the stress frame widens number fields, and what it does to list lines (#769)', async () => {
+  // "widens every number" read as covering the numbers inside a list line ("Popcorn | 42"),
+  // which the stress frame doubled as text until #3581; now they get a digit more.
+  const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
+  assert.match(skill, /widens every number field/);
+  assert.match(skill, /doubles a list line's last cell \(a number there gets a digit more/);
+});
+
+// ── Folders and pins handed over with the rundown (show-control-surfaces AC-6) ─────────────────
+
+/** A rundown over N0..N2 with two folders and three pins, as the --rundown file and the MCP take it. */
+const HANDOVER = {
+  cues: [{ graphic: 'N0', label: 'Host' }, { graphic: 'N1', label: 'Sponsor' }, { graphic: 'N0', label: 'Guest' }, { graphic: 'N2', label: 'Halftime' }],
+  folders: [{ name: 'Straps', cues: ['Host', 'Guest'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
+  pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { cue: 'Halftime' }],
+};
+const withPin = (pin) => ({ ...HANDOVER, pins: [pin] });
+const SAVE_BRIDGE = fakeBridge;
+const SHARED = { cues: [{ graphic: 'N0', label: 'Sponsor' }, { graphic: 'N1', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] };
+
+test('save hands folders and pins over with a new production, and refuses one naming a missing or shared label before sending', async (t) => {
+  const { savePackages, saveArgsProblem } = await import('../dist/commands/save.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...HANDOVER } }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Match night', ...HANDOVER });
+
+  const missing = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...withPin({ cue: 'Weather' }) } }, fakeBridge, () => undefined);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'Not saved - A pin names the cue "Weather", and no cue is labelled that.');
+  const shared = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...SHARED } }, fakeBridge, () => undefined);
+  assert.equal(shared.ok, false);
+  assert.match(shared.error, /names the cue "Sponsor", which 2 cues share: row 1 \(N0\) and row 2 \(N1\)/);
+  assert.equal(d.seen.bodies.length, 1, 'neither refusal sent anything');
+
+  // A production saved without them is sent exactly as before.
+  await savePackages(inputs, { bench: false, production: NEWS }, fakeBridge, () => undefined);
+  assert.deepEqual(d.seen.bodies[1].production, NEWS);
+  // --first adds to an existing production, which keeps its own folders and pins.
+  assert.match(saveArgsProblem(['a'], { production: { name: 'News', first: true, ...HANDOVER } }), /Folders and pins come with a new production/);
+});
+
+/** `makePack` over N0..N2 with the save bridge, writing to `out` only. */
+async function packWith(t, extra) {
+  const { makePack } = await import('../dist/commands/pack.js');
+  const dir = await tmpdir();
+  const inputs = [];
+  for (const n of ['N0', 'N1', 'N2']) {
+    await fs.mkdir(path.join(dir, n), { recursive: true });
+    await fs.writeFile(path.join(dir, n, 'graphic.html'), `<p>${n}</p>`);
+    inputs.push(path.join(dir, n));
+  }
+  const bridge = { ...fakeBridge, packEntry: async (template) => ({ name: template.name }) };
+  const outFile = path.join(dir, 'show.noacgpack.json');
+  const outcome = await makePack(inputs, { name: 'Match night', outFile, ...extra }, bridge, () => undefined);
+  const written = await fs.readFile(outFile, 'utf8').then(JSON.parse, () => null);
+  return { outcome, written };
+}
+
+test('pack writes folders and pins beside the rundown, and refuses a missing or shared label before writing anything', async (t) => {
+  const { outcome, written } = await packWith(t, { rundown: HANDOVER.cues, folders: HANDOVER.folders, pins: HANDOVER.pins });
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual(written.cues, HANDOVER.cues);
+  assert.deepEqual(written.folders, HANDOVER.folders);
+  assert.deepEqual(written.pins, HANDOVER.pins);
+
+  const missing = await packWith(t, { rundown: HANDOVER.cues, folders: [{ name: 'Straps', cues: ['Host', 'Nobody'] }] });
+  assert.equal(missing.outcome.reason, 'bad-rundown');
+  assert.equal(missing.outcome.error, 'Folder "Straps" names the cue "Nobody", and no cue is labelled that.');
+  assert.equal(missing.written, null, 'no file was written');
+  const shared = await packWith(t, { rundown: SHARED.cues, pins: SHARED.pins });
+  assert.match(shared.outcome.error, /which 2 cues share: row 1 \(N0\) and row 2 \(N1\)/);
+  assert.equal(shared.written, null);
+  // A pin on a folder the pack does not have, and folders without a rundown.
+  assert.match((await packWith(t, { rundown: HANDOVER.cues, pins: [{ folder: 'Breaks' }] })).outcome.error, /no folder is named that/);
+  assert.match((await packWith(t, { pins: [{ cue: 'N0' }] })).outcome.error, /need the rundown/);
+
+  // Without them the file is exactly as before: no folders or pins keys.
+  const plain = await packWith(t, { rundown: HANDOVER.cues });
+  assert.equal('folders' in plain.written, false);
+  assert.equal('pins' in plain.written, false);
+});
+
+test('the MCP save and pack take folders and pins in the rundown, and refuse by name before anything is sent', async (t) => {
+  const mcp = await import('../dist/mcp.js');
+  // The MCP reports every validation in full, so its bridge answers one.
+  const fakeBridge = { ...SAVE_BRIDGE, validate: async () => ({ ok: true, gate: { errors: [], warnings: [] }, bench: null, benchSkipped: null, merged: { errors: [], warnings: [] }, unclaimed: [], text: '', readiness: [], engineHeadline: 'all', engines: [] }) };
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const saved = await mcp.save({ command: 'save', paths: inputs, production: 'Match night', rundown: HANDOVER, bench: false }, async () => fakeBridge);
+  assert.equal(saved.isError, false, JSON.stringify(saved.content));
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Match night', ...HANDOVER });
+  const refused = await mcp.save({ command: 'save', paths: inputs, production: 'Match night', rundown: withPin({ folder: 'Weather' }), bench: false }, async () => fakeBridge);
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /A pin names the folder "Weather", and no folder is named that\./);
+  assert.equal(d.seen.bodies.length, 1);
+  await assert.rejects(mcp.save({ command: 'save', paths: inputs, production: 'X', rundown: { cues: HANDOVER.cues, pins: [{ cue: 'Host', folder: 'Straps' }] } }, async () => fakeBridge), /rundown: `pins` must be a list/);
+
+  const dir = await tmpdir();
+  const out = path.join(dir, 'show.noacgpack.json');
+  const bridge = { ...fakeBridge, packEntry: async (template) => ({ name: template.name }) };
+  const packed = await withEnv({ NOACG_AGENT_KEY: '' }, () => mcp.pack({ command: 'pack', paths: inputs, name: 'Match night', rundown: HANDOVER, out, bench: false }, async () => bridge));
+  assert.equal(packed.isError, false, JSON.stringify(packed.content));
+  const file = JSON.parse(await fs.readFile(out, 'utf8'));
+  assert.deepEqual([file.folders, file.pins], [HANDOVER.folders, HANDOVER.pins]);
+});
+
+test('validate --rundown says whether every folder and pin finds one cue, and inspect --rundown prints them', async () => {
+  const dir = await tmpdir();
+  const file = async (name, body) => { const p = path.join(dir, name); await fs.writeFile(p, JSON.stringify(body)); return p; };
+  const good = await validateAndInspect(await file('good.json', HANDOVER));
+  assert.equal(good.validate.code, 0);
+  assert.match(good.validate.stdout, /Rundown: OK - 4 cue\(s\), 2 folder\(s\), 3 pin\(s\)/);
+  assert.equal(good.inspect.code, 0);
+  assert.match(good.inspect.stdout, /Breaks - All together: Sponsor, Halftime/);
+  assert.match(good.inspect.stdout, /Pins \(3\)\n {2}1\. cue "Sponsor"\n {2}2\. folder "Breaks"\n {2}3\. cue "Halftime"/);
+
+  // A name no row has is settled only by the graphics saved with it (a default row), so validate
+  // alone calls it unresolved, naming it, and save and pack refuse it if no such graphic comes.
+  const missing = await run(['validate', '--rundown', await file('missing.json', withPin({ cue: 'Weather' })), '--json']);
+  assert.equal(missing.code, 0);
+  assert.deepEqual(JSON.parse(missing.stdout).rundown.unresolved, ['Weather']);
+  assert.match((await run(['validate', '--rundown', await file('missing2.json', withPin({ cue: 'Weather' }))])).stdout, /Rundown: UNRESOLVED - .*No cue is labelled "Weather"/);
+  // A pin on a folder that is not there, or on a graphic the rundown names (it has no default row), fails.
+  const noFolder = await run(['validate', '--rundown', await file('nofolder.json', withPin({ folder: 'Weather' })), '--json']);
+  assert.equal(noFolder.code, 1);
+  assert.equal(JSON.parse(noFolder.stdout).rundown.error, 'A pin names the folder "Weather", and no folder is named that.');
+  assert.equal((await run(['validate', '--rundown', await file('n2.json', withPin({ cue: 'N2' }))])).code, 1);
+  const shared = await run(['validate', '--rundown', await file('shared.json', SHARED)]);
+  assert.equal(shared.code, 1);
+  assert.match(shared.stdout, /row 1 \(N0\) and row 2 \(N1\)/);
+  // A plain list of cues is a rundown with nothing to hand over.
+  assert.equal((await run(['validate', '--rundown', await file('list.json', HANDOVER.cues)])).code, 0);
+});
+
+test('validate --rundown beside a package counts that graphic\'s default row', async () => {
+  const { rundownProblem } = await import('../dist/rundown.js');
+  // A pin on a graphic the rundown never names is its default row, labelled with its name.
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' }), ['Clock']), { problem: null, unresolved: [] });
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' })), { problem: null, unresolved: ['Clock'] });
+  // A graphic the rundown names has no default row, so its name is no label.
+  assert.match(rundownProblem(withPin({ cue: 'N2' }), ['N2']).problem, /no cue is labelled that/);
+});
+
+async function validateAndInspect(rundown) {
+  return { validate: await run(['validate', '--rundown', rundown]), inspect: await run(['inspect', '--rundown', rundown]) };
+}
+
+// ---------------------------------------------------------------- the brief (#3436)
+//
+// `noacg whoami` says whether the account allows NoaCG to use its data to improve NoaCG, and the
+// skill sends a brief with `save --brief-file` only then. The brief rides beside the graphics in the
+// set request, read from a file so the user's words never pass through a shell, and the answer says
+// whether the deployment kept it.
+
+test('a brief is sent beside the set and its answer is carried back', async (t) => {
+  const { deliverSetAndConfirm } = await import('../dist/receipt.js');
+  const { saveGraphicSet } = await import('../dist/auth.js');
+  const bodies = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.writeHead(req.method === 'POST' ? 201 : 404, { 'content-type': 'application/json' });
+      if (req.method !== 'POST') return res.end(JSON.stringify({ error: { code: 'not_found', message: 'Nothing.' } }));
+      const sent = JSON.parse(body);
+      bodies.push(sent);
+      res.end(JSON.stringify({ operationId: OP_A, replayed: false, graphics: [], receipt: undefined, ...(sent.brief ? { brief: 'kept' } : {}) }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const kept = await deliverSetAndConfirm(origin, 'k', OP_A, [], () => saveGraphicSet(origin, 'k', setDocs(), OP_A, undefined, 'A scorebug for the final'), [0]);
+  assert.equal(kept.brief, 'kept');
+  assert.equal(bodies[0].brief, 'A scorebug for the final');
+  const none = await deliverSetAndConfirm(origin, 'k', OP_A, [], () => saveGraphicSet(origin, 'k', setDocs(), OP_A), [0]);
+  assert.equal(none.brief, undefined);
+  assert.equal('brief' in bodies[1], false, 'no brief, no field');
+});
+
+test('--brief-file reads the brief as one line, and a missing file is a usage error', async (t) => {
+  const { readBrief } = await import('../dist/commands/save.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-brief-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'brief.txt');
+  await fs.writeFile(file, '  A lower third\n\nfor the $(school) match  \n');
+  assert.equal(await readBrief(file), 'A lower third for the $(school) match');
+  await assert.rejects(readBrief(path.join(dir, 'none.txt')), (e) => e instanceof UsageError && /no brief file/.test(e.message));
+  await assert.rejects(readBrief(dir), (e) => e instanceof UsageError && /cannot read the brief file/.test(e.message));
+  // A long file is cut to what a deployment keeps, so it can never make the save too large.
+  await fs.writeFile(file, 'z'.repeat(50_000));
+  assert.equal((await readBrief(file)).length, 2000);
+  // A new version keeps no brief, and says so rather than dropping it unseen.
+  const { saveArgsProblem } = await import('../dist/commands/save.js');
+  assert.match(saveArgsProblem(['./g'], { replace: '0b7c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8', brief: 'x' }), /keeps no brief; leave out --brief-file/);
+});
+
+test('whoami says whether the account allows NoaCG to use its data to improve NoaCG', async (t) => {
+  let improve;
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      key: { id: 'k1', name: 'Claude Code', prefix: 'noacg_ak_ab', scopes: ['graphics:create'], createdAt: '2026-12-01T00:00:00.000Z', lastUsedAt: null },
+      account: { id: 'u1', email: 'maker@example.test' }, deployment: 'https://noacg.test', ...(improve === undefined ? {} : { improve }),
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const env = { NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: `${AGENT_KEY_PREFIX}${'e'.repeat(32)}` };
+  improve = true;
+  const on = await run(['whoami'], env);
+  assert.equal(on.code, 0, on.stderr);
+  assert.match(on.stdout, /Improve NoaCG: on\./);
+  const json = await run(['whoami', '--json'], env);
+  assert.equal(JSON.parse(json.stdout).improve, true);
+  improve = false;
+  assert.match((await run(['whoami'], env)).stdout, /Improve NoaCG: off\. Send no brief\./);
+  // A deployment too old to say reads as off.
+  improve = undefined;
+  assert.equal(JSON.parse((await run(['whoami', '--json'], env)).stdout).improve, false);
 });

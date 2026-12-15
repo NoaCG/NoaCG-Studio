@@ -1,0 +1,132 @@
+{
+  "costUnread": false,
+  "brief": "live-vote",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "failed",
+  "reason": "no record handed in",
+  "sessionId": "70b783b5-7403-46a2-8a07-adbf99da7f3f",
+  "costCents": 0,
+  "notionalUsd": 1.548283,
+  "wallSeconds": 235,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type poll --design ig13 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:053d8c1b365613dd60dee772a705770b9f05040c6275286d313169500e89ca19"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:17cecf281c79dfb39968033794035238e77d559035d674eb2e229426f32f32d6"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:1a99129b7c4670cf0ce72770e3d69bd1785e704f6b0ee007142f8b0676f39573"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:1a99129b7c4670cf0ce72770e3d69bd1785e704f6b0ee007142f8b0676f39573"
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:404166c602f017dbb8d398088112ae6b28c8ffcf81c5a8d05c47fcb1dc9fe450"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scoreboard --design neutral --out ./sbx",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8984556a1b792edae0de30c23f521b3a923a970896b49f11e29ddc7cebba0b52"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:8984556a1b792edae0de30c23f521b3a923a970896b49f11e29ddc7cebba0b52"
+    }
+  ]
+}

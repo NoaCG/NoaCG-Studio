@@ -97,6 +97,7 @@ const EXPECTED_ARGUMENTS = {
   folder: ['save'],
   rundown: ['save', 'pack'],
   production: ['save'],
+  replace: ['save'],
   share: ['pack'],
 };
 
@@ -164,6 +165,7 @@ const TERMINAL_ONLY = {
   // which every MCP session pays whether or not it touches a font, and adding a font is a
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
+  profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
 test('every verb is a terminal command, and every terminal command is a verb or named terminal-only', async () => {
@@ -229,6 +231,20 @@ test('save takes one "path" or several "paths" as one delivery, and refuses a mi
   });
 });
 
+test('save "replace" is refused as the terminal refuses --replace, in the tool\'s words, before any browser (#3459)', async () => {
+  const GRAPHIC = '2d9e5f60-7182-4c93-8db4-c5d6e7f8091a';
+  await withServer(async (client) => {
+    const named = await call(client, { command: 'save', path: 'a', replace: 'Strap' });
+    assert.equal(named.isError, true);
+    assert.match(named.content[0].text, /^"replace" needs the id of the library graphic/);
+    const withProduction = await call(client, { command: 'save', path: 'a', replace: GRAPHIC, production: 'Evening' });
+    assert.equal(withProduction.isError, true);
+    assert.match(withProduction.content[0].text, /it does not take "production"\./);
+    const several = await call(client, { command: 'save', paths: ['a', 'b'], replace: GRAPHIC });
+    assert.match(several.content[0].text, /give one package/);
+  });
+});
+
 test('an unknown doc topic is an error that names the topics, not a hang', async () => {
   const result = await withServer((client) => call(client, { command: 'docs', topic: 'no-such-topic' }));
   assert.equal(result.isError, true);
@@ -271,6 +287,18 @@ test('an unknown verb is refused by the schema itself, before dispatch', async (
   const result = await withServer((client) => call(client, { command: 'caspar' }));
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /validation/i, `the refusal should come from input validation, said: ${result.content[0].text}`);
+});
+
+test('docs "recipe <id>" returns the text `noacg docs recipe <id>` prints (agent-graphic-recipes AC-1)', async () => {
+  const { readDoc } = await import('../dist/commands/docs.js');
+  const [ok, unknown] = await withServer(async (client) => [
+    await call(client, { command: 'docs', topic: 'recipe timer' }),
+    await call(client, { command: 'docs', topic: 'recipe no-such-kind' }),
+  ]);
+  assert.notEqual(ok.isError, true);
+  assert.equal(ok.content[0].text, await readDoc('recipe timer'));
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content.map((c) => c.text ?? '').join('\n'), /Recipes: .*timer/);
 });
 
 test('every doc topic is also a resource, so a client can read the contract without a tool call', async () => {

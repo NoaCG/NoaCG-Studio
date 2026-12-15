@@ -1,4 +1,4 @@
-// rs05 "Frost Roster" - the glass line-up board, sibling of lt08 Frosted Card. The same
+// rs05 "Glass Roster" - the glass line-up board, sibling of lt08 Frosted Card. The same
 // roster rows sit on one frosted panel, with softly rounded row tiles and an accent ring on
 // the player in focus. Only the look differs from the other roster designs.
 
@@ -17,7 +17,7 @@ export const rs05: TemplateVariant = defineResultsVariant(
   {
     id: 'rs05',
     category: 'results-board',
-    name: 'Frost Roster',
+    name: 'Glass Roster',
     styleTag: 'glass',
     description: 'A frosted line-up board with rounded rows and an accent-ringed spotlight.',
     maxLines: 2,
@@ -32,7 +32,7 @@ export const rs05: TemplateVariant = defineResultsVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Frost Roster',
+    name: 'Glass Roster',
     description:
       'The glass line-up board: one frosted panel, softly-rounded player rows, and an accent ' +
       'ring that holds the player currently in focus.',

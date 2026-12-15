@@ -212,13 +212,20 @@ export function isPlanOnly(segment) {
  * `run` is optional inside the prefix instead, because `pnpm test:e2e` is a real spelling the old
  * alternation missed (it allowed `npm run`, `pnpm run` and a bare `yarn`, but not `pnpm` alone) -
  * so this is narrower only on the form nobody can actually execute.
+ *
+ * `catalog-specs.mjs` IS AN ENTRY POINT HERE, NOT A SWEEP, for the same reason `e2e-affected.mjs`
+ * is: it is a thin node door that spawns Playwright and ends, and its two runs are already seen by
+ * the process detector as Playwright CLIs with their own place in the e2e queue. Listing it in
+ * `SWEEP_SCRIPTS` would make the detector count the parent too, as a sweep `blockingRuns` always
+ * yields to, so an earlier run waiting in globalSetup would wait on it while its own child waited
+ * on that run. Unrecognised, its runs got no broader-run admission on a cloud worker (#3588).
  */
 function startsE2e(part) {
   return (
     !isPlanOnly(part) &&
     (/^(?:npm|pnpm|yarn)\s+(?:run\s+)?test:e2e[\w:]*(?:\s|$)/.test(part) ||
       /^(?:npx\s+)?playwright\s+test(?:\s|$)/.test(part) ||
-      /^node\s+\S*e2e-affected\.mjs(?:\s|$)/.test(part))
+      /^node\s+\S*(?:e2e-affected|catalog-specs)\.mjs(?:\s|$)/.test(part))
   );
 }
 

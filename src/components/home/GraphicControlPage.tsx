@@ -65,6 +65,7 @@ import ProductionPicker from './ProductionPicker';
 import { IconControl } from '../icons';
 import { slug } from '../../model/slug';
 import { designLocked } from '../../model/graphicDoc';
+import { GRAPHIC_LANGUAGES, languageChoice, setGraphicLanguage } from '../../control/voteCountWords';
 
 /** The speed knob's three stops — the wizard's Animation step offers the same three
  *  (model/wizard.ts AnimSpeed: ±33% read as "no change" on the owner's walk, ±80% does not). */
@@ -202,6 +203,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
   // A community pack's graphic is played and filled here, never redesigned (spec AC-5): no editor
   // door, no motion picker, no sound edit.
   const locked = designLocked(doc);
+  // A stranger's OGraf package carries its own document; the choice is offered on NoaCG's own.
+  const language = !template || isForeignGraphic(template) ? null : languageChoice(template.html);
   const srcdoc = useMemo(() => (template ? composeDocument(template, { liveControl: true }) : ''), [template]);
 
   /** Post a command into the live preview (no-op if the iframe hasn't loaded one yet). */
@@ -918,6 +921,25 @@ export default function GraphicControlPage({ id }: { id: string }) {
             if (!result?.doc || result.error) throw new Error(result?.error ?? 'This graphic is no longer available.');
             const failure = await commitDurableWrites(); if (failure) throw new Error(failure);
           }} />}
+          {/* LANGUAGE (#3489): what the graphic's document declares in <html lang>, which a staged vote
+              result words its count line in (control/voteCountWords.ts). One choice writes that
+              attribute and nothing else; left alone, the document is untouched. */}
+          {!locked && language !== null && (
+            <label className="control-language">
+              Language
+              <select
+                value={language}
+                onChange={(e) => {
+                  const code = e.target.value;
+                  patch((cur) => ({ template: { ...cur.template, html: setGraphicLanguage(cur.template.html, code) } }));
+                }}
+                data-testid="control-language"
+              >
+                {GRAPHIC_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                {!GRAPHIC_LANGUAGES.some((l) => l.code === language) && <option value={language}>{language}</option>}
+              </select>
+            </label>
+          )}
         </section>
 
         <aside className="control-page-side">

@@ -1,9 +1,9 @@
-// card47 "Volt Location" — the SPORT location card, sibling of lt05 "Angle Slab" / card02
-// "Slab Card" / card40 "Volt Offer". The venue/stage marker: a leaning near-black slab with the
+// card47 "Sport Location" — the SPORT location card, sibling of lt05 "Angle Slab" / card02
+// "Slab Card" / card40 "Sport Offer". The venue/stage marker: a leaning near-black slab with the
 // accent edge fused to it, a drawn map pin, the place in huge condensed caps, the region under
 // it, and a mono coordinates/detail line at the bottom.
 //
-// Like card46 "Frost Location", the pin here is a DRAWN MARKER and nothing more — NoaCG has no
+// Like card46 "Glass Location", the pin here is a DRAWN MARKER and nothing more — NoaCG has no
 // map surface, so no design in this pack plots a coordinate or renders a tile. The coordinates
 // line is text the operator types, which is exactly what a venue caption is on air anyway.
 
@@ -15,7 +15,7 @@ export const card47: TemplateVariant = defineCardVariant(
   {
     id: 'card47',
     category: 'info-card',
-    name: 'Volt Location',
+    name: 'Sport Location',
     styleTag: 'sport',
     description: 'A venue marker: a pinned place in heavy caps over its region and a coordinates line.',
     maxLines: 3,
@@ -31,7 +31,7 @@ export const card47: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Volt Location',
+    name: 'Sport Location',
     description:
       'A forward-leaning sport slab with a chunky accent edge: a drawn map pin beside the venue ' +
       'name in heavy condensed caps, the region under it, and a mono coordinates or capacity ' +
@@ -40,7 +40,7 @@ export const card47: TemplateVariant = defineCardVariant(
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Location: [accent edge] | [leaning slab: pin + place / region / coordinates]. -->
+    html: `    <!-- Sport Location: [accent edge] | [leaning slab: pin + place / region / coordinates]. -->
     <div class="info-card-accent"></div>
     <div class="info-card-box">
       <!-- The place row: the drawn pin sits beside the name, never inside its mask. -->

@@ -118,10 +118,10 @@ export function creationRoute(state: {
       return { refused: 'Confirm the imported template project format before opening or converting it.' };
     }
     if (state.liteActive) {
-      return { refused: 'Create with AI does not convert imported templates. Open it as code, or remove it and describe one new lower third.' };
+      return { refused: 'Create with AI does not convert imported templates. Use it unchanged, or remove it and describe one new lower third.' };
     }
     if (state.proMode) {
-      return { refused: 'This route designs a new look and its package of graphics; it does not convert imported templates. Open it as code, or tick “Use your own AI account instead” in AI settings to convert it.' };
+      return { refused: 'This route designs a new look and its package of graphics; it does not convert imported templates. Use it unchanged, or tick “Use your own AI account instead” in AI settings to convert it.' };
     }
     return 'convert';
   }

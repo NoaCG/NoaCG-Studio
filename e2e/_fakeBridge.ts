@@ -1,4 +1,4 @@
-import { type Page, type Route } from '@playwright/test';
+import { type BrowserContext, type Page, type Route } from '@playwright/test';
 import { PLAYOUT_V, VMIX_BROWSER_LOAD_PROBLEM, VMIX_OUTPUT_TOKEN_PREFIX, playedSeconds, type AgentError, type ItemRef, type ListItem, type SlotState, type VmixInfo, type VmixInput, type VmixPlayerSlot } from '../src/control/playoutProtocol';
 
 // A FAKE NOACG BRIDGE AT THE NETWORK LAYER, for the playout specs that drive server clips
@@ -297,7 +297,7 @@ export interface Fake {
 }
 
 /** On one page, or on a whole browser context so its tabs share one Bridge and one server. */
-export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<Fake, 'restart' | 'showPage'>> = {}): Promise<Fake> {
+export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, init: Partial<Omit<Fake, 'restart' | 'showPage'>> = {}): Promise<Fake> {
   let count = 0;
   const now = () => Date.now() + fake.skew;
   const fake: Fake = {
@@ -482,5 +482,14 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
     }
     return json(route, { ok: true, v: 2, items: [] });
   });
+  // On a context, every tab also keeps a route of its own that only passes requests on, so a tab
+  // never drops its last route while one of its requests is in flight. When it does, Playwright
+  // sends that request to the network itself while the context's handler still answers it, and the
+  // answer throws "Route is already handled!" (issue #3574, a spec's `page.unroute` mid-test).
+  if ('newPage' in page) {
+    const passOn = (tab: Page) => tab.route(`${BRIDGE}/**`, (route) => route.fallback()).catch(() => {});
+    page.on('page', passOn);
+    await Promise.all(page.pages().map(passOn));
+  }
   return fake;
 }

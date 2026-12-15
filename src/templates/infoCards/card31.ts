@@ -1,4 +1,4 @@
-// card31 "Frost Advisory" — the GLASS venue advisory: doors, latecomer policy, cloakroom,
+// card31 "Glass Advisory" — the GLASS venue advisory: doors, latecomer policy, cloakroom,
 // evacuation routes. The same notice structure in a frosted panel, calm rather than alarming,
 // which is what a theatre or a concert hall actually wants on its holding screen. Escalate is
 // still there when it stops being calm.
@@ -14,7 +14,7 @@ export const card31: TemplateVariant = defineCardVariant(
   {
     id: 'card31',
     category: 'info-card',
-    name: 'Frost Advisory',
+    name: 'Glass Advisory',
     styleTag: 'glass',
     description: 'A frosted venue advisory: the policy, the detail, and what the audience should do.',
     maxLines: 5,
@@ -26,7 +26,7 @@ export const card31: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Advisory',
+    name: 'Glass Advisory',
     description:
       'The glass venue advisory: a translucent blurred panel, an accent-filled advisory chip, ' +
       'the policy at heading size, the detail as a paragraph, and the instruction marked with ' +

@@ -55,7 +55,7 @@ import { clearSpecDraft } from '../../model/generationSpec';
 import type { VideoProject } from '../../model/videoTypes';
 import { useVideoProjectStore } from '../../store/videoProjectStore';
 import { useDocKindStore } from '../../store/docKindStore';
-import { useModalGate } from '../spaceKey';
+import { useEscapeTurn, useModalGate } from '../spaceKey';
 import { useIsMobile } from '../useIsMobile';
 import { useRouter, type Route } from '../../app/router';
 import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
@@ -170,8 +170,6 @@ export default function CreationWizard() {
   // Stable, as the steps hold them in effects and as functional updates (BrowseStep's chips).
   const onFilters = useCallback((update: SetStateAction<BrowseFilters>) => dispatch({ type: 'filters', update }), []);
   const onThread = useCallback((thread: AiThread | null) => dispatch({ type: 'ai', thread }), []);
-  // A brief typed signed out returns the wizard to Create with AI after the sign-in's reload.
-  useBriefResume(open && step === 0 && mode === 'template' && !contextProductionId, dispatch, { type: 'walk', mode: 'ai', step: 1 } as const);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the
@@ -341,7 +339,7 @@ export default function CreationWizard() {
   const catalog = useCatalog(open && needsCatalog);
   // Fresh wizard every time it opens, the walk back into a finished one, Continue, and the close:
   // what each does is the walk's (shell/walkState.ts `transition`), the IO the hook's.
-  const { rewind } = useWalkLifecycle({
+  const { rewind, settled } = useWalkLifecycle({
     open,
     state: walk,
     dispatch,
@@ -358,6 +356,9 @@ export default function CreationWizard() {
     clearAcceptedAi: () => { acceptedAiGeneration.current = null; },
     setResumeAsk,
   });
+  // A brief typed signed out returns the wizard to Create with AI after the sign-in's reload, once
+  // the open above has put the walk on Entry (a decision before it would be reset by that open).
+  useBriefResume(!open || settled, open && step === 0 && mode === 'template' && !contextProductionId, dispatch, { type: 'walk', mode: 'ai', step: 1 } as const);
 
   useEffect(() => {
     if (open || !aiResult?.generationId || acceptedAiGeneration.current === aiResult.generationId) return;
@@ -371,19 +372,20 @@ export default function CreationWizard() {
   // the re-subscribe treadmill: leaveStep closes over the step, so binding it directly would
   // tear the listener down and rebuild it on every draft keystroke.
   const leaveStepRef = useRef<() => void>(() => {});
+  const escapeTurn = useEscapeTurn(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // A confirmation over the wizard owns Escape while it is up: both listeners sit on
-      // `window`, so this is how the two are separated rather than by propagation. The
-      // wizard's listener was registered first (it opened first), so it runs first and stands
-      // down here before the dialog's own handler closes the dialog.
-      if (wizardConfirmOpen()) return;
+      // A confirmation over the wizard owns Escape while it is up, and so does a dialog opened
+      // over it (Settings from the header, `useEscapeTurn`): both listeners sit on `window`, so
+      // this is how they are separated rather than by propagation. The wizard stands down here
+      // before the dialog's own handler closes the dialog.
+      if (wizardConfirmOpen() || !escapeTurn()) return;
       if (e.key === 'Escape') leaveStepRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, escapeTurn]);
 
   const variant = importedVariant ?? (draft.variantId && catalog ? catalog.variantById(draft.variantId) : undefined);
 
@@ -417,15 +419,16 @@ export default function CreationWizard() {
     ['lower-third', 'info-card', 'scoreboard', 'corner-bug', 'imported-design'].includes(variant.category) &&
     draft.animation.direction !== 'in';
 
-  // The productions the Finish step offers - read fresh each time Finish shows (another tab
-  // may have made one), never while it doesn't (localStorage churn for nothing). MUST sit
-  // above the closed-wizard early return: a hook after it changes the hook count between
-  // open and closed renders, which React refuses mid-transition. NEWEST FIRST, as Home lists
-  // them: both Finish steps preselect the first, so that is the production touched last (#3460).
+  // The productions Finish offers: read while it shows and again on each `spx-data-changed`
+  // (another tab may make one, #3488), during render so no empty picker paints first. MUST sit
+  // above the closed-wizard early return (React refuses a hook count change mid-transition).
+  // NEWEST FIRST, as Home lists them: Finish preselects the first (#3460).
   const onFinish = open && step === finishStep;
+  const [finishDataRev, setFinishDataRev] = useState(0);
   const finishProductions: Show[] = useMemo(
     () => (onFinish ? newestFirst(loadShows()) : []),
-    [onFinish],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the revision IS the re-read signal
+    [onFinish, finishDataRev],
   );
   // WHAT THE FINISH STEP HAS TO RE-READ, and why it is not a one-shot snapshot.
   //
@@ -441,7 +444,7 @@ export default function CreationWizard() {
   // stays cheap enough to re-read on every change while the step is on screen.
   const [finishLibrary, setFinishLibrary] = useState<LibraryNameEntry[]>([]);
   /** Re-read it now: after a door press, which moves the library AND the ref together. */
-  const rereadFinish = useCallback(() => setFinishLibrary(graphicNameIndex()), []);
+  const rereadFinish = useCallback(() => { setFinishLibrary(graphicNameIndex()); setFinishDataRev((n) => n + 1); }, []);
   useEffect(() => {
     if (!onFinish) {
       setFinishLibrary([]);
@@ -968,7 +971,7 @@ export default function CreationWizard() {
           <div className="wz-step" ref={stepRef} data-overflow={stepOverflow || undefined}>
             {/* A step that builds on catalog designs waits for them here (see needsCatalog). */}
             {needsCatalog && !catalog ? <CatalogLoading /> : <>
-            {stepId === 'start' && (
+            {stepId === 'start' && (settled || route.view !== 'new' || !route.step) && (
               <EntryStep
                 onBlankGraphic={blank.start} pendingBlank={blank.pending} canLeave={blank.canLeave}
                 onTemplates={() => dispatch({ type: 'walk', mode: 'template', step: 1 })}

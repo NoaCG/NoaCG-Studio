@@ -17,7 +17,7 @@
    sets the size the student actually reads. */
 .wz-modal.wz-wizard {
   width: 100vw;
-  height: calc(100dvh - var(--account-notice-height, 0px));
+  height: calc(100dvh - var(--account-notice-height, 0px) - var(--consent-notice-height, 0px));
   max-width: none;
   border-radius: 0;
   border: none;
@@ -218,6 +218,9 @@
   font-size: 13px;
   color: var(--text-mid);
 }
+/* A hint line anywhere in a dialog is small and grey. Zero specificity, so a status colour
+   (.status-warn, .status-ok) on the same line still wins. */
+:where(.dlg-hint) { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
 .dlg-row > .dlg-hint { grid-column: 2; margin: 0; font-size: 12px; color: var(--text-dim); }
 /* An input+button pair nests its own grid so the button can never wrap under the field.
    `stretch` keeps the button the same height as the field beside it — a shorter button
@@ -425,6 +428,7 @@
 .settings-content { overflow-y: auto; padding: 22px 26px 32px; min-height: 0; }
 .settings-content > section + section { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--hairline); }
 .settings-content .dlg-caption { margin-bottom: 14px; }
+.settings-content .dlg-hint + .dlg-check { margin-top: 14px; }
 .settings-content .hint { margin: 0 0 10px; }
 /* PLAYOUT SETTINGS (components/PlayoutSettingsDialog.tsx): the Settings sheet's Playout form,
    opened from a production page. Same frame, no section nav - there is one subject - so the

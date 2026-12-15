@@ -80,7 +80,7 @@ export const callToActionType: GraphicType = {
     },
     {
       id: 'lt56',
-      name: 'Frost Call',
+      name: 'Glass Call',
       description: 'A frosted call-to-action pill: an outlined chip, the target, and a drawn arrow.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -97,7 +97,7 @@ export const callToActionType: GraphicType = {
     },
     {
       id: 'lt57',
-      name: 'Volt Call',
+      name: 'Sport Call',
       description: 'A leaning sport slab: the imperative in heavy caps over its target and reason.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -183,7 +183,7 @@ export const goalMeterType: GraphicType = {
     },
     {
       id: 'ig23',
-      name: 'Frost Goal',
+      name: 'Glass Goal',
       description: 'A goal ring: the accent draws to the share of the target while the total counts up.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -208,7 +208,7 @@ export const goalMeterType: GraphicType = {
     },
     {
       id: 'ig31',
-      name: 'Volt Goal',
+      name: 'Sport Goal',
       description: 'A high-impact goal meter with a hard-edged progress lane and oversized total.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -278,7 +278,7 @@ export const milestoneTrackType: GraphicType = {
     },
     {
       id: 'ig25',
-      name: 'Volt Milestones',
+      name: 'Sport Milestones',
       description: 'A leaning sport slab carrying the same tier rail with hard-edged square markers.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -302,7 +302,7 @@ export const milestoneTrackType: GraphicType = {
     },
     {
       id: 'ig33',
-      name: 'Frost Milestones',
+      name: 'Glass Milestones',
       description: 'A translucent tier rail with softly lit reached nodes.',
       styleTag: 'glass',
       palette: paletteById('frost'),

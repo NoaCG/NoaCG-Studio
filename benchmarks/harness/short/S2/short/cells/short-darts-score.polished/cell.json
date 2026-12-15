@@ -1,0 +1,162 @@
+{
+  "costUnread": false,
+  "brief": "short-darts-score",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "not-ready",
+  "reason": "the session said NOT READY",
+  "sessionId": "df416a5b-3438-4c8a-a58a-5f3c2a4a1604",
+  "costCents": 0,
+  "notionalUsd": 1.4318278,
+  "wallSeconds": 281,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types duel-score",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --font saira --out /tmp/fx",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:60d5e7e97d7554adedf71ba1f6c0252484272f4a3c0205ba59b9f007abce4859"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:187ba8904e7095648a2b7affdfe4a96abf77a6a747198548594a196f06138c96"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8fd2396227046fcdebcd5f38639bc523558631067761fae727b4afde861466bc"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event pointA --event pointA --event pointB --event pointA --event pointA --event final --at 1s --background video --out ./shots/won.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:8fd2396227046fcdebcd5f38639bc523558631067761fae727b4afde861466bc"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-darts-score.polished/frames",
+    "frames": 78,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "pointA",
+      "pointB",
+      "undoA",
+      "undoB",
+      "final",
+      "newGame"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb",
+    "benchValidated": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb",
+    "reviewed": "sha256:858a807eb62ed54a50ea333d87e4cd4837b01ff0b7f911d8ec11f2be3e30a4fb",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 33,
+    "opened": 18,
+    "unopened": [
+      "sample-video.jpg",
+      "long-light.jpg",
+      "empty-light.jpg",
+      "long-side-1-light.jpg",
+      "long-side-2-light.jpg",
+      "event-pointa-10000ms.jpg",
+      "event-pointb-10000ms.jpg",
+      "event-undoa-10000ms.jpg",
+      "event-undob-10000ms.jpg",
+      "event-final-10000ms.jpg",
+      "event-newgame-10000ms.jpg",
+      "update-01500ms.jpg",
+      "update-f1-01500ms.jpg",
+      "update-f3-01500ms.jpg",
+      "take-2-01500ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}

@@ -45,7 +45,8 @@ import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
-import { readRundown } from './pack.js';
+import { readRundown } from '../rundown.js';
+import { handoverProblem } from '../handover.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
@@ -66,6 +67,8 @@ export interface SavedGraphic {
 
 export interface SaveOutcome {
   ok: boolean;
+  /** Only when a brief was sent with a new delivery: whether the account kept it for review. */
+  brief?: 'kept' | 'not kept';
   /** One graphic: its id, link and name, as `save` always answered. */
   id?: string;
   url?: string;
@@ -110,6 +113,9 @@ export interface SaveOptions {
   player?: Player;
   /** Save the one graphic as a new version of this library graphic, instead of a new copy. */
   replace?: string;
+  /** What the user asked the agent for, sent with a new delivery only (#3436). The deployment keeps
+   *  it for review when the account allows it and drops it otherwise; a new version keeps none. */
+  brief?: string;
 }
 
 /** The refusal every entrance gives before it starts a browser. */
@@ -120,15 +126,17 @@ export function notLoggedIn(origin: string): string {
 /** The usage problem with these arguments, or null - checked before any browser starts. */
 export function saveArgsProblem(
   inputs: string[],
-  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder'>,
-  names = { name: '--name', production: '--production', layer: '--layer' },
+  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder' | 'brief'>,
+  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder', brief: '--brief-file' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
   if (opts.replace !== undefined) {
-    if (!isUuid(opts.replace.trim())) return '--replace needs the id of the library graphic to save a new version of (the id an earlier save printed).';
-    if (inputs.length > 1) return '--replace saves one graphic as a new version; give one package.';
-    if (opts.production) return '--replace updates the productions that already use the graphic; it does not take --production.';
-    if (opts.name || opts.folder) return '--replace keeps the graphic\'s name and folder in the library; leave out --name and --folder.';
+    const replace = names.replace;
+    if (!isUuid(opts.replace.trim())) return `${replace} needs the id of the library graphic to save a new version of (the id an earlier save printed).`;
+    if (inputs.length > 1) return `${replace} saves one graphic as a new version; give one package.`;
+    if (opts.production) return `${replace} updates the productions that already use the graphic; it does not take ${names.production}.`;
+    if (opts.name || opts.folder) return `${replace} keeps the graphic's name and folder in the library; leave out ${names.name} and ${names.folder}.`;
+    if (opts.brief) return `${replace} saves a new version, which keeps no brief; leave out ${names.brief}.`;
   }
   if (inputs.length > MAX_SET_GRAPHICS) return `save takes at most ${MAX_SET_GRAPHICS} graphics in one delivery; save the rest in another.`;
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;
@@ -138,6 +146,8 @@ export function saveArgsProblem(
     if ((production.layers?.length ?? 0) > inputs.length || production.layers?.some((l) => !Number.isInteger(l) || l < 1 || l > 100)) {
       return `${names.layer} gives each graphic's layer, a whole number from 1 to 100, in the order the packages are given.`;
     }
+    // `first` places cues in an existing production, and an existing one keeps its own set-up.
+    if (production.first && (production.folders?.length || production.pins?.length)) return 'Folders and pins come with a new production, and --first adds to an existing one.';
   }
   return null;
 }
@@ -186,8 +196,10 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     if (twice) return { ok: false, reason: 'invalid', error: `Not saved - two graphics are both named "${twice}"; a production tells its graphics apart by name. Rename one (its definition's name).`, ...reports };
     const stray = opts.production.cues?.find((c) => !names.includes(c.graphic));
     if (stray) return { ok: false, reason: 'invalid', error: `Not saved - the rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.`, ...reports };
+    const handover = handoverProblem(opts.production, opts.production.cues, names);
+    if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
-  const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}) }));
+  const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}), ...(opts.brief ? { brief: opts.brief } : {}) }));
   if (bytes > MAX_SET_BYTES) {
     return {
       ok: false,
@@ -200,7 +212,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const { operationId, resumed } = await operationFor(fingerprint);
   const what = `${docs.length === 1 ? `"${prepared[0].name}"` : `${docs.length} graphics`}${opts.production ? ` and the production "${opts.production.name}"` : ''}`;
   log(`${resumed ? 'Resuming' : 'Saving'} ${what} under operation ${operationId}…`);
-  const sent = await deliverSetAndConfirm(origin, found.key, operationId, names, () => saveGraphicSet(origin, found.key, docs, operationId, opts.production), undefined, opts.production?.name);
+  const sent = await deliverSetAndConfirm(origin, found.key, operationId, names, () => saveGraphicSet(origin, found.key, docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
@@ -241,6 +253,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
+    ...(sent.brief ? { brief: sent.brief } : {}),
     ...reports,
   };
   // An earlier delivery of this set, answered again, whose graphics were deleted since: they are
@@ -404,6 +417,7 @@ export function describeSave(outcome: SaveOutcome): string[] {
   lines.push(`In ${production ? 'the account' : 'the library'} of ${destinationOf(outcome.receipt)} (${checked}).`);
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
+  if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
@@ -436,15 +450,35 @@ export function describeReplace(outcome: SaveOutcome): string[] {
   return lines;
 }
 
+/** The longest brief a deployment keeps (its MAX_BRIEF_CHARS): a longer one is cut here, so a long
+ *  file can never make the save itself too large. */
+export const MAX_BRIEF_CHARS = 2000;
+
+/** A brief as it is sent: one line, at most MAX_BRIEF_CHARS characters (whole characters, never half
+ *  an emoji). Empty is no brief. */
+export function briefText(value: string): string {
+  return Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, MAX_BRIEF_CHARS).join('').trim();
+}
+
+/** The brief from a file (`--brief-file`): read from a file rather than the command line, so the
+ *  user's words never pass through a shell. */
+export async function readBrief(file: string): Promise<string> {
+  const text = await fs.readFile(path.resolve(file), 'utf8').catch((e: NodeJS.ErrnoException) => {
+    throw new UsageError(e.code === 'ENOENT' ? `save: no brief file at "${file}".` : `save: cannot read the brief file "${file}": ${e.message}`);
+  });
+  return briefText(text);
+}
+
 export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
-  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace']);
+  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace', 'brief-file']);
   const replace = flagString(args, 'replace');
   const first = flagBool(args, 'first', false);
   const productionName = flagString(args, 'production');
   const rundownFile = flagString(args, 'rundown');
   const playerName = flagString(args, 'player');
+  const briefFile = flagString(args, 'brief-file');
   // As `pack` reads it: one number is the first graphic's layer, the rest counting up.
   const listed = flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n));
   const layers = listed.length === 1 ? inputs.map((_, i) => listed[0] + i) : listed;
@@ -455,9 +489,10 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     bench: flagBool(args, 'bench', true),
     houseContract: flagBool(args, 'house-contract', true),
     ...(replace !== undefined ? { replace } : {}),
+    ...(briefFile !== undefined ? { brief: await readBrief(briefFile) } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
-      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}), ...(first ? { first: true as const } : {}) } }
+      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? await readRundown(rundownFile) : {}), ...(first ? { first: true as const } : {}) } }
       : {}),
   };
   // Every input must exist BEFORE the browser starts. `save` takes several packages, so a stray

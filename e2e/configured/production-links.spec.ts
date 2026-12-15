@@ -1,16 +1,18 @@
 // covers: src/components/home/{ProductionLinks.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
+// covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts}
 // covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, unpublishForCleanup } from './_helpers';
+import { haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL } from './_helpers';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
 //
-// The page no longer offers Unpublish (docs/work-specs/playout-workflow-simplification AC-8): a
-// published production keeps its links, and Setup › Links… is where they are read. The API still
-// unpublishes (cleanup does), so the database claim below is still the one that matters.
+// The production page offers no Unpublish (docs/work-specs/playout-workflow-simplification AC-8):
+// Setup › Links… is where the links are read. Publishing stops from the productions list, with
+// "Stop publishing" (#2304), which is the walk below; the database claim is still the one that
+// matters.
 //
 // The output URL is pasted once into a CasparCG template or an OBS browser source and then left
 // alone for the life of the production — so the one thing it may never do is move. It used to:
@@ -117,8 +119,43 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   // A slug can hold "+", which a URL carries encoded.
   expect(decodeURIComponent(firstShown.presenter)).toContain(first.presenter!);
 
-  // Unpublish through the API, the only road left to it.
-  await unpublishForCleanup(page);
+  // STOP PUBLISHING FROM THE PRODUCTIONS LIST (#2304): the card says when it was last used, and
+  // the one press is refused while the output reported in the last day.
+  /** The renderer's heartbeat, set with the service role as a check-in would. */
+  const setOutputSeen = async (at: string) => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}`, {
+      method: 'PATCH',
+      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ output_seen_at: at }),
+    });
+    expect(res.status, 'the service role stamps the heartbeat').toBeLessThan(300);
+  };
+  const publishedRowCount = async () => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}&select=id`, {
+      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+    });
+    return ((await res.json()) as unknown[]).length;
+  };
+  await setOutputSeen(new Date().toISOString());
+  await page.goto('/app#/home/productions');
+  const card = page.getByTestId(`production-row-${showId}`);
+  await expect(card.getByTestId('production-badge')).toHaveText('● Live');
+  await expect(card.getByTestId('production-last-use')).toHaveText('Last used today');
+  const stop = async () => {
+    await card.getByRole('button', { name: `More actions for ${showName}` }).click();
+    await page.getByTestId('stop-publishing').click();
+  };
+  await stop();
+  await expect(card.getByTestId('stop-publishing-error')).toHaveText('Its output reported in the last day, so it may still be on air.');
+  expect(await publishedRowCount(), 'a refused stop leaves the publication').toBe(1);
+  // Two days quiet: the press goes through.
+  await setOutputSeen(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString());
+  await stop();
+  await expect(card.getByTestId('production-badge')).toHaveText('Idle');
+  await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
+  await expect(card.getByTestId('production-last-use')).toHaveCount(0);
+  expect(await publishedRowCount(), 'the publication is gone').toBe(0);
+  await card.getByTestId('open-production').click();
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 30_000 });
   // The published capabilities are gone from the local record; the reserved audience pair is
   // deliberately kept, which is what stops the readable join name being re-derived below.

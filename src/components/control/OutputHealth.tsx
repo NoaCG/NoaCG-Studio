@@ -28,6 +28,7 @@ import {
   type ExpectedOutput,
   type HeldVersion,
   type OutputLine,
+  type PublishedScenes,
   type ReadyStamp,
 } from '../../control/readiness';
 import { type PrepRequest } from '../../control/prepareLive';
@@ -55,6 +56,8 @@ export interface LiveAnnouncement {
   stamp?: ReadyStamp | null;
   /** Prepare for Live's request to every output (R4). */
   prep?: PrepRequest | null;
+  /** Offering to send a running vote's counts (control/resultFollow.ts `followSends`). */
+  fol?: boolean;
 }
 
 const EMPTY_VIEW: LivePresenceView = { showId: null, status: 'off', peers: [], operators: [], outputLeftAt: null };
@@ -94,12 +97,13 @@ export function useLivePresence(
           ...(a.exp ? { exp: a.exp } : {}),
           ...(a.stamp ? { stamp: a.stamp } : {}),
           ...(a.prep ? { prep: a.prep } : {}),
+          ...(a.fol ? { fol: 1 } : {}),
         });
       },
       onPeers: (peers) =>
         setView((v) => {
           const outputs = peers.filter((p) => p.kind === 'output');
-          const operators = peers.filter((p) => p.kind === 'operator' && p.id !== self && (p.pub || p.exp || p.stamp));
+          const operators = peers.filter((p) => p.kind === 'operator' && p.id !== self && (p.pub || p.exp || p.stamp || p.fol));
           if (outputsKey(outputs) === outputsKey(v.peers) && operatorsKey(operators) === operatorsKey(v.operators)) return v;
           const had = v.peers.length > 0;
           return {
@@ -139,7 +143,7 @@ export function useLivePresence(
   // something another page reads changed; the Presence budget coalesces the rest.
   const announce = useCallback((a: LiveAnnouncement) => {
     const key = (x: LiveAnnouncement) =>
-      JSON.stringify([x.pub ?? null, (x.exp ?? []).map((e) => [e.id, e.name, e.seen]), x.stamp ?? null, x.prep?.id ?? null]);
+      JSON.stringify([x.pub ?? null, (x.exp ?? []).map((e) => [e.id, e.name, e.seen]), x.stamp ?? null, x.prep?.id ?? null, !!x.fol]);
     const changed = key(a) !== key(announceRef.current);
     announceRef.current = a;
     if (changed) presenceRef.current?.touch();
@@ -166,7 +170,7 @@ function outputsKey(outputs: LiveEntry[]): string {
 
 function operatorsKey(operators: LiveEntry[]): string {
   return operators
-    .map((o) => JSON.stringify([o.id, o.pub ?? null, (o.exp ?? []).map((e) => [e.id, e.name, Math.round(e.seen / 10_000)]), o.stamp ?? null]))
+    .map((o) => JSON.stringify([o.id, o.pub ?? null, (o.exp ?? []).map((e) => [e.id, e.name, Math.round(e.seen / 10_000)]), o.stamp ?? null, o.fol ?? 0]))
     .sort()
     .join(',');
 }
@@ -247,6 +251,8 @@ export interface ReadyInputs {
   expected: ExpectedOutput[];
   /** This page's own last stamp (the production page's Prepare for Live). */
   stamp?: ReadyStamp | null;
+  /** The published OBS scenes this page knows, with their version (readiness.ts `sceneScopeBehind`). */
+  scenes?: PublishedScenes | null;
   /** Offered on a gone output's line when this page keeps the list (the production page). */
   onForget?: (id: string) => void;
 }
@@ -256,7 +262,7 @@ export interface ReadyInputs {
  * production page rolls the summary into its one playout status and lists the outputs in its
  * Playout panel (`ReadyOutputList`).
  */
-export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, onForget }: ReadyInputs) {
+export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, scenes, onForget }: ReadyInputs) {
   const operators = presence.operators;
   // A page that keeps the list (the production page, where Forget is) answers for itself; the
   // hosted page counts what the production page announces.
@@ -284,6 +290,7 @@ export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, 
     expected: allExpected,
     published: knownVersion,
     stamp: newestStamp,
+    scenes,
     fallback,
     now,
   });

@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "34b87b500bcb20e4c6430f9cce4087cb20874c31aa2a2339690e9d132b0ab10e",
+  "specSha256": "2b1768b567e5196204e809f27be03beaea1a22afd4a36215416182caa46c98cc",
   "authority": {
-    "status": "draft",
-    "source": "issue #3438's Direction (owner decisions O1 to O3); the spec's D1 to D7 are derived and not yet agreed. The owner approves the spec before anything is built."
+    "status": "agreed",
+    "source": "Owner decisions 2026-12-14 in #3604 and on #3438: phase A (AC-1 to AC-7) is approved to build now; the dashboard is planned on paper only and built only if the after receipt (AC-8) meets its gate. #3438 keeps needs-owner until the owner approves this revised text."
   },
   "review": null
 }

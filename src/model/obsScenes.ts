@@ -4,12 +4,13 @@
 // page. Pure: scripts/obs-scenes.test.mjs runs it in Node.
 
 import type { Show } from './shows';
-import { emptyFolderIds, membersByFolder } from './showFolders.ts';
+import { emptyFolderIds, folderIdOf, liveFolderIds, membersByFolder } from './showFolders.ts';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { readShowProfile, withGraphicArrange } from './profile.ts';
 import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
+import { contentHash } from './contentHash.ts';
 
 /** One scene as a publish carries it: the graphics are pool graphic names (the wire key). The two
  *  optional fields are additive (obs-scene-operations "Compatibility"): a reader that predates them
@@ -22,6 +23,23 @@ export interface ObsScene {
   shared?: true;
   /** Its graphics whose role is on demand (AC-8), in its order; the others are base. */
   onDemand?: string[];
+}
+
+/** What a scene link holds, as one short word (#3541): its graphics as a set, so the order a scene
+ *  lists them in and a name listed twice say nothing. A scene link reports it, and the operator's
+ *  page reads it against the published scene's. */
+export function sceneScopeDigest(graphics: Iterable<string>): string {
+  return contentHash([...new Set(graphics)].sort().join('\n'));
+}
+
+/** Every published scene's scope as one word: what a Ready for Live check saw (#3541). */
+export function scenesDigest(scenes: readonly { id: string; graphics: readonly string[] }[]): string {
+  return contentHash(
+    scenes
+      .map((s) => `${s.id}\t${sceneScopeDigest(s.graphics)}`)
+      .sort()
+      .join('\n'),
+  );
 }
 
 /** A scene graphic's role (AC-8, D4): on demand only when it says so; anything else is base. */
@@ -59,6 +77,21 @@ export function sceneCueMap(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 
   return new Map(sceneMembers(show));
 }
 
+/** Whether a cue is one a scene, or the overlay, draws: a graphic cue over a graphic the pool holds. */
+function drawnCue(pool: ReadonlySet<string>) {
+  return (c: NonNullable<Show['cues']>[number]) => isGraphicCue(c) && pool.has(c.sourceId);
+}
+
+/**
+ * THE OVERLAY'S CUES (docs/work-specs/obs-overlay-default/spec.md AC-8): without a scene, the whole
+ * production's link is the one source, so the Live dock shows every graphic cue of the rundown in
+ * rundown order as one block, whatever folder it is in. Server and control cues are not drawn by
+ * that link and stay on the production page.
+ */
+export function overlayCues(show: Pick<Show, 'cues' | 'graphics'>): NonNullable<Show['cues']> {
+  return (show.cues ?? []).filter(drawnCue(new Set(show.graphics.map((g) => g.id))));
+}
+
 /** A payload's scenes off the wire, or null when it carries none: each kept only when it is one. */
 export function readObsScenes(value: unknown): ObsScene[] | null {
   if (!Array.isArray(value)) return null;
@@ -91,19 +124,71 @@ type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'b
 /** C1, the one reading of it: each scene's graphic and picture cues, by folder id, in rundown
  *  order (the first cue of a folder places it). A server cue, or one over a graphic the pool does
  *  not hold, is not one. None while the switch is off. */
-function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>): [string, NonNullable<Show['cues']>][] {
+function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>, further = true): [string, NonNullable<Show['cues']>][] {
   if (!show.obsScenes) return [];
-  const pool = new Set(show.graphics.map((g) => g.id));
-  const flagged = new Set((show.folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id)).map((f) => f.id));
-  const out: [string, NonNullable<Show['cues']>][] = [];
-  for (const [id, cues] of membersByFolder(show.cues ?? [], show.folders)) {
-    if (!flagged.has(id)) continue;
-    out.push([id, cues.filter((c) => isGraphicCue(c) && pool.has(c.sourceId))]);
-  }
+  const cues = show.cues ?? [];
+  const drawn = drawnCue(new Set(show.graphics.map((g) => g.id)));
+  const flagged = sceneFlaggedIds(show.folders);
+  const out = new Map<string, NonNullable<Show['cues']>>();
+  for (const [id] of membersByFolder(cues, show.folders)) if (flagged.has(id)) out.set(id, []);
   // A scene made empty (#3382) is a scene with nothing in it yet, after every other, so its OBS
   // source can be set up before its graphics exist.
-  for (const id of emptyFolderIds(show.cues ?? [], show.folders)) if (flagged.has(id)) out.push([id, []]);
-  return out;
+  for (const id of emptyFolderIds(cues, show.folders)) if (flagged.has(id)) out.set(id, []);
+  const live = liveFolderIds(cues, show.folders);
+  for (const c of cues) {
+    if (!drawn(c)) continue;
+    const home = folderIdOf(c, live);
+    if (!home || !out.has(home)) continue;
+    out.get(home)!.push(c);
+    // ONE CUE IN SEVERAL SCENES (obs-overlay-default AC-4, D4, D8): a cue whose home is a scene is
+    // in each further scene it names that is a scene now, in rundown order there. Its home's mark
+    // ends them. The separation reads home membership only (`further` false): no copy is made.
+    if (!further) continue;
+    for (const id of new Set(alsoInOf(c))) if (id !== home && out.has(id)) out.get(id)!.push(c);
+  }
+  return [...out];
+}
+
+/** The folders marked as OBS scenes, whatever the switch says. */
+function sceneFlaggedIds(folders: Show['folders']): Set<string> {
+  return new Set((folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id)).map((f) => f.id));
+}
+
+/** A cue's further OBS scenes as stored (AC-4): the well-formed ids only; none when absent. */
+export function alsoInOf(cue: { alsoIn?: unknown }): string[] {
+  return Array.isArray(cue.alsoIn) ? cue.alsoIn.filter((id): id is string => typeof id === 'string' && SCENE_ID.test(id)) : [];
+}
+
+/** D8 after every write: a cue's further scenes are kept only while it lives in a scene folder,
+ *  and only those that are scene folders still present, other than its home. Read by folder marks,
+ *  not by the switch, so turning the switch off keeps them for later. So a cue moved out of its
+ *  scene, or a scene unmarked, never brings a membership back by itself later. */
+export function pruneAlsoIn(show: Pick<Show, 'folders' | 'cues'>): void {
+  if (!show.cues?.some((c) => c.alsoIn !== undefined)) return;
+  const live = liveFolderIds(show.cues, show.folders);
+  const scenes = new Set([...sceneFlaggedIds(show.folders)].filter((id) => live.has(id)));
+  let changed = false;
+  const cues = show.cues.map((c) => {
+    if (c.alsoIn === undefined) return c;
+    const home = folderIdOf(c, live);
+    const kept = home && scenes.has(home) ? [...new Set(alsoInOf(c))].filter((id) => id !== home && scenes.has(id)) : [];
+    if (kept.length === c.alsoIn.length && kept.every((id, i) => id === c.alsoIn![i])) return c;
+    changed = true;
+    const { alsoIn: _was, ...rest } = c;
+    return kept.length ? { ...rest, alsoIn: kept } : rest;
+  });
+  if (changed) show.cues = cues;
+}
+
+/** The scene folders a write would leave with no cue living in them while another scene's cue is
+ *  still also in them (AC-4): they stay, as scenes made empty (#3382), so a scene and its OBS
+ *  source never go because their last own cue moved. Marked here, before folders are pruned. */
+export function keepAlsoInScenes(show: Pick<Show, 'folders' | 'cues'>): void {
+  if (!show.folders || !show.cues?.some((c) => c.alsoIn !== undefined)) return;
+  const homes = new Set(show.cues.map((c) => c.folderId).filter((id): id is string => !!id));
+  const named = new Set(show.cues.filter((c) => c.folderId && homes.has(c.folderId)).flatMap((c) => alsoInOf(c)));
+  if (!show.folders.some((f) => f.obsScene && !homes.has(f.id) && f.empty !== true && named.has(f.id))) return;
+  show.folders = show.folders.map((f) => (f.obsScene && !homes.has(f.id) && f.empty !== true && named.has(f.id) ? { ...f, empty: true } : f));
 }
 
 /** What a write's separation reads of the record as it was before the write: which scene held
@@ -117,7 +202,7 @@ export interface SceneSnapshot {
 export function sceneSnapshot(show: SceneRecord): SceneSnapshot {
   const owners = new Map<string, string>();
   const cues = new Map<string, string>();
-  for (const [scene, members] of sceneMembers(show)) {
+  for (const [scene, members] of sceneMembers(show, false)) {
     for (const c of members) {
       if (!owners.has(c.sourceId)) owners.set(c.sourceId, scene);
       cues.set(c.id, `${scene}|${c.sourceId}`);
@@ -192,7 +277,7 @@ export function separateSceneGraphics(
   before: SceneSnapshot,
   deps: { freeLayer: (graphics: Show['graphics']) => number; guard?: SceneCopyGuard; leaveHeld?: boolean },
 ): boolean | string {
-  const members = sceneMembers(show);
+  const members = sceneMembers(show, false);
   const own = new Set(show.graphics.filter((g) => isOwnPictureGraphic(g)).map((g) => g.id));
   const users = new Map<string, string[]>();
   for (const [scene, cues] of members) {

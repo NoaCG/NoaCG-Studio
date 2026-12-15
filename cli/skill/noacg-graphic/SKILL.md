@@ -32,6 +32,21 @@ decline, the login times out or fails, carry on locally and say plainly that not
 saved to their account; finish with the validated package folders (step 5's no-account route).
 The account `login` and `whoami` name is the one the user approved in their browser; say it
 once, and do not compare it with any other address you know for them.
+Note whether `whoami` says "Improve NoaCG: on" (`improve: true` in `--json`); step 5 uses it.
+
+**Read the profile.** Then run `noacg profile` once, in the terminal: what the account knows about how this user
+works, set by them in NoaCG. Use it for the whole session:
+- **Mode**: how to work with them (just do it, a few questions first, or an interview). A sentence
+  in the prompt ("just do it", "interview me") wins for this session.
+- **Brands**, also called styles (the two words mean the same): use the one the prompt names; with
+  none named, the default brand; with no default, none. When a name fits two brands, ask which,
+  as your one question. A brand's notes are its tone. The final report names the brand you used.
+- **Favourites**: "like the winner card" means a favourite. `noacg profile favourite "<name>" --out
+  <new folder>` copies it; adapt the copy and save it as a NEW graphic (never `--replace`).
+- When the user says to ignore their profile, in any words or language, do not run `noacg profile`
+  this session and use no mode, brand or favourite from it; say so in one line of the report.
+- A key that may not read the profile is told so: tell the user `noacg login` again allows it,
+  and carry on without it. Without an account there is no profile.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:
@@ -80,18 +95,21 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
    interpreter untouched (edit its DATA for different motion).
-   **With a person at the session, let them watch**: `noacg preview ./my-graphic` plays the
-   package on a local page they can press, tune with sliders and click to point at; start it
-   once the folder exists and follow `references/preview.md`.
+   **Offer the preview; start it only when asked.** `noacg preview ./my-graphic` plays the
+   package on a local page the user can press, tune with sliders and click to point at. When the
+   user asks to see it (in the request or at any later turn: "show me", "let me watch"), start
+   it once the folder exists and follow `references/preview.md`. Otherwise do not start it: end
+   your report with one line offering it.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
    doubles every text, gives a field titled as a name or team a long real name
    (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`) when its doubled default
-   is still shorter than that name, and widens every number, which is what a real operator will
-   type, and the values `bench-stress` measured. A long default is doubled instead, so if your
-   design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
+   is still shorter than that name, widens every number field by a digit, and doubles a list
+   line's last cell (a number there gets a digit more in its own format, "Popcorn | 42%" to
+   "Popcorn | 188%"), which is what a real operator will type, and the values `bench-stress` measured.
+   A long default is doubled instead, so if your design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
@@ -116,6 +134,11 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    delivery, printing each `#/graphic/<id>` link (it opens at once; it is in Home → Graphics),
    the account and deployment it went to, and an operation id. It needs the key from "Connect
    before the brief" (or `NOACG_AGENT_KEY` in CI). It never publishes, plays or airs anything.
+   **Only when `whoami` said "Improve NoaCG: on"**, also send the brief: write what the user asked
+   for, in a few plain sentences, to a text file and add `--brief-file <that file>`. Leave out
+   names, contact details, logos and anything private; describe the need. Never put the user's
+   words on the command line. The brief goes only with this terminal `noacg save`; the MCP tool
+   takes none. When it is off, send no brief and do not mention it.
    (No account? Zip each package folder: `zip -r my-graphic.zip my-graphic` on macOS or Linux;
    on Windows `Compress-Archive my-graphic my-graphic.zip` in PowerShell, or
    `C:/Windows/System32/tar.exe -a -cf my-graphic.zip my-graphic` from any shell (Git Bash's own
@@ -157,7 +180,11 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
   it is saved under: `[{ "graphic": "Name strap", "label": "Anna - host", "values": { "f0": "Anna Virtanen" } }]`.
   Write one when the brief describes a running order; the values are sample content the
-  operator edits on air.
+  operator edits on air. To hand the operator folders and pins too, write it as
+  `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
+  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
+  share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
+  show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
@@ -182,8 +209,8 @@ you no longer have it, ask the user for the graphic's link. One package per `--r
 The productions of the user's own that use it take the new version, every cue with its values,
 layer and place, and the outputs show it when the production is next published (Publish changes,
 or at once when automatic updates are on); a graphic already on air keeps its frame until its next
-Take. Tell the user that. A team production that uses it offers Update in the studio. Not in the
-MCP tool: run it in the terminal.
+Take. Tell the user that. A team production that uses it offers Update in the studio. As the MCP
+tool: `{ "command": "save", "path": "./name-strap", "replace": "<graphic id>" }`.
 
 Refused, nothing saved: the id is not a graphic in their library (another account's, deleted, or
 a production's id), it came from a community pack (its design is locked), the new version is
@@ -199,8 +226,9 @@ before saving it as a new graphic.
   that line (an older login). Nothing was saved. Ask the user: run `noacg login` again and allow
   it in the browser, or save library-only without `--production`.
 - **Refused, nothing saved, for the production named**: several of theirs share the name (the
-  refusal lists the ids: ask which one), it is a team production (they add it in the studio), the
-  id is not one of theirs, a layer you gave is taken, or its last cue is timed to take the next
+  refusal lists the ids: ask which one), the id is not one of theirs (a team production of a team
+  they are not in reads the same), the deployment cannot add to that team production as it is
+  stored (they add it in the studio), a layer you gave is taken, or its last cue is timed to take the next
   one by itself (a cue added after it would air on its own: offer `--first`).
 - **`no-production`** (the `reason` in `--json`): the deployment is too old to make a production.
   When it says the graphics were saved, report their links and say no production was made;
@@ -251,7 +279,9 @@ renders, never f7…f26.
 ## The user's brand
 
 When the user gives a website, a logo, pictures, colours or fonts, the graphics carry THAT brand;
-never invent one they did not give.
+never invent one they did not give. A brand from their profile counts as given: its colours and
+font, with its notes as the tone. The profile does not carry the logo file; use a logo only when
+the user gives one.
 
 - **Where to take it from**: the files they gave first, then their website: the colours and
   `font-family` in its stylesheet and its logo file (often an SVG in the header). Fetch them; a
@@ -308,6 +338,12 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   line that collapses when its field is empty, a state's word painted from a hidden source, a
   second state group beside the lifecycle (a timer), a graphic that ends its own timed state, and
   an action the operator can press in every state.
+<!-- recipe index: one line per file in references/recipes/, at most 15 lines in all (cli/test/skill-recipes.test.mjs) -->
+- **A known kind has a recipe.** Before you build one of the kinds below, read its recipe with
+  `noacg docs recipe <id>`: what its operator needs, including extras to build in unasked and
+  name in one line of your report.
+  - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
+<!-- end of recipe index -->
 
 ## What is fixed and what is yours
 

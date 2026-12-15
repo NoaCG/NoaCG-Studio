@@ -83,7 +83,7 @@ export const agendaType: GraphicType = {
       // Designed FOR this cell: no glass schedule board existed. A frosted running order —
       // sibling of lt08 Frosted Card and ig02 Glass Bars.
       id: 'ig09',
-      name: 'Frost Schedule',
+      name: 'Glass Schedule',
       description: 'A frosted glass running order: a soft heading over time/show rows.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -100,7 +100,7 @@ export const agendaType: GraphicType = {
       // and pairing it up was left as an open design call. A purpose-built sport schedule board
       // sidesteps that ambiguity — sibling of lt06 Split Bar and card02 Slab Card.
       id: 'ig10',
-      name: 'Volt Schedule',
+      name: 'Sport Schedule',
       description: 'A solid sport slab running order: heavy condensed times against show names.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -128,7 +128,7 @@ export const agendaType: GraphicType = {
 export const pollType: GraphicType = {
   id: 'poll',
   name: 'Poll result',
-  description: 'A question and its answers as bars — the vote, the survey, the count.',
+  description: 'A question and its answers as bars — the vote, the survey, the count. Each typed figure is its bar\'s percent, shown at once; a line with no figure is left out.',
   frequency: 13,
   structure: {
     prefix: 'infographic',
@@ -193,7 +193,7 @@ export const pollType: GraphicType = {
       // Designed FOR this cell: no sport poll board existed. A solid slab with square-cut
       // accent bars — sibling of lt06 Split Bar and card02 Slab Card.
       id: 'ig12',
-      name: 'Volt Poll',
+      name: 'Sport Poll',
       description: 'A solid sport slab bar chart: heavy caps labels with square-cut accent fills.',
       styleTag: 'sport',
       palette: paletteById('volt'),

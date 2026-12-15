@@ -16,6 +16,7 @@ import {
   showQuestions,
   stageShowResult,
   setShowWordHidden,
+  setShowQuizRevealed,
   updateShowCueChecked,
   type SheetShowSource,
   type Show,
@@ -32,7 +33,6 @@ import {
   type AudienceRound,
   type AudienceSubmission,
   type AudienceTally,
-  type PresenterPointers,
   type ObservableAudience,
   openRoundOf,
   type RoundTarget,
@@ -52,7 +52,7 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
-import { approvedAnswers, stageAnswerStrip, stageAnswerWall, staleStrips, stepAnswer, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
+import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -67,17 +67,20 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
+  isVoteType,
   makeQuestion,
   moveQuestion,
   questionLocked,
   removeQuestion,
   toLive,
+  voteOptions,
+  type RatingSpec,
   type QuestionType,
   type ShowQuestion,
 } from '../../model/questions';
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
-import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
+import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign, type VoteFit } from '../../control/audiencePickers';
 import { joinCardOf, joinCuesWithName, joinQuestionField } from '../../model/joinCues';
 import {
   chatIntakeFor,
@@ -104,6 +107,7 @@ import {
   resultDestinationOf,
   roundsToFinalise,
   stageResults,
+  voteKind,
   type ResultOutcome,
 } from '../../control/resultStaging';
 import LibMenu from './LibMenu';
@@ -198,6 +202,14 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
 
 /** A result cue's name in the rundown (tests and older cues know it by its prefix). */
 const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
+
+/** What a question's results are (D6): a quiz's by its type, a rating's from the options it goes
+ *  live with (the same test the write, the follow, phones and chat make on the round), and how many
+ *  options a board needs rows for. */
+const voteFitOf = (q: ShowQuestion): VoteFit => {
+  const options = voteOptions(q);
+  return { kind: voteKind(q.type, options), options: options.length };
+};
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
 /** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
@@ -976,6 +988,14 @@ export default function ProductionAudienceWorkspace({
   /** The reading before the latest, and each held cue's last rewrite tried (#3448, `staleStrips`). */
   const lastReading = useRef<readonly AudienceSubmission[] | null>(null);
   const stripTried = useRef(new Map<string, string>());
+  const wallTried = useRef(new Map<string, string>());
+  /** Answers this page is following itself right now: a refresh landing meanwhile leaves them. */
+  const following = useRef(new Set<string>());
+  /** The rounds as last read, the revision each round's cues were last emptied for, and the
+   *  questions this page is clearing itself right now (#3499). */
+  const lastRounds = useRef<readonly AudienceRound[] | null>(null);
+  const clearFollowed = useRef(new Map<string, number>());
+  const clearing = useRef(new Set<string>());
   const [filter, setFilter] = useState<'inbox' | 'approved' | 'shortlist' | 'all'>('inbox');
   /** Which question's messages the list shows: all, none, one question (`q:<id>`) or the
    *  questions no longer in the list. */
@@ -985,17 +1005,6 @@ export default function ProductionAudienceWorkspace({
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewHost = useRef<HTMLDivElement | null>(null);
   const preview = useRef<JoinSurfaceHandle | null>(null);
-  /** What the presenter's own page is showing (`/join?pv=<slug>`), by submission id. */
-  const [presenter, setPresenter] = useState<PresenterPointers>({ current: null, next: null });
-  /** The same pointers, readable SYNCHRONOUSLY. Two presses in one tick - queue a question as
-   *  Next, then immediately move Now onto another - both composed off the rendered value and
-   *  the second overwrote the first, blanking a slot a presenter was already reading. Same
-   *  hazard, same answer, as GraphicControlPage's read-fresh `patch`. */
-  const presenterRef = useRef<PresenterPointers>({ current: null, next: null });
-  const applyPresenter = (next: PresenterPointers) => {
-    presenterRef.current = next;
-    setPresenter(next);
-  };
 
   // ── QUESTIONS (interaction spec, "Question lifecycle") ─────────────────────────────────────
   // The list is the production's (Show.questions); each question's one result is a round with the
@@ -1039,8 +1048,6 @@ export default function ProductionAudienceWorkspace({
    * never happens. A control that does nothing is worse than a control that is not there, so the
    * row is only offered where the production has somewhere to send it.
    */
-  /** Where results go, once chosen (Show.resultTarget, S5), and what could take them. */
-  const resultTarget = rememberedResultTarget(show);
   const canRunLiveFigures = useMemo(
     () => show.graphics.some((g) => pollFieldMap(g.template.fields ?? [])?.live),
     [show.graphics],
@@ -1152,6 +1159,8 @@ export default function ProductionAudienceWorkspace({
     // Another provider (a production just published) starts its readings afresh.
     readRows.current = false;
     lastReading.current = null;
+    lastRounds.current = null;
+    clearFollowed.current.clear();
     const refresh = () => {
       void backend.list().then(
         (list) => {
@@ -1191,15 +1200,6 @@ export default function ProductionAudienceWorkspace({
       preview.current?.refresh();
     };
     refresh();
-    // The pointers belong to the PRODUCTION, so an operator who queued a question, went to
-    // Playout and came back must not find both slots empty while a presenter's tablet is still
-    // showing them.
-    void backend.getState().then(
-      (state) => {
-        if (alive) applyPresenter(state.presenter);
-      },
-      () => {},
-    );
     const off = backend.onChange(refresh);
     return () => {
       alive = false;
@@ -1247,6 +1247,10 @@ export default function ProductionAudienceWorkspace({
   }, [questions, roundOf, rows, tallies, wordTallies]);
   const liveQuestion = liveRound?.questionId ? questions.find((q) => q.id === liveRound.questionId) ?? null : null;
   const selected = questions.find((q) => q.id === selectedId) ?? null;
+  /** What the selected question's results are (D6), and where they go once chosen
+   *  (Show.resultTarget, ratingTarget or quizTarget, S5). */
+  const selectedFit = useMemo<VoteFit>(() => (selected ? voteFitOf(selected) : { kind: 'choice' }), [selected]);
+  const resultTarget = rememberedResultTarget(show, selectedFit.kind, selectedFit.options);
   const selectedRound = selected ? roundOf.get(selected.id) : undefined;
   /** The selected vote's earlier counts, newest first (0127). */
   const earlierCounts = useMemo(
@@ -1264,17 +1268,17 @@ export default function ProductionAudienceWorkspace({
     return !failure;
   };
 
-  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean) => {
+  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec, correct?: number) => {
     const editing = composer?.editing ?? null;
     if (editing) {
       const state = rowStates[editing.id];
       void editList((list) => {
-        const done = editQuestion(list, editing.id, { text, options, allowChange }, state?.locked ?? false);
+        const done = editQuestion(list, editing.id, { text, options, allowChange, rating, correct }, state?.locked ?? false);
         return 'error' in done ? done.error : done.list;
       }, 'The question was not saved').then((ok) => ok && setComposer(null));
       return;
     }
-    const made = makeQuestion(uuid(), type, text, options, allowChange);
+    const made = makeQuestion(uuid(), type, text, options, allowChange, rating, correct);
     if ('error' in made) {
       setNote(made.error);
       return;
@@ -1356,10 +1360,10 @@ export default function ProductionAudienceWorkspace({
     setRunChoice(null);
     try {
       const before = await backend.rounds().catch(() => null);
-      const was = q.type === 'choice' ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
+      const was = isVoteType(q.type) ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
       const tally = was ? await backend.tally(was.id).catch(() => null) : null;
       // Whether to ask is never guessed: a vote whose count cannot be read now does not go live.
-      if (!run && q.type === 'choice' && (!before || (was && !tally))) {
+      if (!run && isVoteType(q.type) && (!before || (was && !tally))) {
         setNote('The question did not go live: its count could not be read. Try again.');
         return;
       }
@@ -1369,7 +1373,17 @@ export default function ProductionAudienceWorkspace({
         setRunChoice({ id: q.id, votes: counted });
         return;
       }
+      // A quiz's reveal is of a closed count: taken back, on every cue too, BEFORE phones vote again,
+      // so no cue taken during the new run can carry the answer (AC-3). Refused, it does not go live.
+      const unrevealed = await takeBackReveal(q);
+      if (unrevealed) {
+        setNote(`The question did not go live: ${unrevealed}`);
+        return;
+      }
       const opened = await backend.goLive(toLive({ ...q, type: q.type }), { newCount: run === 'new' });
+      // A Reveal another tab finished after the take-back above reopens with this count: taken back
+      // again now it is open, so no reveal outlives a Go live.
+      await takeBackReveal(q);
       chatIntakeFor(show.id).liveChanged(); // chat sorts its next line against this question
       setSelectedId(q.id);
       const swept = await finaliseClosed(before, await backend.rounds().catch(() => null), opened.id);
@@ -1418,6 +1432,54 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
+  /** Take a quiz's reveal back on the record as stored, which empties its answer from every cue
+   *  carrying it in the same write (model/quizCues.ts). Null when done or nothing to do. */
+  const takeBackReveal = async (q: ShowQuestion): Promise<string | null> => {
+    if (q.type !== 'quiz') return null;
+    const stored = showQuestions(loadShows().find((x) => x.id === show.id) ?? show).find((x) => x.id === q.id);
+    if (!stored?.revealed) return null;
+    const { shows, error } = setShowQuizRevealed(show.id, q.id, null);
+    setShows(shows);
+    return error ?? (await commitDurableWrites());
+  };
+
+  /**
+   * REVEAL (audience-question-types AC-3): the quiz's closed count is marked revealed, then its
+   * result is staged as "Add results to rundown" stages it, now with the correct option and its
+   * "% right". Only the cue changes: air changes on the operator's Update or Continue. The count is
+   * read again after the write; opened meanwhile (another tab's Go live), the reveal is taken back.
+   */
+  const reveal = async (q: ShowQuestion) => {
+    if (q.type !== 'quiz' || !takeTurn()) return;
+    let revealed: boolean;
+    try {
+      const latest = await latestRoundOf(q);
+      const round = latest?.round;
+      if (!round?.closedAt) {
+        setNote(latest ? 'Stop the question first: the answer is revealed on a closed count.' : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      const { shows, error } = setShowQuizRevealed(show.id, q.id, round.id);
+      setShows(shows);
+      const failure = error ?? (await commitDurableWrites());
+      if (failure) {
+        setNote(`The answer was not revealed: ${failure}`);
+        return;
+      }
+      const again = await latestRoundOf(q);
+      // The same count, still closed and not cleared meanwhile (a Clear moves its revision).
+      if (!again || again.round?.id !== round.id || !again.round.closedAt || again.round.revision !== round.revision) {
+        await takeBackReveal(q);
+        setNote(again ? `“${q.text}” went live meanwhile, so the answer was not revealed.` : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      revealed = true;
+    } finally {
+      endTurn();
+    }
+    if (revealed) await addResults(q);
+  };
+
   const duplicate = (q: ShowQuestion) => {
     const id = uuid();
     void editList((list) => duplicateQuestion(list, q.id, id), 'The copy was not added').then((ok) => {
@@ -1437,12 +1499,16 @@ export default function ProductionAudienceWorkspace({
     setArmedClear(null);
     setBusy(true);
     try {
-      await backend.clearResults(q.id);
+      clearing.current.add(q.id);
+      const cleared = await backend.clearResults(q.id).finally(() => clearing.current.delete(q.id));
+      if (cleared) clearFollowed.current.set(cleared.id, cleared.revision);
+      // Its votes are gone, so a quiz's reveal of them is too (AC-3).
+      const unrevealed = await takeBackReveal(q);
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
-      const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id) : null;
-      setNote(emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
+      const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
+      setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
     } finally {
@@ -1532,6 +1598,83 @@ export default function ProductionAudienceWorkspace({
   };
   const stripQueue = useRef<Promise<unknown>>(Promise.resolve());
 
+  /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
+  const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
+    // From the press on: a refresh the update itself starts leaves this answer to this page.
+    following.current.add(id);
+    try {
+      try {
+        await backend.update(id, p);
+      } catch (err) {
+        setNote(`The message was not changed: ${(err as Error).message}`);
+        return;
+      }
+      await followAnswerNow(id);
+    } finally {
+      following.current.delete(id);
+    }
+  };
+
+  /** The lower thirds holding this answer, and its question's wall, written again from the
+   *  provider's state now. */
+  const followAnswer = async (id: string) => {
+    following.current.add(id);
+    try {
+      await followAnswerNow(id);
+    } finally {
+      following.current.delete(id);
+    }
+  };
+  const followAnswerNow = async (id: string) => {
+    const said = await followStrips(id);
+    // The wall written from this answer's round follows, when the answer was approved (so it could
+    // be on it): written again from that round's approved answers now.
+    const row = rows.find((x) => x.id === id);
+    const questionId = rounds.find((r) => r.id === row?.roundId)?.questionId;
+    const current = loadShows().find((x) => x.id === show.id) ?? show;
+    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId, { keep: (x) => x !== id }));
+    const words = said.filter(Boolean).join(' ');
+    if (words) setNote(words);
+  };
+
+  /** The approved answers' on-air values, in wall order, from a provider reading. */
+  const wallAnswers = (fresh: readonly AudienceSubmission[], roundId: string | undefined) => approvedAnswers(fresh, roundId).map((a) => ({ ...broadcastValues(a), id: a.id }));
+
+  const writeWall = (questionId: string, roundId: string, question: string, answers: Parameters<typeof stageAnswerWall>[1]['answers'], opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
+    stageAnswerWall(
+      show,
+      { questionId, roundId, question, answers, label: wallLabel(question), at: new Date().toISOString(), ...opts },
+      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+    );
+
+  /** Rewrites of a wall run one after another, each reading the answers when its turn comes, so
+   *  two quick rejects cannot land out of order and leave the earlier reading on the cue. */
+  const wallQueue = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Rewrite an existing answer wall cue (never adds one) from the approved answers now, keeping a
+   *  card the operator retyped for an answer that did not change (`wallRewrite`; `before` is the
+   *  reading a wall that records no cards matches its lines against). A card of an answer the
+   *  reading leaves out is kept unless `on.keep` says no (a Clear, the answer being followed).
+   *  When the answers cannot be read, its cards are emptied rather than kept. Resolves to the note, or null. */
+  const rewriteWall = (questionId: string, on: { before?: readonly AudienceSubmission[] | null; keep?: (answerId: string) => boolean } = {}): Promise<string | null> => {
+    const run = async () => {
+      // The round the wall was written from (its receipt), its question as that round asked it.
+      const roundId = wallRoundOf(loadShows().find((x) => x.id === show.id) ?? show, questionId);
+      if (!roundId) return null;
+      const round = rounds.find((r) => r.id === roundId);
+      const fresh = await backend.list().catch(() => null);
+      // The cue as stored now, after the read: a card typed meanwhile is the one kept.
+      const stored = loadShows().find((x) => x.id === show.id) ?? show;
+      const cards = fresh ? wallRewrite(stored, questionId, roundId, fresh, on.before !== undefined ? on.before : lastReading.current, (r) => broadcastValues(r), on.keep) : [];
+      const result = await writeWall(questionId, roundId, round?.question ?? '', cards, { closeOnly: true });
+      if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the answer wall cue was emptied. Add it again once they are readable.';
+      return result.ok && result.kind === 'none' ? null : result.message;
+    };
+    const next = wallQueue.current.then(run, run);
+    wallQueue.current = next.catch(() => null);
+    return next;
+  };
+
   /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
    *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
    *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
@@ -1544,13 +1687,23 @@ export default function ProductionAudienceWorkspace({
     // longer takes messages) says so once rather than on every reading.
     // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
     // new attempt.
-    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), new Set(editTimers.current.keys())).filter((s) => {
+    const typing = new Set([...editTimers.current.keys(), ...following.current]);
+    const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), typing).filter((s) => {
       if (stripTried.current.get(s.questionId) === s.key) return false;
       stripTried.current.set(s.questionId, s.key);
       return true;
     });
-    if (!stale.length) return;
-    void Promise.all(stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`))).then((said) => {
+    // The wall written from the answer's round follows the same way (#3499; `staleWalls`).
+    const walls = staleWalls(current, before, rows, (r) => broadcastValues(r), typing).filter((w) => {
+      if (wallTried.current.get(w.questionId) === w.key) return false;
+      wallTried.current.set(w.questionId, w.key);
+      return true;
+    });
+    if (!stale.length && !walls.length) return;
+    void Promise.all([
+      ...stale.map((s) => rewriteStrip(s.questionId, s.answerId).catch((err: Error) => `The lower third was not written: ${err.message}`)),
+      ...walls.map((w) => rewriteWall(w.questionId, { before }).catch((err: Error) => `The answer wall was not written: ${err.message}`)),
+    ]).then((said) => {
       const words = said.filter(Boolean).join(' ');
       if (words) setNote(words);
     });
@@ -1558,62 +1711,35 @@ export default function ProductionAudienceWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
-  /** After a reject or an anonymise of an answer a lower third holds: that cue follows (#3425). */
-  const answerChanged = async (id: string, p: Parameters<AudienceBackend['update']>[1]) => {
-    try {
-      await backend.update(id, p);
-    } catch (err) {
-      setNote(`The message was not changed: ${(err as Error).message}`);
-      return;
-    }
-    await followAnswer(id);
-  };
-
-  /** The lower thirds holding this answer, and its question's wall, written again from the
-   *  provider's state now. */
-  const followAnswer = async (id: string) => {
-    const said = await followStrips(id);
-    // The wall written from this answer's round follows, when the answer was approved (so it could
-    // be on it): written again from that round's approved answers now.
-    const row = rows.find((x) => x.id === id);
-    const questionId = rounds.find((r) => r.id === row?.roundId)?.questionId;
+  /** A Clear made elsewhere arrives as the round's revision moving on: that question's lower third
+   *  and wall are emptied as this page's own Clear empties them (#3499; `clearedQuestions`). */
+  useEffect(() => {
+    const before = lastRounds.current;
+    lastRounds.current = rounds;
     const current = loadShows().find((x) => x.id === show.id) ?? show;
-    if (row?.status === 'approved' && questionId && row.roundId && wallRoundOf(current, questionId) === row.roundId) said.push(await rewriteWall(questionId));
-    const words = said.filter(Boolean).join(' ');
-    if (words) setNote(words);
-  };
-
-  /** The approved answers' on-air values, in wall order, from a provider reading. */
-  const wallAnswers = (fresh: readonly AudienceSubmission[], roundId: string | undefined) => approvedAnswers(fresh, roundId).map((a) => broadcastValues(a));
-
-  const writeWall = (questionId: string, roundId: string, question: string, answers: ReturnType<typeof wallAnswers>, opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean } = {}) =>
-    stageAnswerWall(
-      show,
-      { questionId, roundId, question, answers, label: wallLabel(question), at: new Date().toISOString(), ...opts },
-      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
-    );
-
-  /** Rewrites of a wall run one after another, each reading the answers when its turn comes, so
-   *  two quick rejects cannot land out of order and leave the earlier reading on the cue. */
-  const wallQueue = useRef<Promise<unknown>>(Promise.resolve());
-
-  /** Rewrite an existing answer wall cue (never adds one) from the approved answers now; when they
-   *  cannot be read, its cards are emptied rather than kept. Resolves to the note, or null. */
-  const rewriteWall = (questionId: string): Promise<string | null> => {
-    const run = async () => {
-      // The round the wall was written from (its receipt), its question as that round asked it.
-      const roundId = wallRoundOf(loadShows().find((x) => x.id === show.id) ?? show, questionId);
-      if (!roundId) return null;
-      const round = rounds.find((r) => r.id === roundId);
-      const fresh = await backend.list().catch(() => null);
-      const result = await writeWall(questionId, roundId, round?.question ?? '', fresh ? wallAnswers(fresh, roundId) : [], { closeOnly: true });
-      if (!fresh && result.ok && result.kind !== 'none') return 'The answers could not be read, so the answer wall cue was emptied. Add it again once they are readable.';
-      return result.ok && result.kind === 'none' ? null : result.message;
-    };
-    const next = wallQueue.current.then(run, run);
-    wallQueue.current = next.catch(() => null);
-    return next;
-  };
+    const due = clearedQuestions(before, rounds).filter((c) => {
+      if (clearing.current.has(c.questionId) || (clearFollowed.current.get(c.roundId) ?? 0) >= c.revision) return false;
+      clearFollowed.current.set(c.roundId, c.revision);
+      return true;
+    });
+    if (!due.length) return;
+    void Promise.all(
+      due.flatMap((c) => {
+        // A lower third holding an answer of another count of the question keeps it.
+        const held = stripAnswerId(current, c.questionId);
+        const heldRound = held ? rows.find((r) => r.id === held)?.roundId : undefined;
+        return [
+          held && (!heldRound || heldRound === c.roundId) ? rewriteStrip(c.questionId, null).catch((err: Error) => `The lower third was not written: ${err.message}`) : null,
+          wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId, { keep: () => false }).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
+        ];
+      }),
+    ).then((said) => {
+      const words = said.filter(Boolean).join(' ');
+      if (words) setNote(words);
+    });
+    // Only a new reading of the rounds runs it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rounds]);
 
   /** "Add answer wall to rundown": every approved answer, one card each. The first press asks
    *  where (the production's answer walls, or the catalog's); the pick is remembered. */
@@ -1793,28 +1919,6 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
-  /**
-   * Point the presenter at a submission, or clear that slot by pressing the same one again.
-   *
-   * The pointers are IDS, so what the presenter reads follows every later edit to the broadcast
-   * version - a copy taken now would go stale in their hand while the operator was still tidying
-   * the wording. Both slots always travel together because 0035 replaces the whole `presenter`
-   * object on write; sending one key would silently blank the other.
-   *
-   * This reaches no rundown and no command log. A presenter holding a question is not the same
-   * event as that question going on air, and the two must stay separable - a producer routinely
-   * queues three questions the show never gets to.
-   */
-  const pointPresenter = (slot: 'current' | 'next', id: string) => {
-    const prev = presenterRef.current;
-    const next: PresenterPointers = { ...prev, [slot]: prev[slot] === id ? null : id };
-    applyPresenter(next);
-    backend.setState({ presenter: next }).catch((err: Error) => {
-      applyPresenter(prev); // springs back rather than lying about what a live tablet shows
-      setNote(`Could not update the presenter view: ${err.message}`);
-    });
-  };
-
   /** The operator's Add results press puts the production's join link into a result cue whose
    *  graphic has a Join link field (a vote board with a QR layer, #3422), read for the join name as
    *  stored when the write runs. Where this page offers no link (unpublished, or a build with no
@@ -1875,7 +1979,10 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+      } else {
+        const fit = voteFitOf(q);
+        adopt = storedSeededCue(show, resultDestinationOf(show, q.id, fit.kind, fit.options)?.graphicId);
+      }
       const round = asked.round;
       // A question this page has seen asked that the provider now reports never asked is a read
       // that came back empty, not a question to prepare at zero.
@@ -1952,7 +2059,7 @@ export default function ProductionAudienceWorkspace({
       setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
       return;
     }
-    const options = q.options ?? [];
+    const options = voteOptions(q);
     const result = await stageResults(
       show,
       {
@@ -2226,7 +2333,9 @@ export default function ProductionAudienceWorkspace({
    *  to choose), or Change. */
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
-  const resultItems = useMemo(() => pickerItems(show, library, 'results'), [show, library]);
+  const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedFit), [show, library, selectedFit]);
+  /** Where the selected question's Add results press would write, as the button names it. */
+  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedFit.kind, selectedFit.options) : null;
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2414,7 +2523,7 @@ export default function ProductionAudienceWorkspace({
               <div className="pd-aud-round-head">
                 <h3 data-testid="question-selected-text">{selected.text}</h3>
                 <span className="hint">
-                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'word' ? 'Word' : 'Open'}
+                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'quiz' ? 'Quiz' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
                   {rowStates[selected.id]?.live ? ' · live on phones' : ''}
                 </span>
               </div>
@@ -2433,10 +2542,10 @@ export default function ProductionAudienceWorkspace({
                   Its words stay as they were asked while it is live or has answers. Duplicate it to change them.
                 </p>
               )}
-              {selected.type === 'choice' && (
+              {isVoteType(selected.type) && (
                 <>
                   <ul className="pd-aud-tally" data-testid="audience-tally">
-                    {(selectedRound?.options ?? selected.options ?? []).map((option, i) => {
+                    {(selectedRound?.options ?? voteOptions(selected)).map((option, i) => {
                       const count = selectedTally?.counts[i] ?? 0;
                       const share = selectedTally && selectedTally.total > 0 ? Math.round((count / selectedTally.total) * 100) : 0;
                       return (
@@ -2445,6 +2554,12 @@ export default function ProductionAudienceWorkspace({
                               column, and an operator still has to be able to tell which is which. */}
                           <span className="pd-aud-tally-label" title={option}>
                             {option}
+                            {/* A quiz's answer, for the operator only: it never goes live (AC-3). */}
+                            {selected.type === 'quiz' && selected.correct === i && (
+                              <span className="pd-aud-correct" data-testid="audience-tally-correct" aria-label="correct">
+                                {'\u00a0✓'}
+                              </span>
+                            )}
                           </span>
                           {/* The bar is a picture of the same number beside it, never instead of it. */}
                           <span className="pd-aud-tally-bar" aria-hidden="true">
@@ -2475,16 +2590,26 @@ export default function ProductionAudienceWorkspace({
                       onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
-                      {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
-                      {noScoresOn(show, resultDestinationOf(show, selected.id)) && (
+                      {selectedDestination ? `Add results to rundown on ${selectedDestination.name}` : 'Add results to rundown'}
+                      {noScoresOn(show, selectedDestination) && (
                         <span className="pd-aud-noscores" data-testid="result-no-scores">
                           No scores
                         </span>
                       )}
                     </button>
-                    {(resultTarget || resultDestinationOf(show, selected.id)) && (
+                    {(resultTarget || selectedDestination) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
                         Change
+                      </button>
+                    )}
+                    {/* A quiz's answer goes to its result cue only by this press, on a closed count. */}
+                    {selected.type === 'quiz' && selectedRound?.closedAt && (
+                      <button
+                        disabled={busy || selected.revealed === selectedRound.id}
+                        onClick={() => void reveal(selected)}
+                        data-testid="audience-quiz-reveal"
+                      >
+                        {selected.revealed === selectedRound.id ? 'Answer revealed' : 'Reveal answer'}
                       </button>
                     )}
                     {/* Rehearsal votes, only where simulating means anything. */}
@@ -2984,8 +3109,8 @@ export default function ProductionAudienceWorkspace({
                   <button onClick={() => void answerChanged(row.id, { status: 'rejected' })} data-testid="audience-reject">
                     ✕ Reject
                   </button>
-                  {/* The rest, one press away, each saying what it does. Pointing the presenter at a
-                      message airs nothing; each pointer is a toggle, so the same press clears it. */}
+                  {/* The rest, one press away, each saying what it does. A message reaches the host
+                      page by being taken, so there is no second way to send it there. */}
                   <span className="lib-menu-host">
                     <button
                       aria-haspopup="menu"
@@ -3007,22 +3132,6 @@ export default function ProductionAudienceWorkspace({
                         data-testid="audience-shortlist"
                       >
                         {row.shortlisted ? '★ Off the shortlist' : '★ Shortlist, keep back for later'}
-                      </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.current === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('current', row.id); }}
-                        data-testid="audience-presenter-now"
-                      >
-                        {presenter.current === row.id ? '🎤 Clear Now, for the presenter view' : '🎤 Now, for the presenter view'}
-                      </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.next === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('next', row.id); }}
-                        data-testid="audience-presenter-next"
-                      >
-                        {presenter.next === row.id ? '⇢ Clear Next, for the presenter view' : '⇢ Next, for the presenter view'}
                       </button>
                       {row.usedAt && target && (
                         <button

@@ -2,20 +2,21 @@
 
 The one core workflow this feature makes reliable, end to end:
 
-1. Choose **Import graphic** from the wizard.
-2. Import a flat design image (e.g. a lower third drawn in Photoshop). Any raster format the
-   browser decodes is accepted — PNG, JPEG, WebP, GIF, AVIF — because everything downstream
+1. Choose **Import graphics** on the wizard's front page.
+2. Drop a flat design image (e.g. a lower third drawn in Photoshop). Any raster format the
+   browser decodes is accepted - PNG, JPEG, WebP, GIF, AVIF - because everything downstream
    works off the decoded pixels, never the container. PNG/WebP are the ones that carry the
    transparency a broadcast overlay usually wants; that is advice, not a restriction.
-3. **Prepare** (optional, skippable): erase baked-in text with the flat-fill engine, and pick
-   the scaling mode — fixed (default) or horizontal 9-slice stretch (both below).
-4. Create: land in the real canvas editor with the **Data tab** open.
-5. Add text / number / image fields there — each is a real SPX DataField AND a real placed
-   layer on the artwork, so every playout system can edit it.
-6. Drag, nudge, and resize the fields on the canvas; restyle them in the Inspector's Style tab.
-7. Animate the whole design (the default in/out) or each layer on its own, from the Inspector.
-8. Preview with sample data.
-9. Export a working SPX / CasparCG template.
+   A layered SVG takes its own walk (Design, Fields, Animation, Finish), and a finished
+   `.html` / `.zip` template goes straight to Finish (both below).
+3. **Prepare** (skippable): erase baked-in text with the flat-fill engine, and pick the scaling
+   mode - fixed (default) or horizontal 9-slice stretch (both below).
+4. **Text**: place the editable fields on the artwork. Each is a real SPX DataField AND a real
+   placed layer, so every playout system can edit it.
+5. **Animation**: choose the in/out motion.
+6. **Finish**: add it to a production, export it, or open it in the editor to restyle and
+   animate layers one by one.
+7. Preview with sample data, and export a working SPX / CasparCG template.
 
 **Success condition:** a user turns an imported lower-third PNG into a working SPX template
 with two editable text fields and selectable in/out animations in under ten minutes.
@@ -117,25 +118,23 @@ var(--scale))` or plain-px idiom) and is **excluded from the keyframe drag entir
 multi-select drag can never write motion keyframes for it. Everything else keeps the keyframe
 drag unchanged, and catalog templates are untouched (their masks carry no wrapper ids).
 
-## The wizard is a SETUP flow, not a second editor (2026-07-18; third step 2026-07-19)
+## The wizard is a SETUP flow, not a second editor
 
-The wizard is three steps — Start → Design → **Prepare** (the erase + scaling sections below) —
-and Create is offered from the Design step onward: a design that needs no preparation goes
-drop → Create, exactly the two-step flow this section originally described.
-Creating builds the imported-design template **bare** (no fields) and lands in the real editor
-with the **Data tab revealed** (`setActivePanel('data')`; the store's `panelRevealNonce` makes
-the reveal fire even though 'data' is the stored default). Everything the wizard's old Text /
-Style / Animation steps did lives in the editor now, once, on the real surfaces:
+The walk is Start -> **Design** -> **Prepare** -> **Text** -> **Animation** -> **Finish**
+(`src/components/wizard/shell/walks.ts`, mode `design`); each step before Finish offers "Skip
+to finish". Text places the fields on the artwork (`components/wizard/import/PlaceFieldsStep`),
+and the draft builds them through the same `addPlacedLine` transform the editor's Data tab uses
+(`components/wizard/import/draft.ts`), so a field placed in either is the same code. Finish's doors are the same three every walk has: add to a
+production, export, or open in the editor. The editor is where per-layer styling and motion
+live, on the real surfaces:
 
-- **Fields** — the Data tab's add (below). The old wizard Text step's per-line X/Y/anchor/font/
-  size/weight/color grid is replaced by the canvas gestures plus the Inspector's Style tab,
-  which offer the same options and more against the SAME rules.
-- **Whole-unit motion** — the default entrance is the Fade design preset; changing it is the
-  Inspector's Animations tab on the Design (box) row, same presets, same generator.
-- **Palette / font as base tokens** — the created template still carries the :root contract
-  (default palette + font, or the project brand via the wizard's "Use current project's colors
-  & font" toggle, offered on the Design step). The Style *panel* edits them post-create; a new
-  line's defaults read them (`var(--text-color)`, `var(--font-heading)`).
+- **Fields** - the Data tab's add (below), plus the canvas gestures and the Inspector's Style
+  tab for position, size, typeface and colour, against the SAME rules as the Text step.
+- **Whole-unit motion** - the Animation step's presets; the editor's Animations tab on the
+  Design (box) row offers the same presets through the same generator.
+- **Palette / font as base tokens** - the created template carries the :root contract (default
+  palette + font, or a saved brand chosen in the wizard footer). The Style panel edits them
+  after Finish; a new line's defaults read them (`var(--text-color)`, `var(--font-heading)`).
 
 A bare design's HTML/CSS carry teaching comments saying where fields will land; `resolveOptions`
 honours an explicitly empty `lines` array for this (absent still falls back to suggestions).
@@ -143,7 +142,7 @@ honours an explicitly empty `lines` array for this (absent still falls back to s
 **One amendment to "bare" (2026-07-19): bare *unless the user erased a region*.** Erasing
 baked-in text is an explicit "editable text goes here", so the erased rectangle seeds the first
 field at create — through the same `addPlacedLine` transform as every other field (see the
-Prepare section below). The fast path (Create from the Design step) stays exactly bare.
+Prepare section below). The fast path (Skip to finish from the Design step) stays exactly bare.
 
 **The box is labelled "Design", not "Panel".** `model/structure.ts` special-cases the
 `imported-design` prefix, so the timeline row, canvas chip, and Inspector all say "Design" —
@@ -566,7 +565,7 @@ editor.
 "I already have this graphic" is the same errand as "I already have this picture", so the
 Import graphic drop zone takes an `.html` or `.zip` as well as artwork and the FILE decides the
 walk (`isTemplateFile` → `importTemplateFile`, both already in `model/importTemplate.ts`; the
-AI step's "Open as code" uses the same parse).
+AI step's "Use it unchanged" uses the same parse).
 
 - It becomes wizard mode **`file`**: a two-stop rail (`Template file` → `Finish`) rather than a
   branch inside design mode, so the rail never shows four steps that cannot apply to it.

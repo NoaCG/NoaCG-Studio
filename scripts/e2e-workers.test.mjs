@@ -4,10 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseWorkers, validateCloudWorkerRequest } from './e2e-workers.mjs';
-import { POLICY } from './jobs-store.mjs';
+import { FLOOR_MIN_MB, POLICY } from './jobs-store.mjs';
 
 // What one targeted spec took out of free memory at each count, worst measured (e2e-workers.mjs).
-const TAKEN_MB = { 2: 2114, 3: 2800, 4: 3900, 6: 4100 };
+const TAKEN_MB = { 1: 1816, 2: 2114, 3: 2800, 4: 3900, 6: 4100 };
 
 test('an explicit E2E_WORKERS always wins, however little memory is free', () => {
   const { workers, reason } = chooseWorkers({ freeMb: 300, override: '8' });
@@ -111,4 +111,12 @@ test('cloud configuration ceiling constrains CI-shaped defaults without changing
     const limits = validateCloudWorkerRequest({ profile: { kind }, args: ['--list'], override: '' });
     assert.equal(Math.min(4, limits.workers ?? Infinity), 4);
   }
+});
+
+test('a browser job admitted at the lowest declarable away floor still leaves a gigabyte free (#3403)', () => {
+  // `npm run jobs -- floor` may lower the away floor to FLOOR_MIN_MB and no further; the ladder
+  // gives one worker there, and its worst measured take must still leave the #855 gigabyte.
+  const { workers } = chooseWorkers({ freeMb: FLOOR_MIN_MB });
+  assert.equal(workers, 1);
+  assert.ok(FLOOR_MIN_MB - TAKEN_MB[workers] >= 1000, `${FLOOR_MIN_MB} MB -> ${workers} worker leaves ${FLOOR_MIN_MB - TAKEN_MB[workers]} MB`);
 });

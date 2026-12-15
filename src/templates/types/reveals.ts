@@ -101,7 +101,7 @@ export const nomineeRevealType: GraphicType = {
     },
     {
       id: 'nm02',
-      name: 'Frost Nominees',
+      name: 'Glass Nominees',
       description: 'Finalists on frosted tiles — the winner rings in the accent.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -119,7 +119,7 @@ export const nomineeRevealType: GraphicType = {
       create: (_type, options) => nm03.create(options),
     },
     {
-      id: 'nm04', name: 'Volt Nominees', description: 'A hard-edged finalist board where the winner takes the accent slab.',
+      id: 'nm04', name: 'Sport Nominees', description: 'A hard-edged finalist board where the winner takes the accent slab.',
       styleTag: 'sport', palette: paletteById('volt'), fontId: 'oswald',
       animationPresets: ['comp-impact', 'comp-cascade', 'comp-rise'],
       // The sport board is drawn around a PLAYER award rather than a play of the tournament,
@@ -243,7 +243,7 @@ export const verdictCardType: GraphicType = {
     },
     {
       id: 'vd04',
-      name: 'Frost Verdict',
+      name: 'Glass Verdict',
       description: 'A frosted ruling card with the verdict held in a softly-ringed medallion.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -348,7 +348,7 @@ export const winnerCardType: GraphicType = {
     },
     {
       id: 'wn03',
-      name: 'Frost Champion',
+      name: 'Glass Champion',
       description: 'The result on one frosted panel — the score arrives on the press.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -448,7 +448,7 @@ export const awardRevealType: GraphicType = {
     },
     {
       id: 'aw02',
-      name: 'Frost Award',
+      name: 'Glass Award',
       description: 'A frosted category plate — the subject blooms out on the press.',
       styleTag: 'glass',
       palette: paletteById('orchid'),

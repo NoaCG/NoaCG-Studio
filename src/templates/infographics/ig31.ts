@@ -1,4 +1,4 @@
-// ig31 'Volt Goal' - the sport goal meter. Its measured entrance is the same count-up/bar
+// ig31 'Sport Goal' - the sport goal meter. Its measured entrance is the same count-up/bar
 // builder as ig22; the fill lives in a hard-edged track rather than being re-choreographed.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const ig31: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig31',
     category: 'infographic',
-    name: 'Volt Goal',
+    name: 'Sport Goal',
     styleTag: 'sport',
     description:
       'A high-impact goal meter with a hard-edged progress lane and oversized running total.',
@@ -25,7 +25,7 @@ export const ig31: TemplateVariant = defineInfographicVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Goal',
+    name: 'Sport Goal',
     description:
       'A hard sport slab with an oversized total, accent percentage, and measured progress bar.',
     uicolor: '1',
@@ -37,7 +37,7 @@ export const ig31: TemplateVariant = defineInfographicVariant(
       // The stage: the width this design holds a full-length value at, so the panel
       // stops re-sizing itself between one piece of content and the next.
       stageWidth: 720,
-      html: `    <!-- Volt Goal: hard slab / total + share / progress track. -->
+      html: `    <!-- Sport Goal: hard slab / total + share / progress track. -->
     <div class="infographic-accent"></div><div class="infographic-box">
       <div class="infographic-kicker" id="f2">CAMPAIGN TOTAL</div>
       <div class="infographic-head"><div class="infographic-figure"><span class="infographic-unit" id="f3">&euro;</span><span class="infographic-value" id="f0">${raisedText}</span></div><span class="infographic-percent" id="infographic-percent"></span></div>

@@ -1,4 +1,4 @@
-// lt15 "Frost Strap" — a GLASS lower third with a real accent element, so the lower-third
+// lt15 "Glass Strap" — a GLASS lower third with a real accent element, so the lower-third
 // graphic type (which requires a .lower-third-accent node and exactly two lines) has a glass
 // design to ship. The catalog's other glass lower thirds cannot fill that cell: lt08 and lt09
 // carry their accent in a keyline or an edge ring, with no accent NODE for a timeline to
@@ -12,7 +12,7 @@ export const lt15: TemplateVariant = defineVariant(
   {
     id: 'lt15',
     category: 'lower-third',
-    name: 'Frost Strap',
+    name: 'Glass Strap',
     styleTag: 'glass',
     description: 'A frosted glass strap led by a soft accent edge — name over a dimmed title.',
     maxLines: 2,
@@ -31,7 +31,7 @@ export const lt15: TemplateVariant = defineVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Frost Strap',
+    name: 'Glass Strap',
     description:
       'The glass lower third with a real accent edge: lt08\'s frosted card, translucent and ' +
       'heavily blurred with a hairline keyline, led by a soft accent-tinted edge that fades ' +
@@ -39,7 +39,7 @@ export const lt15: TemplateVariant = defineVariant(
     uicolor: '3',
   },
   (o) => ({
-    html: `    <!-- Frost Strap: [soft accent edge] | [frosted card with the two lines]. -->
+    html: `    <!-- Glass Strap: [soft accent edge] | [frosted card with the two lines]. -->
     <div class="lower-third-accent"></div>
     <div class="lower-third-box">
 ${lineMasks(o)}

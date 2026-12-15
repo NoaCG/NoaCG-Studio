@@ -122,8 +122,11 @@ export-time reflow, stretching, or cropping.
   the playout host is the controller there.
 - **targets/htmlOverlay.ts** - OBS/vMix browser source: an autoplay block fills fields from baked
   sampleData -> definition defaults, then play(). An auto-out `out` = N ms setting rides
-  along: the block measures the entrance from a paused throwaway timeline and schedules
-  stop() at entrance + delay (the bundled control panel's Stop still works sooner). Receiver
+  along: the block keeps the entrance timeline play() builds (it swaps `buildInTimeline` for a
+  recording wrapper for that one call) and schedules stop() at its length + delay (the bundled
+  control panel's Stop still works sooner). OGraf's Graphic does the same where the export cannot
+  read the entrance. Never build a second copy to measure: that re-ran the template's builders
+  after play(), and on a ticker the copy took over the live marquee (#3534). Receiver
   + controlpanel.html bundled. **Under OBS** (`window.obsstudio` present) the entrance waits for
   `obsSourceActiveChanged` true, and a false calls stop() and finishes that exit at once, so
   every cut to the scene plays it again; OBS sends no event at load, so the page starts from
@@ -305,7 +308,9 @@ export-time reflow, stretching, or cropping.
   SPX starter layout (`<slug>.html`, `css/template.css`, `js/template.js`, `js/gsap.min.js`,
   images/, fonts/ - the editable SOURCES) and a valid OGraf v1 package (`<slug>.ograf.json` +
   `graphic.mjs` - GENERATED, never edited). `addGraphicPackage(root, template, {thumbnail?})`
-  builds the SPX half with `buildStarterInto`, reads the three source files back, and hands the
+  builds the SPX half with `buildStarterInto` on the SPX export's layer (`spxLayerFor`, #1048;
+  the template's own goes into `v_noacg.playout`, which the importer restores while the html
+  still declares the written layer), reads the three source files back, and hands the
   OGraf exporter `lib` paths pointing at the shared `js/` copies (so the package carries ONE
   gsap) plus the `v_noacg` vendor block; `buildGraphicPackage` zips it under `<slug>/`. The
   agent workspace, the bridge's `exportPackage`, and the Import door's round trip all use it.
@@ -315,7 +320,7 @@ export-time reflow, stretching, or cropping.
   field: `gddFor` says the control in GDD for every other one, and `ografSchema.ts` checks each
   GDD type's own rules), per-action `v_noacg {section, destructive}`,
   and at the root `noacgVendorBlock()` = `{format:'noacg-graphic', version:1, type, source
-  {html,css,js}, sourceHash, generator}` when the package ships sources. `thumbnails` is written
+  {html,css,js}, sourceHash, generator, playout?}` when the package ships sources. `thumbnails` is written
   only when the caller supplies a raster (the CLI's settled on-air shot; the in-app export
   ships none). Beside it sits `v_spx`, SPX's own vendor keys (root layer and out mode, each
   property's SPX field type), and the `ograf` target adds `spx-custom-actions.js` to a graphic

@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, scripts/ladder-values.mjs
+// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, scripts/ladder-values.mjs
 //
 // THE FIT LADDER'S RUNGS AND THE STEP'S MIRROR OF THEM, ON EVERY CORPUS FILE, WITHOUT THE WIZARD.
 //
@@ -33,6 +33,10 @@
 //                 drawn size on one line, unreported, and moves nothing
 //   floors        type never goes below 30% of its drawn size, anything below 55% is reported, and
 //                 a squeeze never goes past 70% of the glyphs' own advance and is always reported
+//   overlap       no two bound lines paint over each other unless one of them is reported (#3652):
+//                 a block wraps only into room already drawn, so a long value never covers another
+//                 line on air with no warning. Two lines the designer drew overlapping are left out.
+//                 Asked on the corpus and on the jev-svg development designs
 //
 // Every rule must hold on at least MIN_FILES corpus files, so a corpus or a rule that stops
 // reaching the case it is about fails here rather than passing on nothing. Where the runtime
@@ -40,9 +44,9 @@
 // pull request and never here; the test fails when that list changes.
 //
 // THE MIRROR GATE. The mapping step measures each line's box, alignment and insets on its own
-// render of the artwork (`stageMeasure.ts`: `panelOfEachLine`, `withoutBackplates`, `boxFitOf`),
-// and the runtime measures the same things in the graphic (`svgFitContainer`, `svgAlignOf`,
-// `measureSvgRoom`). The two cannot share code, so this compares them for every bound line of every
+// render of the artwork (`stageMeasure.ts`: `panelOfEachLine`, `boxFitsOf`, and `stageRoom.ts`, the
+// port of the runtime's room), and the runtime measures the same things in the graphic
+// (`svgFitPanel`, `svgAlignOf`, `measureSvgRoom`). The two cannot share code, so this compares them for every bound line of every
 // corpus file, twice: which BOX each side chose, and, on the runtime's box, what each side READS
 // (the box in the line's own units, the alignment, the nudge and the inset on each axis). A
 // disagreement is a finding (docs/work-specs/svg-import-engine/spec.md D10): listed in
@@ -74,87 +78,19 @@ const MIN_FILES = 10;
  *  differences listed in the skip message, not compared - the pass harness's RUNTIME_PINNED rule. */
 const MIRROR_PINNED = process.platform === 'linux';
 /** What the step and the runtime were last recorded disagreeing about (D10). Re-recorded on purpose,
- *  with the reason in the pull request: SVG_FIT_RUNGS_SHOW=1 prints the list as code. Issue #1145. */
+ *  with the reason in the pull request: SVG_FIT_RUNGS_SHOW=1 prints the list as code. Issue #1145.
+ *  Every entry left is a DELIBERATE difference, argued beside it (#2622). */
 const MIRROR_FINDINGS = [
-  'affinity-point-sized-nameplate f0: law: inset y',
-  'effects-css-import-webfont f0: box: the step groups it under no box, the runtime measures it in one',
-  'effects-css-import-webfont f1: box: the step groups it under no box, the runtime measures it in one',
-  'effects-css-import-webfont f1: law: inset y',
-  'effects-external-ref-and-script f0: box: the step groups it under no box, the runtime measures it in one',
-  'effects-external-ref-and-script f1: box: the step groups it under no box, the runtime measures it in one',
-  'effects-external-ref-and-script f1: law: inset y',
-  'effects-figma-masked-reveal f0: law: inset y',
-  'effects-gradient-shadow-lower-third f0: law: inset y',
-  'effects-smil-animated-bug f0: law: inset x (penned by a neighbour)',
-  'effects-symbol-library-ticker f0: law: inset x (penned by a neighbour)',
-  'effects-symbol-library-ticker f1: law: inset x (penned by a neighbour)',
-  'figma-centred-title-card f0: law: inset y',
-  'figma-duplicate-ids-scorebug f0: law: inset x (penned by a neighbour)',
-  'figma-duplicate-ids-scorebug f2: law: inset x (penned by a neighbour)',
-  'figma-embedded-raster-card f0: law: inset y',
-  'figma-frame-export-lower-third f0: law: inset y',
-  'figma-offset-centred-endboard f0: law: inset y',
-  'figma-photo-strap-backplate f0: law: inset y',
-  'geometry-optimized-no-ids f1: law: inset y',
-  'geometry-optimized-no-ids f2: law: inset y',
-  'geometry-percent-viewport-strap f0: law: inset x (penned by a neighbour), inset y',
-  'geometry-percent-viewport-strap f1: law: inset y',
-  'illustrator-embedded-image-card f0: law: inset y',
-  'illustrator-four-team-scoreboard f1: law: inset x, inset y',
-  'illustrator-four-team-scoreboard f2: law: inset y',
-  'illustrator-four-team-scoreboard f3: law: inset x, inset y',
-  'illustrator-four-team-scoreboard f4: law: inset y',
-  'illustrator-four-team-scoreboard f5: law: inset x',
-  'illustrator-four-team-scoreboard f7: law: inset x',
-  'illustrator-internal-css-lower-third f0: law: inset y',
-  'illustrator-kerned-headline f0: box: the step groups it under no box, the runtime measures it in one',
-  'illustrator-kerned-headline f1: box: the step groups it under no box, the runtime measures it in one',
-  'illustrator-live-badge-strap f0: law: inset x (penned by a neighbour)',
-  'illustrator-mixed-outlines f0: law: nudge x, inset x (penned by a neighbour), inset y',
-  'illustrator-owner-quiz-board-rotated f1: law: inset y',
-  'illustrator-owner-quiz-board-rotated f3: law: inset y',
-  'illustrator-owner-quiz-board-rotated f4: law: inset y',
-  'illustrator-question-timer-board f2: law: inset y',
-  'illustrator-quiz-board-multiline f0: law: nudge x, inset y',
-  'illustrator-rotated-sidebar-strip f0: law: inset x, inset y',
-  'illustrator-save-as-foreignobject f0: law: inset y',
-  'illustrator-save-as-quiz-board f0: law: inset x (penned by a neighbour), inset y',
-  'illustrator-scoreboard-lower-third f1: law: inset x (penned by a neighbour)',
-  'illustrator-scoreboard-lower-third f2: law: inset x (penned by a neighbour)',
-  'illustrator-scoreboard-lower-third f3: law: inset x (penned by a neighbour)',
-  'inkscape-flowed-text-card f0: law: inset y',
-  'inkscape-flowed-text-card f1: law: inset y',
-  'inkscape-lower-third-layers f0: law: inset y',
-  'inkscape-millimetre-scorebug f0: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f1: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f2: law: inset x (penned by a neighbour)',
-  'inkscape-millimetre-scorebug f3: law: inset x (penned by a neighbour)',
-  'inkscape-player-number-strap f0: law: inset x (penned by a neighbour)',
-  'inkscape-text-on-path-bumper f1: box: the step groups it under no box, the runtime measures it in one',
-  'logo-square-badge f0: law: inset y',
-  'logo-tall-crest f0: law: inset x (penned by a neighbour)',
-  'logo-tall-crest f1: law: inset x (penned by a neighbour)',
-  'logo-transparent-ground f0: law: inset x (penned by a neighbour)',
-  'nested-svg-sub-artboard f0: box: the step groups it under no box, the runtime measures it in one',
-  'nested-svg-sub-artboard f1: box: the step groups it under no box, the runtime measures it in one',
-  'nested-svg-sub-artboard f1: law: inset y',
-  'no-viewbox-px-and-pt f0: law: inset y',
-  'no-viewbox-px-and-pt f2: law: inset y',
-  'origin-shifted-quiz-board f0: box: the step groups it under no box, the runtime measures it in one',
-  'student-illustrator-scoreboard f0: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f1: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f2: law: inset x (penned by a neighbour)',
-  'student-illustrator-scoreboard f3: law: inset x (penned by a neighbour)',
-  'ticker-strip-3840 f1: box: the step groups it under no box, the runtime measures it in one',
-  'ticker-strip-3840 f1: law: inset x (penned by a neighbour)',
-  'ticker-strip-3840 f2: box: the step groups it under no box, the runtime measures it in one',
-  'ticker-strip-3840 f2: law: inset x (penned by a neighbour)',
+  // A stroked CIRCLE holds this subtitle, and the runtime measures in any drawn shape. The step's
+  // boxes are the importer's shape inventory (assets/svgImport.ts), which offers rects, paths and
+  // polygons only, so the step falls back to the backplate. Widening that inventory changes the
+  // box picker and the growth offers on every file, so it is its own change. The law agrees: on
+  // the runtime's circle the step reads the same room.
+  'inkscape-text-on-path-bumper f1: box: the step and the runtime choose different boxes',
 ];
-const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors'];
-/** The corpus files on which the runtime breaks a rung today (D10), by rung: room #1144. */
-const RUNG_FINDINGS = {
-  room: ['illustrator-rotated-sidebar-strip'],
-};
+const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors', 'overlap'];
+/** The corpus files on which the runtime breaks a rung today (D10), by rung. */
+const RUNG_FINDINGS = {};
 
 const SPECS = [
   ['assets/svgImport.ts', 'NOACG_SVG'],
@@ -172,6 +108,19 @@ const corpus = readdirSync(CORPUS)
     refuses: JSON.parse(readFileSync(`${CORPUS}${f.replace(/\.svg$/, '.expect.json')}`, 'utf8')).expect?.accepted === false,
   }))
   .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+/** The jev-svg development designs (scripts/jev-svg-baseline.test.mjs), run for the overlap rung:
+ *  real exports with stacks, scores and credits the corpus does not draw. */
+const JEV = root('e2e/fixtures/jev-svg/');
+const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
+  .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
+/** The jev designs on which a rung asked of them breaks today, by rung. */
+const JEV_RUNG_FINDINGS = {
+  // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
+  overlap: ['jev/credits-3'],
+};
+/** The rungs asked of the jev designs. */
+const JEV_RULES = ['overlap'];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
 // The token values are read from the files that declare them, and the page checks that every
@@ -201,7 +150,7 @@ const CODE = { fit: filled('svgFit.js'), growth: filled('svgGrowth.js'), shapes:
 /** Runs in the browser: one corpus file built as the wizard builds it, the step's mirror measured
  *  on the step's own stage, then the runtime loaded alone over the bound artwork and every rung
  *  driven and checked. Returns the observations; the assertions are made in Node. */
-const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
+const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [] }) => {
   const code = window.__RUNG_CODE;               // the filled runtime, sent once (below)
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_STAGE: S, NOACG_IMPORTED: B, NOACG_FONTS: FONTS } = window;
   let svg;
@@ -215,8 +164,10 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
   const inter = FONTS.fontById('inter').file;
   const face = (family, file) =>
     `@font-face{font-family:"${family}";src:url("${origin}/fonts/${file}") format("woff2");font-weight:100 900;}`;
-  const stageFaces = draft.svgFonts.map((f) => face(f.family, f.fontId ? FONTS.fontById(f.fontId).file : inter)).join('\n');
+  // A family nothing resolves is drawn in Inter on both sides, so the two renders agree on it.
   const unresolvedFaces = draft.svgFonts.filter((f) => !f.fontId).map((f) => face(f.family, inter)).join('\n');
+  // The step's stage declares the faces the template ships (`stageFontCss`), pinned weights included.
+  const stageFaces = `${S.stageFontCss(draft.svgFonts, `${origin}/fonts/`)}\n${unresolvedFaces}`;
 
   // ── THE STEP'S STAGE, as `MapSvgFieldsStep.tsx` renders and reads it (and as the pass harness
   // does): text outside the frame taken off, the growth default its effect proposes.
@@ -242,19 +193,40 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
   if (draft.svgFields.some((f) => f.on && outside.has(f.candidateId))) {
     draft.svgFields = draft.svgFields.map((f) => (outside.has(f.candidateId) ? { ...f, on: false, whenOff: 'keep' } : f));
   }
+  // A DECLARED RUN: every line sent where the grid would send it, so the runtime aligns it by the
+  // author's answer (`svgSaidAlign`) and the step is asked with the same answer.
+  // AN UNTICKED RUN: rows switched off and kept as artwork, so they bound the bound lines as
+  // drawn things and are never lines of their own (the runtime walks only `svgFitNodes`).
+  if (untick.length) {
+    draft.svgFields = draft.svgFields.map((f, i) => (untick.includes(i) ? { ...f, on: false, whenOff: 'keep' } : f));
+  }
+  if (declare) {
+    draft.svgFields = draft.svgFields.map((f) => (f.on ? { ...f, align: { h: declare.h, v: declare.v }, ...(declare.nudge ? { keepNudge: true } : {}) } : f));
+  }
+  const said = declare
+    ? Object.fromEntries(draft.svgFields.filter((f) => f.on).map((f) => [f.candidateId, { h: declare.h, v: declare.v, ...(declare.nudge ? { nudge: true } : {}) }]))
+    : {};
   const onIds = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
   const banner = S.proposeBannerGrowth(stage, dsvg, onIds);
   const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
   const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
   draft.svgStretch = grows ? { on: true, shapeId: banner, axis: 'xy' } : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
 
-  // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitOf` reads in
+  // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitsOf` reads in
   // it, exactly as the step's layout effect asks (every text row, ticked or not, for the grouping).
   const allMarkerIds = [
     ...draft.svgFields.map((f) => f.candidateId),
     ...draft.svgOutlines.filter((f) => f.box).map((f) => f.candidateId),
   ];
-  const grouped = S.withoutBackplates(stage, S.panelOfEachLine(stage, dsvg, allMarkerIds));
+  // The box the step measures a line's room in is its HOLDER, a full-frame backplate included,
+  // because that is the box the runtime measures in. The checklist GROUPS by the holder less
+  // the backplate (`withoutBackplates`): a deliberate difference of headings, not of room - a
+  // backplate is a heading over every row rather than a grouping of any - so it is not compared.
+  const grouped = S.panelOfEachLine(stage, dsvg, allMarkerIds);
+  const boundIds = [
+    ...draft.svgFields.filter((f) => f.on).map((f) => f.candidateId),
+    ...draft.svgOutlines.filter((f) => f.on && f.box).map((f) => f.candidateId),
+  ];
   const SHAPES = 'rect, path, polygon, ellipse, circle';
   const stageShapes = [...stage.querySelector('svg').querySelectorAll(SHAPES)];
   const shapeIndex = (el) => (el ? stageShapes.indexOf(el) : -1);
@@ -263,18 +235,32 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     box: { x: fit.box.x, y: fit.box.y, w: fit.box.width, h: fit.box.height },
     h: fit.drawn.h, v: fit.drawn.v, nudgeX: fit.nudge.x, nudgeY: fit.nudge.y, insetX: fit.insetX, insetY: fit.insetY, type: fit.type,
   };
-  // The runtime's own box is offered to `boxFitOf` under a marker of its own, which is how the
-  // step names a box: the law is then compared on one box, whichever box each side would choose.
-  const stepOn = (lineId, shapeIdx) => {
-    const el = stageShapes[shapeIdx];
-    if (!el) return null;
-    const was = el.getAttribute('data-noacg-candidate');
-    el.setAttribute('data-noacg-candidate', '__mirror__');
+  // The runtime's own box is offered to `boxFitsOf` under its marker, or a marker of its own,
+  // which is how the step names a box: the law is then compared on one box, whichever box each
+  // side would choose. Every line at once, as the step measures them, so two lines facing each
+  // other share their gap here as they do there.
+  const stepOn = (lineToShape) => {
+    const temp = [];
+    const pairs = [];
+    for (const [lineId, shapeIdx] of lineToShape) {
+      const el = stageShapes[shapeIdx];
+      if (!el) continue;
+      let id = el.getAttribute('data-noacg-candidate');
+      if (id == null) {
+        id = `__mirror_${shapeIdx}__`;
+        el.setAttribute('data-noacg-candidate', id);
+        temp.push(el);
+      }
+      pairs.push([lineId, id]);
+    }
+    // The step measures every row with a holder, ticked or not (MapSvgFieldsStep), so an
+    // unticked row is handed over too, in its own holder.
+    for (const f of draft.svgFields) if (!f.on && grouped[f.candidateId]) pairs.push([f.candidateId, grouped[f.candidateId]]);
     try {
-      return fitWords(S.boxFitOf(stage, lineId, '__mirror__'));
+      const fits = S.boxFitsOf(stage, pairs, boundIds, { said });
+      return Object.fromEntries(Object.entries(fits).map(([k, v]) => [k, fitWords(v)]));
     } finally {
-      if (was == null) el.removeAttribute('data-noacg-candidate');
-      else el.setAttribute('data-noacg-candidate', was);
+      for (const el of temp) el.removeAttribute('data-noacg-candidate');
     }
   };
   const options = D.svgDesignOptions(draft);
@@ -387,10 +373,12 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
       else if (align.h === 'end') insetX = (align.anchor != null ? align.anchor : own.x + own.width) - b.left - W;
       else insetX = b.right - (align.anchor != null ? align.anchor : own.x) - W;
       const band = align.band || { top: b.top, bottom: b.bottom, cy: b.cy };
-      if (align.v === 'middle') {
+      // A block held under another line of its stack grows downward, as a top one does (#3641).
+      const v = room.held ? 'top' : align.v;
+      if (v === 'middle') {
         const mid = align.boxCy != null ? align.boxCy : band.cy;
         insetY = Math.min(mid - band.top, band.bottom - mid) - room.height / 2;
-      } else if (align.v === 'bottom') insetY = room.top + own.height - room.height - band.top;
+      } else if (v === 'bottom') insetY = room.top + own.height - room.height - band.top;
       else insetY = band.bottom - (room.top + room.height);
       insetX = Math.max(0, insetX);
       insetY = Math.max(0, insetY);
@@ -410,10 +398,16 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
         insetX,
         insetY,
       },
-      // The step's law on the runtime's own box.
-      stepLaw: shapeIdx >= 0 && sameShapes ? stepOn(stepSide[el.id]?.candidateId, shapeIdx) : null,
+      stepLaw: null,
     };
   }
+  // The step's law on the runtime's own box, for every line the runtime measured in a shape.
+  const lawOn = [];
+  for (const [id, side] of Object.entries(runtimeSide)) {
+    if (side.measured && side.boxIndex >= 0 && sameShapes && stepSide[id]) lawOn.push([stepSide[id].candidateId, side.boxIndex, id]);
+  }
+  const stepLaws = stepOn(lawOn.map(([c, i]) => [c, i]));
+  for (const [c, , id] of lawOn) runtimeSide[id].stepLaw = stepLaws[c] ?? null;
   // THE NEIGHBOUR THAT PENS EACH LINE, read off the artwork at rest by this test alone: the nearest
   // thing drawn inside the line's box, on the line's own rows, to its right - and for a line
   // centred or anchored at its end, which grows leftwards, the nearest to its left too. Not the box
@@ -558,6 +552,45 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
       }
     }
   };
+  // OVERLAP: no two bound lines paint over each other unless one is reported. Each line's painted
+  // block is its own box mapped to the screen, a turned or tilted one as the quadrilateral it is
+  // (never its screen rectangle, which covers a triangle either side of a tilted line), so a block
+  // that wrapped is read whole; a pair drawn overlapping at rest is the design.
+  const quad = (el) => {
+    const b = el.getBBox();
+    const m = el.getScreenCTM();
+    return [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]]
+      .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  };
+  /** How deep two convex quadrilaterals overlap on the axis they overlap least on (0: apart). */
+  const depth = (p, q) => {
+    let least = Infinity;
+    for (const poly of [p, q]) for (let i = 0; i < 4; i++) {
+      const [x1, y1] = poly[i];
+      const [x2, y2] = poly[(i + 1) % 4];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (!(len > 0)) continue;
+      const n = [-(y2 - y1) / len, (x2 - x1) / len];
+      const proj = (pts) => pts.map(([x, y]) => x * n[0] + y * n[1]);
+      const a = proj(p);
+      const c = proj(q);
+      least = Math.min(least, Math.min(Math.max(...a), Math.max(...c)) - Math.max(Math.min(...a), Math.min(...c)));
+    }
+    return Math.max(0, least);
+  };
+  const laidOut = drawnNodes.filter((el) => restRects[el.id] && restRects[el.id].width > 0);
+  const restQuads = Object.fromEntries(laidOut.map((el) => [el.id, quad(el)]));
+  const overlaps = (key) => {
+    for (let i = 0; i < laidOut.length; i++) for (let j = i + 1; j < laidOut.length; j++) {
+      const a = laidOut[i];
+      const b = laidOut[j];
+      if (depth(restQuads[a.id], restQuads[b.id]) > 1) continue;
+      exercised.overlap = true;
+      if (w.svgFitOver[a.id] || w.svgFitOver[b.id] || !w.svgFitLaidOut(a) || !w.svgFitLaidOut(b)) continue;
+      const d = depth(quad(a), quad(b));
+      if (d > 1) say('overlap', `${key}: ${a.id} and ${b.id} paint over each other (${r2(d)} px deep), neither reported`);
+    }
+  };
   const values = Object.entries(ladder);
   for (const [key, value] of values) {
     // Does the value fit the room at the drawn size, as one line? And would it cross a neighbour?
@@ -624,6 +657,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     }
 
     sideways(key, drawnNodes, reaching);
+    overlaps(key);
 
     // SNAP: a centred line stays on its box's middle, sideways and down.
     for (const el of drawnNodes) {
@@ -715,7 +749,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     const reaching = { [el.id]: reachesPen(el, atDrawnSize(el, value).width) };
     el.textContent = value;
     w.fitSvgText();
-    sideways(`just past (${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}...` : value)})`, [el], reaching);
+    const justPast = `just past (${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}...` : value)})`;
+    sideways(justPast, [el], reaching);
+    overlaps(justPast);
   }
 
   // Back to the drawn values: the artwork comes back to the design (svgLayoutRest).
@@ -732,6 +768,61 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
 
 const started = Date.now();
 const fontBytes = new Map();
+/** THE DECLARED RUNS. No corpus file declares an alignment, so the grid's road (`svgSaidAlign`:
+ *  a landmark anchor, a kept nudge, a line sent to an edge it was not drawn against) is driven
+ *  here on files with plates, names over roles, neighbours and a block, each line sent somewhere
+ *  it was not drawn. */
+const DECLARED_FILES = [
+  'effects-gradient-shadow-lower-third',
+  'student-illustrator-scoreboard',
+  'illustrator-quiz-board-multiline',
+  'figma-centred-title-card',
+  'illustrator-four-team-scoreboard',
+];
+const DECLARATIONS = [
+  { h: 'middle', v: 'bottom' },
+  { h: 'end', v: 'top', nudge: true },
+  { h: 'start', v: 'middle' },
+];
+/** THE UNTICKED RUNS: a ticker's end-anchored source switched off and kept as artwork, beside the
+ *  story that grows towards it. The two share their gap only while both are bound lines; kept as
+ *  artwork, the source pens the story as any drawn thing does. Indexes are the import's text rows. */
+const UNTICKED_RUNS = [
+  { file: 'effects-symbol-library-ticker', untick: [1] },
+  { file: 'ticker-strip-3840', untick: [2] },
+];
+/** A BOUND LINE SCALED BY ITS OWN TRANSFORM, beside a panel that grows (#3698 review). The width
+ *  the fit measures is in the line's own units, so the drawn extent the growth reads for it
+ *  (`svgDrawnRect`) has to scale by the line's own transform as well as its parent's, or a
+ *  follower drawn at scale(2) counts as half its width and the cap lets the panel push it past
+ *  the margin. Asked on a blank page: the runtime alone, one plate, one line holding the value it
+ *  was drawn with, where the drawn reading and the painted one are the same width. */
+const SCALED = async ({ prefix }) => {
+  const code = window.__RUNG_CODE;
+  document.getElementById('scaled')?.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'scaled';
+  frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;';
+  await new Promise((resolve) => {
+    frame.onload = resolve;
+    frame.srcdoc = `<!doctype html><html><body style="margin:0"><svg class="${prefix}-art" width="1920" height="1080" viewBox="0 0 1920 1080">
+<rect x="100" y="800" width="600" height="120" fill="#234" data-noacg-el="g0"/>
+<text id="f0" x="400" y="870" font-family="sans-serif" font-size="30" text-anchor="middle" transform="translate(500 0) scale(2) translate(-250 -435)">LIVE</text>
+</svg></body></html>`;
+    document.body.appendChild(frame);
+  });
+  const w = frame.contentWindow;
+  w.eval(code.fit);
+  w.eval('var NOACG_LAYOUT = { version: 1, rules: [{ el: "g0", axis: "x", safe: 0.04 }] };');
+  w.eval(code.shapes);
+  w.eval(code.growth);
+  w.svgRestAndMeasure();
+  const el = w.document.getElementById('f0');
+  return { painted: el.getBoundingClientRect().width, drawn: w.svgDrawnRect(el, false).width, measured: !!w.svgFitAlign.f0 };
+};
+let scaled = null;
+const declaredRaws = {};
+const jevRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -748,6 +839,24 @@ const raws = await withBundledPage(SPECS, async (page) => {
   for (const file of corpus) {
     out[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of jev) {
+    jevRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
+    for (const declare of DECLARATIONS) {
+      declaredRaws[`${file.name} ${declare.h} ${declare.v}${declare.nudge ? ' nudge' : ''}`] = await page
+        .evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, declare })
+        .catch((e) => { throw new Error(`${file.name} declared: ${e.message}`); });
+    }
+  }
+  scaled = await page.evaluate(SCALED, { prefix: TOKENS.PREFIX });
+  for (const { file: name, untick } of UNTICKED_RUNS) {
+    const file = corpus.find((f) => f.name === name);
+    declaredRaws[`${name} untick ${untick.join(',')}`] = await page
+      .evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, untick })
+      .catch((e) => { throw new Error(`${name} unticked: ${e.message}`); });
   }
   return out;
 });
@@ -828,6 +937,11 @@ console.log(`[svg-fit-rungs] ${mirror.length} mirror findings:\n  ${mirror.join(
 console.log(`[svg-fit-rungs] the numbers behind the law findings, step -> runtime:\n  ${mirrorDetail.join('\n  ')}`);
 if (process.env.SVG_FIT_RUNGS_SHOW === '1') console.log(`const MIRROR_FINDINGS = ${JSON.stringify(mirror, null, 2)};`);
 
+test('a bound line scaled by its own transform is read at the width it paints', () => {
+  assert.ok(scaled.measured, 'the scaled line was not measured');
+  assert.ok(Math.abs(scaled.drawn - scaled.painted) <= 1, `drawn ${scaled.drawn} px, painted ${scaled.painted} px`);
+});
+
 test('the corpus is every file with a sidecar, and each built file runs the runtime it ships', () => {
   assert.ok(corpus.length >= 49, `only ${corpus.length} corpus files`);
   const notShipped = accepted.filter((f) => !Object.values(raws[f.name].shipped).every(Boolean)).map((f) => f.name);
@@ -855,6 +969,18 @@ for (const rule of RULES) {
   });
 }
 
+for (const rule of JEV_RULES) {
+  test(`rung "${rule}" holds on every jev-svg design but its recorded findings`, () => {
+    const built = jev.filter((f) => !jevRaws[f.name].refused);
+    const reached = built.filter((f) => jevRaws[f.name].exercised[rule]).map((f) => f.name);
+    const brokenOn = built.filter((f) => jevRaws[f.name].rules[rule].length).map((f) => f.name);
+    const said = built.flatMap((f) => jevRaws[f.name].rules[rule].map((s) => `${f.name}: ${s}`));
+    console.log(`[svg-fit-rungs] jev ${rule}: holds on ${reached.length - brokenOn.length} of the ${reached.length} designs it reaches${said.length ? `; broken:\n  ${said.join('\n  ')}` : ''}`);
+    assert.deepEqual(brokenOn, JEV_RUNG_FINDINGS[rule] ?? [], `the jev designs the "${rule}" rung breaks on are not the recorded ones:\n  ${said.join('\n  ')}`);
+    assert.ok(reached.length >= MIN_FILES, `the "${rule}" rung reaches only ${reached.length} jev designs`);
+  });
+}
+
 test('the mirror gate covers every bound line', () => {
   assert.ok(mirrorLines > 0, 'no bound line was mirrored');
   // Every line the runtime fits in the artwork has the step's answer beside it.
@@ -873,3 +999,28 @@ test('the mirror\'s findings are the recorded ones', {
   assert.deepEqual(mirror, MIRROR_FINDINGS, `the mirror moved:\n  ${mirrorMoved.join('\n  ')}`);
 });
 
+
+// THE DECLARED RUNS, compared on the ROOM alone (the two insets). The step's alignment words and
+// nudge stay the DRAWING's own on purpose: they are what the grid shows as "read from your
+// drawing" and the offset the nudge checkbox hands back, offered only while the alignment is the
+// drawn one (`nudgeOffered`). The runtime's are the declared anchor's.
+const declaredFindings = [];
+let declaredLines = 0;
+for (const [run, raw] of Object.entries(declaredRaws)) {
+  if (raw.refused) continue;
+  for (const id of raw.lines) {
+    if (raw.notCompared[id]) continue;
+    const m = mirrorOf(raw.stepSide[id], raw.runtimeSide[id]);
+    if (!m.measured) continue;
+    declaredLines++;
+    const law = m.law.filter((w) => w.startsWith('inset') || w.startsWith('box'));
+    if (law.length) declaredFindings.push(`${run} ${id}: ${law.join(', ')} (${m.detail.join('; ')})`);
+  }
+}
+console.log(`[svg-fit-rungs] declared: ${declaredLines} lines over ${Object.keys(declaredRaws).length} runs, ${declaredFindings.length} findings${declaredFindings.length ? `:\n  ${declaredFindings.join('\n  ')}` : ''}`);
+test('on a line whose alignment the author declared, the step reads the room the runtime airs', {
+  skip: MIRROR_PINNED ? false : `not compared on ${process.platform}: the record is Linux's (CI)`,
+}, () => {
+  assert.ok(declaredLines >= 30, `only ${declaredLines} declared lines compared`);
+  assert.deepEqual(declaredFindings, []);
+});

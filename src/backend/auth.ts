@@ -154,35 +154,90 @@ export async function getSignedInUserId(): Promise<string | null> {
   return session && (!session.expires_at || session.expires_at * 1000 > Date.now()) ? session.user.id : null;
 }
 
-/**
- * Subscribe to auth state. Calls back once with the initial state (after reading the stored
- * session / completing an OAuth redirect), then on every change. Returns an unsubscribe fn. With
- * no backend it reports 'signed-in' so a misconfigured gate can never trap the user.
- */
-export function subscribeAuth(cb: (state: AuthState) => void): () => void {
-  let unsub = () => {};
-  let cancelled = false;
+// ONE sign-in state for the whole page (#3608). Every consumer reads this store, so the page asks
+// for the session once and every part of the screen changes at the same moment. Before it, each
+// `useAuthState` call read the session itself, and a signed-in person could see "Not signed in"
+// in one place while another already showed their name. The Supabase listener stays for the
+// page's life, and so does the state it reports; nothing per account belongs here.
+let current: AuthState = { status: 'loading', user: null };
+const listeners = new Set<(state: AuthState) => void>();
+let started = false;
+const AUTH_RETRY_MS = 5000;
+
+function fromSession(session: { user: User; expires_at?: number } | null): AuthState {
+  return session
+    ? { status: 'signed-in', user: session.user, expiresAt: session.expires_at ? session.expires_at * 1000 : undefined }
+    : { status: 'signed-out', user: null };
+}
+
+function emit(state: AuthState): void {
+  current = state;
+  for (const listener of [...listeners]) {
+    // One failing listener must not leave the ones after it showing the old state.
+    try {
+      listener(state);
+    } catch (e) {
+      queueMicrotask(() => { throw e; });
+    }
+  }
+}
+
+function startAuthStore(): void {
+  if (started) return;
+  started = true;
   void (async () => {
-    const sb = await getSupabase();
-    if (cancelled) return;
+    let sb: Awaited<ReturnType<typeof getSupabase>>;
+    try {
+      sb = await getSupabase();
+    } catch (e) {
+      // getSupabase drops a failed chunk load so a later call retries; the store asks again
+      // while anyone is listening, so consumers mounted at boot do not stay 'loading'.
+      console.warn('[auth] could not load the sign-in client; retrying', e);
+      started = false;
+      setTimeout(() => { if (listeners.size) startAuthStore(); }, AUTH_RETRY_MS);
+      return;
+    }
     if (!sb) {
-      cb({ status: 'signed-in', user: null });
+      emit({ status: 'signed-in', user: null });
       return;
     }
     let changed = false;
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
-      if (cancelled) return;
+    sb.auth.onAuthStateChange((_event, session) => {
       changed = true;
-      cb(session ? { status: 'signed-in', user: session.user, expiresAt: session.expires_at ? session.expires_at * 1000 : undefined } : { status: 'signed-out', user: null });
+      emit(fromSession(session));
     });
-    unsub = () => sub.subscription.unsubscribe();
     const session = await readSessionBounded(sb);
-    if (cancelled || changed) return;
-    cb(session ? { status: 'signed-in', user: session.user, expiresAt: session.expires_at ? session.expires_at * 1000 : undefined } : { status: 'signed-out', user: null });
+    if (!changed) emit(fromSession(session));
   })();
+}
+
+/** The page's current sign-in state; the same object until it changes. */
+export function getAuthSnapshot(): AuthState {
+  return current;
+}
+
+/** Register for changes without being called with the current state (useSyncExternalStore). */
+export function watchAuth(onChange: () => void): () => void {
+  listeners.add(onChange);
+  startAuthStore();
   return () => {
-    cancelled = true;
-    unsub();
+    listeners.delete(onChange);
+  };
+}
+
+/**
+ * Subscribe to auth state. Calls back with the state once it is known, then on every change; never
+ * with 'loading'. When the state is already known the first call happens synchronously, inside
+ * this call, so a callback must not use the returned unsubscribe fn on that first call. Returns an unsubscribe fn. With no backend it
+ * reports 'signed-in' so a misconfigured gate can never trap the user.
+ */
+export function subscribeAuth(cb: (state: AuthState) => void): () => void {
+  const listener = (state: AuthState) => cb(state); // its own entry, even for a reused cb
+  listeners.add(listener);
+  startAuthStore();
+  if (current.status !== 'loading') cb(current);
+  return () => {
+    listeners.delete(listener);
   };
 }
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { approvedAnswers, staleStrips, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
+const { approvedAnswers, clearedQuestions, staleStrips, staleWalls, wallRewrite, stageAnswerStrip, stageAnswerWall, stepAnswer, stripAnswerId, stripDestinationOf, stripKey, stripValues, wallDestinationOf, wallFields, wallKey, wallLines, wallRoundOf, WALL_MAX, ANSWER_WALLS } = await import('../src/control/answerStaging.ts');
 const { messageFields } = await import('../src/control/messageStaging.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
 const { wordCloudFields } = await import('../src/model/wordCloud.ts');
@@ -289,4 +289,171 @@ test('staleStrips: the key changes when the answer is staged on the cue again', 
   assert.notEqual(second.key, first.key); // shown again, then rejected again: tried again
   const [named] = staleStrips(staged('t1'), [sub()], [sub({ anonymize: true })], air);
   assert.notEqual(named.key, first.key);
+});
+
+// The answer wall's half (#3499): a reject, anonymise or rewording made elsewhere rewrites the wall
+// written from that answer's round, judged by what the wall shows; a clear is the revision moving on.
+test('staleWalls: a refreshed reading rewrites a wall only for a card it shows that is no longer approved or no longer right', () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const wall = (cards, round = 'r1') => ({
+    cues: [{ id: 'c9', sourceId: 'g2', label: 'Answers: Q', values: { h: 'Q', w: cards }, stagedFrom: { candidateId: `q1#wall@${round}`, fields: ['h', 'w'], at: '1' } }],
+    resultCues: { 'q1#wall': 'c9' },
+  });
+  const show = wall('Hello | Ana\nOther | Ben');
+  const ids = (out) => out.map((w) => w.questionId);
+
+  assert.deepEqual(staleWalls(show, [sub()], [sub()], air), []);
+  // Rejected or back to waiting while its card is on the wall: rewritten, the first reading too.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(show, null, [sub({ status: 'rejected' })], air)), ['q1']);
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'new' })], air)), ['q1']);
+  // Rejected and reworded at once: its old card is still found.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ status: 'rejected', broadcastBody: 'Changed' })], air)), ['q1']);
+  // Missing from the reading (capped at a page): left alone.
+  assert.deepEqual(staleWalls(show, [sub()], [], air), []);
+  // Anonymised while its card carries the real name: rewritten; already anonymous: not again.
+  assert.deepEqual(ids(staleWalls(show, null, [sub({ anonymize: true })], air)), ['q1']);
+  assert.deepEqual(staleWalls(wall('Hello | Anonymous'), null, [sub({ anonymize: true })], air), []);
+  // Reworded since the last reading: rewritten; the wall already showing it: not twice.
+  assert.deepEqual(ids(staleWalls(show, [sub()], [sub({ broadcastBody: 'Hello there' })], air)), ['q1']);
+  assert.deepEqual(staleWalls(wall('Hello there | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
+  // A wall that records no cards cannot tell whose a retyped card is: a refresh leaves it.
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ status: 'rejected' })], air), []);
+  assert.deepEqual(staleWalls(wall('Hello, tidied | Ana'), [sub()], [sub({ broadcastBody: 'Hello there' })], air), []);
+  // An answer of another round, one being typed here, and a reject never on the wall: left alone.
+  assert.deepEqual(staleWalls(wall('Hello | Ana', 'r0'), [sub()], [sub({ status: 'rejected' })], air), []);
+  assert.deepEqual(staleWalls(show, [sub()], [sub({ status: 'rejected' })], air, new Set(['a1'])), []);
+  assert.deepEqual(staleWalls(show, [sub({ id: 'a3', broadcastBody: 'Never shown' })], [sub({ id: 'a3', broadcastBody: 'Never shown', status: 'rejected' })], air), []);
+  // A rejected answer that was not approved at the last reading was never on the wall, whatever its words.
+  assert.deepEqual(staleWalls(show, [sub({ status: 'new' })], [sub({ status: 'rejected' })], air), []);
+  // The key moves with the change, so a caller trying each key once tries a new change again.
+  const k1 = staleWalls(show, null, [sub({ status: 'rejected' })], air)[0].key;
+  const k2 = staleWalls(show, null, [sub({ status: 'new' })], air)[0].key;
+  assert.notEqual(k1, k2);
+});
+
+test('wallRewrite and staleWalls: a reject or an anonymise rebuilds only the cards whose answers changed; a retyped card for an untouched answer keeps its text (#3513)', async () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const ben = (p = {}) => sub({ id: 'a2', createdAt: '2', broadcastAuthor: 'Ben', broadcastBody: 'Second', ...p });
+  const cy = (p = {}) => sub({ id: 'a3', createdAt: '1.5', broadcastAuthor: '', broadcastBody: 'Third', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  // The wall written from Ana's and Ben's answers, the cue's receipt recording them, as the write does.
+  const s = store({ id: 's', graphics: [wall('g-wall')], cues: [], wallTarget: 'g-wall' });
+  const write = (cards) => stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: cards, label: 'Answers: Q', at: '1' }, s.deps);
+  await write([sub(), ben()].map((r) => ({ ...air(r), id: r.id })));
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }, { id: 'a2', card: 'Second | Ben' }]);
+  const retype = (from, to) => (s.record.cues[0].values.f2 = s.record.cues[0].values.f2.replace(from, to));
+  retype('Hello | Ana', 'Hello, tidied | Ana');
+  const tidied = structuredClone(s.record);
+  const lines = (fresh, show = tidied) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, null, air));
+  const stale = (fresh, show = tidied) => staleWalls(show, null, fresh, air).map((w) => w.questionId);
+
+  // The issue's example: Ben's reject, here or elsewhere, keeps Ana's tidied card.
+  assert.equal(lines([sub(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana');
+  assert.deepEqual(stale([sub(), ben({ status: 'rejected' })]), ['q1']);
+  // Nothing changed: the tidied card is no reason to rewrite.
+  assert.deepEqual(stale([sub(), ben()]), []);
+  assert.equal(lines([sub(), ben()]), 'Hello, tidied | Ana\nSecond | Ben');
+  // Ana's own answer rejected: removing it wins over the tidied words.
+  assert.equal(lines([sub({ status: 'rejected' }), ben()]), 'Second | Ben');
+  assert.deepEqual(stale([sub({ status: 'rejected' }), ben()]), ['q1']);
+  // Anonymised: Anonymous wins over the tidied words; Ben's anonymise keeps Ana's card.
+  assert.equal(lines([sub({ anonymize: true }), ben()]), 'Hello | Anonymous\nSecond | Ben');
+  assert.deepEqual(stale([sub({ anonymize: true }), ben()]), ['q1']);
+  assert.equal(lines([sub(), ben({ anonymize: true })]), 'Hello, tidied | Ana\nSecond | Anonymous');
+  // Reworded (here or elsewhere): rebuilt from the answer.
+  assert.equal(lines([sub({ broadcastBody: 'Hi' }), ben()]), 'Hi | Ana\nSecond | Ben');
+  assert.deepEqual(stale([sub({ broadcastBody: 'Hi' }), ben()]), ['q1']);
+  // An answer approved since, anonymous or not, never takes the tidied card; it joins in its place.
+  assert.equal(lines([sub(), cy(), ben({ status: 'rejected' })]), 'Hello, tidied | Ana\nThird | Anonymous');
+  assert.deepEqual(stale([sub(), cy()]), []);
+  // Ben's card retyped too, then rejected: his words go, whoever else is approved.
+  retype('Second | Ben', 'Second, tidied | Ben');
+  const both = structuredClone(s.record);
+  assert.equal(lines([sub(), cy(), ben({ status: 'rejected' })], both), 'Hello, tidied | Ana\nThird | Anonymous');
+  assert.deepEqual(stale([sub(), ben({ status: 'rejected' })], both), ['q1']);
+  // The rewrite records the answers' own cards again, so the kept card stays kept next time.
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: wallRewrite(s.record, 'q1', 'r1', [sub(), ben({ status: 'rejected' })], null, air), label: 'Answers: Q', at: '2', closeOnly: true }, s.deps);
+  assert.equal(s.record.cues[0].values.f2, 'Hello, tidied | Ana');
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }]);
+  assert.equal(lines([sub()], s.record), 'Hello, tidied | Ana');
+  // Two cards swapped by hand: each is matched by its own card, so Ben's anonymise cannot leave his
+  // name under Ana's slot; an emptied line is not a card to keep.
+  const swapped = structuredClone(tidied);
+  swapped.cues[0].values.f2 = 'Second | Ben\nHello | Ana';
+  assert.equal(lines([sub(), ben({ anonymize: true })], swapped), 'Hello | Ana\nSecond | Anonymous');
+  assert.deepEqual(stale([sub(), ben({ anonymize: true })], swapped), ['q1']);
+  // A retyped card moved past an untouched one: no place is trusted, so Ana's reject takes her words
+  // off and Ben keeps his own card (#3522 review).
+  const movedTidied = structuredClone(tidied);
+  movedTidied.cues[0].values.f2 = 'Second | Ben\nHello, tidied | Ana';
+  assert.equal(lines([sub({ status: 'rejected' }), ben()], movedTidied), 'Second | Ben');
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], movedTidied), 'Hello | Ana');
+  // Two retyped cards swapped: a line is kept only under the name it carries, so a reject never
+  // leaves the rejected answer's words under the other's.
+  const swappedTidied = structuredClone(tidied);
+  swappedTidied.cues[0].values.f2 = 'Second, tidied | Ben\nHello, tidied | Ana';
+  assert.equal(lines([sub({ status: 'rejected' }), ben()], swappedTidied), 'Second | Ben');
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], swappedTidied), 'Hello | Ana');
+  const emptied = structuredClone(tidied);
+  emptied.cues[0].values.f2 = '\nSecond | Ben';
+  assert.equal(lines([sub(), ben({ status: 'rejected' })], emptied), 'Hello | Ana');
+  // Lines added by hand: the receipt no longer lines up, so only exact cards are matched.
+  retype('Hello, tidied | Ana', 'Hello, tidied | Ana\nExtra | Zed');
+  assert.equal(lines([sub()], s.record), 'Hello | Ana');
+});
+
+test('wallRewrite: a card whose answer a capped reading leaves out stays, in its place; a rejected or anonymised answer the reading shows still wins (#3521)', async () => {
+  const sub = (p = {}) => ({ id: 'a1', roundId: 'r1', status: 'approved', createdAt: '1', anonymize: false, broadcastAuthor: 'Ana', broadcastBody: 'Hello', ...p });
+  const ben = (p = {}) => sub({ id: 'a2', createdAt: '2', broadcastAuthor: 'Ben', broadcastBody: 'Second', ...p });
+  const cy = (p = {}) => sub({ id: 'a3', createdAt: '3', broadcastAuthor: 'Cy', broadcastBody: 'Third', ...p });
+  const air = (r) => ({ author: r.anonymize ? 'Anonymous' : r.broadcastAuthor.trim() || 'Anonymous', body: r.broadcastBody.trim() });
+  const s = store({ id: 's', graphics: [wall('g-wall')], cues: [], wallTarget: 'g-wall' });
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: [sub(), ben(), cy()].map((r) => ({ ...air(r), id: r.id })), label: 'Answers: Q', at: '1' }, s.deps);
+  const lines = (fresh, show = s.record, keep) => wallLines(wallRewrite(show, 'q1', 'r1', fresh, null, air, keep));
+
+  // Ana's older answer is not in the reading; Ben's reject keeps her card, first as on the wall.
+  assert.equal(lines([ben({ status: 'rejected' }), cy()]), 'Hello | Ana\nThird | Cy');
+  // Missing from the reading entirely, Ben's card stays between the two.
+  assert.equal(lines([sub(), cy()]), 'Hello | Ana\nSecond | Ben\nThird | Cy');
+  // Shown rejected or anonymised, the reading wins.
+  assert.equal(lines([sub({ status: 'rejected' }), cy()]), 'Second | Ben\nThird | Cy');
+  assert.equal(lines([sub({ anonymize: true }), cy()]), 'Hello | Anonymous\nSecond | Ben\nThird | Cy');
+  // The caller can say a missing answer is gone (a Clear, the answer it follows).
+  assert.equal(lines([], s.record, () => false), '');
+  assert.equal(lines([cy()], s.record, (id) => id !== 'a1'), 'Second | Ben\nThird | Cy');
+  // A retyped line is kept as the wall holds it, and the receipt records its card again.
+  s.record.cues[0].values.f2 = s.record.cues[0].values.f2.replace('Hello | Ana', 'Hello, tidied | Ana');
+  const kept = wallRewrite(s.record, 'q1', 'r1', [ben({ status: 'rejected' }), cy()], null, air);
+  assert.equal(wallLines(kept), 'Hello, tidied | Ana\nThird | Cy');
+  await stageAnswerWall(s.record, { questionId: 'q1', roundId: 'r1', question: 'Q', answers: kept, label: 'Answers: Q', at: '2', closeOnly: true }, s.deps);
+  assert.deepEqual(s.record.cues[0].stagedFrom.cards, [{ id: 'a1', card: 'Hello | Ana' }, { id: 'a3', card: 'Third | Cy' }]);
+  assert.equal(lines([cy()]), 'Hello, tidied | Ana\nThird | Cy');
+  // A retyped line that now carries another name, or an emptied one, is not kept under this answer.
+  const renamed = structuredClone(s.record);
+  renamed.cues[0].values.f2 = 'Hello | Cy\nThird | Cy';
+  assert.equal(lines([cy()], renamed), 'Hello | Ana\nThird | Cy');
+  const emptied = structuredClone(s.record);
+  emptied.cues[0].values.f2 = '\nThird | Cy';
+  assert.equal(lines([cy()], emptied), 'Hello | Ana\nThird | Cy');
+  // Two cards swapped by hand: each missing card is still its own answer's, in its new place.
+  const swapped = structuredClone(s.record);
+  swapped.cues[0].values.f2 = 'Third | Cy\nHello | Ana';
+  assert.equal(lines([cy({ anonymize: true })], swapped), 'Third | Anonymous\nHello | Ana');
+  // A wall that records no cards keeps nothing it cannot attribute.
+  const bare = structuredClone(s.record);
+  delete bare.cues[0].stagedFrom.cards;
+  assert.equal(lines([cy()], bare), 'Third | Cy');
+  // staleWalls still leaves a missing answer alone.
+  assert.deepEqual(staleWalls(s.record, null, [cy()], air), []);
+});
+
+test('clearedQuestions: a round whose revision moved on is a clear; nothing on the first reading or for another round', () => {
+  const round = (p = {}) => ({ id: 'r1', questionId: 'q1', revision: 1, ...p });
+  assert.deepEqual(clearedQuestions(null, [round({ revision: 2 })]), []);
+  assert.deepEqual(clearedQuestions([round()], [round()]), []);
+  assert.deepEqual(clearedQuestions([round()], [round({ revision: 2 })]), [{ questionId: 'q1', roundId: 'r1', revision: 2 }]);
+  // A new count is a new round, not a clear of the old one; an earlier count has no question.
+  assert.deepEqual(clearedQuestions([round()], [round({ id: 'r2' }), round({ questionId: null })]), []);
 });

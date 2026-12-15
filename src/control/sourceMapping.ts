@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { cellText, fillList, splitBy, splitProblem, valueFor } from './contentFormats.js';
+import { cellsRead, cellText, fillList, rowCellSplitBy, splitProblem, valueFor, type ListFill } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -93,8 +93,13 @@ function rowOf(item: unknown): string[] | null {
   return out;
 }
 
+/** The first row a list fill marks: the native list would skip it or drop cells on air, so the
+ *  leaf holds instead (the recipe and the identity path alike, as the paste preview flags it). */
+const markedRow = (fill: ListFill) => fill.rows.find((r) => r.problem);
+
 /** One leaf's value as text before the fields judge it, null when it is not a value, or what to
- *  correct when a cell would split on air. */
+ *  correct when a cell would split on air or the list marks a row. An object item is read
+ *  positionally (`Object.values` order): a schedule item's time must be its first key. */
 function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell | null {
   if (!Array.isArray(value)) {
     const text = scalarText(value);
@@ -108,14 +113,24 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
     // A row of cells keeps each cell one cell. A lone value is a whole line in the list's grammar
     // ("SPORT<TAB>United win", "20:00 | News"), as a document line is (contentFormats `fillList`).
     if (row.length > 1) {
-      for (const cell of row) {
-        const split = splitBy(adapter, cellText(cell));
+      for (const [at, cell] of row.entries()) {
+        const split = rowCellSplitBy(adapter, cellText(cell), at);
         if (split) return { problem: splitProblem(`item ${i + 1}`, split) };
       }
     }
-    rows.push(row);
+    // A feed record may carry more fields than the board shows: the list reads its first cells, as
+    // the identity path always wrote them. A recipe names its columns, so an extra one there holds.
+    rows.push(cellsRead(adapter, row));
   }
-  return { text: fillList({ adapter, main: 'text' }, rows).values.text ?? '' };
+  const format = { adapter, main: 'text' } as const;
+  const fill = fillList(format, rows);
+  const bad = markedRow(fill);
+  if (bad) {
+    // A row's mark depends on that row alone, so the first item marked on its own is the one.
+    const at = rows.findIndex((row) => markedRow(fillList(format, [row])));
+    return { problem: `item ${at + 1}: ${bad.problem}` };
+  }
+  return { text: fill.values.text ?? '' };
 }
 
 // ── E1.2a: the typed foreign target adapter ──────────────────────────────────────────────────
@@ -423,11 +438,11 @@ function outputText(
   const rows: string[][] = [];
   for (const item of read.items) {
     const row: string[] = [];
-    for (const column of output.columns) {
+    for (const [at, column] of output.columns.entries()) {
       const cell = cellOf(column, atPath(item, column.from), format);
       if ('problem' in cell) return cell;
       // A cell holding the list's own separator would split into another cell.
-      const split = splitBy(adapter, cell.text);
+      const split = rowCellSplitBy(adapter, cell.text, at);
       if (split) return { problem: splitProblem(column.from, split) };
       row.push(cell.text);
     }
@@ -438,7 +453,7 @@ function outputText(
   // The native list drops a first row that reads as its pasted header ("Time | Programme") and
   // blank rows at either end. A recipe's rows are records: one dropped is a record lost, so hold.
   if (fill.rows.length !== rows.length) return { problem: 'a record reads as the list\'s header or as a blank row at its end, which the list would drop' };
-  const bad = fill.rows.find((r) => r.problem);
+  const bad = markedRow(fill);
   if (bad) return { problem: `${JSON.stringify(bad.text)}: ${bad.problem}` };
   return { text: fill.values.text ?? '' };
 }

@@ -1,4 +1,4 @@
-// ls02 "Duo Frost" — the two-person strap as TWO SEPARATE CARDS.
+// ls02 "Duo Glass" — the two-person strap as TWO SEPARATE CARDS.
 //
 // The other honest way to name two people: instead of one panel split by a rule, give each
 // person their own frosted card with real air between them. That is the composition remote
@@ -17,7 +17,7 @@ export const ls02: TemplateVariant = defineVariant(
   {
     id: 'ls02',
     category: 'lower-third',
-    name: 'Duo Frost',
+    name: 'Duo Glass',
     styleTag: 'glass',
     description: 'Two frosted cards side by side — one per person, each with its own accent edge.',
     maxLines: 4,
@@ -36,7 +36,7 @@ export const ls02: TemplateVariant = defineVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Duo Frost',
+    name: 'Duo Glass',
     description:
       'Two frosted glass cards, one per person, with a real gap between them — the split-screen ' +
       'remote-interview strap. Each card carries its own name and role as independent SPX ' +

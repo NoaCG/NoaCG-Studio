@@ -80,11 +80,22 @@ var NOACG_BEHAVIOUR = ${serializeBehaviourData(data)};
 `;
 }
 
+/** The clock kind's whole, the length its bar measures the time left against. With the clock
+ *  aboard it is the engine's adjusted total, so +1 min / -1 min move the bar as they move the
+ *  catalog clocks' (#3518); `clockSeconds()` stays the fallback for an engine that predates it.
+ *  Without the clock the kind is never read, and the line keeps the bytes every saved import
+ *  without a countdown was built with. */
+function clockTotalJs(withClock: boolean): string {
+  return withClock
+    ? `function () { return typeof clockTotalSeconds === 'function' ? clockTotalSeconds() : typeof clockSeconds === 'function' ? clockSeconds() : 0; }`
+    : `function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; }`;
+}
+
 /**
  * The runtime. `withClock` emits the clock's own paint hook, so a tick repaints; only a design
  * whose table names a clock kind asks for it (a second definition would shadow a catalog one).
  */
-export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withShowing = false): string {
+export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withShowing = false, withRing = false): string {
   return `
 // ── The behaviour runtime ───────────────────────────────────────────────────
 // Reads NOACG_BEHAVIOUR (above) and the machine's state, and paints YOUR drawings: a look is
@@ -94,7 +105,7 @@ export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withS
 // Every word of the table this runtime reads, so a later build can tell what a saved graphic
 // understands before it lets a rule depend on it (importedDesign/behaviourReads.ts). Generated:
 // edit the table above, never this line.
-${readsJs(withClock)}
+${readsJs(withClock, withRing)}
 
 ${motionSpeedJs}
 
@@ -631,7 +642,7 @@ noacgKinds['vote-status'] = {
 // NEW length un-finishes it.
 noacgKinds.clock = {
   left: function () { return typeof clockSecondsLeft === 'number' ? clockSecondsLeft : 0; },
-  total: function () { return typeof clockSeconds === 'function' ? clockSeconds() : 0; },
+  total: ${clockTotalJs(withClock)},
   fact: function (id, spec, name) {
     var up = this.left() <= 0;
     if (name === 'expired') return up;
@@ -1195,7 +1206,171 @@ function noacgGaugeMotion(token, reason, row) {
   var speed = motionSpeed();
   return { duration: ${BAR_GROW} / speed, ease: 'power3.out', delay: (row * ${BAR_STAGGER}) / speed };
 }
+${withRing ? `
+// ── Rings (a vote drawn as a pie or a donut, #2344) ─────────────────────────
+// The designer draws ONE circle and names it: filled, it is a pie; no fill and a stroke, a donut.
+// Every row's share is one arc of it, in row order, clockwise from the top, coloured like that
+// row's drawn bar. The centre, the radius and the thickness are the drawing's own, read once at
+// rest; the drawn ring stays underneath as the track, so an empty round shows it exactly as drawn.
+// The arcs are circles of our own beside it, styled by ATTRIBUTE: a snap clears inline styles.
 
+// noacgRingShape(el): the CIRCLE that is the ring - the stamped layer itself, or the one inside
+// the group it names. Anything else is left as drawn: a donut drawn as a filled path with a hole
+// has no thickness to read (a pie painted over it would fill the hole), and an ellipse's arcs
+// would have to be squashed, which squashes their stroke off the drawn track.
+function noacgRingShape(el) {
+  if ((el.tagName || '').toLowerCase() === 'circle') return el;
+  var inside = el.querySelectorAll ? el.querySelectorAll('circle') : [];
+  return inside.length === 1 ? inside[0] : null;
+}
+
+// noacgRingPainted(colour, opacity): whether a fill or stroke shows at all.
+function noacgRingPainted(v, opacity) {
+  return !!v && v !== 'none' && v.indexOf('url(') === -1 && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)' && parseFloat(opacity) !== 0;
+}
+
+// noacgRingDrawn(el): the ring as drawn, kept on the element: its centre and radius, whether it
+// is a donut, the radius and width the arcs are painted at, and its own colour. The geometry is
+// the RENDERED one (a percentage resolves against the viewport, a CSS-set radius counts). Null
+// until it can be measured (unlaid-out), and for a drawing that is neither filled nor stroked.
+function noacgRingDrawn(el) {
+  if (el.noacgRing) return el.noacgRing;
+  var shape = noacgRingShape(el);
+  if (!shape || !shape.parentNode) return null;
+  var num = function (name) {
+    try { return shape[name].baseVal.value; } catch (e) { var v = parseFloat(shape.getAttribute(name)); return isNaN(v) ? 0 : v; }
+  };
+  var radius = num('r');
+  var style = window.getComputedStyle ? window.getComputedStyle(shape) : null;
+  if (!(radius > 0) || !style || !style.fill) return null;
+  var width = parseFloat(style.strokeWidth);
+  // A fill that does not show (none, or at zero opacity, as some exporters write one) is a donut.
+  var donut = !noacgRingPainted(style.fill, style.fillOpacity);
+  if (donut && !(noacgRingPainted(style.stroke, style.strokeOpacity) && width > 0)) return null;
+  el.noacgRing = {
+    shape: shape, cx: num('cx'), cy: num('cy'),
+    // A pie is one stroke as wide as the radius, centred on half of it.
+    r: donut ? radius : radius / 2, width: donut ? width : radius,
+    ink: donut ? style.stroke : style.fill,
+    arcs: [], state: {},
+  };
+  return el.noacgRing;
+}
+
+// noacgRingInk(el): the colour a row's drawn layer is painted in: its fill, else its stroke. For a
+// group, the LAST drawing inside it that shows one: what is drawn on top, so a bar drawn over its
+// own track gives the bar's colour, not the track's. Null for a gradient or nothing painted. Read
+// once and kept on the layer, like the ring's own drawing: a drawn colour does not change on air.
+function noacgRingInk(el) {
+  if (el.noacgRingInk !== undefined) return el.noacgRingInk;
+  var shapes = el.matches && el.matches(NOACG_SHAPES) ? [el] : el.querySelectorAll ? el.querySelectorAll(NOACG_SHAPES) : [];
+  el.noacgRingInk = null;
+  for (var a = shapes.length - 1; a >= 0 && el.noacgRingInk === null; a--) {
+    var style = window.getComputedStyle(shapes[a]);
+    if (noacgRingPainted(style.fill, style.fillOpacity)) el.noacgRingInk = style.fill;
+    else if (noacgRingPainted(style.stroke, style.strokeOpacity)) el.noacgRingInk = style.stroke;
+  }
+  return el.noacgRingInk;
+}
+
+// noacgRingStep(ink, at, of): a colour for a row that drew no bar, from the ring's own: stepped
+// toward white on a dark ring, toward black on a light one, so every row differs from the track
+// and from each other.
+function noacgRingStep(ink, at, of) {
+  var m = /rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/.exec(ink || '');
+  var c = m ? [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])] : [128, 128, 128];
+  var to = (noacgLuminance(ink) || 0) < 0.18 ? 255 : 0;
+  var t = ((at + 1) / (of + 1)) * 0.8;
+  return 'rgb(' + Math.round(c[0] + (to - c[0]) * t) + ', ' + Math.round(c[1] + (to - c[1]) * t) + ', ' + Math.round(c[2] + (to - c[2]) * t) + ')';
+}
+
+// noacgRingDraw(ring): every arc at the shares in ring.state. One dash per arc, as long as its
+// share of the circumference, starting where the rows before it end; a share of zero paints nothing.
+// Measured on the exact circumference, which is what a circle's dashes are laid along (its
+// flattened getTotalLength() is shorter, and dashes measured on it stop short of where they meet).
+function noacgRingDraw(ring) {
+  var around = 2 * Math.PI * ring.r;
+  var start = 0;
+  for (var i = 0; i < ring.arcs.length; i++) {
+    var share = ring.state['s' + i] || 0;
+    if (start + share > 1) share = Math.max(0, 1 - start);
+    ring.arcs[i].setAttribute('stroke-dasharray', (around * share).toFixed(3) + ' ' + around.toFixed(3));
+    ring.arcs[i].setAttribute('stroke-dashoffset', (-around * start).toFixed(3));
+    start += share;
+  }
+}
+
+// noacgRing(el, shares, inks, motion): one ring at one set of shares. The arcs are built once per
+// row count, right after the drawing, inside its own parent, so every transform above it applies;
+// its own transform is written in front of the turn that puts the start at the top.
+function noacgRing(el, shares, inks, motion) {
+  var ring = noacgRingDrawn(el);
+  if (!ring || typeof gsap === 'undefined') return;
+  if (ring.arcs.length !== shares.length) {
+    for (var o = 0; o < ring.arcs.length; o++) if (ring.arcs[o].parentNode) ring.arcs[o].parentNode.removeChild(ring.arcs[o]);
+    ring.arcs = [];
+    ring.state = {};
+    // The circle's own placement as it RESOLVES - its transform attribute or a CSS transform in its
+    // class, with that transform's origin - read as the matrix from its parent to it, so the
+    // arcs (its siblings) sit exactly on it; then the quarter turn that starts them at the top.
+    var own = ring.shape.getAttribute('transform');
+    try {
+      var m = ring.shape.parentNode.getScreenCTM().inverse().multiply(ring.shape.getScreenCTM());
+      own = 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].join(' ') + ')';
+    } catch (e) { /* unlaid-out: the attribute alone */ }
+    var turn = 'rotate(-90 ' + ring.cx + ' ' + ring.cy + ')';
+    var after = ring.shape.nextSibling;
+    for (var n = 0; n < shares.length; n++) {
+      var arc = noacgSvgEl('circle', {
+        // Butt ends always: a round or square end inherited from the drawing's group would carry
+        // each arc past its share and paint a dot for an option with none.
+        cx: ring.cx, cy: ring.cy, r: ring.r, fill: 'none', 'stroke-width': ring.width, 'stroke-linecap': 'butt',
+        transform: (own ? own + ' ' : '') + turn, 'data-noacg-ring': n + 1, 'aria-hidden': 'true',
+      });
+      ring.shape.parentNode.insertBefore(arc, after);
+      ring.arcs.push(arc);
+      ring.state['s' + n] = 0;
+    }
+    // Built empty: every arc dashed to nothing until a share arrives.
+    noacgRingDraw(ring);
+  }
+  var to = {};
+  var moved = false;
+  for (var i = 0; i < ring.arcs.length; i++) {
+    var ink = inks[i] || noacgRingStep(ring.ink, i, shares.length);
+    if (ring.arcs[i].getAttribute('stroke') !== ink) ring.arcs[i].setAttribute('stroke', ink);
+    to['s' + i] = shares[i];
+    if (ring.state['s' + i] !== shares[i]) moved = true;
+  }
+  // The same shares again (a state entry, a tick, a repeated round): nothing to move or draw.
+  if (!moved && !gsap.isTweening(ring.state)) return;
+  gsap.killTweensOf(ring.state);
+  if (!motion) { for (var s = 0; s < shares.length; s++) ring.state['s' + s] = shares[s]; return noacgRingDraw(ring); }
+  // ONE tween for the whole ring, never staggered by row: the arcs always add up, so no gap or
+  // overlap opens while they move.
+  to.duration = motion.duration; to.ease = motion.ease;
+  to.onUpdate = function () { noacgRingDraw(ring); };
+  gsap.to(ring.state, to);
+}
+
+// noacgRingPaint(rule, reason): a ring rule, from the data: every row's share, and the colour of
+// the row's own drawn layer (rule.ink, the vote's bar). It moves on a DATA repaint, like the bars.
+function noacgRingPaint(rule, reason) {
+  var rings = noacgRoleEls(rule.ring, null);
+  if (rings.length === 0) return;
+  var keys = noacgRowsOf(rule.rows);
+  var shares = [];
+  var inks = [];
+  for (var k = 0; k < keys.length; k++) {
+    var value = noacgDerive(rule.from, keys[k]);
+    shares.push(typeof value === 'number' && value > 0 ? Math.min(value, 1) : 0);
+    var drawn = rule.ink ? noacgRoleEls(rule.ink, keys[k]) : [];
+    inks.push(drawn.length > 0 ? noacgRingInk(drawn[0]) : null);
+  }
+  var motion = reason === 'data' ? { duration: ${BAR_GROW} / motionSpeed(), ease: 'power3.out' } : null;
+  for (var g = 0; g < rings.length; g++) noacgRing(rings[g], shares, inks, motion);
+}
+` : ''}
 // ── Places (rows that trade places) ──────────────────────────────────────────
 // A standings table is drawn with every row in its starting place, and the rows move rather than
 // swap their words: the operator's own box for a competitor stays that competitor's box, so the
@@ -1406,7 +1581,9 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
   // Gauges and readouts: from the data, every time.
   for (r = 0; r < rules.length; r++) {
     rule = rules[r];
-    if (!rule.gauge && !rule.write) continue;
+${withRing ? `    // A ring: every row's share as one arc of the drawn circle (noacgRingPaint).
+    if (rule.ring) { noacgRingPaint(rule, reason); continue; }
+` : ''}    if (!rule.gauge && !rule.write) continue;
     keys = rule.row ? [rule.row] : rule.rows ? noacgRowsOf(rule.rows) : [null];
     for (k = 0; k < keys.length; k++) {
       var targets = noacgRoleEls(rule.gauge || rule.write, keys[k]);

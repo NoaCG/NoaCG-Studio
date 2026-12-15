@@ -316,7 +316,7 @@
   "countdown": {
     "name": "The countdown",
     "verbs": "it starts on air, and you hold it",
-    "buttons": "Start, Pause and Reset",
+    "buttons": "Start, Pause, Reset, +1 min and −1 min",
     "roles": [
       {
         "id": "clock",
@@ -471,6 +471,23 @@
           "Stapel 1"
         ],
         "what": "draw it at its FULL length - that length is 100%"
+      },
+      {
+        "id": "ring",
+        "label": "Ring",
+        "kind": "layer",
+        "paint": [
+          "gauge"
+        ],
+        "distinctive": true,
+        "pool": "drawn",
+        "words": "^(?:ring|donut|doughnut|pie|rengas|piirakka)$",
+        "teach": "Ring",
+        "also": [
+          "Donut",
+          "Pie"
+        ],
+        "what": "a circle: filled for a pie, stroked for a donut - the shares are painted into it in the bar colours"
       },
       {
         "id": "percent",

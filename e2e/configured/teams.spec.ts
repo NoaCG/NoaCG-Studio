@@ -632,7 +632,9 @@ test.describe('teams: the share door', () => {
           const show = loadTeamShows().find((s) => s.id === id)!;
           writeTeamShow({ ...show, e2eAsset: { path: 'e2e.png', data } } as typeof show);
         }, { id: showId, data: png });
-        await expect.poll(() => rowAsset(owner), { timeout: 20_000 }).toMatch(/^spx-storage:team\/[0-9a-f-]{36}\/[0-9a-f]{8}-\d+$/);
+        // Either key the product writes (src/backend/assets.ts fileKey): the content name with
+        // partial_writes on, the older hash and length with it off (#2586).
+        await expect.poll(() => rowAsset(owner), { timeout: 20_000 }).toMatch(/^spx-storage:team\/[0-9a-f-]{36}\/(?:s256-[0-9a-f]{64}|[0-9a-f]{8}-\d+)$/);
         const assetKey = (await rowAsset(owner))!.slice('spx-storage:'.length);
         expect(await heldAsset(owner)).toBe(png);
         await mate.evaluate(async () => {
@@ -708,6 +710,10 @@ test.describe('teams: the share door', () => {
             .getByTestId(`production-row-${showId}`).getByTestId('team-production-meta');
           await expect(mateMeta).toContainText(`edited by ${annaUsername}`, { timeout: 20_000 });
           await expect(mateMeta).not.toContainText('Anna Owner');
+          // The production page names A the same way in Setup's "edited by" (#3283).
+          await mate.goto(`/app#/production/${showId}`);
+          await expectTeamInSetup(mate, teamName, annaUsername);
+          await mate.goto('/app#/home/productions');
           await mate.getByTestId(TEAM.navTeams).click();
           const mateMembers = mate.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
           await expect(mateMembers).toContainText(`${annaUsername} (owner)`, { timeout: 20_000 });
@@ -882,7 +888,7 @@ test.describe('teams: the share door', () => {
         }
         await selectCueFor(ben, gfx.cleo);
         await expect(ben.getByTestId('cue-field-f0')).toHaveValue(said.cleo);
-        await expect(ben.getByTestId('production-preview').frameLocator('iframe').locator('#f0')).toContainText(said.cleo);
+        await expect(ben.getByTestId('production-preview').frameLocator('iframe[title="Cue preview"]').locator('#f0')).toContainText(said.cleo);
         await shot(ben, 'teams-three-cold-open');
 
         // B REPUBLISHES - the payload is pinned at publish, and A's publish predates B's and C's

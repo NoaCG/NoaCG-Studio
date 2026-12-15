@@ -122,7 +122,7 @@ export function supabaseSendStore(): SendStore {
 const refusal = (text: string): McpToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 
 /** A refusal raised while reading the arguments: the sentence the model gets back. */
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -260,7 +260,10 @@ function readCues(raw: unknown, entries: readonly Entry[]): ReadCue[] {
 
 /** A deep copy of `body` with every asset the studio's sync moved to Storage read back as a data
  *  URL - only from the user's own folder, which is the only place their own records point. */
-async function withAssetData<T>(body: T, userId: string, store: SendStore, what: string): Promise<T> {
+/** A copy whose files passed the size given to `withAssetData`: nothing more is downloaded. */
+export class TooLarge extends Error {}
+
+export async function withAssetData<T>(body: T, userId: string, store: Pick<SendStore, 'asset'>, what: string, maxDataChars = Infinity): Promise<T> {
   const clone = JSON.parse(JSON.stringify(body)) as T;
   const nodes: Array<{ data: string }> = [];
   const walk = (v: unknown) => {
@@ -270,10 +273,13 @@ async function withAssetData<T>(body: T, userId: string, store: SendStore, what:
     Object.values(v).forEach(walk);
   };
   walk(clone);
+  let total = 0;
   for (const node of nodes) {
     const key = node.data.slice(STORAGE_SENTINEL.length);
     const data = key.startsWith(`${userId}/`) ? await store.asset(userId, key) : null;
     if (!data) throw new Refusal(`A file of ${what} could not be read. Opening it in NoaCG once lets it sync; then send again.`);
+    total += data.length;
+    if (total > maxDataChars) throw new TooLarge(`${what} is too large to copy here.`);
     node.data = data;
   }
   return clone;

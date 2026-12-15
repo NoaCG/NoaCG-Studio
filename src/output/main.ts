@@ -76,7 +76,7 @@ import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
-import { readPublishedInParts, readPublishedOffThread } from './payloadReader';
+import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
 import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
@@ -90,6 +90,7 @@ import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScop
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
 import { TYPED_READER, typedOutputGate, type TypedValues } from '../model/ografTyped';
+import { sceneScopeDigest } from '../model/obsScenes';
 import type { ControlMessage } from '../control/controlModel';
 import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
@@ -321,6 +322,7 @@ async function boot(): Promise<void> {
       ...(obs ? { obs } : {}),
       ...(obsWhere.last !== undefined ? { last: obsWhere.last } : {}),
       ...(obsWhere.seen?.length ? { seen: obsWhere.seen } : {}),
+      k: sceneScopeDigest(sceneKeys),
     };
   };
   const soundBudget = createSoundBudget();
@@ -724,7 +726,8 @@ async function boot(): Promise<void> {
       await recovered;
       // The payload a demand just read, when it is the version asked for: read once, not twice.
       const fresh = demanded;
-      if (fresh && fresh.ver && prep && fresh.ver.h === prep.h) {
+      // Its number too: a scene move publishes the same graphics (same `h`) with other scenes.
+      if (fresh && fresh.ver && prep && fresh.ver.h === prep.h && fresh.ver.n === prep.n) {
         demanded = null;
         return fresh;
       }
@@ -732,9 +735,8 @@ async function boot(): Promise<void> {
       // copy is megabytes, and commands keep running meanwhile. Otherwise read here, as before.
       const cfg = loadBackendConfig();
       // In parts first (live-publishing G4 section 5): the head, then only what this page lacks. No
-      // current head, or parts missing twice, reads the whole copy as before.
-      const inParts = cfg.url && cfg.anonKey && !OLD_BUILD_FOR_SPECS && !PARTS_OFF_FOR_SPECS ? await readPublishedInParts(cfg.url, cfg.anonKey, outputSlug) : 'whole';
-      const off = inParts !== 'whole' && inParts !== undefined ? inParts : cfg.url && cfg.anonKey ? await readPublishedOffThread(cfg.url, cfg.anonKey, outputSlug) : undefined;
+      // current head, or parts missing twice, reads the whole copy as before; a quiet cloud reads here.
+      const off = cfg.url && cfg.anonKey ? await readPublishedViaWorker(cfg.url, cfg.anonKey, outputSlug, !OLD_BUILD_FOR_SPECS && !PARTS_OFF_FOR_SPECS) : undefined;
       let whole: OutputPayload | null;
       if (off !== undefined) whole = readOutputPayload(off);
       else {

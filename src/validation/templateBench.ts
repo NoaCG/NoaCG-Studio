@@ -9,8 +9,7 @@
 // publish-blocking errors.
 
 import { inlineScripts, isAllowedExternal } from './validateTemplate';
-import { SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
-import { SOUND_RUNTIME_V1_JS } from '../assets/graphicSoundRuntimeV1';
+import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
 import { isSoundAssetRef, AUDIO_REF_PREFIX } from '../assets/soundAssets';
 import type { SpxTemplate } from '../model/types';
 import { withoutTextDefaults } from '../model/spxDefinition';
@@ -85,10 +84,12 @@ function bytesOf(s: string): number {
  * callers word the finding differently because they are telling different people different things
  * ("delete that block before publishing" vs "the AI wrote this, don't apply it").
  */
+const EXEMPT_SOUND_RUNTIMES_JS = [SOUND_RUNTIME_JS, ...EARLIER_SOUND_RUNTIMES_JS];
+
 export function unsafeJsConstructs(js: string): { rule: string; note: string }[] {
   // Only the exact shipped decoder is exempt: its URLs come from validated packaged sounds.
   // Modified helpers and any authored network code still meet the ordinary safety screen.
-  js = js.replace(/\r\n/g, '\n').replace(SOUND_RUNTIME_JS, '').replace(SOUND_RUNTIME_V1_JS, '');
+  js = EXEMPT_SOUND_RUNTIMES_JS.reduce((text, exact) => text.replace(exact, ''), js.replace(/\r\n/g, '\n'));
   return UNSAFE_JS.filter(({ re }) => re.test(js)).map(({ rule, note }) => ({ rule, note }));
 }
 

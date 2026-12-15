@@ -18,7 +18,7 @@
 //
 // The words are the plan's (§9.3): "Preparing 18 of 24", "Ready for playout", "Ready · 1 change
 // preparing", the Degraded lines, and "CasparCG 1-20 not answering (40 s)"; per-graphic replacement
-// added "Waiting for clear: Scorebug" and "Change failed: Frost Quiz (script error)". Green is only
+// added "Waiting for clear: Scorebug" and "Change failed: Glass Quiz (script error)". Green is only
 // ever "all of it holds"; amber is degraded, never green; red is an output that should be there and
 // is not.
 //
@@ -27,6 +27,7 @@
 
 import type { LiveEntry, OutputHealth } from './livePath';
 import { readRun, type RunReport } from './runReport.ts';
+import { sceneScopeDigest, scenesDigest } from '../model/obsScenes.ts';
 
 // ── THE OUTPUT'S OWN ANSWER ──────────────────────────────────────────────────────────────────
 
@@ -246,7 +247,7 @@ export function readReadyStamp(value: unknown): ReadyStamp | undefined {
   const v = readHeld(s.v);
   if (!v) return undefined;
   const count = (n: unknown) => (typeof n === 'number' && n >= 0 ? Math.floor(n) : 0);
-  return { at: s.at, v, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems) };
+  return { at: s.at, v, outputs: count(s.outputs), ready: count(s.ready), warnings: count(s.warnings), problems: count(s.problems), ...(typeof s.s === 'string' ? { s: s.s.slice(0, 16) } : {}) };
 }
 
 function readChange(value: unknown): ChangePrep | undefined {
@@ -380,6 +381,9 @@ export interface ReadyStamp {
   /** Lines that were amber, and lines that were red. */
   warnings: number;
   problems: number;
+  /** The published scenes it checked (model/obsScenes.ts `scenesDigest`, #3541). Absent: a stamp
+   *  from before it, or a page that did not know the scenes of that version. */
+  s?: string;
 }
 
 export type ReadyTone = 'ok' | 'warn' | 'bad' | 'idle';
@@ -579,8 +583,48 @@ export function sameOutputs(a: readonly ExpectedOutput[], b: readonly ExpectedOu
   return a.length === b.length && a.every((e, i) => e.id === b[i].id && e.name === b[i].name);
 }
 
+/** The published OBS scenes, with the version they are of: only a reading of that very version can
+ *  judge a scene link's scope by them. */
+export interface PublishedScenes {
+  v: HeldVersion;
+  list: readonly { id: string; graphics: readonly string[] }[];
+}
+
+/**
+ * IS THIS SCENE LINK BEHIND IN WHAT IT HOLDS, though its graphics are the published ones (#3541)? A
+ * publish that changes only which graphics an OBS scene holds keeps `h` and moves `n`. An output that
+ * takes it adopts the new number and a scene link takes the new scope with it, so a link on an older
+ * number of the same graphics missed that publish: behind where the scope it reports is not the
+ * published scene's. An ordinary output plays every graphic, so the same graphics are all it needs.
+ * A link of a build before the scope report cannot say: some of those never move their number on a
+ * publish of the same graphics, so it is no evidence. Nor is a list of scenes of another version
+ * than the one judged.
+ */
+export function sceneScopeBehind(entry: Pick<LiveEntry, 'ready' | 'scene'>, published: HeldVersion | null, scenes: PublishedScenes | null | undefined): boolean {
+  const v = entry.ready?.v;
+  if (!entry.scene || entry.scene.k === undefined || !v || !published || !scenes) return false;
+  if (v.h !== published.h || v.n >= published.n) return false;
+  if (scenes.v.n !== published.n || scenes.v.h !== published.h) return false;
+  const scene = scenes.list.find((s) => s.id === entry.scene!.id);
+  return entry.scene.k !== sceneScopeDigest(scene ? scene.graphics : []);
+}
+
+/** The stamp with the scenes it checked, when the page knows the scenes of the version it checked. */
+export function stampWithScenes(stamp: ReadyStamp, scenes: PublishedScenes | null | undefined): ReadyStamp {
+  return scenes && scenes.v.n === stamp.v.n && scenes.v.h === stamp.v.h ? { ...stamp, s: scenesDigest(scenes.list) } : stamp;
+}
+
+/** Does a Ready for Live check of the same graphics still cover the published version? A publish that
+ *  moves graphics between OBS scenes keeps `h`: the check stands only over the scenes it saw. Without
+ *  either side's scenes there is no evidence, and it stands as before. */
+function stampCoversScenes(stamp: ReadyStamp, published: HeldVersion, scenes: PublishedScenes | null | undefined): boolean {
+  if (stamp.v.n === published.n || stamp.s === undefined) return true;
+  if (!scenes || scenes.v.n !== published.n || scenes.v.h !== published.h) return true;
+  return stamp.s === scenesDigest(scenes.list);
+}
+
 /** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts). */
-export function presentLine(entry: LiveEntry, name: string, published: HeldVersion | null): OutputLine {
+export function presentLine(entry: LiveEntry, name: string, published: HeldVersion | null, scenes?: PublishedScenes | null): OutputLine {
   const ready = entry.ready;
   const engine = `${entry.engine}${entry.build ? `, build ${entry.build}` : ''}`;
   const detail: string[] = [];
@@ -620,7 +664,10 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   const chg = ready.chg;
   /** The change this output reports, if it is about the published version; one about an older
    *  publish says nothing a newer one has not replaced. */
-  const pubChg = chg && published && chg.v.h === published.h ? chg : undefined;
+  // A link that missed a scene-only publish (`scopeBehind`) may still report a change of the publish
+  // before it, of the same graphics: that is about an older one too.
+  const scopeBehind = sceneScopeBehind(entry, published, scenes);
+  const pubChg = chg && published && chg.v.h === published.h && !(scopeBehind && chg.v.n < published.n) ? chg : undefined;
   if (pubChg && pubChg.s === 'failed' && published) {
     const failed = pubChg.is ?? [];
     const names = graphicNames(failed.map((i) => i.g ?? 'a graphic'));
@@ -669,7 +716,11 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   // pressing Prepare for Live again would not fix it: no second line for it.
   const failedPublished = pubChg?.s === 'failed';
   const behind =
-    !preparingPublished && !failedPublished && !waitingFor && published && published.h !== (ready.v?.h ?? '') && (!ready.v || ready.v.n < published.n);
+    !preparingPublished &&
+    !failedPublished &&
+    !waitingFor &&
+    !!published &&
+    ((published.h !== (ready.v?.h ?? '') && (!ready.v || ready.v.n < published.n)) || scopeBehind);
   if (behind) {
     // What the output reports about the published version only: a report about an older one says
     // nothing true about this one.
@@ -717,6 +768,8 @@ export function describeReadiness(input: {
    *  announcement); raised further by any output holding a newer one. */
   published: HeldVersion | null;
   stamp?: ReadyStamp | null;
+  /** The published OBS scenes this page knows, with their version (`sceneScopeBehind`). */
+  scenes?: PublishedScenes | null;
   /** Step 1's line, for when READY has nothing to say. */
   fallback: OutputHealth;
   now: number;
@@ -732,7 +785,7 @@ export function describeReadiness(input: {
   const gone = input.expected.filter((e) => !presentIds.has(e.id));
   if (present.length === 0 && gone.length === 0) return fallbackView();
   if (gone.length === 0 && present.every((o) => !o.ready)) {
-    return { summary: { ...input.fallback, ready: 0 }, outputs: present.map((o) => presentLine(o, outputName(o), published)) };
+    return { summary: { ...input.fallback, ready: 0 }, outputs: present.map((o) => presentLine(o, outputName(o), published, input.scenes)) };
   }
 
   // Names, told apart when two outputs share one ("OBS · Chromium 127", "OBS · Chromium 127 #2").
@@ -742,7 +795,7 @@ export function describeReadiness(input: {
     return at < 0 ? order.length : at;
   };
   const lines: OutputLine[] = [
-    ...present.map((o) => presentLine(o, outputName(o), published)),
+    ...present.map((o) => presentLine(o, outputName(o), published, input.scenes)),
     ...gone.map((e): OutputLine => {
       // `seen` 0: announced while it was present, and this page never saw it leave.
       const age = e.seen > 0 ? input.now - e.seen : NOT_ANSWERING_MS;
@@ -821,7 +874,7 @@ export function describeReadiness(input: {
   const changing = lines.find((l) => l.state.indexOf('new design at next Take') >= 0);
   if (changing) return summary('ok', changing.state, `Ready ${readyCount}/${total}`);
   const stamp = input.stamp;
-  if (stamp && published && stamp.v.h === published.h && stamp.problems === 0 && stamp.warnings === 0) {
+  if (stamp && published && stamp.v.h === published.h && stampCoversScenes(stamp, published, input.scenes) && stamp.problems === 0 && stamp.warnings === 0) {
     return summary('ok', `Ready for Live · ${of} · checked ${clockWords(stamp.at)}`, `Ready ${readyCount}/${total}`);
   }
   return summary('ok', `Ready for playout · ${of}`, `Ready ${readyCount}/${total}`);

@@ -270,7 +270,7 @@ The page:
   Stop/Clear, or until a Take replaces it, which then airs the new body. Live content (Update,
   events, data) keeps reaching the frame on air meanwhile, and a frame that takes over is first
   given the values its graphic holds. A change that fails keeps the old frame ("Change failed:
-  Frost Quiz"). New graphics join at once; removed ones leave once off air. Nothing reloads for a
+  Glass Quiz"). New graphics join at once; removed ones leave once off air. Nothing reloads for a
   graphic change: the entry says which graphics wait (`chg.w`, "Waiting for clear: Scorebug"), and
   its version becomes the published one once every graphic holds it. Each output does this on its
   own, with no command of its own on the log. The page reloads, through the boot recovery above
@@ -604,8 +604,8 @@ The production page presents:
   (`components/control/OutputHealth.tsx`, words from `control/readiness.ts`, read through
   `useReadinessView`), on a phone too: each output's
   own READY answer in the plan's words ("Preparing 18 of 24", "Ready for
-  playout", "Not ready: Frost Quiz (script error)", "Waiting for clear: Scorebug", "Change failed:
-  Frost Quiz", "Commands may arrive up to 30 s late"), and an output that was connected and is gone as "CasparCG 1-20 not answering
+  playout", "Not ready: Glass Quiz (script error)", "Waiting for clear: Scorebug", "Change failed:
+  Glass Quiz", "Commands may arrive up to 30 s late"), and an output that was connected and is gone as "CasparCG 1-20 not answering
   (40 s)", red after 15 s. It is a button; its panel lists every output and what to do. The
   production page remembers the outputs it has seen per production in the browser and announces
   them, its published version and its stamp in its own Presence entry. READY is a status, never permission: no verb waits for it. With no output
@@ -997,11 +997,32 @@ changes close it:
 Unpublishing keeps the production's addresses (`control_show_identity`, 0040), so publishing
 again, from a restored copy or a new device, hands back the same four URLs.
 
-**When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, add a DORMANCY rule:
-unpublish after a long stretch with no renderer heartbeat and no operator command, and tell the
-owner on the production page that "Start production" brings the same links back. The addresses
-already survive, so that change would be reversible from the owner's side. Until then it would
-cost more in broken presets than it saves in disk.
+**Tidying up is the owner's press (decided 2026-12-14, #2304).** Nobody unpublished after a show,
+so the productions list now helps without taking anything down by itself:
+
+- **Last use.** Each published card says when it was last used: the latest of the output heartbeat
+  (`output_seen_at`), the newest operator command in its log (a play, stop, update, step or
+  graphic button from a sending page, never a data source's update, a ping or an output report;
+  the log keeps about a week, since every publish prunes older rows) and the time of its current
+  publication (the stamp's `at` in `published_ver`, read from the server: automatic publishing
+  writes it there and never on the local record). With live publishing a saved edit that changes
+  what outputs show republishes, so editing counts as use. Whether a card
+  is published at all is read from the server row, not the local slug: a republish writes the same
+  slug back, so a synced record cannot tell a stop on one device from a republish on another.
+- **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
+  reminder, no prompt.
+- **Stop publishing**, in the card's menu wherever Delete is offered: one press removes the
+  publication and keeps the addresses, so the next publish gets the same four links. It is refused
+  while the output reported in the last day ("Its output reported in the last day, so it may
+  still be on air."). The heartbeat is read fresh at the press; an output that reports in the one
+  round trip between that read and the delete loses its publication, accepted because the press
+  is the owner's own decision. In a team, only its owner may stop it (0054).
+  (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
+
+**When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic
+DORMANCY rule: unpublish after a long stretch with no renderer heartbeat and no operator command,
+and tell the owner that publishing again brings the same links back. The 2026-12-14 decision chose
+against it for now, because it would cost more in broken presets than it saves in disk.
 
 ## Known limits (deliberate, documented)
 

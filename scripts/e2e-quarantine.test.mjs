@@ -3,16 +3,16 @@
 // store on disk is exercised only through the serializer, and the status history through an
 // injected `gh`.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { coverageGaps, incidentIssueAction, incidentIssueBody, quarantineIncidents } from './e2e-quarantine.mjs';
+import { coverageGaps, incidentIssueAction, incidentIssueBody, proofFlakeTitle, proofsForEntry, quarantineIncidents, readCoverageProofs, reportProofFlake, splitProofs } from './e2e-quarantine.mjs';
 
 import {
   RELEASE_AFTER,
+  STORE_PATH,
   STALE_AFTER_DAYS,
   STORE_VERSION,
   staleEntries,
@@ -23,6 +23,8 @@ import {
   enter,
   matrixOf,
   passHistories,
+  postVerdict,
+  UNPOSTED_FAILURE_STEP,
   quarantinedSpecs,
   queueStoreChange,
   readStore,
@@ -32,6 +34,7 @@ import {
   statusContext,
 } from './e2e-quarantine.mjs';
 import { editedSpecs, planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
+import { proofSpecs as coverageProofs } from './template-coverage.mjs';
 
 const A = 'e2e/anim-engine.spec.ts';
 const B = 'e2e/import-svg.spec.ts';
@@ -79,7 +82,7 @@ test('the status history reads one statuses call per commit for every spec, and 
     if (args[0].includes('/contents/e2e/quarantine.json')) return [{ encoding: 'base64', content: Buffer.from(serializeStore(store)).toString('base64') }];
     asked.push(args[0]);
     if (args[0].includes('/workflows/quarantine.yml/runs')) return runs;
-    const n = Number(args[0].match(/commits\/sha(\d+)\/status$/)[1]);
+    const n = Number(args[0].match(/commits\/sha(\d+)\/status\?per_page=100$/)[1]);
     // The two newest commits carry no status yet; the third failed A; the rest passed both.
     if (n >= 99) return [{ context: 'Vercel', state: 'success' }];
     if (n === 98) return [{ context: statusContext(A), state: 'failure' }, { context: statusContext(B), state: 'success' }];
@@ -90,8 +93,161 @@ test('the status history reads one statuses call per commit for every spec, and 
   assert.equal(consecutivePasses(histories.get(A)), 0, 'the failure at sha98 ends A\'s streak');
   assert.equal(consecutivePasses(histories.get(B)), 5);
   assert.equal(asked.length, 1 + 7, 'one runs call, then one combined-status call per commit until every spec has five answers');
-  assert.ok(asked[1].endsWith('/status'), 'the combined endpoint, one latest state per context');
+  assert.ok(asked[1].endsWith('/status?per_page=100'), 'the combined endpoint, one latest state per context');
   assert.equal(statusContext('anim-engine.spec.ts'), `noacg/quarantine/${A}`);
+});
+
+// ---- The verdict post (issue #2137) ----
+// A post GitHub answers with an error, or with nothing, is reported on its own: a warning naming
+// the spec, the unposted outcome and the API error, and the same in the job summary. The job's
+// colour follows the spec: the post step stays green and hands `unposted=<state>` on, and a failure
+// the status could not record fails UNPOSTED_FAILURE_STEP, the only record of it (read below).
+function verdictPost(answer, outcome) {
+  const lines = [], summary = [], calls = [], outputs = [];
+  const gh = (args, opts) => { calls.push({ args, opts }); return answer; };
+  const code = postVerdict({ repo: 'o/r', sha: 'abc', spec: A, outcome, runUrl: 'https://run/9', gh, log: (l) => lines.push(l), summary: (l) => summary.push(l), output: (l) => outputs.push(l) });
+  return { code, lines, summary, calls, outputs };
+}
+
+test('a verdict GitHub accepts is a notice and exit 0', () => {
+  const ok = verdictPost({ status: 0, out: JSON.stringify({ context: statusContext(A), state: 'failure' }), err: '' }, 'failure');
+  assert.equal(ok.code, 0, 'a failing spec keeps the job green as before: the verdict is the status');
+  assert.deepEqual(ok.lines, [`::notice title=Quarantine::${A}: failed in quarantine`]);
+  assert.deepEqual(ok.summary, []);
+  assert.deepEqual(ok.outputs, []);
+  assert.equal(ok.calls.length, 1, 'one call, no retry');
+  assert.deepEqual(ok.calls[0].args.slice(0, 2), ['api', 'repos/o/r/statuses/abc']);
+  assert.equal(ok.calls[0].opts?.allowFailure, true);
+});
+
+test('an empty or invalid status answer is a warning and a summary line, and the job follows the spec', () => {
+  for (const answer of [
+    { status: 1, out: '', err: 'unexpected end of JSON input' },
+    { status: 0, out: '', err: '' },
+    { status: 0, out: '{"message":"oops"', err: '' },
+    { status: 0, out: JSON.stringify({ context: 'other', state: 'success' }), err: '' },
+  ]) {
+    const passed = verdictPost(answer, 'success');
+    assert.equal(passed.code, 0, `a passing spec stays green: ${JSON.stringify(answer)}`);
+    assert.deepEqual(passed.outputs, ['unposted=success'], 'nothing for the record step to fail on');
+    assert.equal(passed.calls.length, 1, 'no retry');
+    assert.equal(passed.lines.length, 1);
+    assert.match(passed.lines[0], /^::warning title=Quarantine verdict not posted::e2e\/anim-engine\.spec\.ts: passed in quarantine was not posted as noacg\/quarantine\/e2e\/anim-engine\.spec\.ts \(/);
+    assert.equal(passed.summary.length, 1);
+    assert.match(passed.summary[0], /^- Quarantine verdict not posted: `e2e\/anim-engine\.spec\.ts` passed in quarantine, as `noacg\/quarantine\/e2e\/anim-engine\.spec\.ts` \(/);
+    const failed = verdictPost(answer, 'failure');
+    assert.equal(failed.code, 0, 'the post step itself stays green');
+    assert.deepEqual(failed.outputs, ['unposted=failure'], 'the record step fails the job on this');
+    assert.match(failed.lines[0], /failed in quarantine was not posted/);
+    const cancelled = verdictPost(answer, 'cancelled');
+    assert.equal(cancelled.code, 0, 'no verdict to lose');
+    assert.deepEqual(cancelled.outputs, ['unposted=error']);
+  }
+  const { lines, summary } = verdictPost({ status: 1, out: '', err: 'gh api failed: unexpected end of JSON input\nmore' }, 'success');
+  assert.match(lines[0], /\(gh api failed: unexpected end of JSON input\)/, 'the API error, first line');
+  assert.match(summary[0], /unexpected end of JSON input/);
+  // The workflow: the post step always runs, the record step fails the job on `unposted=failure`
+  // under the exact name passHistories reads, and the evidence upload still runs on a red job.
+  const q = readFileSync(new URL('../.github/workflows/quarantine.yml', import.meta.url), 'utf8');
+  assert.match(q, /- name: Post the verdict on the commit\n\s+id: post\n\s+if: \$\{\{ always\(\) \}\}/);
+  assert.ok(q.includes(`- name: ${UNPOSTED_FAILURE_STEP}\n        if: \${{ always() && steps.post.outputs.unposted == 'failure' }}\n        run: exit 1\n`));
+  assert.match(q, /- name: Upload failure evidence\n\s+uses: [^\n]+\n\s+if: \$\{\{ always\(\) && steps\.run\.outcome == 'failure' \}\}/);
+});
+
+test('the status CLI writes the warning, the summary line, the output and exit 0 through a real gh that answers nothing', { skip: process.platform === 'win32' && 'a POSIX shell stands in for gh' }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'quarantine-status-'));
+  try {
+    const gh = path.join(dir, 'gh');
+    writeFileSync(gh, '#!/bin/sh\necho "unexpected end of JSON input" >&2\nexit 1\n', { mode: 0o755 });
+    const summaryFile = path.join(dir, 'summary.md'), outputFile = path.join(dir, 'output');
+    const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'abc', GITHUB_STEP_SUMMARY: summaryFile, GITHUB_OUTPUT: outputFile };
+    delete env.GH_REPO;
+    const run = (outcome) => spawnSync(process.execPath, [script, 'status', A, outcome, '--run', 'https://run/9'], { encoding: 'utf8', env, windowsHide: true });
+    const passed = run('success');
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.match(passed.stdout, /::warning title=Quarantine verdict not posted::e2e\/anim-engine\.spec\.ts: passed in quarantine .*unexpected end of JSON input/);
+    assert.match(readFileSync(summaryFile, 'utf8'), /e2e\/anim-engine\.spec\.ts.*passed in quarantine.*unexpected end of JSON input/);
+    const failed = run('failure');
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.equal(readFileSync(outputFile, 'utf8'), 'unposted=success\nunposted=failure\n');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failure whose status was not posted still ends the streak: its record step is read instead', () => {
+  const run = 'https://github.com/o/r/actions/runs/300';
+  const store = enter(emptyStore(), [A, B], { date: '2026-10-19', run }).store;
+  const runs = Array.from({ length: RELEASE_AFTER + 2 }, (_, i) => ({ id: 1000 + i, head_sha: `sha${i}`, conclusion: i === 1 ? 'failure' : 'success' }));
+  const make = (jobs) => (args) => {
+    if (args[0].includes('/workflows/quarantine.yml/runs')) return runs;
+    if (args[0].includes('/contents/e2e/quarantine.json')) return [{ encoding: 'base64', content: Buffer.from(serializeStore(store)).toString('base64') }];
+    if (args[0].includes('/jobs')) { assert.ok(args[0].includes('runs/1001/jobs'), args[0]); return jobs; }
+    const i = Number(args[0].match(/commits\/sha(\d+)\/status\?per_page=100$/)[1]);
+    // sha1: A's spec failed and its post failed, so no status for A; B posted a pass.
+    return i === 1 ? [{ context: statusContext(B), state: 'success' }] : [{ context: statusContext(A), state: 'success' }, { context: statusContext(B), state: 'success' }];
+  };
+  const job = (spec, ...failed) => ({ name: `Quarantine (${spec})`, steps: [{ name: 'Run the quarantined spec', conclusion: 'success' }, ...failed.map((name) => ({ name, conclusion: 'failure' }))] });
+  const red = passHistories({ repo: 'o/r', specs: [A, B], store, gh: make([job(A, UNPOSTED_FAILURE_STEP), job(B)]) });
+  assert.deepEqual(red.get(A).slice(0, 2), ['success', 'failure']);
+  assert.equal(consecutivePasses(red.get(A)), 1);
+  assert.equal(consecutivePasses(red.get(B)), RELEASE_AFTER);
+  // A job red for any other reason (a run from before the record step, whose post failed after a
+  // pass; a lost runner; a failed install) is no verdict, as before.
+  for (const other of [job(A, 'Post the verdict on the commit'), job(A, 'Install'), job(A), { name: `Quarantine (${A})` }]) {
+    const h = passHistories({ repo: 'o/r', specs: [A], store, gh: make([other]) });
+    assert.deepEqual(h.get(A).slice(0, 3), ['success', null, 'success'], JSON.stringify(other));
+  }
+  // An unreadable job list on that red run stops the walk: nothing older counts.
+  const unread = passHistories({ repo: 'o/r', specs: [A], store, gh: make([]) });
+  assert.deepEqual(unread.get(A), ['success']);
+});
+
+// Issue #3577: configured-suite.yml posts a configured spec's status, and records the failure it
+// could not post in a `Quarantine (<spec>)` job of its own run on that commit, which stays green.
+test('a configured spec whose post failed counts as a failure, read off configured-suite.yml\'s run on that commit', () => {
+  const C = 'e2e/configured/teams.spec.ts';
+  const store = enter(emptyStore(), [A, C], { date: '2026-10-19', run: 'https://github.com/o/r/actions/runs/300' }).store;
+  const runs = Array.from({ length: RELEASE_AFTER + 3 }, (_, i) => ({ id: 1000 + i, head_sha: `sha${i}`, conclusion: 'success' }));
+  // sha0 has no configured-suite run yet; sha1's post failed after C failed; sha2 neither posted
+  // nor recorded anything for C; every other commit posted C's pass.
+  const suiteRuns = runs.filter((r) => r.head_sha !== 'sha0').map((r) => ({ id: 2000 + r.id, head_sha: r.head_sha, conclusion: 'success' }));
+  const record = (failed) => ({ name: `Quarantine (${C})`, steps: [{ name: UNPOSTED_FAILURE_STEP, conclusion: failed ? 'failure' : 'skipped' }] });
+  const asked = [];
+  const make = (sha1Jobs) => (args) => {
+    if (args[0].includes('/workflows/quarantine.yml/runs')) return runs;
+    if (args[0].includes('/workflows/configured-suite.yml/runs')) { assert.ok(args[0].includes('branch=main&event=push&status=completed')); return suiteRuns; }
+    if (args[0].includes('/contents/e2e/quarantine.json')) return [{ encoding: 'base64', content: Buffer.from(serializeStore(store)).toString('base64') }];
+    if (args[0].includes('/jobs')) {
+      asked.push(args[0]);
+      if (args[0].includes('runs/3001/jobs')) return sha1Jobs;
+      return [{ name: 'Configured E2E (authenticated, local Supabase)', steps: [] }];
+    }
+    const i = Number(args[0].match(/commits\/sha(\d+)\/status\?per_page=100$/)[1]);
+    const a = { context: statusContext(A), state: 'success' };
+    return i === 0 || i === 1 || i === 2 ? [a] : [a, { context: statusContext(C), state: 'success' }];
+  };
+  const h = passHistories({ repo: 'o/r', specs: [A, C], store, gh: make([record(true)]) });
+  assert.deepEqual(h.get(C).slice(0, 4), [null, 'failure', null, 'success'], 'no suite run yet, the recorded failure, neither, a posted pass');
+  assert.equal(consecutivePasses(h.get(C)), 0, 'the unposted failure ends the streak');
+  assert.ok(h.get(A).every((v) => v === 'success'), 'an offline spec is read as before');
+  assert.deepEqual(asked, ['repos/o/r/actions/runs/3001/jobs?per_page=100', 'repos/o/r/actions/runs/3002/jobs?per_page=100'], 'only the suite runs of commits missing a configured status, never quarantine.yml\'s green runs');
+  // A record job whose step did not fail (a pass whose post failed) or no record at all is no verdict.
+  for (const jobs of [[record(false)], [{ name: 'Configured quarantine', steps: [{ name: 'Post each quarantined spec\'s verdict on the commit', conclusion: 'failure' }] }]]) {
+    assert.deepEqual(passHistories({ repo: 'o/r', specs: [C], store, gh: make(jobs) }).get(C).slice(0, 4), [null, null, null, 'success'], JSON.stringify(jobs));
+  }
+  // An unreadable job list stops the walk: nothing older counts.
+  assert.deepEqual(passHistories({ repo: 'o/r', specs: [C], store, gh: make([]) }).get(C), [null]);
+  // The workflow: the post loop hands the specs whose failure went unposted to a record job named
+  // as passHistories reads it, `continue-on-error` so the run's conclusion follows the suite.
+  const w = readFileSync(new URL('../.github/workflows/configured-suite.yml', import.meta.url), 'utf8');
+  assert.match(w, /- name: Post each quarantined spec's verdict on the commit\n\s+id: post\n/);
+  assert.ok(w.includes(`if grep -qx 'unposted=failure' "$out"; then unposted+=("$spec"); fi`));
+  assert.ok(w.includes(`unposted: \${{ steps.post.outputs.unposted || '[]' }}`));
+  const job = w.slice(w.indexOf('\n  unposted:\n'));
+  assert.match(job, /^\n {2}unposted:\n {4}name: Quarantine \(\$\{\{ matrix\.spec \}\}\)\n {4}needs: quarantine\n/);
+  assert.match(job, /\n {4}continue-on-error: true\n/);
+  assert.match(job, /spec: \$\{\{ fromJSON\(needs\.quarantine\.outputs\.unposted\) \}\}/);
+  assert.ok(job.includes(`- name: ${UNPOSTED_FAILURE_STEP}\n        run: exit 1\n`));
 });
 
 function cycleHistory({ fresh = 1, failureAt = -1, duplicate = false, missingSource = false, missingRun = false } = {}) {
@@ -111,7 +267,7 @@ function cycleHistory({ fresh = 1, failureAt = -1, duplicate = false, missingSou
       const i = Number(args[0].split('sha')[1]);
       return [{ encoding: 'base64', content: Buffer.from(serializeStore(i < fresh ? store : prior)).toString('base64') }];
     }
-    const i = Number(args[0].match(/commits\/sha(\d+)\/status$/)[1]);
+    const i = Number(args[0].match(/commits\/sha(\d+)\/status\?per_page=100$/)[1]);
     return [{ context: statusContext(A), state: i === failureAt ? 'failure' : 'success' }];
   };
   return { store, histories: passHistories({ repo: 'o/r', specs: [A], store, gh }) };
@@ -600,12 +756,103 @@ test('the open PR list is read past its first page of 100', () => {
   assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [2633]);
 });
 
-test('enter with an empty --from-json is a named error, and leaves the store untouched', () => {
-  const script = fileURLToPath(new URL('./e2e-quarantine.mjs', import.meta.url));
-  const store = fileURLToPath(new URL('../e2e/quarantine.json', import.meta.url));
-  const before = readFileSync(store, 'utf8');
-  const r = spawnSync(process.execPath, [script, 'enter', '--from-json', ''], { encoding: 'utf8' });
-  assert.equal(r.status, 2, `exit status ${r.status}: ${r.stderr}`);
-  assert.match(r.stderr, /--from-json is empty/);
-  assert.equal(readFileSync(store, 'utf8'), before);
+// #2325: a configured run with nothing to quarantine hands `enter` an empty list - '' when the job
+// that names the specs never ran, '[]' when it found none. That is "nothing to enter", not an error;
+// a value that is not a JSON list of specs still fails, and names what it was given.
+test('enter --from-json with an empty value or an empty list writes nothing and exits 0; bad input still fails', () => {
+  const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+  const before = readFileSync(STORE_PATH, 'utf8');
+  const cli = (args) => spawnSync(process.execPath, [script, 'enter', ...args], { encoding: 'utf8', windowsHide: true });
+  const run = (value) => cli(['--from-json', value]);
+  for (const value of ['', '   ', '[]', ' [ ] ']) {
+    const res = run(value);
+    assert.equal(res.status, 0, `${JSON.stringify(value)}: ${res.stderr}`);
+    assert.match(res.stdout, /^quarantine: no specs to enter\.\n$/, JSON.stringify(value));
+  }
+  for (const value of ['[', 'e2e/x.spec.ts', '{}', '"e2e/x.spec.ts"', '[1]', '[" "]', '[" e2e/x.spec.ts"]']) {
+    const res = run(value);
+    assert.equal(res.status, 2, JSON.stringify(value));
+    assert.match(res.stderr, /enter: --from-json must be a JSON list of spec names, got /, JSON.stringify(value));
+  }
+  for (const args of [['--from-json'], ['--from-json', '--run', 'https://run/1'], [A, '--from-json', '[]']]) {
+    const res = cli(args);
+    assert.equal(res.status, 2, args.join(' '));
+    assert.match(res.stderr, /enter: pass the specs either as names or as one --from-json value/, args.join(' '));
+  }
+  assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
+});
+
+// #3605: a coverage proof cannot be quarantined (scripts/template-coverage.mjs fails while it is),
+// so its fail-then-pass opened bot PR #3537, which could never land and had no repair owner.
+test('a coverage proof is never entered: only the other flaky specs go to the store', () => {
+  const matrix = { rows: [
+    { kind: 'type', id: 'a', status: 'covered', proof: { test: 'e2e/proof.spec.ts' } },
+    { kind: 'contract', id: 'b', status: 'covered', proof: { test: 'e2e/proof.spec.ts' } },
+    { kind: 'type', id: 'c', status: 'planned', proof: { test: B } },
+    { kind: 'type', id: 'd', status: 'covered', proof: { observes: 'x' } },
+  ] };
+  const proofs = coverageProofs(matrix);
+  assert.deepEqual([...proofs], [['e2e/proof.spec.ts', ['type:a', 'contract:b']]], 'a planned row or one without a test proves nothing');
+  assert.deepEqual(splitProofs([A, 'e2e/proof.spec.ts', B], proofs), { quarantine: [A, B], proofs: ['e2e/proof.spec.ts'] });
+  assert.deepEqual(splitProofs([A], proofs), { quarantine: [A], proofs: [] });
+  assert.equal(coverageProofs(null).size, 0);
+  // The committed matrix: the spec behind #3537 is a proof.
+  assert.ok(readCoverageProofs().get('e2e/production-audience.spec.ts')?.length > 0);
+});
+
+test('a flaky coverage proof opens one issue assigned to the owner, and a later flake comments on it', () => {
+  const fake = (open, comments = []) => {
+    const calls = [];
+    const gh = (args) => {
+      calls.push(args);
+      const url = args[3];
+      if (url.includes('/issues?state=open')) return JSON.stringify(open);
+      if (url.includes('/comments?')) return JSON.stringify(comments);
+      if (url.endsWith('/assignees')) return JSON.stringify({ assignees: [{ login: 'owner' }] });
+      if (url.endsWith('/issues')) return JSON.stringify({ number: 41 });
+      return '{}';
+    };
+    return { calls, gh };
+  };
+  const spec = 'e2e/proof.spec.ts';
+  const fresh = fake([]);
+  const created = reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/1', repo: 'o/r', login: 'owner', gh: fresh.gh });
+  assert.deepEqual(created, { kind: 'create', number: 41 });
+  const post = fresh.calls.find((c) => c[3] === 'repos/o/r/issues');
+  assert.ok(post.includes(`title=${proofFlakeTitle(spec)}`));
+  const body = post.find((a) => a.startsWith('body='));
+  assert.match(body, /https:\/\/run\/1/);
+  assert.match(body, /`type:a`/);
+  assert.match(body, /not quarantined/);
+  assert.ok(fresh.calls.some((c) => c[3] === 'repos/o/r/issues/41/assignees'), 'the issue is routed to the owner');
+  assert.ok(!fresh.calls.some((c) => /pulls|merge/.test(c.join(' '))), 'no pull request');
+
+  const again = fake([{ number: 7, title: proofFlakeTitle(spec), user: { type: 'Bot' } }]);
+  assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: again.gh }), { kind: 'comment', number: 7 });
+  assert.ok(again.calls.some((c) => c[3] === 'repos/o/r/issues/7/comments' && c.some((a) => a.includes('https://run/2'))));
+  assert.ok(!again.calls.some((c) => c[3] === 'repos/o/r/issues'), 'no second issue');
+
+  // A re-run of the same workflow run comments nothing new.
+  const rerun = fake([{ number: 7, title: proofFlakeTitle(spec), user: { type: 'Bot' } }], [{ body: 'Failed and then passed again: https://run/2.' }]);
+  assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: rerun.gh }), { kind: 'none', number: 7 });
+  assert.ok(!rerun.calls.some((c) => c[2] === 'POST' && c[3].endsWith('/comments')));
+});
+
+test('a spec that origin/main\'s matrix makes a proof is a proof here too, and an unread origin/main falls back to the checkout', () => {
+  const mainMatrix = { rows: [{ kind: 'type', id: 'late', status: 'covered', proof: { test: 'e2e/late.spec.ts' } }] };
+  const git = (args) => (args[0] === 'show' ? { status: 0, out: JSON.stringify(mainMatrix), err: '' } : { status: 0, out: '', err: '' });
+  const proofs = proofsForEntry(git);
+  assert.deepEqual(proofs.get('e2e/late.spec.ts'), ['type:late']);
+  assert.ok(proofs.get('e2e/production-audience.spec.ts')?.length > 0, 'the checkout\'s proofs stay');
+  const unread = proofsForEntry((args) => (args[0] === 'show' ? { status: 128, out: '', err: 'no ref' } : { status: 0, out: '', err: '' }));
+  assert.deepEqual([...unread.keys()].sort(), [...readCoverageProofs().keys()].sort());
+});
+
+test('enter without --queue writes nothing for a coverage proof and says why', () => {
+  const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+  const before = readFileSync(STORE_PATH, 'utf8');
+  const res = spawnSync(process.execPath, [script, 'enter', 'e2e/production-audience.spec.ts', '--run', 'https://run/1'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /e2e\/production-audience\.spec\.ts is a coverage proof .* so it is not entered/);
+  assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
 });

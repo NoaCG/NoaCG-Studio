@@ -1,4 +1,4 @@
-// card75 'Frost Offer' - the glass offer card. A translucent keylined panel keeps the claim
+// card75 'Glass Offer' - the glass offer card. A translucent keylined panel keeps the claim
 // premium, while the code remains readable on a restrained accent fill.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const card75: TemplateVariant = defineCardVariant(
   {
     id: 'card75',
     category: 'info-card',
-    name: 'Frost Offer',
+    name: 'Glass Offer',
     styleTag: 'glass',
     description:
       'A frosted offer panel with a luminous claim, outlined code chip, and deadline.',
@@ -35,13 +35,13 @@ export const card75: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-right',
   },
   {
-    name: 'Frost Offer',
+    name: 'Glass Offer',
     description:
       'A soft glass offer card with a keyline, sentence-case copy, and an outlined promo code that never sacrifices contrast.',
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Offer: frosted panel / kicker / claim / terms / footer. -->
+    html: `    <!-- Glass Offer: frosted panel / kicker / claim / terms / footer. -->
     <div class="info-card-box"><div class="info-card-accent"></div>${maskLines([
       maskLine('info-card', o, 0, 'info-card-kicker', '      '),
       maskLine('info-card', o, 1, 'info-card-claim', '      '),

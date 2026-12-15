@@ -12,7 +12,8 @@
 //   states   off; the Take as a strip (0, 120, 300, 600 ms, settled, and 10 s later for a clock);
 //            every declared event from the settled Take, as the same strip; every extra step
 //            through Next; the long and the empty values at the end of the default path; an
-//            update of a text value; Out from the Take and from the end of the path; a second
+//            update of the first text, and of each list and number at the end of that path (at most
+//            MAX_UPDATES); Out from the Take and from the end of the path; a second
 //            Take after that Out. Settled is 1.5 s or the end of the timeline the last press
 //            started, whichever is later, and each press before the last waits for its own
 //            timeline (screenshot.ts `settleAt`)
@@ -43,6 +44,10 @@ export const MOST_ITEMS = 5;
 const MOST_SHARES = ['33.33', '25.5', '20.17', '12', '9'];
 /** Next is walked at most this far: a 40-step quiz says nothing new at step 7. */
 export const MAX_NEXT_STEPS = 5;
+/** The most update strips: the first text, then each list and number in field order. A poll, a
+ *  score or a ticker changes on air in those, and a board with ten scores says nothing new after
+ *  the third (#3582). */
+export const MAX_UPDATES = 4;
 
 export type Ground = 'video' | 'light' | 'busy';
 
@@ -69,7 +74,18 @@ export interface CoveragePlan {
   renders: CoverageRender[];
   /** What the plan had to decide that a reader should know (an unmapped stress key, a picture). */
   notes: string[];
+  /** Where each stress key's value went in the long frames, keyed as the stress gave it. */
+  placement: Record<string, StressPlacement>;
 }
+
+/** Where a stress value went: the field id and the rule that put it there (`id`: the key is that
+ *  field's id; `position`: an `fN` key, the Nth data field, hidden ones counted; `picture`: a
+ *  test picture moved to the next free picture field; `logo`: the brief's logo), or no field and
+ *  why (`unmapped`: no field of that id or position; `no image field`: a picture with no picture
+ *  field free; `not a picture`: an image field's value or a logo that is not `bright:` or `dark:`). */
+export type StressPlacement =
+  | { to: string; by: 'id' | 'position' | 'picture' | 'logo' }
+  | { to: null; by: 'unmapped' | 'no image field' | 'not a picture' };
 
 export interface CoverageInput {
   fields: SpxTemplate['fields'];
@@ -148,6 +164,25 @@ export function fullest(value: string, items = MOST_ITEMS): string | null {
   }).join('\n');
 }
 
+/** A live change of a field's value: a number one up (a goal, a vote), a list's numbers one line
+ *  down so every bar moves and the lead changes, and a list with no numbers at its long lines. */
+export function updated(value: string, ftype: string, long: string): string {
+  if (ftype === NUMBER) {
+    const n = Number(value.trim().replace(',', '.'));
+    return value.trim() && Number.isFinite(n) ? String(Math.round((n + 1) * 100) / 100) : '1';
+  }
+  const lines = value.split('\n');
+  const cells = lines.map((line) => line.split('|'));
+  const at = cells.flatMap((c, i) => (c.length >= 2 && /^\s*-?\d+(?:[.,]\d+)?%?\s*$/.test(c[1]) ? [i] : []));
+  if (at.length >= 2) {
+    const moved = cells.map((c) => [...c]);
+    at.forEach((line, k) => { moved[line][1] = ` ${cells[at[(k + at.length - 1) % at.length]][1].trim()}${cells[line].length > 2 ? ' ' : ''}`; });
+    const out = moved.map((c) => c.join('|')).join('\n');
+    if (out !== value) return out;
+  }
+  return long;
+}
+
 /** The two sides of a two-sided board: text fields whose titles differ only by a side word
  *  (home/away, left/right, red/blue, 1/2, A/B). Null when the graphic has no such pair. */
 export function sidesOf(fields: SpxTemplate['fields']): [string[], string[]] | null {
@@ -175,23 +210,46 @@ export function sidesOf(fields: SpxTemplate['fields']): [string[], string[]] | n
 
 /** The brief's stress values keyed by this package's field ids. A brief keys them `f0`, `f1`...
  *  in its type's field order; a package that names its fields so takes them by id, any other by
- *  position among its data fields. */
-export function mapStress(stress: Record<string, string>, dataKeys: string[]): { values: Record<string, string>; unmapped: string[] } {
+ *  position among its data fields. A value that describes a test picture (`bright:`, `dark:`) is
+ *  never a text: when its place is not a picture field, it goes to the next free one in field
+ *  order, or is left out (`homeless`) when none is free (#1435). `imageKeys`: the fields that
+ *  hold pictures. A text that happens to start `Dark:` is read as a picture too. */
+export function mapStress(stress: Record<string, string>, dataKeys: string[], imageKeys: string[] = []): { values: Record<string, string>; unmapped: string[]; homeless: string[]; placement: Record<string, StressPlacement> } {
   const values: Record<string, string> = {};
   const unmapped: string[] = [];
+  const moving: string[] = [];
+  const placement: Record<string, StressPlacement> = {};
   for (const [key, value] of Object.entries(stress)) {
     if (key === 'logo' || key === 'background') continue;
-    if (dataKeys.includes(key)) {
-      values[key] = value;
-      continue;
-    }
     const m = /^f(\d+)$/.exec(key);
-    const byPosition = m ? dataKeys[Number(m[1])] : undefined;
-    if (byPosition) values[byPosition] = value;
-    else unmapped.push(key);
+    const byId = dataKeys.includes(key);
+    const target = byId ? key : m ? dataKeys[Number(m[1])] : undefined;
+    if (!target) {
+      unmapped.push(key);
+      placement[key] = { to: null, by: 'unmapped' };
+    } else if (isPicture(value) && !imageKeys.includes(target)) moving.push(key);
+    else {
+      values[target] = value;
+      placement[key] = { to: target, by: byId ? 'id' : 'position' };
+    }
   }
-  return { values, unmapped };
+  const homeless: string[] = [];
+  const free = imageKeys.filter((k) => values[k] === undefined);
+  const position = (key: string) => { const i = dataKeys.indexOf(key); return i >= 0 ? i : Number(/^f(\d+)$/.exec(key)?.[1] ?? 0); };
+  for (const key of moving.sort((a, b) => position(a) - position(b))) {
+    const to = free.shift();
+    if (to) {
+      values[to] = stress[key];
+      placement[key] = { to, by: 'picture' };
+    } else {
+      homeless.push(key);
+      placement[key] = { to: null, by: 'no image field' };
+    }
+  }
+  return { values, unmapped, homeless, placement };
 }
+
+const isPicture = (value: string) => /^(bright|dark)\s*:/i.test(value.trim());
 
 /** A stress value for an image field that describes a test picture becomes that picture. */
 function picture(value: string): string | null {
@@ -206,8 +264,9 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
-  const { values: stress, unmapped } = mapStress(input.stress ?? {}, dataKeys);
+  const { values: stress, unmapped, homeless, placement } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
+  if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
 
   const sample = { ...input.defaults };
   const long = { ...sample };
@@ -217,17 +276,25 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     if (kind === IMAGE) {
       const pic = given ? picture(given) : null;
       if (pic) long[key] = pic;
-      else if (given) notes.push(`${key}: "${given.slice(0, 40)}" is not a bright: or dark: picture, so the sample image stays`);
+      else if (given) {
+        for (const [k, p] of Object.entries(placement)) if (p.to === key) placement[k] = { to: null, by: 'not a picture' };
+        notes.push(`${key}: "${given.slice(0, 40)}" is not a bright: or dark: picture, so the sample image stays`);
+      }
     } else if (given !== undefined) long[key] = given;
     else if (TEXT.has(kind)) long[key] = longer(sample[key] ?? '');
   }
   // A brief's `logo` is the operator's logo for a type with no image field of its own; a package
   // that has one shows it there, in the first image field the brief gave no picture of its own.
   const logo = input.stress?.logo ? picture(input.stress.logo) : null;
-  const logoKey = imageKeys.find((k) => stress[k] === undefined);
+  const logoKey = imageKeys.find((k) => stress[k] === undefined && holdsPictures(byKey.get(k)?.extension));
   if (input.stress?.logo) {
-    if (logo && logoKey) long[logoKey] = logo;
-    else notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);
+    if (logo && logoKey) {
+      long[logoKey] = logo;
+      placement.logo = { to: logoKey, by: 'logo' };
+    } else {
+      placement.logo = { to: null, by: logo ? 'no image field' : 'not a picture' };
+      notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);
+    }
   }
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
@@ -299,10 +366,23 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   }
   const first = textKeys[0];
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
+  // The values that change on air in a poll, a score or a ticker: each list and number, updated
+  // at the end of the path, where a reveal graphic shows them (#3582).
+  // A first text that is a list of numbers (a poll result's options) is in it too: its update
+  // above only grows the labels.
+  const live = dataKeys
+    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n')))
+    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(sample[key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
+    .filter(({ key, value }) => key !== first || value !== long[key]);
+  const room = MAX_UPDATES - (first ? 1 : 0);
+  for (const { key, value, title } of live.slice(0, room)) {
+    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
+  }
+  if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((u) => u.title).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes };
+  return { valueSets, grounds, renders, notes, placement };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

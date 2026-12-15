@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { isBackendConfigured } from '../../backend/config';
-import { subscribeAuth, type AuthState } from '../../backend/auth';
+import { getAuthSnapshot, watchAuth, type AuthState } from '../../backend/auth';
 
 export interface AuthUiState extends AuthState {
   /** True when a Supabase backend is configured (hosted / self-hosted-with-server mode). */
@@ -15,22 +15,24 @@ export interface AuthUiState extends AuthState {
   needsSignIn: boolean;
 }
 
+// Offline: signed in at once (nothing is gated, no Supabase library is loaded).
+const OFFLINE: AuthState = { status: 'signed-in', user: null };
+const getOffline = () => OFFLINE;
+const watchNothing = () => () => {};
+
 /**
  * The one auth-state hook for feature gating (Era 5.6 — the open editor). The app itself is never
  * gated: anyone can create, preview, and export. Account features (cloud sync, community, AI)
- * read `needsSignIn` from here and show a SignInPrompt instead of walling the whole app.
+ * read `needsSignIn` from here and show a SignInPrompt instead of walling the whole app. Every
+ * call reads the page's one shared sign-in state (backend/auth), so all of them change together.
  */
 export function useAuthState(): AuthUiState {
   const backendConfigured = isBackendConfigured();
-  const [state, setState] = useState<AuthState>(
-    // Offline: report signed-in immediately (nothing is gated, no Supabase library is loaded).
-    backendConfigured ? { status: 'loading', user: null } : { status: 'signed-in', user: null },
+  const state = useSyncExternalStore(
+    backendConfigured ? watchAuth : watchNothing,
+    backendConfigured ? getAuthSnapshot : getOffline,
+    backendConfigured ? getAuthSnapshot : getOffline,
   );
-
-  useEffect(() => {
-    if (!backendConfigured) return;
-    return subscribeAuth(setState);
-  }, [backendConfigured]);
 
   return {
     ...state,

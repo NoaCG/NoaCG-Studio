@@ -1137,6 +1137,15 @@ test('an alert takes itself off air after its hold', async ({ page }) => {
   await expect(air.locator('.imported-design')).toHaveCSS('opacity', '0', { timeout: 20_000 });
 });
 
+test('imported vote board: a circle named Ring is proposed as the ring the shares are painted into', async ({ page }) => {
+  // Issue #2344, option B: one drawn circle, named `Ring`, arrives picked, beside the bars whose
+  // colours its arcs take. The painting itself is scripts/vote-board-ring.test.mjs.
+  await openImportDoor(page, fileURLToPath(new URL('./fixtures/vote-ring.svg', import.meta.url)));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await expect(page.getByTestId('map-svg-poll-ring').locator('option:checked')).toHaveText('Ring');
+  await expect(page.getByTestId('map-svg-poll-bar-0').locator('option:checked')).toHaveText('Bar 1');
+});
+
 test('imported vote board: a real audience round moves the bars the designer drew', async ({ page }) => {
   // THE JOIN (docs/GRAPHIC_BEHAVIOUR_PLAN.md §12). Every piece under this shipped separately —
   // the audience plane counts votes (Phase 6), the catalog has a live-vote arc, the importer
@@ -1163,6 +1172,8 @@ test('imported vote board: a real audience round moves the bars the designer dre
   }
   await expect(page.getByTestId('map-svg-poll-badge').locator('option:checked')).toHaveText('Vote badge');
   await expect(page.getByTestId('map-svg-poll-total').locator('option:checked')).toHaveText('Total votes');
+  // This board draws no ring, so its Ring picker stays empty (#2344).
+  await expect(page.getByTestId('map-svg-poll-ring')).toHaveValue('');
 
   // A LAYER THE VOTE DRIVES STOPS BEING A FIELD, and the step says so ON THE ROW rather than
   // letting the reader discover a field missing from the control page. Two writers on one node is
@@ -1508,6 +1519,8 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await expect(actions).toContainText('Start');
   await expect(actions).toContainText('Pause');
   await expect(actions).toContainText('Reset');
+  await expect(actions).toContainText('+1 min');
+  await expect(actions).toContainText('−1 min');
 
   // …and the LENGTH is an ordinary number field beside them, so an operator can correct it on air
   // with the same stepper every other number gets. That is the whole reason the clock stayed the
@@ -1569,6 +1582,44 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await dark('paused');
   await expect(readout).not.toHaveText(heldAt ?? '', { timeout: 4000 });
 
+  // ── +1 MIN AND -1 MIN MOVE THE TIME LEFT (#3443) ────────────────────────────────────────────
+  //
+  // The catalog clocks' own buttons: a press moves the count under way by a minute and never
+  // restarts it, so a count at 4:5x reads 5:5x and then 4:5x again, with a second's drift for
+  // the tick between the read and the press. -1 min past the end runs it out at 0:00, never below.
+  const left = async () => {
+    const [m, s] = (await readout.textContent() ?? '').split(':').map(Number);
+    return m * 60 + s;
+  };
+  const moved = async (event: string, by: number) => {
+    const before = await left();
+    await page.getByTestId(`cue-action-${event}`).click();
+    await expect.poll(async () => { const now = await left(); return now >= before + by - 2 && now <= before + by; }).toBe(true);
+  };
+  // THE BAR MEASURES THE ADJUSTED WHOLE (#3518), as the catalog clocks paint it: after +1 min the
+  // count is 6:00 long, so within a few seconds the bar reads the time left against 6:00 rather
+  // than holding 520 until the time left drops under the old 5:00, and against 5:00 again after
+  // -1 min. Read SETTLED, two reads 300 ms apart that agree: the bar tweens on each repaint, and a
+  // width caught mid-tween can pass any number on its way. A few pixels of slack for the tick.
+  const barMeasures = async (whole: number) => {
+    await expect
+      .poll(async () => {
+        const first = await barWidth();
+        await page.waitForTimeout(300);
+        const width = await barWidth();
+        const want = (520 * (await left())) / whole;
+        return Math.abs(width - first) <= 2 && Math.abs(width - want) <= 4 ? 'matches' : `${width} px, want ${Math.round(want)} of ${whole} s`;
+      }, { timeout: 3000 })
+      .toBe('matches');
+  };
+  await moved('addMinute', 60);
+  await barMeasures(360);
+  await moved('removeMinute', -60);
+  await barMeasures(300);
+  for (let i = 0; i < 5; i += 1) await page.getByTestId('cue-action-removeMinute').click();
+  await expect(readout).toHaveText('0:00');
+  await lit('expired');
+
   // ── RESET PUTS IT BACK TO THE TOP, AND STOPS IT THERE ───────────────────────────────────────
   //
   // This is why `armed` had to be a third state rather than a second way into `running`: an
@@ -1586,6 +1637,12 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   // board that ever ran down could never fill again.
   await expect.poll(barWidth).toBe(520);
   await shot(page, '23-timer-armed');
+  // ARMED, a minute press does nothing: no count is under way to move, and Start counts the length
+  // the field says, so the field stays the one place that sets it (countdown.ts).
+  await page.getByTestId('cue-action-addMinute').click();
+  await page.getByTestId('cue-action-removeMinute').click();
+  await page.waitForTimeout(600);
+  await expect(readout).toHaveText('5:00');
 
   // ── THE LAST STRETCH AND THE TIME-UP PLATE ARE DATA, NOT STATES ──────────────────────────────
   //
@@ -1937,7 +1994,7 @@ test('imported board: copy the design cannot hold is WARNED about on the cue edi
   await shot(page, '8-overflow-warned');
 
   // The copy is whole in the graphic - warned about, not trimmed to make the warning go away.
-  const air = page.frameLocator('[data-testid="production-preview"] iframe');
+  const air = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]');
   await expect(air.locator('#f0')).toHaveText('A'.repeat(400));
 
   // Shortening it clears the warning, so it tracks the value rather than latching on the cue.

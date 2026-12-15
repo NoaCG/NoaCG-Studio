@@ -11,6 +11,8 @@ const {
   outputReadiness,
   readOutputReady,
   describeReadiness,
+  readReadyStamp,
+  stampWithScenes,
   rememberOutputs,
   forgetOutput,
   outputStateWords,
@@ -20,6 +22,7 @@ const {
 } = await import('../src/control/readiness.ts');
 const { loadReadyMemory, saveReadyMemory } = await import('../src/model/readyMemory.ts');
 const { stampPayload, changedGraphics, readPayloadVersion, versionLabel } = await import('../src/control/payloadVersion.ts');
+const sceneDigests = await import('../src/model/obsScenes.ts');
 
 const ok = { done: true, error: null, silent: false, fontsFailed: [], fontsLoading: [], imagesBroken: [] };
 const V12 = { n: 12, h: 'aaaa' };
@@ -47,10 +50,10 @@ const read = (over = {}) =>
   describeReadiness({ presence: 'joined', peers: [output()], expected: [], published: V12, fallback: FALLBACK, now: NOW, ...over });
 
 test('an output counts its graphics as they finish, and names what fails', () => {
-  const graphics = ['Strap', 'Frost Quiz', 'Bug', 'Clock'];
+  const graphics = ['Strap', 'Glass Quiz', 'Bug', 'Clock'];
   const checks = new Map([
     ['Strap', ok],
-    ['Frost Quiz', { ...ok, error: 'SyntaxError: Unexpected token ?' }],
+    ['Glass Quiz', { ...ok, error: 'SyntaxError: Unexpected token ?' }],
   ]);
   const preparing = outputReadiness({ graphics, checks, version: V12 });
   assert.equal(preparing.n, 2);
@@ -63,10 +66,10 @@ test('an output counts its graphics as they finish, and names what fails', () =>
   assert.equal(done.n, 4);
   assert.deepEqual(
     done.is.map((i) => `${i.k}:${i.g ?? ''}:${i.d ?? ''}`),
-    ['script:Frost Quiz:SyntaxError: Unexpected token ?', 'silent:Clock:', 'font:Bug:Manrope', 'image:Bug:logo.png', 'sync::'],
+    ['script:Glass Quiz:SyntaxError: Unexpected token ?', 'silent:Clock:', 'font:Bug:Manrope', 'image:Bug:logo.png', 'sync::'],
     'script errors first, a typeface named once, then images, then sync',
   );
-  assert.equal(outputStateWords(done), 'Not ready: Frost Quiz (script error), Clock (did not answer) (v12)');
+  assert.equal(outputStateWords(done), 'Not ready: Glass Quiz (script error), Clock (did not answer) (v12)');
 });
 
 test('a font the stage released a graphic without counts only while it is still missing', () => {
@@ -97,20 +100,20 @@ test('the operator reads the plan’s words for every state', () => {
   assert.equal(ready.summary.tone, 'ok');
   assert.equal(ready.outputs[0].state, 'Ready for playout');
 
-  const broken = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'script', g: 'Frost Quiz', d: 'boom' }] } })] });
-  assert.equal(broken.summary.label, '▲ Not ready: Frost Quiz (script error)');
+  const broken = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'script', g: 'Glass Quiz', d: 'boom' }] } })] });
+  assert.equal(broken.summary.label, '▲ Not ready: Glass Quiz (script error)');
   assert.equal(broken.summary.tone, 'warn');
   // The production page's status reads these, never the label's words.
-  assert.equal(broken.outputs[0].broken, 'Not ready: Frost Quiz', 'marked for the production page, which reads it red');
-  assert.deepEqual(broken.summary.broken, { line: 'Not ready: Frost Quiz (script error)', short: 'Not ready: Frost Quiz' });
-  assert.equal(broken.summary.lead, 'Not ready: Frost Quiz (script error)');
+  assert.equal(broken.outputs[0].broken, 'Not ready: Glass Quiz', 'marked for the production page, which reads it red');
+  assert.deepEqual(broken.summary.broken, { line: 'Not ready: Glass Quiz (script error)', short: 'Not ready: Glass Quiz' });
+  assert.equal(broken.summary.lead, 'Not ready: Glass Quiz (script error)');
   assert.equal(ready.outputs[0].broken, undefined);
   assert.equal(ready.summary.broken, null);
   assert.equal(ready.summary.lead, 'Ready for playout · 1 of 1 output');
   const loading = read({ peers: [output({ ready: { n: 18, of: 24, v: V12, is: [] } })] });
   assert.deepEqual([loading.summary.lead, loading.summary.preparing], ['Preparing 18 of 24', true]);
   assert.equal(ready.summary.preparing, false);
-  assert.match(broken.outputs[0].detail[0], /Frost Quiz threw an error while loading: boom/);
+  assert.match(broken.outputs[0].detail[0], /Glass Quiz threw an error while loading: boom/);
 
   const font = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'font', g: 'Strap', d: 'Manrope' }] } })] });
   assert.equal(font.summary.label, '▲ Using a fallback font for Manrope');
@@ -181,6 +184,68 @@ test('the stamp crowns an all-ready summary only while it is of the published ve
   assert.equal(read({ stamp: { ...stamp, v: { n: 11, h: 'old' } } }).summary.label, '● Ready for playout · 1 of 1 output');
 });
 
+test('#3541: a scene link that missed a scene-only publish reads behind where its scope differs', () => {
+  const { sceneScopeDigest } = sceneDigests;
+  // v13 moved the Bug into the Desk scene: the same graphics (same h), another membership.
+  const V13same = { n: 13, h: 'aaaa' };
+  const scenes = { v: V13same, list: [{ id: 'desk', name: 'Desk', graphics: ['Strap', 'Bug'] }] };
+  const missed = output({ scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [missed] }).summary.label, '▲ Behind: showing v12');
+  // The same membership, in any order: nothing it plays differs.
+  const same = output({ scene: { id: 'desk', known: true, k: sceneScopeDigest(['Bug', 'Strap']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [same] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // A link of a build before the scope report cannot say, and some of those never move their number
+  // on a publish of the same graphics: no evidence.
+  assert.equal(read({ published: V13same, scenes, peers: [output({ scene: { id: 'desk', known: true } })] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // A scene the publish added: the link held nothing, and it now has graphics.
+  const added = output({ scene: { id: 'desk', known: false, k: sceneScopeDigest([]) } });
+  assert.equal(read({ published: V13same, scenes, peers: [added] }).summary.label, '▲ Behind: showing v12');
+  // A full-program output whose graphics did not change stays current.
+  assert.equal(read({ published: V13same, scenes }).summary.label, '● Ready for playout · 1 of 1 output');
+  // On the published number it is current, whatever it reports; published scenes not known yet: no evidence.
+  assert.equal(read({ published: V12, scenes, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  assert.equal(read({ published: V13same, scenes: null, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // Scenes of another version than the one judged (another page published since): no evidence.
+  assert.equal(read({ published: { n: 14, h: 'aaaa' }, scenes, peers: [missed] }).summary.label, '● Ready for playout · 1 of 1 output');
+  // A change it still reports from the publish before, of the same graphics, does not hide it.
+  const stale = output({ scene: missed.scene, ready: { n: 4, of: 4, v: V12, is: [], chg: { s: 'preparing', v: V12, of: 1, n: 0 } } });
+  assert.equal(read({ published: V13same, scenes, peers: [stale] }).summary.label, '▲ Behind: showing v12');
+  // An earlier Ready for Live check does not stand over it.
+  const stamp = { at: new Date(2026, 9, 1, 14, 2).getTime(), v: V12, outputs: 1, ready: 1, warnings: 0, problems: 0 };
+  assert.equal(read({ published: V13same, scenes, peers: [missed], stamp }).summary.label, '▲ Behind: showing v12');
+  // A stamp from before it says nothing of scenes, and stands as before.
+  assert.equal(read({ published: V13same, scenes, peers: [same], stamp }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
+  // A check of v12 with its scenes stands over a publish that kept them (a cue-only one), not over
+  // one that moved a graphic between scenes, even once every link has taken it.
+  const before = { v: V12, list: [{ id: 'desk', name: 'Desk', graphics: ['Strap'] }] };
+  const checked = stampWithScenes(stamp, before);
+  assert.equal(typeof checked.s, 'string');
+  assert.equal(stampWithScenes(stamp, scenes), stamp, 'scenes of another version say nothing of this check');
+  const took = output({ ready: { n: 4, of: 4, v: V13same, is: [] }, scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap', 'Bug']) } });
+  assert.equal(read({ published: V13same, scenes, peers: [took], stamp: checked }).summary.label, '● Ready for playout · 1 of 1 output');
+  const kept = { v: V13same, list: before.list };
+  const onKept = output({ ready: { n: 4, of: 4, v: V13same, is: [] }, scene: { id: 'desk', known: true, k: sceneScopeDigest(['Strap']) } });
+  assert.equal(read({ published: V13same, scenes: kept, peers: [onKept], stamp: checked }).summary.label, '● Ready for Live · 1 of 1 output · checked 14:02');
+  // It survives the trip through Presence and this browser's memory.
+  assert.equal(readReadyStamp(checked).s, checked.s);
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) };
+  try {
+    saveReadyMemory('stamp-scenes', { outputs: [], stamp: checked });
+    assert.equal(loadReadyMemory('stamp-scenes').stamp.s, checked.s);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});
+
+test('#3541: the scope digest is the set of graphic names, in any order', () => {
+  const { sceneScopeDigest } = sceneDigests;
+  assert.equal(sceneScopeDigest(['A', 'B']), sceneScopeDigest(['B', 'A', 'A']));
+  assert.notEqual(sceneScopeDigest(['A', 'B']), sceneScopeDigest(['A']));
+  assert.notEqual(sceneScopeDigest(['A B']), sceneScopeDigest(['A', 'B']));
+});
+
 test('a newer version being prepared reads as the plan words it', () => {
   const chg = (c) => [output({ ready: { n: 4, of: 4, v: V12, is: [], chg: { v: V13, of: 1, n: 0, ...c } } })];
   // Behind, but on its way: amber "Updating outputs" while the change loads (live-publishing O2).
@@ -196,12 +261,12 @@ test('a newer version being prepared reads as the plan words it', () => {
   // Preparing a version that is no longer the published one is just behind.
   assert.equal(read({ published: { n: 14, h: 'cccc' }, peers: chg({ s: 'preparing' }) }).summary.label, '▲ Behind: showing v12');
   // A change that failed names its graphic, from any output: the graphic keeps the frame it has.
-  const failed = read({ published: V13, peers: chg({ s: 'failed', is: [{ k: 'script', g: 'Frost Quiz' }] }) });
-  assert.equal(failed.summary.label, '▲ Change failed: Frost Quiz (script error)');
-  assert.equal(failed.summary.lead, 'Change failed: Frost Quiz (script error)');
+  const failed = read({ published: V13, peers: chg({ s: 'failed', is: [{ k: 'script', g: 'Glass Quiz' }] }) });
+  assert.equal(failed.summary.label, '▲ Change failed: Glass Quiz (script error)');
+  assert.equal(failed.summary.lead, 'Change failed: Glass Quiz (script error)');
   // …and the status reads it red, as a graphic that cannot play (playout-workflow-simplification D5).
-  assert.deepEqual(failed.summary.broken, { line: 'Change failed: Frost Quiz (script error)', short: 'Change failed: Frost Quiz' });
-  assert.match(failed.outputs[0].detail.join(' '), /Frost Quiz: v13 script error. It keeps playing its previous version here/);
+  assert.deepEqual(failed.summary.broken, { line: 'Change failed: Glass Quiz (script error)', short: 'Change failed: Glass Quiz' });
+  assert.match(failed.outputs[0].detail.join(' '), /Glass Quiz: v13 script error. It keeps playing its previous version here/);
   // An output that reloads whole (built before per-graphic replacement) waits for everything.
   const waiting = read({ published: V13, peers: chg({ s: 'waiting', n: 1, air: 2 }) });
   assert.equal(waiting.summary.label, '▲ Behind: showing v12');

@@ -103,7 +103,7 @@ import { coverageFrames, judgePair, judgeSingle, loadJudge } from '../benchmarks
 import { admit, appendEntry, DEFAULT_OVERSHOOT_CENTS, dollars, examPending, holdFor, HOLD_KINDS, isLadder, LEDGER_FILE, openTuning, PHASE, phaseCompleted, phaseNumber, phaseSpentCents, readLedger, remainingCents, RESERVING_PHASE, reservation, reserveTerms, setHold, summary, writeLedger, ZERO_CREDIT_PHASES } from '../benchmarks/harness/lib/ledger.mjs';
 import { ladderBriefs, ladderJudge, LADDER_JUDGED, LADDER_SET, refuseLadderBuild, rungMarkdown, rungRule, SINGLE_READINGS, tallyRung, tuningOrder } from '../benchmarks/harness/lib/ladder.mjs';
 import { packagesEnvironment, PROOFS } from '../benchmarks/harness/lib/feasibility.mjs';
-import { runCell } from '../benchmarks/harness/lib/pipeline.mjs';
+import { recordPlacement, runCell } from '../benchmarks/harness/lib/pipeline.mjs';
 import { examSkill, pinnedPlugin } from '../benchmarks/harness/lib/skill-pin.mjs';
 import { checkSubscriptionAuth, claudeExecutable, pauseMs, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 import { readAgentDefinition } from '../benchmarks/harness/lib/agent-def.mjs';
@@ -185,6 +185,8 @@ async function ladderRunBriefs({ cli, ledger, phase, ids }) {
  *  closes, nothing but the exam, since the bench is frozen for it. */
 export function refuseBuild(ledger, phase, arms = []) {
   if (!PHASE.test(phase ?? '')) return `--build needs a phase like H3, got "${phase}"`;
+  // The short-prompt set's phases run through their own runner, with no credit (scripts/short-bench.mjs).
+  if (/^S/.test(phase)) return `${phase} is a short-prompt phase: run it with scripts/short-bench.mjs`;
   // The harness-ladder plan's phases have their own order and money (lib/ladder.mjs).
   if (isLadder(phase)) return refuseLadderBuild(ledger, phase, arms);
   if (ZERO_CREDIT_PHASES.includes(phase)) return `${phase} spends nothing (5.1): it creates no session`;
@@ -691,8 +693,9 @@ async function build(phase) {
  * exam: a graphic not handed in as ready is not one a pair weighs, phase-8.md); `concurrency`
  * judgements run at once.
  */
-export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
-  // `judge` names another frozen judge than the exam's (the ladder's, D8); `singlesOnly` judges no
+export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, pairsOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
+  // `judge` names another frozen judge than the exam's (the ladder's, D8); `pairsOnly` judges no
+  // single (the short-prompt set's pairs, whose singles the ladder's judge gives); `singlesOnly` judges no
   // pair; `readings` asks each single until the cell has that many answers from this judge (D8 as
   // amended: three for the ladder), each reading in its own folder.
   const judge = given ?? loadJudge(judgeDir);
@@ -726,7 +729,7 @@ export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'),
   const graphic = (c) => ({ id: c.id, frames: coverageFrames(path.join(c.dir, 'frames')), operator: c.cell.operator?.buttons ?? [] });
   // Every judgement as a task, singles first, then pairs; `concurrency` of them at once.
   const toAsk = (have) => Array.from({ length: Math.max(0, readings - have) }, (_, i) => have + i + 1);
-  const tasks = cells.flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
+  const tasks = (pairsOnly ? [] : cells).flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
     const dir = path.join(runDir, 'judge', 'single', reading === 1 ? c.id : `${c.id}.reading-${reading}`);
     const r = await once(`single:${c.id}#${reading}`, () => judgeSingle(judge, { brief: c.brief.prompt, frames: graphic(c).frames, operator: graphic(c).operator, actions: c.brief.expect?.actions ?? [], dir, claude, env, run }));
     if (r) {
@@ -803,13 +806,14 @@ export async function recaptureCells({ runDir, rekey, cli, log = console.log }) 
       const moves = Object.entries(byArm[cell.arm] ?? {}).map(([key, to]) => {
         const was = file.stressMap?.[key];
         if (!was) throw new Error(`--recapture: ${d} has no stress key "${key}"`);
-        return { key, to, from: was.to };
+        // A file written before #3573 named the key it carried `to`.
+        return { key, to, from: 'key' in was ? was.key : was.to };
       });
       for (const m of moves) delete file.stress[m.from];
       for (const m of moves) {
         // `null`: the package has no field this value was written for, so it is shown nowhere.
         if (m.to !== null && m.from !== null) file.stress[m.to] = original[m.from];
-        file.stressMap[m.key] = { to: m.to, by: m.to === null ? 'dropped' : 'rekeyed', from: m.from, label: null };
+        file.stressMap[m.key] = { key: m.to, matched: m.to === null ? 'dropped' : 'rekeyed', from: m.from };
       }
       writeFileSync(stressPath, `${JSON.stringify(file, null, 2)}\n`);
       const frames = path.join(dir, 'frames');
@@ -817,6 +821,7 @@ export async function recaptureCells({ runDir, rekey, cli, log = console.log }) 
       if (!existsSync(before)) cpSync(frames, before, { recursive: true });
       rmSync(frames, { recursive: true, force: true });
       const coverage = await cli(['coverage', zip, '--out', frames, '--stress', stressPath, '--frames', '--json'], { cwd: dir });
+      recordPlacement(stressPath, coverage.json?.placement);
       cell.capture = { ...cell.capture, exit: coverage.code, frames: coverage.json?.frames ?? 0, crops: coverage.json?.crops ?? 0, findings: coverage.json?.findings ?? [], failures: coverage.json?.failures ?? [coverage.stderr.slice(-300)], digest: coverage.json?.digest ?? null, rekeyed: Object.keys(byArm[cell.arm] ?? {}) };
       writeFileSync(path.join(dir, 'cell.json'), `${JSON.stringify(cell, null, 2)}\n`);
       log(`  ${d.padEnd(48)} re-captured: ${cell.capture.frames} frame(s)${cell.capture.rekeyed.length ? `, re-keyed ${cell.capture.rekeyed.join(', ')}` : ''}`);
@@ -868,6 +873,8 @@ if (isMain) {
     const summaryFile = path.join(runDir, 'summary.json');
     const ranAs = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')).phase ?? null : null;
     const phase = value('phase', ranAs);
+    // A short-prompt run is judged by its own runner, never with the exam judge's weekly cap.
+    if (/^S/.test(phase ?? '')) fail(`${runDir} is a short-prompt ${phase} run: judge it with scripts/short-bench.mjs --judge`);
     if (ranAs && phase !== ranAs) fail(`${runDir} is a ${ranAs} run, not ${phase}`);
     // A run still going has no summary.json yet; guessing its phase would hand a ladder run to the
     // exam's judge, whose weekly cap is kept for the exam (D8).

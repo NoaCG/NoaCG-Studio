@@ -1,4 +1,4 @@
-// bug10 "Frost Live" — the GLASS live bug: a small frosted pill with a breathing accent dot
+// bug10 "Glass Live" — the GLASS live bug: a small frosted pill with a breathing accent dot
 // and the status word beside it. Live / Replay / Standby are real machine states (the graphic
 // type's), each with its own editable wording. Sibling of lt08 Frosted Card and bug01 Glass
 // Mark. See docs/DESIGN_LANGUAGE.md §8.
@@ -12,7 +12,7 @@ export const bug10: TemplateVariant = defineBugVariant(
   {
     id: 'bug10',
     category: 'corner-bug',
-    name: 'Frost Live',
+    name: 'Glass Live',
     styleTag: 'glass',
     description: 'A frosted live pill: a breathing accent dot beside a switchable status word.',
     maxLines: 1,
@@ -24,7 +24,7 @@ export const bug10: TemplateVariant = defineBugVariant(
     defaultZone: 'top-right',
   },
   {
-    name: 'Frost Live',
+    name: 'Glass Live',
     description:
       'A compact frosted pill carrying the on-air status: a breathing accent dot and the ' +
       'status word in soft caps. Live, Replay and Standby are real machine states the operator ' +
@@ -38,7 +38,7 @@ export const bug10: TemplateVariant = defineBugVariant(
     const ids = { status: 'f0', live: `f${base}`, replay: `f${base + 1}`, standby: `f${base + 2}` };
 
     return {
-      html: `    <!-- Frost Live: the breathing dot, then the status word, in one frosted pill. -->
+      html: `    <!-- Glass Live: the breathing dot, then the status word, in one frosted pill. -->
     <div class="corner-bug-box">
       <div class="corner-bug-dot"></div>
 ${bugLineMasks(o)}

@@ -99,7 +99,7 @@ export const LIVE_POLL_CONTROLS: TypeControlEvent[] = [
 export const livePollType: GraphicType = {
   id: 'live-poll',
   name: 'Live vote',
-  description: 'A question, the options an audience is voting on, and the moment the vote closes.',
+  description: 'A question, the options an audience is voting on, and the moment the vote closes. Each option\'s number is a vote count, shown as its share of all votes; bars and figures stay hidden until Show result; an option with no count airs as 0%.',
   structure: {
     prefix: 'poll',
     category: 'poll',
@@ -145,7 +145,7 @@ export const livePollType: GraphicType = {
     },
     {
       id: 'pl02',
-      name: 'Volt Vote',
+      name: 'Sport Vote',
       description: 'A results-night slab: condensed caps options, square accent bars, a called winner.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -159,7 +159,7 @@ export const livePollType: GraphicType = {
     },
     {
       id: 'pl03',
-      name: 'Frost Vote',
+      name: 'Glass Vote',
       description: 'A frosted live-vote board: a soft VOTE NOW pill over rounded glass bars.',
       styleTag: 'glass',
       palette: paletteById('frost'),

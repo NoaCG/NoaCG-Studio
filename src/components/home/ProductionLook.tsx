@@ -29,6 +29,7 @@ export default function ProductionLook({
   exceptions,
   clearExceptions,
   onAir,
+  replacedOnAir = [],
   send,
   sending,
   sent,
@@ -55,6 +56,8 @@ export default function ProductionLook({
   clearExceptions: () => void;
   /** Graphics on air now. */
   onAir: number;
+  /** Imported faces on air that the next Publish would not carry (#1777). */
+  replacedOnAir?: readonly string[];
   send: () => void;
   sending: boolean;
   /** What the last send came to, in one line. */
@@ -177,6 +180,11 @@ export default function ProductionLook({
           </span>
         )}
       </div>
+      {replacedOnAir.length > 0 && (
+        <p className="status-warn pd-look-line" data-testid="look-replaced-on-air">
+          {replacedOnAir.join(', ')} {replacedOnAir.length > 1 ? 'are' : 'is'} still on air. Send to on-air graphics before you Publish, or a reloaded output shows a fallback font.
+        </p>
+      )}
       {joinBundledOnly && <p className="muted pd-look-line" data-testid="look-join-note">Join page: bundled typefaces only.</p>}
     </section>
   );

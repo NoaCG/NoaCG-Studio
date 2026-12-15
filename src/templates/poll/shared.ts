@@ -95,6 +95,13 @@ export interface PollDesign {
    * (`pollFiguresMode()`). Absent, the board emits exactly the four fields it always did.
    */
   figures?: boolean;
+  /** Fields a design adds after the board's own (a rating board's Average, `f5` on): each is
+   *  written by `update()` into the design's own `id` element. */
+  extraFields?: SpxField[];
+  /** Elements the Result step fades in with the bars (a rating board's average): hidden while
+   *  voting is open, like the figures, so nothing gives the result away before the reveal. The
+   *  design's CSS starts each at opacity 0; a snap to the result replays the keyframe. */
+  revealOnResult?: readonly string[];
   /** Design-owned runtime appended after the row builder (a layout's own painter). */
   extraJs?: string;
   /**
@@ -212,7 +219,7 @@ const RESULT_SECONDS = 1.2;
  * driven straight from the entrance to the result by a bare `next()` — the SPX degrade path,
  * with no control page at all — never shows VOTE NOW over a finished chart.
  */
-function withResultStep(ease: string) {
+function withResultStep(ease: string, reveal: readonly string[] = []) {
   return (data: AnimData): AnimData => {
     const result: AnimStep = {
       name: 'Result',
@@ -225,6 +232,7 @@ function withResultStep(ease: string) {
         // is on screen. Arriving from "voting closed" it is already at zero, so this is a
         // no-op there rather than a flash back to full.
         '.poll-cue': { opacity: [{ time: 0, value: 0 }] },
+        ...Object.fromEntries(reveal.map((sel) => [sel, { opacity: [{ time: 0, value: 0 }, { time: RESULT_SECONDS / 2, value: 1 }] }])),
       },
     };
     const steps = [...data.steps];
@@ -305,7 +313,7 @@ export function assemblePoll(
   const scale = computeScale(o);
   // A question over labelled bars needs measure: wider than a strap, narrower than a full card.
   const maxTextWidth = Math.round(o.resolution.width * 0.46);
-  const fields = pollFields(o, !!design.figures);
+  const fields = [...pollFields(o, !!design.figures), ...(design.extraFields ?? [])];
   const optionsText = fields[1].value;
 
   // steps '2': phase 1 = the board with voting open, phase 2 (Continue) = the result.
@@ -417,7 +425,7 @@ ${stageFitRuntimeJs('poll')}`
   // real middle step (the result) on top of it.
   // The result step must be inserted BEFORE a machine compiles, because the machine derives its
   // default path from the final step list (shared/standard.ts composeRefine).
-  return convertToDataRegion(template, composeRefine(withResultStep(ease.easeIn), refine));
+  return convertToDataRegion(template, composeRefine(withResultStep(ease.easeIn, design.revealOnResult), refine));
 }
 
 /** The authoring API for poll variant modules. */

@@ -1,5 +1,5 @@
 // covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers}.tsx
-// covers: src/model/questions.ts
+// covers: src/model/questions.ts, src/model/quizCues.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -7,7 +7,7 @@
 // The readable audience name is minted by the publish path but READ on the audience surfaces, and
 // rules union rather than shadowing - so this adds to the `src/control/` covers line.
 // covers: src/control/joinName.ts
-// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts
+// covers: src/control/messageStaging.ts, src/control/answerStaging.ts, src/control/resultStaging.ts, src/control/resultFollow.ts, src/control/voteCountWords.ts, src/control/voteMark.ts, src/control/eventLog.ts, src/control/webLockLead.ts
 //
 // The AUDIENCE plane (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5). Its whole workflow runs on
 // the local provider, so the offline suite really does cover it - which is why the seam was
@@ -29,7 +29,7 @@ import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
-import { addQuestion, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
+import { addQuestion, addRating, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
 import { readFileSync } from 'node:fs';
@@ -70,7 +70,7 @@ async function prepare(row: Locator, on?: string): Promise<void> {
   if (on) await row.getByTestId('audience-choose-graphic').filter({ hasText: on }).click();
 }
 
-/** A row's menu item: Approve, Shortlist and the presenter pointers sit one press away. */
+/** A row's menu item: Approve and Shortlist sit one press away. */
 async function fromMenu(workspace: Page, row: Locator, item: string): Promise<void> {
   await row.getByTestId('audience-more').click();
   await workspace.getByTestId(item).click();
@@ -261,7 +261,7 @@ test('a Join card cue takes its place and size from the cue editor', async ({ pa
   await expect(cue).toBeVisible();
   await cue.click();
   const frame = async () =>
-    JSON.parse((await page.locator('[data-testid="production-preview"] iframe').first().getAttribute('data-appearance')) ?? '{"frame":null}').frame as { dx: number; dy: number; s: number } | null;
+    JSON.parse((await page.locator('[data-testid="production-preview"] iframe[title="Cue preview"]').first().getAttribute('data-appearance')) ?? '{"frame":null}').frame as { dx: number; dy: number; s: number } | null;
   const summary = page.getByTestId('cue-adjust-summary');
   await expect(summary).toHaveText(/as designed/);
   await page.getByTestId('cue-adjust-toggle').click();
@@ -276,7 +276,7 @@ test('a Join card cue takes its place and size from the cue editor', async ({ pa
   // Nothing reaches PROGRAM by being placed.
   expect(await page.locator('[data-testid="program-stage"] iframe').first().getAttribute('data-appearance')).toBeNull();
   // The card on PREVIEW still carries its code.
-  await expect(page.frameLocator('[data-testid="production-preview"] iframe').first().locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
+  await expect(page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').first().locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
 });
 
 test('the Join QR Code is a cue with only its Join link to fill, and PREVIEW draws its code', async ({ page }) => {
@@ -302,7 +302,7 @@ test('the Join QR Code is a cue with only its Join link to fill, and PREVIEW dra
   const fields = page.getByTestId('cue-editor').locator('input[data-testid^="cue-field-"], textarea[data-testid^="cue-field-"]');
   await expect(fields).toHaveCount(1);
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('https://noacg.studio/j/join-code-night');
-  const card = page.frameLocator('[data-testid="production-preview"] iframe').first();
+  const card = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').first();
   await expect(card.locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
   expect(await card.locator('.audience').evaluate((el: HTMLElement) => el.innerText.trim()), 'no words on the card').toBe('');
 });
@@ -510,9 +510,14 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(page.getByTestId('cue-candidate-f2').locator('input')).toHaveValue('4 votes · voting open');
   await expect(chip).toHaveText(onAir ?? '');
   await expect(chip).not.toHaveText(/result/i);
-  expect(await log.count()).toBeGreaterThan(taken);
+  // Each reading is an update on air, and they fold into one line of the action log, so the
+  // operator's own presses stay readable (#3467).
+  await expect(log).toHaveCount(taken + 1);
+  await expect(log.first()).toHaveText(/Updated the vote counts/);
   await audience.getByTestId('audience-simulate-votes').click();
   await expect(program.locator('body')).toContainText('8 votes · voting open', { timeout: 10_000 });
+  await expect(log.first()).toHaveText(/Updated the vote counts \d+ times/);
+  await expect(log).toHaveCount(taken + 1);
   expect((await staged())!.values.f2).toBe('0 votes');
 
   // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
@@ -522,6 +527,292 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect((await staged())!.count).toBe(1);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
   await expect(chip).toHaveText(onAir ?? '');
+});
+
+test('a rating is asked on one row of numbers, and its result airs with its average on a rating board that a vote is never offered (audience-question-types AC-1, AC-2)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Rating Lower"]');
+  const staged = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const cue = (show.cues ?? []).find((c) => c.label === 'Vote — How was the show?');
+      const g = show.graphics.find((x) => x.id === cue?.sourceId);
+      const title = (field: string) => (g?.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      return cue ? { graphic: g?.name, values: Object.fromEntries(Object.entries(cue.values).map(([k, v]) => [title(k), v])) } : null;
+    });
+
+  // A Multiple choice question is never offered a rating board (D6).
+  await addQuestion(audience, 'choice', 'Who wins?', ['Home', 'Away']);
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.filter({ hasText: 'Result Columns Lower' })).toHaveCount(1);
+  await expect(boards.filter({ hasText: /Rating (Lower|Full)/ })).toHaveCount(0);
+  await audience.getByTestId('result-choose-cancel').click();
+
+  // A rating of 1 to 5 with its end words: the composer's phone shows one row of five numbers.
+  await addRating(audience, 'How was the show?', 5, 'Poor', 'Great');
+  await expect(questionRow(audience, 'How was the show?')).toContainText('Rating');
+  await expect(audience.getByTestId('audience-tally')).toContainText('5 · Great');
+
+  // Before Go live: the rating board is offered first, and the cue holds the scale at 0 and no average.
+  await audience.getByTestId('audience-round-stage').click();
+  await expect(boards.first()).toContainText('Rating Lower');
+  await expect(boards.nth(1)).toContainText('Rating Full');
+  await boards.filter({ hasText: 'Rating Lower' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+  await expect.poll(async () => (await staged())?.values).toMatchObject({
+    Question: 'How was the show?',
+    Options: '1 · Poor | 0\n2 | 0\n3 | 0\n4 | 0\n5 · Great | 0',
+    'Vote count': '0 votes',
+    Average: '',
+  });
+  expect((await staged())?.graphic).toBe('Rating Lower');
+
+  // Taken before the stream, then live: the viewer preview is the phone, one row of numbers with
+  // the end words, and the counts and the average follow on air with no press.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — How was the show?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('0 votes');
+  // The rating board walks the vote's machine: the operator's Close voting, Show result and Call
+  // the winner are there for its cue (types/ratingBoard.ts).
+  await expect(page.getByTestId('cue-action-close')).toBeEnabled();
+  await expect(page.getByTestId('cue-action-result')).toBeVisible();
+  await expect(page.getByTestId('cue-action-call')).toBeVisible();
+  await goLive(audience, 'How was the show?');
+  await audience.getByTestId('audience-preview-details').locator('summary').click();
+  const phone = audience.getByTestId('audience-preview').getByTestId('nj-scale');
+  await expect(phone.locator('.nj-opt')).toHaveText(['1', '2', '3', '4', '5']);
+  await expect(audience.getByTestId('audience-preview').locator('.nj-scale-ends')).toHaveText('PoorGreat');
+  // Simulated phones: two on 1, one on each of 2 to 5, so the average is 16 / 6.
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await expect(program.locator('body')).toContainText('6 votes · voting open', { timeout: 10_000 });
+  await expect(program.locator('#f5')).toHaveText('2.7');
+  await expect(page.getByTestId('cue-candidate-f5').locator('input')).toHaveValue('2.7');
+
+  // Stop leaves the final counts and the average in the one cue.
+  await stopLive(audience, 'How was the show?');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({
+    Options: '1 · Poor | 2\n2 | 1\n3 | 1\n4 | 1\n5 · Great | 1',
+    'Vote count': '6 votes · voting closed',
+    Average: '2.7',
+  });
+});
+
+test('a quiz keeps its answer off phones and cues until Reveal, then marks it on a quiz board by Update (audience-question-types AC-3, AC-4)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Quiz Lower"]');
+  const staged = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const cue = (show.cues ?? []).find((c) => c.label === 'Vote — Largest planet?');
+      const g = show.graphics.find((x) => x.id === cue?.sourceId);
+      const title = (field: string) => (g?.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      return cue ? { graphic: g?.name, values: Object.fromEntries(Object.entries(cue.values).map(([k, v]) => [title(k), v])) } : null;
+    });
+  /** Everything a phone can read: the rehearsal room's rounds as stored and the join view it is
+   *  handed, as the server's join resolve hands it over. Neither may say which option is right. */
+  const phoneSees = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { localAudienceFor, LOCAL_ROOM_KEY } = await __noacgImport('/src/audience/localAudience.ts');
+      const show = loadShows()[0];
+      const view = await localAudienceFor(show.id, show.name).joinView('phone-1');
+      return { view: JSON.stringify(view), room: localStorage.getItem(LOCAL_ROOM_KEY) ?? '' };
+    });
+  const noAnswer = (text: string) => {
+    expect(text).not.toMatch(/"correct(?:Option|_option)?"\s*:\s*\d/);
+    expect(text).not.toMatch(/revealed/);
+  };
+
+  // A Quiz: Multiple choice with one option marked correct. The composer's phone never shows it.
+  await audience.getByTestId('question-add').click();
+  await audience.getByTestId('question-type-quiz').click();
+  await audience.getByTestId('question-text').fill('Largest planet?');
+  await fillOptions(audience, ['Mars', 'Jupiter', 'Saturn']);
+  await expect(audience.getByTestId('question-save')).toBeDisabled();
+  await audience.getByTestId('question-correct').selectOption('1');
+  await expect(audience.getByTestId('question-preview').locator('.nj-opt')).toHaveCount(3);
+  await expect(audience.getByTestId('question-preview')).not.toContainText('✓');
+  await audience.getByTestId('question-save').click();
+  await expect(questionRow(audience, 'Largest planet?')).toContainText('Quiz');
+  // The operator's own tally marks it; nothing else does.
+  await expect(audience.getByTestId('audience-tally').locator('li').nth(1).getByTestId('audience-tally-correct')).toBeVisible();
+
+  // Before Go live: the quiz boards are offered first, and the cue holds the options at 0, no answer.
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.first()).toContainText('Quiz Lower');
+  await expect(boards.nth(1)).toContainText('Quiz Full');
+  await boards.filter({ hasText: 'Quiz Lower' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ Options: 'Mars | 0\nJupiter | 0\nSaturn | 0', 'Correct answer': '', Correct: '' });
+  expect((await staged())?.graphic).toBe('Quiz Lower');
+
+  // On air, then live: the phone gets three options and its own choice only.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('0 votes');
+  await goLive(audience, 'Largest planet?');
+  await expect(audience.getByTestId('audience-quiz-reveal')).toHaveCount(0);
+  await audience.getByTestId('audience-preview-details').locator('summary').click();
+  await expect(audience.getByTestId('audience-preview').locator('.nj-opt')).toHaveText(['AMars', 'BJupiter', 'CSaturn']);
+  const live = await phoneSees();
+  expect(live.view).toContain('Jupiter');
+  noAnswer(live.view);
+  noAnswer(live.room);
+  // Simulated phones: two on Mars, one on Jupiter, one on Saturn.
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(program.locator('body')).toContainText('4 votes · voting open', { timeout: 10_000 });
+
+  // Stopped, still no answer anywhere; the cue carries the final counts.
+  await stopLive(audience, 'Largest planet?');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ Options: 'Mars | 2\nJupiter | 1\nSaturn | 1', 'Correct answer': '', Correct: '' });
+  const closed = await phoneSees();
+  noAnswer(closed.view);
+  noAnswer(closed.room);
+
+  // Reveal writes the answer into the cue, and only there: air shows it on the operator's Update.
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
+  await expect(audience.getByTestId('audience-quiz-reveal')).toHaveText('Answer revealed');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': 'B', Correct: '25% right' });
+  noAnswer((await phoneSees()).room);
+  await expect(program.locator('.poll-row-correct')).toHaveCount(0);
+  await expect(program.locator('#f6')).toHaveText('');
+  // Continue alone carries the answer to the board already on air, with its result step.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-next').click();
+  await expect(program.locator('.poll-row-correct')).toContainText('Jupiter');
+  await expect(program.locator('.poll-row-dim')).toHaveCount(2);
+  await expect(program.locator('#f6')).toHaveText('25% right');
+
+  // Asked again as a new count: the reveal and the answer on the cue are taken back first.
+  await questionRow(audience, 'Largest planet?').getByTestId('question-go-live').click();
+  await audience.getByTestId('question-run-new').click();
+  await expect(questionRow(audience, 'Largest planet?').getByTestId('question-live')).toBeVisible();
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': '', Correct: '' });
+});
+
+test('a catalog quiz board takes a quiz by the same press, and its Continue calls no answer before Reveal (audience-question-types AC-4)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Sport Triple"]');
+  await audience.getByTestId('question-add').click();
+  await audience.getByTestId('question-type-quiz').click();
+  await audience.getByTestId('question-text').fill('Largest planet?');
+  await fillOptions(audience, ['Venus', 'Mars', 'Jupiter', 'Saturn']);
+  await audience.getByTestId('question-correct').selectOption('2');
+  // The answer follows its words: the row removed above it does not move it.
+  await audience.getByTestId('question-option-row').first().getByTestId('question-option-remove').click();
+  await expect(audience.getByTestId('question-correct').locator('option:checked')).toHaveText('B Jupiter');
+  await audience.getByTestId('question-save').click();
+  await goLive(audience, 'Largest planet?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await stopLive(audience, 'Largest planet?');
+
+  // Three options: the three-answer boards are offered, and a four-answer one is not.
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.filter({ hasText: 'Sport Triple' })).toHaveCount(1);
+  await expect(boards.filter({ hasText: 'Arena Quiz' })).toHaveCount(0);
+  await boards.filter({ hasText: 'Sport Triple' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+
+  // Taken and continued to its reveal step before the operator's Reveal: no row is called correct.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('Jupiter');
+  await page.getByTestId('verb-next').click();
+  await page.waitForTimeout(800);
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+
+  // Revealed, then sent with Update to the board already on its reveal step: Jupiter is the answer.
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('.quiz-correct')).toContainText('Jupiter');
+
+  // Its results cleared, the answer leaves the cue, and Update takes the old verdict off air.
+  const quizRow = questionRow(audience, 'Largest planet?');
+  await quizRow.getByTestId('question-more').click();
+  await audience.getByTestId('question-clear').click();
+  await audience.getByTestId('question-clear').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('Cleared');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+  await expect(program.locator('.quiz-dim')).toHaveCount(0);
+});
+
+test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
+  // The graphic's Language choice writes its document's <html lang> and nothing else, and the
+  // staged count line reads that (control/voteCountWords.ts). Left alone, a graphic says English.
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  const library = (id: string) =>
+    page.evaluate(async (gid) => (await __noacgImport('/src/model/library.ts')).graphicById(gid)?.template.html ?? '', id);
+  const id = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { doc, error } = createGraphic(useTemplateStore.getState().template, { name: 'House Vote' });
+    if (error) throw new Error(error);
+    return doc.id as string;
+  });
+  await settleDurableWrites(page);
+  const before = await library(id);
+  expect(before).toContain('<html lang="en">');
+  await page.goto(`/app#/control/${id}`);
+  const language = page.getByTestId('control-language');
+  await expect(language).toHaveValue('en');
+  await language.selectOption({ label: 'Suomi' });
+  await expect(language).toHaveValue('fi');
+  await settleDurableWrites(page);
+  expect(await library(id)).toBe(before.replace('<html lang="en">', '<html lang="fi">'));
+
+  await page.evaluate(async (gid) => {
+    const { createShowNamedChecked, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { graphicById } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    const { show } = createShowNamedChecked('Derby Night');
+    const { error } = addGraphicToShow(show.id, graphicById(gid)!.template, { graphicId: gid });
+    const failure = error ?? (await commitDurableWrites());
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id: show.id });
+    await new Promise((resolve) => setTimeout(resolve));
+  }, id);
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  const audience = await openWorkspace(page, 'audience');
+  await addQuestion(audience, 'choice', 'Kuka voittaa?', ['Koti', 'Vieras', 'Tasapeli']);
+  await goLive(audience, 'Kuka voittaa?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await audience.getByTestId('audience-round-stage').click();
+  await audience.getByTestId('result-choose-graphic').filter({ hasText: 'House Vote' }).click();
+  await expect
+    .poll(async () =>
+      audience.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        return (loadShows()[0].cues ?? []).find((c) => c.label.startsWith('Vote —'))?.values.f2;
+      }),
+    )
+    .toBe('4 ääntä · äänestys auki');
 });
 
 test('a question and its join link go on one cue: a vote board with a QR layer, a Join card with a Question layer; a renamed link moves both (#3422)', async ({ page }) => {
@@ -716,8 +1007,8 @@ test('a second operator tab updates the same result cue; a graphic without the f
   await questionRow(two, 'Best goal?').getByTestId('question-row-text').click();
   await two.getByTestId('audience-round-stage').click();
   await expect(two.getByTestId('audience-note')).toContainText('no longer has the result fields');
-  await two.getByTestId('result-choose-board').filter({ hasText: 'Volt Vote' }).click();
-  await expect(two.getByTestId('audience-note')).toContainText('✓ The earlier result cue’s graphic no longer has the result fields, so this is a new one. Added a result cue on “Volt Vote”');
+  await two.getByTestId('result-choose-board').filter({ hasText: 'Sport Vote' }).click();
+  await expect(two.getByTestId('audience-note')).toContainText('✓ The earlier result cue’s graphic no longer has the result fields, so this is a new one. Added a result cue on “Sport Vote”');
   const after = await results();
   expect(after.cues).toHaveLength(2);
   expect(after.mapped).toContain(after.cues.find((c) => c.id !== before.cues[0].id)!.id);
@@ -1400,7 +1691,7 @@ test('a result staged while the rundown cannot save says so, and staging again a
   await addQuestion(audience, 'choice', 'Who wins the derby?', ['The home side', 'The visitors']);
   await goLive(audience, 'Who wins the derby?');
   await audience.getByTestId('audience-simulate-votes').click();
-  await expect(audience.getByTestId('audience-tally-0')).not.toHaveText('0', { timeout: 10_000 });
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
   const votes = async () => (await cueLabels(audience)).filter((l) => l.startsWith('Vote —')).length;
 
   // Where results go is chosen first, so the refused write below is the cue's alone.
@@ -1437,67 +1728,68 @@ test('a result staged while the rundown cannot save says so, and staging again a
   expect(await votes()).toBe(1);
 });
 
-test('the presenter pointers: queue what is read now and next, without airing anything', async ({ page }) => {
-  // PHASE 6 (docs/INTERACTIVE_PLAYOUT_PLAN.md). `audience_set_join` accepted presenter.current
-  // and .next and `/join?pv=<slug>` rendered them, but nothing set them. What is pinned here is
-  // the operator half - the half the offline suite can drive - and above all that pointing at a
-  // question TELLS A PERSON WHAT TO SAY and airs nothing: no cue appears on the rundown.
+test('Now and Next are retired: a message reaches the host page by being taken, so its menu has no second way (host-page owner decision 2)', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   await productionFor(page, 'Autocue');
   const audience = await openWorkspace(page, 'audience');
   await simulateArrivals(audience);
   const rows = audience.locator('.pd-aud-row');
   await expect(rows).toHaveCount(3);
+  await rows.first().getByTestId('audience-more').click();
+  await expect(audience.getByTestId('audience-shortlist')).toBeVisible();
+  await expect(audience.getByTestId('audience-presenter-now')).toHaveCount(0);
+  await expect(audience.getByTestId('audience-presenter-next')).toHaveCount(0);
+});
 
-  // The pointers sit in each message's menu, one press away. An item reads "Clear …" while its
-  // slot points at that message, which is what is read back here.
-  const now = (i: number) => fromMenu(audience, rows.nth(i), 'audience-presenter-now');
-  const next = (i: number) => fromMenu(audience, rows.nth(i), 'audience-presenter-next');
-  const pointed = async (i: number, slot: 'now' | 'next') => {
-    await rows.nth(i).getByTestId('audience-more').click();
-    const item = audience.getByTestId(`audience-presenter-${slot}`);
-    const on = /Clear/.test((await item.textContent()) ?? '');
-    await audience.keyboard.press('Escape');
-    return on;
-  };
+test('the host page draws the note first, then each item newest first, a quiz with its answer (host-page D5, AC-3, AC-5)', async ({ page }) => {
+  await phonePage(page);
+  const draw = (view: Record<string, unknown>) =>
+    page.evaluate(async (v) => {
+      const { renderHost, readHostView } = await __noacgImport('/src/audience/hostView.ts');
+      const { ensureJoinStyle } = await __noacgImport('/src/audience/joinSurface.ts');
+      ensureJoinStyle(document);
+      renderHost(document.getElementById('join')!, readHostView(v));
+    }, view);
+  const root = page.locator('#join');
 
-  // Two presses in one beat. This is the case that used to blank a slot: both handlers composed
-  // off the RENDERED pointers, so the second overwrote the first and a presenter's "now" went
-  // empty while they were reading it.
-  await now(0);
-  await next(1);
-  expect(await pointed(0, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
+  // Before the Host tab has set it up, the page says so rather than looking like a quiet show.
+  await draw({ name: 'Friday Night Live', setup: false, note: '', items: [] });
+  await expect(root).toContainText('The operator has not set up this page yet.');
+  await draw({ name: 'Friday Night Live', setup: true, note: '', items: [] });
+  await expect(root).toContainText('Nothing on air for you yet.');
 
-  // Moving "now" to another row leaves "next" alone - the two slots are independent, even though
-  // they travel to the server as one object.
-  await now(2);
-  expect(await pointed(0, 'now')).toBe(false);
-  expect(await pointed(2, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
-
-  // NOTHING AIRED. The pointers reach no rundown and no command log - a producer queues three
-  // questions the show never gets to, and that must not put anything in front of anyone.
-  const cues = await page.evaluate(async () => {
-    const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return (loadShows().find((s) => s.name === 'Autocue')?.cues ?? []).length;
+  await draw({
+    name: 'Friday Night Live',
+    setup: true,
+    note: 'Wrap up in two minutes',
+    items: [
+      { g: 'Q&A', kind: 'message', answer: null, fields: [{ label: 'Name', value: 'Mia' }, { label: 'Message', value: 'Who scores first?' }] },
+      {
+        g: 'Quiz',
+        kind: 'quiz',
+        answer: 'B',
+        fields: [
+          { label: 'Question', value: 'Capital of Finland?' },
+          { label: 'Answer A', value: 'Turku' },
+          { label: 'Answer B', value: 'Helsinki' },
+        ],
+      },
+    ],
   });
-  expect(cues).toBe(1); // just the one seeded when the graphic was pooled
-
-  // They belong to the PRODUCTION, not this component: a trip to Playout and back must not
-  // leave a presenter's tablet showing what the operator's screen says is empty. The trip is
-  // taken INSIDE the workspace's own tab - a fresh tab would bring a fresh in-memory provider
-  // and prove nothing about the pointers surviving.
-  await audience.getByTestId('tab-playout').click();
-  await expect(audience.getByTestId('production-verbs')).toBeVisible();
-  await audience.goBack();
-  await expect(audience.getByTestId('production-audience')).toBeVisible();
-  await expect.poll(() => pointed(2, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
-
-  // The same press clears the slot - an autocue you cannot empty is worse than none.
-  await now(2);
-  expect(await pointed(2, 'now')).toBe(false);
+  // The note is first and largest; the items follow in the server's order, newest first.
+  const blocks = root.locator('.nj-card');
+  await expect(blocks).toHaveCount(3);
+  await expect(blocks.nth(0)).toHaveAttribute('data-testid', 'host-note');
+  await expect(blocks.nth(0)).toContainText('Wrap up in two minutes');
+  await expect(blocks.nth(1)).toContainText('Message');
+  await expect(blocks.nth(1)).toContainText('Who scores first?');
+  await expect(blocks.nth(2)).toContainText('Capital of Finland?');
+  await expect(blocks.nth(2)).toContainText('B · Helsinki');
+  await expect(page.getByTestId('host-answer')).toHaveText('Answer: B · Helsinki');
+  const size = (sel: string) => page.locator(sel).first().evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
+  expect(await size('.nj-host-note .nj-prompt')).toBeGreaterThan(await size('[data-kind="message"] .nj-prompt'));
+  // Read-only: nothing on the host page takes input.
+  await expect(root.locator('button, input, textarea, form')).toHaveCount(0);
 });
 
 // ── PASTE AND SAFE STAGING (docs/work-specs/data-sources/spec.md C0; audience-flow AC-1, AC-2,
@@ -1538,7 +1830,7 @@ test('#1313, #2334: with only a scoreboard, Prepare adds no cue and offers the Q
   const row = messages.locator('.pd-aud-row').first();
   await row.getByTestId('audience-prepare').click();
   await expect(row.getByTestId('audience-no-destination')).toBeVisible();
-  await expect(row.getByTestId('audience-choose-card')).toHaveText(['House Q&A', 'Volt Q&A', 'Frost Q&A', 'Clean Q&A']);
+  await expect(row.getByTestId('audience-choose-card')).toHaveText(['House Q&A', 'Sport Q&A', 'Glass Q&A', 'Clean Q&A']);
   // Asking wrote nothing: the scoreboard's cue is as it was and no cue was added.
   expect((await record(messages, showId)).cues).toEqual(before.cues);
 
@@ -1779,6 +2071,126 @@ test('a reject or anonymise made elsewhere rewrites the lower third this tab hol
   await elsewhere({ status: 'rejected' });
   await expect(answer(one, 1)).toHaveCount(0);
   await expect.poll(onCue).toEqual({ values: expect.not.stringContaining('Answer 1 from the desk'), held: null });
+});
+
+/** An Open question live with two approved answers, the first on its lower third and both on its
+ *  answer wall, and a hook that changes the audience provider as another device would (#3499). */
+async function twoDesksWall(page: Page, name: string) {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, name);
+  const one = await openWorkspace(page, 'audience');
+  const row = await addQuestion(one, 'open', 'What should we ask next?');
+  await goLive(one, 'What should we ask next?');
+  await row.click();
+  for (const [i, who] of ['Ana', 'Ben'].entries()) await paste(one, `Answer ${i + 1} from the desk`, who);
+  const panel = one.getByTestId('open-answers');
+  await panel.getByTestId('answers-approve-all').click();
+  const answer = (n: number) => panel.getByTestId('open-answer').filter({ hasText: `Answer ${n} from the desk` });
+  await answer(1).getByTestId('answer-show').click();
+  await panel.getByTestId('audience-choose-graphic').filter({ hasText: 'House Q&A' }).click();
+  await expect(answer(1).getByTestId('answer-on-strip')).toBeVisible();
+  await panel.getByTestId('answers-wall-stage').click();
+  await panel.getByTestId('wall-choose-board').filter({ hasText: 'House Answer Wall' }).click();
+  await expect(one.getByTestId('audience-note')).toContainText('with 2 approved answers');
+  const cues = async () => {
+    await settleDurableWrites(one);
+    const rec = await record(one, showId);
+    const text = (prefix: string) => Object.values(rec.cues.find((c) => c.label.startsWith(prefix))!.values).join('\n');
+    return { strip: text('Answer:'), wall: text('Answers:') };
+  };
+  // Straight to the audience provider, as another device's operator, a presenter or a chat source
+  // does: no page that holds this record follows it, and nothing is pressed in this tab.
+  const elsewhere = (verb: 'update' | 'stop' | 'clearResults', arg: unknown, change?: unknown) =>
+    page.evaluate(
+      async ([id, v, a, c]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        const audience = localAudienceFor(id, '');
+        if (v === 'stop') {
+          const round = (await audience.rounds()).find((r: { question: string; closedAt: string | null }) => r.question === a && !r.closedAt);
+          await audience.stop(round.id);
+        } else if (v === 'clearResults') {
+          const round = (await audience.rounds()).find((r: { question: string }) => r.question === a);
+          await audience.clearResults(round.questionId);
+        } else await audience.update(a, c);
+        await new Promise((r) => setTimeout(r));
+      },
+      [showId, verb, arg, change] as const,
+    );
+  const answerId = async (body: string) =>
+    page.evaluate(
+      async ([id, b]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        return (await localAudienceFor(id, '').list()).find((s: { body: string }) => s.body === b).id as string;
+      },
+      [showId, body] as const,
+    );
+  return { one, cues, elsewhere, answerId };
+}
+
+test('a reject or anonymise made elsewhere rewrites the answer wall cue of its round, with nothing pressed here (#3499)', async ({ page }) => {
+  const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Wall');
+  expect((await cues()).wall).toContain('Answer 2 from the desk | Ben');
+
+  // An anonymise elsewhere replaces the real name on the wall and keeps the answer.
+  const ben = await answerId('Answer 2 from the desk');
+  await elsewhere('update', ben, { anonymize: true });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 2 from the desk | Anonymous');
+  expect((await cues()).wall).not.toContain('Ben');
+
+  // A reject elsewhere takes the answer off the wall; the other card stays.
+  await elsewhere('update', ben, { status: 'rejected' });
+  await expect.poll(async () => (await cues()).wall).not.toContain('Answer 2 from the desk');
+  expect((await cues()).wall).toContain('Answer 1 from the desk | Ana');
+  await expect(one.getByTestId('audience-note')).toContainText('answer wall cue');
+});
+
+test('a wall card the operator retyped keeps its text when another answer is anonymised elsewhere or rejected here (#3513)', async ({ page }) => {
+  const { one, cues, elsewhere, answerId } = await twoDesksWall(page, 'Two Desks Tidied');
+  // The wall cue is written in the Interaction tab: wait for its save, then for this tab to hear of it.
+  expect((await cues()).wall).toContain('Answer 1 from the desk | Ana');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
+        return !!show?.cues.some((c: { label: string; stagedFrom?: unknown }) => c.label.startsWith('Answers:') && c.stagedFrom);
+      }),
+    )
+    .toBe(true);
+  // The operator tidies Ana's card on the wall cue, as the cue editor writes it.
+  await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s: { name: string }) => s.name === 'Two Desks Tidied');
+    // The same cue the wait above saw, so the edit never reads one this tab has not heard of yet.
+    const cue = show.cues.find((c: { label: string; stagedFrom?: unknown }) => c.label.startsWith('Answers:') && c.stagedFrom);
+    const cards = cue.stagedFrom.fields[1];
+    updateShowCue(show.id, cue.id, { values: { ...cue.values, [cards]: cue.values[cards].replace('Answer 1 from the desk | Ana', 'Answer 1, tidied | Ana') } });
+    window.dispatchEvent(new Event('spx-data-changed'));
+    await new Promise((r) => setTimeout(r));
+  });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 1, tidied | Ana');
+
+  // Ben anonymised on another device: his card follows, Ana's keeps the tidied words.
+  await elsewhere('update', await answerId('Answer 2 from the desk'), { anonymize: true });
+  await expect.poll(async () => (await cues()).wall).toContain('Answer 1, tidied | Ana\nAnswer 2 from the desk | Anonymous');
+
+  // Ben rejected on this page: his card goes, Ana's still keeps the tidied words.
+  const panel = one.getByTestId('open-answers');
+  await panel.getByTestId('open-answer').filter({ hasText: 'Answer 2 from the desk' }).getByTestId('answer-reject').click();
+  await expect.poll(async () => (await cues()).wall).not.toContain('Answer 2 from the desk');
+  expect((await cues()).wall).toContain('Answer 1, tidied | Ana');
+  expect((await cues()).wall).not.toContain('Answer 1 from the desk');
+});
+
+test('a question cleared elsewhere empties its lower third and answer wall cues, with nothing pressed here (#3499)', async ({ page }) => {
+  const { one, cues, elsewhere } = await twoDesksWall(page, 'Two Desks Clear');
+  expect(await cues()).toEqual({ strip: expect.stringContaining('Answer 1 from the desk'), wall: expect.stringContaining('Answer 2 from the desk') });
+
+  // Stopped and cleared on another device: its answers only go missing from this tab's reading.
+  await elsewhere('stop', 'What should we ask next?');
+  await elsewhere('clearResults', 'What should we ask next?');
+  await expect.poll(async () => JSON.stringify(await cues())).not.toContain('from the desk');
+  await expect(one.getByTestId('open-answers').getByTestId('open-answer')).toHaveCount(0);
 });
 
 test('a binding on the card\'s Question is refused once messages are prepared, and makes the card no destination before', async ({ page }) => {
@@ -2065,12 +2477,11 @@ async function mount(page: Page, view: Record<string, unknown>, round: 'none' | 
       const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
       const state =
         round === 'none'
-          ? { open: false, mode: 'waiting', round: null, prompt: '', presenter: { current: null, next: null } }
+          ? { open: false, mode: 'waiting', round: null, prompt: '' }
           : {
               open: true,
               mode: round === 'open' ? 'question' : 'poll',
               prompt: round === 'open' ? 'What should we ask the panel?' : 'Who wins tonight?',
-              presenter: { current: null, next: null },
               round: {
                 id: 'r1', kind: round === 'open' ? 'open' : 'poll', question: '', revision: 1, openedAt: '', closedAt: null, correctOption: null,
                 options: round === 'open' ? [] : ['The home side', 'The visitors', 'A draw after extra time'],
@@ -2204,7 +2615,7 @@ test.describe('the phone page carries the production look (AC-6)', () => {
     await page.evaluate(() => {
       const w = window as unknown as { __view: { state: unknown }; __join: { refresh(): void } };
       w.__view.state = {
-        open: true, mode: 'question', prompt: 'What should we ask the panel?', presenter: { current: null, next: null },
+        open: true, mode: 'question', prompt: 'What should we ask the panel?',
         round: { id: 'r1', kind: 'open', question: '', options: [], revision: 1, openedAt: '', closedAt: null, correctOption: null },
       };
       w.__join.refresh();

@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "ce8acdd24dfe4bf00a055048d44f2c1f0960af9b75a372b6f8b1bcffef4b9008",
+  "specSha256": "676fd68eb7d1d3ea24a876e709af57fa15350ef22bf0681e05186c2bd346aeaf",
   "authority": {
-    "status": "draft",
-    "source": "Issue #3437: the owner's Direction binds this spec; the owner approves it before anything is built. Not yet agreed."
+    "status": "agreed",
+    "source": "Owner on issue #3437, 2026-12-14: \"spec approved with its own recommendations. Offer the preview in one line and start it only when asked. Sliders only. The preview may write the root placement. Build phase by phase, each phase landed and verified.\""
   },
   "review": null
 }

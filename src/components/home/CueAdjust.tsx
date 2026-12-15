@@ -23,6 +23,7 @@ export default function CueAdjust({
   graphicName,
   cueCount,
   kept,
+  keptStyle,
   graphicAdjusted,
   scopes,
   setOnlyThisCue,
@@ -44,6 +45,8 @@ export default function CueAdjust({
   cueCount: number;
   /** What its OTHER cues keep of their own place and size, in words ('' for none). */
   kept: string;
+  /** The same for type and colour (`keptStyleWords`), named while that part edits the default. */
+  keptStyle: string;
   /** The graphic's default holds a record: its reset has something to remove. */
   graphicAdjusted: boolean;
   /** What each part writes: the cue's own record, or the graphic's default (control/cueAdjust.ts). */
@@ -99,6 +102,7 @@ export default function CueAdjust({
   const whereOf = (at: 'cue' | 'graphic') => (at === 'cue' ? 'only this cue' : cueCount > 1 ? `all ${cueCount} ${graphicName} cues` : graphicName);
   const where = whereOf(scopes.place);
   const keptSum = scopes.place === 'graphic' && kept ? ` · ${kept}` : '';
+  const styleKeptSum = style && scopes.style === 'graphic' && keptStyle ? ` · ${keptStyle}` : '';
   const floor = floorEstimate(m?.minText, limit === 'spans' ? 1 : s, category);
   const pivot = state.pivot;
   const locked = eff.readOnly;
@@ -131,9 +135,9 @@ export default function CueAdjust({
   const styleSum = style ? styleWords(eff.vars, eff.font, style.bundled) : '';
   // One part's scope differs from the other's: the summary names each with its own.
   const summary =
-    scopes.style === scopes.place || (!styleSum && !scopes.own.style)
-      ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}`
-      : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}`;
+    scopes.style === scopes.place || (!styleSum && !scopes.own.style && !styleKeptSum)
+      ? `${where} · ${[words, styleSum].filter(Boolean).join(', ') || 'as designed'}${keptSum}${styleKeptSum}`
+      : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}${styleKeptSum}`;
   const scopeRow = (row: AdjustRow) =>
     cueCount > 1 && <ScopeRow row={row} scopes={scopes} cueCount={cueCount} graphicName={graphicName} locked={locked} setOnlyThisCue={setOnlyThisCue} promote={promote} stop={stop} />;
   // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause:

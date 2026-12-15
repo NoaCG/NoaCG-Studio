@@ -39,13 +39,13 @@ export const TICKERS: TemplateVariant[] = [
   tk14, // Market Board — minimal index crawl: arrow + sign + colour deltas
   tk22, // Market Decks — glass double-decker: the lead quote still, the rest crawling
   tk13, // Results Crawl — sport results crawl with the score boxed out
-  tk02, // Volt Rail — sport marquee (sibling lt05/lt06)
+  tk02, // Sport Rail — sport marquee (sibling lt05/lt06)
   tk03, // Glass Flip — glass item flip (sibling lt08/lt09)
   tk04, // bench-winner ticker variant
   tk19, // Advisory Rotator — noacg public-information rotator (ticker type, noacg)
   tk18, // Status Rotator — minimal service-status rotator (ticker type, minimal)
-  tk08, // Frost Rotator — glass rotator (ticker type, glass)
-  tk09, // Volt Rotator — sport rotator (ticker type, sport)
+  tk08, // Glass Rotator — glass rotator (ticker type, glass)
+  tk09, // Sport Rotator — sport rotator (ticker type, sport)
   tk10, // Wire Rotator — minimal rotator (ticker type, minimal)
   tk21, // Editorial Desk - editorial timed news rotator (sibling lt25)
 ];

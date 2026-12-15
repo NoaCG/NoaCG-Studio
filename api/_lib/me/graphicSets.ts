@@ -32,16 +32,30 @@
 // caller's own productions: its id, or its name (trimmed, ignoring case). One match ADDS the set to
 // it - a pool entry per graphic and their cues, last in the rundown or first with `first: true`,
 // starting Off (model/productionDelivery.ts `addedToProduction`) - and needs `productions:edit`. No
-// match by name makes a new production as above. An id that matches nothing, a name several of the
-// caller's productions share, and a team production are refused with nothing written: an add never
-// guesses, and never writes a team record (its compare-and-swap is the studio's). The add writes the
-// saved record only; nothing is taken, published or put on air by it. An operation that already
+// match by name makes a new production as above. An id that matches nothing and a name several of
+// the caller's productions share are refused with nothing written: an add never guesses. The add
+// writes the saved record only; nothing is taken, published or put on air by it.
+//
+// A BRIEF (#3436, migration 0158). A body may carry `brief`: what the user asked the agent for,
+// shortened. It is not part of the payload, so it never changes what a resent request means. It is
+// kept, as one review item for the operation, only when this call made the delivery (never on a
+// replay, so a delivery made while the setting was off never gains one) and only when the
+// account's "Allow NoaCG to use my data to improve NoaCG" was on before the delivery and still is
+// when the item is written; the database drops it otherwise. A replay's answer says nothing about
+// the brief: the first call's answer did. Keeping it is best effort after the delivery committed: a
+// failure there never fails the save.
+//
+// A TEAM PRODUCTION (#3451, migration 0146) is added to by the same rules, by a member of its team
+// (as in the studio; to anyone else its id is no production of theirs), through the team record's own compare-and-swap with
+// the caller as its author, over the row's token as read: a teammate who saved in between moves the
+// token, and the add is built again over the newer record. A record that keeps its designs apart
+// (0126) takes the add too: the database stores each new design apart and names it (0147). An operation that already
 // delivered replays through the function that made it, before any of this is looked up again, so a
 // resent request never changes meaning because a production of that name exists by now.
 
 import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore, type StoredProduction } from '../agentAccessStore.js';
+import { agentAccessConfigured, MAX_BRIEF_CHARS, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
 import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
@@ -66,6 +80,16 @@ export interface SetResponse {
   /** The production the delivery made, when it named one (§11) - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
   receipt: DeliveryReceipt;
+  /** Only when a brief was sent: whether it was kept for review (the account allowed it). */
+  brief?: 'kept' | 'not kept';
+}
+
+/** The brief as kept: one line of text, at most MAX_BRIEF_CHARS whole characters (never half an
+ *  emoji); null for nothing worth keeping. */
+export function shortenedBrief(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, MAX_BRIEF_CHARS).join('').trim();
+  return text || null;
 }
 
 /** JSON with every object's keys sorted, so equal content hashes equal whatever the key order. */
@@ -174,6 +198,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         // Which production, and how: an operation that already delivered says so itself (replayed
         // as it was made); otherwise the name is looked up among the caller's productions.
         let target: StoredProduction | null = null;
+        let team: StoredTeamProduction | null = null;
         let replayAdd = false;
         if (request) {
           const prior = (await store.findDeliveries(principal.userId, operationId, keyId)).filter((d) => d.operationId === operationId && d.kind === 'graphic' && d.position != null);
@@ -181,13 +206,22 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             replayAdd = prior.some((d) => d.productionAdded);
           } else {
             const found = await store.findProductions(principal.userId, request.name);
-            if (found.team.length) {
-              return apiError('invalid', `"${request.name}" is a team production. Adding to a team production from an agent is not possible yet: add the graphics in the studio, name a production of your own, or give a new production another name. Nothing was saved.`, 400);
+            const all = [...found.personal.map((p) => p.id), ...found.team.map((t) => t.id)];
+            if (all.length > 1) {
+              return apiError('duplicate', `${all.length} of your productions are named "${request.name}" (${all.join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
             }
-            if (found.personal.length > 1) {
-              return apiError('duplicate', `${found.personal.length} of your productions are named "${request.name}" (${found.personal.map((p) => p.id).join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
+            const teamMatch = found.team[0];
+            if (teamMatch && !teamMatch.member) {
+              // As in the studio, which neither lists nor opens it: to an outsider it is no production.
+              return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
             }
-            target = found.personal[0] ?? null;
+            if (teamMatch) {
+              if (!permits(principal, 'productions:edit')) return apiError('forbidden', NO_EDIT_SCOPE, 403);
+              team = await store.readTeamProduction(principal.userId, teamMatch.id);
+              if (!team) throw new ProductionMissing('gone since it was found');
+              target = team;
+            }
+            target ??= found.personal[0] ?? null;
             if (!target && isUuid(request.name.trim().toLowerCase())) {
               return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
             }
@@ -201,6 +235,10 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         if (request && !adding && !permits(principal, 'productions:create')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
 
         const accountLookup = accountFor(store, principal.userId);
+        // The setting as it stood BEFORE the delivery: a brief sent while it was off is never kept,
+        // even if it is turned on before the item is written (the database checks it again then).
+        const brief = shortenedBrief((body as { brief?: unknown }).brief);
+        const consentedBefore = brief ? await store.improvementConsentOn(principal.userId).catch(() => false) : false;
         let delivered: Awaited<ReturnType<AgentAccessStore['deliverGraphicSet']>>;
         let productionName = request?.name ?? '';
         if (request && adding) {
@@ -217,12 +255,17 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
               if (!addition.ok) return refusedSet(addition.reason);
               try {
                 const expected = production.body.updatedAt ?? null;
-                delivered = await store.deliverIntoProduction({ ...set, into: { id: production.id, expected, updatedAt: addition.updatedAt, graphics: addition.graphics, cues: addition.cues, first: addition.first } });
+                const into = { id: production.id, expected, updatedAt: addition.updatedAt, graphics: addition.graphics, cues: addition.cues, first: addition.first };
+                // A team record is written through its own compare-and-swap, over the row's token.
+                delivered = team
+                  ? await store.deliverIntoTeamProduction({ ...set, into: { ...into, expected: team.token } })
+                  : await store.deliverIntoProduction({ ...set, into });
                 break;
               } catch (e) {
                 if (!(e instanceof ProductionMoved) || ++attempt >= ADD_ATTEMPTS) throw e;
-                target = await store.readProduction(principal.userId, production.id);
-                if (!target) throw new ProductionMissing('gone since it was read');
+                if (team) target = team = await store.readTeamProduction(principal.userId, production.id);
+                else target = await store.readProduction(principal.userId, production.id);
+                if (!target) throw new ProductionMissing('gone, or the caller left its team, since it was read');
               }
             }
           }
@@ -245,9 +288,21 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         }
         // The production's own name, as stored, when the delivery added to it.
         if (delivered.added && delivered.productionId) {
-          productionName = target?.name || (await store.readProduction(principal.userId, delivered.productionId))?.name || productionName;
+          // The team record first: a moved production's personal row may linger under an older name.
+          productionName = target?.name
+            || (await store.readTeamProduction(principal.userId, delivered.productionId))?.name
+            || (await store.readProduction(principal.userId, delivered.productionId))?.name
+            || productionName;
         }
         const replayed = delivered.outcome === 'replayed';
+        let briefKept = false;
+        if (brief && consentedBefore && delivered.outcome === 'created') {
+          try {
+            briefKept = await store.recordReviewItem({ userId: principal.userId, operationId, documentIds: delivered.ids, brief });
+          } catch (e) {
+            console.error('[agent-set] brief', e instanceof Error ? e.message : e);
+          }
+        }
         const origin = new URL(req.url).origin;
         // A replay answers what is there NOW: a graphic deleted since says so.
         const present = await Promise.all(
@@ -269,13 +324,20 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           graphics: delivered.ids.map((id, i) => ({ id, name: docs[i]?.name ?? '', url: graphicLink(origin, id) })),
           ...(productionId && request ? { production: { id: productionId, name: productionName, url: productionLink(origin, productionId), ...(delivered.added ? { added: true as const } : {}) } } : {}),
           receipt,
+          ...(brief && !replayed ? { brief: briefKept ? ('kept' as const) : ('not kept' as const) } : {}),
         };
         return json(response, replayed ? 200 : 201);
       } catch (e) {
         // The code is here before its migration: answer as a deployment without the door, which a
         // CLI saving one graphic meets by using the single save door instead.
         if (e instanceof ProductionMissing) {
-          return apiError('invalid', 'That production is no longer one of yours to add to: it was deleted or moved to a team since. Nothing was saved.', 400);
+          return apiError('invalid', 'That production is no longer one you can add to: it was deleted, moved to a team, or you left its team since. Nothing was saved.', 400);
+        }
+        if (e instanceof NotTeamMember) {
+          return apiError('forbidden', 'That team production is not yours to add to: you are not in its team, or your account may not save there. Nothing was saved.', 403);
+        }
+        if (e instanceof TeamRecordUnwritable) {
+          return apiError('invalid', 'This NoaCG cannot add to this team production as it is stored now: add the graphics in the studio. Nothing was saved.', 400);
         }
         if (e instanceof ProductionMoved) {
           // Retryable: a client resends the same request under the same operation by itself.

@@ -5,15 +5,31 @@
 // thing instead: the publication as it is stored, read back whole, plus only the graphics its stamp
 // does not name, their sounds, their panel entries and the cues that point at them. Every graphic
 // already published stays byte for byte as it was (same digests), and so do its cues, the settings,
-// the scenes and the server cues. An output takes the new graphics in beside what it runs (new
-// graphics join at once, output/prepare.ts), so nothing on air is touched.
+// the server cues and every scene it does not join.
+//
+// A NEW GRAPHIC IN A PUBLISHED OBS SCENE (#3389, obs-scene-operations D11) goes out the same way:
+// its scene's stored entry gains its name (and its on-demand mark), in the saved scene's order, and
+// nothing else of any scene changes. The page then runs the join a publish runs (control/sceneJoin.ts),
+// so a base graphic is Taken in its scene, or held on Program (D10). A scene not yet in the stored
+// payload, a rename, a removal or a published graphic moved between scenes stays for Publish changes. An
+// output takes the new graphics in beside what it runs (new graphics join at once, output/prepare.ts),
+// so nothing on air is touched. A cue in several scenes ("Also in", #3439) puts its new graphic in
+// each of them (#3671).
+//
+// A PUBLISHED GRAPHIC PUT INTO A PUBLISHED OBS SCENE (#3528) goes out the same way, when it leaves no
+// stored scene: only that scene's entry gains its name (`sceneAdditions`), also when it stays in the
+// scenes it was in ("Also in", #3671). Its graphic, its cues and
+// every digest stay as stored, so the stamp keeps its `h` and only its number moves; an output then
+// re-reads the scenes over the same graphics (output/prepare.ts). The join takes it in its scene, as a
+// publish's would. A move out of another stored scene takes it off that scene's link: Publish changes.
 //
 //   Not additive, so nothing is written      the stored payload does not read back to its own stamp;
 //                                            a new graphic would change a published one (the look's
 //                                            face moving to it), needs a bigger stage, or sits in an
-//                                            OBS scene, or the stored sounds are not under this
-//                                            account's key (a write makes the writer their owner). The status
-//                                            stays amber and says why.
+//                                            OBS scene the stored payload does not carry,
+//                                            or the stored sounds are not under this account's key (a
+//                                            write makes the writer their owner). The status stays
+//                                            amber and says why.
 //   Left for Publish changes                 a cue on a graphic already published (new or edited),
 //                                            and every design edit of a published graphic.
 //
@@ -28,6 +44,7 @@ import type { OutputCue, OutputGraphicSpec, OutputPayload, PanelGraphicSpec } fr
 import type { SoundAssetRef } from '../model/types';
 import type { Show } from '../model/shows';
 import { publishedRecordDigest } from '../model/publishedRecord';
+import { readObsScenes, type ObsScene, type SceneJoin } from '../model/obsScenes';
 import { graphicDigest, readPayloadVersion, stampFromDigests, type PayloadVersion } from './payloadVersion';
 import { retryDelay } from './autoPublish';
 
@@ -42,14 +59,43 @@ export interface AddedGraphic {
   edited?: string;
   /** Its panel entry. */
   panel: PanelGraphicSpec;
-  /** An OBS scene of the production names it. */
-  inScene: boolean;
+  /** The saved OBS scenes that name it, by id: its cue's home scene and each it is also in. */
+  scenes: string[];
+  /** Its scene role is on demand (model/obsScenes.ts `sceneRoleOf`). */
+  onDemand: boolean;
+  /** Each of its saved scenes' graphics in order (`obsScenesOf`), by scene id: the order a full
+   *  publish would write. */
+  sceneOrders?: Readonly<Record<string, readonly string[]>>;
+}
+
+/** A published graphic joining its saved scene (`sceneAdditions`), with what `scenesWithAdded` needs. */
+export type MovedGraphic = Pick<AddedGraphic, 'name' | 'scenes' | 'onDemand' | 'sceneOrders'>;
+
+/** The OBS scenes before and after a write: which graphics joined a scene (model/obsScenes.ts
+ *  `joinedScenes`). */
+export interface SceneChange {
+  before: ObsScene[];
+  after: ObsScene[];
 }
 
 export type AdditivePlan =
   | { kind: 'nothing' }
   | { kind: 'refused'; reason: string }
-  | { kind: 'publish'; output: OutputPayload; panel: unknown[]; ver: PayloadVersion; base: PayloadVersion };
+  | { kind: 'publish'; output: OutputPayload; panel: unknown[]; ver: PayloadVersion; base: PayloadVersion; scenes?: SceneChange };
+
+/** A published graphic put into a published OBS scene (#3528, #3671): each pair of a saved scene the
+ *  stored payload carries (`stored`) and a graphic it names that its stored entry does not, named by
+ *  the published stamp, while every stored scene that holds the graphic still holds it in the saved
+ *  ones. A move out of a stored scene is not one: it changes that scene too. */
+export function sceneAdditions(saved: readonly ObsScene[], stored: readonly ObsScene[], published: Record<string, string>): SceneJoin[] {
+  const storedById = new Map(stored.map((s) => [s.id, s] as const));
+  const savedById = new Map(saved.map((s) => [s.id, s] as const));
+  const leaves = (g: string) => stored.some((s) => s.graphics.includes(g) && !savedById.get(s.id)?.graphics.includes(g));
+  return saved.flatMap((s) => {
+    const was = storedById.get(s.id);
+    return was ? s.graphics.filter((g) => g in published && !was.graphics.includes(g) && !leaves(g)).map((graphic) => ({ scene: s.id, graphic })) : [];
+  });
+}
 
 /** The pool's graphics the published stamp does not name, in pool order. */
 export function newGraphicNames(pool: readonly string[], published: Record<string, string>): string[] {
@@ -84,17 +130,19 @@ export interface PublishDue {
   drift: boolean;
   /** The pool has a graphic the published stamp does not name. */
   added: boolean;
+  /** A published graphic was put into a published OBS scene (`sceneAdditions`). */
+  moved?: boolean;
   /** The published stamp names a graphic the pool no longer has. */
   removed: boolean;
   /** The record changed and the published digests are not known. */
   unstamped: boolean;
 }
 
-/** Whether Publish changes is due: something only it can send. Added graphics are not, while this
- *  page adds them by itself (`addsByItself`: it runs here and has not refused them); offering the
+/** Whether Publish changes is due: something only it can send. Added graphics and scene moves are
+ *  not, while this page adds them by itself (`addsByItself`: it runs here and has not refused them); offering the
  *  press for them too showed a button that the add then took away under the operator's pointer. */
 export function publishChangesDue(due: PublishDue, addsByItself: boolean): boolean {
-  return due.drift || due.removed || due.unstamped || (due.added && !addsByItself);
+  return due.drift || due.removed || due.unstamped || ((due.added || !!due.moved) && !addsByItself);
 }
 
 /** What a graphic the outputs do not have yet waits for, said on its cue and at its Take. `adds`:
@@ -111,7 +159,7 @@ export function notOnOutputsWhy(adds: { refusal: string | null } | null): string
 export const UNREADABLE ='the published version could not be read back exactly';
 export const TOUCHES_PUBLISHED = 'adding it would change a graphic already on the outputs';
 export const BIGGER_STAGE = 'it is larger than the published stage';
-export const IN_SCENE = 'it is in an OBS scene';
+export const SCENE_NOT_PUBLISHED = 'its OBS scene has not been published yet';
 export const OTHER_OWNER_SOUNDS = 'the sounds already on the outputs would stop playing';
 export const SOUND_NOT_UPLOADED = 'its sound has not been uploaded';
 export const SOUND_REFUSED = 'its sound cannot be uploaded';
@@ -149,17 +197,38 @@ export function mergeCues(stored: readonly OutputCue[], cues: readonly OutputCue
   return result.map((cue) => (cue.next && !ids.has(cue.next) ? (({ next: _gone, ...rest }) => rest)(cue) : cue));
 }
 
+/** The stored scenes with each new graphic in each of its scenes: an untouched entry is the same
+ *  object, a touched one gains the names in its saved order while that order keeps the stored names'
+ *  order (else after them), and its on-demand ones. */
+export function scenesWithAdded(stored: readonly unknown[], added: readonly MovedGraphic[]): unknown[] {
+  return stored.map((entry) => {
+    // An entry that is not a scene is left as stored: readers drop it.
+    if (!readObsScenes([entry])) return entry;
+    const s = entry as ObsScene & Record<string, unknown>;
+    const joining = added.filter((a) => a.scenes.includes(s.id) && !s.graphics.includes(a.name));
+    if (!joining.length) return entry;
+    const names = new Set(joining.map((a) => a.name));
+    const kept = new Set([...s.graphics, ...names]);
+    const saved = (joining[0].sceneOrders?.[s.id] ?? []).filter((g) => kept.has(g));
+    const keepsOrder = saved.length === kept.size && saved.filter((g) => !names.has(g)).every((g, i) => g === s.graphics[i]);
+    const graphics = keepsOrder ? saved : [...s.graphics, ...joining.map((a) => a.name)];
+    const demand = joining.filter((a) => a.onDemand).map((a) => a.name);
+    const onDemand = demand.length ? graphics.filter((g) => (Array.isArray(s.onDemand) && s.onDemand.includes(g)) || demand.includes(g)) : undefined;
+    return { ...s, graphics, ...(onDemand ? { onDemand } : {}) };
+  });
+}
+
 /** Stored payloads, as read, that were found to read back to their own stamp. */
 const readBack = new WeakSet<object>();
 
 type Checked =
   | { kind: 'refused'; reason: string }
   | { kind: 'nothing' }
-  | { kind: 'ok'; raw: OutputPayload & Record<string, unknown>; base: PayloadVersion; added: AddedGraphic[] };
+  | { kind: 'ok'; raw: OutputPayload & Record<string, unknown>; base: PayloadVersion; added: AddedGraphic[]; moved: MovedGraphic[] };
 
 /** Every refusal that does not need the new sounds uploaded, so nothing is uploaded for an add that
  *  is refused anyway. */
-async function check(output: unknown, candidates: readonly AddedGraphic[], uploader: string | null): Promise<Checked> {
+async function check(output: unknown, candidates: readonly AddedGraphic[], uploader: string | null, movedIn: readonly MovedGraphic[] = []): Promise<Checked> {
   const raw = output as (OutputPayload & Record<string, unknown>) | null;
   const base = readPayloadVersion(raw?.ver);
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.graphics) || !base) return { kind: 'refused', reason: UNREADABLE };
@@ -178,23 +247,27 @@ async function check(output: unknown, candidates: readonly AddedGraphic[], uploa
   }
   const keys = new Set(raw.graphics.map((g) => g.key));
   const added = candidates.filter((a) => !(a.name in base.g) && !keys.has(a.name));
-  if (!added.length) return { kind: 'nothing' };
+  // Read again against what is stored: published, its scene stored and not holding it yet. One a
+  // publish meanwhile put in that scene is not moved twice.
+  const storedScenes = readObsScenes(raw.scenes) ?? [];
+  const moved = movedIn.filter((m) => m.scenes.length === 1 && m.name in base.g && keys.has(m.name) && storedScenes.some((s) => s.id === m.scenes[0] && !s.graphics.includes(m.name)));
+  if (!added.length && !moved.length) return { kind: 'nothing' };
   const stage = raw.resolution;
   for (const a of added) {
     if ((await graphicDigest(a.spec)) !== a.digest) return { kind: 'refused', reason: TOUCHES_PUBLISHED };
     if (!stage || a.spec.resolution.width > stage.width || a.spec.resolution.height > stage.height) return { kind: 'refused', reason: BIGGER_STAGE };
-    if (a.inScene) return { kind: 'refused', reason: IN_SCENE };
+    if (a.scenes.some((id) => !storedScenes.some((sc) => sc.id === id))) return { kind: 'refused', reason: SCENE_NOT_PUBLISHED };
   }
   // An output fetches a sound only by the key of the publication's audio owner (api/_lib/outputAudio.ts),
   // which this write makes the uploader (migration 0121): the stored sounds must be under its key.
   if (!soundsStayFetchable(raw, uploader)) return { kind: 'refused', reason: OTHER_OWNER_SOUNDS };
-  return { kind: 'ok', raw, base, added };
+  return { kind: 'ok', raw, base, added, moved };
 }
 
 /** Why nothing would be written for `added` over the stored `output`, before any sound is uploaded;
  *  null: the add can go on. */
-export async function additiveRefusal(output: unknown, added: readonly AddedGraphic[], uploader: string | null): Promise<{ kind: 'refused'; reason: string } | { kind: 'nothing' } | null> {
-  const checked = await check(output, added, uploader);
+export async function additiveRefusal(output: unknown, added: readonly AddedGraphic[], uploader: string | null, moved: readonly MovedGraphic[] = []): Promise<{ kind: 'refused'; reason: string } | { kind: 'nothing' } | null> {
+  const checked = await check(output, added, uploader, moved);
   return checked.kind === 'ok' ? null : checked;
 }
 
@@ -222,6 +295,19 @@ export async function uploadSounds<G extends { assets: { audio?: SoundAssetRef }
   }
 }
 
+/** `uploadSounds` for an attempt that may also carry scene moves (`movesPending`): a refusal of the
+ *  new graphics' sound is held for them (`held`, nothing to upload) so the moves still go out alone,
+ *  as a refused gate or plan is. A failed send stays a retry of the whole attempt. */
+export async function soundsOrHold<G extends { assets: { audio?: SoundAssetRef }[] }>(
+  specs: G[],
+  upload: (body: { graphics: G[]; soundAssets: SoundAssetRef[] }) => Promise<{ graphics: G[]; soundAssets: SoundAssetRef[] }>,
+  movesPending: boolean,
+): Promise<{ graphics: G[]; sounds: SoundAssetRef[]; held?: string } | { kind: 'refused' | 'transient'; reason: string }> {
+  const uploaded = await uploadSounds(specs, upload);
+  if (!('kind' in uploaded) || uploaded.kind !== 'refused' || !movesPending) return uploaded;
+  return { graphics: [], sounds: [], held: uploaded.reason };
+}
+
 /**
  * The additive publication over the stored row (`output` and `panel` as read), or why there is none.
  * `added` are the saved pool's graphics the stored stamp does not name; `cues` the saved rundown's
@@ -231,6 +317,10 @@ export async function planAdditive(input: {
   output: unknown;
   panel: unknown;
   added: readonly AddedGraphic[];
+  /** Published graphics put into a published scene, one per scene: `sceneAdditions` over the saved
+   *  scenes and this same stored row, which alone knows the saved scenes they stay in. Only the
+   *  target scene's entry moves. */
+  moved?: readonly MovedGraphic[];
   cues: readonly OutputCue[];
   /** The new graphics' sounds as uploaded (`uploadSounds`, storage keys included). */
   sounds?: readonly SoundAssetRef[];
@@ -238,9 +328,9 @@ export async function planAdditive(input: {
   uploader: string | null;
   now?: Date;
 }): Promise<AdditivePlan> {
-  const checked = await check(input.output, input.added, input.uploader);
+  const checked = await check(input.output, input.added, input.uploader, input.moved);
   if (checked.kind !== 'ok') return checked;
-  const { raw, base, added } = checked;
+  const { raw, base, added, moved } = checked;
   const stage = raw.resolution;
   // THE SOUND MANIFEST: each new sound comes with its uploaded key, as a full publish's do.
   const sounds = new Map((Array.isArray(raw.soundAssets) ? raw.soundAssets : []).map((s) => [s.hash, s] as const));
@@ -257,15 +347,21 @@ export async function planAdditive(input: {
   const t = base.t || Object.keys(editedNew).length ? { ...(base.t ?? {}), ...editedNew } : undefined;
   const stamped = await stampFromDigests(g, stage, base, input.now ?? new Date(), t);
   const ver: PayloadVersion = { ...stamped, ...(base.r !== undefined ? { r: base.r } : {}) };
+  // A scene the new graphics join gains them; every other scene stays as stored (`check` refused a
+  // graphic whose scene is not stored).
+  const joins = added.some((a) => a.scenes.length) || moved.length > 0;
+  const storedScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
   const output = {
     ...raw,
     ...(sounds.size ? { v: 2 as const, soundAssets: [...sounds.values()] } : {}),
     graphics: [...raw.graphics, ...added.map((a) => a.spec)],
     cues: mergeCues(Array.isArray(raw.cues) ? raw.cues : [], input.cues, names),
+    ...(joins ? { scenes: scenesWithAdded(storedScenes, [...added, ...moved]) } : {}),
     ver,
   } as OutputPayload;
   const panel = [...(Array.isArray(input.panel) ? input.panel : []), ...added.map((a) => a.panel)];
-  return { kind: 'publish', output, panel, ver, base };
+  const scenes = joins ? { before: readObsScenes(storedScenes) ?? [], after: readObsScenes(output.scenes) ?? [] } : undefined;
+  return { kind: 'publish', output, panel, ver, base, ...(scenes ? { scenes } : {}) };
 }
 
 // ── THE SCHEDULER: one attempt at a time, shortly after the new graphics are saved ──────────────

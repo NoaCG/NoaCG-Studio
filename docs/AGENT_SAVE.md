@@ -353,8 +353,8 @@ reads `missing`.
 the set door, read the delivery back after the write. If
 the answer is lost (a 5xx, a dropped connection), they ask by the operation id: found means it
 landed; not found leaves it `delivery_unverified`, with `noacg status <operationId>` as the next
-action. `noacg status <id>` reads any of this key's deliveries back later. Recording a receipt is
-best effort - a save is never failed over its receipt, since that would invite a duplicate retry -
+action. `noacg status <id>` reads any of this key's deliveries back later; a production id
+answers the latest delivery into it. Recording a receipt is best effort - a save is never failed over its receipt, since that would invite a duplicate retry -
 so a missed record reads back as a 404 and the CLI reports it unverified.
 
 ## 10. A set in one delivery: `POST /api/me/graphic-sets`
@@ -417,6 +417,17 @@ record, receipt and claim in place; nothing user-made is removed.
 
 The other codes are the save door's (§3).
 
+**A brief (#3436, migration 0158).** The body may carry `brief`: what the user asked the agent for,
+shortened to one line of at most 2000 characters. It is not part of the payload hash, so a resend
+means the same with or without it. It is kept as one `agent_review_items` row for the operation
+only when this call made the delivery (never on a replay) and the account's "Allow NoaCG to use my
+data to improve NoaCG" (0157) is on. The database drops it otherwise, and recording "off" deletes
+the account's items. The answer then carries `brief: "kept" | "not kept"`. Keeping it is best
+effort after the delivery committed: a failure there never fails the save. `noacg whoami` reports
+the setting as `improve` (from `GET /api/me/agent-keys`), and the skill sends
+`--brief-file <file>` only when it is true. Neither the single save door nor a new version
+(§12) takes a brief.
+
 ## 11. A production in the same delivery
 
 `noacg save ./a ./b ./c --production "Evening news" [--rundown cues.json] [--layer 20,21,22]`
@@ -425,7 +436,7 @@ set, ready to open, with no Install step. Without `--production` the delivery is
 makes no production, whatever the key may do.
 
 ```
- -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }] } }
+ -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }], folders?, pins? } }
     201 { ..., production: { id, name, url: <origin>/app#/production/<id> }, receipt }
     receipt.destination 'production'; resources: the graphics, then { kind: 'production', state: 'saved' }; link: the production
 ```
@@ -435,6 +446,14 @@ pool entry per graphic, a copy of its template linked by `graphicId`, on the lay
 names or the next free one from 20; the rundown in the order sent, each row's values over the
 graphic's field defaults, then a default row for any graphic the rundown never names. It is a new
 personal production of the key's account, unpublished: no slug, nothing on air.
+
+**Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
+`{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,
+by cue label and folder name, as a pack does (docs/GRAPHICS_PACKS.md). The door resolves every name
+before it writes anything and refuses one that matches nothing or more than one, naming it and
+every match; the record then has the folders (never collapsed), each cue's `folderId` and a
+profile holding the pins. They come with a new production only: an add to an existing one that
+carries them is refused, and the request hashes as before when they are absent.
 
 **The steps to air.** A production that is all there comes back with `nextSteps`
 (`cli/src/commands/onAir.ts`): open the link, Publish, add the output for the player (for CasparCG, ending with Load on CasparCG, since only a
@@ -461,15 +480,30 @@ to log in again or save library-only. A connector grant does not carry it. It ma
 productions only: it cannot add to, change, publish or play an existing one.
 
 **Adding to an existing production** (#3429, migration 0144). The same `--production` (and the
-request's `production.name`) first names one of the caller's own personal productions: by its id,
-or by its name, trimmed and ignoring case. One match ADDS the set to it, with
+request's `production.name`) first names one of the caller's productions: their own personal ones
+and the team productions of teams they are in, by its id, or by its name, trimmed and ignoring
+case. One match ADDS the set to it, with
 `productions:edit` on the credential (`noacg login` asks for both production lines in one consent,
 `scopes=productions:create,productions:edit`; a key without it is refused with 403, nothing
 written, saying to log in again). No match by name makes a new production as above. Refused with
 nothing written: an id that matches none of the caller's productions, a name several of them share
-(the refusal lists their ids), a team production (an add never writes a team record), `first` with
-nothing to add to, a `--layer` the production already uses, and an add after a last graphic cue
-timed to take the next cue (the new cue would air when that timer ends: `--first` is offered).
+(the refusal lists their ids, personal and team alike), `first` with nothing to add to, a
+`--layer` the production already uses, and an add after a last graphic cue timed to take the next
+cue (the new cue would air when that timer ends: `--first` is offered).
+
+A team production (#3451, migration 0146 `agent_deliver_into_team_production`) takes the same add
+by the same rules, written through the team record's own compare-and-swap (`team_production_save_v2`)
+with the caller as its author, over the row's token as read; a teammate's save in between moves the
+token and the add is built again (three tries, then 503, never an overwrite). To someone outside
+its team it is no production of theirs, as in the studio, which neither lists nor opens it for them:
+its id is answered as an unknown id, and its name finds nothing. Refused with nothing written as
+well: a suspended account (403), and a record the database cannot add to (400, add in the studio):
+a form it does not know, or a split record while the designs switch is off.
+
+A record that keeps its designs apart (0126's split form) takes the same add (#3545, migration
+0147): each new graphic's design is stored once under its content name (`team_designs_put`), its
+pool entry names it with `designRef` in place of `template`, and the record is written through
+the split save (`team_production_store`), in the same transaction and under the same refusals.
 
 ```
  -> POST /api/me/graphic-sets { graphics: [...], production: { name: <existing name or id>, layers?, cues?, first?: true } }

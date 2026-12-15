@@ -23,6 +23,7 @@ import { useTeamState } from '../teams/useTeamState';
 import { editedWhen } from '../teams/teamLabels';
 import { cloudFailureWords } from '../../backend/supabase';
 import { dismissTeamNote, teamMemberName } from '../../backend/teamProductions';
+import { useNamedMembers } from '../teams/useNamedMembers';
 import { dismissMergeNote, onMergeNotes } from '../../backend/syncController';
 
 /** One empty rundown, so a production without cues hands the shortcut hook a stable list. */
@@ -85,14 +86,14 @@ export default function ProductionShell({
   panel: PanelAnswerState;
   onPanel: () => void;
   panelDialog?: React.ReactNode;
-  onPlayoutSettings: () => void;
+  onPlayoutSettings?: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
   onNormalize?: () => void;
   onLinks?: () => void;
   /** Setup › Look (home/ProductionLook.tsx). */
   onLook?: () => void;
   /** Which views the production uses, and how many audience submissions are waiting. */
-  views: { data: boolean; audience: boolean; waiting: number };
+  views: { data: boolean; audience: boolean; host: boolean; waiting: number };
   onExport: () => void;
   /** Rename the production. The page saves it; the header only edits the text. `closing` is a
    *  save made while the page goes away, which cannot wait for anything. */
@@ -126,19 +127,21 @@ export default function ProductionShell({
   // it last, and whether this tab's own edit has reached the server yet (TEAMS_PLAN §6).
   const team = show.teamId ? teamState.teams.find((t) => t.id === show.teamId) ?? null : null;
   const head = teamState.heads[show.id];
+  // This team's members by the username each chose, as Home names them (#3283); none off a team.
+  const members = useNamedMembers(teamState.members.filter((m) => m.teamId === show.teamId));
   const saving = teamState.saving[show.id];
   const teamNote = teamState.notes[show.id];
   // A personal production another device of this account saved meanwhile (backend/sync.ts, #2562).
   const [mergeNotes, setMergeNotes] = useState<Record<string, string>>({});
   useEffect(() => onMergeNotes(setMergeNotes), []);
   const note = teamNote ?? mergeNotes[show.id];
-  const edited = team && head ? `edited by ${teamMemberName(team.id, head.updatedBy)}, ${editedWhen(head.updatedAt)}` : '';
+  const edited = team && head ? `edited by ${teamMemberName(team.id, head.updatedBy, members)}, ${editedWhen(head.updatedAt)}` : '';
   // THE RUNDOWN'S WIDTH (home/RailResizer): the grid's second column and the handle on its edge
   // both read `--pd-rail-w`, so the two can never disagree about where the divider is.
   const body = useRef<HTMLElement>(null);
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
-  const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
+  const tabs = (['data', 'audience', 'host'] as const).filter((tab) => sub === tab || views[tab]);
   // The name box is one edit, saved when it is left, on Enter, or when the page goes away
   // (./useDeferredEdits). Escape puts the stored name back first, so the save finds nothing to do.
   const [renaming, setRenaming] = useState(false);
@@ -205,7 +208,7 @@ export default function ProductionShell({
               Playout
             </button>
             {tabs.map((tab) => {
-              const label = tab === 'data' ? 'Data' : 'Interaction';
+              const label = tab === 'data' ? 'Data' : tab === 'host' ? 'Host' : 'Interaction';
               const count =
                 tab === 'audience' && views.waiting > 0 ? (
                   <span className="pd-tab-count" title={`${views.waiting} waiting in the inbox`} data-testid="tab-audience-count">

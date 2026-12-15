@@ -35,7 +35,7 @@ export const NAME_TITLES = ['name', 'author', 'from', 'sender', 'handle', 'asked
 
 /** The Q&A cards offered when no graphic of the production can hold a message
  *  (src/templates/types/audience.ts). By catalog name, since that is what the operator reads. */
-export const MESSAGE_CARDS = ['House Q&A', 'Volt Q&A', 'Frost Q&A', 'Clean Q&A'] as const;
+export const MESSAGE_CARDS = ['House Q&A', 'Sport Q&A', 'Glass Q&A', 'Clean Q&A'] as const;
 
 type Field = { field: string; title?: string };
 

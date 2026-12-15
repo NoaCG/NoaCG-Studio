@@ -47,7 +47,7 @@ import { combinePair, judgeInvocation, judgePair, judgeSingle, loadJudge } from 
 import { makeSplit, membershipSha, pairsOf, score, THRESHOLDS, wilson } from '../benchmarks/harness/judge/calibration.mjs';
 import { admit, appendEntry, emptyLedger, examPending, heldCents, LEDGER_FILE, openTuning, phaseCompleted, phaseSpentCents, readLedger, remainingCents, reservation, spentCents, writeLedger } from '../benchmarks/harness/lib/ledger.mjs';
 import { bundleSha256, docTopics, examSkill, findSkill, pinnedPlugin, readSkill } from '../benchmarks/harness/lib/skill-pin.mjs';
-import { digestCheck, missingActions, runCell, stressFile } from '../benchmarks/harness/lib/pipeline.mjs';
+import { digestCheck, missingActions, recordPlacement, runCell, stressFile } from '../benchmarks/harness/lib/pipeline.mjs';
 import { openSealed, privatePassphraseFile, readSealed, sealedShape, verifySealed } from '../benchmarks/harness/lib/sealed.mjs';
 import { assertNoKeys, checkSubscriptionAuth, subscriptionEnv, usageLimit } from '../benchmarks/harness/lib/subscription.mjs';
 import { LIST_PRICES, requestUsd, traceMetrics } from '../benchmarks/harness/lib/trace.mjs';
@@ -996,6 +996,9 @@ test('a cli/skill another plan changed after tuning: the exam runs the lock\'s s
   // Where a session would still meet the checkout's text, the exam is refused and says where.
   const docsMoved = asBundle([fileOf('SKILL.md', 'connect before the brief\n'), fileOf('references/contract.md', 'a new contract\n'), tunedFiles[2]]);
   assert.match(pick({ bundle: docsMoved }).refusal, /`noacg docs contract` would print text tuning never saw/);
+  // A recipe the checkout added or changed prints too, through `noacg docs recipe <id>`.
+  const recipeAdded = asBundle([fileOf('SKILL.md', 'connect before the brief\n'), tunedFiles[1], tunedFiles[2], fileOf('references/recipes/timer.md', '# Recipe: timer\n')]);
+  assert.match(pick({ bundle: recipeAdded }).refusal, /`noacg docs recipe timer` would print text tuning never saw/);
   const cliMoved = asBundle([fileOf('SKILL.md', 'npx -y @noacg/cli@0.12.0\n'), tunedFiles[1], tunedFiles[2]], '0.12.0');
   assert.match(pick({ bundle: cliMoved }).refusal, /the CLI is v0\.12\.0 where that skill's commands pin v0\.11\.0/);
   assert.match(pick({ find: () => null }).refusal, /no commit on this branch holds those bytes/);
@@ -1125,17 +1128,45 @@ test('an exam brief\'s positional stress is named by its field\'s label, and lan
   // An authored order that puts the title first: the values follow the labels, not the positions.
   const authored = read(typed, [{ key: 'f0', label: 'Title' }, { key: 'f1', label: 'Full name' }]);
   assert.deepEqual(authored.stress, { f1: 'A long name', f0: 'A long title' });
-  assert.equal(authored.stressMap.Name.by, 'label');
+  assert.equal(authored.stressMap.Name.matched, 'label');
   // A label that is exactly the words beats one that only holds them, and no field takes two values.
   const exact = read({ stress: { 'Team A': 'Long side', 'Team A score': '3' } }, [{ key: 'f0', label: 'Team A score' }, { key: 'f1', label: 'Team A' }]);
   assert.deepEqual(exact.stress, { f1: 'Long side', f0: '3' });
   // No field of those words: the value keeps the position the brief gave it.
   const fallback = read(typed, [{ key: 'f0', label: 'Headline' }, { key: 'f1', label: 'Strap' }]);
   assert.deepEqual(fallback.stress, { f0: 'A long name', f1: 'A long title' });
-  assert.equal(fallback.stressMap.Title.by, 'position');
+  assert.equal(fallback.stressMap.Title.matched, 'position');
   // A position a labelled value already holds is not taken again (H8's prayer request: no Label field).
   const held = read({ stress: { Label: 'L', Request: 'R' }, stressPositions: { Label: 'f0', Request: 'f1' } }, [{ key: 'f0', label: 'Request' }, { key: 'f1', label: 'Sent by' }]);
-  assert.deepEqual([held.stress, held.stressMap.Label.by], [{ f0: 'R', Label: 'L' }, 'unmapped']);
+  assert.deepEqual([held.stress, held.stressMap.Label.matched], [{ f0: 'R', Label: 'L' }, 'unmapped']);
+  // A picture keyed onto a text field is passed on as given: coverage moves it, and says where (#3573).
+  const split = [{ key: 'f0', label: 'Event', kind: 'text' }, { key: 'f1', label: 'Day', kind: 'text' }, { key: 'f2', label: 'Room', kind: 'text' }, { key: 'f3', label: 'Logo', kind: 'image' }];
+  assert.deepEqual(read({ stress: { f0: 'E', f2: 'dark: a leaf' } }, split).stress, { f0: 'E', f2: 'dark: a leaf' });
+  // A raw key never overwrites a value a label placed under it, whichever comes first in the brief.
+  const venue = [{ key: 'event', label: 'Event', kind: 'text' }, { key: 'room', label: 'Venue', kind: 'text' }];
+  for (const stress of [{ Venue: 'Hall B', room: 'dark: x' }, { room: 'dark: x', Venue: 'Hall B' }]) {
+    const out = read({ stress }, venue);
+    assert.deepEqual([out.stress, out.stressMap.Venue, out.stressMap.room], [{ room: 'Hall B' }, { key: 'room', matched: 'label' }, { key: null, matched: 'collided', with: 'room' }]);
+  }
+});
+
+test('stressMap records where coverage put each value, not a second guess at it (#3573)', () => {
+  // A video file field, which inspect lists as an image like any other, and a hidden field first,
+  // which inspect leaves out: coverage counts `f0` from the hidden field and moves the picture
+  // past the video. The bench used to map `Name` to `name` and the picture to `clip`.
+  const descriptors = [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'clip', label: 'Clip', kind: 'image' }, { key: 'crest', label: 'Crest', kind: 'image' }];
+  const file = stressFile({ brief: { stress: { f0: 'Long name', Clip: 'dark: a leaf', f7: 'x', logo: 'bright: star' } }, descriptors, cellDir: tmp() });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).stress, { f0: 'Long name', clip: 'dark: a leaf', f7: 'x', logo: 'bright: star' });
+  recordPlacement(file, { f0: { to: 'id', by: 'position' }, clip: { to: 'crest', by: 'picture' }, f7: { to: null, by: 'unmapped' }, logo: { to: null, by: 'no image field' } }, descriptors);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).stressMap, {
+    f0: { key: 'f0', matched: 'key', to: 'id', by: 'position', label: null },
+    Clip: { key: 'clip', matched: 'label', to: 'crest', by: 'picture', label: 'Crest' },
+    f7: { key: 'f7', matched: 'key', to: null, by: 'unmapped', label: null },
+    logo: { key: 'logo', matched: 'key', to: null, by: 'no image field', label: null },
+  });
+  // A capture that reported no placement leaves nothing claimed.
+  recordPlacement(file, undefined, descriptors);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).stressMap.Clip, { key: 'clip', matched: 'label' });
 });
 
 /** Cells and judge answers for an exam tally: `rows` [{ h, r, pair }] per brief. */
@@ -1277,9 +1308,9 @@ test('a misplaced stress value is moved by hand, and both arms of its brief are 
   assert.deepEqual(done.map((d) => [d.cell, d.rekeyed]).sort(), [['x.claude-code', ['Stage / map']], ['x.managed-agents', ['Stage / map']]]);
   const moved = JSON.parse(readFileSync(path.join(runDir, 'cells', 'x.managed-agents', 'stress.json'), 'utf8'));
   assert.deepEqual(moved.stress, { f0: 'Long name', f12: 'Map 2' });
-  assert.equal(moved.stressMap['Stage / map'].by, 'rekeyed');
+  assert.deepEqual(moved.stressMap['Stage / map'], { key: 'f12', matched: 'rekeyed', from: 'f4' }, 'a file written before #3573 named its key `to`');
   const dropped = JSON.parse(readFileSync(path.join(runDir, 'cells', 'x.claude-code', 'stress.json'), 'utf8'));
-  assert.deepEqual([dropped.stress, dropped.stressMap['Stage / map'].by], [{ f0: 'Long name' }, 'dropped'], 'a value with no field of its own is shown nowhere');
+  assert.deepEqual([dropped.stress, dropped.stressMap['Stage / map'].matched], [{ f0: 'Long name' }, 'dropped'], 'a value with no field of its own is shown nowhere');
   assert.equal(cli.calls.filter((c) => c[0] === 'coverage').length, 2, 'the other arm is captured again too');
   assert.ok(existsSync(path.join(runDir, 'cells', 'x.managed-agents', 'frames.before-rekey', 'coverage.json')), 'the first frames are kept');
   await assert.rejects(() => recaptureCells({ runDir, rekey: { y: {} }, cli, log: () => undefined }), /no cell of y/);

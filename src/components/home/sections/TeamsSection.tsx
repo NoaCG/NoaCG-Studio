@@ -43,7 +43,7 @@ export default function TeamsSection({
   onOpen: (show: Show) => void;
 }) {
   const { teams, members: joined, loaded, loadError } = useTeamState();
-  const members = useNamedMembers(joined);
+  const members = useNamedMembers(joined, { everyRefresh: true });
   const { user } = useAuthState();
   const openTeam = useTeamsUi((s) => s.openTeam);
 

@@ -365,7 +365,7 @@ step 2) removes this entirely.
 ### 5.2 Render latency
 
 **Method.** The real `/output` page of a published production on the branch, four graphics (House
-Scorebug, Arena Quiz qz01, Frost Quiz qz03 with `backdrop-filter`, Hairline lower third). Each
+Scorebug, Arena Quiz qz01, Glass Quiz qz03 with `backdrop-filter`, Hairline lower third). Each
 graphic's frame was instrumented from Playwright: the time its `update()` and `play()` ran, and the
 second animation frame after `play()` returned (the first frame the entrance is presented in).
 Takes were pressed on the hosted control page (a dev build, so its own click handling is slower
@@ -523,7 +523,7 @@ pressed on a hosted page in a separate browser; five rounds, each graphic's own 
 |---|---|---|---|---|
 | House Scorebug | 212 / 568 ms | ≤ 1 ms | ≤ 5 ms | 9 / 17 ms |
 | Arena Quiz | 182 / 265 ms | ≤ 1 ms | ≤ 2 ms | 3 / 11 ms |
-| Frost Quiz (`backdrop-filter`) | 171 / 288 ms | ≤ 1 ms | ≤ 3 ms | 7 / 12 ms |
+| Glass Quiz (`backdrop-filter`) | 171 / 288 ms | ≤ 1 ms | ≤ 3 ms | 7 / 12 ms |
 | Hairline | 212 / 269 ms | 0 ms | ≤ 5 ms | 6 / 12 ms |
 
 The graphics' own main-thread work is as small in CasparCG's renderer as on the desktop, and the
@@ -866,7 +866,7 @@ should announce.
 | Preparing | loading graphics or fonts | "Preparing 18 of 24" | neutral |
 | Ready | all seven hold | "Ready for playout" | green |
 | Ready, change preparing | version V ready, the changed graphics of V+1 still loading | "Ready · 1 change preparing" | green |
-| Ready, change failed | V+1's graphic could not be prepared; V's copy stays | "Ready · 1 change not prepared: Frost Quiz (script error)" | amber |
+| Ready, change failed | V+1's graphic could not be prepared; V's copy stays | "Ready · 1 change not prepared: Glass Quiz (script error)" | amber |
 | Degraded | reachable, but a guarantee fails | "Commands may arrive up to 30 s late" / "Using a fallback font for Manrope" / "Behind: showing v12" | amber, never green |
 | Not answering | no presence for longer than a threshold | "CasparCG ch1 not answering (40 s)" | red |
 
@@ -945,7 +945,7 @@ of it is built. What is missing:
 ```jsonc
 { "version": 13, "resolution": {…}, "renderer": { "min": "2026.10.1" },
   "graphics": [
-    { "key": "Frost Quiz", "layer": 20, "content": "sha256:…", "state": "sha256:…", "fields": "sha256:…" }
+    { "key": "Glass Quiz", "layer": 20, "content": "sha256:…", "state": "sha256:…", "fields": "sha256:…" }
   ] }
 ```
 

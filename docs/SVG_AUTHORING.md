@@ -395,13 +395,14 @@ NoaCG **writes into** rather than fields anyone types.
 | question | `Question` | written from the round |
 | option (one per row) | `Option 1` | written from the round |
 | bar (one per row) | `Bar 1` | draw it at its FULL length - that length is 100% |
+| ring | `Ring` | a circle: filled for a pie, stroked for a donut - the shares are painted into it in the bar colours |
 | percent (one per row) | `Percent 1` | appears with the result |
 | winner (one per row) | `Winner 1` | only on the row that won, and never on a tie |
 | total votes | `Total votes` | written from the round |
 | count (one per row) | `Count 1` | the row's own votes, shown with the result |
 | vote badge | `Vote badge` | while voting is open |
 
-`Kysymys`, `Fråga` work as well as `Question`; `Choice 1`, `Answer 1`, `Vaihtoehto 1`, `Alternativ 1` work as well as `Option 1`; `Palkki 1`, `Stapel 1` work as well as `Bar 1`; `Share 1`, `Osuus 1`, `Procent 1` work as well as `Percent 1`; `Voittaja 1`, `Vinnare 1` work as well as `Winner 1`; `Vote count`, `Ääntä`, `Röster` work as well as `Total votes`; `Määrä 1`, `Antal 1` work as well as `Count 1`; `Äänestä`, `Rösta` work as well as `Vote badge`.
+`Kysymys`, `Fråga` work as well as `Question`; `Choice 1`, `Answer 1`, `Vaihtoehto 1`, `Alternativ 1` work as well as `Option 1`; `Palkki 1`, `Stapel 1` work as well as `Bar 1`; `Donut`, `Pie` work as well as `Ring`; `Share 1`, `Osuus 1`, `Procent 1` work as well as `Percent 1`; `Voittaja 1`, `Vinnare 1` work as well as `Winner 1`; `Vote count`, `Ääntä`, `Röster` work as well as `Total votes`; `Määrä 1`, `Antal 1` work as well as `Count 1`; `Äänestä`, `Rösta` work as well as `Vote badge`.
 
 Two to eight options. The operator gets Close voting, Show result and Call the winner.
 <!-- behaviour:vote:end -->
@@ -412,6 +413,13 @@ its left end; drawn standing up (taller than wide), it grows from its bottom. Ro
 along its own length from the end that shows on the left, or at the bottom; mirrored end to
 end, it still grows from its own start. The timer bar, the goal meter's bar and its segments follow the same
 rule. Everything else in the table is either written into or switched on and off.
+
+**A ring is the other way to show the shares.** Draw one circle and name it `Ring`: filled, it is
+a pie; with no fill and a stroke, a donut. NoaCG paints each option's share into it as one arc, in
+option order, clockwise from the top, in the colour of that option's `Bar`; an option with no bar
+gets a shade of the ring's own colour. The size, place and thickness are the ones you drew, and
+with no votes yet the ring shows exactly as drawn. Draw it as a circle, not as an ellipse or a
+filled shape with a hole: a donut has to be a stroked circle for its thickness to be read.
 
 **A layer the vote writes stops being a field the operator types into**, and the Fields step says
 which. Two writers on one layer is a graphic whose operator watches their own typing be
@@ -470,11 +478,11 @@ Clock above.
 
 `Drain`, `Countdown bar`, `Aikapalkki`, `Tidsbalk` work as well as `Timer bar`; `Last stretch`, `Hurry`, `Varoitus`, `Varning` work as well as `Warning`; `Hold`, `Tauko`, `Paus` work as well as `Paused`; `Expired`, `Finished`, `Aika loppu`, `Tiden ute` work as well as `Time up`.
 
-The operator gets Start, Pause and Reset.
+The operator gets Start, Pause, Reset, +1 min and −1 min.
 <!-- behaviour:countdown:end -->
 
 **The count starts when the operator Takes the graphic** and holds at 0:00 until they take it out.
-They get Start, Pause and Reset. Reset puts the clock back to the top without counting, which is
+They get Start, Pause, Reset, +1 min and −1 min. Reset puts the clock back to the top without counting, which is
 also how you get a "3, 2, 1, go" — Reset, then Start.
 
 **The length is a field**, in minutes, so it is typed into the cue like any other value and can be

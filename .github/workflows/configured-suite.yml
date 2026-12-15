@@ -504,8 +504,12 @@ jobs:
     if: ${{ always() && github.ref == 'refs/heads/main' && (needs.configured.outputs.enter != '[]' || needs.configured.outputs.outcomes != '{}') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The specs whose failure could not be posted as a status, for the `unposted` job below.
+    outputs:
+      unposted: ${{ steps.post.outputs.unposted || '[]' }}
     permissions:
       contents: write # the quarantine branch
+      issues: write # a coverage proof's flake issue, instead of its quarantine entry (#3605)
       pull-requests: write # open it, label it, auto-merge it
       statuses: write # noacg/quarantine/<spec> on this commit, and the entry's `noacg/reviewed` stamp
       actions: write # dispatch the entry branch's run when the bot App is not set up
@@ -531,7 +535,10 @@ jobs:
           token: ${{ steps.bot.outputs.token || github.token }}
 
       # One status per quarantined configured spec, posted by the same command quarantine.yml uses.
+      # Each command writes `unposted=<state>` when GitHub did not take its post (issue #2137); the
+      # failures among them go out as `unposted`, a JSON list, to the record job below.
       - name: Post each quarantined spec's verdict on the commit
+        id: post
         if: ${{ needs.configured.outputs.outcomes != '{}' }}
         continue-on-error: true
         env:
@@ -539,9 +546,13 @@ jobs:
           OUTCOMES: ${{ needs.configured.outputs.outcomes }}
         run: |
           set -euo pipefail
-          jq -r 'to_entries[] | "\(.key) \(.value)"' <<<"$OUTCOMES" | while read -r spec outcome; do
-            node scripts/e2e-quarantine.mjs status "$spec" "$outcome" --run "$RUN_URL"
-          done
+          unposted=()
+          while read -r spec outcome; do
+            out="$(mktemp)"
+            GITHUB_OUTPUT="$out" node scripts/e2e-quarantine.mjs status "$spec" "$outcome" --run "$RUN_URL"
+            if grep -qx 'unposted=failure' "$out"; then unposted+=("$spec"); fi
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value)"' <<<"$OUTCOMES")
+          echo "unposted=$(jq -cn '$ARGS.positional' --args "${unposted[@]}")" >> "$GITHUB_OUTPUT"
 
       - name: Quarantine the specs that failed and then passed
         if: ${{ needs.configured.outputs.enter != '' && needs.configured.outputs.enter != '[]' }}
@@ -549,8 +560,33 @@ jobs:
         # the run is red there already, so this step only skips rather than reporting success.
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          # The workflow token for a coverage proof's flake issue (the App token holds no issues
+          # scope); the entry itself queues with the App token (NOACG_BOT_GH_TOKEN).
+          GH_TOKEN: ${{ github.token }}
+          NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
           SPECS: ${{ needs.configured.outputs.enter }}
         run: node scripts/e2e-quarantine.mjs enter --from-json "$SPECS" --run "$RUN_URL" --queue
+
+  # A FAILURE WHOSE VERDICT WAS NOT POSTED (issue #3577), recorded as quarantine.yml records one: a
+  # job named `Quarantine (<spec>)` whose UNPOSTED_FAILURE_STEP fails, the exact names `release-due`
+  # reads off this run for a configured spec with no status (scripts/e2e-quarantine.mjs), so a lost
+  # post can delay a release but never bring one forward. `continue-on-error` on the JOB: the red
+  # record stays in the job list and the run's conclusion follows the suite, so a lost post of an
+  # already-quarantined spec neither reds main's configured verdict nor files its rolling issue.
+  unposted:
+    name: Quarantine (${{ matrix.spec }})
+    needs: quarantine
+    if: ${{ !cancelled() && needs.quarantine.outputs.unposted != '' && needs.quarantine.outputs.unposted != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: ${{ fromJSON(needs.quarantine.outputs.unposted) }}
+    steps:
+      - name: Record the failure whose verdict was not posted
+        run: exit 1

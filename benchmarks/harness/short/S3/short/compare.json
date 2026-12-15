@@ -1,0 +1,300 @@
+{
+  "set": "short",
+  "newStage": "polished2",
+  "oldStage": "baseline",
+  "briefs": 16,
+  "judged": 16,
+  "won": {
+    "polished2": 7,
+    "baseline": 5,
+    "tie": 4
+  },
+  "preferredByJudge": {
+    "polished2": 7,
+    "baseline": 4
+  },
+  "complete": true,
+  "singlesMissing": [],
+  "notPaired": [],
+  "wonByDefault": [
+    "short-league-table (baseline)"
+  ],
+  "newBasicMistakes": [],
+  "validatorOrMissing": {
+    "polished2": [],
+    "baseline": []
+  },
+  "pairNotAirable": {
+    "polished2": [
+      "short-darts-score",
+      "short-sv-new-year-countdown"
+    ],
+    "baseline": [
+      "short-breaking-strap",
+      "short-quick-poll",
+      "short-sponsor-strip",
+      "short-episode-title",
+      "short-darts-score",
+      "short-sv-new-year-countdown"
+    ]
+  },
+  "rows": [
+    {
+      "brief": "short-winner-lower-third",
+      "winner": "tie",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-corner-timer",
+      "winner": "tie",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-breaking-strap",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 2
+      }
+    },
+    {
+      "brief": "short-hockey-scorebug",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-starting-soon",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-quick-poll",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "short-sponsor-strip",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 2
+      }
+    },
+    {
+      "brief": "short-guest-quote",
+      "winner": "baseline",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-news-ticker",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-episode-title",
+      "winner": "polished2",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "short-instagram-handle",
+      "winner": "tie",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-league-table",
+      "winner": "baseline",
+      "byDefault": true,
+      "polished2": {
+        "outcome": "failed",
+        "validatorErrors": null,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-darts-score",
+      "winner": "baseline",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "short-fi-name-strap",
+      "winner": "baseline",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "short-sv-new-year-countdown",
+      "winner": "baseline",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "short-up-next",
+      "winner": "tie",
+      "polished2": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "baseline": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    }
+  ]
+}

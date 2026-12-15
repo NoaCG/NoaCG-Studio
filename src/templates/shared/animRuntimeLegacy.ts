@@ -31,6 +31,16 @@ export const ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH = '4c49422872147
 // interpreter-before-take-rearm-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH = 'a17c365443f79';
 export const ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH = '58af6f0830b7d';
+// The interpreter emitted until the sound runtime stopped also listening for `unload`, which
+// current Chromium blocks (#2854). e2e/fixtures/interpreter-before-sound-pagehide.js holds its text,
+// and interpreter-before-sound-pagehide-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH = '1944ff72af537';
+export const ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH = '5710468a4833f';
+// The interpreter emitted until a page restored from the back-forward cache kept its sound (#3554).
+// e2e/fixtures/interpreter-before-sound-bfcache.js holds its text, and
+// interpreter-before-sound-bfcache-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH = '8427fd0543076';
+export const ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH = '33f2a0e5443ae';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

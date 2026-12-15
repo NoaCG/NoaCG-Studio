@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "579eec1018b3c3fb9c797503fc1f4b78671d7fa94c7e1bd741a21253e1f84486",
+  "authority": {
+    "status": "agreed",
+    "source": "Owner on issue #2300, 2026-12-14 (the shape) and 2026-12-15 (the three answers): chosen graphics reach the host as text; Now and Next are retired in the same change; two phases. Phase 1 is the Host tab, the note, and taken messages and quiz items with answers (AC-1, AC-2 for those two kinds, AC-3, AC-5, AC-6); phase 2 is chosen graphics as text and interaction results (the rest of AC-2, AC-4)."
+  },
+  "review": null
+}

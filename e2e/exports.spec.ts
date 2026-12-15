@@ -16,6 +16,7 @@ import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import nodePath from 'node:path';
 import { installDoor } from './_door';
+import { relayServe, routeOrigin } from './_relay';
 import { pathToFileURL } from 'node:url';
 import { graphicMarker, readPageHead } from '../cli/src/playout/adapters/obs.ts';
 
@@ -233,6 +234,101 @@ test('html overlay: self-contained, autoplays with the Data panel values, contro
   await expect
     .poll(async () => view.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity))
     .toBe('1'); // play() ran on load
+  await view.close();
+});
+
+test('html overlay: a timed graphic whose entrance loops forever still holds for its out time (#1347)', async ({ page }) => {
+  await page.goto('/app');
+  // tk01's marquee is a repeat: -1 tween inside the entrance, so GSAP reports the entrance as
+  // ~1e10 s. The automatic Out used to be scheduled at that plus the hold, past setTimeout's
+  // 32-bit limit, which the browser wraps to an arbitrary time: the strip never left.
+  const html = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('tk01')!.create({});
+    template.settings = { ...template.settings, out: '2000' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    const file = Object.keys(zip.files).find((n) => /\/[^/]+\.html$/.test(n) && !n.endsWith('controlpanel.html'))!;
+    return zip.file(file)!.async('string');
+  });
+  const view = await page.context().newPage();
+  await view.setContent(html, { waitUntil: 'load' });
+  // The strip that fades in, so "on air" means the entrance has settled.
+  const opacity = () => view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity));
+  await expect.poll(opacity).toBe(1); // on air…
+  await view.waitForTimeout(1000);
+  expect(await opacity(), 'still on air halfway through the hold').toBe(1);
+  // …then the hold expires and it leaves by itself.
+  await expect.poll(opacity, { timeout: 6000 }).toBeLessThan(0.1);
+  await view.close();
+});
+
+test('html overlay: a timed ticker keeps its live speed control (#3534)', async ({ page }) => {
+  await page.goto('/app');
+  // The out timer used to measure the entrance by building it a second time after play(). On a
+  // ticker that rebuild pointed the live speed control at its own throwaway tween and killed it,
+  // so a speed change on air reached nothing while the strip kept its old pace.
+  const { html, speedField } = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('tk01')!.create({});
+    template.settings = { ...template.settings, out: '60000' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    const file = Object.keys(zip.files).find((n) => /\/[^/]+\.html$/.test(n) && !n.endsWith('controlpanel.html'))!;
+    const speed = template.fields.find((f: { title?: string }) => /speed/i.test(f.title ?? ''))!;
+    return { html: await zip.file(file)!.async('string'), speedField: speed.field as string };
+  });
+  const view = await page.context().newPage();
+  // A paused clock, so the travel is timed on virtual time only.
+  await view.clock.install({ time: new Date('2026-10-11T12:00:00Z') });
+  await view.clock.pauseAt(new Date('2026-10-11T12:00:01Z'));
+  await view.setContent(html, { waitUntil: 'load' });
+  await view.clock.runFor(1_000);
+  expect(await view.locator('.ticker-box').evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  // Pixels the track travels in half a second, read off its live transform.
+  const trackX = () => view.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('ticker-track')!).transform).m41);
+  const travel = async () => {
+    const from = await trackX();
+    await view.clock.runFor(500);
+    return Math.abs((await trackX()) - from);
+  };
+  const before = await travel();
+  expect(before).toBeGreaterThan(10);
+  await view.evaluate((id) => (window as unknown as { update(d: string): void }).update(JSON.stringify({ [id]: '400' })), speedField);
+  const after = await travel();
+  expect(after, `travel per half second: ${before.toFixed(0)}px before, ${after.toFixed(0)}px after 400%`).toBeGreaterThan(before * 2.5);
+  await view.close();
+});
+
+test('html overlay: a timed lower third leaves after its entrance plus the hold, its entrance built once (#3534)', async ({ page }) => {
+  await page.goto('/app');
+  const html = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const template = variantById('lt01')!.create({});
+    template.settings = { ...template.settings, out: '1500' };
+    const zip = await htmlOverlayTarget.build(template, {});
+    return zip.file('hairline/hairline.html')!.async('string');
+  });
+  const view = await page.context().newPage();
+  // A paused clock, so the hold is timed on virtual time only.
+  await view.clock.install({ time: new Date('2026-10-11T12:00:00Z') });
+  await view.clock.pauseAt(new Date('2026-10-11T12:00:01Z'));
+  // Count the entrance builds and the exits, and keep the length of the entrance on air.
+  await view.setContent(html.replace(/<\/body>/i, `<script>
+window.counts = { builds: 0, stops: 0, entrance: 0 };
+var countedBuild = window.buildInTimeline, countedStop = window.stop;
+window.buildInTimeline = function () { var tl = countedBuild.apply(this, arguments); counts.builds++; if (tl) counts.entrance = tl.duration(); return tl; };
+window.stop = function () { counts.stops++; return countedStop.apply(this, arguments); };
+</script></body>`), { waitUntil: 'load' });
+  const counts = () => view.evaluate(() => (window as unknown as { counts: { builds: number; stops: number; entrance: number } }).counts);
+  await expect.poll(async () => (await counts()).builds).toBe(1);
+  const entranceMs = (await counts()).entrance * 1000;
+  expect(entranceMs, 'lt01 has an entrance, so the hold visibly starts after it').toBeGreaterThan(200);
+  await view.clock.runFor(entranceMs + 1500 - 100);
+  expect(await counts(), 'still on air before entrance plus hold').toMatchObject({ builds: 1, stops: 0 });
+  await view.clock.runFor(200);
+  expect(await counts(), 'left by itself after entrance plus hold').toMatchObject({ builds: 1, stops: 1 });
   await view.close();
 });
 
@@ -1411,4 +1507,125 @@ test('a Google font picked in the studio ships with its copyright line and licen
       expect(note!.startsWith('# Font licenses'), 'the bundled-font notice still opens the file').toBe(true);
     }
   }
+});
+
+// AN IMPORTED FONT ON ONE ROLE SHIPS (#3599). The wizard's "Apply to" can point a single role
+// at an imported file without making it the graphic's typeface; that face and its file must
+// still reach every package, or the role plays in a fallback face.
+test('an imported font applied to the heading only ships its face and file in every export target', async ({ page }) => {
+  test.setTimeout(120_000);
+  await createHairline(page);
+  const data = `data:font/woff2;base64,${readFileSync('public/fonts/inter.woff2').toString('base64')}`;
+  await page.evaluate(async (fontData) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const { customFontStack } = await __noacgImport('/src/model/fonts.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const variant = variantById('lt01')!;
+    const font = { family: 'role face', format: 'woff2', asset: { path: 'fonts/role-face.woff2', data: fontData } };
+    const draft = mergeDraft(initialDraft(), {
+      category: variant.category,
+      variantId: variant.id,
+      lines: variant.suggestedLines.map((l) => ({ ...l })),
+      customFont: font,
+      cssVarOverrides: { 'font-heading': customFontStack(font) },
+    });
+    useTemplateStore.getState().applyTemplate(buildDraftTemplate(variant, draft));
+    await new Promise((r) => setTimeout(r));
+  }, data);
+
+  for (const label of ['OGraf (EBU) export', 'SPX export', 'HTML overlay (OBS / vMix)', 'CasparCG export']) {
+    const zip = await downloadTarget(page, label);
+    const all = Object.values(await textEntries(zip)).join('\n');
+    // OGraf carries its CSS inside a JS string, so a quote may arrive escaped.
+    const face = /@font-face\s*\{[^}]*font-family:\s*\\?"role face\\?"[^}]*\}/.exec(all)?.[0];
+    expect(face, `${label}: no @font-face for the heading's imported font`).toBeTruthy();
+    expect(all, `${label}: the heading does not point at the imported font`).toMatch(/--font-heading:\s*\\?"role face/);
+    // A folder package ships the file beside the CSS; a single-file one inlines it in the rule.
+    const shipsFile = Object.keys(zip.files).some((p) => p.endsWith('fonts/role-face.woff2')) || face!.includes('data:font/');
+    expect(shipsFile, `${label}: the imported font's file is not in the package`).toBe(true);
+  }
+});
+
+// THE PIN STRIP ON THE EXPORTED CONTROLLER (docs/work-specs/show-control-surfaces/spec.md AC-7). The
+// studio's pins are baked at export: a pinned cue the controller airs is a chip with its own Play
+// and Out, in pin order; a pinned folder (folders do not travel) and a pinned live candidate cue
+// (left out of the controller, E7.1) are named once under the strip, never redirected. A chip
+// presses its own cue and never moves the selection.
+test('the exported controller carries the pin strip for the cues it airs and names the pins it leaves out (show-control-surfaces AC-7)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const exported = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { withPinnedItem } = await __noacgImport('/src/model/profile.ts');
+    const show = shows.createShowNamed('Pin Night');
+    shows.addGraphicToShow(show.id, { ...variantById('sb03')!.create({}), name: 'House Score' });
+    shows.addGraphicToShow(show.id, { ...variantById('sb22')!.create({}), name: 'Podiums' });
+    const added = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.setShowGraphicLayer(show.id, added.graphics[0].id, 20);
+    shows.setShowGraphicLayer(show.id, added.graphics[1].id, 21);
+    const [scoreCue, podiumCue] = added.cues!;
+    shows.updateShowCue(show.id, scoreCue.id, { label: 'Score up' });
+    shows.updateShowCue(show.id, podiumCue.id, { label: 'Count bug' });
+    shows.addShowCue(show.id, added.graphics[0].id, { label: 'Halftime' });
+    const halftime = shows.loadShows().find((s) => s.id === show.id)!.cues!.find((c) => c.label === 'Halftime')!;
+    const { folderId } = shows.addFolderFromSelection(show.id, [halftime.id], 'Results');
+    let profile = withPinnedItem(undefined, { kind: 'folder', id: folderId! }, true);
+    profile = withPinnedItem(profile, { kind: 'cue', id: podiumCue.id }, true);
+    profile = withPinnedItem(profile, { kind: 'cue', id: scoreCue.id }, true);
+    shows.setShowProfile(show.id, profile);
+    // The count bug shows a live candidate: the cue carries a selection (E7.1).
+    const saved = shows.loadShows().find((s) => s.id === show.id)!;
+    const withCandidate = { ...saved, cues: saved.cues!.map((c) => (c.id === podiumCue.id ? { ...c, selection: { v: 1, recipe: 'r', key: [1] } } : c)) };
+    const zip = await buildShowZipFor(withCandidate as typeof saved, 'html-overlay');
+    const files: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) {
+      if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    }
+    return { files, scoreId: scoreCue.id };
+  });
+
+  const { serve, rows } = relayServe(new Map(Object.entries(exported.files)));
+  const origin = 'http://pin-strip-host.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+
+  // The strip holds the cue alone; the other two pins are said once under it.
+  const chips = ctl.getByTestId('pin-strip').getByTestId('pin-chip');
+  await expect(chips).toHaveCount(1);
+  const chip = chips.first();
+  await expect(chip).toHaveAttribute('data-id', exported.scoreId);
+  await expect(chip.locator('.pin-name')).toHaveText('Score up');
+  await expect(ctl.getByTestId('pin-left-out')).toHaveText('Left out here: Results (folder), Count bug (live candidate).');
+  const out = chip.getByTestId('pin-out');
+  await expect(out).toBeDisabled();
+
+  // Another cue selected: Play airs the pinned cue and the selection stays where it was.
+  await ctl.locator('.cue', { hasText: 'Halftime' }).click();
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+  const program = () => rows.filter((r) => r.stream === 'program');
+  const before = program().length;
+  await chip.getByTestId('pin-play').click();
+  await expect(chip).toHaveAttribute('data-live', 'true', { timeout: 10_000 });
+  await expect(ctl.locator('.cue', { hasText: 'Score up' })).toHaveClass(/on-air/);
+  expect(program().slice(before).map((r) => (r.msg as { t: string; cue?: string }).t)).toEqual(['update', 'play', 'cue']);
+  expect(program().slice(before).every((r) => r.graphic === 'House Score')).toBe(true);
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+
+  // Out clears it, and the chip greys its Out again.
+  await expect(out).toBeEnabled();
+  await out.click();
+  await expect(chip).not.toHaveAttribute('data-live', 'true', { timeout: 10_000 });
+  expect(program().slice(-2)).toMatchObject([
+    { graphic: 'House Score', msg: { t: 'stop' } },
+    { graphic: 'House Score', msg: { t: 'cue', cue: null } },
+  ]);
+  await expect(out).toBeDisabled();
+  await expect(ctl.locator('#ed-name')).toHaveText('Halftime');
+  await ctl.close();
 });

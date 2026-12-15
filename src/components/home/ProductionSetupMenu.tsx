@@ -42,7 +42,8 @@ export function ProductionSetupMenu({
   onLinks?: () => void;
   /** The production look (home/ProductionLook.tsx), a panel beside the rundown. */
   onLook?: () => void;
-  onPlayoutSettings: () => void;
+  /** Absent while no playout system is on (#2302). */
+  onPlayoutSettings?: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
@@ -56,7 +57,7 @@ export function ProductionSetupMenu({
   };
   const tone = panelTone(panel);
   const words = panelToneWords(tone, panel.holder);
-  const view = (sub: 'data' | 'audience', label: string, testId: string, title: string) => (
+  const view = (sub: 'data' | 'audience' | 'host', label: string, testId: string, title: string) => (
     // A real link into the view's own browser tab, as the switcher's are: Playout stays on screen
     // here, and middle-click works.
     <a
@@ -117,13 +118,15 @@ export function ProductionSetupMenu({
             <IconSliders /> Look…
           </button>
         )}
-        <button
-          role="menuitem"
-          onClick={pick(onPlayoutSettings)}
-          data-testid="setup-playout-settings"
-        >
-          <IconSliders /> Playout settings…
-        </button>
+        {onPlayoutSettings && (
+          <button
+            role="menuitem"
+            onClick={pick(onPlayoutSettings)}
+            data-testid="setup-playout-settings"
+          >
+            <IconSliders /> Playout settings…
+          </button>
+        )}
         {onNormalize && (
           <button role="menuitem" onClick={pick(onNormalize)} data-testid="setup-normalize">
             <IconSliders /> Normalize audio…
@@ -140,6 +143,7 @@ export function ProductionSetupMenu({
         <div className="pd-setup-sep" role="separator" />
         {view('data', 'Data…', 'setup-data', 'Tables and live values your graphics can read')}
         {view('audience', 'Interaction…', 'setup-audience', 'Questions, phones, chat and pasted messages')}
+        {view('host', 'Host…', 'setup-host', 'What the presenter\'s tablet shows, and a note to the host')}
       </LibMenu>
     </span>
   );

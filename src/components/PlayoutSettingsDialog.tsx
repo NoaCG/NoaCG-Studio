@@ -1,22 +1,19 @@
 import { useRef } from 'react';
 import PlayoutSettingsPanel, { usePlayoutPairing, VmixSettings } from './PlayoutSettingsPanel';
-import RundownColors from './home/RundownColors';
 import type { Show } from '../model/shows';
-import { bridgePaired, loadPlayoutSettings, type PlayoutResult } from '../control/playoutLink';
+import { bridgePaired, type PlayoutResult } from '../control/playoutLink';
 import { useModalGate } from './spaceKey';
-import AccountAuthoringGate from './AccountAuthoringGate';
 import ObsScenesSettings from './home/ObsScenesSettings';
 import type { CopyKind } from './home/useProductionPublish';
 
-/** The studio's CasparCG setup while CasparCG is switched on for this production, then the
- *  rundown's route colours (docs/work-specs/playout-workflow-simplification AC-3, D9). The browser
- *  source and the CasparCG switch live in the Playout panel, so nothing here repeats them. */
+/** The setup of the playout systems switched on for this production: CasparCG, vMix, OBS scenes.
+ *  Offered only while one is on; the rundown's colours live on the rundown itself (#2302). The
+ *  browser source and the switches live in the Playout panel, so nothing here repeats them. */
 export default function PlayoutSettingsDialog({
-  onClose, show, setShows, casparOn, vmixOn, outputUrl, canPutOutputOnAir, onOutputOnAir, obsScenes,
+  onClose, show, casparOn, vmixOn, outputUrl, canPutOutputOnAir, onOutputOnAir, obsScenes,
 }: {
   onClose: () => void;
   show: Show;
-  setShows: (shows: Show[]) => void;
   casparOn: boolean;
   vmixOn: boolean;
   canPutOutputOnAir: () => boolean;
@@ -49,10 +46,6 @@ export default function PlayoutSettingsDialog({
         </section>}
         {vmixOn && !needsPairing && <VmixSettings {...vmixScope} />}
         {show.obsScenes && obsScenes && <ObsScenesSettings show={show} {...obsScenes} />}
-        <section>
-          <p className="dlg-caption">Rundown colours</p>
-          <AccountAuthoringGate><RundownColors show={show} settings={loadPlayoutSettings()} casparOn={casparOn} setShows={setShows} /></AccountAuthoringGate>
-        </section>
       </div>
     </div>
   </div>;

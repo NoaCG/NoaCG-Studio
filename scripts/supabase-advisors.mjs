@@ -146,6 +146,13 @@ const ACCEPTED_CLASSES = {
     'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
     'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
+    'host_view_by_slug (0150, the host page, #2300) is audience_presenter_by_slug\'s door again: ' +
+    'keyed by the private presenter slug, it answers the note to the host and the listed field values ' +
+    'of the listed graphics on air (a quiz\'s answer among them), or null for an unknown slug. It ' +
+    'writes nothing and returns no show id, other slug or device. ' +
+    'host_set (0150) is its write, by the CONTROL slug, as audience_set_join is: it merges a checked ' +
+    'note (200 characters at most) and a checked list of graphics into that production\'s own host ' +
+    'state, reaches no page, topic or log, and answers only that host state. ' +
     'control_log_read (0136, #1698) is control_tail\'s read again: one production\'s rows by its ' +
     'slug, answered with that production\'s newest id, or null when no production has the slug. It ' +
     'writes nothing and answers nothing control_tail did not already answer to the same slug. ' +
@@ -187,7 +194,12 @@ const ACCEPTED_CLASSES = {
     'control_output_head, control_output_parts and control_output_assets (0120, live-publishing G4) ' +
     'are the output-slug doors of control_output_resolve read in pieces: the head is the payload ' +
     'without graphic bodies, a part is one graphic of that production, and an image is answered only ' +
-    'when a part of that production names it, so a slug holder reads nothing resolve did not answer.',
+    'when a part of that production names it, so a slug holder reads nothing resolve did not answer. ' +
+    'audience_nickname (0159, the quiz leaderboard) is a phone door like audience_submit: it takes the ' +
+    'join slug, checks the kill switch, refuses unless the production asks for nicknames, and inserts ' +
+    'one submission under the guard trigger\'s caps. audience_quiz_points (0159) is a control-slug ' +
+    'read like audience_votes_export: it answers only approved nicknames and their points, never a ' +
+    'device token, and stores nothing.',
   authenticated_security_definer_function_executable:
     'Signed-in callers reaching the same control and entitlement helpers. The definer rights ' +
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +
@@ -195,6 +207,8 @@ const ACCEPTED_CLASSES = {
     'auth.uid() or is_moderator() inside. ' +
     'The panel_* RPCs (0073, 0081, 0128) are the anon slug and panel-key doors reached by a signed-in caller. ' +
     'control_log_read (0136) is the anon slug read of the same name, reached by a signed-in caller. ' +
+    'host_view_by_slug (0150) is the anon presenter-slug read of the same name, reached by a signed-in caller. ' +
+    'host_set (0150) is the anon control-slug write of the same name, reached by a signed-in operator. ' +
     'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +
@@ -202,6 +216,8 @@ const ACCEPTED_CLASSES = {
     'authenticated only: it applies the control_shows row policy\'s own test (owner, or a current team ' +
     'member) and the suspension check before the apply, labelled as an operator write, so it opens ' +
     'nothing the owner\'s row policy and the control slug do not already allow. ' +
+    'control_data_owner_set (0149, the same edit with its list leaves addressed by path, #885) makes ' +
+    'control_data_owner_patch\'s own check, word for word, and ends in the same apply. ' +
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +
     'doors above, reached by a signed-in operator; audience_submit and audience_vote (0111) are the ' +
     'join-slug phone doors, reached by a viewer who happens to be signed in. ' +

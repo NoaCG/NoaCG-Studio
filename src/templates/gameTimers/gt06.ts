@@ -1,5 +1,5 @@
-// gt06 "Frost Countdown" — the GLASS game timer, sibling of lt08 "Frosted Card" and the
-// ss03 "Frost Hold" holding screen. A translucent blurred card with a soft rounded caps
+// gt06 "Glass Countdown" — the GLASS game timer, sibling of lt08 "Frosted Card" and the
+// ss03 "Glass Hold" holding screen. A translucent blurred card with a soft rounded caps
 // label above the clock set inside a frosted pill ringed in the accent color (lt09's pill,
 // ss03's ring). Its default motion is the family's soft back.out pop (timer-run); at zero
 // the clock turns the accent color and the ring flashes.
@@ -11,7 +11,7 @@ export const gt06: TemplateVariant = defineGameTimerVariant(
   {
     id: 'gt06',
     category: 'game-timer',
-    name: 'Frost Countdown',
+    name: 'Glass Countdown',
     styleTag: 'glass',
     description: 'A frosted card with a soft label over a clock set in an accent-ringed glass pill.',
     maxLines: 1,
@@ -24,9 +24,9 @@ export const gt06: TemplateVariant = defineGameTimerVariant(
     defaultZone: 'top-center',
   },
   {
-    name: 'Frost Countdown',
+    name: 'Glass Countdown',
     description:
-      'The glass countdown, sibling of lt08 Frosted Card and the ss03 Frost Hold: a ' +
+      'The glass countdown, sibling of lt08 Frosted Card and the ss03 Glass Hold: a ' +
       'translucent blurred card holding a soft rounded caps label above the clock, which ' +
       'sits inside a frosted pill ringed in the accent color. It pops in on a soft back.out; ' +
       'at zero the clock turns the accent color and the ring flashes.',
@@ -35,7 +35,7 @@ export const gt06: TemplateVariant = defineGameTimerVariant(
   (o) => ({
     // Card = label mask + the clock pill. The clock element itself is what the countdown
     // runtime paints (and what the type's pause/resume group dims), so the pill only wraps it.
-    html: `    <!-- Frost Countdown: one frosted card — a soft label over the clock in a glass pill. -->
+    html: `    <!-- Glass Countdown: one frosted card — a soft label over the clock in a glass pill. -->
     <div class="game-timer-box">
       <!-- The label line — #f0 is the SPX field; presets reveal it from its mask. -->
       <div class="game-timer-mask"><span id="f0" class="game-timer-label">${o.lines[0]?.sample || 'BREAK'}</span></div>

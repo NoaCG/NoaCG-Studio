@@ -1,0 +1,21 @@
+{
+  "phase": "S4",
+  "set": "recipe-timer",
+  "stages": {
+    "timer-baseline": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "url": "https://noacg.studio",
+      "plugin": "cli/plugin",
+      "skill": "cd88f890bdad479b"
+    },
+    "timer-recipe": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "url": "https://noacg.studio",
+      "plugin": "cli/plugin",
+      "skill": "eb99616476ea05d6"
+    }
+  },
+  "note": "Run as ledger phase S3 on 2026-12-15; recorded as S4 because #3433 landed its own S3 first."
+}

@@ -15,7 +15,6 @@ import { graphicKindLabel } from '../../model/types';
 import { libraryKind } from '../../model/foreignPackage';
 import { DOWNLOADS_URL } from '../../downloads/links';
 import StudioNav from '../StudioNav';
-import { startNewGraphic } from '../NewGraphicButton';
 import AuthStatus from '../auth/AuthStatus';
 import { useAuthState } from '../auth/useAuthState';
 import SyncStatus from '../SyncStatus';
@@ -362,7 +361,7 @@ export default function HomePage({ route }: { route: Route }) {
               {/* An EMPTY LIBRARY, not an empty search result: see the same gate in the Graphics
                   section below. */}
               {graphics.length === 0 && videos.length === 0 && productions.length === 0 && (
-                <EmptyHint onNew={() => startNewGraphic()} />
+                <EmptyHint />
               )}
               <div className="home-shelf">
                 {searchFiltered.slice(0, 6).map((g) => (
@@ -432,7 +431,7 @@ export default function HomePage({ route }: { route: Route }) {
                   filter that happens to match nothing empties this list too, and answering that
                   with the first-run hint tells a user with forty graphics that they have none.
                   The section says why its own list is short; the hint is for having no work. */}
-              {graphics.length === 0 && <EmptyHint onNew={() => startNewGraphic()} />}
+              {graphics.length === 0 && <EmptyHint />}
             </>
           )}
 
@@ -499,8 +498,9 @@ function LibraryArrival({ failed, incoming }: { failed: boolean; incoming?: Inco
 // with the NoaCG CLI, your own SVG, a template. A new user should know what NoaCG does and start
 // within half a minute, and the installable tools should be findable from the first screen
 // rather than only from the account menu and Playout settings. The link goes to the one public
-// page that explains them (src/downloads/links.ts), never to a tool directly.
-function EmptyHint({ onNew }: { onNew: () => void }) {
+// page that explains them (src/downloads/links.ts), never to a tool directly. It names the bar's
+// + New graphic rather than drawing a second, identical button beside it (issue #782).
+function EmptyHint() {
   return (
     <div className="panel-section">
       <h3>Nothing saved yet</h3>
@@ -509,7 +509,6 @@ function EmptyHint({ onNew }: { onNew: () => void }) {
         your own SVG, or use your AI coding agent with the NoaCG CLI. It lands here, ready to add
         to a production, and syncs across your devices while you are signed in.
       </p>
-      <button className="primary" onClick={onNew}>+ New graphic</button>
       <p className="hint">
         Get the NoaCG CLI and NoaCG Bridge from the <a href={DOWNLOADS_URL}>Tools</a> page.
       </p>

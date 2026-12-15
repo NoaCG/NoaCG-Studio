@@ -48,14 +48,14 @@ function server() {
 }
 
 /** The worker body, started with its own `self`; `ask` posts a message and resolves its answer. */
-function worker(srv) {
+function worker(srv, extra = {}) {
   /** Each question asked and how to answer it, matched by the message's id. */
   const pending = [];
   const scope = {
     onmessage: null,
     postMessage: (m) => {
       const asked = pending.find((p) => p.id === m.id);
-      if (asked) asked.resolve(m);
+      if (asked && !m.alive) asked.resolve(m);
     },
   };
   globalThis.self = scope;
@@ -66,7 +66,7 @@ function worker(srv) {
     new Promise((resolve) => {
       id += 1;
       pending.push({ id, resolve });
-      scope.onmessage({ data: { id, url: 'http://x', key: 'k', slug: 's', mode: 'parts', hold } });
+      scope.onmessage({ data: { id, url: 'http://x', key: 'k', slug: 's', mode: 'parts', hold, firstByteMs: 25_000, silenceMs: 75_000, ...extra } });
     });
 }
 
@@ -139,6 +139,7 @@ test('R13: no current head answers whole; two failed answers to one request fail
   srv2.fail.control_output_head = 2;
   const failed = await worker(srv2)();
   assert.equal(failed.ok, false);
+  assert.equal(failed.quiet, false, 'refused answers are not a quiet cloud (#3557)');
   const srv3 = server();
   srv3.head = { graphics: [], ver: { n: 1 } };
   srv3.fail.control_output_head = 1;
@@ -165,4 +166,43 @@ test('R13: it keeps only what the head it read and the one before name', async (
   srv.head = { graphics: [{ key: 'A', p: 'p3' }], ver: { n: 5 } };
   await ask();
   assert.equal(count(srv, 'control_output_parts'), 0);
+});
+
+/** Puts back the `self` and `fetch` a test replaced. */
+const keepGlobals = (t) => {
+  const { self, fetch } = globalThis;
+  t.after(() => Object.assign(globalThis, { self, fetch }));
+};
+
+test("#1063: a read the server never answers ends at the first-byte bound, and is not asked again", async (t) => {
+  keepGlobals(t);
+  const signals = [];
+  const ask = worker({
+    fetch: (url, init) => {
+      signals.push(init.signal);
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    },
+  }, { firstByteMs: 30 });
+  const started = Date.now();
+  const answer = await ask();
+  assert.equal(answer.ok, false);
+  assert.equal(answer.quiet, true, 'the failure says the cloud went quiet (#3557)');
+  assert.ok(Date.now() - started < 1000, 'it ended at the bound');
+  assert.equal(signals.length, 1, 'an unanswered read is not repeated: the caller reads next');
+  assert.ok(signals[0].aborted, 'the request itself was ended');
+});
+
+test('#1063: headers in time and a slow body: the read is not cut off', async (t) => {
+  keepGlobals(t);
+  const srv = server();
+  srv.head = { graphics: [], ver: { n: 1 } };
+  const fetchHead = srv.fetch;
+  // Headers at once, the body 120 ms later: four times the bound.
+  srv.fetch = async (url, init) => {
+    const r = await fetchHead(url, init);
+    return { ...r, json: () => new Promise((resolve) => setTimeout(() => resolve(r.json()), 120)) };
+  };
+  const answer = await worker(srv, { firstByteMs: 30 })();
+  assert.equal(answer.ok, true);
+  assert.deepEqual(answer.head, srv.head);
 });

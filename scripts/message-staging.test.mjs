@@ -51,7 +51,7 @@ test('a scoreboard-only pool has no destination, and MESSAGE_CARDS names the fou
   assert.deepEqual(messageDestinations(s), []);
   assert.equal(messageFields(scoreboard.template.fields), null);
   assert.match(destinationRefusal(s, 'g-score'), /no message field/);
-  assert.deepEqual([...MESSAGE_CARDS], ['House Q&A', 'Volt Q&A', 'Frost Q&A', 'Clean Q&A']);
+  assert.deepEqual([...MESSAGE_CARDS], ['House Q&A', 'Sport Q&A', 'Glass Q&A', 'Clean Q&A']);
 });
 
 test('a vote board is never a destination, even though its Question answers to a message title', () => {
@@ -471,6 +471,245 @@ test('publishing moves kept messages into the published inbox once, with their e
   }
 });
 
+/** Both audience stores, inbox and room, in one fake localStorage. */
+function withStores() {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
+  return { map, restore: () => delete globalThis.localStorage };
+}
+
+const keptIds = () => Object.keys(local.readInbox().store).sort();
+const roomIds = () => Object.keys(JSON.parse(globalThis.localStorage.getItem(local.LOCAL_ROOM_KEY) ?? '{"rooms":{}}').rooms).sort();
+
+/** A rehearsal room per production, as the room store keeps them. */
+const roomsFor = (...ids) =>
+  globalThis.localStorage.setItem(local.LOCAL_ROOM_KEY, JSON.stringify({ v: local.LOCAL_ROOM_VERSION, rooms: Object.fromEntries(ids.map((id) => [id, { name: id }])) }));
+
+async function keepFor(showId, body) {
+  const inbox = local.createLocalAudience({ productionName: showId, showId });
+  await inbox.addCandidates([{ author: 'Ana', body, source: 'Pasted', reference: '+358 40 000 0000' }]);
+  return inbox;
+}
+
+test('a deleted production keeps its messages until its own tombstone is purged, then they go (#1555)', async () => {
+  const store = withStores();
+  try {
+    await keepFor('gone', 'Theirs');
+    await keepFor('other', 'Stays');
+    roomsFor('gone', 'other');
+
+    local.noteProductionDeleted('gone', '2026-01-01T00:00:00.000Z');
+    // The tombstone is not final (a newer copy from another device restores it): nothing goes yet.
+    assert.deepEqual(keptIds(), ['gone', 'other']);
+    assert.deepEqual(roomIds(), ['gone', 'other']);
+
+    await local.forgetPurgedAudience([{ id: 'gone', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+    assert.deepEqual(keptIds(), ['other'], "another production's messages stay");
+    assert.deepEqual(roomIds(), ['other']);
+    assert.deepEqual(local.readInbox().marks, {}, 'the mark goes with them');
+  } finally {
+    store.restore();
+  }
+});
+
+test('a purge never takes messages a restore or a move still shows', async () => {
+  const store = withStores();
+  try {
+    await keepFor('moved', 'Moved with it');
+    await keepFor('restored', 'Came back');
+    roomsFor('moved', 'restored');
+    // A MOVE to a team leaves a tombstone nobody marked: its purge keeps the messages.
+    await local.forgetPurgedAudience([{ id: 'moved', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+    // Deleted, restored by sync, then moved: the purged tombstone is a newer one than the delete's.
+    local.noteProductionDeleted('restored', '2026-01-01T00:00:00.000Z');
+    await local.forgetPurgedAudience([{ id: 'restored', updatedAt: '2026-02-01T00:00:00.000Z' }]);
+    assert.deepEqual(keptIds(), ['moved', 'restored']);
+    assert.deepEqual(roomIds(), ['moved', 'restored']);
+    assert.deepEqual(local.readInbox().marks, {}, 'a stale mark is dropped with its purged tombstone');
+    assert.deepEqual((await local.createLocalAudience({ productionName: 'P', showId: 'restored' }).list()).map((r) => r.body), ['Came back']);
+  } finally {
+    store.restore();
+  }
+});
+
+test('a delete with nothing kept marks nothing, and a newer store is never rewritten by a delete', async () => {
+  const store = withStores();
+  try {
+    local.noteProductionDeleted('empty', '2026-01-01T00:00:00.000Z');
+    assert.equal(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY), null);
+
+    await keepFor('s', 'Kept');
+    const marked = JSON.parse(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY));
+    const newer = JSON.stringify({ ...marked, v: local.LOCAL_INBOX_VERSION + 1, deleted: { s: '2026-01-01T00:00:00.000Z' } });
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, newer);
+    await local.forgetKeptAudience(['s']);
+    assert.equal(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY), newer);
+
+    // A final delete (a team owner's, or a build with no sync) removes at once.
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, JSON.stringify(marked));
+    await local.forgetKeptAudience(['s']);
+    assert.deepEqual(keptIds(), []);
+  } finally {
+    store.restore();
+  }
+});
+
+test("the backend's announcements reach the stores: a purge by its stamp, a team owner's delete at once", async () => {
+  const store = withStores();
+  globalThis.window = new EventTarget();
+  const stop = local.followProductionsGone();
+  try {
+    await keepFor('purged', 'A');
+    await keepFor('team', 'B');
+    await keepFor('kept', 'C');
+    local.noteProductionDeleted('purged', '2026-01-01T00:00:00.000Z');
+    const gone = (detail) => globalThis.window.dispatchEvent(new CustomEvent(local.PRODUCTIONS_GONE_EVENT, { detail }));
+    gone({ purged: [{ id: 'purged', updatedAt: '2026-01-01T00:00:00.000Z' }] });
+    gone({ final: ['team'] });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(keptIds(), ['kept']);
+    // The backend may not import this plane, so it names the event itself: the same name.
+    for (const file of ['syncController.ts', 'teamProductions.ts']) {
+      const source = await readFile(new URL(`../src/backend/${file}`, import.meta.url), 'utf8');
+      assert.ok(source.includes(`new CustomEvent('${local.PRODUCTIONS_GONE_EVENT}'`), file);
+    }
+  } finally {
+    stop();
+    delete globalThis.window;
+    store.restore();
+  }
+});
+
+const { setLibraryAccount } = await import('../src/model/accountScope.ts');
+
+/** A production's kept message and room, written as the operator's page writes them. */
+async function ownedEntry(showId, owner) {
+  const inbox = local.createLocalAudience({ productionName: showId, showId, owner: owner === undefined ? undefined : () => owner });
+  await inbox.addCandidates([{ author: 'Ana', body: `For ${showId}`, reference: 'ana@example.com' }]);
+  // A question asked and stopped: the room is written, as an operator's first question writes it.
+  const round = await inbox.goLive({ id: `q-${showId}`, type: 'choice', text: 'Which?', options: ['A', 'B'] });
+  await inbox.stop(round.id);
+}
+const ownersIn = (key) => JSON.parse(globalThis.localStorage.getItem(key) ?? '{}').owners ?? {};
+/** A day and a moment after every write so far. */
+const later = () => Date.now() + local.SWEEP_AFTER_MS + 1000;
+
+test('an entry records its owner when it is made, and only then (#3553)', async () => {
+  const store = withStores();
+  try {
+    setLibraryAccount('acct-a');
+    // The library the page loaded names it, not the stored account name, which changes first.
+    assert.equal(local.ownerOfProduction(false, 'acct-a'), 'acct-a');
+    assert.equal(local.ownerOfProduction(false, null), local.SIGNED_OUT_OWNER);
+    assert.equal(local.ownerOfProduction(true, 'acct-a'), local.TEAM_OWNER);
+    await ownedEntry('mine', 'acct-a');
+    assert.equal(ownersIn(local.LOCAL_INBOX_KEY).mine.by, 'acct-a');
+    assert.equal(ownersIn(local.LOCAL_ROOM_KEY).mine.by, 'acct-a');
+    // Written before owners existed (or by an older build): it stays unowned when written again.
+    const envelope = JSON.parse(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY));
+    envelope.inbox.old = envelope.inbox.mine;
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, JSON.stringify(envelope));
+    await ownedEntry('old', 'acct-a');
+    assert.equal(ownersIn(local.LOCAL_INBOX_KEY).old, undefined);
+    // A rehearsal phone names no owner and makes none.
+    await ownedEntry('phone', undefined);
+    assert.equal(ownersIn(local.LOCAL_INBOX_KEY).phone, undefined);
+    // Moved into a team: later writes say so.
+    await ownedEntry('moved', 'acct-a');
+    await ownedEntry('moved', local.TEAM_OWNER);
+    assert.equal(ownersIn(local.LOCAL_INBOX_KEY).moved.by, local.TEAM_OWNER);
+    // Every other write carries the owners through: a delete mark, a removal of another entry.
+    await ownedEntry('kept', 'acct-a');
+    local.noteProductionDeleted('moved', '2026-01-01T00:00:00.000Z');
+    await local.forgetKeptAudience(['phone']);
+    assert.deepEqual(Object.keys(ownersIn(local.LOCAL_INBOX_KEY)).sort(), ['kept', 'mine', 'moved']);
+    // Its room was made now, so the room has an owner.
+    assert.deepEqual(Object.keys(ownersIn(local.LOCAL_ROOM_KEY)).sort(), ['kept', 'mine', 'moved', 'old']);
+  } finally {
+    setLibraryAccount(null);
+    store.restore();
+  }
+});
+
+test('the sweep takes only the loaded account\'s own entries of productions it no longer has (#3553)', async () => {
+  const store = withStores();
+  try {
+    setLibraryAccount('acct-a');
+    await ownedEntry('orphan', 'acct-a');
+    await ownedEntry('unowned', undefined);
+    await ownedEntry('theirs', 'acct-b');
+    await ownedEntry('team', local.TEAM_OWNER);
+    await ownedEntry('tombstoned', 'acct-a');
+    await ownedEntry('signed-out', local.SIGNED_OUT_OWNER);
+    await ownedEntry('fresh', 'acct-a');
+    const all = ['orphan', 'unowned', 'theirs', 'team', 'tombstoned', 'signed-out', 'fresh'];
+    // `tombstoned` is still in the library as a tombstone; nothing else is.
+    const present = { personal: ['tombstoned'], team: [] };
+
+    // Written moments ago: a production made in another tab may not have reached this one yet.
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', present), []);
+    // Another library loaded here: nothing of this account is touched.
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-b', present, later()), []);
+    assert.deepEqual(keptIds(), [...all].sort());
+
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', present, later()), ['orphan', 'fresh']);
+    const left = all.filter((id) => id !== 'orphan' && id !== 'fresh').sort();
+    assert.deepEqual(keptIds(), left);
+    assert.deepEqual(roomIds(), left);
+    // The tombstone's purge, not the sweep, decides the rest (#1555).
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { personal: [], team: [] }, later()), ['tombstoned']);
+  } finally {
+    setLibraryAccount(null);
+    store.restore();
+  }
+});
+
+test('a production the account sees in a team becomes the team\'s, so leaving the team never sweeps it (#3553)', async () => {
+  const store = withStores();
+  try {
+    setLibraryAccount('acct-a');
+    await ownedEntry('moved', 'acct-a');
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { personal: [], team: ['moved'] }, later()), []);
+    assert.equal(ownersIn(local.LOCAL_INBOX_KEY).moved.by, local.TEAM_OWNER);
+    assert.equal(ownersIn(local.LOCAL_ROOM_KEY).moved.by, local.TEAM_OWNER);
+    // Removed from the team: no longer listed, still kept.
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { personal: [], team: [] }, later()), []);
+    assert.deepEqual(keptIds(), ['moved']);
+
+    // A read without the personal list only adopts; a move made here adopts at once.
+    await ownedEntry('listed', 'acct-a');
+    await ownedEntry('unlisted', 'acct-a');
+    await ownedEntry('moved-here', 'acct-a');
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { team: ['listed'] }, later()), []);
+    await local.adoptForTeam(['moved-here']);
+    for (const key of [local.LOCAL_INBOX_KEY, local.LOCAL_ROOM_KEY]) {
+      const owners = ownersIn(key);
+      assert.deepEqual([owners.listed.by, owners.unlisted.by, owners['moved-here'].by], [local.TEAM_OWNER, 'acct-a', local.TEAM_OWNER], key);
+    }
+  } finally {
+    setLibraryAccount(null);
+    store.restore();
+  }
+});
+
+test('an older build reads and rewrites a store with owners, and its rewrite leaves entries unowned', async () => {
+  const store = withStores();
+  try {
+    setLibraryAccount('acct-a');
+    await ownedEntry('s', 'acct-a');
+    // What an older build's writeInbox does: read v1, write v1 with only the keys it knows.
+    const stored = JSON.parse(globalThis.localStorage.getItem(local.LOCAL_INBOX_KEY));
+    assert.equal(stored.v, local.LOCAL_INBOX_VERSION, 'the owner field is additive: the version stays');
+    assert.equal(stored.inbox.s.length, 1);
+    globalThis.localStorage.setItem(local.LOCAL_INBOX_KEY, JSON.stringify({ v: stored.v, inbox: stored.inbox }));
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { personal: [], team: [] }, later()), ['s'], 'its room still had an owner');
+    assert.deepEqual(keptIds(), ['s'], 'the unowned inbox entry stays');
+  } finally {
+    setLibraryAccount(null);
+    store.restore();
+  }
+});
+
 test('the audience backend interface has no method that airs anything', async () => {
   // AC-10's structural half: the operator surface can list, moderate, add candidates, settle an
   // imported source's rows (C3) and put a question live, stop it or clear its results (interaction
@@ -491,7 +730,6 @@ test('the audience backend interface has no method that airs anything', async ()
     'joinView',
     'list',
     'rounds',
-    'setState',
     'settleImported',
     'stop',
     'submit',

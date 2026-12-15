@@ -1,13 +1,14 @@
 // guards: src/control/previewScene.ts
 //
-// WHAT PREVIEW DRAWS BESIDE ITS CUE (issue #3381), in Node: an OBS scene's graphics that are up,
-// wherever their cues sit, and an All-together folder's other graphics; nothing anywhere else. The
-// browser half (that PREVIEW draws them in playout's order) is e2e/playout-folders.spec.ts.
+// WHAT PREVIEW DRAWS BESIDE ITS CUE (issues #3381 and #3626), in Node: what is up on the output the
+// cue airs on (its OBS scene's graphics, else every graphic up), and an All-together folder's other
+// graphics; nothing with no cue PREVIEW can draw. Then the overlap warning's rule. The browser half
+// (that PREVIEW draws them in playout's order, and the warning line) is e2e/playout-folders.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { previewCompanions } = await import('../src/control/previewScene.ts');
+const { previewCompanions, overlapNames } = await import('../src/control/previewScene.ts');
 
 const cue = (id, graphic) => ({ id, graphic });
 const a = cue('a', 'Score');
@@ -37,10 +38,35 @@ test('a cue of a scene graphic: the scene graphics that are up, with the cue tha
   assert.deepEqual(drawn(previewCompanions(input({ cue: a, liveCue: { Score: 'a2', Ticker: 'c' } }))), ['Ticker:c:up']);
 });
 
-test('a cue outside every scene, a cue with no graphic, and no cue draw nothing beside it', () => {
-  assert.deepEqual(previewCompanions(input({ cue: out, liveCue: { Score: 'a', Ticker: 'c' } })), []);
+test('a cue outside every scene airs on the ordinary output: every graphic up is drawn behind it, scene graphics included (#3626)', () => {
+  // This replaces #3381's "a cue outside every scene draws alone": that output draws them all.
+  assert.deepEqual(drawn(previewCompanions(input({ cue: out, liveCue: { Score: 'a', Ticker: 'c' } }))), ['Score:a:up', 'Ticker:c:up']);
+  // No OBS scenes at all: the same.
+  assert.deepEqual(drawn(previewCompanions(input({ sceneOf: () => null, liveCue: { Score: 'a2', Bug: 'o' } }))), ['Score:a2:up', 'Bug:o:up']);
+  // Nothing up: nothing behind.
+  assert.deepEqual(previewCompanions(input({ cue: out })), []);
+});
+
+test("the previewed cue's own graphic is never drawn behind it, whichever cue put it up (retake, Update, another cue)", () => {
+  const noScene = { sceneOf: () => null };
+  // Retaken or updated: its own cue is the one on air.
+  assert.deepEqual(drawn(previewCompanions(input({ ...noScene, cue: out, liveCue: { Bug: 'o' } }))), []);
+  assert.deepEqual(drawn(previewCompanions(input({ ...noScene, cue: out, liveCue: { Bug: 'o', Ticker: 'c' } }))), ['Ticker:c:up']);
+  // Another cue of the same graphic up.
+  assert.deepEqual(drawn(previewCompanions(input({ ...noScene, cue: a, liveCue: { Score: 'a2', Ticker: 'c' } }))), ['Ticker:c:up']);
+});
+
+test('a graphic on the same layer is drawn: nothing replaces it on a Take, so PROGRAM will show both', () => {
+  // previewCompanions knows no layers: a native graphic up is drawn whatever layer it holds.
+  assert.deepEqual(drawn(previewCompanions(input({ sceneOf: () => null, cue: b, liveCue: { Bug: 'o' } }))), ['Bug:o:up']);
+});
+
+test('with nothing PREVIEW can draw - a cue with no graphic, or no cue (preview-first mode before SPACE) - nothing is drawn behind', () => {
   assert.deepEqual(previewCompanions(input({ cue: clip, liveCue: { Score: 'a' } })), []);
-  assert.deepEqual(previewCompanions(input({ cue: null, liveCue: { Score: 'a' } })), []);
+  assert.deepEqual(previewCompanions(input({ cue: null, liveCue: { Score: 'a', Bug: 'o' } })), []);
+  assert.deepEqual(previewCompanions(input({ cue: null, sceneOf: () => null, liveCue: { Score: 'a', Bug: 'o' } })), []);
+  // An up graphic whose cue is not a native graphic PREVIEW can draw (a package) is not drawn.
+  assert.deepEqual(previewCompanions(input({ cue: out, graphicOf: (x) => (x.id === 'a' ? null : x.graphic), liveCue: { Score: 'a' } })), []);
 });
 
 test('an All-together folder draws its other graphics with their own values, unless its Take would be refused', () => {
@@ -50,6 +76,8 @@ test('an All-together folder draws its other graphics with their own values, unl
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ blocked: true }) })), []);
   // Its first cue a clip: PREVIEW still draws the graphics its Take puts up, and no scene's.
   assert.deepEqual(drawn(previewCompanions(input({ cue: clip, folder: together({ members: [clip, b, out] }), liveCue: { Ticker: 'c' } }))), ['Strap:b:takes', 'Bug:o:takes']);
+  // Outside a scene, what is up joins them on the ordinary output (#3626).
+  assert.deepEqual(drawn(previewCompanions(input({ ...noScene, folder: together(), liveCue: { Ticker: 'c' } }))), ['Bug:o:takes', 'Ticker:c:up']);
   // Play through and One by one put one cue up.
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ mode: 'through' }) })), []);
   assert.deepEqual(previewCompanions(input({ ...noScene, folder: together({ mode: 'manual' }) })), []);
@@ -60,4 +88,28 @@ test('an All-together folder draws its other graphics with their own values, unl
 test("a One-by-one step in a scene: what the step takes off is not drawn", () => {
   const step = { kind: 'take', cueId: 'b', off: ['a2'] };
   assert.deepEqual(drawn(previewCompanions(input({ folder: { mode: 'manual', members: [a2, b, c], blocked: false, step }, liveCue: { Score: 'a2', Ticker: 'c' } }))), ['Ticker:c:up']);
+});
+
+test('outside a scene, a One-by-one step still leaves out what it takes off', () => {
+  const step = { kind: 'take', cueId: 'o', off: ['a2'] };
+  assert.deepEqual(drawn(previewCompanions(input({ cue: out, sceneOf: () => null, folder: { mode: 'manual', members: [a2, out], blocked: false, step }, liveCue: { Score: 'a2', Ticker: 'c' } }))), ['Ticker:c:up']);
+});
+
+test('the overlap warning names each graphic behind whose painted box shares pixels with the cue, placed by its look', () => {
+  const band = { paint: { x: 100, y: 850, w: 1720, h: 150 } };
+  const sponsor = { graphic: 'Sponsor', paint: { x: 1600, y: 900, w: 250, h: 120 } };
+  const clock = { graphic: 'Clock', paint: { x: 40, y: 40, w: 200, h: 80 } };
+  assert.deepEqual(overlapNames(band, [sponsor, clock]), ['Sponsor']);
+  assert.deepEqual(overlapNames(band, [clock]), []);
+  // Not measured yet, on either side: no warning, never a guess.
+  assert.deepEqual(overlapNames(band, [{ graphic: 'Score', paint: null }]), []);
+  assert.deepEqual(overlapNames({ paint: null }, [sponsor]), []);
+  assert.deepEqual(overlapNames(null, [sponsor]), []);
+  // Edges that only touch share no pixel.
+  assert.deepEqual(overlapNames({ paint: { x: 0, y: 0, w: 100, h: 100 } }, [{ graphic: 'T', paint: { x: 100, y: 0, w: 50, h: 50 } }]), []);
+  // The clock moved down by its look lands on the band; the band moved up clears the sponsor.
+  assert.deepEqual(overlapNames(band, [{ ...clock, frame: { dx: 0, dy: 800, s: 1, ox: 0, oy: 0 } }]), ['Clock']);
+  assert.deepEqual(overlapNames({ ...band, frame: { dx: 0, dy: -700, s: 1, ox: 0, oy: 0 } }, [sponsor]), []);
+  // Scaled about its origin: a half-size sponsor anchored bottom right pulls clear of the band.
+  assert.deepEqual(overlapNames({ paint: { x: 100, y: 850, w: 1400, h: 100 } }, [{ ...sponsor, frame: { dx: 0, dy: 0, s: 0.5, ox: 1850, oy: 1020 } }]), []);
 });

@@ -2875,7 +2875,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   }, showId);
   await page.locator('.pd-cue').first().click();
   const look = (where: 'preview' | 'program') =>
-    page.locator(where === 'preview' ? '[data-testid="production-preview"] iframe' : '[data-testid="program-stage"] iframe').first().getAttribute('data-appearance');
+    page.locator(where === 'preview' ? '[data-testid="production-preview"] iframe[title="Cue preview"]' : '[data-testid="program-stage"] iframe').first().getAttribute('data-appearance');
   const frameOf = async (where: 'preview' | 'program') => JSON.parse((await look(where)) ?? '{"frame":null}').frame as { dx: number; s: number } | null;
   const summary = page.getByTestId('cue-adjust-summary');
 
@@ -3130,6 +3130,8 @@ test('Adjust after Duplicate: the copy moves alone, the block names what moves, 
   await page.getByTestId('adjust-place-bl').click();
   await first.click();
   await expect(all).toHaveText('All 3 cues');
+  // While type and colour edit the default, the block names the cue that keeps its own colour (issue #3496).
+  await expect(summary).toHaveText(/^all 3 Hairline cues · bottom-left · 1 cue keeps its own colour$/);
 
   // Each member folds on its own: a cue with only its own size still follows a new place, so the
   // block counts it among the cues a change moves and names what it keeps.
@@ -3188,7 +3190,7 @@ test('Adjust retypes and recolours a lower third: a cue colour overrides the gra
   }, showId);
   const rootVar = (where: 'preview' | 'program', name: string) =>
     page
-      .frameLocator(where === 'preview' ? '[data-testid="production-preview"] iframe' : '[data-testid="program-stage"] iframe')
+      .frameLocator(where === 'preview' ? '[data-testid="production-preview"] iframe[title="Cue preview"]' : '[data-testid="program-stage"] iframe')
       .locator('html')
       .evaluate((el, n) => el.style.getPropertyValue(n), name)
       .catch(() => null);
@@ -3351,6 +3353,52 @@ test('the Type row reads a look\'s imported face in effect, and offers no other 
   await expect(select.locator('option', { hasText: 'Brand Sans' })).toHaveCount(0);
 });
 
+// #1777: Publish carries only the current look's face file, so a graphic still airing a replaced
+// imported face would draw a fallback after an output reload. The Look panel says so while it is
+// on air, and only then.
+test('the Look panel warns while a replaced imported face is on air, and not once it is sent', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await bootstrapGraphic(page, 'Hairline');
+  const showId = await openProductionWithCurrent(page, 'Look Swap');
+  const brand = (family: string, file: string) => ({
+    styleTag: 'clean',
+    palette: { id: 'custom', name: 'Custom', styleTags: [], accent: '#ff7a00', text: '#ffffff', textDim: '#cccccc', panel: '#101820' },
+    fontId: null,
+    customFont: { family, format: 'woff2', asset: { path: `fonts/${file}`, data: `data:font/woff2;base64,${file.length}AAA` } },
+  });
+  await page.evaluate(async ([id, look]) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    shows.setShowLookApplied(id, true, look as never);
+    await new Promise((r) => setTimeout(r));
+  }, [showId, brand('Old Sans', 'old-sans.woff2')] as const);
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.locator('.pd-cue').first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('program-stage')).toHaveAttribute('data-plays', '1');
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  const warning = page.getByTestId('look-replaced-on-air');
+  // On air in the look's own face: Publish carries it.
+  await expect(page.getByTestId('look-on-air')).toHaveText('(1 on air)');
+  await expect(warning).toHaveCount(0);
+
+  // The look's face replaced while the graphic still airs the old one.
+  await page.evaluate(async ([id, look]) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    shows.editShowLook(id, look as never, null);
+    await new Promise((r) => setTimeout(r));
+  }, [showId, brand('New Sans', 'new-sans.woff2')] as const);
+  await expect(warning).toHaveText('Old Sans is still on air. Send to on-air graphics before you Publish, or a reloaded output shows a fallback font.');
+
+  // Sent: the graphic airs the new face, nothing is left to warn about.
+  await page.getByTestId('look-send').click();
+  await expect(page.getByTestId('look-sent')).toHaveText('Look sent to the graphic on air.');
+  await expect(warning).toHaveCount(0);
+});
+
 test('Setup ▾ Look turns a production look on and off, counts its reach, keeps exceptions, and sends it to air without what is typed', async ({ page }) => {
   test.setTimeout(110_000);
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -3376,7 +3424,7 @@ test('Setup ▾ Look turns a production look on and off, counts its reach, keeps
   // PROGRAM holds a frame per pool graphic; the strap's is the first, in pool order.
   const strapFrame = () => page.frameLocator('[data-testid="program-stage"] iframe').first();
   const rootVar = (where: 'preview' | 'program', name: string) =>
-    (where === 'preview' ? page.frameLocator('[data-testid="production-preview"] iframe') : strapFrame())
+    (where === 'preview' ? page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]') : strapFrame())
       .locator('html')
       .evaluate((el, n) => el.style.getPropertyValue(n), name)
       .catch(() => null);

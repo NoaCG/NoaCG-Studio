@@ -1,0 +1,200 @@
+{
+  "costUnread": false,
+  "brief": "timer-speaker",
+  "arm": "timer-recipe",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "4f69e9be-819c-404c-9457-7765273f0eda",
+  "costCents": 0,
+  "notionalUsd": 2.7253058,
+  "wallSeconds": 622,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs recipe timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design neutral --out ./graphic",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:00a5fca993c8a66466eb747746c76048586ad0bde2f5ccc732f4c013147ef9c6"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:6f7a1bdaecaf78dd2b175009ab580a586e57969d18e0af2e92e2757fd2fb7126"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=11:56 --out shots/endsat.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --event addMinute --at 3s --background video --out shots/run.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=0.05 --event start --at 5s --out shots/done.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:123e3b01833794cae9fa39d7af323976ba0ce26c374164b3b7e51020dc43d51e"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:123e3b01833794cae9fa39d7af323976ba0ce26c374164b3b7e51020dc43d51e"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:123e3b01833794cae9fa39d7af323976ba0ce26c374164b3b7e51020dc43d51e"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:123e3b01833794cae9fa39d7af323976ba0ce26c374164b3b7e51020dc43d51e"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:3d678f553ff090f0ec888bcac1192281c5f0f4bf22cd76e525e45388cf040db1"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:3d678f553ff090f0ec888bcac1192281c5f0f4bf22cd76e525e45388cf040db1"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:123efb0a2987f71389fa0eb930433569c099ccf104124aea3e005af96d6a6bfd"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:123efb0a2987f71389fa0eb930433569c099ccf104124aea3e005af96d6a6bfd"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<scratch>/S3-timer-recipe/cells/timer-speaker.timer-recipe/frames",
+    "frames": 81,
+    "crops": 1,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "start",
+      "pause",
+      "resume",
+      "reset",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0",
+    "benchValidated": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0",
+    "reviewed": "sha256:0bfda4edfa28198b606433add6047be5689dee5c7f2ba607c29eafa30f02c7f0",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 16,
+    "unopened": [
+      "sample-video.jpg",
+      "sample-light.jpg",
+      "long-video.jpg",
+      "long-light.jpg",
+      "empty-video.jpg",
+      "empty-light.jpg",
+      "event-start-strip.jpg",
+      "event-pause-strip.jpg",
+      "event-resume-strip.jpg",
+      "event-reset-strip.jpg",
+      "event-removeminute-strip.jpg",
+      "event-addminute-strip.jpg",
+      "update-strip.jpg",
+      "update-f1-strip.jpg",
+      "take-2-01500ms.jpg"
+    ],
+    "all": false,
+    "fixed": 2
+  }
+}

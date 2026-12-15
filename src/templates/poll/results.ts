@@ -20,6 +20,9 @@ import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { definePollVariant } from './shared';
+import { DATA_SOURCE_CLASS } from '../shared/base';
+import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
+import { RATING_LABEL_JOIN, ratingAverage } from '../../model/questions';
 import { BAR_GROW, BAR_STAGGER } from './pollMotion';
 
 export type ResultLayout = 'across' | 'up' | 'donut';
@@ -44,6 +47,51 @@ const STAGE: Record<ResultPlacement, { width: number; zone: 'mid-center' | 'bott
   lower: { width: 1600, zone: 'bottom-center' },
   side: { width: 660, zone: 'mid-left' },
 };
+
+/** A rating's sample (audience-question-types D5): a 1 to 5 scale with its end labels, and its
+ *  average to one decimal, as result staging writes them (control/resultStaging.ts). */
+export const RATING_BOARD_SAMPLES = {
+  question: 'How was tonight’s show?',
+  options: '1 · Poor | 120\n2 | 340\n3 | 1210\n4 | 2480\n5 · Great | 1930',
+  footnote: '6,080 votes · voting closed',
+  cue: 'RATE NOW',
+  averageLabel: 'Average',
+};
+
+/** A quiz's sample (D3, D5): four options and their counts. Its answer fields start empty, so the
+ *  catalog, an export and a seeded cue show no answer until result staging writes one. */
+export const QUIZ_BOARD_SAMPLES = {
+  question: 'Which planet is the largest?',
+  options: 'Mars | 410\nJupiter | 2480\nSaturn | 1120\nVenus | 230',
+  footnote: '4,240 votes · voting closed',
+  cue: 'ANSWER NOW',
+};
+
+/** The quiz board's answer: the row whose letter is in Correct answer (f5) marked, the others
+ *  dimmed, and nothing marked while it is empty, so the board shows no answer before the reveal.
+ *  Read from what is ON the board, after every rebuild, the way the layout watcher reads it. */
+const QUIZ_JS = `// quizMark(): the row of the letter in the hidden Correct answer source (A is the first row)
+// marked correct and the others dimmed; an empty or unknown letter marks nothing.
+function quizMark() {
+  var source = document.getElementById('f5');
+  var letter = source ? source.textContent.trim().toUpperCase() : '';
+  var rows = document.querySelectorAll('#poll-rows .poll-row');
+  var index = letter.length === 1 ? letter.charCodeAt(0) - 65 : -1;
+  var marked = index >= 0 && index < rows.length;
+  var box = document.querySelector('.poll-box');
+  if (box) box.classList.toggle('poll-answered', marked);
+  for (var i = 0; i < rows.length; i++) {
+    rows[i].classList.toggle('poll-row-correct', marked && i === index);
+    rows[i].classList.toggle('poll-row-dim', marked && i !== index);
+  }
+}
+var quizRebuildBase = pollRebuild;
+pollRebuild = function () { quizRebuildBase(); quizMark(); };
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', quizMark);
+} else {
+  quizMark();
+}`;
 
 const SAMPLE = {
   question: 'Which song closes the show?',
@@ -95,6 +143,21 @@ function renderPollRow(row) {
        + '</div>';
 }`,
 };
+
+/** A rating's columns (D5): the number under its column, and a scale end's own word ("1 · Poor")
+ *  under its number, so the board reads as a scale rather than as eight named options. */
+const JOIN = JSON.stringify(RATING_LABEL_JOIN);
+const RATING_ROW_JS = `// renderPollRow(row): one number of the scale as a column - its figures, its upright track,
+// the number, and under the first and the last number the scale's end word.
+function renderPollRow(row) {
+  var parts = String(row.label).split(${JOIN});
+  var end = parts.length > 1 ? '<span class="poll-row-end">' + escapeHtml(parts.slice(1).join(${JOIN})) + '</span>' : '';
+  return '<div class="poll-row">'
+       +   pollFiguresHtml(row)
+       +   '<div class="poll-col"><div class="poll-bar"><div class="poll-bar-fill" data-value="' + row.percent + '"></div></div></div>'
+       +   '<span class="poll-row-label"><span class="poll-row-number">' + escapeHtml(parts[0]) + '</span>' + end + '</span>'
+       + '</div>';
+}`;
 
 /** The layout watcher: the row count as an attribute the stylesheet can read (a lower third
  *  turns five or more options into two columns), and the donut's ring repainted from its tracks
@@ -206,7 +269,28 @@ if (document.readyState === 'loading') {
 
 // ── Markup ──────────────────────────────────────────────────────────────────────────────────
 
-function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[]): string {
+/** A rating board's sample average, from its sample Options lines ("1 · Poor | 120"), so an
+ *  edited sample never shows an average its counts do not make. */
+function sampleAverage(options: string): string {
+  const rows = options.split('\n').map((line) => {
+    const at = line.lastIndexOf('|');
+    return at < 0 ? { label: line.trim(), count: 0 } : { label: line.slice(0, at).trim(), count: Number(line.slice(at + 1).trim()) || 0 };
+  });
+  return ratingAverage(rows.map((r) => r.label), rows.map((r) => r.count));
+}
+
+function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[], average: string | null = null, quiz = false): string {
+  const rating = average !== null;
+  const sample = rating ? RATING_BOARD_SAMPLES : quiz ? QUIZ_BOARD_SAMPLES : SAMPLE;
+  // The average comes first in the markup so an empty one (no votes yet) also hides its word:
+  // \`.poll-avg-value:empty ~ .poll-avg-label\`. The row order puts the word first on screen.
+  const averageHtml = rating ? `
+        <!-- The average: a rating's one figure, filled by result staging (field Average). -->
+        <div class="poll-avg"><span id="f5" class="poll-avg-value">${average}</span><span id="f6" class="poll-avg-label">${RATING_BOARD_SAMPLES.averageLabel}</span></div>` : quiz ? `
+        <!-- A quiz's answer, filled by result staging only after the operator's Reveal: the
+             correct option's letter (hidden source, field Correct answer) and its share right. -->
+        <div id="f5" class="${DATA_SOURCE_CLASS}"></div>
+        <div id="f6" class="poll-right"></div>` : '';
   const donut = layout === 'donut' ? `
         <!-- The ring: painted from the options' shares by pollDonutPaint(). -->
         <div class="poll-donut" aria-hidden="true"></div>` : '';
@@ -216,11 +300,11 @@ function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample:
       <div class="poll-accent"></div>
       <div class="poll-head">
         <!-- The badge: the operator's word for this moment; it leaves when voting closes. -->
-        <div class="poll-cue"><span id="f3" class="poll-cue-text">${lines[3]?.sample || SAMPLE.cue}</span></div>
+        <div class="poll-cue"><span id="f3" class="poll-cue-text">${lines[3]?.sample || sample.cue}</span></div>
         <!-- The question - slides up from behind this overflow mask on entrance. -->
-        <div class="poll-mask"><span id="f0">${lines[0]?.sample || SAMPLE.question}</span></div>
+        <div class="poll-mask"><span id="f0">${lines[0]?.sample || sample.question}</span></div>
         <!-- The count line: how many voted. Plain operator text. -->
-        <div class="poll-foot"><span id="f2">${lines[2]?.sample || SAMPLE.footnote}</span></div>
+        <div class="poll-foot"><span id="f2">${lines[2]?.sample || sample.footnote}</span></div>${averageHtml}
       </div>
       <div class="poll-chart">${donut}
         <!-- The options - rendered by pollRebuild() from the hidden source below the box. -->
@@ -564,11 +648,82 @@ ${placement === 'side' ? `/* Six or more options on a side card: a smaller ring 
 }`}`;
 }
 
+/** A quiz board's own style: the share right under the count line, the correct row in the accent
+ *  with a tick, the others faded. The FACES fade, never the row: the entrance owns its opacity. */
+function quizCss(placement: ResultPlacement): string {
+  const right = placement === 'full' ? 40 : 28;
+  return `/* The share right: empty (before the reveal), it takes no room. */
+.poll-right {
+  margin-top: calc(${placement === 'full' ? 12 : 6}px * var(--scale));
+  font-size: calc(${right}px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  ${NUMERIC_FIGURES}
+}
+.poll-right:empty { display: none; }
+.poll-row-correct .poll-row-label { color: var(--accent); font-weight: 700; }
+.poll-row-correct .poll-row-label::after { content: ' \\2713'; }
+.poll-row-dim .poll-row-label, .poll-row-dim .poll-bar, .poll-row-dim .poll-row-figures { opacity: 0.38; }`;
+}
+
+/** A rating board's own style: the average beside the count line, the end words under their
+ *  numbers. Sizes per placement, in px at 1080p. */
+function ratingCss(placement: ResultPlacement): string {
+  const value = placement === 'full' ? 64 : 40;
+  const word = placement === 'full' ? 22 : 20;
+  const end = placement === 'full' ? 24 : 20;
+  return `/* The average: the scale's one figure, its word before it. Hidden while voting is open, like the
+   figures, and faded in by the Result step. Empty (no votes yet), both go. */
+.poll-avg {
+  opacity: 0;
+  display: flex;
+  align-items: baseline;
+  gap: calc(14px * var(--scale));
+  margin-top: calc(${placement === 'full' ? 14 : 8}px * var(--scale));
+}
+.poll-avg-label {
+  order: -1;                       /* the word reads first; the markup puts the figure first */
+  font-family: var(--font-label);
+  font-size: calc(${word}px * var(--scale) * var(--type-scale));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.poll-avg-value {
+  font-size: calc(${value}px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  ${NUMERIC_FIGURES}
+}
+.poll-avg-value:empty, .poll-avg-value:empty ~ .poll-avg-label { display: none; }
+/* A number under its column, and a scale end's word under its number. */
+.poll-row-number {
+  display: block;
+  font-weight: 700;
+  ${NUMERIC_FIGURES}
+}
+.poll-row-end {
+  display: block;
+  font-size: calc(${end}px * var(--scale) * var(--type-scale));
+  color: var(--text-dim);
+}`;
+}
+
 // ── The nine designs ────────────────────────────────────────────────────────────────────────
 
-function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacement): TemplateVariant {
-  const name = `Result ${LAYOUT_NAMES[layout]} ${PLACEMENT_NAMES[placement]}`;
-  const description = `The vote's result as ${LAYOUT_WORDS[layout]} on ${PLACEMENT_WORDS[placement]}: two to eight options, the share, the count or both.`;
+function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacement, kind: 'vote' | 'rating' | 'quiz' = 'vote'): TemplateVariant {
+  const rating = kind === 'rating';
+  const quiz = kind === 'quiz';
+  const name = rating ? `Rating ${PLACEMENT_NAMES[placement]}` : quiz ? `Quiz ${PLACEMENT_NAMES[placement]}` : `Result ${LAYOUT_NAMES[layout]} ${PLACEMENT_NAMES[placement]}`;
+  const description = rating
+    ? `A rating's result as columns on ${PLACEMENT_WORDS[placement]}: a scale of 1 to 3 up to 1 to 8, each number's share or count, and the average.`
+    : quiz
+      ? `A quiz's result as bars on ${PLACEMENT_WORDS[placement]}: each option's share or count, then the correct option marked with its share right once revealed.`
+      : `The vote's result as ${LAYOUT_WORDS[layout]} on ${PLACEMENT_WORDS[placement]}: two to eight options, the share, the count or both.`;
+  const sample = rating ? RATING_BOARD_SAMPLES : quiz ? QUIZ_BOARD_SAMPLES : SAMPLE;
   return definePollVariant(
     {
       id,
@@ -578,10 +733,10 @@ function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacemen
       description,
       maxLines: 4,
       suggestedLines: [
-        { title: 'Question', sample: SAMPLE.question },
-        { title: 'Options', sample: SAMPLE.options },
-        { title: 'Vote count', sample: SAMPLE.footnote },
-        { title: 'Vote badge', sample: SAMPLE.cue },
+        { title: 'Question', sample: sample.question },
+        { title: 'Options', sample: sample.options },
+        { title: 'Vote count', sample: sample.footnote },
+        { title: 'Vote badge', sample: sample.cue },
       ],
       logo: 'none',
       animationPresets: ['poll-open'],
@@ -590,26 +745,50 @@ function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacemen
       defaultZone: STAGE[placement].zone,
     },
     { name, description, uicolor: '4' },
-    (o) => ({
+    (o) => {
+      const average = rating ? sampleAverage(o.lines[1]?.sample || RATING_BOARD_SAMPLES.options) : null;
+      return {
       // Columns at the side need the most width per option: eight of them with their figures.
       stageWidth: layout === 'up' && placement === 'side' ? 780 : STAGE[placement].width,
-      html: html(layout, placement, o.lines),
+      html: html(layout, placement, o.lines, average, quiz),
       css: `${baseCss(placement)}
 
 ${placementCss(placement)}
 
-${layoutCss(layout, placement)}`,
+${layoutCss(layout, placement)}${rating ? `\n\n${ratingCss(placement)}` : quiz ? `\n\n${quizCss(placement)}` : ''}`,
       rowBuilderJs: `${FIGURES_JS}
 
-${ROW_JS[layout]}`,
-      extraJs: WATCH_JS,
+${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
+      extraJs: quiz ? `${WATCH_JS}\n\n${QUIZ_JS}` : WATCH_JS,
       hasAccent: true,
       figures: true,
-    }),
+      // The average and its word (D2, D5): staging fills Average by title.
+      ...(rating
+        ? {
+            revealOnResult: ['.poll-avg'],
+            extraFields: [
+              { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: average ?? '' },
+              { field: 'f6', ftype: 'textfield' as const, title: 'Average label', value: RATING_BOARD_SAMPLES.averageLabel },
+            ],
+          }
+        : quiz
+          ? {
+              // The answer (D3, D5): staging fills both by title, and only after the Reveal.
+              extraFields: [
+                { field: 'f5', ftype: 'textfield' as const, title: QUIZ_CORRECT_TITLE, value: '' },
+                { field: 'f6', ftype: 'textfield' as const, title: QUIZ_RIGHT_TITLE, value: '' },
+              ],
+            }
+          : {}),
+      };
+    },
   );
 }
 
 export const RESULT_BOARD_SAMPLES = SAMPLE;
+
+/** The rating boards' sample average, from their sample counts. */
+export const RATING_BOARD_SAMPLE_AVERAGE = sampleAverage(RATING_BOARD_SAMPLES.options);
 
 /** Every layout in every placement, by id: pl06..pl14. */
 export const RESULT_BOARD_GRID: readonly { id: string; layout: ResultLayout; placement: ResultPlacement }[] = [
@@ -624,4 +803,22 @@ export const RESULT_BOARD_GRID: readonly { id: string; layout: ResultLayout; pla
   { id: 'pl14', layout: 'donut', placement: 'side' },
 ];
 
-export const RESULT_BOARDS_CATALOG: TemplateVariant[] = RESULT_BOARD_GRID.map((g) => resultBoard(g.id, g.layout, g.placement));
+/** The rating boards (audience-question-types D5): the columns layout drawn for a scale, with its
+ *  average, as a lower third and full screen. */
+export const RATING_BOARD_GRID: readonly { id: string; placement: ResultPlacement }[] = [
+  { id: 'pl15', placement: 'lower' },
+  { id: 'pl16', placement: 'full' },
+];
+
+/** The quiz result boards (D5, AC-4): the bars layout with the correct option marked after the
+ *  reveal and its share right, as a lower third and full screen. */
+export const QUIZ_BOARD_GRID: readonly { id: string; placement: ResultPlacement }[] = [
+  { id: 'pl17', placement: 'lower' },
+  { id: 'pl18', placement: 'full' },
+];
+
+export const RESULT_BOARDS_CATALOG: TemplateVariant[] = [
+  ...RESULT_BOARD_GRID.map((g) => resultBoard(g.id, g.layout, g.placement)),
+  ...RATING_BOARD_GRID.map((g) => resultBoard(g.id, 'up', g.placement, 'rating')),
+  ...QUIZ_BOARD_GRID.map((g) => resultBoard(g.id, 'across', g.placement, 'quiz')),
+];

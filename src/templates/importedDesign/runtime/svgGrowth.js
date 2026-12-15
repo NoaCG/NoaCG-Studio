@@ -249,7 +249,7 @@ function svgMovingBox(rest, box) {
   var out = { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
   var list = ((rest && rest.followers) || []).concat((rest && rest.cuts) || []);
   for (var i = 0; i < list.length; i++) {
-    var r = list[i].el.getBoundingClientRect();
+    var r = svgDrawnRect(list[i].el, true);
     if (!(r.width > 0) || !(r.height > 0)) continue;
     if (r.left < out.left) out.left = r.left;
     if (r.right > out.right) out.right = r.right;
@@ -335,6 +335,47 @@ function svgLayoutRest() {
   }
 }
 
+/** WHERE A BOUND LINE STANDS SIDEWAYS, in screen px, whatever value it holds now. At rest a line
+ *  is on its anchor at the drawn size but carries the CURRENT value, so its rectangle runs as far
+ *  as the value does: an end-anchored label beside a panel, holding a long value, reached back
+ *  across the panel's edge and stopped counting as past it, so the panel grew under it (#3666).
+ *
+ *  Two readings, from the same anchor. DRAWN is the text the designer drew, which is what decides
+ *  which side of an edge the line is on. PAINTED is the most the fit will paint there - the value
+ *  as it stands, never wider than the room measured for it - which is what the cap has to keep
+ *  inside the frame once the line travels (svgMovingBox). Anything that is not a bound <text>
+ *  with an alignment, a placed line, a hidden one and a tilted one answer their own rectangle. */
+function svgDrawnRect(el, painted) {
+  var r = el.getBoundingClientRect();
+  var out = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+  var id = el.id;
+  if ((el.tagName || '').toLowerCase() !== 'text' || !svgFitAlign[id] || svgFitWidths[id] == null) return out;
+  // A hidden line (a state not entered) has no box to place, and a tilted one has no sideways
+  // width that its drawn length gives: both answer what is on screen.
+  if (!(r.width > 0) || !(r.height > 0) || svgFitPlaced(el)) return out;
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  if (m && (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6)) return out;
+  // The widths are in the line's OWN units, so its own transform scales them too: the parent's
+  // scale alone (svgUserScale) read a line drawn at scale(2) as half its width. Unrotated, as
+  // checked above, so the scale is the matrix's own.
+  var scale = m && m.a ? Math.abs(m.a) : svgUserScale(el);
+  var w = svgFitWidths[id] * scale;
+  // The most the fit paints: the value, never wider than its room and any panel's grant to it
+  // (a grant is in the parent's units, svgFitExtra).
+  if (painted) {
+    w = svgFitRoom[id]
+      ? Math.min(r.width, svgFitRoom[id].width * scale + (svgFitExtra[id] || 0) * svgUserScale(el))
+      : r.width;
+  }
+  var h = svgFitAlign[id].h;
+  // A line measured in no box keeps the default alignment, so the anchor the file STATES is read.
+  if (!svgFitAlign[id].band) h = getComputedStyle(el).textAnchor || 'start';
+  out.left = h === 'middle' ? (r.left + r.right - w) / 2 : h === 'end' ? r.right - w : r.left;
+  out.right = out.left + w;
+  out.width = w;
+  return out;
+}
+
 // WHAT TRAVELS, when the table does not say. A shape drawn entirely past the growing edge has
 // to move with it or the gap the designer left would close. A GROUP that straddles the edge is
 // looked inside instead of moved whole - half of it belongs on each side. A straddling SHAPE is
@@ -350,8 +391,15 @@ function svgCollectFollowers(node, grower, edge, axis, dir, out) {
   var kids = node.children;
   for (var i = 0; i < kids.length; i++) {
     var el = kids[i];
-    if (el === grower || (el.contains && el.contains(grower))) continue;
-    var box = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (el === grower) continue;
+    // A GROUP HOLDING THE PANEL straddles its edge by definition, so it is looked inside like any
+    // other straddler. Figma wraps the whole frame in one clip group, and skipping it left a panel
+    // with nothing to travel: the plate grew under the headline drawn beside it (#3666).
+    if (el.contains && el.contains(grower)) {
+      if (el.children && el.children.length) svgCollectFollowers(el, grower, edge, axis, dir, out);
+      continue;
+    }
+    var box = el.getBoundingClientRect ? svgDrawnRect(el, false) : null;
     if (!box || (box.width === 0 && box.height === 0)) continue;
     // "Past the growing edge" reads from the edge OUTWARDS, so it flips with the direction: a
     // panel growing up pushes what is drawn ABOVE it, exactly as one growing down pushes what
@@ -468,7 +516,7 @@ function svgSidedFollowers(rule, panel, box) {
       else {
         // A declared list comes back whole for EITHER edge, so its side is read off the artwork:
         // which half of the panel the layer was drawn past.
-        var mid = f.el.getBoundingClientRect();
+        var mid = svgDrawnRect(f.el, false);
         f.side = (mid.left + mid.right) / 2 < (box.left + box.right) / 2 ? -1 : 1;
       }
       // THE RESTING POSE IS CAPTURED FOR THE RULE'S OWN DIRECTION, never the side it was found
@@ -567,16 +615,22 @@ function svgRestOneRule(rule, index) {
     // WHICH WAY: a composition drawn CENTRED in the frame stays centred - both halves move apart
     // from the line - and one drawn against a side keeps that side and widens away from it.
     var frame0 = art0.getBoundingClientRect();
+    // The way it grows is read off what was DRAWN, so a value cannot turn it; the room off what
+    // will be PAINTED, so a bound line that travels is kept inside the margin (svgDrawnRect).
     var ext = { left: box.left, right: box.right };
+    var drawn = { left: box.left, right: box.right };
     for (var ce = 0; ce < found.length; ce++) {
-      var er = found[ce].el.getBoundingClientRect();
+      var er = svgDrawnRect(found[ce].el, true);
+      var ed = svgDrawnRect(found[ce].el, false);
       if (er.left < ext.left) ext.left = er.left;
       if (er.right > ext.right) ext.right = er.right;
+      if (ed.left < drawn.left) drawn.left = ed.left;
+      if (ed.right > drawn.right) drawn.right = ed.right;
     }
     var gapL = ext.left - frame0.left;
     var gapR = frame0.right - ext.right;
     var safe = frame0.width * rule.safe;
-    rest.dir = Math.abs(gapL - gapR) <= frame0.width * 0.05 ? 0 : 1;
+    rest.dir = Math.abs((drawn.left - frame0.left) - (frame0.right - drawn.right)) <= frame0.width * 0.05 ? 0 : 1;
     rest.cutRoom = rest.dir === 0
       ? Math.max(0, 2 * (Math.min(gapL, gapR) - safe))
       : Math.max(0, gapR - Math.max(gapL, safe));
@@ -637,8 +691,13 @@ function svgRestOneRule(rule, index) {
       else if (svgIsEndCap(el, r, box, axis, 1)) capSide = 1;
       else if (svgIsEndCap(el, r, box, axis, -1)) capSide = -1;
       if (!capSide) continue;
+      // By CONTAINMENT as well: a group already travelling carries the cap inside it, and a cap
+      // collected again would be moved twice (svgCollectSpanners asks the same).
       var listed = false;
-      for (var j = 0; j < rest.followers.length; j++) if (rest.followers[j].el === el) listed = true;
+      for (var j = 0; j < rest.followers.length; j++) {
+        var o = rest.followers[j].el;
+        if (o === el || (o.contains && (o.contains(el) || el.contains(o)))) listed = true;
+      }
       if (!listed) {
         rest.followers.push({ el: el, base: el.getAttribute('transform'), mode: 'move', side: capSide });
       }
@@ -872,7 +931,7 @@ function svgCutCollect(node, cutX, mine, out) {
       else if (el.contains(mine[j])) holdsOwn = true;
     }
     if (ownLine) continue;
-    var r = el.getBoundingClientRect();
+    var r = svgDrawnRect(el, false);
     if (!(r.width > 0) && !(r.height > 0)) continue;
     var ctm = el.parentNode && el.parentNode.getScreenCTM ? el.parentNode.getScreenCTM() : null;
     if (ctm && (ctm.b || ctm.c)) continue;      // rotated/skewed: not ours to move or cut
@@ -1009,7 +1068,14 @@ function svgCutApply(u, cutX, grant, dir) {
  *  its animation puts it. */
 function svgTravel(el, axis, step, base) {
   var move = axis === 'y' ? '0,' + step.toFixed(2) : step.toFixed(2) + ',0';
+  // A BOUND LINE TRAVELS TOO, and the fit leaves a style attribute on it that the rest keeps
+  // (svgSetSize), so a transform the rest took off would come back AFTER it on the next pass and
+  // before it on the first: the same value serialized two ways. The transform goes back in
+  // front of the style, where the first pass wrote it.
+  var style = el.hasAttribute('transform') ? null : el.getAttribute('style');
+  if (style != null) el.removeAttribute('style');
   el.setAttribute('transform', 'translate(' + move + ')' + (base ? ' ' + base : ''));
+  if (style != null) el.setAttribute('style', style);
 }
 
 // ── GROWING DOWNWARDS ─────────────────────────────────────────────────────────
@@ -1049,10 +1115,12 @@ function svgOfferHeights() {
     // (measureSvgRoom), it is one line filled and then shrunk, and it can neither claim the
     // growth (svgBlockExtras) nor wrap into it.
     var sharers = 0;
-    for (var i = 0; i < texts.length; i++) if (!svgFitPlaced(texts[i])) sharers++;
+    // A TURNED line is not one either (svgTurned): its block grows across the panel, which the
+    // panel's 'y' growth does not move, so it wraps into its own room alone.
+    for (var i = 0; i < texts.length; i++) if (!svgFitPlaced(texts[i]) && !svgTurned(texts[i])) sharers++;
     var each = sharers > 0 ? most / sharers : 0;
     for (var j = 0; j < texts.length; j++) {
-      svgFitExtraH[texts[j].id] = svgFitPlaced(texts[j]) ? 0 : each / svgUserScale(texts[j]);
+      svgFitExtraH[texts[j].id] = svgFitPlaced(texts[j]) || svgTurned(texts[j]) ? 0 : each / svgUserScale(texts[j]);
     }
   }
 }
@@ -1077,7 +1145,7 @@ function svgBlockExtras(rest) {
   for (var i = 0; i < rest.texts.length; i++) {
     var t = rest.texts[i];
     var room = svgFitRoom[t.id];
-    if (!room || !t.getBBox || svgFitPlaced(t)) { out.push(0); continue; }
+    if (!room || !t.getBBox || svgFitPlaced(t) || svgTurned(t)) { out.push(0); continue; }
     out.push(Math.max(0, (t.getBBox().height - room.height) * svgUserScale(t)));
   }
   return out;
@@ -1096,7 +1164,8 @@ function svgBlockExtras(rest) {
  *  block the runtime had ever actually grown and wrong for a centred one: it would have left the
  *  owner's question standing where it was while the plate grew away underneath it. */
 function svgGrowShare(room, dir) {
-  var v = room && room.align ? room.align.v : 'top';
+  // A block HELD under another line of its stack is composed downward, as a top one is (#3641).
+  var v = room && room.align && !room.held ? room.align.v : 'top';
   if (v === 'middle') return 0.5;
   if (dir < 0) return v === 'top' ? 1 : 0;
   return v === 'top' ? 0 : 1;

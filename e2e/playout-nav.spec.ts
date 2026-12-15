@@ -110,14 +110,12 @@ test('the production page opens Playout settings: the same form as Settings, sav
   await expect(panel.getByTestId('caspar-bridge')).toHaveCount(0);
   await tab.keyboard.press('Escape');
 
-  // Setup › Playout settings… opens the dialog; with CasparCG off it holds no server form.
+  // With no playout system on, Setup offers no Playout settings: there would be nothing in them (#2302).
   await tab.getByTestId('production-setup').click();
-  await tab.getByTestId('setup-playout-settings').click();
+  await expect(tab.getByTestId('production-setup-menu')).toBeVisible();
+  await expect(tab.getByTestId('setup-playout-settings')).toHaveCount(0);
+  await tab.keyboard.press('Escape');
   const dialog = tab.getByTestId('playout-settings');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('rundown-colors')).toBeVisible();
-  await expect(dialog.getByTestId('caspar-host')).toHaveCount(0);
-  await dialog.getByTestId('playout-settings-close').click();
 
   // The per-production switch replaces the output chooser (playout-workflow-simplification AC-4).
   // On, with no Bridge paired, the panel offers Download and Pair (D8), and Pair opens the same

@@ -1,6 +1,6 @@
 // fr15 "Signal HUD" - the technical surround: a head-up display drawn AROUND the shot for a
 // gameplay stream, an esports desk, a launch feed or a science demonstration. Sport family,
-// sibling of lt05 "Angle Slab" and fr03 "Volt Split".
+// sibling of lt05 "Angle Slab" and fr03 "Sport Split".
 //
 // WINDOW GEOMETRY, in 1920 x 1080 design pixels - put the camera or gameplay source here:
 //   x 200 - y 84 - width 1520 - height 855  (a 16:9 window inside the safe area)

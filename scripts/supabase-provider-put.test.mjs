@@ -46,6 +46,7 @@ function provider(answer, { parts = false } = {}) {
       isSingleton: () => false,
       markPutDenied: (e) => Object.assign(e, { putDenied: true }),
       markPutStale: (e) => Object.assign(e, { putStale: true }),
+      markPutDeferred: (e) => Object.assign(e, { putDeferred: true }),
       toStoredRecord: (kind, id, body) => ({ kind, id, updatedAt: bodyUpdatedAt(body), deleted: Boolean(body?.deleted), body }),
     },
     './assets': { externalizeAssets: async (body) => body },
@@ -73,6 +74,13 @@ test('a push naming the version it read updates the row only while it holds that
   assert.deepEqual(write[2], ['in', 'body->>updatedAt', ['v1', 'v2']]);
   assert.equal('id' in write[0][1] || 'user_id' in write[0][1], false, 'the key columns are not rewritten');
   assert.equal(write[0][1].body.name, 'One');
+});
+
+test('a profile the database refuses by its kind check (0155 not applied) is deferred, not failed; another kind is not', async () => {
+  const refused = () => ({ data: null, error: { code: '23514', message: 'new row for relation "documents" violates check constraint "documents_kind_check"' } });
+  const profile = { kind: 'profile', id: 'p1', updatedAt: 'v1', deleted: false, body: { version: 1, id: 'p1', favourites: [], updatedAt: 'v1' } };
+  await assert.rejects(provider(refused).p.put(profile), (e) => e.putDeferred === true);
+  await assert.rejects(provider(refused).p.put(graphic('v1')), (e) => e.putDeferred === undefined && /check constraint/.test(e.message));
 });
 
 test('a row holding another version is left as it is, and the push is refused as stale', async () => {

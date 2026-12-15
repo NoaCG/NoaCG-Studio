@@ -12,6 +12,97 @@ internal names.
 
 ## Unreleased
 
+- `noacg profile` prints what your NoaCG account knows about how you work, for your agent to read
+  at the start of a session: the agent mode you chose in Settings (just do it, a few questions
+  first, or an interview), your brands with the notes you wrote for them, your default brand, and
+  the graphics you starred as favourites with their notes. `noacg profile favourite "<name>"`
+  copies a favourite into a new folder, so the agent can adapt it and save it as a new graphic;
+  the original stays as it is. Until now an agent started from nothing in every session. Reading
+  the profile needs its own line at `noacg login`: run `noacg login` again once to allow it.
+
+- The graphic skill now has recipes: short notes on what an operator needs from one kind of
+  graphic, read only when the agent makes that kind. The first is the timer. A timer made from a
+  short prompt now gets Start, Pause, Resume and Reset buttons and an Ends at field: type 19:30
+  and it counts to that time, with no minutes worked out by hand. `noacg docs recipe <id>` prints
+  a recipe, and the MCP tool's `docs` gives the same text for the topic `recipe <id>`. Nothing to
+  do.
+- The graphic skill no longer starts `noacg preview` for everyone. A user who just wants the
+  graphic gets it with one line at the end offering the preview; a user who asks to watch ("show
+  me as you build"), in the request or later, gets it started as soon as the folder exists, and
+  it stays for the rest of the session. The Codex app's in-app browser is now named as a place to
+  show it. Nothing to do.
+- A NoaCG account now has a setting, "Allow NoaCG to use my data to improve NoaCG" (Settings,
+  Privacy, off until you turn it on). `noacg whoami` says whether it is on. When it is, the graphic
+  skill sends a short description of what you asked for with `noacg save --brief-file <file>`, and
+  NoaCG keeps it with the saved graphics so people at NoaCG can review them and improve the skill.
+  When it is off, nothing is sent, and NoaCG drops a description sent anyway. Turning it off
+  deletes what was kept. Nothing to do unless you want to turn it on.
+- When you type into the preview's panel and ask your agent to keep that text, the graphic skill
+  now writes it as each text field's default, so the next validate and the saved graphic show it.
+  A number, list, colour or image field is not copied from the screen; the agent asks for its
+  value instead. Nothing to do.
+- `noacg preview` can now move the graphic. The Tune tab has a position pair (from the left or
+  right edge, from the top or bottom edge, or off the centre, as the graphic is anchored) for any
+  graphic whose root is placed the way a scaffold places it. The graphic moves while you drag,
+  and letting go writes only that number in `css/template.css`, so the studio and every playout
+  target put it in the same place. Until now the position could only be changed by asking the
+  agent. Nothing to do.
+- An agent can now hand over a show's folders and pins with its rundown, so the operator who runs
+  it no longer rebuilds them by hand. Write the `--rundown` file (or the MCP `rundown`) as
+  `{ "cues": [...], "folders": [{ "name", "cues": [cue labels], "mode": "manual" | "together" }],
+  "pins": [{ "cue": label } | { "folder": name }] }` for `noacg save --production` or `noacg pack`.
+  A label or folder name that matches no cue, or more than one, is refused before anything is
+  sent, naming it and every match. `noacg validate --rundown <file>` checks a rundown on its own,
+  and `noacg inspect --rundown <file>` prints its cues, folders and pins. A plain list of cues
+  works as before.
+- `noacg coverage --json`, and the `coverage.json` it writes, now say where each `--stress` value
+  went, under `placement`: the field id and the rule that put it there (`id`, `position` for an
+  `f0`, `f1`... key, counting hidden fields; `picture` for a `bright:` or `dark:` picture moved to
+  a free picture field; `logo`), or `null` and why (`unmapped`, `no image field`, `not a
+  picture`). Until now only the notes named the values that went nowhere, so a tool that wanted
+  to know which field showed a value had to work it out again, and could get it wrong for a
+  video file field or a hidden field. Nothing to do.
+
+- `noacg coverage` now also shoots an update of each list and number field, not only of the first
+  text. A poll's options move their numbers a line (so every bar moves and the lead changes), a
+  list with no numbers goes to its long lines, and a number goes up by one, each as its own
+  `update-<field>` strip. Until now the one update frame changed the first text field, so the
+  values that change on air in a poll, a score or a ticker were never shot changing. Coverage
+  shoots at most four updates and says which fields it left out. Nothing to do.
+
+- `noacg types live-poll` now says that each option's number is a vote count shown as its share,
+  that bars and figures stay hidden until Show result, and that an option with no count airs as
+  0%. `noacg types poll` says that its figure is the bar's percent, shown at once. Nothing to do.
+
+- The stress frame (`noacg screenshot --state stress`) and `bench-stress` now give a number at
+  the end of a list line a digit more in its own format ("Popcorn | 42%" becomes "Popcorn |
+  188%") instead of "42% 42%", so a list graphic's numbers are stressed too. A line whose last
+  cell is empty ("Popcorn |") doubles the cell before it instead of showing "Popcorn | Popcorn |".
+  A graphic that held its list numbers only at their sample width can now report a bench-stress
+  finding. Nothing to do.
+
+- `noacg screenshot --help` now lists everything `--event` takes: an event's name, `take`,
+  `next`, `out`, `field=value` (an update, such as `"f1=Popcorn"`) and `wait:<time>`. It used to
+  say only "operator presses", so checking that an update moves the graphic meant guessing.
+  `noacg coverage --help` now says what the `--stress` file holds: a JSON object of field id =
+  value (plus `logo` and `background`), or a brief holding one as `"stress"`; they set the long values coverage shoots. `noacg scaffold --type live-poll` now says
+  `(live-poll)` on its success line instead of the type's category (`(poll)`). The skill says the
+  stress frame widens number fields and doubles a list line's last cell, rather than "every
+  number". Nothing to do.
+
+- `noacg save ./graphic --production <name or id>` now adds to a team production of a team you
+  are in, as it adds to your own: a cue per graphic, Off, last in the rundown (or first with
+  `--first`), on a free layer. Until now a team production was refused and you added the graphic
+  in the studio. A teammate who saves at the same moment never loses their edit: the add is built
+  again over their version. This includes a team production whose designs are kept apart. A team
+  production of a team you are not in is refused. Nothing to do.
+
+- `noacg status <production id>` now answers the latest delivery into that production, so a
+  graphic you added to it later shows up, marked as added. Until now it answered the delivery that
+  first made the production, and an agent checking by the production's id could report its add as
+  missing. Its first line now says when the graphics were added to an existing production.
+  Reading back by the operation id or the graphic's id is unchanged. Nothing to do.
+
 - `noacg save ./graphic --replace <graphic id>` saves a new version of a graphic already in your
   library instead of a second copy. Until now, fixing a graphic that was in a production meant
   saving a copy, swapping the cue by hand, setting its layer again and deleting the old graphic.
@@ -21,7 +112,7 @@ internal names.
   on), and a graphic already on air keeps its look until its next Take. A team production that
   uses it offers Update in the studio. A graphic that is not in your library, one from a community
   pack, or a new version of another type is refused and nothing is saved. Running the same command
-  again never applies it twice.
+  again never applies it twice. The MCP tool's `save` takes it too, as `"replace"`.
   What you have to do: run `noacg login` once more and allow "Save new versions of graphics in
   your library". A key from an earlier login is refused for `--replace` and told so.
 

@@ -40,7 +40,7 @@ const HL_PAD = 4;
  *
  * The box, the insets and the alignment are MEASURED BY THE STEP on its own render of the
  * artwork, because they are facts about the drawing rather than about whatever value is on air
- * here this second (`MapSvgFieldsStep.boxFitOf`). They arrive in the line's own units, and land
+ * here this second (`stageMeasure.boxFitsOf`). They arrive in the line's own units, and land
  * on this canvas unchanged: `getBBox` leaves out every transform and the mapping between two
  * elements is a ratio of their matrices, so a uniform page scale cancels and one canvas can
  * measure what the other draws.
@@ -52,13 +52,18 @@ export interface PreviewBoxOverlay {
   selector: string;
   /** That shape's room, in the LINE's own units. */
   box: { x: number; y: number; width: number; height: number };
-  /** The margin the fit keeps on each axis, in the same units - the gap the designer left,
-   *  mirrored, except on an axis the block is centred on, where that gap is half the centring
-   *  rather than a margin and a typographic one stands in for it (`MapSvgFieldsStep.boxFitOf`). */
+  /** The margin the fit's room leaves on each axis, in the same units, on the side a longer
+   *  value fills (`stageMeasure.boxFitsOf`). */
   insetX: number;
   insetY: number;
+  /** The room itself: the rectangle a longer value may fill, as the runtime measures it - it
+   *  stops at a neighbour and keeps the gap to a line drawn under it (`stageRoom.roomsOf`). */
+  room: { x: number; y: number; width: number; height: number };
   /** How they aligned the block in that box, in the words the reader is shown. */
   align: { h: 'left' | 'centred' | 'right'; v: 'top' | 'middle' | 'bottom' };
+  /** Under another line of its stack, so its block grows downward and `insetY` is the margin
+   *  under the room, as for a top line (`stageRoom.roomsOf`). */
+  held?: boolean;
 }
 
 /**
@@ -991,17 +996,20 @@ export default function WizardPreview({
     f: CanvasFrame,
     x: number,
     y: number,
-    place: 'under' | 'left-of' | 'above' = 'under',
+    place: 'under' | 'left-of' | 'right-of' | 'above' = 'under',
   ) => ({
     left: f.m[0] * x + f.m[2] * y + f.m[4],
     top: f.m[1] * x + f.m[3] * y + f.m[5],
     transform:
       place === 'left-of'
         ? `translate(calc(-100% - 5px), -50%) scale(${1 / z})`
-        : place === 'above'
+        : place === 'right-of'
+          ? `translate(5px, -50%) scale(${1 / z})`
+          : place === 'above'
           ? `translate(-50%, calc(-100% - 5px)) scale(${1 / z})`
           : `translate(-50%, 3px) scale(${1 / z})`,
-    transformOrigin: place === 'left-of' ? 'right center' : place === 'above' ? 'bottom center' : 'top center',
+    transformOrigin:
+      place === 'left-of' ? 'right center' : place === 'right-of' ? 'left center' : place === 'above' ? 'bottom center' : 'top center',
   });
 
   return (
@@ -1033,8 +1041,8 @@ export default function WizardPreview({
             className="wz-stage-overlay"
             style={{ width, height, transform: `translate(-50%, -50%) scale(${z}) translate(${tx}px, ${ty}px)` }}
           >
-            {/* THE INSIDE: the room the designer left, at the drawn insets mirrored, with the
-                two figures. Drawn in the LINE's own frame, which is the frame the ladder measures
+            {/* THE INSIDE: the room the fit gives the line, as the runtime measures it, with the
+                two margins it leaves. Drawn in the LINE's own frame, which is the frame the ladder measures
                 the fit in - so on a plate turned three degrees under text turned with it, this is
                 the plate's inside rather than a rectangle around it. The gap between this line
                 and the text bounds below is how much room is left. */}
@@ -1045,28 +1053,33 @@ export default function WizardPreview({
                   data-testid="wz-preview-inside"
                   style={inFrame(
                     room.frame,
-                    {
-                      x: room.box.x + room.insetX,
-                      y: room.box.y + room.insetY,
-                      w: Math.max(0, room.box.width - 2 * room.insetX),
-                      h: Math.max(0, room.box.height - 2 * room.insetY),
-                    },
+                    { x: room.room.x, y: room.room.y, w: room.room.width, h: room.room.height },
                     0,
                   )}
                 />
-                {/* The two figures, each just outside the edge it measures, level and the same
-                    size at any zoom - a number turned three degrees is a number nobody reads. */}
+                {/* The two figures, each just outside the edge it measures - the side a longer
+                    value fills - level and the same size at any zoom: a number turned three
+                    degrees is a number nobody reads. Under the box the figure stands at three
+                    quarters across, clear of the caret at the start, middle or end. */}
                 <div
                   className="wz-stage-figure"
                   data-testid="wz-preview-inset-x"
-                  style={atPoint(room.frame, room.box.x, room.box.y + room.box.height / 2, 'left-of')}
+                  style={
+                    room.align.h === 'left'
+                      ? atPoint(room.frame, room.box.x + room.box.width, room.box.y + room.box.height / 2, 'right-of')
+                      : atPoint(room.frame, room.box.x, room.box.y + room.box.height / 2, 'left-of')
+                  }
                 >
                   {Math.round(room.insetX)}
                 </div>
                 <div
                   className="wz-stage-figure"
                   data-testid="wz-preview-inset-y"
-                  style={atPoint(room.frame, room.box.x + room.box.width / 2, room.box.y, 'above')}
+                  style={
+                    room.align.v === 'top' || room.held
+                      ? atPoint(room.frame, room.box.x + (room.box.width * 3) / 4, room.box.y + room.box.height, 'under')
+                      : atPoint(room.frame, room.box.x + room.box.width / 2, room.box.y, 'above')
+                  }
                 >
                   {Math.round(room.insetY)}
                 </div>

@@ -2,7 +2,7 @@
 // Run inside cloud-measure.mjs with an explicit time bound; this changes no verification rule.
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { audit, guardsHit, guardsOf, runTests } from './gates.mjs';
+import { audit, reaches, runTests } from './gates.mjs';
 
 const { files } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (!Array.isArray(files) || !files.length || files.some((file) => typeof file !== 'string')) {
@@ -10,7 +10,7 @@ if (!Array.isArray(files) || !files.length || files.some((file) => typeof file !
 }
 const inventory = audit();
 if (inventory.problems.length) throw new Error(inventory.problems.join('\n'));
-const reached = (gate) => gate.header.gate === 'build' && guardsHit(guardsOf(gate), files);
+const reached = (gate) => gate.header.gate === 'build' && reaches(gate, files);
 const checks = inventory.checks.filter(reached);
 const tests = inventory.tests.filter(reached).map((gate) => gate.entry);
 console.log(JSON.stringify({ changedPaths: files.length, checks: checks.map((gate) => gate.name), tests }));

@@ -1,3 +1,5 @@
+import { SOUND_RUNTIME_V1_JS } from './graphicSoundRuntimeV1';
+
 // Packaged Web Audio, emitted with the interpreter. ES5 for receiving browsers.
 // No network/decode on a cue: prepare first, then start the decoded buffer synchronously.
 export const SOUND_RUNTIME_JS = `// Capability: graphic-sound-v2
@@ -8,6 +10,8 @@ var noacgSoundPreparing = null;
 var noacgSoundError = null;
 var noacgSoundQuiet = window.noacgSoundInitialQuiet === true;
 var noacgSoundDisposed = false;
+var noacgSoundCached = false;
+var noacgSoundShows = 0;
 var noacgSoundSuppressShot = false;
 
 function noacgSoundStats() {
@@ -44,11 +48,11 @@ function noacgSoundDescriptors() {
   return sounds;
 }
 function noacgSoundAudible() {
-  return !noacgSoundDisposed && !noacgSoundQuiet && window.noacgSoundMode !== 'silent';
+  return !noacgSoundDisposed && !noacgSoundCached && !noacgSoundQuiet && window.noacgSoundMode !== 'silent';
 }
 function noacgSoundPrepare() {
   if (window.noacgSoundMode === 'silent') return Promise.resolve();
-  if (noacgSoundContext && noacgSoundContext.state === 'suspended') {
+  if (noacgSoundContext && noacgSoundContext.state === 'suspended' && !noacgSoundCached) {
     noacgSoundContext.resume().catch(function (e) { console.error(String(e.message || e)); });
   }
   if (noacgSoundPreparing) return noacgSoundPreparing;
@@ -116,7 +120,7 @@ function noacgSoundStop(key) {
   var p = noacgSoundPlaying[key];
   if (!p) return;
   delete noacgSoundPlaying[key];
-  if (noacgSoundContext.state !== 'running') {
+  if (noacgSoundCached || noacgSoundContext.state !== 'running') {
     p.source.onended = null;
     try { p.source.stop(); } catch (e) {}
     p.source.disconnect(); p.gain.disconnect(); p.envelope.disconnect(); return;
@@ -198,13 +202,53 @@ function noacgSoundDispose() {
   if (typeof noacgCancelAllTimers !== 'undefined') noacgCancelAllTimers();
   if (typeof noacgQueue !== 'undefined') noacgQueue.length = 0;
   if (window.removeEventListener) {
-    window.removeEventListener('pagehide', noacgSoundDispose);
-    window.removeEventListener('unload', noacgSoundDispose);
+    window.removeEventListener('pagehide', noacgSoundPageHide);
+    window.removeEventListener('pageshow', noacgSoundPageShow);
   }
   if (noacgSoundContext) noacgSoundContext.close().catch(function () {});
 }
+// A page the browser keeps in its back-forward cache can come back: pause the audio, keep the
+// decoded sounds, and resume on pageshow. Any other pagehide is the page going away.
+function noacgSoundPageHide(event) {
+  if (!event || !event.persisted) { noacgSoundDispose(); return; }
+  if (noacgSoundDisposed) return;
+  noacgSoundCached = true;
+  noacgSoundShows++;
+  noacgSoundStopAll();
+  if (noacgSoundContext && noacgSoundContext.state !== 'closed') noacgSoundContext.suspend().catch(function () {});
+}
+// The page stays cached until resume settles: a suspend begun on pagehide can land after pageshow,
+// and resume() is ordered behind it. A later pagehide makes an earlier show's result stale.
+function noacgSoundPageShow(event) {
+  if (!event || !event.persisted || !noacgSoundCached) return;
+  var show = ++noacgSoundShows;
+  function shown() { if (show !== noacgSoundShows) return false; noacgSoundCached = false; return true; }
+  if (!noacgSoundContext) { shown(); return; }
+  noacgSoundContext.resume().then(function () { if (shown()) { noacgSoundRestore(); noacgSoundNotify(); } }, function (e) {
+    if (shown()) { console.error(String(e.message || e)); noacgSoundNotify(); }
+  });
+}
 if (window.addEventListener) {
-  window.addEventListener('pagehide', noacgSoundDispose);
-  window.addEventListener('unload', noacgSoundDispose);
+  window.addEventListener('pagehide', noacgSoundPageHide);
+  window.addEventListener('pageshow', noacgSoundPageShow);
 }
 `;
+
+/** The v2 text emitted until a page restored from the back-forward cache kept its sound (#3554):
+ *  every pagehide disposed. Saved graphics carry it; upgradeSoundRuntime swaps it for SOUND_RUNTIME_JS. */
+export const SOUND_RUNTIME_BEFORE_BFCACHE_JS = SOUND_RUNTIME_JS
+  .replace('var noacgSoundCached = false;\nvar noacgSoundShows = 0;\n', '')
+  .replace(' && !noacgSoundCached && !noacgSoundQuiet', ' && !noacgSoundQuiet')
+  .replace(" === 'suspended' && !noacgSoundCached) {", " === 'suspended') {")
+  .replace('  if (noacgSoundCached || noacgSoundContext.state', '  if (noacgSoundContext.state')
+  .replace("    window.removeEventListener('pagehide', noacgSoundPageHide);\n    window.removeEventListener('pageshow', noacgSoundPageShow);\n", "    window.removeEventListener('pagehide', noacgSoundDispose);\n")
+  .replace(/\/\/ A page the browser keeps[\s\S]*$/, "if (window.addEventListener) {\n  window.addEventListener('pagehide', noacgSoundDispose);\n}\n");
+
+/** The v2 text emitted until dispose stopped also listening for `unload`, which current Chromium
+ *  blocks (#2854). Saved graphics carry it; upgradeSoundRuntime swaps it for SOUND_RUNTIME_JS. */
+export const SOUND_RUNTIME_BEFORE_PAGEHIDE_JS = SOUND_RUNTIME_BEFORE_BFCACHE_JS
+  .replace("    window.removeEventListener('pagehide', noacgSoundDispose);\n", "$&    window.removeEventListener('unload', noacgSoundDispose);\n")
+  .replace("  window.addEventListener('pagehide', noacgSoundDispose);\n", "$&  window.addEventListener('unload', noacgSoundDispose);\n");
+
+/** Every earlier runtime text, newest first. Each upgrades to SOUND_RUNTIME_JS; none contains another. */
+export const EARLIER_SOUND_RUNTIMES_JS = [SOUND_RUNTIME_BEFORE_BFCACHE_JS, SOUND_RUNTIME_BEFORE_PAGEHIDE_JS, SOUND_RUNTIME_V1_JS];

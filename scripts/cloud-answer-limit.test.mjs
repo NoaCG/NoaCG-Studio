@@ -312,3 +312,52 @@ test('the build mark rides every REST API request, and no auth or Storage reques
     assert.equal(sent.get('apikey'), 'key', `${path}: the caller's own headers stay`);
   }
 });
+
+/** Run only the timers due within `ms`: the clock moved that far, and no further. */
+const passFor = (timers, ms) => {
+  for (const [id, t] of [...timers]) if (t.ms <= ms) { timers.delete(id); t.fn(); }
+};
+
+test("the output's payload resolve gives up at the first-byte bound, while other reads keep the minute and more (#1063)", async () => {
+  const { RESOLVE_FIRST_BYTE_MS } = await clientExports();
+  assert.ok(RESOLVE_FIRST_BYTE_MS >= 15_000 && RESOLVE_FIRST_BYTE_MS <= 30_000, 'past the server’s own limits, well short of the minute');
+  for (const fn of ['control_output_resolve', 'control_output_by_slug']) {
+    const { fetch, timers } = await clientFetch();
+    const answer = fetch(`https://cloud.invalid/rest/v1/rpc/${fn}`, { method: 'POST', body: '{"p_output_slug":"s"}' });
+    passFor(timers, RESOLVE_FIRST_BYTE_MS + 1);
+    const error = await failure(answer);
+    assert.equal(error.name, 'AbortError', fn);
+    assert.match(error.message, /did not answer/, fn);
+  }
+  const other = await clientFetch();
+  let settled = false;
+  other.fetch('https://cloud.invalid/rest/v1/rpc/control_output_tail_seq', { method: 'POST', body: '{}' }).then(() => (settled = true), () => (settled = true));
+  passFor(other.timers, RESOLVE_FIRST_BYTE_MS + 1);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(settled, false, 'a read outside the resolve still has the minute and more');
+});
+
+test("a resolve whose headers arrive in time is never cut off by that bound while its body comes slowly", async () => {
+  const { RESOLVE_FIRST_BYTE_MS } = await clientExports();
+  const { fetch, asked, timers } = await clientFetch();
+  const answer = fetch('https://cloud.invalid/rest/v1/rpc/control_output_resolve', { method: 'POST', body: '{}' });
+  let send;
+  asked[0].answer(new Response(new ReadableStream({ start(controller) { send = controller; } }), { status: 200 }));
+  const response = await answer;
+  const text = response.text();
+  // Past the first-byte bound many times over, a chunk at a time: each chunk starts the silence
+  // limit again, and nothing at the first-byte bound is left to end the read.
+  let silence = [...timers.keys()];
+  for (let i = 0; i < 5; i += 1) {
+    passFor(timers, RESOLVE_FIRST_BYTE_MS + 1);
+    send.enqueue(new TextEncoder().encode(`${i}`));
+    await new Promise((r) => setTimeout(r, 1));
+    const now = [...timers.keys()];
+    assert.equal(now.length, 1, 'one limit runs');
+    assert.notDeepEqual(now, silence, 'a chunk starts the silence limit again');
+    assert.ok(timers.get(now[0]).ms > RESOLVE_FIRST_BYTE_MS, 'the body keeps the silence limit');
+    silence = now;
+  }
+  send.close();
+  assert.equal(await text, '01234');
+});

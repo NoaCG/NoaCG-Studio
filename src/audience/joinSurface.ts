@@ -19,6 +19,7 @@ import { bundledFaceRules, FONTS } from '../model/fonts';
 import { css, joinColours, type Rgb } from './joinColours';
 import { pageWords } from '../model/joinPage.ts';
 import { cleanWord, WORD_MAX } from '../model/wordCloud.ts';
+import { ratingParts, ratingScale } from '../model/questions.ts';
 import { AUDIENCE_LIMITS, JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT, NOT_SENT, WORD_REFUSED, type AudienceBrand, type JoinView, type RoundTarget, type SubmitResult } from './audienceTypes';
 
 export interface JoinSurfaceClient {
@@ -68,7 +69,7 @@ const CSS = `
    card that reads as a card only for SOME brands is not a card. */
 .nj-card { background:var(--nj-panel); color:var(--nj-card-text); border:1px solid var(--nj-outline); border-radius:14px;
   padding:16px; margin-bottom:14px; }
-/* margin, not margin-bottom: the presenter view uses this class on a <p>, which would otherwise
+/* margin, not margin-bottom: the host page uses this class on a <p>, which would otherwise
    keep the browser's 1em top margin and sit lower in its card than the same label does here. */
 .nj-label { display:block; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--nj-card-muted); margin:0 0 6px; }
 /* 44px minimum on everything a thumb aims at, inputs included — the iOS/Android floor, and the
@@ -99,6 +100,11 @@ const CSS = `
 .nj-opt .nj-key { flex:0 0 26px; height:26px; display:grid; place-items:center; border-radius:7px;
   border:1px solid var(--nj-edge); font-size:13px; font-weight:700; }
 .nj-opt[aria-pressed=true] .nj-key { background:var(--nj-accent); color:var(--nj-on-accent); border-color:var(--nj-accent-line); }
+/* A rating: one row of numbered buttons, the end labels under the first and the last. */
+.nj-scale { display:flex; gap:6px; }
+.nj-scale .nj-opt { flex:1 1 0; min-width:0; justify-content:center; padding:14px 0; font-weight:700; font-size:18px; }
+.nj-scale-ends { display:flex; justify-content:space-between; gap:12px; margin-top:6px; font-size:13px; color:var(--nj-card-muted); }
+.nj-scale-ends span:last-child { text-align:right; }
 .nj-voted { margin:12px 0 0; font-size:15px; font-weight:700; }
 .nj-final { margin:8px 0 0; font-size:14px; line-height:1.45; color:var(--nj-card-muted); }
 .nj-note { margin:10px 0 0; font-size:14px; line-height:1.45; }
@@ -107,6 +113,12 @@ const CSS = `
 .nj-mine { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .nj-mine li { font-size:14px; line-height:1.45; color:var(--nj-card-muted); border-left:2px solid var(--nj-accent-line); padding-left:10px; }
 .nj-waiting { text-align:center; padding:26px 10px; color:var(--nj-muted); font-size:16px; line-height:1.5; }
+/* The host page (src/audience/hostView.ts): read at arm's length, so the note and the answer are
+   the largest words on it, and the note's edge is the accent so it is found at a glance. */
+.nj-host .nj-prompt { margin:0; }
+.nj-host-note { border-color:var(--nj-accent-line); }
+.nj-host-note .nj-prompt { font-size:30px; line-height:1.25; }
+.nj-host-answer { margin:12px 0 0; font-size:22px; font-weight:700; color:var(--nj-accent-text); }
 `;
 
 /**
@@ -131,7 +143,7 @@ const FONT_FACE_CSS = FONTS.map((font) => bundledFaceRules(font.family, font).re
 
 /**
  * Put the join look on a document. Exported because the join ENTRY renders two things this
- * function does not — the presenter view and the "nothing to show" message — and both were
+ * function does not — the host page and the "nothing to show" message — and both were
  * shipping unstyled: `nj-*` class names against a stylesheet that only existed once
  * `mountJoinSurface` had run. A presenter opening their own link got serif text flush against
  * the left edge of a black page.
@@ -428,16 +440,25 @@ export function mountJoinSurface(
     const final = round.allowChange === false;
     const locked = final && counted !== null;
     const chosen = pick && !locked ? pick.option : counted;
-    const list = el('div', 'nj-opts');
+    // A rating is a vote over numbered options (questions.ts `ratingScale`): one row of numbers.
+    const scale = ratingScale(round.options);
+    const list = el('div', scale ? 'nj-opts nj-scale' : 'nj-opts');
+    if (scale) list.setAttribute('data-testid', 'nj-scale');
     round.options.forEach((option, index) => {
       const button = el('button', 'nj-opt');
       button.type = 'button';
       // The COUNTS are never here: the reveal belongs to the graphic on air.
       button.setAttribute('aria-pressed', String(chosen === index));
       button.disabled = busy || locked;
-      const key = el('span', 'nj-key', optionKey(index));
-      const label = el('span', undefined, option);
-      button.append(key, label);
+      if (scale) {
+        const { number, label } = ratingParts(option);
+        button.textContent = number;
+        if (label) button.setAttribute('aria-label', `${number} ${label}`);
+      } else {
+        const key = el('span', 'nj-key', optionKey(index));
+        const label = el('span', undefined, option);
+        button.append(key, label);
+      }
       button.addEventListener('click', () => {
         pick = { round: round.id, revision: round.revision, option: index };
         render();
@@ -445,6 +466,11 @@ export function mountJoinSurface(
       list.appendChild(button);
     });
     card.appendChild(list);
+    if (scale && (scale.low || scale.high)) {
+      const ends = el('div', 'nj-scale-ends');
+      ends.append(el('span', undefined, scale.low), el('span', undefined, scale.high));
+      card.appendChild(ends);
+    }
     if (!locked) {
       const send = el('button', 'nj-send', counted === null ? 'Vote' : 'Change vote');
       send.type = 'button';
@@ -461,7 +487,7 @@ export function mountJoinSurface(
       }
     }
     if (counted !== null && round.options[counted] !== undefined) {
-      const mine = el('p', 'nj-voted', `Your vote: ${optionKey(counted)} ${round.options[counted]}`);
+      const mine = el('p', 'nj-voted', scale ? `Your vote: ${round.options[counted]}` : `Your vote: ${optionKey(counted)} ${round.options[counted]}`);
       mine.setAttribute('data-testid', 'nj-voted');
       card.appendChild(mine);
     }

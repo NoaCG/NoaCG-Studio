@@ -75,6 +75,8 @@ test('interactionFit names the pickers that offer a graphic, and a near miss by 
   assert.deepEqual(interactionFit([f('f0', 'Kysymys'), f('f1', 'Words')]), { fits: [], near: [{ picker: 'Word cloud', missing: ['Question'] }] });
   assert.deepEqual(interactionFit([f('f0', 'Otsikko'), f('f1', 'Answer cards')]), { fits: [], near: [{ picker: 'Answer wall', missing: ['Heading'] }] });
   assert.deepEqual(interactionFit([f('f0', 'Question'), f('f1', 'Words')]), { fits: ['Word cloud'], near: [] });
+  // A rating board (audience-question-types D6) fits Results: it is offered for a rating.
+  assert.deepEqual(interactionFit([...vote, f('f5', 'Average'), f('f6', 'Average label')]), { fits: ['Results'], near: [] });
 });
 
 test('a shared or everyday title is no near miss: a quiz, a Q&A card, a lower third with a Heading', () => {

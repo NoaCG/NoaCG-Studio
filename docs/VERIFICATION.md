@@ -1116,6 +1116,10 @@ A red `main` run is not a person's job until three mechanisms have had their tur
    first and queues the release after `RELEASE_AFTER` consecutive passes. A spec leaves
    quarantine by passing, never by being forgotten; a spec the change edits stays in the
    blocking plan, so the fix for a flake is tested. `npm run quarantine list` shows what is in.
+   A coverage proof (a spec a covered row of `docs/template-library/coverage.json` names) is
+   never entered, because the coverage gate fails while it is quarantined: the step opens or
+   updates one `Flaky coverage proof: <spec>` issue, assigned to the owner, and the race is fixed
+   in the spec (#3605).
 3. **The revert.** On a `main` push whose failure survived a second run on the same commit (the
    retry re-ran the failed specs and they failed, or the `rerun` job ran a failed Build or
    Factory job again and it failed), and whose last

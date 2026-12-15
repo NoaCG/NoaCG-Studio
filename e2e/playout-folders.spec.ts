@@ -6,7 +6,8 @@
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
-// covers: src/components/home/ProductionShell.tsx
+// covers: src/components/home/ProductionShell.tsx, src/components/home/useFolderCollapse.ts
+// covers: src/model/{folderCollapse,rundownFind}.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -19,6 +20,7 @@
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
+// covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
 // focus
 //
 // A RUNDOWN'S FOLDERS (docs/CLIP_PLAYBACK_PLAN.md §6.2, §6.5, §6.6 and §7, phase 4). The rundown half:
@@ -257,6 +259,8 @@ test('the arrow keys walk the rows as drawn: a header is a stop, a collapsed fol
   await expect(folder(page, 'Folder 1')).toHaveClass(/selected/);
 
   // Collapsed: its cues are gone from the list and from the walk, and the header carries the count.
+  // Collapse is this screen's, not the production's: the toggle writes nothing (AC-5).
+  const writes = await countWrites(page);
   await folder(page, 'Folder 1').getByTestId('folder-toggle').click();
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
   await parkFocusOffControls(page);
@@ -266,8 +270,46 @@ test('the arrow keys walk the rows as drawn: a header is a stop, a collapsed fol
   await expect(folder(page, 'Folder 1')).toHaveClass(/selected/);
   await expect(folder(page, 'Folder 1').getByTestId('folder-count')).toHaveText('2');
 
-  // Collapse is the record's: it survives a reload, and nothing opens it by itself.
+  expect(await writes()).toBe(0);
+
+  // It survives a reload in this browser, nothing opens it by itself, and the production does not
+  // carry it.
   await settleDurableWrites(page);
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
+  const stored = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    return m.loadShows().find((s) => s.name === 'Evening News')!.folders!.map((f) => f.collapsed ?? null);
+  });
+  expect(stored).toEqual([null]);
+});
+
+test('opening a folder is personal: a stored collapse is only where a browser starts, and another tab and the production keep theirs', async ({ page }) => {
+  await production(page, CLIPS, { folders: [{ labels: ['ALPHA', 'BRAVO'], collapsed: true }] });
+  // A browser with no record of its own starts from what the production stored.
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByTestId('cue-list').locator('.pd-folder')).toHaveCount(1);
+  const writes = await countWrites(page);
+  await folder(page, 'Folder 1').getByTestId('folder-toggle').click();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', 'CHARLIE']);
+  expect(await writes()).toBe(0);
+  // The other tab still shows it as it was.
+  await expect(other.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+  await other.close();
+  // Reloaded, this browser keeps it open; the production still stores it collapsed.
+  await page.reload();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', 'CHARLIE']);
+  const stored = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    return m.loadShows().find((s) => s.name === 'Evening News')!.folders!.map((f) => f.collapsed ?? null);
+  });
+  expect(stored).toEqual([true]);
+  // A browser with no record of its own (this one, its record dropped) sees it as stored.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('spx-gfx-folder-collapse:')) localStorage.removeItem(key);
+  });
   await page.reload();
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', 'CHARLIE']);
 });
@@ -556,6 +598,68 @@ test('OBS scenes: a graphic added to a second scene becomes its copy, Take and O
   await page.reload();
   await expect(row('Hairline copy')).toBeVisible();
   expect(await record()).toEqual(copied);
+});
+
+test('OBS scenes: "Also in" puts one cue in a second scene with no copy; it publishes in both, survives a reload, exports no membership, and nothing shows with the switch off (obs-overlay-default AC-4, AC-7)', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  const row = (label: string) => list(page).locator('.pd-cue').filter({ has: page.locator('.pd-cue-label strong', { hasText: new RegExp(`^${label}$`) }) });
+  const shipped = () =>
+    page.evaluate(async (showId) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+      const { buildShowZip } = await __noacgImport('/src/export/showExport.ts');
+      const show = loadShows().find((s) => s.id === showId)!;
+      const payload = await buildOutputPayload(show);
+      const zip = await buildShowZip(show);
+      const texts = await Promise.all(Object.values(zip.files).filter((f) => !f.dir).map((f) => f.async('string')));
+      return {
+        pool: show.graphics.map((g) => g.name),
+        alsoIn: show.cues?.find((c) => c.label === 'Hairline')?.alsoIn ?? null,
+        scenes: (payload.scenes ?? []).map((s) => `${s.name}: ${s.graphics.join(', ')}`),
+        exported: texts.some((t) => t.includes('alsoIn')),
+      };
+    }, id);
+  await row('Hairline').getByTestId('cue-menu').click();
+  const also = page.getByTestId('cue-also-in-scene');
+  await expect(also).toHaveCount(1);
+  await expect(also).toHaveText('Also in ▤ Desk');
+  await expect(also).toHaveAttribute('aria-checked', 'false');
+  await also.click();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveAttribute('title', 'Also in Desk');
+  await expect.poll(() => drawn(page)).toEqual(['[Gameplay]', '  Hairline', '[Desk]', '  Score']);
+  await settleDurableWrites(page);
+  expect(await shipped()).toEqual({ pool: ['Hairline', 'Score'], alsoIn: [await page.evaluate(async (showId) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === showId)!.folders!.find((f) => f.name === 'Desk')!.id, id)], scenes: ['Gameplay: Hairline', 'Desk: Hairline, Score'], exported: false });
+  await page.reload();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toBeVisible();
+  await row('Hairline').getByTestId('cue-menu').click();
+  await expect(page.getByTestId('cue-also-in-scene')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  // The switch off: nothing about scenes shows, and the membership is kept for when it is on again.
+  const flip = async () => {
+    await page.getByTestId('production-status').click();
+    await page.getByTestId('production-status-panel').getByTestId('obs-scenes-switch').click();
+    await page.keyboard.press('Escape');
+  };
+  await flip();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveCount(0);
+  await row('Hairline').getByTestId('cue-menu').click();
+  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+  await expect(page.getByTestId('cue-also-in-scene')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await flip();
+
+  // Unticked: out of the Desk again, and the record reads as before.
+  await expect(row('Hairline').getByTestId('cue-also-in')).toBeVisible();
+  await row('Hairline').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-also-in-scene').click();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveCount(0);
+  await settleDurableWrites(page);
+  expect((await shipped()).scenes).toEqual(['Gameplay: Hairline', 'Desk: Score']);
 });
 
 test('OBS scenes: one row per scene in the panel, Playout settings copies each link and all of them, and the overlay export offers Settled for scene graphics only (obs-scenes OS3 AC-6, AC-12)', async ({ page, context }) => {
@@ -1141,10 +1245,65 @@ test('rows say their channel when the rundown plays on two, and a folder hangs i
   await expect(cue(page, 'CHARLIE').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');
   await expect(cue(page, 'ALPHA').locator('.pd-fold-guide')).toHaveCount(1);
   await expect(cue(page, 'CHARLIE').locator('.pd-fold-guide')).toHaveCount(0);
+
+  // A chip sets its channel's colour (#2302), and every cue on that channel wears it until a
+  // more specific level says otherwise: its graphic's, then its own.
+  const tone = (name: string) => cue(page, name).evaluate((el) => getComputedStyle(el).getPropertyValue('--pd-cue-accent').trim());
+  const hairline = await tone('Hairline');
+  const chip = page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Inserts' });
+  // Open, it holds the rundown's keys as a menu does: Ctrl+Z undoes nothing behind it.
+  await cue(page, 'ALPHA').locator('.pd-cue-label').click();
+  await page.keyboard.press('Delete');
+  await expect(cue(page, 'ALPHA')).toHaveCount(0);
+  await settleDurableWrites(page);
+  await chip.click();
+  const chipMenu = page.getByTestId('channel-color-menu');
+  await expect(chipMenu).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Delete');
+  await expect(chipMenu).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(cue(page, 'ALPHA'), 'Ctrl+Z in the colour popover left the rundown alone').toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(cue(page, 'ALPHA')).toHaveCount(1);
+  await chip.click();
+  await chipMenu.locator('input[type=color]').fill('#22aa44');
+  await expect.poll(() => tone('CHARLIE')).toBe('#22aa44');
+  await expect(chip).toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('Hairline'), 'a cue on another route keeps its colour').toBe(hairline);
+  await page.screenshot({ path: test.info().outputPath('channel-chip-colour.png') });
+  await page.keyboard.press('Escape');
+  await expect(chipMenu).toHaveCount(0);
+  await cue(page, 'CHARLIE').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').getByLabel('Colour for all CHARLIE cues').fill('#aa2244');
+  await expect.poll(() => tone('CHARLIE')).toBe('#aa2244');
+  await page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color').fill('#4422aa');
+  await expect.poll(() => tone('CHARLIE')).toBe('#4422aa');
+  await page.keyboard.press('Escape');
+  // Reset on the chip takes the channel back to its own tone; the cue keeps its own colour.
+  await chip.click();
+  await chipMenu.getByRole('button', { name: 'Reset' }).click();
+  await expect(chip).not.toHaveCSS('border-left-color', 'rgb(34, 170, 68)');
+  expect(await tone('CHARLIE')).toBe('#4422aa');
+  // The graphics channel's chip colours NoaCG's own graphics, which air on that channel.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('channel-legend').getByTestId('channel-chip').filter({ hasText: 'Graphics' }).click();
+  await chipMenu.locator('input[type=color]').fill('#aa8822');
+  await expect.poll(() => tone('Hairline')).toBe('#aa8822');
 });
 
 test('single-route cues retain restrained route accents without a redundant channel legend', async ({ page }) => {
   await production(page, CLIPS);
+  await expect(page.getByTestId('channel-legend')).toHaveCount(0);
+  // A channel colour an older production set keeps a chip, so it can be changed or reset (#2302).
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].id);
+  await page.evaluate(async (id) => { (await __noacgImport('/src/model/shows.ts')).setRundownColor(id, 'channel:2', '#ff0000'); }, id);
+  const kept = page.getByTestId('channel-legend').getByTestId('channel-chip');
+  await expect(kept).toHaveCount(1);
+  await kept.click();
+  await page.getByTestId('channel-color-menu').getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByTestId('channel-legend')).toHaveCount(0);
   await expect(cue(page, 'Hairline').getByTestId('cue-layer')).toHaveAttribute('data-ch', 'output');
   await expect(cue(page, 'ALPHA').getByTestId('cue-layer')).toHaveAttribute('data-ch', '2');
@@ -1795,6 +1954,116 @@ test('the list follows the air into a collapsed folder: its header comes into vi
   await expect(header.getByTestId('folder-toggle')).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('the find: `/` and a few words find a cue, Down and Enter select it without airing it, and SPACE takes it', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  const many = Array.from({ length: 24 }, (_, i) => ({ name: `FILLER_${String(i + 1).padStart(2, '0')}`, mediaKind: 'movie', frames: 250, fps: 25 }));
+  await production(page, [...many, ...CLIPS], { folders: [{ labels: ['ALPHA', 'BRAVO', 'CHARLIE'], collapsed: true }] });
+  const find = page.getByTestId('rundown-find');
+  const matches = list(page).getByTestId('rundown-find-match');
+  const active = matches.and(page.locator('[aria-current="true"]'));
+  await selectCue(page, 'Hairline');
+  await parkFocusOffControls(page);
+
+  // Typing in a cue's own field never opens the find.
+  await page.locator('.pd-cue-title').first().click();
+  await page.keyboard.press('/');
+  await expect(find).not.toBeFocused();
+  await expect(page.locator('.pd-cue-title').first()).toHaveValue(/\/$/);
+  await page.keyboard.press('Backspace');
+  await parkFocusOffControls(page);
+
+  // Every word, any case and accent: FILLER_02, 12, 20 to 24, in rundown order, the first active.
+  await page.keyboard.press('/');
+  await expect(find).toBeFocused();
+  await page.keyboard.type('fÏll 2');
+  await expect(matches.locator('.pd-cue-label strong')).toHaveText(['FILLER_02', 'FILLER_12', 'FILLER_20', 'FILLER_21', 'FILLER_22', 'FILLER_23', 'FILLER_24']);
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('FILLER_02');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await expect(active).toContainText('FILLER_20');
+  await page.keyboard.press('Enter');
+
+  // Selected, in view, the list whole again, and nothing aired.
+  await expect(find).toHaveValue('');
+  await expect(cue(page, 'FILLER_20').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(cue(page, 'FILLER_20')).toBeInViewport();
+  await expect(folder(page, 'Folder 1')).toHaveCount(1);
+  await expect(list(page).locator('.pd-cue.on-air, .pd-cue.up-here')).toHaveCount(0);
+  expect(sent(fake)).toEqual([]);
+  // Focus is back on the rundown, so SPACE takes the cue it chose.
+  await expect(find).not.toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(() => sent(fake)).toEqual(['take 2-10 FILLER_20']);
+});
+
+test('the find reaches into a collapsed folder by the folder\'s name, and Escape puts the selection, the scroll and the folder back', async ({ page }) => {
+  const many = Array.from({ length: 24 }, (_, i) => ({ name: `FILLER_${String(i + 1).padStart(2, '0')}`, mediaKind: 'movie', frames: 250, fps: 25 }));
+  await production(page, [...many, ...CLIPS], { folders: [{ labels: ['ALPHA', 'BRAVO', 'CHARLIE'], name: 'Opening titles', collapsed: true }] });
+  await selectCue(page, 'FILLER_03');
+  await list(page).evaluate((l) => l.scrollTo({ top: 120 }));
+  const before = await list(page).evaluate((l) => l.scrollTop);
+  await parkFocusOffControls(page);
+
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('rundown-find')).toBeFocused();
+  await page.keyboard.type('opening bravo');
+  await expect(list(page).getByTestId('rundown-find-match').locator('.pd-cue-label strong')).toHaveText(['BRAVO']);
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(folder(page, 'Opening titles').getByTestId('folder-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(cue(page, 'BRAVO')).toHaveCount(0);
+  await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+
+  // Opened and closed with nothing typed, the list stays where it was.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => list(page).evaluate((l) => l.scrollTop)).toBe(before);
+  // Leaving the box for anything but a match puts the whole list back, so the keys never walk rows
+  // that are not drawn.
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('production-page').locator('.pd-monitors').first().click({ position: { x: 5, y: 5 } });
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(cue(page, 'FILLER_03').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  // A match's ⋯ menu is not a match: pressing it leaves the find too, so the arrows that follow walk
+  // the whole list.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await page.keyboard.type('bravo');
+  await list(page).getByTestId('rundown-find-match').getByTestId('cue-menu').click();
+  await expect(list(page).getByTestId('rundown-find-match')).toHaveCount(0);
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+});
+
+test('a cue that already had `/` as its shortcut keeps it; Ctrl+K still opens the find', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  await production(page, CLIPS);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    const bravo = show.cues!.find((c) => c.label === 'BRAVO')!;
+    const { error } = m.setCueShortcut(show.id, bravo.id, '@Slash:/');
+    if (error) throw new Error(error);
+  });
+  await expect(cue(page, 'BRAVO').locator('.pd-cue-hotkey')).toHaveText('/');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('/');
+  await expect.poll(() => sent(fake)).toEqual(['take 2-10 BRAVO']);
+  await expect(page.getByTestId('rundown-find')).not.toBeFocused();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('rundown-find')).toBeFocused();
+});
+
 // ── Play through, seeded ─────────────────────────────────────────────────────────────────────
 
 const THROUGH_MEDIA = [
@@ -2338,7 +2607,7 @@ test('§18 case 22: every writer of the rundown keeps each folder whole, and an 
 // ── What folders never reach (docs/CLIP_PLAYBACK_PLAN.md §8, §18 case 25) ─────────────────────
 // covers: src/control/hostedControl.ts, src/export/showExport.ts, src/packs/graphicsPack.ts
 
-test('folders never leave the production page: the published payload, the export package and the pack carry none', async ({ page }) => {
+test('folders never reach the published payload or the export package; the pack names its graphics\' folder and no id', async ({ page }) => {
   await seedSettings(page);
   await fakeBridge(page);
   await production(page, CLIPS, {
@@ -2365,12 +2634,16 @@ test('folders never leave the production page: the published payload, the export
     return {
       hasFolders: show.folders!.length === 2,
       leaks: texts.filter((t) => /folderId|"folders"|Zq7/.test(t)).length,
-      pack: JSON.stringify({ cues: pack.cues, keys: Object.keys(pack) }),
+      cues: JSON.stringify(pack.cues),
+      folders: pack.folders,
     };
   });
   expect(carried.hasFolders).toBe(true);
   expect(carried.leaks).toBe(0);
-  expect(carried.pack).not.toMatch(/folder|Zq7/);
+  // The pack (#3635) carries a folder by name over its graphic cues, never an id; a clip is no
+  // pack cue, so the Play-through folder of clips has nothing to name.
+  expect(carried.cues).not.toMatch(/folder|Zq7/);
+  expect(carried.folders).toEqual([{ name: 'Zq7 opener', cues: ['Hairline'], mode: 'together' }]);
 });
 
 test('with a Play-through and an All-together folder up, the server readings redraw the clock and never the page', async ({ page }) => {
@@ -2643,13 +2916,20 @@ test('a winner graphic and a lighting cue go together on one folder Take, with n
   await expect(cue(page, 'Lights').getByTestId('cue-osc-owed')).toHaveText('OUT WAITING');
   await selectCue(page, 'Lights');
   await expect(page.getByTestId('verb-out')).toBeDisabled();
+  // The winner taken off on its own leaves nothing of the folder on air, yet the folder still owes
+  // the lights' return, so its Out stays ready (issue #3628).
+  await selectCue(page, 'Winner');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
+  expect(fake.osc, 'the winner alone sends no On Out').toHaveLength(1);
   await holdFolder(page, 'Result');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
 
-  // Out takes the winner off and sends the lights' On Out message, once.
+  // Out sends the lights' On Out message, once, and then has nothing left to send.
   await page.getByTestId('verb-out').click();
   await expect.poll(() => fake.osc.length).toBe(2);
   expect(fake.osc[1]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/release' });
-  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(2);
 });
@@ -2665,7 +2945,7 @@ async function previewStack(page: Page): Promise<string[]> {
   return all.sort((a, b) => a.z - b.z).map((f) => f.graphic);
 }
 
-test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws alone (#3381)', async ({ page }) => {
+test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws every graphic up (#3381, #3626)', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }, { name: 'Ticker', layer: 50 }, { name: 'Bug', layer: 40 }],
     folders: [{ labels: ['Strap', 'Score', 'Ticker'], name: 'Studio', scene: true }],
@@ -2695,11 +2975,94 @@ test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by 
   // A cue whose own graphic is up replaces itself: it is drawn once.
   await expect(page.getByTestId('preview-companion')).toHaveCount(1);
   expect(await previewStack(page)).toEqual(['cue', 'Ticker']);
-  // Outside every scene a Take adds one graphic to the whole output: PREVIEW shows it alone.
+  // Outside every scene a Take adds one graphic to the ordinary output, which draws every graphic up,
+  // scene graphics included (#3626 D1; this replaces #3381's "PREVIEW shows it alone").
   await selectCue(page, 'Bug');
   await expect(page.getByTestId('preview-what')).toHaveText('Bug');
-  await expect(page.getByTestId('preview-companion')).toHaveCount(0);
-  await expect(page.getByTestId('production-preview').locator('iframe')).toHaveCount(1);
+  await expect(page.locator('[data-testid="preview-companion"][data-live="true"]')).toHaveCount(2);
+  expect(await previewStack(page)).toEqual(['Score', 'cue', 'Ticker']);
+});
+
+test('PREVIEW draws what is on air behind its cue, warns in one quiet line when they overlap, and the Take goes as always (#3626)', async ({ page }) => {
+  // Every graphic here is the same lower third, so two of them always cover each other.
+  await production(page, [], { graphics: [{ name: 'Score', layer: 10 }, { name: 'Strap', layer: 30 }, { name: 'Bug', layer: 10 }] });
+  const companions = page.getByTestId('preview-companion');
+  const overlap = page.getByTestId('preview-overlap');
+  // Nothing up: PREVIEW as before, and no line.
+  await selectCue(page, 'Strap');
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await selectCue(page, 'Score');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+
+  // The on-air cue itself: drawn once, never behind itself, never warned about.
+  await expect(companions).toHaveCount(0);
+  await page.getByTestId('cue-field-f0').fill('Score again');
+  await page.getByTestId('verb-update').click();
+  await expect(companions).toHaveCount(0);
+  await page.getByTestId('verb-retake').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+
+  // Another cue: Score drawn behind it as aired, measured unadjusted in the background, and named.
+  await selectCue(page, 'Strap');
+  await expect(page.locator('[data-testid="preview-companion"][data-live="true"][data-graphic="Score"]')).toHaveCount(1);
+  expect(await previewStack(page)).toEqual(['Score', 'cue']);
+  await expect(overlap).toHaveText('Overlaps Score');
+  // A graphic on Score's own layer: both stay up after the Take, so Score is drawn, under it.
+  await selectCue(page, 'Bug');
+  expect(await previewStack(page)).toEqual(['Score', 'cue']);
+  await expect(overlap).toHaveText('Overlaps Score');
+
+  // Information only: Take is as it always is, and both are up after it.
+  await selectCue(page, 'Strap');
+  await expect(overlap).toHaveText('Overlaps Score');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  // On one layer the output paints its mounted graphics in pool order, whatever was taken last
+  // (output/stage.ts boot): Bug, later in the pool, stays in front of Score, so PREVIEW of Score
+  // draws Bug over it.
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Score');
+  expect(await previewStack(page)).toEqual(['cue', 'Bug', 'Strap']);
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
+
+  // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
+  // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by
+  // deleting the cue it shows, which then reads as nothing staged.
+  await selectCue(page, 'Bug');
+  await page.getByTestId('space-mode').check();
+  await expect(page.getByTestId('preview-what')).toHaveText('Bug');
+  await expect(companions).toHaveCount(2);
+  await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    m.removeShowCue(show.id, show.cues!.find((c) => c.label === 'Bug')!.id);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(cue(page, 'Bug')).toHaveCount(0);
+  await expect(page.getByTestId('preview-what')).toHaveText('nothing in preview');
+  await expect(companions).toHaveCount(0);
+  await selectCue(page, 'Hairline');
+  await expect(page.getByTestId('preview-what')).toHaveText('nothing in preview');
+  await expect(page.getByTestId('production-preview')).toHaveCount(0);
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
+  expect(await previewStack(page)).toEqual(['Score', 'cue', 'Strap']);
+  await expect(overlap).toHaveText('Overlaps Score, Strap');
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });
 
 test('an All-together folder previews all its graphics; in preview-then-take mode SPACE previews it, then takes it, and a cue still previews first (#3381)', async ({ page }) => {
@@ -2743,4 +3106,72 @@ test('an All-together folder previews all its graphics; in preview-then-take mod
   await expect(list(page).getByTestId('cue-up-here')).toHaveCount(0);
   await page.keyboard.press(' ');
   await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
+});
+
+// ── THE PIN STRIP'S FOLDERS (docs/work-specs/show-control-surfaces/spec.md AC-2) ─────────────────
+
+test('a pinned All together folder airs and clears with one press each while a cue elsewhere stays selected; a One by one folder offers Out only; a removed folder greys (AC-2)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [
+      { name: 'Strap B', layer: 21 },
+      { name: 'Strap C', layer: 22 },
+      { name: 'Ticker', layer: 23 },
+      { name: 'Weather', layer: 24 },
+    ],
+    folders: [
+      { labels: ['Hairline', 'Strap B', 'Strap C'], name: 'Results', mode: 'together' },
+      { labels: ['Ticker'], name: 'Steps' },
+    ],
+  });
+  const strip = page.getByTestId('pin-strip');
+  const chip = (name: string) => strip.getByTestId('pin-chip').filter({ hasText: name });
+  // Nothing pinned takes no room (D4).
+  await expect(strip).toHaveCount(0);
+  // A lower third has no live controls, so its menu offers no "Pin live controls" (AC-1).
+  await cue(page, 'Weather').getByTestId('cue-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Pin cue' })).toBeVisible();
+  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  for (const name of ['Results', 'Steps']) {
+    await folder(page, name).getByTestId('folder-menu').click();
+    await page.getByRole('menuitem', { name: 'Pin folder' }).click();
+  }
+  await expect(chip('Results')).toHaveAttribute('data-kind', 'folder');
+  await expect(chip('Results').getByTestId('pin-play')).toBeVisible();
+  await expect(chip('Results').getByTestId('pin-out')).toBeDisabled();
+  // One by one takes nothing by itself, so its chip is Out only.
+  await expect(chip('Steps').getByTestId('pin-play')).toHaveCount(0);
+  await expect(chip('Steps').getByTestId('pin-out')).toBeVisible();
+
+  await selectCue(page, 'Weather');
+  await chip('Results').getByTestId('pin-play').click();
+  for (const name of ['Hairline', 'Strap B', 'Strap C']) await expect(cue(page, name).getByTestId('cue-up-here')).toBeVisible();
+  await expect(chip('Results')).toHaveAttribute('data-live', 'true');
+  // Up, its Play is refused, so a second press never sends the whole folder again.
+  await expect(chip('Results').getByTestId('pin-play')).toBeDisabled();
+  await expect(cue(page, 'Weather')).toHaveClass(/\bselected\b/);
+  await expect(cue(page, 'Weather').getByTestId('cue-up-here')).toHaveCount(0);
+
+  await chip('Results').getByTestId('pin-out').click();
+  for (const name of ['Hairline', 'Strap B', 'Strap C']) await expect(cue(page, name).getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(chip('Results')).not.toHaveAttribute('data-live', 'true');
+  await expect(cue(page, 'Weather')).toHaveClass(/\bselected\b/);
+
+  // The menu says it is pinned, and the pin survives a reload.
+  await folder(page, 'Results').getByTestId('folder-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Unpin folder' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(chip('Results')).toBeVisible();
+
+  // Removing the folder greys its chip with why; Play sends nothing, and the chip can still be unpinned.
+  await folder(page, 'Results').getByTestId('folder-menu').click();
+  await page.getByTestId('remove-folder').click();
+  const gone = strip.locator('[data-testid="pin-chip"][data-kind="folder"]').filter({ hasText: 'This folder was removed' });
+  await expect(gone).toBeVisible();
+  await expect(gone.getByTestId('pin-play')).toBeDisabled();
+  await gone.getByTestId('pin-unpin').click();
+  await expect(strip.getByTestId('pin-chip')).toHaveCount(1);
 });

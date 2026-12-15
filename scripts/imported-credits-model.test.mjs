@@ -5,6 +5,8 @@
 // guards: src/templates/importedDesign/svg.ts
 // guards: src/templates/importedDesign/svgBind.ts
 // guards: src/templates/importedDesign/behaviourRuntime.ts, src/templates/importedDesign/behaviourReads.ts
+// guards: src/templates/shared/**, src/assets/graphicSoundRuntime.ts
+// guards: src/templates/importedDesign/runtime/**
 //
 // IMPORTED CREDITS IN THE ARTWORK'S OWN STYLING: the model (jev-svg-import row 16, AC-13).
 //
@@ -690,12 +692,23 @@ const sha = (o) => hash(JSON.stringify(o));
 // Re-taken for the empty-image comment in the shared field writer (#3218): only that one comment
 // line in each build's js moved; with main's graphicSourceContract.ts swapped back in, every pin
 // here, the role-above and the faced pins below hash to their previous values.
+// Re-taken for the sound runtime's dispose hook (#2854): only its two `unload` listener lines left
+// each build's js; with them put back, every pin here, the role-above and the faced pins below hash
+// to their previous values.
+// Re-taken for the back-forward cache restore (#3554): only the sound runtime in each build's js
+// moved; with main's runtime put back, every pin here, the role-above and the faced pins below hash
+// to their previous values.
+// Re-taken for the turned strip label's room (#3598), and for a turned line on no panel and a
+// line under another of its stack (#3640, #3641), and for the room below a wrapped line searched
+// under the run its block fills (#3652): only the fit runtime (svgFit.js) in each build's js
+// moved; with main's svgFit.js put back, every pin here, the role-above and the faced pins below
+// hash to their previous values.
 const PINS = {
-  editable: '9c72662faa830772',
-  artwork: 'b94702749955c25b',
-  'fixed:credits-1': 'fa327e6c768e58f1',
-  'fixed:credits-2': 'd605a4768e80f315',
-  'fixed:credits-3': '8a3b76c8da93e916',
+  editable: 'c401177a6b1df02a',
+  artwork: 'ee7b3b68815e8f32',
+  'fixed:credits-1': 'af42391f6fcfff17',
+  'fixed:credits-2': 'ce85eb58c3738d4a',
+  'fixed:credits-3': '8cf842aa62163b02',
 };
 
 if (process.env.CREDITS_PRINT_STYLED) console.log(JSON.stringify({ styled: R.styled, fallbacks: R.fallbacks, issue1941: R.issue1941 }, (k, v) => (['doc', 'html', 'css', 'js', 'sourceMarkup', 'outer'].includes(k) ? undefined : v), 1));
@@ -1107,7 +1120,7 @@ test('#1955: the editable roll\'s list holder keeps its line breaks through the 
  *  last name began closing the roll (creditsDrawnEnd, creditsBounds), html and css unchanged;
  *  e2e/import-svg-credits.spec.ts walks it. Re-taken when a blank line began taking a drawn
  *  section gap before a role, html and css unchanged; the same spec walks it. */
-const ROLE_ABOVE_PINS = { one: 'bc3416dd739b7763', bold: '348090e353448b5f', grouped: '082fda0f86af0fcf', roleGroup: '4abccdfa81301726', idGroup: '3757bb3606db71c9' };
+const ROLE_ABOVE_PINS = { one: 'b9360d61371d5fae', bold: 'e79f3a959662fc64', grouped: '2e542aefbe84a84a', roleGroup: 'acc6b1d12ed2fa06', idGroup: 'b8de548c50a2951e' };
 const BESIDE = ['beside', 'besideEnd', 'hebrewBeside', 'namesLeft', 'pickBesideName'];
 
 test('row 20: role-above styled credits build exactly as row 19 built them', () => {
@@ -1121,7 +1134,7 @@ test('row 20: role-above styled credits build exactly as row 19 built them', () 
  *  Both re-taken for #2098 and the styled one for #2108 and #2104, as the pins above, and both
  *  for #1795 (the shared interpreter only), and both for the comma rule and the styled one for
  *  creditsRiders and creditsTitle, and the styled one for the closing artwork and the section gap, as the pins above. */
-const FACED_PINS = { styled: 'a2fb4aaea533492b', editable: 'b3e8546d42f57311' };
+const FACED_PINS = { styled: 'be6cf4787437cd55', editable: '7341ede17cfd516b' };
 
 test('#1969, #1965: a styled or editable roll whose design ships a face builds as pinned, with its second measure', () => {
   for (const k of ['styled', 'editable']) {

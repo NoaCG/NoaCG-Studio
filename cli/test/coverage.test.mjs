@@ -26,7 +26,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
-import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
+import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
@@ -98,8 +98,8 @@ test('a long value is about 1.7 times its sample and ends on a whole word', () =
 });
 
 test('stress keys map by id first, then by field order, and say what they could not place', () => {
-  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'] });
-  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [] }, 'an authored package names its own fields');
+  assert.deepEqual(mapStress({ f0: 'A', f9: 'Z', logo: 'bright: x', background: 'busy: y' }, ['f0', 'f1']), { values: { f0: 'A' }, unmapped: ['f9'], homeless: [], placement: { f0: { to: 'f0', by: 'id' }, f9: { to: null, by: 'unmapped' } } });
+  assert.deepEqual(mapStress({ f0: 'A', f1: 'B' }, ['name', 'title']), { values: { name: 'A', title: 'B' }, unmapped: [], homeless: [], placement: { f0: { to: 'name', by: 'position' }, f1: { to: 'title', by: 'position' } } }, 'an authored package names its own fields');
 });
 
 test('a two-sided board is found from titles that differ by a side word', () => {
@@ -130,7 +130,7 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(plan.valueSets['long-side-1'].f2, 'Tigers', 'one side at a time');
   const names = plan.renders.map((r) => r.name);
   for (const set of Object.keys(plan.valueSets)) for (const g of plan.grounds) assert.ok(names.includes(`${set}-${g}`), `${set} on ${g}`);
-  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'out', 'out-end', 'take-2']);
+  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'update-f1', 'update-f3', 'out', 'out-end', 'take-2']);
   const take = plan.renders.find((r) => r.name === 'take');
   assert.deepEqual(take.offsets, [...STRIP_MS, LATER_MS], 'the entrance strip, settled, and a frame after time has passed');
   assert.deepEqual(plan.renders.find((r) => r.name === 'event-final').ops, [{ kind: 'event', event: 'final' }]);
@@ -139,7 +139,7 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(frameFile(take, 20, 'jpg'), 'take-00020ms.jpg');
   assert.equal(frameFile(plan.renders[0], 1500, 'jpg'), 'sample-video.jpg');
   const ownState = plan.renders.slice(15).filter(settlesOwnState).map((r) => r.name);
-  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'take-2'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
+  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'update-f1', 'update-f3', 'take-2'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
 });
 
 test('the brief logo goes into the first image field it gave no picture of, or is said not drawn', () => {
@@ -150,6 +150,55 @@ test('the brief logo goes into the first image field it gave no picture of, or i
   const text = [fields[0]];
   const none = coveragePlan({ fields: text, defaults: defaultsOf(text), buttons: [], stepCount: 1, stress: { logo: 'dark: a crest' } });
   assert.match(none.notes.join(' '), /not drawn: this package has no image field/);
+});
+
+test('a stress picture goes to an image field, never a text field, when the package splits a brief field (#1435)', () => {
+  // The brief's f0 event name, f1 day and room, f2 logo; this package splits day and room in two.
+  const fields = [
+    { field: 'f0', ftype: 'textfield', title: 'Event name', value: 'Youth Summit' },
+    { field: 'f1', ftype: 'textfield', title: 'Day', value: 'Saturday' },
+    { field: 'f2', ftype: 'textfield', title: 'Room', value: 'Hall B' },
+    { field: 'f3', ftype: 'filelist', title: 'Logo', value: 'images/logo.png', extension: 'png' },
+  ];
+  const stress = { f0: 'The Annual Regional Youth Leadership Summit', f1: 'Saturday 14 June, Main Hall', f2: 'dark: a dark green leaf emblem on white' };
+  const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1, stress });
+  const long = plan.valueSets.long;
+  assert.equal(long.f3, fixtureLogo('dark'), 'the logo description reaches the image field');
+  for (const key of ['f0', 'f1', 'f2']) assert.doesNotMatch(long[key], /leaf emblem/, `no text field (${key}) gets the picture's description`);
+  assert.deepEqual([long.f0, long.f1], [stress.f0, stress.f1], 'text values keep their place');
+  // With no image field, the picture is left out and the output says so.
+  const text = fields.slice(0, 3);
+  const none = coveragePlan({ fields: text, defaults: defaultsOf(text), buttons: [], stepCount: 1, stress });
+  for (const key of ['f0', 'f1', 'f2']) assert.doesNotMatch(none.valueSets.long[key], /leaf emblem/);
+  assert.match(none.notes.join(' '), /no image field free.*f2/);
+  // A file field for video never takes a picture.
+  const clip = [...text, { field: 'f3', ftype: 'filelist', title: 'Clip', value: 'v.mp4', extension: 'mp4' }];
+  assert.equal(coveragePlan({ fields: clip, defaults: defaultsOf(clip), buttons: [], stepCount: 1, stress }).valueSets.long.f3, 'v.mp4');
+  // Nor the brief's logo, once a moved picture has taken the picture field.
+  const both = [...fields, clip[3]].map((f, i) => (i === 4 ? { ...f, field: 'f4' } : f));
+  assert.equal(coveragePlan({ fields: both, defaults: defaultsOf(both), buttons: [], stepCount: 1, stress: { ...stress, logo: 'bright: a crest' } }).valueSets.long.f4, 'v.mp4');
+  // Several pictures fill the free image fields in their brief order; one already on an image field stays.
+  assert.deepEqual(mapStress({ f0: 'A', f1: 'dark: x', f2: 'bright: y' }, ['f0', 'day', 'room', 'logo', 'badge'], ['logo', 'badge']).values, { f0: 'A', logo: 'dark: x', badge: 'bright: y' });
+  assert.deepEqual(mapStress({ f0: 'dark: x', f1: 'bright: y' }, ['name', 'logo', 'badge'], ['logo', 'badge']).values, { logo: 'bright: y', badge: 'dark: x' });
+});
+
+test('the plan says where each stress value went, as the long frames show it (#3573)', () => {
+  // A video file field never takes a picture: the picture goes past it to the crest.
+  const media = [
+    { field: 'name', ftype: 'textfield', title: 'Name', value: 'Sam' },
+    { field: 'clip', ftype: 'filelist', title: 'Clip', value: 'v.mp4', extension: 'mp4' },
+    { field: 'crest', ftype: 'filelist', title: 'Crest', value: 'c.png', extension: 'png' },
+  ];
+  const moved = coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { clip: 'dark: a leaf', f0: 'Long name', f9: 'x', logo: 'bright: star', background: 'busy: crowd' } });
+  assert.deepEqual(moved.placement, { clip: { to: 'crest', by: 'picture' }, f0: { to: 'name', by: 'position' }, f9: { to: null, by: 'unmapped' }, logo: { to: null, by: 'no image field' } });
+  assert.equal(moved.valueSets.long.crest, fixtureLogo('dark'));
+  assert.equal(moved.valueSets.long.clip, 'v.mp4');
+  // A hidden field counts in `fN` positions: f0 is the hidden id, f1 the name.
+  const hidden = [{ field: 'id', ftype: 'hidden', title: 'Id', value: 'x' }, ...media.slice(0, 1), media[2]];
+  const counted = coveragePlan({ fields: hidden, defaults: defaultsOf(hidden), buttons: [], stepCount: 1, stress: { f0: 'A', f1: 'B', crest: 'not a picture', logo: 'a star' } });
+  assert.deepEqual(counted.placement, { f0: { to: 'id', by: 'position' }, f1: { to: 'name', by: 'position' }, crest: { to: null, by: 'not a picture' }, logo: { to: null, by: 'not a picture' } });
+  assert.deepEqual([counted.valueSets.long.id, counted.valueSets.long.name], ['A', 'B']);
+  assert.deepEqual(coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { logo: 'bright: star' } }).placement, { logo: { to: 'crest', by: 'logo' } });
 });
 
 test('an image field with no picture of its own shows the test picture in the long frames (#769)', () => {
@@ -195,6 +244,51 @@ test('a list is shot at its most items too, a decimal leader first (#1251)', () 
   assert.equal(fullest('a\nb\nc\nd\ne'), null);
   const single = [{ field: 'f0', ftype: 'textarea', title: 'Body', value: 'A paragraph of body text' }];
   assert.ok(!('most' in coveragePlan({ fields: single, defaults: defaultsOf(single), buttons: [], stepCount: 1 }).valueSets));
+});
+
+test('an update is shot for each list and number the operator fills, not only the first text (#3582)', () => {
+  // A poll's live values are its options' numbers, and a scoreboard's are its scores: coverage
+  // updated only the first text, so the values that change on air were never shot changing.
+  const poll = [
+    { field: 'f0', ftype: 'textfield', title: 'Question', value: 'How do you watch?' },
+    { field: 'f1', ftype: 'textarea', title: 'Options', value: 'Live on TV | 41\nStreaming | 35\nOn demand | 24' },
+    { field: 'f2', ftype: 'number', title: 'Votes', value: '1840' },
+    { field: 'f3', ftype: 'textarea', title: 'Note', value: 'One paragraph only' },
+  ];
+  const plan = coveragePlan({ fields: poll, defaults: defaultsOf(poll), buttons: [], stepCount: 1 });
+  const updates = plan.renders.filter((r) => r.name.startsWith('update'));
+  assert.deepEqual(updates.map((r) => r.name), ['update', 'update-f1', 'update-f2'], 'a one-line text box is no list');
+  const by = (name) => updates.find((r) => r.name === name);
+  assert.deepEqual(by('update').ops, [{ kind: 'set', key: 'f0', value: plan.valueSets.long.f0 }], 'the first text as before');
+  assert.deepEqual(by('update-f1').ops, [{ kind: 'set', key: 'f1', value: 'Live on TV | 24\nStreaming | 41\nOn demand | 35' }], 'the numbers move a line, so every bar moves and the lead changes');
+  assert.deepEqual(by('update-f2').ops, [{ kind: 'set', key: 'f2', value: '1841' }]);
+  for (const r of updates) {
+    assert.equal(r.values, 'sample');
+    assert.deepEqual(r.offsets, [...STRIP_MS], 'each update is the same strip as the first');
+    assert.ok(settlesOwnState(r), 'and keeps its settled state as a full frame');
+  }
+  assert.match(by('update-f1').state, /Options/);
+  // A list without numbers (a ticker) goes to its long lines; an empty number gets its first value.
+  const ticker = [{ field: 'f0', ftype: 'textarea', title: 'Items', value: 'Roads closed\nTrains late' }, { field: 'f1', ftype: 'number', title: 'Score', value: '' }];
+  const t = coveragePlan({ fields: ticker, defaults: defaultsOf(ticker), buttons: [], stepCount: 1 });
+  assert.deepEqual(t.renders.find((r) => r.name === 'update').ops, [{ kind: 'set', key: 'f0', value: t.valueSets.long.f0 }], 'the first text box is today\'s update');
+  assert.deepEqual(t.renders.find((r) => r.name === 'update-f1').ops, [{ kind: 'set', key: 'f1', value: '1' }]);
+  // A poll result whose options are its first field: the first text update grows the labels, and
+  // the options still get their numbers moved, or no frame shows the bars change.
+  const result = [{ field: 'f0', ftype: 'textarea', title: 'Options', value: 'Streaming | 78\nBroadcast | 54' }, { field: 'f1', ftype: 'textfield', title: 'Question', value: 'How?' }];
+  const r = coveragePlan({ fields: result, defaults: defaultsOf(result), buttons: [], stepCount: 1 });
+  assert.deepEqual(r.renders.filter((x) => x.name.startsWith('update')).map((x) => x.name), ['update', 'update-f0']);
+  assert.deepEqual(r.renders.find((x) => x.name === 'update-f0').ops, [{ kind: 'set', key: 'f0', value: 'Streaming | 54\nBroadcast | 78' }]);
+  assert.equal(t.renders.filter((x) => x.name.startsWith('update')).length, 2, 'a first list with no numbers is not updated twice to the same long lines');
+  // The budget: at most MAX_UPDATES update strips, the rest named in the notes.
+  const many = [{ field: 'f0', ftype: 'textfield', title: 'Title', value: 'Judges' }, ...[1, 2, 3, 4, 5].map((i) => ({ field: `f${i}`, ftype: 'number', title: `Judge ${i}`, value: String(i) }))];
+  const m = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
+  assert.deepEqual(m.renders.filter((r) => r.name.startsWith('update')).map((r) => r.name), ['update', 'update-f1', 'update-f2', 'update-f3'].slice(0, MAX_UPDATES));
+  assert.match(m.notes.join(' '), /no update shot of Judge 4, Judge 5/);
+  // A vote that shows its bars only after Next is updated there, where the bars are on air.
+  const stepped = coveragePlan({ fields: poll, defaults: defaultsOf(poll), buttons: [], stepCount: 2 });
+  assert.deepEqual(stepped.renders.find((r) => r.name === 'update-f1').ops, [{ kind: 'next' }, { kind: 'set', key: 'f1', value: 'Live on TV | 24\nStreaming | 41\nOn demand | 35' }]);
+  assert.deepEqual(stepped.renders.find((r) => r.name === 'update').ops, [{ kind: 'set', key: 'f0', value: stepped.valueSets.long.f0 }], 'the first text is updated from the Take, as before');
 });
 
 test('a reveal graphic is shot at the end of its path: long and empty values, Out from there and a second Take (#3213)', () => {

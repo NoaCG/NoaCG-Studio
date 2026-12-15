@@ -90,9 +90,9 @@ export const quizBoardType: GraphicType = {
     },
     {
       // Designed FOR this cell: no glass quiz existed. A frosted card with softly-rounded glass
-      // answer chips — sibling of lt08 Frosted Card and card09 Frost Title.
+      // answer chips — sibling of lt08 Frosted Card and card09 Glass Title.
       id: 'qz03',
-      name: 'Frost Quiz',
+      name: 'Glass Quiz',
       description: 'A frosted quiz card with softly-rounded answer chips led by accent letter blocks.',
       styleTag: 'glass',
       palette: paletteById('frost'),

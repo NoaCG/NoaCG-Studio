@@ -420,6 +420,24 @@ test('a step URL is NAMED, so it survives a reload and an extra step cannot shif
   await expect(counter(page)).toHaveCount(0);
 });
 
+test('a cold open on a step URL never paints Entry first', async ({ page }) => {
+  // The open seeds its step from the route. Seeded after paint, Entry showed for a frame before
+  // the named step, which reads as a glitch on a newcomer's first screen (issue #782).
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    const w = window as unknown as { __entryPainted: boolean };
+    w.__entryPainted = false;
+    const look = () => {
+      if (document.querySelector('[data-entry="template"]')) w.__entryPainted = true;
+      if (!document.querySelector('[data-testid="wz-stepcount"]')) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.goto('/app#/new/step/style');
+  await expect(counter(page)).toHaveText(/Step\s*4\s*\/\s*6/);
+  expect(await page.evaluate(() => (window as unknown as { __entryPainted: boolean }).__entryPainted)).toBe(false);
+});
+
 // ── WHAT THE SHELL DOES TODAY, PINNED BEFORE IT IS TAKEN APART ──────────────────────────────
 // docs/work-specs/wizard-structure/spec.md section 5.3: the walk's lifecycle and the deep link
 // move into their own modules in later phases, and each journey below is today's behaviour, so
@@ -504,7 +522,7 @@ test('a design picked again on Browse asks the steps question again', async ({ p
   await steps.uncheck();
 
   await page.locator('.wz-dot', { hasText: 'Browse' }).click();
-  await pickDesign(page, 'Frost Checklist');
+  await pickDesign(page, 'Glass Checklist');
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next →' }).click();
   await expect(steps).toBeChecked();
 });

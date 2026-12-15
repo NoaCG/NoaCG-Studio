@@ -374,6 +374,9 @@ export interface SvgPollDraft {
   badge: string;
   /** A POLL RESULT (TL5): the figures show from the take. Absent or false: a live vote. */
   figures?: boolean;
+  /** Candidate id of the drawn RING (a pie or a donut) the shares are painted into (#2344).
+   *  Absent on a board without one, so it builds what it built before. */
+  ring?: string;
 }
 
 /** One option row of a poll board, as the step holds it. Every member may be empty: a board with
@@ -1125,6 +1128,7 @@ function pollBindingGaps(poll: SvgPollDraft): string[] {
     poll.question,
     poll.total,
     poll.badge,
+    poll.ring,
     ...poll.rows.flatMap((r) => [r.label, r.bar, r.value, r.winner, r.count]),
   ].filter(Boolean);
   if (new Set(picked).size !== picked.length) gaps.push('one layer is picked for two things');
@@ -1498,6 +1502,7 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       })),
       total: behaviour.total || undefined,
       badge: behaviour.badge || undefined,
+      ...(behaviour.ring ? { ring: behaviour.ring } : {}),
       ...(behaviour.figures ? { options: { figures: true } } : {}),
     };
   }
@@ -1730,6 +1735,7 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
       options: {},
     };
   }
+  const ring = one(best.layers, 'ring');
   return {
     kind: 'poll',
     question: one(best.layers, 'question'),
@@ -1743,6 +1749,8 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
     })),
     total: one(best.layers, 'total'),
     badge: one(best.layers, 'badge'),
+    // Only where a ring is drawn, so a board without one proposes exactly what it did.
+    ...(ring ? { ring } : {}),
   };
 }
 

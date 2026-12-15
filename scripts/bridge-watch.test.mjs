@@ -187,16 +187,34 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
       // Web Locks: one holder per key, the next asker's when it lets go.
       const queue = browser.locks.get(key) ?? [];
       browser.locks.set(key, queue);
-      const lead = { on: false, held: () => lead.on, waiting: async () => queue.length > 1 && queue[0] === lead, release: () => {
+      // Knocks (#3532), as webLockLead.ts: heard by the holder at once, by a waiting tab on its grant.
+      const on = (l) => {
+        l.on = true;
+        if (l.knocked) {
+          l.knocked = false;
+          for (const run of l.runs) run();
+        }
+      };
+      const lead = { on: false, knocked: false, runs: [], held: () => lead.on, waiting: async () => queue.length > 1 && queue[0] === lead, release: () => {
         const at = queue.indexOf(lead);
         if (at >= 0) queue.splice(at, 1);
         lead.on = false;
-        if (queue[0]) queue[0].on = true;
-      } };
+        if (queue[0] && !queue[0].on) on(queue[0]);
+      },
+      knock: () => {
+        if (lead.on || !queue.includes(lead)) return;
+        browser.knocks = (browser.knocks ?? 0) + 1;
+        for (const other of [...queue]) {
+          if (other === lead) continue;
+          if (other.on) for (const run of other.runs) run();
+          else other.knocked = true;
+        }
+      },
+      onKnock: (run) => lead.runs.push(run) };
       queue.push(lead);
       // A real browser grants a lock on a later task, never inside the request.
       const grant = () => {
-        if (queue[0] === lead) lead.on = true;
+        if (queue[0] === lead && !lead.on) on(lead);
       };
       if (asyncLocks) setImmediate(grant);
       else grant();
@@ -1531,6 +1549,55 @@ test('a lead that went out of view before another tab opened hands the reload to
   await d.readSlot();
   assert.equal(c.calls.filter((x) => x === 'reload').length, 1, 'the lead in view still reloads');
   assert.equal(d.calls.filter((x) => x === 'reload').length, 0);
+});
+
+test('a lead long out of view hands the reload to a tab that opens in view at once, without waiting for its slowed reading (#3532)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  a.hide();
+  // A reads no more (its timers run once a minute). B opens in view and knocks.
+  const b = await reopened(browser, server);
+  for (const t of [a, b]) t.answer({ state: 'server', detail: 'CasparCG did not answer' });
+  await settle();
+  server.layer = EMPTY;
+  b.answer(OK);
+  await settle();
+  assert.equal(b.calls.filter((c) => c === 'reload').length, 1, 'the tab in view reloads');
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 0);
+  // A lead in view keeps it, however often a waiting tab knocks.
+  const browser2 = newBrowser();
+  const s2 = { layer: ourPage };
+  (await loadedRig({ browser: browser2, server: s2 })).watch.stop();
+  const c = await reopened(browser2, s2);
+  const d = await reopened(browser2, s2);
+  for (let i = 0; i < 3; i += 1) await d.readSlot();
+  assert.ok(browser2.knocks >= 1, 'the tab in view knocked');
+  await restartServer(c);
+  assert.equal(c.calls.filter((x) => x === 'reload').length, 1, 'the lead in view still reloads');
+  assert.equal(d.calls.filter((x) => x === 'reload').length, 0);
+});
+
+test('a tab out of view, or not armed for the Load, never knocks (#3532)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  // Opened in the background: it waits, and says nothing.
+  const b = rig({ items: [], browser, server });
+  b.hide();
+  b.update();
+  b.answer(OK);
+  await settle();
+  await b.readSlot();
+  assert.equal(browser.knocks ?? 0, 0);
+  // Never armed (another browser's production): it holds no lock and knocks for none.
+  const other = newBrowser();
+  const c = await reopened(other, { layer: ourPage });
+  assert.equal(other.locks.get('noacg-caspar-reload show-1')?.length ?? 0, 0);
+  assert.equal(other.knocks ?? 0, 0);
+  for (const t of [a, b, c]) t.watch.stop();
 });
 
 test('the three tries are the browser\'s: a tab taking the lead over goes on from them', async () => {

@@ -23,7 +23,7 @@
 // reads the shared engine's own numbers and repaints on its paint hook; only the held mark is a
 // state, because it is one - the operator pressed Pause.
 
-import { countdownType } from '../types/clocks';
+import { countdownType, minuteGroups } from '../types/clocks';
 import type { TypeBranch, TypeGroup, TypeMachine } from '../types/graphicType';
 import type { BehaviourRecipe, RecipeContext } from './recipe';
 import { rolesOf, withRepaint } from './recipe';
@@ -75,9 +75,14 @@ function countdownMachine(ctx: RecipeContext): TypeMachine {
             },
           ],
         },
+        // +1 min / -1 min (#3443): the catalog clocks' own one-state groups, so a press moves the
+        // time left and never restarts the count. ARMED, the press does nothing (the engine's
+        // `addClockTime` has no count to move): the board shows the length, and Start counts the
+        // length the field says, so the field stays the one place that sets what Start begins.
+        ...minuteGroups(),
       ],
     },
-    ['resumeClock', 'pauseClock', 'noacgClockReset'],
+    ['resumeClock', 'pauseClock', 'noacgClockReset', 'addClockMinute', 'removeClockMinute'],
   );
 }
 
@@ -103,6 +108,8 @@ export const countdownRecipe: BehaviourRecipe = {
     // Destructive: it throws away a count that is on air, with no confirmation dialog anywhere
     // in this product - a danger control is how the surveyed tools guard exactly that.
     { event: RESET_EVENT, label: 'Reset', section: 'Clock', order: 3, destructive: true },
+    { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 4 },
+    { event: 'addMinute', label: '+1 min', section: 'Clock', order: 5 },
   ],
   paint: () => [
     { gauge: 'bar', from: 'clock:fraction' },

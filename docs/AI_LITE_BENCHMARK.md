@@ -777,7 +777,7 @@ through `update()`, and reads the painted result back - the field-coverage techn
 | lt25 Masthead | high | 47 | uppercase | 4.8px |
 | lt05 Angle Slab | **medium** | **55** | none | normal |
 | lt02 Underline | high | 58 | uppercase | 0.92px |
-| lt15 Frost Strap | **medium** | **66** | none | normal |
+| lt15 Glass Strap | **medium** | **66** | none | normal |
 
 *(The first pass bisected the frozen bank's longest role and reported exactly 48 for three
 designs - the probe's length, not a measurement. The probe is now longer than any design can

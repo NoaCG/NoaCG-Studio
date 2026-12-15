@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
 import { editorPreview, mountWorkingDocument, updateWorkingDocument } from './_frame';
-import { boxGrow, boxGrows, dropSvg as dropSvg2, intoProduction, untickTextRow, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
+import { boxGrow, boxGrows, offeredModes, dropSvg as dropSvg2, intoProduction, untickTextRow, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 
 // The SVG import road, door to export (docs/SVG_IMPORT_PLAN.md P1): a layered
 // Illustrator-shaped SVG dropped on the Import door becomes a playable template whose text
@@ -1675,6 +1675,29 @@ test('svg import: two boxes in one graphic grow differently', async ({ page }) =
   expect(grown.longAnswer.pill.w).toBeGreaterThan(grown.rest.pill.w + 8);
   expect(Math.abs(grown.longAnswer.pill.h - grown.rest.pill.h)).toBeLessThan(2);
   expect(Math.abs(grown.longAnswer.board.h - grown.rest.board.h)).toBeLessThan(2);
+});
+
+// A BAND AS WIDE AS THE FRAME CANNOT GET WIDER ON AIR (issue #778: the corpus ticker and sponsor
+// strap). Widening it moves nothing the audience sees, so a new user offered "gets wider" picks a
+// dead end. The narrower panel beside it is the control case: its offer and default stay as they
+// were.
+const BAND_AND_PANEL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <rect id="Panel" x="120" y="120" width="760" height="120" fill="#0d1017"/>
+  <text id="Name" x="150" y="196" font-size="44" fill="#ffffff">Anna Virtanen</text>
+  <rect id="Band" x="0" y="960" width="1920" height="88" fill="#0d1017"/>
+  <text id="Sponsor" x="80" y="1016" font-size="32" fill="#ffffff">Supported by the city library</text>
+</svg>`;
+
+test('svg import: a band as wide as the frame is not offered "gets wider"', async ({ page }) => {
+  await dropSvgMarkup(page, BAND_AND_PANEL_SVG, 'band-and-panel.svg');
+  await page.locator('.wz-next').click();
+  await expect(boxGrows(page)).toHaveCount(2);
+  // The panel: every rung, and the measured default it always had.
+  expect(await offeredModes(boxGrow(page, 0))).toEqual(['grow-x', 'grow-xy', 'grow-y', 'shrink']);
+  await expect(boxGrow(page, 0)).toHaveValue('grow-xy');
+  // The band: only the rungs that can still show, and not defaulted to widening.
+  expect(await offeredModes(boxGrow(page, 1))).toEqual(['grow-y', 'shrink']);
+  await expect(boxGrow(page, 1)).toHaveValue('shrink');
 });
 
 // ── HOW FAR A BOX MAY GET, AND THE VALUES THE LINE CANNOT REACH ───────────────────────────
@@ -3367,7 +3390,6 @@ async function expectNoOldEditorDoor(page: Page) {
   await expect(page.getByRole('button', { name: 'Create project', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('wz-finish-editor')).toHaveCount(0);
   await expect(page.locator('[data-entry="blank"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Open as code/ })).toHaveCount(0);
   await expect(page.locator('.wz-modal a[href*="#/graphic"], .wz-modal a[href$="#/editor"]')).toHaveCount(0);
 }
 
@@ -3445,7 +3467,7 @@ test('wizard exits: a finished template file on the Import card walks to Finish'
   await expectNoOldEditorDoor(page);
 });
 
-test('wizard exits: "Open as code" on the AI card goes to Finish in the default studio', async ({ page }) => {
+test('wizard exits: "Use it unchanged" on the AI card goes to Finish in the default studio', async ({ page }) => {
   // The no-AI open goes to Finish: the file takes the Import card's road to the same doors.
   await page.goto('/app');
   await expect(page.locator('.wz-modal')).toBeVisible();
@@ -3455,7 +3477,7 @@ test('wizard exits: "Open as code" on the AI card goes to Finish in the default 
   // No format metadata in the file, so the card asks for the project format first.
   await expect(page.getByTestId('import-format-detection')).toContainText('uncertain');
   await page.getByTestId('confirm-import-format').click();
-  await page.getByRole('button', { name: /Open as code \(no AI\)/ }).click();
+  await page.getByRole('button', { name: /Use it unchanged \(no AI\)/ }).click();
   await expect(page.getByTestId('wz-finish-name')).toBeVisible();
   await expect(page.getByTestId('wz-finish-production-go')).toBeVisible();
   await expect(page.getByTestId('wz-finish-name')).toHaveAttribute('placeholder', 'Plain Bug');

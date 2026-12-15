@@ -2,6 +2,7 @@
 // guards: src/control/resultStaging.ts
 // guards: src/model/resultCues.ts
 // guards: src/model/teamShowMerge.ts
+// guards: src/model/quizCues.ts
 //
 // RESULTS TO THE RUNDOWN (docs/work-specs/interaction/spec.md AC-9; the Rules S1 to S16 in its
 // phase 3 notes), in Node. The planner and the staging function run against a fake store that
@@ -11,7 +12,12 @@
 // cue or a graphic without the fields gets a new cue with a note; nothing is picked without a
 // choice; Change then a pick moves the result to a new cue; Stop finalises only an existing cue
 // and never adds one; staging writes only the result fields; a refused write says so; a team merge
-// keeps both questions' links; and the staging module imports nothing that can send to an output.
+// keeps both questions' links; the graphic's Language choice writes its <html lang> and nothing
+// else (#3489); a rating fills its Average, its board takes only ratings and is remembered apart
+// from the vote's (audience-question-types AC-2, D6); a quiz's answer reaches its cue only once its
+// closed count is revealed, read from the record written, and is scrubbed off every cue of a quiz
+// not revealed (AC-3, AC-4); and the staging module imports nothing that
+// can send to an output.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -19,9 +25,9 @@ import test from 'node:test';
 import './lib/tsResolve.mjs';
 
 const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
-const { pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
+const { fitsVote, isRatingRound, pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
-const { graphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
+const { GRAPHIC_LANGUAGES, graphicLanguage, languageChoice, setGraphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
 const graphic = (id, name, fields) => ({ id, name, type: 'x', savedAt: '', template: { name, fields } });
@@ -38,12 +44,12 @@ function store(initial) {
   let n = 0;
   s.stage = (showId, questionId, opts) => {
     const show = structuredClone(s.record);
-    const takes = (fields) => opts.valuesFor(fields) !== null;
-    const plan = planResultCue(show, questionId, takes, opts.chosen);
+    const takes = (fields) => opts.valuesFor(fields, undefined, show) !== null;
+    const plan = planResultCue(show, questionId, takes, opts.chosen, opts.target);
     if (plan.kind === 'choose' || (opts.closeOnly && plan.kind !== 'update')) return { shows: [s.record], error: null, outcome: () => ({ plan, cueId: null }) };
     if (s.refuse) return { shows: [s.record], error: s.refuse, outcome: () => ({ plan: null, cueId: null }) };
     const g = show.graphics.find((x) => x.id === plan.graphicId);
-    const values = opts.valuesFor(g.template.fields, g.template.html);
+    const values = opts.valuesFor(g.template.fields, g.template.html, show);
     let cue = plan.kind === 'update' ? show.cues.find((c) => c.id === plan.cueId) : undefined;
     if (!cue && opts.adopt) cue = show.cues.find((c) => c.id === opts.adopt);
     if (opts.adopt && cue?.id !== opts.adopt) show.cues = show.cues.filter((c) => c.id !== opts.adopt);
@@ -53,7 +59,7 @@ function store(initial) {
       show.cues.push(cue);
     }
     show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
-    if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show.resultTarget = opts.chosen;
+    if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show[opts.target ?? 'resultTarget'] = opts.chosen;
     s.record = show;
     s.writes++;
     const id = cue.id;
@@ -69,10 +75,10 @@ const press = (s, input = {}) =>
 test('the field contract: Question and Options by title, the last match wins, a strap is not a board', () => {
   assert.equal(pollFieldMap(strap.template.fields), null);
   const map = pollFieldMap([f('f0', 'Question'), f('f1', 'Options'), f('f9', 'Question'), f('f2', 'Vote count'), f('f3', 'Vote status'), f('f4', 'Live figures')]);
-  assert.deepEqual(map, { question: 'f9', options: 'f1', count: 'f2', status: 'f3', live: 'f4' });
+  assert.deepEqual(map, { question: 'f9', options: 'f1', count: 'f2', status: 'f3', live: 'f4', average: null, correct: null, right: null });
   const v = tallyValues(round, tally(3, 1), map, true, true);
   assert.deepEqual(v, { f9: 'Who wins?', f1: 'Home | 3\nAway | 1', f2: '4 votes · voting closed', f3: 'closed', f4: 'live' });
-  assert.deepEqual(RESULT_BOARDS.map((b) => b.id), ['pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14']);
+  assert.deepEqual(RESULT_BOARDS.map((b) => b.id), ['pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15', 'pl16', 'pl17', 'pl18']);
 });
 
 test('the count line is worded in the graphic\u2019s language, its number grouped that way (#3419)', () => {
@@ -182,7 +188,7 @@ test('a deleted cue or a graphic without the fields gets a new cue with a note (
 });
 
 test('Change then a pick moves the result to a new cue; the old one stays (S16)', async () => {
-  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote')], cues: [], resultTarget: 'g-a' });
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   const first = await press(s);
   const moved = await press(s, { chosen: 'g-b' });
   assert.equal(moved.kind, 'added');
@@ -277,7 +283,7 @@ test('the note reports what the stored write did, not this tab’s guess (S4, S1
 });
 
 test('a pick is remembered even when it lands on the cue already there; an unused seeded cue goes (S5, S16)', async () => {
-  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote')], cues: [], resultTarget: 'g-a' });
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   await press(s);
   delete s.record.resultTarget;
   const same = await press(s, { chosen: 'g-a' });
@@ -331,12 +337,12 @@ test('a stored pass with nowhere to write is reported as such, never as the tab�
 });
 
 test('the button names where this question\u2019s press would write: its cue first, then the remembered graphic', () => {
-  const show = { id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote'), strap], cues: [{ id: 'c1', sourceId: 'g-a', label: 'Vote', values: {} }], resultTarget: 'g-b', resultCues: { q1: 'c1' } };
+  const show = { id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote'), strap], cues: [{ id: 'c1', sourceId: 'g-a', label: 'Vote', values: {} }], resultTarget: 'g-b', resultCues: { q1: 'c1' } };
   assert.equal(resultDestinationOf(show, 'q1').name, 'House Vote');
-  assert.equal(resultDestinationOf(show, 'q2').name, 'Volt Vote');
+  assert.equal(resultDestinationOf(show, 'q2').name, 'Sport Vote');
   assert.equal(resultDestinationOf({ ...show, resultTarget: undefined }, 'q2'), null);
   // A cue whose graphic lost its fields: the next press adds on the remembered graphic, so that is named.
-  assert.equal(resultDestinationOf({ ...show, cues: [{ id: 'c1', sourceId: 'g-strap', label: 'x', values: {} }] }, 'q1').name, 'Volt Vote');
+  assert.equal(resultDestinationOf({ ...show, cues: [{ id: 'c1', sourceId: 'g-strap', label: 'x', values: {} }] }, 'q1').name, 'Sport Vote');
 });
 
 test('the closing sweep finds every closed poll round whose cue still says open, whatever closed it (S26)', () => {
@@ -410,4 +416,219 @@ test('#3422: the operator press hands the stored-link reader to the write; the c
     { closeOnly: false, joinLink: 'function' },
     { closeOnly: true, joinLink: 'undefined' },
   ]);
+});
+
+test("a graphic's Language choice writes its <html lang> and nothing else (#3489)", () => {
+  // The choices: English first, then every language the count line has words for.
+  assert.equal(GRAPHIC_LANGUAGES[0].code, 'en');
+  for (const { code } of GRAPHIC_LANGUAGES.slice(1)) assert.notEqual(voteCountLine(2, code, 'open'), '2 votes · voting open', code);
+  assert.ok(GRAPHIC_LANGUAGES.some((l) => l.code === 'fi' && l.name === 'Suomi'));
+
+  const doc = '<!DOCTYPE html>\n<!-- <html lang="de"> -->\n<html lang="en">\n<head><meta lang="en"></head><body lang="en"><p>lang="en"</p></body>\n</html>';
+  const fi = setGraphicLanguage(doc, 'fi');
+  assert.equal(fi, doc.replace('<html lang="en">', '<html lang="fi">'));
+  assert.equal(graphicLanguage(fi), 'fi');
+  assert.equal(voteCountLine(1096, graphicLanguage(fi), 'open'), `${new Intl.NumberFormat('fi').format(1096)} ääntä · äänestys auki`);
+  // Back to English is the document it started as.
+  assert.equal(setGraphicLanguage(fi, 'en'), doc);
+  // Other quotings and spacing: only the value changes; a root with no lang gains one.
+  assert.equal(setGraphicLanguage("<html class='x' lang='en-GB' dir=ltr>", 'sv'), '<html class=\'x\' lang="sv" dir=ltr>');
+  assert.equal(setGraphicLanguage('<html LANG=en>', 'de'), '<html lang="de">');
+  assert.equal(setGraphicLanguage('<html data-lang="x" xml:lang="y" class="a">', 'fi'), '<html lang="fi" data-lang="x" xml:lang="y" class="a">');
+  // No root tag: nothing to write, and the choice is not offered.
+  assert.equal(setGraphicLanguage('<div lang="en"></div>', 'fi'), '<div lang="en"></div>');
+  assert.equal(languageChoice('<div></div>'), null);
+  // What the choice shows: none or English is English, a region is its language, an unlisted one
+  // is shown as written.
+  assert.equal(languageChoice('<html>'), 'en');
+  assert.equal(languageChoice('<html lang="en-US">'), 'en');
+  assert.equal(languageChoice('<html lang="fi-FI">'), 'fi');
+  assert.equal(languageChoice('<html lang="nn">'), 'nb');
+  assert.equal(languageChoice('<html lang="ja">'), 'ja');
+});
+
+// A RATING (docs/work-specs/audience-question-types/spec.md, AC-2, D2, D5, D6): a vote over numbered
+// options, its average in the field titled Average, its board taking only ratings and remembered
+// apart from the vote's.
+const ratingRound = { question: 'How was the show?', options: ['1 · Poor', '2', '3', '4', '5 · Great'] };
+const rated = (counts) => ({ counts, total: counts.reduce((a, b) => a + b, 0) });
+const ratingBoard = (id, name = 'Rating Lower') => graphic(id, name, [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count'), f('f3', 'Vote badge'), f('f5', 'Average'), f('f6', 'Average label')]);
+
+test('a rating fills its Average to one decimal, empty before any vote; a vote has none (AC-2, D2)', () => {
+  const map = pollFieldMap(ratingBoard('g').template.fields);
+  assert.equal(map.average, 'f5');
+  const v = tallyValues(ratingRound, rated([1, 0, 2, 4, 3]), map, false, false);
+  assert.equal(v.f1, '1 · Poor | 1\n2 | 0\n3 | 2\n4 | 4\n5 · Great | 3');
+  assert.equal(v.f5, '3.8'); // (1 + 6 + 16 + 15) / 10
+  assert.equal(v.f6, undefined, 'the word for the average is the graphic\u2019s own');
+  // Before Go live the scale is at 0 and the average says nothing.
+  const before = tallyValues(ratingRound, rated([0, 0, 0, 0, 0]), map, false, false, true);
+  assert.equal(before.f1, '1 · Poor | 0\n2 | 0\n3 | 0\n4 | 0\n5 · Great | 0');
+  assert.equal(before.f2, '0 votes');
+  assert.equal(before.f5, '');
+  assert.equal(isRatingRound(ratingRound), true);
+  assert.equal(isRatingRound(round), false);
+});
+
+test('a rating board takes only a rating; any vote board takes a rating too (D6)', async () => {
+  const ratingMap = pollFieldMap(ratingBoard('g').template.fields);
+  const voteMap = pollFieldMap(board('g').template.fields);
+  assert.equal(fitsVote(ratingMap, 'rating'), true);
+  assert.equal(fitsVote(ratingMap, 'choice'), false);
+  assert.equal(fitsVote(voteMap, 'rating'), true);
+  assert.equal(fitsVote(voteMap, 'choice'), true);
+  const show = { id: 's', graphics: [board('g-vote'), ratingBoard('g-rate')], cues: [] };
+  assert.deepEqual(resultDestinations(show).map((d) => d.graphicId), ['g-vote']);
+  assert.deepEqual(resultDestinations(show, 'rating').map((d) => d.graphicId), ['g-vote', 'g-rate']);
+  // A Multiple choice question picked onto the rating board is refused: the operator chooses again.
+  const s = store(show);
+  const refused = await press(s, { chosen: 'g-rate' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.choose, true);
+  assert.equal(s.writes, 0);
+});
+
+test('a rating and a vote each remember their own board, never the other one\u2019s (D6)', async () => {
+  const s = store({ id: 's', graphics: [board('g-vote'), ratingBoard('g-rate')], cues: [] });
+  const vote = await press(s, { chosen: 'g-vote' });
+  assert.equal(vote.ok, true);
+  assert.equal(s.record.resultTarget, 'g-vote');
+  // The rating's first press asks: the vote's board is not the rating's remembered one.
+  const asks = await press(s, { questionId: 'q2', round: ratingRound, tally: rated([0, 1, 0, 0, 2]) });
+  assert.equal(asks.ok, false);
+  assert.equal(asks.choose, true);
+  const rating = await press(s, { questionId: 'q2', round: ratingRound, tally: rated([0, 1, 0, 0, 2]), chosen: 'g-rate' });
+  assert.equal(rating.ok, true);
+  assert.equal(s.record.ratingTarget, 'g-rate');
+  assert.equal(s.record.resultTarget, 'g-vote');
+  assert.equal(s.record.cues.find((c) => c.id === rating.cueId).values.f5, '4.0'); // (2 + 10) / 3, one decimal kept
+  // Each remembered target names its own board; the button never names the other's.
+  assert.equal(rememberedResultTarget(s.record).graphicId, 'g-vote');
+  assert.equal(rememberedResultTarget(s.record, 'rating').graphicId, 'g-rate');
+  assert.equal(resultDestinationOf(s.record, 'q3', 'rating').graphicId, 'g-rate');
+  assert.equal(resultDestinationOf(s.record, 'q3').graphicId, 'g-vote');
+  // A third question of each kind lands on its own remembered board without asking.
+  const next = await press(s, { questionId: 'q3', round: ratingRound, tally: rated([1, 0, 0, 0, 0]) });
+  assert.equal(next.ok, true);
+  assert.equal(s.record.cues.find((c) => c.id === next.cueId).sourceId, 'g-rate');
+});
+
+// ── Quiz (audience-question-types AC-3, AC-4) ───────────────────────────────────────────────────
+
+const { fitsResult, quizBoardMap, rightLine, voteKindOf } = await import('../src/control/resultStaging.ts');
+const { scrubUnrevealedQuiz } = await import('../src/model/quizCues.ts');
+
+const quizBoard = (id, name = 'Quiz Lower') => graphic(id, name, [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count'), f('f3', 'Vote badge'), f('f5', 'Correct answer'), f('f6', 'Correct')]);
+/** A catalog quiz answer board (templates/quiz): four rows, optionally an Answers shown choice. */
+const answerBoard = (id, rows = 4, shown = false) =>
+  graphic(id, 'Arena Quiz', [
+    f('f0', 'Question'),
+    ...Array.from({ length: rows }, (_, i) => f(`f${i + 1}`, `Answer ${'ABCD'[i]}`)),
+    f(`f${rows + 1}`, 'Correct answer'),
+    f(`f${rows + 2}`, 'Selected answer'),
+    f(`f${rows + 3}`, 'Audience results'),
+    ...(shown ? [f(`f${rows + 4}`, 'Answers shown')] : []),
+  ]);
+const quizRound = { id: 'r1', question: 'Largest planet?', options: ['Mars', 'Jupiter', 'Saturn', 'Venus'] };
+const quizTally = { counts: [1, 6, 2, 1], total: 10 };
+const quizQ = (extra = {}) => ({ id: 'q1', type: 'quiz', text: 'Largest planet?', options: quizRound.options, correct: 1, ...extra });
+const quizShow = (graphics, question = quizQ()) => ({ id: 's', graphics, cues: [], questions: [question] });
+const quizPress = (s, input = {}) =>
+  stageResults(s.record, { questionId: 'q1', round: quizRound, tally: quizTally, closed: true, liveFigures: false, label: 'Vote: Largest planet?', ...input }, s.deps);
+
+test('a quiz result carries no answer until its closed count is revealed, read from the record written (AC-3)', async () => {
+  const s = store(quizShow([quizBoard('g-quiz')]));
+  // Before the reveal: the counts, and empty answer fields.
+  const before = await quizPress(s, { chosen: 'g-quiz' });
+  assert.equal(before.ok, true);
+  const cue = () => s.record.cues.find((c) => c.id === before.cueId).values;
+  assert.equal(cue().f1, 'Mars | 1\nJupiter | 6\nSaturn | 2\nVenus | 1');
+  assert.equal(cue().f5, '');
+  assert.equal(cue().f6, '');
+  assert.equal(s.record.quizTarget, 'g-quiz');
+  // The caller's copy saying revealed decides nothing: the record written does.
+  const stale = { ...s.record, questions: [quizQ({ revealed: 'r1' })] };
+  await stageResults(stale, { questionId: 'q1', round: quizRound, tally: quizTally, closed: true, liveFigures: false, label: 'x' }, s.deps);
+  assert.equal(cue().f5, '');
+  // Revealed on the record: the letter and the share right. Its note says the answer is in.
+  s.record.questions = [quizQ({ revealed: 'r1' })];
+  const after = await quizPress(s);
+  assert.match(after.message, /and the answer/);
+  assert.equal(cue().f5, 'B');
+  assert.equal(cue().f6, '60% right');
+  // A reveal of another count, or of this count while it is open, writes no answer.
+  s.record.questions = [quizQ({ revealed: 'r0' })];
+  await quizPress(s);
+  assert.equal(cue().f5, '');
+  s.record.questions = [quizQ({ revealed: 'r1' })];
+  await quizPress(s, { closed: false });
+  assert.equal(cue().f5, '');
+  assert.equal(cue().f6, '');
+  // Before Go live there is no count to reveal at all.
+  await quizPress(s, { round: { question: quizRound.question, options: quizRound.options }, tally: { counts: [0, 0, 0, 0], total: 0 }, closed: false, notYet: true });
+  assert.equal(cue().f5, '');
+  assert.equal(rightLine({ counts: [0, 0], total: 0 }, 1), '');
+});
+
+test('a quiz board takes only a quiz, a catalog answer board only one whose options fit its rows (AC-4, D6)', async () => {
+  assert.equal(fitsResult(quizBoard('g').template.fields, 'quiz'), true);
+  assert.equal(fitsResult(quizBoard('g').template.fields, 'choice'), false);
+  assert.equal(fitsResult(quizBoard('g').template.fields, 'rating'), false);
+  assert.equal(fitsResult(board('g').template.fields, 'quiz'), true, 'a plain vote board shows a quiz’s counts');
+  const four = answerBoard('g').template.fields;
+  assert.equal(quizBoardMap(board('g').template.fields), null);
+  assert.equal(fitsResult(four, 'quiz', 4), true);
+  assert.equal(fitsResult(four, 'quiz', 3), false);
+  assert.equal(fitsResult(four, 'choice', 4), false);
+  assert.equal(fitsResult(answerBoard('g', 4, true).template.fields, 'quiz', 3), true);
+  assert.equal(fitsResult(answerBoard('g', 4, true).template.fields, 'quiz', 5), false);
+  // A Multiple choice question is never staged on a quiz board.
+  const s = store({ id: 's', graphics: [quizBoard('g-quiz')], cues: [], questions: [{ id: 'q1', type: 'choice', text: 'Who wins?', options: ['Home', 'Away'] }] });
+  const refused = await press(s, { chosen: 'g-quiz' });
+  assert.equal(refused.choose, true);
+  assert.equal(voteKindOf(s.record, 'q1', round), 'choice');
+  assert.equal(voteKindOf(quizShow([]), 'q1', quizRound), 'quiz');
+});
+
+test('a board press carries the figures and, on a quiz board, the answer once revealed (AC-4)', async () => {
+  const { resultFigureFields } = await import('../src/control/resultStaging.ts');
+  assert.deepEqual(resultFigureFields(board('g').template.fields), ['f1', 'f2']);
+  assert.deepEqual(resultFigureFields(quizBoard('g').template.fields), ['f1', 'f2', 'f5', 'f6']);
+  // A catalog answer board: the answer key and the audience shares ride Continue and its events.
+  assert.deepEqual(resultFigureFields(answerBoard('g').template.fields), ['f5', 'f7']);
+  assert.deepEqual(resultFigureFields(strap.template.fields), []);
+});
+
+test('a catalog quiz board takes the question, its rows, the audience shares and the letter only after the reveal (AC-4)', async () => {
+  const s = store(quizShow([answerBoard('g-qz', 4, true)], quizQ({ options: ['Mars', 'Jupiter', 'Saturn'] })));
+  const three = { ...quizRound, options: ['Mars', 'Jupiter', 'Saturn'] };
+  const first = await quizPress(s, { chosen: 'g-qz', round: three, tally: { counts: [1, 6, 3], total: 10 } });
+  assert.equal(first.ok, true);
+  const values = s.record.cues.find((c) => c.id === first.cueId).values;
+  assert.deepEqual(values, { f0: 'Largest planet?', f1: 'Mars', f2: 'Jupiter', f3: 'Saturn', f4: '', f8: '3', f5: '', f7: '10 | 60 | 30' });
+  s.record.questions = [quizQ({ options: ['Mars', 'Jupiter', 'Saturn'], revealed: 'r1' })];
+  await quizPress(s, { round: three, tally: { counts: [1, 6, 3], total: 10 } });
+  assert.equal(s.record.cues.find((c) => c.id === first.cueId).values.f5, 'B');
+});
+
+test('every write empties the answer from the cues of a quiz not revealed, its own and an unmapped copy (AC-3)', () => {
+  const show = {
+    graphics: [quizBoard('g-quiz'), answerBoard('g-qz'), board('g-vote')],
+    questions: [quizQ(), { id: 'q2', type: 'quiz', text: 'Revealed one', options: ['A', 'B'], correct: 0, revealed: 'r9' }],
+    resultCues: { q1: 'c1', q2: 'c2' },
+    cues: [
+      { id: 'c1', sourceId: 'g-quiz', values: { f0: 'Largest planet?', f5: 'B', f6: '60% right' } },
+      { id: 'c2', sourceId: 'g-quiz', values: { f0: 'Revealed one', f5: 'A', f6: '50% right' } },
+      // A copy of the first cue that no question maps, and a seeded catalog board holding its sample letter.
+      { id: 'c3', sourceId: 'g-qz', values: { f0: 'Largest planet?', f5: 'B' } },
+      { id: 'c4', sourceId: 'g-qz', values: { f0: 'Something else', f5: 'B' } },
+      { id: 'c5', sourceId: 'g-vote', values: { f0: 'Largest planet?' } },
+    ],
+  };
+  assert.equal(scrubUnrevealedQuiz(show), true);
+  assert.deepEqual(show.cues.find((c) => c.id === 'c1').values, { f0: 'Largest planet?', f5: '', f6: '' });
+  assert.equal(show.cues.find((c) => c.id === 'c2').values.f5, 'A', 'a revealed quiz keeps its answer');
+  assert.equal(show.cues.find((c) => c.id === 'c3').values.f5, '');
+  assert.equal(show.cues.find((c) => c.id === 'c4').values.f5, 'B', 'a cue of no quiz is left alone');
+  assert.equal(scrubUnrevealedQuiz(show), false);
 });

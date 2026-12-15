@@ -1,4 +1,4 @@
-// nm04 "Volt Nominees" - the sport nominee reveal, sibling of nm01 House Nominees. Finalists
+// nm04 "Sport Nominees" - the sport nominee reveal, sibling of nm01 House Nominees. Finalists
 // sit on hard-edged rows over a near-black gradient, and the winner does not gain an ornament:
 // its row FLIPS to the accent slab, which is the loudest thing this family can say without
 // moving anything. The shared reveal machine is untouched - suspense, won and out are the same
@@ -19,7 +19,7 @@ export const nm04: TemplateVariant = defineRevealVariant(
   {
     id: 'nm04',
     category: 'reveal',
-    name: 'Volt Nominees',
+    name: 'Sport Nominees',
     styleTag: 'sport',
     description: 'A hard-edged finalist board where the winner takes the accent slab.',
     maxLines: 2,
@@ -36,7 +36,7 @@ export const nm04: TemplateVariant = defineRevealVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Nominees',
+    name: 'Sport Nominees',
     description:
       'A sport finalist board with hard rows, a heavy category line, and an accent-filled ' +
       'winning state.',

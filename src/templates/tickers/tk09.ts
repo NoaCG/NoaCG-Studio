@@ -1,5 +1,5 @@
-// tk09 "Volt Rotator" — the SPORT ticker rotator, sibling of lt05 "Angle Slab" / lt06 "Split
-// Bar" / tk02 "Volt Rail". A hard-cornered dark rail with a forward-leaning solid-accent label
+// tk09 "Sport Rotator" — the SPORT ticker rotator, sibling of lt05 "Angle Slab" / lt06 "Split
+// Bar" / tk02 "Sport Rail". A hard-cornered dark rail with a forward-leaning solid-accent label
 // chip (the family -8° lean); the viewport holds one story at a time and the graphic's own
 // timer advances it, so an operator can pause, resume, or skip. tk02 stays the marquee.
 
@@ -17,7 +17,7 @@ export const tk09: TemplateVariant = defineTickerVariant(
   {
     id: 'tk09',
     category: 'ticker',
-    name: 'Volt Rotator',
+    name: 'Sport Rotator',
     styleTag: 'sport',
     description: 'A dark rail with a leaning accent chip, holding one story at a time — pausable on air.',
     maxLines: 2,
@@ -32,9 +32,9 @@ export const tk09: TemplateVariant = defineTickerVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Rotator',
+    name: 'Sport Rotator',
     description:
-      'The sport ticker in rotating form, sibling of lt05/lt06 and tk02 Volt Rail: a ' +
+      'The sport ticker in rotating form, sibling of lt05/lt06 and tk02 Sport Rail: a ' +
       'hard-cornered dark rail with a forward-leaning solid-accent label chip (the family -8° ' +
       'lean), holding each story in condensed caps long enough to read. The cycle is the ' +
       'graphic’s own timer, so an operator can hold it mid-story.',
@@ -42,7 +42,7 @@ export const tk09: TemplateVariant = defineTickerVariant(
   },
   (o) => ({
     // Rail = leaning accent label chip (left) + the single-item viewport (right).
-    html: `    <!-- Volt Rotator: dark rail — leaning accent label chip left, one-story window right. -->
+    html: `    <!-- Sport Rotator: dark rail — leaning accent label chip left, one-story window right. -->
     <div class="ticker-box">
       <!-- The label chip: skewed directly (no preset animates it); the span counter-skews. -->
       <div class="ticker-label"><span id="f1">${o.lines[1]?.sample || 'LIVE'}</span></div>

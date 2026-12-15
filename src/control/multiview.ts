@@ -7,7 +7,8 @@
 
 import type { ObsScene } from '../model/obsScenes';
 import type { ObsPosition } from './obsSceneRows';
-import type { ReadyTone } from './readiness';
+import type { HeldVersion, OutputReady, ReadyTone } from './readiness';
+import { sameVersion } from './payloadVersion';
 
 /** The Program card's id. Never a scene id: a scene id is a folder id, which never holds a colon. */
 export const PROGRAM_CARD = ':program';
@@ -285,4 +286,30 @@ export function poseClock(): PoseClock {
       return out;
     },
   };
+}
+
+/**
+ * Publications said to be newer than the one the tab drew (#3389): the tab reads the published
+ * output at its resolve only, so a publish made after it, by any page and an additive one included,
+ * reaches it when the live topic says the stored version moved. The topic as the tab hears it
+ * (OutputHealth `useLivePresence`): its outputs and, apart, the operator pages, which say a publish
+ * even when no output is open. Each version an entry reports (an
+ * output's READY version or the one it prepares, a page's newest known or its prepare request) that
+ * is not the one held: a higher number, or the same number of another publication. Every one, as
+ * `n:h` keys, not only the highest: numbers start again after an unpublish (#3345), so a stale entry
+ * of the old publication must not hide a later publish. The tab reads again for a key it has not
+ * read for yet.
+ */
+type TopicEntry = { ready?: Pick<OutputReady, 'v' | 'chg'>; pub?: HeldVersion; prep?: HeldVersion };
+
+export function publishedMoved(topic: { peers: readonly TopicEntry[]; operators: readonly TopicEntry[] }, held: HeldVersion | null): string[] {
+  const said = new Set<string>();
+  for (const e of [...topic.peers, ...topic.operators]) {
+    for (const v of [e.ready?.v, e.ready?.chg?.v, e.pub, e.prep]) {
+      if (!v || typeof v.n !== 'number' || typeof v.h !== 'string') continue;
+      if (held && (v.n < held.n || sameVersion(v, held))) continue;
+      said.add(`${v.n}:${v.h}`);
+    }
+  }
+  return [...said].sort();
 }

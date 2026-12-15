@@ -99,13 +99,21 @@ type Msg = { t: string; data?: Record<string, string> };
 type LiveWindow = {
   __noacgLive?: {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; is: { k: string; g?: string; d?: string }[] };
-    entry: () => { scene?: { id: string; known: boolean; obs?: string; last?: string; seen?: string[] } };
+    entry: () => { scene?: { id: string; known: boolean; obs?: string; last?: string; seen?: string[]; k?: string } };
     prepare: (prep: { id: string; n: number; h: string }) => void;
     command: (graphic: string, msg: Msg) => void;
   };
 };
 const readyOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.ready() ?? null);
-const sceneOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.entry().scene ?? null);
+/** The scene report without its scope digest, which `scopeOf` reads (#3541). */
+const sceneOf = (page: Page) =>
+  page.evaluate(() => {
+    const scene = (window as LiveWindow).__noacgLive?.entry().scene;
+    if (!scene) return null;
+    const { k: _k, ...rest } = scene;
+    return rest;
+  });
+const scopeOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.entry().scene?.k);
 const prepare = (page: Page, id: string, n: number) =>
   page.evaluate(([id, n]) => (window as LiveWindow).__noacgLive!.prepare({ id, n, h: 'same' }), [id, n] as [string, number]);
 const command = (page: Page, key: string, msg: Msg) =>
@@ -133,6 +141,8 @@ test('a scene link builds its scene alone, through a publish and a reload; the o
   expect(await built(page)).toEqual(['B1', 'B2']);
   expect((await readyOf(page))!.of).toBe(2);
   expect(await sceneOf(page)).toEqual({ id: 'scB', known: true });
+  const scopeBefore = await scopeOf(page);
+  expect(scopeBefore).toMatch(/^[0-9a-f]{13}$/);
 
   // Its own graphics take their commands; another scene's change nothing here and are never reported.
   await expect.poll(() => stateOf(page, 'B1'), { timeout: 15_000 }).toBe('in');
@@ -161,11 +171,15 @@ test('a scene link builds its scene alone, through a publish and a reload; the o
   await expect.poll(() => built(page), { timeout: 30_000 }).toEqual(['B1']);
   expect(await stateOf(page, 'B1')).toBe('in');
   await expect.poll(async () => (await readyOf(page))?.of).toBe(1);
+  // It reports the scope it now holds, so a page can tell it from one that missed the publish (#3541).
+  const scopeAfter = await scopeOf(page);
+  expect(scopeAfter).not.toBe(scopeBefore);
 
   // A reload builds the same scope again.
   await page.reload();
   await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(1);
   expect(await built(page)).toEqual(['B1']);
+  expect(await scopeOf(page)).toBe(scopeAfter);
 
   // The ordinary link of the same production builds every graphic, as before (R4).
   const ordinary = await browser.newPage();
@@ -429,4 +443,43 @@ test('a scene link reports every OBS scene it went on program in, a shared sourc
   await obs('obsSourceActiveChanged', { active: false });
   await page.waitForTimeout(6_000);
   expect(await sceneOf(page)).toEqual({ id: 'scA', known: true, obs: 'hidden', last: 'Replay', seen: ['Gameplay', 'Replay'] });
+});
+
+test('one cue in two scenes: each scene link builds it, one Take, update and Out reach both, and leaving one scene drops it there only (obs-overlay-default AC-5)', async ({ browser }) => {
+  // A1's cue lives in Gameplay and is also in the Desk (`alsoIn`): the publish names A1 in both.
+  const both: Scene[] = [SCENES[0], { ...SCENES[1], graphics: ['B1', 'B2', 'A1'] }, SCENES[2]];
+  let published: unknown = production(1, both);
+  const open = async (scene: string, n: number) => {
+    const page = await browser.newPage();
+    await standInBackend(page, () => published);
+    await page.goto(`/output?production=scene-probe&scene=${scene}`);
+    await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(n);
+    return page;
+  };
+  const textOf = async (page: Page, key: string) => {
+    const doc = await (await page.locator(`iframe[title="${key}"]:not([data-prepared])`).elementHandle())?.contentFrame();
+    return doc ? doc.evaluate(() => document.getElementById('f0')?.textContent ?? null) : null;
+  };
+  const game = await open('scA', 2);
+  const desk = await open('scB', 3);
+  expect(await built(game)).toEqual(['A1', 'A2']);
+  expect(await built(desk)).toEqual(['A1', 'B1', 'B2']);
+
+  // The operator's one Take, one update and one Out are one command each for the graphic A1, which
+  // every link holding it reads.
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'update', data: { f0: '2-1' } });
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'play' });
+  await expect.poll(() => Promise.all([stateOf(game, 'A1'), stateOf(desk, 'A1')]), { timeout: 15_000 }).toEqual(['in', 'in']);
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'update', data: { f0: '3-1' } });
+  await expect.poll(() => Promise.all([textOf(game, 'A1'), textOf(desk, 'A1')])).toEqual(['3-1', '3-1']);
+  for (const page of [game, desk]) await command(page, 'A1', { t: 'stop' });
+  await expect.poll(() => Promise.all([stateOf(game, 'A1'), stateOf(desk, 'A1')])).toEqual(['off', 'off']);
+
+  // Out of the Desk again: the Desk's link drops it at that publish; Gameplay keeps it.
+  published = production(2, SCENES);
+  for (const page of [game, desk]) await prepare(page, 'p2', 2);
+  await expect.poll(() => built(desk), { timeout: 30_000 }).toEqual(['B1', 'B2']);
+  expect(await built(game)).toEqual(['A1', 'A2']);
+  await game.close();
+  await desk.close();
 });

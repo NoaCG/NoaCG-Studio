@@ -116,7 +116,7 @@ export function shortcutFromPress(
   if (p.ctrl && p.alt) return { refused: 'Ctrl+Alt is AltGr on many keyboards.' };
   if (BROWSER_F_KEYS.has(p.code)) return { refused: 'F5, F11 and F12 belong to the browser.' };
   if (p.ctrl && BROWSER_CTRL.has(p.code)) return { refused: 'The browser keeps Ctrl+N, T, W and Tab.' };
-  if (p.ctrl && (['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(p.code))) return { refused: 'The rundown uses Ctrl+C, X, V, Z and Y.' };
+  if (p.ctrl && (['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(p.code) || (p.code === 'KeyK' && !p.shift))) return { refused: 'The rundown uses Ctrl+C, X, V, Z, Y and K.' };
   // The rundown's own Delete (playoutKeys `useRundownEditKeys`), which a cue would take first.
   if (!p.ctrl && !p.alt && !p.shift && p.code === 'Delete') return { refused: 'The rundown uses Delete.' };
   if (!p.ctrl && !p.alt && (verbKeys.has(p.key.toLowerCase()) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {

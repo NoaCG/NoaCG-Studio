@@ -1,4 +1,4 @@
-// guards: src/control/sourceMapping.ts, src/control/externalSource.ts, src/control/contentFormats.ts, src/control/sheetSource.ts, api/_lib/dataTick.ts, api/data/[...path].ts, src/model/productionData.ts, supabase/migrations/0101_production_source_snapshots.sql, supabase/migrations/0102_source_collections.sql
+// guards: src/control/sourceMapping.ts, src/templates/infographics/dataRuntimes.ts, src/control/externalSource.ts, src/control/contentFormats.ts, src/control/sheetSource.ts, api/_lib/dataTick.ts, api/data/[...path].ts, src/model/productionData.ts, supabase/migrations/0101_production_source_snapshots.sql, supabase/migrations/0102_source_collections.sql
 //
 // THE SHARED EVALUATOR AND THE SOURCE ROUTE'S OWN EDGES (docs/work-specs/playout-external-connectors/
 // spec.md, phase E4.2; AC-2, AC-4), in Node against the real modules:
@@ -31,6 +31,7 @@ const mapping = await import('../src/control/sourceMapping.ts');
 const ext = await import('../src/control/externalSource.ts');
 const sheet = await import('../src/control/sheetSource.ts');
 const formats = await import('../src/control/contentFormats.ts');
+const { scheduleRowsRuntimeJs } = await import('../src/templates/infographics/dataRuntimes.ts');
 
 const text = (key) => ({ key, label: key, kind: 'text', defaultValue: '' });
 const number = (key) => ({ key, label: key, kind: 'number', defaultValue: '' });
@@ -97,10 +98,13 @@ describe('the identity projection', () => {
     });
   });
 
-  test('a | in a schedule or credits cell holds the leaf; the other list\'s separator and a lone line are kept', () => {
+  test('a | in a schedule time or a credits cell holds the leaf; a programme, the other list\'s separator and a lone line are kept', () => {
     const b = listBindings;
-    // A | in a schedule or credits cell would start another cell; credits split on a tab too.
-    assert.deepEqual(held({ slots: [['20:00', 'News | fake']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
+    // A | in a schedule time or a credits cell would start another cell; credits split on a tab too.
+    // The board splits a schedule line at its first | only, so a programme keeps its own.
+    assert.deepEqual(held({ slots: [['20 | 00', 'News']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
+    assert.deepEqual(held({ slots: [['21:00', 'Q | A live']] }), [{ 'external.e1.slots': '21:00 | Q | A live' }, [], {}]);
+    assert.deepEqual(held({ slots: [['20:00', 'News', 'Live | B']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
     assert.deepEqual(held({ crew: [['Director', 'Aino | Kim']] }), [{}, ['crew'], { crew: 'item 1 holds |, which the list reads as a new cell' }]);
     assert.deepEqual(held({ crew: [['Camera\tUnexpected', 'Alice']] }), [{}, ['crew'], { crew: 'item 1 holds a tab, which the list reads as a new cell' }]);
     // The other list's separator is text, and whitespace the cell fold trims is no separator.
@@ -115,6 +119,24 @@ describe('the identity projection', () => {
       'external.e1.parties': 'SPORT\tUnited win',
       'external.e1.slots': '20:00 | News',
       'external.e1.crew': 'Director | Aino',
+    });
+  });
+
+  test('a row the list marks holds the leaf and names its item, as a recipe\'s row does (#3592)', () => {
+    assert.deepEqual(held({ slots: [['20:00', 'News'], ['', 'Weather']] }), [{}, ['slots'], { slots: 'item 2: Needs a time and a programme' }]);
+    assert.deepEqual(held({ slots: [{ time: '20:00' }] }), [{}, ['slots'], { slots: 'item 1: Needs a time and a programme' }]);
+    const role = 'R'.repeat(49);
+    assert.deepEqual(held({ crew: [['Director', 'Aino'], [role, '']] }), [{}, ['crew'], { crew: 'item 2: A role without a name has at most 48 characters' }]);
+    // A record with more fields than the list reads writes its first cells, as a feed's records do.
+    assert.deepEqual(project({ slots: [['20:00', 'News', 'extra']], parties: ['PS', ['KOK', 225000, 'extra'], { party_id: 'SDP', votes: 215000, projected_seats: 44 }] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'PS\nKOK\t225000\nSDP\t215000',
+      'external.e1.slots': '20:00 | News',
+    });
+    // Rows the board reads as they are still write: a role at its label limit, a trailing empty cell.
+    assert.deepEqual(project({ slots: [['20:00', 'News', '']], crew: [['R'.repeat(48), '']], parties: [['KOK', 1, '']] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'KOK\t1',
+      'external.e1.slots': '20:00 | News',
+      'external.e1.crew': `${'R'.repeat(48)}:`,
     });
   });
 
@@ -299,6 +321,12 @@ const lines = { board: 'lines' };
 const list = (over) => ({ board: { from: 'parties', id: 'party_id', columns: [{ from: 'party_id' }, { from: 'votes' }], ...over } });
 const board = (over, payload = results(), opts = {}) => mapped(payload, ticker, recipe(list(over)), { lists: lines, ...opts });
 const written = (out) => out.writes['external.e1.board'];
+/** The schedule board's own runtime reading a written value: [time, show] per rendered row. */
+const boardRows = (value) => {
+  const els = { f0: { textContent: value }, 'infographic-rows': { innerHTML: '' } };
+  new Function('document', scheduleRowsRuntimeJs())({ readyState: 'complete', getElementById: (id) => els[id] });
+  return [...els['infographic-rows'].innerHTML.matchAll(/infographic-time">(.*?)<.*?infographic-show">(.*?)</g)].map((m) => [m[1], m[2]]);
+};
 
 describe('a recipe: each v1 operation', () => {
   test('select and project columns, in the order the recipe names them', () => {
@@ -479,17 +507,28 @@ describe('a recipe holds last good and names the correction, never a valid empty
       assert.match(held(mapped(results(), ticker, recipe({ board: value }), { lists: { board: 'schedule' } })), /schedule list, so its output needs columns/);
     }
     // A cell holding the list's own separator would become another cell: a tab in a ticker line,
-    // a | in a schedule or credits row.
+    // a | in a credits row (a schedule's time: the next test).
     const tab = { parties: [{ party_id: 'KOK', votes: 'a\tb' }] };
     assert.match(held(board({}, tab)), /votes holds a tab/);
     assert.equal(written(board({}, { parties: [{ party_id: 'KOK', votes: 'a | b' }] })), 'KOK\ta | b');
     const piped = { slots: [{ id: 1, time: '20:00', title: 'News | fake' }] };
-    for (const adapter of ['schedule', 'credits']) assert.match(held(mapped(piped, ticker, schedule, { lists: { board: adapter } })), /title holds \|/, adapter);
+    assert.match(held(mapped(piped, ticker, schedule, { lists: { board: 'credits' } })), /title holds \|/);
     // Credits split a line on a tab as well; a schedule and a ticker line do not split on the other's.
     const tabbed = { slots: [{ id: 1, time: 'Camera\tUnexpected', title: 'Alice' }] };
     assert.match(held(mapped(tabbed, ticker, schedule, { lists: { board: 'credits' } })), /time holds a tab/);
     const crew = { slots: [{ id: 1, time: 'Camera', title: 'Alice\tBob' }] };
     assert.deepEqual(mapped(crew, ticker, schedule, { lists: { board: 'schedule' } }).unfit, []);
+  });
+
+  test('a schedule programme may contain |, as on paste and Sheets: the board splits at the first | only', () => {
+    const schedule = recipe({ board: { from: 'slots', id: 'id', columns: [{ from: 'time' }, { from: 'title' }] } });
+    const lists = { lists: { board: 'schedule' } };
+    const out = mapped({ slots: [{ id: 1, time: '21:00', title: 'Q | A live' }] }, ticker, schedule, lists);
+    assert.deepEqual([out.unfit, written(out)], [[], '21:00 | Q | A live']);
+    // The board's own runtime reads the written value back: time stays the time.
+    assert.deepEqual(boardRows(written(out)), [['21:00', 'Q | A live']]);
+    // A | in the time would move the split: it still holds, naming the cell.
+    assert.match(held(mapped({ slots: [{ id: 1, time: '21 | 00', title: 'News' }] }, ticker, schedule, lists)), /time holds \|/);
   });
 
   test('a genuinely empty list clears the native list through its adapter', () => {

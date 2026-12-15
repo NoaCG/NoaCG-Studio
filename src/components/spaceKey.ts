@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTemplateStore } from '../store/templateStore';
 
 // Who owns a keystroke, in ONE place: a typing field, a modal surface, or the editor's own
@@ -50,4 +50,26 @@ export function useModalGate(open = true): void {
     push();
     return pop;
   }, [open, push, pop]);
+}
+
+/** The surfaces that close on Escape, in the order they opened. */
+const escapeOwners: object[] = [];
+
+/**
+ * Escape belongs to the surface opened LAST. Settings opened from the wizard's header and the
+ * wizard both listen on `window`, so each asks this before acting and only the top one does: one
+ * press closes Settings and leaves the wizard on its step. Pass `open` for a surface that stays
+ * mounted while closed, as with `useModalGate`.
+ */
+export function useEscapeTurn(open = true): () => boolean {
+  const token = useRef({}).current;
+  useEffect(() => {
+    if (!open) return;
+    escapeOwners.push(token);
+    return () => {
+      const i = escapeOwners.lastIndexOf(token);
+      if (i >= 0) escapeOwners.splice(i, 1);
+    };
+  }, [open, token]);
+  return useCallback(() => escapeOwners[escapeOwners.length - 1] === token, [token]);
 }

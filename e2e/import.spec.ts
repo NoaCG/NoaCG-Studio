@@ -59,11 +59,11 @@ async function dropTemplate(page: Page, name: string, buffer: Buffer) {
   // Foreign SPX does not carry a universal FPS field. NoaCG must say so and require an
   // explicit project-format confirmation instead of silently assigning its default.
   await expect(page.getByTestId('import-format-detection')).toContainText('uncertain');
-  await expect(page.getByRole('button', { name: /Open as code \(no AI\)/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Use it unchanged \(no AI\)/ })).toBeDisabled();
   await page.getByTestId('confirm-import-format').click();
   // The no-AI open takes the file to the wizard's Finish, whose doors apply it exactly as
   // written; "Edit this graphic" lands it in the editor.
-  await page.getByRole('button', { name: /Open as code \(no AI\)/ }).click();
+  await page.getByRole('button', { name: /Use it unchanged \(no AI\)/ }).click();
   await finishIntoNewEditor(page);
 }
 
@@ -129,7 +129,7 @@ test('import round-trip: an exported Starter zip re-imports as the same code', a
     mimeType: 'application/zip',
     buffer: zipBuffer,
   });
-  await page.getByRole('button', { name: /Open as code \(no AI\)/ }).click();
+  await page.getByRole('button', { name: /Use it unchanged \(no AI\)/ }).click();
   await finishIntoNewEditor(page);
   const after = await page.evaluate(async () => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
@@ -177,7 +177,7 @@ test('import zip: a NoaCG graphic package (the agent door\'s dual package) keeps
   await page.locator('[data-entry="ai"]').click();
   await chooseNoacgAgent(page);
   await page.locator('.wz-drop input[type="file"]').setInputFiles({ name: 'football-scoreboard.zip', mimeType: 'application/zip', buffer: zipBuffer });
-  await page.getByRole('button', { name: /Open as code \(no AI\)/ }).click();
+  await page.getByRole('button', { name: /Use it unchanged \(no AI\)/ }).click();
   await finishIntoNewEditor(page);
   const opened = await page.evaluate(async () => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');

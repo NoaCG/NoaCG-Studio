@@ -80,7 +80,8 @@ export const READS_BEFORE_TL2: BehaviourReads = Object.freeze({
 
 /**
  * EVERY WORD ADDED SINCE TL2, in order, each with the commit that taught the runtime to read it.
- * Additive only: a word is never removed while the table format is version 1. Empty at TL2.
+ * Additive only: a word is never removed while the table format is version 1. Empty at TL2. A word
+ * a runtime emits only beside its own rule (the ring's) is cut where it is not emitted (runtimeReads).
  */
 export const READS_ADDED: Array<{ since: string; what: string; reads: Partial<Omit<BehaviourReads, 'v' | 'kinds'>> & { kinds?: Record<string, Partial<KindReads>> } }> = [
   { since: 'TL4', what: "a look's own motion: the countdown's last stretch pulses, zero flashes once", reads: { enter: ['pulse', 'flash'] } },
@@ -93,7 +94,12 @@ export const READS_ADDED: Array<{ since: string; what: string; reads: Partial<Om
   { since: 'TL6', what: "a speaking timer: each side's clock run by the debate engine, and whether it has run out", reads: { kinds: { speaking: { spec: ['kind', 'side'], facts: ['expired'], derive: ['text'] } } } },
   { since: 'TL6', what: "a word cloud: each slot's word from staged counts, sized by its weight and kept inside its drawn sample", reads: { rule: ['size'], kinds: { 'word-counts': { spec: ['kind', 'rows'], facts: ['listed'], derive: ['label', 'weight', 'text'] } } } },
   { since: 'route', what: "a route: the travelled track draws itself in to the stop a press reaches and back out on the way back, and the stop waits for it", reads: { enter: ['draw'] } },
+  // Emitted only beside a ring rule, like the clock kind beside a clock (runtimeReads).
+  { since: 'ring', what: "a vote ring: every row's share painted as one arc of a drawn circle, a pie or a donut, in its bar's colour", reads: { rule: ['ring', 'ink'] } },
 ];
+
+/** The rule words only a runtime carrying the ring painter reads (`withRing`). */
+const RING_WORDS = ['ring', 'ink'];
 
 const union = <T>(a: T[], b: T[] = []): T[] => [...a, ...b.filter((w) => !a.includes(w))];
 
@@ -111,10 +117,13 @@ function merged(): BehaviourReads {
 }
 
 /** What the runtime this build emits reads. `withClock` false: the tick never reaches the clock
- *  kind (`clockPainted` is not emitted), so the clock is not a word that runtime reads. */
-export function runtimeReads(withClock: boolean): BehaviourReads {
+ *  kind (`clockPainted` is not emitted), so the clock is not a word that runtime reads.
+ *  `withRing` false: the ring painter is not emitted (only a table with a ring rule asks for it,
+ *  so every graphic without one keeps its bytes), so `ring` and `ink` are not words it reads. */
+export function runtimeReads(withClock: boolean, withRing = false): BehaviourReads {
   const reads = merged();
   if (!withClock) delete reads.kinds.clock;
+  if (!withRing) reads.rule = reads.rule.filter((w) => !RING_WORDS.includes(w));
   return reads;
 }
 
@@ -122,8 +131,8 @@ const READS_DECL = 'var NOACG_BEHAVIOUR_READS = ';
 const TABLE_DECL = 'var NOACG_BEHAVIOUR = ';
 
 /** The declaration, as the runtime emits it: one line of strict JSON. */
-export function readsJs(withClock: boolean): string {
-  return `${READS_DECL}${JSON.stringify(runtimeReads(withClock))};`;
+export function readsJs(withClock: boolean, withRing = false): string {
+  return `${READS_DECL}${JSON.stringify(runtimeReads(withClock, withRing))};`;
 }
 
 /** The JSON object literal after `decl` in `js`, parsed, or undefined when absent or unreadable.
@@ -286,7 +295,7 @@ export function behaviourReadsVerdict(js: string): ReadsVerdict {
   const runtime = readsOfRuntime(js);
   if (runtime.status === 'none') return { status: 'no-runtime' };
   if (runtime.status === 'unknown') return { status: 'unknown', v: runtime.v };
-  const now = readsWords(runtimeReads(true));
+  const now = readsWords(runtimeReads(true, true));
   // The keys of a kind the runtime does not read at all are said by that kind's own word.
   const unread = unreadWords(raw, runtime.reads).filter((w, _, all) => {
     const kind = /^kind:([^.]+)\./.exec(w);

@@ -46,7 +46,7 @@ const { shows, teamShows, durableStore } = await import(pathToFileURL(path.join(
 const compile = (file) => ts.transpileModule(readFileSync(path.join(root, 'src/backend', file), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const KINDS = ['look', 'brand', 'project', 'show', 'video', 'graphic'];
+const KINDS = ['look', 'brand', 'project', 'show', 'video', 'graphic', 'profile'];
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** A fresh page: the real provider over a counting client, the real controller over it. */
@@ -177,7 +177,7 @@ test('a personal edit still costs one pass, also with a team edit after it insid
   assert.equal(shows.renameShowChecked('team-show', 'Team, renamed').error, null);
   assert.equal(p.api.getSyncState().phase, 'pending', 'a team edit does not settle a personal one');
   await p.settle();
-  assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'one pass pushes the personal edit; the purge ran at the page\'s first pass');
+  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'one pass pushes the personal edit; the purge ran at the page\'s first pass');
   assert.equal(p.api.getSyncState().phase, 'synced');
 });
 
@@ -195,7 +195,7 @@ test('one save that changes a team and a personal production still costs one pas
   assert.equal(shows.loadAllShows().find((s) => s.id === personal.id)?.name, 'Personal, renamed', 'and the personal half is stored');
   assert.equal(p.api.getSyncState().phase, 'pending', 'the personal half waits for its pass');
   await p.settle();
-  assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'one pass pushes the personal half');
+  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'one pass pushes the personal half');
   assert.equal(p.api.getSyncState().phase, 'synced');
 });
 
@@ -207,10 +207,10 @@ test('a personal library stored in an older shape is written once on the first t
   teamShows.applyServerTeamShows([teamShow('Team')]);
   assert.equal(shows.renameShowChecked('team-show', 'First').error, null);
   await p.settle();
-  assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'the shape update is a personal write');
+  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'the shape update is a personal write');
   assert.equal(shows.renameShowChecked('team-show', 'Second').error, null);
   await p.settle();
-  assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'after it, team saves cost nothing');
+  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'after it, team saves cost nothing');
 });
 
 test('the tombstone purge, a cloud write, runs at most once an hour', async () => {
@@ -224,9 +224,9 @@ test('the tombstone purge, a cloud write, runs at most once an hour', async () =
     assert.equal(shows.renameShowChecked(personal.id, name).error, null);
     await p.settle();
   }
-  assert.deepEqual(p.requests, { get: 18, delete: 1 }, 'passes inside the hour list, and purge nothing');
+  assert.deepEqual(p.requests, { get: 3 * KINDS.length, delete: 1 }, 'passes inside the hour list, and purge nothing');
   p.later(3_600_000);
   assert.equal(shows.renameShowChecked(personal.id, 'Three').error, null);
   await p.settle();
-  assert.deepEqual(p.requests, { get: 24, delete: 2 }, 'the first pass after the hour purges again');
+  assert.deepEqual(p.requests, { get: 4 * KINDS.length, delete: 2 }, 'the first pass after the hour purges again');
 });

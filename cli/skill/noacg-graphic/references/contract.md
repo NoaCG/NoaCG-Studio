@@ -85,7 +85,7 @@ function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   for (var key in fields) {
     var el = document.getElementById(key);
-    if (el) setFieldValue(el, fields[key]);      // text -> textContent, <img> -> src
+    if (el) setFieldValue(el, fields[key]);      // text -> textContent, <img> -> a picture address only
   }
 }
 function play() { gsap.killTweensOf('*'); buildInTimeline(); }     // take on air
@@ -537,9 +537,36 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: transp
 
 ```js
 // js/template.js - Now playing. SPX calls update(), play(), stop(), next().
+// pictureAddress(): the only addresses a picture field may set - a path in the package,
+// http(s), a data:image payload, a blob or a local file. Anything else (a javascript: URL)
+// comes back empty, so a value from a feed is never run or loaded as anything but a picture.
+function pictureAddress(value) {
+  var url = value == null ? '' : String(value).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\t\n\r]/g, ''));
+  if (!scheme) return url;
+  var name = scheme[1].toLowerCase();
+  if (name === 'http' || name === 'https' || name === 'blob' || name === 'file') return url;
+  if (name === 'data' && /^data:image\//i.test(url)) return url;
+  return '';
+}
+
+// Write one field value into its element. Text fields get plain
+// text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
-  if (el.tagName === 'IMG') { el.src = value || ''; el.style.display = value ? '' : 'none'; return; }
-  el.textContent = value == null ? '' : String(value);
+  if (el.tagName === 'IMG') {
+    var src = pictureAddress(value);
+    if (src) { el.src = src; el.style.display = ''; }
+    else { el.removeAttribute('src'); el.style.display = 'none'; }  // empty hides the image
+    // The img's parent gets .has-image so the CSS can hide a placeholder mark, resize, etc.
+    if (el.parentNode && el.parentNode.classList) el.parentNode.classList.toggle('has-image', !!src);
+  } else if (el.tagName === 'image') {
+    // An SVG picture slot (an imported design's own <image> layer): swap its href. Empty
+    // restores the picture the designer drew, so an untouched field changes nothing.
+    if (!el.hasAttribute('data-orig-href')) el.setAttribute('data-orig-href', el.getAttribute('href') || '');
+    el.setAttribute('href', pictureAddress(value) || pictureAddress(el.getAttribute('data-orig-href')));
+  } else {
+    el.textContent = value;
+  }
 }
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
@@ -595,6 +622,9 @@ picker the LAST.
 | Results | Vote count, Votes, Count, Total | no | a sentence in the graphic's `<html lang>`: `12 votes · voting open`, `12 ääntä · äänestys auki`; read open or closed from Vote status, not from this |
 | Results | Vote status | no | `open` or `closed` |
 | Results | Live figures | no | `live` when the figures show while voting is open, else empty |
+| Results | Average | no | a rating's average to one decimal, `3.8`, empty before any vote; a graphic with this field is offered only for a Rating question |
+| Results | Correct answer | no | a quiz's correct option as its letter, `B`, empty until the operator reveals it; a graphic with this field is offered only for a Quiz question |
+| Results | Correct | no | a quiz's share of right answers, `62% right`, empty until the reveal; a graphic with this field is offered only for a Quiz question |
 | Join card | Join link | yes | the production's join address, to draw as a QR code or text |
 | Word cloud | Question | yes | the question text |
 | Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |

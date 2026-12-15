@@ -1,6 +1,6 @@
 // lt46 "Glass Column" — the extended glass design: a frosted card with a soft accent edge down its
 // left side carrying three voices — name, role, and a tracked handle or location line in the
-// accent colour. It is lt15 Frost Strap's larger sibling: same edge, same card, one more line and
+// accent colour. It is lt15 Glass Strap's larger sibling: same edge, same card, one more line and
 // the roomier padding an extended layout wants.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -30,7 +30,7 @@ export const lt46: TemplateVariant = defineVariant(
     description:
       'The three-voice glass card: a soft accent edge down the left, then a name, a role, and a ' +
       'studio, handle or location line in tracked accent caps. Built for steps mode — reveal one ' +
-      'line per Continue. Sibling of lt15 Frost Strap.',
+      'line per Continue. Sibling of lt15 Glass Strap.',
     uicolor: '3',
   },
   (o) => ({
