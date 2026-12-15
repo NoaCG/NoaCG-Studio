@@ -1,0 +1,152 @@
+{
+  "costUnread": false,
+  "brief": "short-sv-new-year-countdown",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "ddefcd40-872f-4280-871a-264241d0a2dc",
+  "costCents": 0,
+  "notionalUsd": 1.7246080000000004,
+  "wallSeconds": 253,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:951ceb3e67dd67b2990115c1c6fd7c5ea36069ee51dc7040f28d6f1b196c6c2b"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data {\"f1\":\"0.05\"} --at 6s --out ./shots/zero.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=0.05 --at 6s --out ./shots/zero.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:aa7419101196261a46cd33c2aef80e32a5b4d59e233891ea1cee44609069e6c2"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=0.05 --at 6s --out ./shots/zero.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:aa7419101196261a46cd33c2aef80e32a5b4d59e233891ea1cee44609069e6c2"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:aa7419101196261a46cd33c2aef80e32a5b4d59e233891ea1cee44609069e6c2"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/short-sv-new-year-countdown.polished/frames",
+    "frames": 63,
+    "crops": 1,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 2,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203",
+    "benchValidated": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203",
+    "reviewed": "sha256:b01d9f5e1ac26ec3bdfae34f7f7639d47683ad798872ad8643608d81e6a68203",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 25,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

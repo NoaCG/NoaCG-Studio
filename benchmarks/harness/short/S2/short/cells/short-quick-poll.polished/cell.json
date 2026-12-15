@@ -1,0 +1,144 @@
+{
+  "costUnread": false,
+  "brief": "short-quick-poll",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "c0621a7d-ce00-43eb-8c5b-eb948a2c8505",
+  "costCents": 0,
+  "notionalUsd": 1.7525332,
+  "wallSeconds": 220,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type poll --design ig02 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b1bcc825a0bdcfb242ea663c88f9c2b5a436b4c07b2c1e2f500077efead6761c"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:51cb5cabd1c86bf57f091fcb80c449d091ba75f10e9d54399282542938c6bccd"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a5276cd6d89c2f14226042310f7d2d916d9e04289e46b480f6586c4b483eb561"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2552b73a39ae2d1384aa69d46d7ba33ff6ced9d8642aef609d630cd7499e7c51"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2552b73a39ae2d1384aa69d46d7ba33ff6ced9d8642aef609d630cd7499e7c51"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Should the old town go car-free? Should the old town go car-free? --data f3=QUICK POLL QUICK POLL --at 2s --out /tmp/dbg/a.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Should the old town go car-free? Should the old town go car-free? --at 2s --out /tmp/dbg/b.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1= --data f3= --at 2s --out /tmp/dbg/e.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-quick-poll.polished/frames",
+    "frames": 35,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f",
+    "benchValidated": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f",
+    "reviewed": "sha256:2db6ec61e28af2010aee8c401741a4dabda11a4c780b1cfa8255c8f3cdfc0f6f",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 17,
+    "opened": 17,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
