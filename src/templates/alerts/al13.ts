@@ -1,7 +1,7 @@
 // al13 "Bulletin Band" - the full-width breaking band with its own METADATA END: a solid
 // kicker block driven forward by chevrons, the headline across the middle, and the desk and the
 // time of the update boxed off at the far end. Sport family, sibling of lt05 "Angle Slab" and
-// al04 "Volt Alert".
+// al04 "Sport Alert".
 //
 // Why it is a different alert from al09 "Breaking Banner": al09 is a two-row strap - kicker,
 // headline, attribution stacked - which is the newsroom's quiet form. This is the rolling-news

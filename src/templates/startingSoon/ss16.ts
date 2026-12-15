@@ -1,4 +1,4 @@
-// ss16 'Frost Sign-off' - the glass end card: a translucent keylined panel and a soft rule.
+// ss16 'Glass Sign-off' - the glass end card: a translucent keylined panel and a soft rule.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineStartingSoonVariant } from './shared';
@@ -8,7 +8,7 @@ export const ss16: TemplateVariant = defineStartingSoonVariant(
   {
     id: 'ss16',
     category: 'starting-soon',
-    name: 'Frost Sign-off',
+    name: 'Glass Sign-off',
     styleTag: 'glass',
     description:
       'A frosted end card with a logo, gracious sign-off, and optional next appointment.',
@@ -28,7 +28,7 @@ export const ss16: TemplateVariant = defineStartingSoonVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Sign-off',
+    name: 'Glass Sign-off',
     description:
       'A translucent full-frame sign-off with soft keylines, a logo slot, and a calm next-broadcast line.',
     uicolor: '5',
@@ -37,7 +37,7 @@ export const ss16: TemplateVariant = defineStartingSoonVariant(
     // The stage: the width this design holds a full-length value at, so the panel
     // stops re-sizing itself between one piece of content and the next.
     ...signOffDesign(o, {
-          label: 'Frost Sign-off',
+          label: 'Glass Sign-off',
           css: `/* The container fixes the composition footprint and protects it over unknown programme pictures. */
         .starting-soon-box {
           display: flex;  /* selects the layout model the composition depends on */

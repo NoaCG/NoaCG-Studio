@@ -101,7 +101,7 @@ export const signOffType: GraphicType = {
     },
     {
       id: 'ss15',
-      name: 'Volt Sign-off',
+      name: 'Sport Sign-off',
       description:
         'A hard-edged end card with a logo, bold sign-off, and the next fixture line.',
       styleTag: 'sport',
@@ -116,7 +116,7 @@ export const signOffType: GraphicType = {
     },
     {
       id: 'ss16',
-      name: 'Frost Sign-off',
+      name: 'Glass Sign-off',
       description:
         'A frosted end card with a logo, gracious sign-off, and optional next appointment.',
       styleTag: 'glass',

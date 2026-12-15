@@ -141,7 +141,7 @@ export const matchupType: GraphicType = {
     },
     {
       id: 'mu03',
-      name: 'Frost Match-up',
+      name: 'Glass Match-up',
       description: 'Two frosted panels either side of a soft seam — the pick brightens one.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -259,7 +259,7 @@ export const headToHeadType: GraphicType = {
     },
     {
       id: 'h204',
-      name: 'Frost Compare',
+      name: 'Glass Compare',
       description: 'A frosted comparison board with glass rows and softly-rounded share bars.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -362,7 +362,7 @@ export const playerCardType: GraphicType = {
     },
     {
       id: 'pc03',
-      name: 'Frost Player',
+      name: 'Glass Player',
       description: 'A frosted competitor card: rounded portrait, glass stat tiles on the press.',
       styleTag: 'glass',
       palette: paletteById('frost'),

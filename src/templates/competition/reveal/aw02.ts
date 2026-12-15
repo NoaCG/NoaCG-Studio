@@ -1,4 +1,4 @@
-// aw02 "Frost Award" — the glass award reveal. The category sits on a frosted plate; the press
+// aw02 "Glass Award" — the glass award reveal. The category sits on a frosted plate; the press
 // blooms the subject out beneath it with its logo, and the celebration rings the plate in the
 // accent. The ceremonial end of the pack: an awards evening, a hall-of-fame induction, a
 // partnership announcement.
@@ -19,7 +19,7 @@ export const aw02: TemplateVariant = defineRevealVariant(
   {
     id: 'aw02',
     category: 'reveal',
-    name: 'Frost Award',
+    name: 'Glass Award',
     styleTag: 'glass',
     description: 'A frosted category plate — the subject blooms out on the press.',
     maxLines: 3,
@@ -35,7 +35,7 @@ export const aw02: TemplateVariant = defineRevealVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Award',
+    name: 'Glass Award',
     description:
       'The glass award reveal: the category on a frosted plate, the winner sealed until the ' +
       'press, then the subject blooming out beneath with its logo and note.',

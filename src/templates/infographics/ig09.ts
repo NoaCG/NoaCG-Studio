@@ -1,4 +1,4 @@
-// ig09 "Frost Schedule" — the GLASS agenda board, sibling of lt08 "Frosted Card" / ig02
+// ig09 "Glass Schedule" — the GLASS agenda board, sibling of lt08 "Frosted Card" / ig02
 // "Glass Bars". A frosted glass panel holding a running order: a soft accent caps heading
 // over a keyline, then time/show rows with tabular times and an accent dot. Same schedule
 // rebuild as ig06 (dataRuntimes.ts), in the glass skin.
@@ -13,7 +13,7 @@ export const ig09: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig09',
     category: 'infographic',
-    name: 'Frost Schedule',
+    name: 'Glass Schedule',
     styleTag: 'glass',
     description: 'A frosted glass running order: a soft heading over time/show rows.',
     maxLines: 2,
@@ -28,7 +28,7 @@ export const ig09: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Schedule',
+    name: 'Glass Schedule',
     description:
       'The glass running order, sibling of lt08 Frosted Card and ig02 Glass Bars: a ' +
       'translucent blurred panel with a soft accent caps heading over a keyline and ' +
@@ -47,7 +47,7 @@ export const ig09: TemplateVariant = defineInfographicVariant(
       // stops re-sizing itself between one piece of content and the next.
 
       stageWidth: 860,
-      html: `    <!-- Frost Schedule: frosted panel — caps heading, keyline, time/show rows. -->
+      html: `    <!-- Glass Schedule: frosted panel — caps heading, keyline, time/show rows. -->
     <div class="infographic-box">
       <!-- Heading — the panel's soft accent caps kicker (SPX writes field f1 here). -->
       <div class="infographic-heading" id="f1">${headingText}</div>

@@ -1,4 +1,4 @@
-// es03 "Frost Series" — the glass scorebug, sibling of lt08 Frosted Card and sb04 Frost Score.
+// es03 "Glass Series" — the glass scorebug, sibling of lt08 Frosted Card and sb04 Glass Score.
 // A frosted, softly-rounded strip: the panel blurs whatever is behind it, the accent is a soft
 // bar under the head rather than a slab, and the map scores sit in glass chips. Analytical
 // rather than aggressive — the studio-desk take on a match strip.
@@ -22,7 +22,7 @@ export const es03: TemplateVariant = defineEsportsVariant(
   {
     id: 'es03',
     category: 'esports-score',
-    name: 'Frost Series',
+    name: 'Glass Series',
     styleTag: 'glass',
     description: 'A frosted match strip: glass score chips, a soft accent rule, series pips.',
     maxLines: 5,
@@ -40,7 +40,7 @@ export const es03: TemplateVariant = defineEsportsVariant(
     defaultZone: 'top-center',
   },
   {
-    name: 'Frost Series',
+    name: 'Glass Series',
     description:
       'The glass series scorebug: a frosted, softly-rounded strip with a soft accent rule ' +
       'under the stage line, team logos, map scores in glass chips, and the series pips ' +

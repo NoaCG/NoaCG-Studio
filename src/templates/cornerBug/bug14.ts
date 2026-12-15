@@ -1,4 +1,4 @@
-// bug14 "Frost Mark" — the LOGO-ONLY glass bug: one small frosted tile holding nothing but the
+// bug14 "Glass Tile" — the LOGO-ONLY glass bug: one small frosted tile holding nothing but the
 // logo. No caption, no clock, no rule — the quietest persistent mark in the family, drawn for
 // the top-right safe area. Sibling of bug01 Glass Mark. See docs/DESIGN_LANGUAGE.md §8.
 
@@ -10,7 +10,7 @@ export const bug14: TemplateVariant = defineBugVariant(
   {
     id: 'bug14',
     category: 'corner-bug',
-    name: 'Frost Mark',
+    name: 'Glass Tile',
     styleTag: 'glass',
     description: 'Logo only: one small frosted tile holding the logo and nothing else.',
     // Logo-only by design: the graphic has no text fields, so the wizard offers none.
@@ -23,7 +23,7 @@ export const bug14: TemplateVariant = defineBugVariant(
     defaultZone: 'top-right',
   },
   {
-    name: 'Frost Mark',
+    name: 'Glass Tile',
     description:
       'The logo-only glass bug: a translucent blurred tile with a hairline keyline and one ' +
       'soft lift, holding the imported logo — or, until one is picked, a LOGO placeholder box. No text at ' +
@@ -39,7 +39,7 @@ export const bug14: TemplateVariant = defineBugVariant(
     };
 
     return {
-      html: `    <!-- Frost Mark: one frosted tile, one logo. Nothing else. -->
+      html: `    <!-- Glass Tile: one frosted tile, one logo. Nothing else. -->
     <div class="corner-bug-box">
 ${bugSlotHtml(slot, 'label')}
     </div>`,

@@ -1,5 +1,5 @@
-// sb14 "Volt Status Card" — the sport match-status and final-score card, sibling of sb10
-// "Volt Match Board" and lt06 "Split Bar". The full-time slate: a solid accent banner carrying
+// sb14 "Sport Status Card" — the sport match-status and final-score card, sibling of sb10
+// "Sport Match Board" and lt06 "Split Bar". The full-time slate: a solid accent banner carrying
 // the status word, then the two clubs and an oversized score pair beneath it.
 //
 // The banner is the design's whole argument. A result graphic has one job — be readable in a
@@ -16,7 +16,7 @@ export const sb14: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb14',
     category: 'scoreboard',
-    name: 'Volt Status Card',
+    name: 'Sport Status Card',
     styleTag: 'sport',
     description: 'A sport result slate: a solid accent status banner over the clubs and a huge score.',
     maxLines: 1,
@@ -28,16 +28,16 @@ export const sb14: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Status Card',
+    name: 'Sport Status Card',
     description:
-      'The sport match-status and final-score card, sibling of sb10 Volt Match Board and lt06 ' +
+      'The sport match-status and final-score card, sibling of sb10 Sport Match Board and lt06 ' +
       'Split Bar: a solid accent banner carrying the status word, then the two clubs on their ' +
       'own colour bands around an oversized score pair, and a note strip below. Drawn to stay ' +
       'readable in a clip, a screenshot and a thumbnail.',
     uicolor: '2',
   },
   () => ({
-    html: `    <!-- Volt Status Card: sport slab — accent status banner, colour-banded clubs, huge score. -->
+    html: `    <!-- Sport Status Card: sport slab — accent status banner, colour-banded clubs, huge score. -->
     <div class="scoreboard-box">
       <!-- The status banner — solid accent, the loudest surface in the pack. -->
       <div class="scoreboard-statusrow">

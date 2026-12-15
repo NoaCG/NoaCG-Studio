@@ -1,4 +1,4 @@
-// sb04 "Frost Score" — the GLASS scoreboard, sibling of lt08 "Frosted Card". A translucent
+// sb04 "Glass Score" — the GLASS scoreboard, sibling of lt08 "Frosted Card". A translucent
 // frosted strip with a soft accent bar on the left (which doubles as the flag marker the
 // graphic type's flag group pulses), team names in the family's heavier weight, and the two
 // scores in glass chips with accent figures around an accent colon.
@@ -10,7 +10,7 @@ export const sb04: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb04',
     category: 'scoreboard',
-    name: 'Frost Score',
+    name: 'Glass Score',
     styleTag: 'glass',
     description: 'A frosted score strip: soft accent bar, team names, scores in glass chips.',
     maxLines: 1,
@@ -22,7 +22,7 @@ export const sb04: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'top-center',
   },
   {
-    name: 'Frost Score',
+    name: 'Glass Score',
     description:
       'The glass score strip, sibling of lt08 Frosted Card: a translucent blurred panel with a ' +
       'soft accent bar on the left, team names in the family\'s heavier weight, and the two ' +
@@ -33,7 +33,7 @@ export const sb04: TemplateVariant = defineScoreboardVariant(
   () => ({
     // Structure mirrors sb01/sb03: the accent bar (the flag marker), team group A, the colon,
     // and team group B (DOM order name-then-score, mirrored visually to meet at the colon).
-    html: `    <!-- Frost Score: frosted strip — [accent bar] TEAM A [score] : [score] TEAM B. -->
+    html: `    <!-- Glass Score: frosted strip — [accent bar] TEAM A [score] : [score] TEAM B. -->
     <div class="scoreboard-box">
       <!-- The accent bar — the design's accent AND the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>

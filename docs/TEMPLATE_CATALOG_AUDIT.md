@@ -107,7 +107,7 @@ Categories that got this right: **tickers** (96 % width, correct by construction
   only 24 use any gradient, 4 use SVG, 0 use canvas, 1 uses `mix-blend-mode`. Nearly every graphic
   is a dark rounded rectangle with a coloured accent bar. There is no photography, no cut-out
   imagery, no texture, no depth, no illustrated shape language.
-- Suspected defects worth a look: `bug04 Hairline Bug`, `bug12 Signal Live` and `bug16 Clear Mark`
+- Suspected defects worth a look: `bug04 Hairline Bug`, `bug12 Clean Live` and `bug16 Clear Mark`
   render as an almost-invisible outline or a single dash; `cr02 Column Roll` and `cr08 Donor Wall`
   paint a flat mid-grey rectangle that reads as unstyled placeholder rather than design.
 - **9:16 and 1:1 are declared but not designed for.** `ASPECTS` offers vertical and square, and
@@ -325,7 +325,7 @@ class), the trailing-logo ident (`lt54`, where a reserved width strands the empt
 the already-wide `lt12`.
 
 The second installment carried the same lever to the glass cards and sport slabs: `lt08` Frosted
-Card, `lt15` Frost Strap, `lt46` Glass Column, `lt05` Angle Slab, `lt39` Block Caps and `lt43`
+Card, `lt15` Glass Strap, `lt46` Glass Column, `lt05` Angle Slab, `lt39` Block Caps and `lt43`
 Center Slab all now hold ~31-32% of frame with a two-character name, each screenshot-verified at
 default and short-name lengths. Two designs on the original list were left alone on inspection,
 for the same reasons `lt50`/`lt14`/`lt54` were: `lt45` Glass Chip is explicitly built to be the
@@ -337,19 +337,19 @@ divider instead of filling behind the text.
 
 The third installment covered the rest of the glass and sport families: `lt10` Soft Stack, `lt49`
 Glass Board (glass) and `lt07` Number Badge, `lt40` Chevron, `lt41` Team Bar, `lt42` Right Slam,
-`lt44` Stat Strip, `lt57` Volt Call (sport) - 20/89 lower thirds now hold broadcast width.
+`lt44` Stat Strip, `lt57` Sport Call (sport) - 20/89 lower thirds now hold broadcast width.
 `lt42` Right Slam needed a companion `justify-content: flex-end` alongside its `min-width`: its
 accent bar is the LAST flex child on the outside (right) edge, so the default `flex-start`
 packing would have stranded the reserved void after the bar instead of on the inside toward
 centre - screenshot-verified the bar stays flush at the edge in both directions. Three more
 designs were left alone on inspection, for reasons distinct from the earlier exclusions: `lt09`
-Gradient Pill and `lt56` Frost Call are `border-radius: 999px` capsules - a pill reads as a
+Gradient Pill and `lt56` Glass Call are `border-radius: 999px` capsules - a pill reads as a
 compact chip/button, not a strap, so widening one to 31% of frame would just stretch an oval
 around a stranded label instead of reading as a broadcast bar (`lt09`'s own header calls it "one
 compact fully-rounded capsule"; `lt56`'s calls it "a compact pill alone"). `lt06` Split Bar's
 whole point is its stepped, badge-like silhouette - each line paints its own bar sized to its own
 text, and a shared `min-width` would flatten the two bars to one width and erase the effect the
-design exists for. `lt16` Frost Handle and `lt17` Volt Handle joined the compact-mark exclusions
+design exists for. `lt16` Glass Handle and `lt17` Sport Handle joined the compact-mark exclusions
 (`lt50`/`lt14`/`lt48`) - both are explicitly built to "persist quietly"/"sit... through a segment"
 rather than announce themselves.
 
@@ -400,7 +400,7 @@ element trap `lt54`/`lt47` were excluded for, and the design's own header calls 
 lives in a corner for a whole stream" - the same self-described-compact framing as the other
 exclusions.
 
-`ls02` Duo Frost was left alone for a different reason than any prior exclusion: it renders two
+`ls02` Duo Glass was left alone for a different reason than any prior exclusion: it renders two
 people as two SEPARATE cards with real air between them ("the gap IS the composition"), and its
 own comments say a short name's card should NOT inflate to match a long one's - the opposite of
 what the strap floor does. `ls01` Split Interview is panel-free (no background at all, matching

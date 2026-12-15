@@ -1,4 +1,4 @@
-// ig19 "Frost Recap" — the GLASS recap board: the interval card a theatre, a concert or a
+// ig19 "Glass Recap" — the GLASS recap board: the interval card a theatre, a concert or a
 // conference puts up between halves — what each department is doing before the show resumes.
 // A frosted panel with a short accent stroke, one "owner | action" per line.
 
@@ -13,7 +13,7 @@ export const ig19: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig19',
     category: 'infographic',
-    name: 'Frost Recap',
+    name: 'Glass Recap',
     styleTag: 'glass',
     description: 'A frosted recap board — one "owner | action" per line.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const ig19: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Recap',
+    name: 'Glass Recap',
     description:
       'The glass recap board: a translucent blurred panel with a short accent stroke, a soft ' +
       'heading, and items as an accent owner column against the action. For intervals, ' +

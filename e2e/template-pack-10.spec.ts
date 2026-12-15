@@ -23,7 +23,7 @@ import { mountWorkingDocument, updateWorkingDocument } from './_frame';
  *  name — the Browse step files templates by graphic category. */
 const NEW_CATEGORIES = [
   { label: 'Frames & layouts', id: 'frame', design: 'House Cam' },
-  { label: 'Stingers & wipes', id: 'transition', design: 'Volt Stinger' },
+  { label: 'Stingers & wipes', id: 'transition', design: 'Sport Stinger' },
 ];
 
 async function openWizardCategories(page: Page) {
@@ -150,7 +150,7 @@ test('a transition carries the timer machine that clears it, and actually clears
   // The transition type is the only graphic in the catalog whose whole content is its
   // LIFECYCLE, so this is the assertion that cannot be borrowed from anywhere else: the arrow
   // exists in the data, and the RUNTIME honours it.
-  await bootstrapGraphic(page, { category: 'Transitions', name: 'Volt Stinger' });
+  await bootstrapGraphic(page, { category: 'Transitions', name: 'Sport Stinger' });
 
   const machine = await page.evaluate(async () => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');

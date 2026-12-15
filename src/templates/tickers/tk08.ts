@@ -1,4 +1,4 @@
-// tk08 "Frost Rotator" — the GLASS ticker rotator, sibling of lt08 "Frosted Card" / lt09
+// tk08 "Glass Rotator" — the GLASS ticker rotator, sibling of lt08 "Frosted Card" / lt09
 // "Gradient Pill". A translucent frosted strip with a soft accent-ringed label chip; the
 // viewport holds one story at a time and the graphic's own timer advances it, so an operator
 // can pause it, resume it, or skip ahead. (tk03 Glass Flip is the marquee-family flip; this is
@@ -18,7 +18,7 @@ export const tk08: TemplateVariant = defineTickerVariant(
   {
     id: 'tk08',
     category: 'ticker',
-    name: 'Frost Rotator',
+    name: 'Glass Rotator',
     styleTag: 'glass',
     description: 'A frosted strip that holds one story at a time — timed, and pausable on air.',
     maxLines: 2,
@@ -35,7 +35,7 @@ export const tk08: TemplateVariant = defineTickerVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Rotator',
+    name: 'Glass Rotator',
     description:
       'The glass ticker in rotating form, sibling of lt08 Frosted Card and lt09 Gradient Pill: ' +
       'a translucent frosted strip with a soft accent-ringed label chip, holding one story long ' +
@@ -45,7 +45,7 @@ export const tk08: TemplateVariant = defineTickerVariant(
   },
   (o) => ({
     // Strip = accent-ringed label chip (left) + the single-item viewport (right).
-    html: `    <!-- Frost Rotator: frosted strip — accent label chip left, one-story window right. -->
+    html: `    <!-- Glass Rotator: frosted strip — accent label chip left, one-story window right. -->
     <div class="ticker-box">
       <!-- The label chip — a soft accent tag (SPX writes field f1 into the span). -->
       <div class="ticker-label"><span id="f1">${o.lines[1]?.sample || 'NOW'}</span></div>

@@ -1,4 +1,4 @@
-// qz07 "Frost Split" — the GLASS two-answer board, sibling of qz03 "Frost Quiz" and lt08
+// qz07 "Glass Split" — the GLASS two-answer board, sibling of qz03 "Glass Quiz" and lt08
 // "Frosted Card". A frosted panel carrying the question over two equal glass answer blocks,
 // each capped by a softly-rounded accent letter chip: the shape a true/false, a this-or-that
 // and an A/B call all take on air.
@@ -12,7 +12,7 @@ export const qz07: TemplateVariant = defineQuizVariant(
   {
     id: 'qz07',
     category: 'quiz',
-    name: 'Frost Split',
+    name: 'Glass Split',
     styleTag: 'glass',
     description: 'A frosted board for two answers: the question over two equal glass answer blocks.',
     maxLines: 1,
@@ -24,9 +24,9 @@ export const qz07: TemplateVariant = defineQuizVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Split',
+    name: 'Glass Split',
     description:
-      'The glass two-answer board, sibling of qz03 Frost Quiz and lt08 Frosted Card: a frosted ' +
+      'The glass two-answer board, sibling of qz03 Glass Quiz and lt08 Frosted Card: a frosted ' +
       'panel with the question over two equal glass blocks, each led by a softly-rounded accent ' +
       'letter chip. On Continue the correct block floods accent while the other fades.',
     uicolor: '3',
@@ -34,7 +34,7 @@ export const qz07: TemplateVariant = defineQuizVariant(
   (o) => ({
     // Structure: the frosted card holds the masked question and a two-column answer grid. The
     // grid keeps the blocks EQUAL however uneven the two answers are.
-    html: `    <!-- Frost Split: frosted card — question on top, two equal glass answer blocks. -->
+    html: `    <!-- Glass Split: frosted card — question on top, two equal glass answer blocks. -->
     <div class="quiz-box">
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="quiz-mask"><span id="f0">${o.lines[0]?.sample || C.question}</span></div>

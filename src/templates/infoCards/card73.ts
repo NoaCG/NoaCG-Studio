@@ -1,4 +1,4 @@
-// card73 'Volt Product' - the sport product card: hard edges, a filled slab, and a price
+// card73 'Sport Product' - the sport product card: hard edges, a filled slab, and a price
 // block built to read instantly during a fast live-commerce segment.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const card73: TemplateVariant = defineCardVariant(
   {
     id: 'card73',
     category: 'info-card',
-    name: 'Volt Product',
+    name: 'Sport Product',
     styleTag: 'sport',
     description:
       'A hard-edged product slab with a large price, saving chip, and square product shot.',
@@ -35,13 +35,13 @@ export const card73: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Volt Product',
+    name: 'Sport Product',
     description:
       'A sport slab with a square product shot, condensed product name, and an accent-backed price row.',
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Product: shot / hard-edged product slab. -->
+    html: `    <!-- Sport Product: shot / hard-edged product slab. -->
     <div class="info-card-accent"></div><div class="info-card-box">
       <div class="info-card-shot"><img id="${designFieldId(o)}" class="info-card-photo" style="display: none" alt="" /></div>
       <div class="info-card-body">${maskLines([

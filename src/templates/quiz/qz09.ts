@@ -1,4 +1,4 @@
-// qz09 "Volt Triple" — the SPORT three-answer board, sibling of qz01 "Arena Quiz" and lt06
+// qz09 "Sport Triple" — the SPORT three-answer board, sibling of qz01 "Arena Quiz" and lt06
 // "Split Bar". Three answers is the shape most audience polls and pub-quiz rounds actually
 // take, and it earns the room the fourth row would have used: the rows stand taller and the
 // answer type steps up, so the board reads from further back than the four-answer card.
@@ -15,7 +15,7 @@ export const qz09: TemplateVariant = defineQuizVariant(
   {
     id: 'qz09',
     category: 'quiz',
-    name: 'Volt Triple',
+    name: 'Sport Triple',
     styleTag: 'sport',
     description: 'A leaning sport board for three answers: tall lettered rows under the question.',
     maxLines: 1,
@@ -27,7 +27,7 @@ export const qz09: TemplateVariant = defineQuizVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Triple',
+    name: 'Sport Triple',
     description:
       'The sport three-answer board, sibling of qz01 Arena Quiz and lt06 Split Bar: a leaning ' +
       'dark slab carries the question in condensed heavy caps over three tall answer rows, each ' +
@@ -39,7 +39,7 @@ export const qz09: TemplateVariant = defineQuizVariant(
     // Structure: the leaning card holds the masked question and three answer rows. Each row
     // carries .quiz-option (the shared look the reveal marks through) and .quiz-option-N (its
     // own animation identity, so the entrance walks them in one after another).
-    html: `    <!-- Volt Triple: leaning sport card — question on top, three answer rows below. -->
+    html: `    <!-- Sport Triple: leaning sport card — question on top, three answer rows below. -->
     <div class="quiz-box">
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="quiz-mask"><span id="f0">${o.lines[0]?.sample || C.question}</span></div>

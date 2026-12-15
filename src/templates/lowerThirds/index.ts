@@ -131,7 +131,7 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt30, // Dateline — four inputs, closing on a ruled dateline in accent caps
   lt31, // Standfirst — name only on a flat ink panel, opened by a short rule
   lt59, // Byline Serif - the catalog's first serif strap, printed on paper stock
-  lt63, // Broadsheet Band - the full-width paper band; name and role share one row
+  lt63, // Print Band - the full-width paper band; name and role share one row
   lt67, // Matte Window - the framed cut-out: a paper mat with a window of picture, the name inside
   // Cinematic (the documentary voice: scrims, hairlines, wide light caps)
   lt32, // Scrim — name and role on a scrim that fades into the shot
@@ -150,8 +150,8 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt42, // Right Slam — mirrored slab: accent bar on the outside edge
   lt43, // Center Slab — centred slab closed by a full-width accent bar
   lt44, // Stat Strip — five inputs: player and club over a row of stat cells
-  lt17, // Volt Handle — compact sport social mark (social-handle type, sport)
-  lt57, // Volt Call — leaning call-to-action slab (call-to-action type, sport)
+  lt17, // Sport Handle — compact sport social mark (social-handle type, sport)
+  lt57, // Sport Call — leaning call-to-action slab (call-to-action type, sport)
   lt58, // Clean Call - minimal hairline call-to-action strap
   lt61, // Poster Slab - a condensed poster billing on a cut slab
   lt66, // Top Corner - the corner block: a standing slab in the top corner, name stacked in caps
@@ -163,15 +163,15 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   // Modern social / glass
   lt08, // Frosted Card — backdrop-blur glass card (logo slot)
   lt09, // Gradient Pill — compact pill, name + handle inline
-  lt15, // Frost Strap — glass lower third with a real accent edge (lower-third type, glass)
+  lt15, // Glass Strap — glass lower third with a real accent edge (lower-third type, glass)
   lt45, // Glass Chip — the smallest glass design, centred
   lt46, // Glass Column — soft accent edge + three voices
   lt48, // Glass Tag — right-anchored capsule: an accent dot and one name
   lt49, // Glass Board — logo well + four lines, the remote-guest board
-  lt16, // Frost Handle — compact glass social mark (social-handle type, glass)
+  lt16, // Glass Handle — compact glass social mark (social-handle type, glass)
   lt64, // Portrait Column - the tall side panel: a standing column with the name stacked down it
   lt71, // Leader Callout - a ring over the person, a leader line down to a compact label
-  lt56, // Frost Call — frosted call-to-action pill (call-to-action type, glass)
+  lt56, // Glass Call — frosted call-to-action pill (call-to-action type, glass)
 ];
 
 /**
