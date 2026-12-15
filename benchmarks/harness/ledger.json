@@ -3629,6 +3629,22 @@
       "notionalUsd": 1.1226036,
       "wallSeconds": 140,
       "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-15T02:15:32.826Z",
+      "listCostCents": 0,
+      "phase": "S1",
+      "stage": "baseline",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-winner-lower-third",
+      "kind": "session",
+      "sessionId": "5994b5aa-3fdc-442e-8a27-a7441d2a73ba",
+      "notionalUsd": 1.3146864000000003,
+      "wallSeconds": 179,
+      "outcome": "delivered"
     }
   ]
 }
