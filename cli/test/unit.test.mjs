@@ -1763,15 +1763,10 @@ test('the default skill names no house look: no palette, face, size or timing ru
   for (const rule of houseRules) {
     assert.doesNotMatch(defaults, rule.pattern, `the default SKILL.md text carries ${rule.name} - taste belongs in the opt-in guidelines`);
   }
-  // Nor a design pass in the loop: no intent step and no guidelines read. The one exception is
-  // the owner's (#3433, 2026-12-14): on a first build the agent looks once with critique.md's
-  // steps 1 to 3 and makes at most three changes. The full critique stays opt-in.
+  // Nor a design pass in the loop: no intent step, no critique step, no guidelines read.
   const loop = sectionsOf(skill).get('The loop');
   assert.ok(loop, 'SKILL.md lost "The loop"');
-  assert.doesNotMatch(loop, /design-notes|design intent|guidelines/i, 'the default loop runs a design step nobody asked for');
-  const critiqueMentions = loop.match(/critique/gi) ?? [];
-  assert.ok(critiqueMentions.length <= 1, 'the loop names the critique more than once: only the first-build look belongs there');
-  if (critiqueMentions.length) assert.match(loop, /`references\/critique\.md`[\s\S]{0,40}steps 1\s+to 3 once[\s\S]{0,160}at most three changes/, 'the loop runs more of the critique than the one first-build look');
+  assert.doesNotMatch(loop, /critique|design-notes|design intent|guidelines/i, 'the default loop runs a design step nobody asked for');
 
   // The contract's frame section once carried "entrances 0.5-1.4 s", which made a gala agent cut
   // the slower build it wanted (docs/research/plugin-graphics-quality-2026-10-02). It keeps the
