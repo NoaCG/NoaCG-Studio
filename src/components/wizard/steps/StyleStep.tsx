@@ -107,6 +107,22 @@ function placementSummaryOf(draft: WizardDraft): string {
 }
 
 /** Step 4 — colors, font, size, and position. */
+/**
+ * ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file, so a new one
+ * replaces it wherever it is used. Import is offered only where that replaces nothing else: for
+ * all text while no role uses the file, for a role while neither all text (a brand's own font
+ * arrives that way) nor another role does. Elsewhere the picker still offers the file. Returns
+ * the family holding the slot, or null when importing here is free.
+ */
+function importTakenFor(draft: WizardDraft, role: 'all' | FontRole): string | null {
+  const imported = draft.customFont;
+  if (!imported) return null;
+  const roleUses = (except?: string) =>
+    Object.entries(draft.cssVarOverrides).some(([name, value]) => name !== except && stackNamesFamily(value, imported.family));
+  const taken = role === 'all' ? roleUses() : draft.fontId === 'custom' || roleUses(role);
+  return taken ? imported.family : null;
+}
+
 export default function StyleStep({ variant, draft, onDraft, builtCss, markWarning }: Props) {
   // Which answer a style choice is showing: the draft's, or - while it is untouched, and after
   // a design switch left a key this design does not offer - the design's own default. The same
@@ -250,19 +266,12 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
     onDraft({ customFont: renamed, cssVarOverrides });
   };
 
-  // ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file, so a new one
-  // replaces it wherever it is used. Import is offered only where that replaces nothing else:
-  // for all text while no role uses the file, for a role while neither all text (a brand's own
-  // font arrives that way) nor another role does. Elsewhere the picker still offers the file.
-  const imported = draft.customFont;
-  const roleUsesImported = (except?: string) =>
-    !!imported && Object.entries(draft.cssVarOverrides).some(([name, value]) => name !== except && stackNamesFamily(value, imported.family));
-  const importTaken = fontRole === 'all' ? roleUsesImported() : draft.fontId === 'custom' || roleUsesImported(fontRole);
-  const importTakenBy = imported && importTaken ? imported.family : null;
+  const importTakenBy = importTakenFor(draft, fontRole);
 
-  // An import lands after an await (a file read, a Google fetch), so it is applied to the draft
-  // and the role as they are THEN, never as they were when it started: a colour changed during
-  // the fetch must survive it.
+  // An import lands after an await (a file read, a Google fetch), so it is judged against the
+  // draft and the role as they are THEN, never as they were when it started: a colour changed
+  // during the fetch must survive it, and an import whose target has meanwhile become one that
+  // would replace a face in use is dropped, as the picker would no longer have offered it.
   const latest = useRef({ draft, fontRole });
   useEffect(() => {
     latest.current = { draft, fontRole };
@@ -270,6 +279,7 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
   /** A new imported face: for all text as before, or for the chosen role only (#3599). */
   const handleCustomFont = (customFont: CustomFont) => {
     const { draft: now, fontRole: role } = latest.current;
+    if (importTakenFor(now, role)) return;
     if (role === 'all') onDraft({ customFont, fontId: 'custom' });
     else onDraft({ customFont, cssVarOverrides: { ...now.cssVarOverrides, [role]: customFontStack(customFont) } });
   };
