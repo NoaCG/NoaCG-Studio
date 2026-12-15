@@ -19,7 +19,7 @@
 | Sports show | second operator | 13 → 8 | 29.2 → 21.4 | 2 → 0 |
 | Routine rundown | both | unchanged | unchanged | unchanged |
 
-- Election: presses rise because the find types the cue's name (17 to 19 keys) where the baseline scrolled 14 and 11 wheel notches; wheel scrolls go from 28 to 0 and the estimate falls. The count bug comes off with one chip press, not three, with the planned candidate kept.
+- Election: presses rise because the find types part of the cue's name (10 to 19 keys a find) where the baseline scrolled 14 and 11 wheel notches; wheel scrolls go from 28 to 0 and the estimate falls. The count bug comes off with one chip press, not three, with the planned candidate kept.
 - Sports: the sponsor, halftime and second-half moments go by pin chip and pinned block Out; 8 presses instead of 13 and no slips (was 2).
 - Still left: airing a candidate in no cue rewrites the planned cue (2 slips in each election run, unchanged). This is the spec's first follow-up (searchable pickers, airing a candidate without rewriting a cue), not a dashboard need.
 - Essential controls above the fold: all of them at both sizes, before and after. The count grows where the page grew: election 6 → 7 (the find box), sports 8 → 9 (the pin strip), routine 6.
