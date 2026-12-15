@@ -262,6 +262,18 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   return { width: Math.min(reach, most), most, penned };
 }
 
+/** `svgTurnedMost`: how far a turned line runs from x, its anchor, along its own length inside the
+ *  frame - forwards for a start line, backwards for an end one, twice the nearer for a centred one. */
+function turnedMost(el: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, x: number, h: RoomAlign['h']): number | null {
+  const m = el.getScreenCTM?.();
+  if (!m) return null;
+  const own = el.getBBox();
+  const back = new DOMMatrix([-m.a, -m.b, m.c, m.d, m.e, m.f]);
+  const ahead = turnedExit(frame, x, own.y, own.y + own.height, m);
+  const behind = turnedExit(frame, -x, own.y, own.y + own.height, back);
+  return h === 'middle' ? 2 * Math.min(ahead, behind) : h === 'end' ? behind : ahead;
+}
+
 function cut(out: Omit<Rect, 'width' | 'height'>, r: Omit<Rect, 'width' | 'height'>) {
   if (r.left > out.left) out.left = r.left;
   if (r.right < out.right) out.right = r.right;
@@ -414,11 +426,19 @@ export function roomsOf(
         : mid + own.height / 2 - inside.top;
       if (symmetric > room.height) room.height = symmetric;
     }
-    // Never past the frame (a turned start line was cut along its own length).
-    let ax = align.h === 'middle' ? (box.left + box.right) / 2 : align.h === 'end' ? box.right : box.left;
-    if (align.anchor != null) ax = box.left + (align.anchor - own.x) / scale;
-    const most = align.h === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : align.h === 'end' ? ax - fr.left : fr.right - ax;
-    if (!reach && most * scale < room.width) room.width = Math.max(textW, most * scale);
+    // Never past the frame (a turned start line was cut along its own length; any other turned
+    // line is cut along its own length here, `svgTurnedMost`).
+    if (!reach && turned(el)) {
+      let lx = align.h === 'middle' ? own.x + own.width / 2 : align.h === 'end' ? own.x + own.width : own.x;
+      if (align.anchor != null) lx = align.anchor;
+      const most = turnedMost(el, fr, lx, align.h);
+      if (most != null && most < room.width) room.width = Math.max(textW, most);
+    } else if (!reach) {
+      let ax = align.h === 'middle' ? (box.left + box.right) / 2 : align.h === 'end' ? box.right : box.left;
+      if (align.anchor != null) ax = box.left + (align.anchor - own.x) / scale;
+      const most = align.h === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : align.h === 'end' ? ax - fr.left : fr.right - ax;
+      if (most * scale < room.width) room.width = Math.max(textW, most * scale);
+    }
     out.set(el, room);
   }
   // Two lines growing towards each other share the gap between them.
