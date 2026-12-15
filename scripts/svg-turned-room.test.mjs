@@ -36,22 +36,22 @@ assert.equal(/__[A-Z][A-Z0-9_]*__/.exec(FIT), null, 'every runtime token is fill
 // The strip is 120 wide and 1000 long; the label is turned a quarter turn, so its own "down" is the
 // screen's right. Drawn against the strip's left edge, it keeps that small margin mirrored on its
 // right, so the ceiling, not the centring, decides its room.
-const page = (defs, extra = '', strip = true, turn = 'matrix(0 -1 1 0 30 800)') => `<!doctype html><html><head><style>
-  body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1000px;height:1000px}
+const page = (defs, extra = '', strip = true, turn = 'matrix(0 -1 1 0 30 800)', tall = 1000, anchor = '') => `<!doctype html><html><head><style>
+  body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1000px;height:${tall}px}
 </style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" font-family="sans-serif" fill="#fff">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 ${tall}" font-family="sans-serif" fill="#fff">
   ${defs ? '<defs><rect id="ghost" x="90" y="600" width="20" height="150"/></defs>' : ''}
   ${strip === true ? '<rect id="strip" x="0" y="0" width="120" height="1000" fill="#123"/>' : strip || ''}
-  <text id="f1" transform="${turn}" font-size="30">RESULTS LIVE</text>
+  <text id="f1" transform="${turn}" font-size="30"${anchor ? ` text-anchor="${anchor}"` : ''}>RESULTS LIVE</text>
   ${extra}
 </svg></div></div></body></html>`;
 
 const browser = await chromium.launch();
 test.after(() => browser.close());
 
-async function roomOf(defs, extra, strip, turn) {
-  const p = await browser.newPage({ viewport: { width: 1000, height: 1000 } });
-  await p.setContent(page(defs, extra, strip, turn));
+async function roomOf(defs, extra, strip, turn, tall = 1000, anchor = '') {
+  const p = await browser.newPage({ viewport: { width: 1000, height: tall } });
+  await p.setContent(page(defs, extra, strip, turn, tall, anchor));
   await p.addScriptTag({ content: FIT });
   const out = await p.evaluate(() => {
     const el = document.getElementById('f1');
@@ -98,10 +98,46 @@ test('a turned line on nothing wraps across what is drawn round it, not along it
   assert.ok(Math.abs(r.height - r.own) < 1, `room ${r.height} is the line's own height (${r.own}), not its length (${r.drawn})`);
 });
 
+// Sideways, too, a turned line on nothing is measured along its own length (#3640): from y 800 it
+// runs 800 units to the frame's top, less the frame's safe margin (4% of 1000) kept off that open
+// edge, never the 982 units the screen has to the right of it.
+test('a turned line on nothing runs along its own length to the frame', async () => {
+  const r = await roomOf(false, '', false);
+  assert.ok(Math.abs(r.width - 760) < 2, `room ${r.width} runs along the line to the frame, less its safe margin`);
+});
+
+// The safe margin is the frame's extent along the line: 4% of a frame 2000 tall, not of its width.
+test('a turned line on nothing keeps the safe margin of the frame along its length', async () => {
+  const r = await roomOf(false, '', false, undefined, 2000);
+  assert.ok(Math.abs(r.width - 720) < 2, `room ${r.width} keeps 80 off the frame's top, 4% of its height`);
+});
+
+// End-anchored at y 300, it grows backwards along itself: 700 units down to the frame's bottom,
+// less the safe margin kept off that open edge.
+test('an end-anchored turned line on nothing grows back along its length to the frame', async () => {
+  const r = await roomOf(false, '', false, 'matrix(0 -1 1 0 30 300)', 1000, 'end');
+  assert.ok(Math.abs(r.width - 660) < 2, `room ${r.width} runs back along the line to the frame, less its safe margin`);
+});
+
+// What is drawn ahead of it on its rows bounds it there, half its type short.
+test('a turned line on nothing stops at what is drawn ahead of it', async () => {
+  const r = await roomOf(false, '', '<rect x="20" y="300" width="60" height="40" fill="#f60"/>');
+  assert.equal(r.penned, true);
+  assert.ok(Math.abs(r.width - (800 - 340 - 15)) < 2, `room ${r.width} stops half its type before the mark`);
+});
+
 // A strip running 400 units off the top of the artboard: the label stops at the frame, 800 along.
 test('a turned line on a strip that bleeds off the artboard stops at the frame', async () => {
   const r = await roomOf(false, '', '<rect id="strip" x="0" y="-400" width="120" height="1400" fill="#123"/>');
   assert.ok(Math.abs(r.width - 800) < 2, `room ${r.width} ends at the frame, not on the strip past it`);
+});
+
+// Centred on a strip that runs 400 units off both ends of the artboard, drawn at the frame's middle:
+// it may fill 500 units each way along itself before the frame cuts it, whatever the screen has
+// beside it.
+test('a centred turned line on a strip is cut by the frame along its length', async () => {
+  const r = await roomOf(false, '', '<rect id="strip" x="0" y="-400" width="120" height="1800" fill="#123"/>', 'matrix(0 -1 1 0 30 500)', 1000, 'middle');
+  assert.ok(Math.abs(r.width - 1000) < 2, `room ${r.width} is the frame's 1000 along the line`);
 });
 
 // Turned 60 degrees rather than a quarter turn, drawn from (800, 800) at the start of a plate turned
@@ -128,3 +164,4 @@ test('a quarter turn written as rotate() measures as the matrix does', async () 
   const rotated = await roomOf(false, '', true, 'translate(30 800) rotate(-90)');
   assert.ok(Math.abs(rotated.width - exact.width) < 0.5, `room ${rotated.width} against ${exact.width}`);
 });
+
