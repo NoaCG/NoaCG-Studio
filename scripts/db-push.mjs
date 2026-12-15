@@ -1613,8 +1613,13 @@ function checkoutTablesBefore(version) {
  * usual, and with no declaring file the creating one counts it too, so the declaration is owed.
  * Files before FIRST_LIVE_SAFE_MIGRATION keep their class as it was.
  *
- * Returns each client table's join: the first of `migrations` that declares the live-path class
- * and names it.
+ * A CLIENT FUNCTION joins the same way (#2300): a function a server-first file created, which a
+ * live page starts calling in the change after it, joins with a later declaring file (0152 for
+ * `host_set`, created by 0150). An applied file is never edited (the surface legs refuse it), so
+ * the declaration is the only place the join can be said.
+ *
+ * Returns each client table's or function's join: the first of `migrations` that declares the
+ * live-path class and names it.
  */
 export function liveJoins(migrations) {
   const joins = new Map();
@@ -1622,7 +1627,7 @@ export function liveJoins(migrations) {
     if (!livePathKind(m.text)) continue;
     for (const s of splitStatements(m.text)) {
       for (const n of livePathNames(normalize(s.raw).code)) {
-        if (LIVE_PATH_TABLES.includes(n) && !isServerLiveName(n) && !joins.has(n)) joins.set(n, m.version);
+        if ((LIVE_PATH_TABLES.includes(n) || LIVE_PATH_FUNCTIONS.includes(n)) && !isServerLiveName(n) && !joins.has(n)) joins.set(n, m.version);
       }
     }
   }
@@ -1654,7 +1659,8 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
   const created = createdObjects(statements);
   const header = livePathKind(text);
-  // A table this file creates and a later file declares live (liveJoins) is not live here.
+  // A table or client function this file creates and a later file declares live (liveJoins) is
+  // not live here.
   const joined = joins ?? checkoutLiveJoins();
   // Older files keep their class: the hold counts both halves there (livePathProblem).
   const joinsLater = (n) => version >= FIRST_LIVE_SAFE_MIGRATION && created.has(n) && joined.has(n) && version < joined.get(n);

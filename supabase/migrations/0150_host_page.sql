@@ -1,5 +1,3 @@
--- live-path add: new functions host_set and host_view_by_slug; no table, trigger or existing function changes
---
 -- THE HOST PAGE, SERVER HALF (docs/work-specs/host-page/spec.md, phase 1; issue #2300).
 --
 -- The presenter link (`/join?pv=<presenter slug>`) becomes the host page: the note the operator
