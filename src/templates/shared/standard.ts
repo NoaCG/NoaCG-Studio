@@ -199,16 +199,19 @@ export function maskLine(
  * is and the design ships `keepWordsFitJs` (keepWords.ts), which brings the name's size down
  * toward the type floor until every word sits on one row (#3108). Both carry the same marker, so
  * e2e/catalog/long-value-containment.spec.ts holds every design that opts in either way.
+ *
+ * Several lines go in ONE rule (pass an array): the check reads only the first marked block.
  */
-export function keepWordsWholeCss(prefix: string, lineClass: string, lever: 'room' | 'fit' = 'room'): string {
+export function keepWordsWholeCss(prefix: string, lineClass: string | readonly string[], lever: 'room' | 'fit' = 'room'): string {
+  const lines = (typeof lineClass === 'string' ? [lineClass] : lineClass).map((c) => `.${prefix}-mask > .${c}`).join(',\n');
   if (lever === 'fit') {
     return `/* A name breaks at a space or a hyphen first; it shrinks before a word breaks (keepWordsFitJs). */
-.${prefix}-mask > .${lineClass} {
+${lines} {
   max-width: 100%;                 /* never wider than its mask: the runtime sizes the name to it */
 }`;
   }
   return `/* A name breaks at a space or a hyphen first; only a word too long for its column breaks. */
-.${prefix}-mask > .${lineClass} {
+${lines} {
   overflow-wrap: break-word;       /* the longest word is the line's minimum, so its column makes room */
   max-width: 100%;                 /* never wider than its mask: a word that still cannot fit breaks */
 }`;
