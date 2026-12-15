@@ -1,0 +1,191 @@
+{
+  "costUnread": false,
+  "brief": "christmas-mass-holding",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "82af0fe4-4d14-493a-8459-031394962110",
+  "costCents": 0,
+  "notionalUsd": 2.2955964,
+  "wallSeconds": 817,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types holding-screen",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts --json",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss01 --font playfair-display --out /tmp/fa",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss01 --font source-serif-4 --out /tmp/fb",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:9f307508cb31e570f15cc9acad86ed3747ae5513b9999d9063c957653c98c7bb"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:25037e48533e93dc76d0af7a827a7f145601c67f20e49fb8b910b0bd5795c65f"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:25037e48533e93dc76d0af7a827a7f145601c67f20e49fb8b910b0bd5795c65f"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:1eaca7e3ce69aa1ec22076f006b9fd3793ddfb27993ced267a80394ab488415d"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:1eaca7e3ce69aa1ec22076f006b9fd3793ddfb27993ced267a80394ab488415d"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:4ae87ac48b49bbdea552e1d8e8f843479f0d626b56e442e405d01ea842594ed6"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:4ae87ac48b49bbdea552e1d8e8f843479f0d626b56e442e405d01ea842594ed6"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a3a6fca0ece9df2b4021eb520e2cfdc2dd232abd6d4c7405cb88bd176dbf96e9"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:a3a6fca0ece9df2b4021eb520e2cfdc2dd232abd6d4c7405cb88bd176dbf96e9"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/christmas-mass-holding.control/frames",
+    "frames": 63,
+    "crops": 4,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 5,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517",
+    "benchValidated": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517",
+    "reviewed": "sha256:cb74a84fec0d70d75555e38576f50232b73b5840c3943b7df795774e847ab517",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 22,
+    "unopened": [
+      "sample-video.jpg",
+      "empty-video.jpg",
+      "take-strip.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}

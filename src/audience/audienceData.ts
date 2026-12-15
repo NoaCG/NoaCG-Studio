@@ -250,7 +250,6 @@ const CLOSED: AudienceState = {
   mode: 'waiting',
   round: null,
   prompt: '',
-  presenter: { current: null, next: null },
 };
 
 export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAudience {
@@ -290,12 +289,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       open?: boolean;
       mode?: AudienceState['mode'];
       prompt?: string;
-      presenter?: { current?: unknown; next?: unknown };
     };
-    // The pointers come back as submission ids or nulls. An empty string is the same thing as
-    // null here (0035 stores `''` for "cleared" on the way in), and normalizing it once means
-    // no surface has to know that.
-    const pointer = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
     const round = openRoundOf(rounds);
     return {
       // Open only while a round is (R18), the same reading the join resolve makes.
@@ -303,7 +297,6 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       mode: round ? s.mode ?? 'waiting' : 'waiting',
       prompt: s.prompt ?? '',
       round,
-      presenter: { current: pointer(s.presenter?.current), next: pointer(s.presenter?.next) },
     };
   };
 
@@ -323,11 +316,6 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
           open: row.state?.open === true,
           mode: row.state?.mode ?? 'waiting',
           prompt: row.state?.prompt ?? '',
-          // The presenter pointers are on the capability discipline's own list of things a join
-          // resolve must never return (docs/INTERACTIVE_PLAYOUT_PLAN.md). 0035 does not send
-          // them; hard-coding empty here means a server that one day did would still not reach
-          // a viewer's page - the same belt-and-braces as the answer key on the next line.
-          presenter: { current: null, next: null },
           // The server never sends the answer key; this restates that rather than trusting it.
           round: round
             ? {
@@ -439,22 +427,6 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
         api.rounds(),
       ]);
       return stateFrom(raw, rounds);
-    },
-
-    async setState(patch): Promise<AudienceState> {
-      const sb = await client();
-      const wire: Record<string, unknown> = {};
-      // 0035's allowlist takes `presenter` as an OBJECT of id-or-null, and validates each value
-      // against the uuid shape before it is stored - so a cleared pointer travels as null, never
-      // as the empty string the read side tolerates.
-      if (patch.presenter !== undefined) {
-        wire.presenter = { current: patch.presenter.current, next: patch.presenter.next };
-      }
-      const raw = await operator<unknown>(() =>
-        sb.rpc('audience_set_join', { p_slug: control(), p_patch: wire }),
-      );
-      changed();
-      return stateFrom(raw, await api.rounds());
     },
 
     async readPage(): Promise<AudienceBrand | null> {
@@ -589,36 +561,4 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
     },
   };
   return api;
-}
-
-/** The presenter view (its own slug, read-only) — deliberately NOT part of `AudienceBackend`:
- *  it is a third capability with a third audience, and folding it into the operator interface
- *  would hand every presenter tablet the moderation methods. */
-export interface PresenterView {
-  productionName: string;
-  mode: string;
-  current: { author: string; body: string } | null;
-  next: { author: string; body: string } | null;
-}
-
-export async function presenterBySlug(presenterSlug: string): Promise<PresenterView | null> {
-  const sb = await getSupabase();
-  if (!sb) return null;
-  const { data, error } = await sb.rpc('audience_presenter_by_slug', {
-    p_presenter_slug: presenterSlug,
-  });
-  if (error) return null;
-  const row = one<{
-    production_name: string;
-    mode: string;
-    current_item: { author: string; body: string } | null;
-    next_item: { author: string; body: string } | null;
-  }>(data);
-  if (!row) return null;
-  return {
-    productionName: row.production_name ?? '',
-    mode: row.mode ?? 'waiting',
-    current: row.current_item ?? null,
-    next: row.next_item ?? null,
-  };
 }

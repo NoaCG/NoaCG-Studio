@@ -688,7 +688,7 @@ async function sectionInteractive(browser) {
     note: 'This is the rule the whole plane exists for: nothing a viewer wrote reaches Program without an operator pressing Take.',
   });
 
-  // ── 4d. PRESENTER pointers, and the audience join page as the room sees it ──
+  // ── 4d. The audience join page as the room sees it ──
   const room = await context.newPage();
   await createProject(room, { name: 'House Q&A' });
   await productionFor(room, 'Phone In');
@@ -697,20 +697,7 @@ async function sectionInteractive(browser) {
   await moreWaysIn(room);
   await room.getByTestId('audience-simulate').click();
   await wait(room, 1_500);
-  const rows = room.locator('.pd-aud-row');
-  await rows.nth(0).getByTestId('audience-presenter-now').click().catch(() => {});
-  await wait(room, 500);
-  await rows.nth(1).getByTestId('audience-presenter-next').click().catch(() => {});
-  await wait(room, 1_200);
-  await room.screenshot({ path: join(OUT, 'interactive-presenter-pointers.png') });
-  record({
-    section: 'interactive',
-    file: 'interactive-presenter-pointers.png',
-    title: 'The inbox with 🎤 Now and ⇢ Next pointed at two questions',
-    question:
-      'A producer has queued what the presenter reads next. From this screen, is it obvious which question is in the presenter’s hand right now — and that pointing at one has not put it in front of anyone else?',
-    note: 'The pointers are IDS, so a later tidy-up of the wording follows into the presenter’s hand. They reach no rundown and no command log.',
-  });
+  // The presenter pointers were retired by the host page (#2300); a taken message reaches the host.
 
   await room.getByTestId('audience-preview-details').locator('summary').click();
   await wait(room, 600);

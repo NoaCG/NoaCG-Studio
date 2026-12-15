@@ -586,7 +586,9 @@ const { setLibraryAccount } = await import('../src/model/accountScope.ts');
 async function ownedEntry(showId, owner) {
   const inbox = local.createLocalAudience({ productionName: showId, showId, owner: owner === undefined ? undefined : () => owner });
   await inbox.addCandidates([{ author: 'Ana', body: `For ${showId}`, reference: 'ana@example.com' }]);
-  await inbox.setState({ presenter: { current: null, next: null } });
+  // A question asked and stopped: the room is written, as an operator's first question writes it.
+  const round = await inbox.goLive({ id: `q-${showId}`, type: 'choice', text: 'Which?', options: ['A', 'B'] });
+  await inbox.stop(round.id);
 }
 const ownersIn = (key) => JSON.parse(globalThis.localStorage.getItem(key) ?? '{}').owners ?? {};
 /** A day and a moment after every write so far. */
@@ -728,7 +730,6 @@ test('the audience backend interface has no method that airs anything', async ()
     'joinView',
     'list',
     'rounds',
-    'setState',
     'settleImported',
     'stop',
     'submit',

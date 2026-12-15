@@ -693,8 +693,9 @@ async function build(phase) {
  * exam: a graphic not handed in as ready is not one a pair weighs, phase-8.md); `concurrency`
  * judgements run at once.
  */
-export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
-  // `judge` names another frozen judge than the exam's (the ladder's, D8); `singlesOnly` judges no
+export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, pairsOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
+  // `judge` names another frozen judge than the exam's (the ladder's, D8); `pairsOnly` judges no
+  // single (the short-prompt set's pairs, whose singles the ladder's judge gives); `singlesOnly` judges no
   // pair; `readings` asks each single until the cell has that many answers from this judge (D8 as
   // amended: three for the ladder), each reading in its own folder.
   const judge = given ?? loadJudge(judgeDir);
@@ -728,7 +729,7 @@ export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'),
   const graphic = (c) => ({ id: c.id, frames: coverageFrames(path.join(c.dir, 'frames')), operator: c.cell.operator?.buttons ?? [] });
   // Every judgement as a task, singles first, then pairs; `concurrency` of them at once.
   const toAsk = (have) => Array.from({ length: Math.max(0, readings - have) }, (_, i) => have + i + 1);
-  const tasks = cells.flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
+  const tasks = (pairsOnly ? [] : cells).flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
     const dir = path.join(runDir, 'judge', 'single', reading === 1 ? c.id : `${c.id}.reading-${reading}`);
     const r = await once(`single:${c.id}#${reading}`, () => judgeSingle(judge, { brief: c.brief.prompt, frames: graphic(c).frames, operator: graphic(c).operator, actions: c.brief.expect?.actions ?? [], dir, claude, env, run }));
     if (r) {

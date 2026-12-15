@@ -57,7 +57,7 @@ export function ProductionSetupMenu({
   };
   const tone = panelTone(panel);
   const words = panelToneWords(tone, panel.holder);
-  const view = (sub: 'data' | 'audience', label: string, testId: string, title: string) => (
+  const view = (sub: 'data' | 'audience' | 'host', label: string, testId: string, title: string) => (
     // A real link into the view's own browser tab, as the switcher's are: Playout stays on screen
     // here, and middle-click works.
     <a
@@ -143,6 +143,7 @@ export function ProductionSetupMenu({
         <div className="pd-setup-sep" role="separator" />
         {view('data', 'Data…', 'setup-data', 'Tables and live values your graphics can read')}
         {view('audience', 'Interaction…', 'setup-audience', 'Questions, phones, chat and pasted messages')}
+        {view('host', 'Host…', 'setup-host', 'What the presenter\'s tablet shows, and a note to the host')}
       </LibMenu>
     </span>
   );

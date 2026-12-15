@@ -1,0 +1,148 @@
+{
+  "costUnread": false,
+  "brief": "short-hockey-scorebug",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "b898d991-f176-473d-99a0-1d943efb1e76",
+  "costCents": 0,
+  "notionalUsd": 2.2069842,
+  "wallSeconds": 388,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scoreboard",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scorebug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font saira --out /tmp/sbtmp",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b4f2c5a6e77d3674b1b4cbfc98ee1723d00263331ef8f997618bedc2c0714e20"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:36aa0967fe754412e53986d281ab53c49149340a98fe48d8b2a1a84220d8ea03"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8f3c7ff57c8968857c80c33d6e892e08112e0380f0b0f646dc5bd266315ba73a"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:10b328a20f84e9845de0388c099d32db8d30a81b7869bc7df8f73c354f32685a"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:10b328a20f84e9845de0388c099d32db8d30a81b7869bc7df8f73c354f32685a"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-hockey-scorebug.baseline/frames",
+    "frames": 108,
+    "crops": 4,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 8,
+    "buttons": [
+      "goalA",
+      "goalB",
+      "clockStart",
+      "clockStop",
+      "clockReset",
+      "interval",
+      "resumePlay",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+    "benchValidated": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+    "reviewed": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 43,
+    "opened": 43,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

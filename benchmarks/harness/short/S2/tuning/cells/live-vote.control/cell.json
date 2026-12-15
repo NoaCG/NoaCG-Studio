@@ -1,0 +1,147 @@
+{
+  "costUnread": false,
+  "brief": "live-vote",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "failed",
+  "reason": "no record handed in",
+  "sessionId": "3ef61d9c-cce3-460a-a85f-11b491d535c7",
+  "costCents": 0,
+  "notionalUsd": 1.7218442,
+  "wallSeconds": 336,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type poll --design ig13 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:4ef50e311cd83047c0a4def90e46c7a5abfa60887d7b18f1d9f7e88ad5b36df4"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2f10b1112f1795208dbf2cfcd10bf68583f2808120d803e718496dc5ed41a74c"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Which act should win tonight’s grand final? --data f0=Harbour Lights | 22\nThe Velvet Owls | 27\nMara Okonkwo-Lindqvist | 19\nSouthbound | 18\nNova Kids | 14 --event f0=Harbour Lights | 22\nThe Velvet Owls | 25\nMara Okonkwo-Lindqvist | 31\nSouthbound | 12\nNova Kids | 10 --at 300ms --background video --out ./shots/five.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:54ebb45418005c65c3fe1e842570200d7e90aae5577411729f3f452af5355fb8"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Which act should win tonight’s grand final at the arena? --data f0=Harbour Lights | 22\nThe Velvet Owls | 27\nMara Okonkwo-Lindqvist | 19\nSouthbound | 18\nNova Kids | 14 --at 3s --background video --out ./shots/five.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:54ebb45418005c65c3fe1e842570200d7e90aae5577411729f3f452af5355fb8"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:5e0638850b3b724b8f8b1853d644a2e4a1891e7c3bf796479edb79d26f699d5f"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event f0=Streaming | 30\nBroadcast | 52\nOn demand | 18 --event refresh --at 150ms --out ./shots/refresh.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:5e2a5f30a03055aa745b5c86b8ca59d79940eb287e2ac52250cce3c42bf1d78f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event f0=Streaming | 30\nBroadcast | 52\nOn demand | 18 --event refresh --at 150ms --out ./shots/refresh.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event refresh --event out --at 2s --out ./shots/out.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:5e2a5f30a03055aa745b5c86b8ca59d79940eb287e2ac52250cce3c42bf1d78f"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 1,
+      "digest": "sha256:66824b485c3eb6c8a09b5ce77642458db5bdd62b6807aa854bbe845e3116b9e0"
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 1,
+      "digest": "sha256:66824b485c3eb6c8a09b5ce77642458db5bdd62b6807aa854bbe845e3116b9e0"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:9ec6d67f7821b0b9687a0ae5f05678f34058f04ef71e14494369e37bb842f696"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:9ec6d67f7821b0b9687a0ae5f05678f34058f04ef71e14494369e37bb842f696"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:43a066ef21ecf1bc2df22f02938af6ce9cc7d1cf1b2f5b8b5652180f14e6d793"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:43a066ef21ecf1bc2df22f02938af6ce9cc7d1cf1b2f5b8b5652180f14e6d793"
+    }
+  ]
+}
