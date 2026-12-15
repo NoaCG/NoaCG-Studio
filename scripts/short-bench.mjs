@@ -105,13 +105,25 @@ async function run() {
   const api = await loadHarnessApi();
   try {
     const cells = briefs.map((brief, i) => ({ id: `${brief.id}.${stage}`, brief, arm, ...(lanes > 1 ? { lane: `lane-${i % lanes}` } : {}) }));
-    const done = await runCells({ cells, runDir, cli, ledger, entry: { phase, stage, budgetCents: 1, requireReview: true }, api, runId: `${phase}-${stage}-${stamp()}`, lanes: true, onCell: () => writeLedger(LEDGER_FILE, ledger) });
-    const gallery = buildGallery({ runDir, cells: done, briefs });
+    await runCells({ cells, runDir, cli, ledger, entry: { phase, stage, budgetCents: 1, requireReview: true }, api, runId: `${phase}-${stage}-${stamp()}`, lanes: true, onCell: () => writeLedger(LEDGER_FILE, ledger) });
+    // A run resumed into the same directory (a paused cell run again) keeps its earlier cells: the
+    // summary and the gallery are of every cell there.
+    const done = runCellsIn(runDir);
+    const gallery = buildGallery({ runDir, cells: done, briefs: shortBriefs() });
     writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ phase, stage, model, effort, url, runDir, cells: done.map((d) => ({ id: d.id, ...d.cell })), gallery }, null, 2)}\n`);
     console.log(`Gallery: ${gallery.review}`);
   } finally {
     await api.cleanup();
   }
+}
+
+/** Every cell a run directory holds, in the shape runCells returns. */
+export function runCellsIn(runDir) {
+  const cellsDir = path.join(runDir, 'cells');
+  return readdirSync(cellsDir).filter((d) => existsSync(path.join(cellsDir, d, 'cell.json'))).sort().map((d) => {
+    const cell = JSON.parse(readFileSync(path.join(cellsDir, d, 'cell.json'), 'utf8'));
+    return { id: d, dir: path.join(cellsDir, d), brief: cell.brief, arm: cell.arm, model: cell.model, cell };
+  });
 }
 
 async function judge() {

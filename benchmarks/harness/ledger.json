@@ -3871,6 +3871,38 @@
       "wallSeconds": 213,
       "outcome": "paused",
       "note": "the subscription's usage limit, resets 2026-12-15T05:00:00.000Z"
+    },
+    {
+      "at": "2026-12-15T05:36:15.188Z",
+      "listCostCents": 0,
+      "phase": "S1",
+      "stage": "baseline",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-up-next",
+      "kind": "session",
+      "sessionId": "3f83d110-08ef-4e14-8743-f79cf2582e50",
+      "notionalUsd": 1.1191225999999999,
+      "wallSeconds": 136,
+      "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-15T05:39:27.306Z",
+      "listCostCents": 0,
+      "phase": "S1",
+      "stage": "baseline",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-sv-new-year-countdown",
+      "kind": "session",
+      "sessionId": "a81f82dc-fbfd-4162-925c-cdcdbbc38b39",
+      "notionalUsd": 2.0217516,
+      "wallSeconds": 304,
+      "outcome": "delivered"
     }
   ]
 }
