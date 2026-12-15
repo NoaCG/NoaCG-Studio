@@ -131,7 +131,7 @@ import { createDockPresses, type DockAction, type DockOutcome } from '../../cont
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
-import { decideVerb } from '../../control/verbDispatch';
+import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
@@ -172,7 +172,7 @@ import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
-import { PROFILE_VERSION, pinnedGraphicsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, type ArrangeEntry, type ShowProfile } from '../../model/profile';
+import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
@@ -323,6 +323,8 @@ import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
+import PinStrip from './PinStrip';
+import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
 import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -4773,11 +4775,19 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     }
     writeProfile(withPinnedGraphic(show.profile, graphic, pinned, poolNames));
   };
+  /** Pin or unpin one cue or folder on the pin strip (show-control-surfaces AC-1, AC-2). */
+  const writePinItem = (item: PinnedItem, pinned: boolean) => {
+    if (readOnlyProfile) {
+      setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
+      return;
+    }
+    writeProfile(withPinnedItem(show.profile, item, pinned));
+  };
   /** Every graphic's arrangement at once, including one for a graphic no longer in the pool,
    *  which no block can reach any more. Pins are not arrangements and stay; with none, the profile
    *  key goes, as it does for the last reset. */
   const clearAllArrangements = () => {
-    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile) }, poolNames));
+    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile), pinnedItems: pinnedItemsOf(show.profile) }, poolNames));
   };
 
   // Grouped and ordered by the SHARED helper (controlModel `arrangeControls`), so the hosted
@@ -5119,9 +5129,15 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // A graphic with no live controls draws no block, pinned or not.
     if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0)) return [];
     const cueId = liveCue[b.graphic];
-    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, actions }];
+    // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
+    const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
+    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
+  /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
+  /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
+  const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
+
 
   /** THE ONE PLAYOUT STATUS (control/playoutStatus.ts): whether this production can air, worst
    *  first, from what this page already knows - published or not, changed since, the Bridge and the
@@ -5249,6 +5265,57 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
+  /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
+   *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
+   *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
+   *  Out its own take and out. A gone target's chip sends nothing (D3). */
+  /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
+   *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
+   *  Take's (control/pinChips.ts `folderPlayRefusal`). */
+  const cuePlayRefusal = (c: ShowCue): string | null => {
+    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, playsOnObs: (x) => bridgeAnswers && playsOnObs(x, playoutItemFor), taking: serverTakes.has });
+    return judged.held ? TAKE_STILL_OUT : judged.blocked;
+  };
+  const folderRefusal = (folder: ShowFolder): string | null => {
+    const members = (rundown.members.get(folder.id) ?? []).filter((c) => !serverCueAdapterMismatch(c, takeContext));
+    return folderPlayRefusal({
+      up: folderUp(folder.id),
+      members: members.length,
+      takeBlocked: members.length ? takeBlockerFor(folder) : null,
+      serverMembers: members.some(isServerCue),
+      serverDown: bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)),
+    });
+  };
+  const chips = pinChips(pinnedItemsOf(show.profile), {
+    cues,
+    folders,
+    isGraphic: (c) => isGraphicCue(c),
+    cueOnAir: cueOnAirNow,
+    // A Take still being sent counts: its Out is the press that stops it.
+    folderOnAir: (f) => folderUp(f.id),
+    // A member whose On Out is owed by its folder (false in the map) is sent by the folder's Out.
+    folderOwesOut: (f) => (rundown.members.get(f.id) ?? []).some((c) => oscOwed.get(c.id) === false),
+    playRefusal: cuePlayRefusal,
+    folderRefusal,
+  });
+  const pressChip = (chip: PinChip, action: 'play' | 'out') => {
+    if (chip.gone) return;
+    // A chip press holds the rundown where the operator left it, as a cue shortcut does.
+    window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    if (chip.kind === 'folder') {
+      const folder = folders.find((f) => f.id === chip.id);
+      if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));
+      return;
+    }
+    const cue = cues.find((c) => c.id === chip.id);
+    if (!cue) return;
+    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
+    // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
+    else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
+  };
+  const pinStrip = chips.length > 0 && (
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />
+  );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
   const readyOf = (air: Pick<AirPart, 'liveCue' | 'tookAt'>, held: readonly HeldJoin[]) =>
@@ -5916,6 +5983,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             actions, the controls panel and the activity log - and only this box scrolls, so
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
+        {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
+        {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook
@@ -6281,6 +6350,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
         onPin={writePin}
+        liveGraphics={liveGraphics}
+        pinnedItems={pinnedItemsOf(show.profile)}
+        onPinItem={writePinItem}
         candidateValues={(cue) => (cue.selection === undefined ? null : candidateOverlay(cue))}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}

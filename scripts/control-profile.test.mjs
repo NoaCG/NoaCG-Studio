@@ -40,6 +40,8 @@ const {
   withPinnedGraphic,
   pinnedGraphicsOf,
   profileIsEmpty,
+  withPinnedItem,
+  pinnedItemsOf,
 } = mod;
 
 /** The proof case's production (docs/CONTROL_PANEL_ANY_GRAPHIC.md §3): two boards. */
@@ -382,4 +384,62 @@ test('a profile from a newer build pins nothing and its pins cannot be edited he
   assert.deepEqual(pinnedGraphicsOf(newer), []);
   assert.deepEqual(pinnedGraphicsOf(undefined), []);
   assert.deepEqual(pinnedGraphicsOf({ v: 1, arrange: {}, pinnedGraphics: ['Totals board'] }), ['Totals board']);
+});
+
+// ── Pinned cues and folders (docs/work-specs/show-control-surfaces/spec.md D1, AC-1, AC-2) ──────
+
+test('pinned items read degraded, in pin order, with only kind and id', () => {
+  const read = readShowProfile({
+    v: 1,
+    arrange: {},
+    pinnedItems: [{ id: 'c1', kind: 'cue', label: 'copied' }, { kind: 'folder', id: 'f1' }, { kind: 'cue', id: 'c1' }, { kind: 'graphic', id: 'x' }, { kind: 'cue', id: '' }, 'c2', null],
+  });
+  assert.deepEqual(read.profile.pinnedItems, [{ kind: 'cue', id: 'c1' }, { kind: 'folder', id: 'f1' }]);
+  assert.equal(readShowProfile({ v: 1, arrange: {}, pinnedItems: 'c1' }).profile.pinnedItems, undefined);
+});
+
+test('pinned items are canonical, left out when empty, and make a profile non-empty', () => {
+  const one = withPinnedItem(undefined, { kind: 'cue', id: 'c1' }, true);
+  assert.equal(JSON.stringify(one), '{"v":1,"arrange":{},"pinnedItems":[{"kind":"cue","id":"c1"}]}');
+  assert.ok(!profileIsEmpty(one));
+  assert.deepEqual(serializeShowProfile(readShowProfile(one).profile), one);
+  assert.deepEqual(profileForPublish(one), one);
+  const none = withPinnedItem(one, { kind: 'cue', id: 'c1' }, false);
+  assert.equal(JSON.stringify(none), '{"v":1,"arrange":{}}');
+  assert.ok(profileIsEmpty(none));
+});
+
+test('a pin is appended, an unpin removes only it, and a cue and a folder of one id are two pins', () => {
+  let p = withPinnedItem(undefined, { kind: 'cue', id: 'a' }, true);
+  p = withPinnedItem(p, { kind: 'folder', id: 'a' }, true);
+  p = withPinnedItem(p, { kind: 'cue', id: 'b' }, true);
+  p = withPinnedItem(p, { kind: 'cue', id: 'a' }, true);
+  assert.deepEqual(p.pinnedItems, [{ kind: 'folder', id: 'a' }, { kind: 'cue', id: 'b' }, { kind: 'cue', id: 'a' }]);
+  assert.deepEqual(withPinnedItem(p, { kind: 'folder', id: 'a' }, false).pinnedItems, [{ kind: 'cue', id: 'b' }, { kind: 'cue', id: 'a' }]);
+  assert.deepEqual(withPinnedItem(p, { kind: 'folder', id: 'zz' }, false), p);
+});
+
+test('every other profile write keeps the pinned items, the pool never prunes them', () => {
+  const stored = { ...goodProfile(), pinnedGraphics: ['Totals board'], pinnedItems: [{ kind: 'cue', id: 'gone-cue' }, { kind: 'folder', id: 'f1' }] };
+  const items = [{ kind: 'cue', id: 'gone-cue' }, { kind: 'folder', id: 'f1' }];
+  assert.deepEqual(withGraphicArrange(stored, 'Votes board', { reveal: { pinned: true } }, NAMES).pinnedItems, items);
+  assert.deepEqual(withPinnedGraphic(stored, 'Votes board', true, NAMES).pinnedItems, items);
+  assert.deepEqual(serializeShowProfile(stored, NAMES).pinnedItems, items);
+  // A profile of pins alone stays a profile through an arrangement write that clears everything.
+  assert.deepEqual(withGraphicArrange({ v: 1, arrange: {}, pinnedItems: items }, 'Votes board', {}).pinnedItems, items);
+});
+
+test('the validator refuses a malformed pinned item and says nothing about a gone target', () => {
+  assert.deepEqual(validateShowProfile({ v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'gone' }] }, POOL), []);
+  assert.deepEqual(errorsAt(validateShowProfile({ v: 1, arrange: {}, pinnedItems: {} }, POOL)), ['pinnedItems']);
+  assert.deepEqual(
+    errorsAt(validateShowProfile({ v: 1, arrange: {}, pinnedItems: [3, { kind: 'graphic', id: 'x' }, { kind: 'cue', id: '' }, { kind: 'cue', id: 'c', name: 'n' }] }, POOL)),
+    ['pinnedItems[0]', 'pinnedItems[1].kind', 'pinnedItems[2].id', 'pinnedItems[3].name'],
+  );
+});
+
+test('a profile from a newer build pins no items', () => {
+  assert.deepEqual(pinnedItemsOf({ v: 2, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), []);
+  assert.deepEqual(pinnedItemsOf(undefined), []);
+  assert.deepEqual(pinnedItemsOf({ v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), [{ kind: 'cue', id: 'c1' }]);
 });
