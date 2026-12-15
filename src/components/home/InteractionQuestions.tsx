@@ -319,8 +319,11 @@ export function QuestionComposer({
   const [low, setLow] = useState(editing?.low ?? '');
   const [high, setHigh] = useState(editing?.high ?? '');
   const rating = useMemo(() => ({ scale, low, high }), [scale, low, high]);
-  const [correct, setCorrect] = useState<number | undefined>(editing?.correct);
+  // The correct option by its words, not its place: moving or removing a row never moves the answer.
+  const [correctText, setCorrectText] = useState<string>(editing?.correct !== undefined ? editing.options?.[editing.correct] ?? '' : '');
   const filled = cleanOptions(rows);
+  const at = correctText ? filled.indexOf(correctText) : -1;
+  const correct = at >= 0 ? at : undefined;
   const view = useMemo(() => (type ? draftView(type, text, rows, allowChange, rating, phone) : null), [type, text, rows, allowChange, rating, phone]);
   const problem = type ? questionProblem(type, text, rows, correct) : null;
   if (!type || !view) {
@@ -366,10 +369,10 @@ export function QuestionComposer({
         {hasOptionRows(type) && <OptionRows rows={rows} locked={locked} onChange={setRows} />}
         {type === 'quiz' && (
           <select
-            value={correct !== undefined && correct < filled.length ? String(correct) : ''}
+            value={correct !== undefined ? String(correct) : ''}
             disabled={locked}
             aria-label="Correct option"
-            onChange={(e) => setCorrect(e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value))}
+            onChange={(e) => setCorrectText(e.currentTarget.value === '' ? '' : filled[Number(e.currentTarget.value)] ?? '')}
             data-testid="question-correct"
           >
             <option value="">Correct option…</option>

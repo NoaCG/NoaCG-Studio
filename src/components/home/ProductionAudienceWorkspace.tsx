@@ -1381,6 +1381,9 @@ export default function ProductionAudienceWorkspace({
         return;
       }
       const opened = await backend.goLive(toLive({ ...q, type: q.type }), { newCount: run === 'new' });
+      // A Reveal another tab finished after the take-back above reopens with this count: taken back
+      // again now it is open, so no reveal outlives a Go live.
+      await takeBackReveal(q);
       chatIntakeFor(show.id).liveChanged(); // chat sorts its next line against this question
       setSelectedId(q.id);
       const swept = await finaliseClosed(before, await backend.rounds().catch(() => null), opened.id);
@@ -1464,7 +1467,8 @@ export default function ProductionAudienceWorkspace({
         return;
       }
       const again = await latestRoundOf(q);
-      if (!again || again.round?.id !== round.id || !again.round.closedAt) {
+      // The same count, still closed and not cleared meanwhile (a Clear moves its revision).
+      if (!again || again.round?.id !== round.id || !again.round.closedAt || again.round.revision !== round.revision) {
         await takeBackReveal(q);
         setNote(again ? `“${q.text}” went live meanwhile, so the answer was not revealed.` : 'The count could not be read, so nothing was revealed. Try again.');
         return;
