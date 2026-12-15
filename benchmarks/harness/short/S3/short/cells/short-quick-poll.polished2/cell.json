@@ -1,0 +1,164 @@
+{
+  "costUnread": false,
+  "brief": "short-quick-poll",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "6798d448-1796-408e-a1b4-536bafb5a4c7",
+  "costCents": 0,
+  "notionalUsd": 2.3272771999999997,
+  "wallSeconds": 261,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types live-poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type poll --design ig13 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:bca9197b75465d860153fe6fc1832c1027b24f91ef3c9fa71f522eef75297295"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d17d769470beaac265a542878f3af0e1de714826e6243488ee119aa28d742955"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:7789219e564ed79e4e1cb123f5c62bb79107fd9691b9db1713eaeded7f79e5ac"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:64fc9e86b3c953f8288fb2e242db5eb6fd22a81fe25a5a6fefc02b9ceac37516"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:61eb646f835cf87d55a20cb5955404c8ba2238ca1eaf8fc770bb19830cb201fa"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2a53ca05c9b767950c32636c6bb42874f34ffa2d6c236ea93e02fad473db71e0"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Should the city council close the old town to all private cars on summer weekends starting next year? --out ./shots/longq.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2a53ca05c9b767950c32636c6bb42874f34ffa2d6c236ea93e02fad473db71e0"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:6a6e886d5a396ff55a8e7d9a74bbdc1ed42b721cbbdc12c8a5a053b3abca5d4f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1= --out ./shots/emptyq.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1= --out ./shots/emptyq.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-quick-poll.polished2/frames",
+    "frames": 35,
+    "crops": 1,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+    "benchValidated": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+    "reviewed": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 17,
+    "opened": 17,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

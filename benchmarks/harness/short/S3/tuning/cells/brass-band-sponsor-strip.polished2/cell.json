@@ -1,0 +1,132 @@
+{
+  "costUnread": false,
+  "brief": "brass-band-sponsor-strip",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "44812a53-5187-41ce-a7f9-9a94cfec9353",
+  "costCents": 0,
+  "notionalUsd": 1.4076256000000003,
+  "wallSeconds": 209,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types sponsor-strip",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type sponsor-strip --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type sponsor-strip --design neutral --font source-serif-4 --out /tmp/ss4",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:4e2ba59bc5ba2fe3bc3192a1adf7398608fe523e7a001d96cb19c9869df69e6e"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f5ccad816f79b2148e6d768d13e81a07836528da11a4e2cadc2472d1c8a0c6c8"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:237b8948e89e1ded7910e50c8d4492948105dd2a078a3c6adce14993dfe8f0e1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d123e9521f2454a8289c2c263822453efec64bf276e531f5e16d8741a239300f"
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 0,
+      "digest": "sha256:d123e9521f2454a8289c2c263822453efec64bf276e531f5e16d8741a239300f"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/brass-band-sponsor-strip.polished2/frames",
+    "frames": 31,
+    "crops": 4,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7",
+    "benchValidated": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7",
+    "reviewed": "sha256:2aea65f90ff0cb466d5850b324cef45d9d2c1c0012886aa08f01ccbe10c723b7",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 11,
+    "unopened": [
+      "update-01500ms.jpg",
+      "take-2-01500ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}

@@ -5160,6 +5160,30 @@
       "wallSeconds": 417,
       "outcome": "failed",
       "note": "no record handed in"
+    },
+    {
+      "at": "2026-12-15T11:20:37.675Z",
+      "listCostCents": 0,
+      "kind": "session",
+      "phase": "S3",
+      "stage": "judge",
+      "arm": "judge",
+      "model": "claude-fable-5-1",
+      "funding": "subscription",
+      "outcome": "paused",
+      "note": "the subscription's usage limit; paused until an unknown reset; nothing moved to the credit"
+    },
+    {
+      "at": "2026-12-15T11:20:41.187Z",
+      "listCostCents": 0,
+      "kind": "session",
+      "phase": "S3",
+      "stage": "judge",
+      "arm": "judge",
+      "model": "claude-fable-5-1",
+      "funding": "subscription",
+      "outcome": "paused",
+      "note": "the subscription's usage limit; paused until an unknown reset; nothing moved to the credit"
     }
   ]
 }

@@ -1,0 +1,143 @@
+{
+  "costUnread": false,
+  "brief": "choir-final-audience-vote",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "f4535eac-9c0e-45d0-b2a0-1b16a8755f63",
+  "costCents": 0,
+  "notionalUsd": 2.1003144,
+  "wallSeconds": 334,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types live-poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:3d3876d14f4db7c34b0863859c5bea9ff40f6f6003d7038ffbb500781665a924"
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --font playfair-display --out /tmp/pfx",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --out /tmp/inx",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:3e7874fb629d7d54143b5032f571d3f7f5b514ace84d410bc75b19cb925695e9"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:28cad814fdcb5d725f645102cbb51a6bdea240ad670b32e281ac74cb5fcc6091"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:28cad814fdcb5d725f645102cbb51a6bdea240ad670b32e281ac74cb5fcc6091"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/home/user/noacg-short-runs/S2-tuning/cells/choir-final-audience-vote.control/frames",
+    "frames": 71,
+    "crops": 6,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "close",
+      "result",
+      "call"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188",
+    "benchValidated": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188",
+    "reviewed": "sha256:76125b42b81d29f6b8d84eaf1588ee3e90a6e57325124425354a13c9322b9188",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 30,
+    "opened": 30,
+    "unopened": [],
+    "all": true,
+    "fixed": 3
+  }
+}
