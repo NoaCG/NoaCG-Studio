@@ -600,6 +600,68 @@ test('OBS scenes: a graphic added to a second scene becomes its copy, Take and O
   expect(await record()).toEqual(copied);
 });
 
+test('OBS scenes: "Also in" puts one cue in a second scene with no copy; it publishes in both, survives a reload, exports no membership, and nothing shows with the switch off (obs-overlay-default AC-4, AC-7)', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  const row = (label: string) => list(page).locator('.pd-cue').filter({ has: page.locator('.pd-cue-label strong', { hasText: new RegExp(`^${label}$`) }) });
+  const shipped = () =>
+    page.evaluate(async (showId) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+      const { buildShowZip } = await __noacgImport('/src/export/showExport.ts');
+      const show = loadShows().find((s) => s.id === showId)!;
+      const payload = await buildOutputPayload(show);
+      const zip = await buildShowZip(show);
+      const texts = await Promise.all(Object.values(zip.files).filter((f) => !f.dir).map((f) => f.async('string')));
+      return {
+        pool: show.graphics.map((g) => g.name),
+        alsoIn: show.cues?.find((c) => c.label === 'Hairline')?.alsoIn ?? null,
+        scenes: (payload.scenes ?? []).map((s) => `${s.name}: ${s.graphics.join(', ')}`),
+        exported: texts.some((t) => t.includes('alsoIn')),
+      };
+    }, id);
+  await row('Hairline').getByTestId('cue-menu').click();
+  const also = page.getByTestId('cue-also-in-scene');
+  await expect(also).toHaveCount(1);
+  await expect(also).toHaveText('Also in ▤ Desk');
+  await expect(also).toHaveAttribute('aria-checked', 'false');
+  await also.click();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveAttribute('title', 'Also in Desk');
+  await expect.poll(() => drawn(page)).toEqual(['[Gameplay]', '  Hairline', '[Desk]', '  Score']);
+  await settleDurableWrites(page);
+  expect(await shipped()).toEqual({ pool: ['Hairline', 'Score'], alsoIn: [await page.evaluate(async (showId) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === showId)!.folders!.find((f) => f.name === 'Desk')!.id, id)], scenes: ['Gameplay: Hairline', 'Desk: Score, Hairline'], exported: false });
+  await page.reload();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toBeVisible();
+  await row('Hairline').getByTestId('cue-menu').click();
+  await expect(page.getByTestId('cue-also-in-scene')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  // The switch off: nothing about scenes shows, and the membership is kept for when it is on again.
+  const flip = async () => {
+    await page.getByTestId('production-status').click();
+    await page.getByTestId('production-status-panel').getByTestId('obs-scenes-switch').click();
+    await page.keyboard.press('Escape');
+  };
+  await flip();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveCount(0);
+  await row('Hairline').getByTestId('cue-menu').click();
+  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+  await expect(page.getByTestId('cue-also-in-scene')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await flip();
+
+  // Unticked: out of the Desk again, and the record reads as before.
+  await expect(row('Hairline').getByTestId('cue-also-in')).toBeVisible();
+  await row('Hairline').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-also-in-scene').click();
+  await expect(row('Hairline').getByTestId('cue-also-in')).toHaveCount(0);
+  await settleDurableWrites(page);
+  expect((await shipped()).scenes).toEqual(['Gameplay: Hairline', 'Desk: Score']);
+});
+
 test('OBS scenes: one row per scene in the panel, Playout settings copies each link and all of them, and the overlay export offers Settled for scene graphics only (obs-scenes OS3 AC-6, AC-12)', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const id = await production(page, [], {
