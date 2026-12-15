@@ -26,7 +26,7 @@ async function latest(name) {
   const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
   for (const file of files.reverse()) {
     const text = (await readFile(new URL(file, dir), 'utf8')).replace(/--[^\n]*/g, '');
-    if (new RegExp(String.raw`function public\.${name}\(`, 'i').test(text)) return { file, fn: body(text, name) };
+    if (new RegExp(String.raw`create (?:or replace )?function public\.${name}\(`, 'i').test(text)) return { file, fn: body(text, name) };
   }
   throw new Error(`no migration defines ${name}`);
 }
