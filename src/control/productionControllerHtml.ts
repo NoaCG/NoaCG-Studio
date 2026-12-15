@@ -335,7 +335,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .pin-chip button { font:inherit; font-size:11.5px; line-height:1.2; padding:3px 9px; color:var(--text);
     background:var(--panel-2); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   .pin-chip button:disabled { opacity:.4; cursor:default; }
-  .pin-left-out { margin:-4px 0 0; font-size:12px; color:var(--dim); flex:none; }
+  .pin-left-out { margin:0; font-size:12px; color:var(--dim); flex:none; }
+  .pin-strip + .pin-left-out { margin-top:-4px; }
 
   /* PINNED LIVE CONTROLS: one block per pinned graphic above the editor, each acting on the cue
      on its own layer. The selected cue's graphic, when pinned, is the block with the edge. */
@@ -413,7 +414,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
       padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px)); margin:0 -14px; flex-wrap:nowrap; }
     .verbs button { flex:1 1 0; justify-content:center; min-height:52px; padding:0 10px; }
     .verbs kbd, .verbs .pvw, .verbs #v-update, .onair-line { display:none; }
-    .live-block button { min-height:40px; }
+    .live-block button, .pin-chip button { min-height:40px; }
   }
 </style>
 </head>

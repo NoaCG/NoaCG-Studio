@@ -50,7 +50,7 @@ export function controllerPins(
       continue;
     }
     const cue = cues.find((c) => c.id === pin.id);
-    if (cue) pinsLeftOut.push({ name: cue.label, why: whyLeftOut(cue) });
+    if (cue) pinsLeftOut.push({ name: cue.label || 'Untitled cue', why: whyLeftOut(cue) });
   }
   return { ...(pinCues.length ? { pinCues } : {}), ...(pinsLeftOut.length ? { pinsLeftOut } : {}) };
 }
