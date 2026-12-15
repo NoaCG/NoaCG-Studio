@@ -20,6 +20,7 @@
 
 import type { ChatVote, ChatVoteOutcome } from './chatVotes.ts';
 import type { WordTally } from '../model/wordCloud.ts';
+import type { QuizAnswer, QuizScore } from '../model/leaderboard.ts';
 
 /** Where a submission is in moderation. `new` is the only state a viewer can put it in. */
 export type AudienceStatus = 'new' | 'approved' | 'rejected';
@@ -164,6 +165,24 @@ export interface AudienceState {
   round: AudienceRound | null;
   /** What the join page says above its input — the operator's own words. */
   prompt: string;
+  /** Phones may give a nickname for the quiz leaderboard (AC-8): set once a quiz has gone live.
+   *  Absent reads as false. */
+  nicknames?: boolean;
+}
+
+/** The source a phone's nickname carries in Messages (migration 0157): only the nickname door sets
+ *  it, so an import or a paste can never pass for one. */
+export const NICKNAME_SOURCE = 'Nickname';
+
+/** The longest nickname, in characters (0157). */
+export const NICKNAME_MAX = 24;
+
+/** What a phone page says when its nickname is empty or too long. */
+export const NICKNAME_REFUSED = `A nickname is 1 to ${NICKNAME_MAX} characters.`;
+
+/** Whether a message is a phone's nickname for the leaderboard, not something to air as a message. */
+export function isNickname(s: Pick<AudienceSubmission, 'source' | 'roundId'>): boolean {
+  return s.source === NICKNAME_SOURCE && !s.roundId;
 }
 
 /**
@@ -204,7 +223,7 @@ export interface JoinView {
   brand?: AudienceBrand | null;
   /** What THIS device has already sent, so the page can say "thanks" rather than inviting a
    *  double post. Never anyone else's. */
-  mine: { id: string; body: string; createdAt: string; roundId?: string | null; word?: boolean }[];
+  mine: { id: string; body: string; createdAt: string; roundId?: string | null; word?: boolean; nickname?: boolean }[];
   /** This device's current vote in the open round, so it can be shown as picked (and changed —
    *  the round's primary key is (round, device), so an upsert IS "change your mind"). */
   myVote: number | null;
@@ -332,6 +351,11 @@ export interface AudienceBackend {
    *  migration 0113): each voter's latest by platform time, only what was said after the round
    *  last went live. `closed` when the round is not the open one. At most CHAT_VOTES_MAX a call. */
   chatVotes?(roundId: string, votes: ChatVote[]): Promise<ChatVoteOutcome>;
+  /** Let phones give a nickname from now on (AC-8). Throws when it was not saved. */
+  askNicknames?(): Promise<void>;
+  /** The approved nicknames' points over `answers`, the revealed quiz questions (0157): each closed
+   *  round counts once, a phone's newest nickname decides, and nothing else leaves the provider. */
+  quizPoints(answers: QuizAnswer[]): Promise<QuizScore[]>;
 }
 
 /**
@@ -347,6 +371,8 @@ export interface AudienceBackend {
 export interface JoinAudience extends Pick<AudienceBackend, 'joinView' | 'submit'> {
   /** A vote on the Multiple choice round `roundId` at `revision`. Sending again changes it. */
   vote(deviceToken: string, roundId: string, option: number, revision: number): Promise<SubmitResult>;
+  /** This phone's nickname for the quiz leaderboard; it airs only once approved in Messages. */
+  nickname?(deviceToken: string, name: string): Promise<SubmitResult>;
 }
 
 export interface ObservableAudience extends AudienceBackend {
@@ -392,7 +418,9 @@ export function clampProvenance(item: Pick<CandidateInput, 'externalId' | 'sourc
     const t = (v ?? '').trim().slice(0, max);
     return t ? t : null;
   };
-  return { externalId: one(item.externalId, 200), source: one(item.source, 60), reference: one(item.reference, 200) };
+  const source = one(item.source, 60);
+  // Only a phone's own nickname carries that source (0157's guard clears it on anything else).
+  return { externalId: one(item.externalId, 200), source: source?.toLowerCase() === NICKNAME_SOURCE.toLowerCase() ? null : source, reference: one(item.reference, 200) };
 }
 
 /** Trim and truncate exactly as a server-side guard trigger would, so the local provider is a

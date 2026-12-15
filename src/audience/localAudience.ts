@@ -48,7 +48,12 @@ import {
   type RoundVote,
   type SubmitResult,
   votesCanChange,
+  isNickname,
+  NICKNAME_MAX,
+  NICKNAME_REFUSED,
+  NICKNAME_SOURCE,
 } from './audienceTypes.ts';
+import type { QuizScore } from '../model/leaderboard.ts';
 
 /** Rehearsal names and questions. Deliberately bland and clearly fictional: a simulator that
  *  produced realistic-looking personal material would put words in nobody's mouth by accident,
@@ -314,6 +319,8 @@ export interface Room {
    *  (interaction spec, "Chat votes"). Additive optional in the store: an older build ignores it. */
   chatVotes: Record<string, Record<string, ChatVote>>;
   answers: PhoneAnswer[];
+  /** Phones may give a nickname (AC-8), once a quiz has gone live. Additive optional in the store. */
+  nicknames?: boolean;
 }
 
 const emptyRoom = (name: string): Room => ({
@@ -379,6 +386,7 @@ function readRoomOf(raw: unknown, name: string): Room {
       room.chatVotes[roundId] = kept;
     }
   }
+  if (r.nicknames === true) room.nicknames = true;
   room.answers = Array.isArray(r.answers)
     ? r.answers.flatMap((a) => {
         const row = readRow(a);
@@ -732,6 +740,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       mode: round ? (round.kind === 'open' ? 'question' : round.kind === 'word' ? 'word' : 'poll') : 'waiting',
       prompt: round?.question ?? '',
       round,
+      nicknames: r.nicknames === true,
     };
   };
   const strip = ({ device: _device, ...row }: PhoneAnswer): AudienceSubmission => row;
@@ -785,7 +794,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         // would turn a public URL into a moderation feed.
         mine: r.answers
           .filter((s) => s.device === deviceToken)
-          .map((s) => ({ id: s.id, body: s.body, createdAt: s.createdAt, roundId: s.roundId ?? null, word: !!s.roundId && wordRounds.has(s.roundId) })),
+          .map((s) => ({ id: s.id, body: s.body, createdAt: s.createdAt, roundId: s.roundId ?? null, word: !!s.roundId && wordRounds.has(s.roundId), nickname: isNickname(s) })),
         myVote: open ? r.votes[open.id]?.[deviceToken] ?? null : null,
       };
     },
@@ -829,6 +838,55 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         if (!saveRoom(r)) return { ok: false, error: 'That vote could not be counted.' };
         changed();
         return { ok: true, error: null };
+      });
+    },
+
+    async nickname(deviceToken, name): Promise<SubmitResult> {
+      return exclusive(() => {
+        const r = room();
+        if (!r.nicknames) return { ok: false, error: 'That could not be sent right now.' };
+        const clean = name.trim();
+        if (!clean || Array.from(clean).length > NICKNAME_MAX) return { ok: false, error: NICKNAME_REFUSED };
+        // The same name again is not a new row (0157).
+        const newest = r.answers.filter((s) => s.device === deviceToken && isNickname(s)).pop();
+        if (newest?.body === clean) return { ok: true, error: null };
+        r.answers.push({ ...make('', clean, null), source: NICKNAME_SOURCE, device: deviceToken });
+        if (!saveRoom(r)) return { ok: false, error: 'That could not be sent right now.' };
+        changed();
+        return { ok: true, error: null };
+      });
+    },
+
+    async askNicknames(): Promise<void> {
+      await exclusive(() => {
+        const r = room();
+        if (r.nicknames) return;
+        r.nicknames = true;
+        mustSave(r);
+        changed();
+      });
+    },
+
+    async quizPoints(answers): Promise<QuizScore[]> {
+      // The same rule as 0157's audience_quiz_points: closed rounds of this room, each once, phone
+      // votes only, and a phone's newest nickname decides.
+      const r = room();
+      const closed = new Map<string, number>();
+      for (const a of answers) {
+        if (!closed.has(a.roundId) && r.rounds.some((x) => x.id === a.roundId && x.closedAt)) closed.set(a.roundId, a.option);
+      }
+      const points = new Map<string, number>();
+      for (const [roundId, option] of closed) {
+        for (const [device, chose] of Object.entries(r.votes[roundId] ?? {})) {
+          if (chose === option) points.set(device, (points.get(device) ?? 0) + 1);
+        }
+      }
+      const newest = new Map<string, PhoneAnswer>();
+      for (const s of r.answers) if (isNickname(s)) newest.set(s.device, s);
+      return [...points].flatMap(([device, n]) => {
+        const name = newest.get(device);
+        const shown = name && name.status === 'approved' && !name.anonymize ? Array.from(name.broadcastBody.trim()).slice(0, NICKNAME_MAX).join('') : '';
+        return shown ? [{ name: shown, points: n }] : [];
       });
     },
 

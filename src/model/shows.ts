@@ -3251,6 +3251,8 @@ export function stageShowResult(
     closeOnly?: boolean;
     /** Which remembered graphic a pick is kept in: a vote's (default) or a word cloud's. */
     target?: ResultTargetKey;
+    /** False keeps a pick out of every remembered target: a leaderboard is picked at each press. */
+    remember?: boolean;
     /** The answer an Open question's lower third shows, recorded on its cue (`ShowCue.stagedFrom`)
      *  for the graphic the write lands on; null clears it. Absent leaves the cue's receipt alone. */
     stagedFrom?: (fields: readonly { field: string; title?: string }[]) => MessageReceipt | null;
@@ -3328,7 +3330,7 @@ export function stageShowResult(
     }
     show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
-    if (opts.chosen && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
+    if (opts.chosen && opts.remember !== false && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
     return true;
   }, true);
   return { shows, error, outcome: () => (error ? { plan: null, cueId: null } : { plan, cueId }) };
