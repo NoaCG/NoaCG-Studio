@@ -23,10 +23,13 @@
 // position are read at send time, so a delayed or automatic publish follows the same rules. The
 // spec's third amendment, "a graphic already on is left alone", is NOT made here: the re-Take above
 // has a recorded reason (a graphic up in another link only), so that rule is reopened in the spec's
-// Phase notes instead of changed.
+// Phase notes instead of changed. One cue in several scenes (obs-overlay-default AC-6) keeps that
+// re-Take too: a further scene's link only draws a graphic a Take reaches (output/swap.ts builds a
+// new graphic as a boot does), and a scene link draws it settled (OS1a R9). It is taken once, since
+// the first Take moves its air mark, and held while any of its scenes reports Program.
 // Plain, with the page through `io`: scripts/scene-join.test.mjs.
 
-import { sceneCuesOf, sceneRoleOf, type SceneJoin } from '../model/obsScenes';
+import { obsScenesOf, sceneCuesOf, sceneRoleOf, type SceneJoin } from '../model/obsScenes';
 import type { Show } from '../model/shows';
 import type { LiveEntry } from './livePath';
 import type { AirPart } from './playoutSession';
@@ -57,6 +60,8 @@ export function sceneOnProgram(entries: readonly Pick<LiveEntry, 'kind' | 'scene
 
 /** Why a held join did not go, on the note line. */
 export const HELD_ON_PROGRAM = 'held: its OBS scene is on Program, press Ready there';
+/** The same, when another scene that shows its cue is the one on Program (obs-overlay-default D7). */
+export const HELD_ELSEWHERE = 'held: another OBS scene that shows it is on Program, press Ready in this scene';
 
 /** A mark of a graphic's air that moves with every Take or Out of it, by anyone: the cue on air,
  *  and the marker write of its last Take (./airState.ts `moveLiveCue`), so a re-Take of the same
@@ -133,9 +138,13 @@ export async function takeJoined(io: SceneJoinIo, joins: readonly SceneJoin[], n
     if (!cue) continue;
     // On demand is never joined; a scene on Program holds its join (AC-8, D10).
     if (sceneRoleOf(record!.graphics.find((g) => g.id === cue.sourceId)) === 'on-demand') continue;
-    if (sceneOnProgram(io.entries(), j.scene)) {
+    // One cue in several scenes (obs-overlay-default D7): its Take shows in every scene that holds
+    // its graphic, so a join is held when any of them reports Program, not only the joining one.
+    const entries = io.entries();
+    const here = sceneOnProgram(entries, j.scene);
+    if (here || obsScenesOf(record!).some((s) => s.id !== j.scene && s.graphics.includes(j.graphic) && sceneOnProgram(entries, s.id))) {
       io.hold({ scene: j.scene, graphic: j.graphic, mark: io.airOf(j.graphic) });
-      failures.push({ join: j, error: new Error(HELD_ON_PROGRAM) });
+      failures.push({ join: j, error: new Error(here ? HELD_ON_PROGRAM : HELD_ELSEWHERE) });
       continue;
     }
     try {

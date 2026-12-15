@@ -260,3 +260,22 @@ test('obs-overlay-default AC-8: without scenes the Overlay block is every graphi
   assert.equal(dockBlocks([], []), null);
   assert.deepEqual(overlayCues({ graphics: [] }), []);
 });
+
+test('obs-overlay-default AC-6: a cue in two scenes is in both scene blocks, as the same cue; out of one, it leaves that block only', () => {
+  const pool = (id) => ({ id, name: id, template: {} });
+  const show = {
+    obsScenes: true,
+    graphics: [pool('Score'), pool('Strap')],
+    folders: [{ id: 'desk', name: 'Desk', mode: 'manual', obsScene: true }, { id: 'wide', name: 'Wide', mode: 'manual', obsScene: true }],
+    cues: [
+      { id: 's', sourceId: 'Score', label: 'Score', values: {}, folderId: 'desk', alsoIn: ['wide'] },
+      { id: 'w', sourceId: 'Strap', label: 'Strap', values: {}, folderId: 'wide' },
+    ],
+  };
+  const map = sceneCueMap(show);
+  assert.deepEqual(map.get('desk').map((c) => c.id), ['s']);
+  assert.deepEqual(map.get('wide').map((c) => c.id), ['s', 'w']);
+  assert.equal(map.get('desk')[0], map.get('wide')[0], 'one cue, so one Take and one air state');
+  show.cues[0].alsoIn = [];
+  assert.deepEqual(sceneCueMap(show).get('wide').map((c) => c.id), ['w']);
+});

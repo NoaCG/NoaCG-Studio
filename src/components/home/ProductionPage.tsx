@@ -30,6 +30,7 @@ import {
   setFolderObsScene,
   setFolderObsShared,
   setGraphicSceneRole,
+  setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
   setCueDelay,
@@ -126,7 +127,7 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
-import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
+import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -1402,9 +1403,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
-  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+  /** Every scene of each scene graphic, in rundown order (one cue can be in several,
+   *  obs-overlay-default AC-6): a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
-  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
+  const scenesOfGraphic = useMemo(() => scenesOfGraphics(obsSceneList), [obsSceneList]);
   /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
    *  came to, per cue, for this production. The air part still says what is on air. */
   const dockPresses = useMemo(
@@ -3968,7 +3970,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
       : null,
     graphicOf: previewGraphicName,
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
+    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),
@@ -4438,7 +4441,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     layerPeers: layerPeersOf,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
     layerOf: (graphic) => {
       const g = show.graphics.find((x) => x.name === graphic);
       return g ? graphicLayer(g) : null;
@@ -6452,7 +6455,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
-        sceneClash={sceneOfGraphic.size > 0 ? (graphic) => (sceneOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null) : []) : undefined}
+        sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
@@ -6478,6 +6481,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 setScene: (folderId, on) => void writeRundown(() => setFolderObsScene(show.id, folderId, on), on ? 'Make OBS scene' : 'Not an OBS scene', 'The folder was not saved'),
                 setShared: (folderId, on) => void writeRundown(() => setFolderObsShared(show.id, folderId, on), on ? 'Make shared collection' : 'Not a shared collection', 'The folder was not saved'),
                 setRole: (graphicId, role) => void writeRundown(() => setGraphicSceneRole(show.id, graphicId, role), role === 'on-demand' ? 'On demand' : 'Base graphic', 'The role was not saved'),
+                setAlsoIn: (cueId, sceneId, on) => void writeRundown(() => setCueAlsoInScene(show.id, cueId, sceneId, on), on ? 'Also in scene' : 'Out of scene', 'The scene was not saved'),
                 copyLink: copySceneLink,
                 copied: copied?.startsWith('scene:') ? copied.slice(6) : null,
               }
