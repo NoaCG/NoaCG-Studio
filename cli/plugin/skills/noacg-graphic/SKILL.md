@@ -315,6 +315,12 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   line that collapses when its field is empty, a state's word painted from a hidden source, a
   second state group beside the lifecycle (a timer), a graphic that ends its own timed state, and
   an action the operator can press in every state.
+<!-- recipe index: one line per file in references/recipes/, at most 15 lines in all (agent-graphic-recipes D4) -->
+- **A known kind has a recipe.** Before you build one of the kinds below, read its recipe with
+  `noacg docs recipe <id>`: what its operator needs, including extras to build in unasked and
+  name in one line of your report.
+  - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
+<!-- end of recipe index -->
 
 ## What is fixed and what is yours
 
