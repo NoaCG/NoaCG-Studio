@@ -209,21 +209,27 @@ test('two lines stacked in a scaled plate never wrap into each other', async () 
   assert.deepEqual(out.over.sort(), ['f1', 'f2'], 'both values too long for their rooms are reported');
 });
 
-// A LABEL OVER THE RUN A BLOCK FILLS HOLDS IT (#3652). A small label in the plate's corner sits
-// beside the centred figure as drawn, but a long value fills the plate, so rising about its middle
-// it would paint over the label: the label holds it, and it grows downward from where it stands.
-test('a label over the run a centred line fills holds it', async () => {
+// WHAT IS DRAWN OVER THE RUN A BLOCK FILLS STOPS ITS ROOM, AND HOLDS NOTHING (#3652). A small label in
+// the plate's corner sits beside the centred figure as drawn, but a long value fills the plate, so
+// rising about its middle it would paint over the label. The label is not a line of its stack, so
+// the figure is not held: its room stops half a line short of the label, as it does at a plate's edge.
+test('a label over the run a centred line fills stops its room without holding it', async () => {
   const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await p.setContent(CLOCK
-    .replace(/<text id="f2"[^]*?<\/text>/, '<text transform="matrix(1 0 0 1 12 30)" fill="#bbb" font-size="16">Q3</text>')
+    .replace(/<text id="f2"[^]*?<\/text>/, '<text id="q3" transform="matrix(1 0 0 1 12 30)" fill="#bbb" font-size="16">Q3</text>')
     .replace('<text id="f1" transform="matrix(1 0 0 1 40 118)"', '<text id="f1" transform="matrix(1 0 0 1 220 118)" text-anchor="middle"'));
   await p.addScriptTag({ content: FIT });
-  const held = await p.evaluate(() => {
-    window.svgRestAndMeasure();
-    return !!window.svgFitRoom.f1.held;
-  });
+  const out = await p.evaluate((value) => {
+    window.refitSvgText();
+    const held = !!window.svgFitRoom.f1.held;
+    document.getElementById('f1').textContent = value;
+    window.refitSvgText();
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    return { held, label: box('q3').bottom, top: box('f1').top, over: window.noacgTextOverflow() };
+  }, LADDER_VALUES.over1);
   await p.close();
-  assert.equal(held, true);
+  assert.equal(out.held, false);
+  assert.ok(out.top >= out.label - 0.5 || out.over.includes('f1'), `the figure (top ${out.top}) paints over the label (bottom ${out.label}), unreported`);
 });
 
 // A label off to the side of that run is not a line of its stack: drawn above and to the left of a

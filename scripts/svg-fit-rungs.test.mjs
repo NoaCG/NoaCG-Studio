@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, scripts/ladder-values.mjs
+// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, scripts/ladder-values.mjs
 //
 // THE FIT LADDER'S RUNGS AND THE STEP'S MIRROR OF THEM, ON EVERY CORPUS FILE, WITHOUT THE WIZARD.
 //
