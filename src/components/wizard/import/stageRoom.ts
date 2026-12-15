@@ -213,8 +213,9 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
 }
 
 /** `svgTurnedReach`: a start-anchored turned line's neighbour, mirrored margin and frame cut,
- *  asked along its own length. `gap` is half the drawn type in screen px. */
-function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, loose: boolean): { width: number; most: number; penned: boolean } | null {
+ *  asked along its own length. `gap` is half the drawn type in screen px; the frame is cut from
+ *  `anchor` where the snap moves the line. */
+function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, loose: boolean, anchor: number | null): { width: number; most: number; penned: boolean } | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
   const panel = turnedLocal(boxEl, toText);
@@ -236,7 +237,7 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   const inset = own.x - panel.left;
   const reach = edge - (penned || inset < 0 ? localGap : inset) - own.x;
   const f = transformedBox({ x: frame.left, y: frame.top, width: frame.right - frame.left, height: frame.bottom - frame.top }, toText.inverse());
-  const most = f.x + f.width - own.x;
+  const most = f.x + f.width - (anchor ?? own.x);
   return { width: Math.min(reach, most), most, penned };
 }
 
@@ -342,7 +343,7 @@ export function roomsOf(
     room.width = Math.max(textW, (bnd.edge - pad - box.left) * scale);
     // A START-anchored TURNED line runs along its own length (`svgTurnedReach`).
     const fr = frameOf(root, el);
-    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align.loose) : null;
+    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align.loose, align.anchor) : null;
     if (reach) {
       room.width = Math.max(textW, reach.width);
       room.penned = reach.penned;
