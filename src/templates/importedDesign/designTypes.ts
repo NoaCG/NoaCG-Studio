@@ -276,6 +276,9 @@ export interface DesignSvgPollBehaviour {
   /** `figures`: a POLL RESULT (svg-template-library TL5), whose typed figures show from the take.
    *  Absent on every vote made before, which waits for Show result as it always did. */
   options?: { figures?: boolean };
+  /** The drawn RING the shares are painted into (#2344): a filled circle for a pie, a stroked one
+   *  for a donut, each option an arc in its bar's colour. Absent on every board without one. */
+  ring?: string;
 }
 
 /** One option row of a poll board. */
