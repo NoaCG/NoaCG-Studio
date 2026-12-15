@@ -1156,6 +1156,14 @@ function svgTurnedLocal(o, el) {
   return b && b.width > 0 && b.height > 0 ? b : null;
 }
 
+/** Turned an exact quarter (or upside down): the line's axes lie along the screen's. */
+function svgQuarterTurned(el) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  if (!m || !svgTurned(el)) return false;
+  var tol = 1e-6 * (Math.abs(m.b) + Math.abs(m.c));
+  return Math.abs(m.a) <= tol && Math.abs(m.d) <= tol;
+}
+
 /** A screen rectangle in a TURNED line's own frame, as the extent of its corners. */
 function svgTurnedRect(r, el) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
@@ -1164,6 +1172,20 @@ function svgTurnedRect(r, el) {
   out.width = out.right - out.left;
   out.height = out.bottom - out.top;
   return out;
+}
+
+/** How far a TURNED line runs along its own length, from (x, y) in its own units, before it
+ *  leaves the screen rectangle `r` (`m` is the line's screen matrix). A line not turned an exact quarter leaves the frame where its
+ *  own direction crosses an edge, which the frame's box mapped into the line's frame overstates. */
+function svgTurnedExit(r, x, y, m) {
+  var px = m.a * x + m.c * y + m.e;
+  var py = m.b * x + m.d * y + m.f;
+  var t = Infinity;
+  if (m.a > 0) t = Math.min(t, (r.right - px) / m.a);
+  if (m.a < 0) t = Math.min(t, (r.left - px) / m.a);
+  if (m.b > 0) t = Math.min(t, (r.bottom - py) / m.b);
+  if (m.b < 0) t = Math.min(t, (r.top - py) / m.b);
+  return Math.max(0, t);
 }
 
 /** How tall a TURNED line's block may run, in the line's own units - svgFitCeiling and
@@ -1231,8 +1253,10 @@ function svgTurnedReach(el, panelEl, gap, anchor) {
   var penned = edge < panel.right - 0.5 && !cap;
   var inset = own.x - panel.left;
   var reach = edge - (penned || inset < 0 ? gap : inset) - own.x;
-  var frame = svgTurnedRect(svgFrameOf(el), el);
-  var most = frame ? frame.right - (anchor != null ? anchor : own.x) : Infinity;
+  // Both the line's top and its bottom must stay inside, so the nearer exit of the two bounds it.
+  var fr = svgFrameOf(el);
+  var from = anchor != null ? anchor : own.x;
+  var most = Math.min(svgTurnedExit(fr, from, own.y, m), svgTurnedExit(fr, from, own.y + own.height, m));
   return { width: Math.min(reach, most), most: most, penned: penned };
 }
 
@@ -1573,8 +1597,9 @@ function measureSvgRoom() {
       }
       room.width = Math.max(svgFitWidths[el.id], extReach * scale);
       var drawnRoom = under ? ext : drawnExt;
-      // A TURNED line wraps across what is drawn round it, in its own frame (svgTurned).
-      var turnedDrawn = svgTurned(el) ? svgTurnedRoomHeight(el, svgTurnedRect(drawnRoom, el), nodes) : null;
+      // A line turned an exact QUARTER wraps across what is drawn round it, in its own frame: there
+      // the screen box maps onto the line's axes exactly, where at any other angle it would overstate.
+      var turnedDrawn = svgQuarterTurned(el) ? svgTurnedRoomHeight(el, svgTurnedRect(drawnRoom, el), nodes) : null;
       room.height = turnedDrawn != null ? turnedDrawn : Math.max(box.height * scale, (svgFitCeiling(el, drawnRoom, svgPanelTopPad(drawnRoom, nodes)) - box.top) * scale);
       room.top = el.getBBox ? el.getBBox().y : 0;
     }
