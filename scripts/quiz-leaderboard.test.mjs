@@ -195,3 +195,24 @@ test('a server without the points function reads as no rows and says so, not as 
   assert.deepEqual(missing, { scores: [], note: LEADERBOARD_UNAVAILABLE });
   assert.equal(await readPoints(async () => { throw new Error('Failed to fetch'); }), null);
 });
+
+test('an add runs on the follows\' queue, so a nickname change during a slow add still wins', async () => {
+  const { leaderboardFollower } = await import('../src/control/leaderboardStaging.ts');
+  let server = 'Ana';
+  const written = [];
+  const follow = leaderboardFollower(async () => {
+    written.push(`follow:${server}`);
+    return null;
+  });
+  const add = follow(async () => {
+    const reading = server; // the add reads Ana, then is slow to stage
+    await new Promise((r) => setTimeout(r, 30));
+    written.push(`add:${reading}`);
+    return null;
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  server = ''; // rejected while the add is in flight
+  const after = follow();
+  await Promise.all([add, after]);
+  assert.deepEqual(written, ['add:Ana', 'follow:'], 'the follow runs after the add and writes the newest reading');
+});

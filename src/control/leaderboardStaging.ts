@@ -99,11 +99,12 @@ export async function readPoints(read: () => Promise<QuizScore[]>): Promise<{ sc
 }
 
 /** Follows one after another: each starts once the one before it finished, so it reads the points
- *  when its turn comes and a slower, older reading never writes over a newer one. */
-export function leaderboardFollower(run: () => Promise<string | null>): () => Promise<string | null> {
+ *  when its turn comes and a slower, older reading never writes over a newer one. Called with a
+ *  task (the operator's add), that task takes its turn in the same queue instead of a follow. */
+export function leaderboardFollower(run: () => Promise<string | null>): (task?: () => Promise<string | null>) => Promise<string | null> {
   let last: Promise<unknown> = Promise.resolve();
-  return () => {
-    const next = last.then(run, run);
+  return (task = run) => {
+    const next = last.then(task, task);
     last = next.catch(() => null);
     return next;
   };

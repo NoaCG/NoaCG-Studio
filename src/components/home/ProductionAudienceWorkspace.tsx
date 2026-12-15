@@ -1488,24 +1488,22 @@ export default function ProductionAudienceWorkspace({
   const addLeaderboard = async (on: PickOn) => {
     if (!takeTurn()) return;
     try {
-      // Read first: a catalog board brought in with nothing to write would leave its sample players.
-      const read = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
-      if (!read) {
-        setNote('The points could not be read, so nothing was written. Try again.');
-        return;
-      }
-      const { scores } = read;
-      const made = await bringIn(show, on);
-      if (made?.shows) setShows(made.shows);
-      if (made && (made.error || !made.graphicId)) {
-        setNote(`The leaderboard was not added: ${made.error}`);
-        return;
-      }
-      const graphicId = made?.graphicId ?? on.graphicId;
-      if (!graphicId) return;
-      const result = await stageLeaderboard(show.id, { graphicId, scores, label: 'Quiz leaderboard', add: true, adopt: made?.cueId ?? null }, leaderboardDeps);
-      setChoosingBoard(false);
-      setNote(result.ok && read.note ? `${result.message} ${read.note}` : result.message);
+      // On the follows' queue: a nickname change while this add reads and stages is followed after
+      // it, from a fresh reading, so the add never writes back a name rejected meanwhile.
+      const said = await follower.current(async () => {
+        // Read first: a catalog board brought in with nothing to write would leave its sample players.
+        const read = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
+        if (!read) return 'The points could not be read, so nothing was written. Try again.';
+        const made = await bringIn(show, on);
+        if (made?.shows) setShows(made.shows);
+        if (made && (made.error || !made.graphicId)) return `The leaderboard was not added: ${made.error}`;
+        const graphicId = made?.graphicId ?? on.graphicId;
+        if (!graphicId) return null;
+        const result = await stageLeaderboard(show.id, { graphicId, scores: read.scores, label: 'Quiz leaderboard', add: true, adopt: made?.cueId ?? null }, leaderboardDeps);
+        if (result.ok) setChoosingBoard(false);
+        return result.ok && read.note ? `${result.message} ${read.note}` : result.message;
+      });
+      if (said) setNote(said);
     } finally {
       endTurn();
     }
