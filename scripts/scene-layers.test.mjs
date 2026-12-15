@@ -53,3 +53,20 @@ test('the rundown reads the same rule before air: the layer mates a Take would b
   assert.deepEqual(crossSceneLayerMates('Pkg', ['Strap · Desk', 'Strap · Wide', 'Ticker'], sceneOf), ['Strap · Wide', 'Ticker']);
   assert.deepEqual(crossSceneLayerMates('Ticker', ['Pkg'], sceneOf), []);
 });
+
+test('obs-overlay-default AC-6, D7: a graphic in several scenes takes off only a mate whose every scene is one of its own', async () => {
+  const { scenesOfGraphics } = await import('../src/control/sceneLayers.ts');
+  const of = scenesOfGraphics([
+    { id: 'desk', graphics: ['Score', 'Strap'] },
+    { id: 'wide', graphics: ['Score', 'Wide strap'] },
+    { id: 'close', graphics: ['Close strap'] },
+  ]);
+  assert.deepEqual(of.get('Score'), ['desk', 'wide']);
+  const scenesOf = (g) => of.get(g) ?? null;
+  // Score is in Desk and Wide: both mates are in one of them, so the Out is the Take's own.
+  assert.deepEqual(crossSceneLayerMates('Score', ['Strap', 'Wide strap'], scenesOf), []);
+  // A mate of a scene Score is not in, or of none, is refused.
+  assert.deepEqual(crossSceneLayerMates('Score', ['Close strap', 'Ticker'], scenesOf), ['Close strap', 'Ticker']);
+  // Strap is in Desk only: Score is also in Wide, where the Out of Score would show no button of Strap's.
+  assert.deepEqual(crossSceneLayerMates('Strap', ['Score'], scenesOf), ['Score']);
+});
