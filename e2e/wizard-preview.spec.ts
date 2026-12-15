@@ -163,13 +163,21 @@ test('style step: an imported font follows "Apply to", and a role cannot replace
       ),
     )
     .toBe(true);
+  // The draft holds ONE imported file. While the heading uses it, all text offers it rather
+  // than an import that would replace it under the heading too.
   await page.getByTestId('font-role').selectOption('all');
   await expect(page.getByTestId('font-select').first()).toHaveValue('default');
-  // An imported font for ALL text holds the one imported slot: a role offers it and the bundled
-  // faces, never an import that would replace it everywhere (the bug, through a brand's font).
+  await expect(page.getByTestId('font-upload')).toHaveCount(0);
+  await expect(page.getByTestId('font-import-taken')).toContainText('role face');
+  // Hand the heading back, and all text may import again.
+  await page.getByTestId('font-role').selectOption('font-heading');
+  await page.getByTestId('font-select').first().selectOption('default');
+  await expect.poll(() => previewVar(page, '--font-heading')).toBe(designHeading);
+  await page.getByTestId('font-role').selectOption('all');
   await page.getByTestId('font-upload-input').setInputFiles({ ...roleFace, name: 'main-face.woff2' });
   await expect.poll(() => previewVar(page, '--font-heading')).toContain('main face');
-  expect(designHeading).not.toContain('main face');
+  // And the other way: a font for all text (a brand's font arrives this way) holds the slot, so
+  // a role offers it and the bundled faces, never an import that would replace it everywhere.
   await page.getByTestId('font-role').selectOption('font-heading');
   await expect(page.getByTestId('font-upload')).toHaveCount(0);
   await expect(page.getByTestId('font-import-taken')).toContainText('main face');

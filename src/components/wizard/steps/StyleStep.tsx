@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FONTS, customFontStack, registerAppFont, stackNamesFamily, type CustomFont } from '../../../model/fonts';
 import {
   PALETTES,
@@ -254,33 +254,37 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
     draft.customFont
       ? Object.entries(draft.cssVarOverrides).filter(([name, value]) => name !== except && stackNamesFamily(value, draft.customFont!.family))
       : [];
-  // ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file. A role may
-  // import its own only while nothing else uses that slot - all text (a brand's own font
-  // arrives that way) or another role - since a new file would replace it there too.
+  // ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file, so a new one
+  // replaces it wherever it is used. Import is offered only where that replaces nothing else:
+  // for all text while no role uses the file, for a role while neither all text (a brand's own
+  // font arrives that way) nor another role does. Elsewhere the picker still offers the file.
   const importTakenBy =
-    fontRole !== 'all' && draft.customFont && (draft.fontId === 'custom' || rolesOnImported(fontRole).length > 0)
+    draft.customFont &&
+    (fontRole === 'all'
+      ? rolesOnImported().length > 0
+      : draft.fontId === 'custom' || rolesOnImported(fontRole).length > 0)
       ? draft.customFont.family
       : null;
 
-  /** A new imported face: for ALL text as before, or for the chosen role only (#3599). */
+  // An import lands after an await (a file read, a Google fetch), so it is applied to the draft
+  // and the role as they are THEN, never as they were when it started: a colour changed during
+  // the fetch must survive it.
+  const latest = useRef({ draft, fontRole });
+  useEffect(() => {
+    latest.current = { draft, fontRole };
+  });
+  /** A new imported face: for all text as before, or for the chosen role only (#3599). */
   const handleCustomFont = (customFont: CustomFont) => {
-    if (fontRole === 'all') {
-      // Roles that pointed at the face being replaced would point at a file that no longer
-      // ships; they fall back to following the graphic's typeface.
-      const cssVarOverrides = Object.fromEntries(
-        Object.entries(draft.cssVarOverrides).filter(([name]) => !rolesOnImported().some(([n]) => n === name)),
-      );
-      onDraft({ customFont, fontId: 'custom', cssVarOverrides });
-    } else {
-      onDraft({ customFont, cssVarOverrides: { ...draft.cssVarOverrides, [fontRole]: customFontStack(customFont) } });
-    }
+    const { draft: now, fontRole: role } = latest.current;
+    if (role === 'all') onDraft({ customFont, fontId: 'custom' });
+    else onDraft({ customFont, cssVarOverrides: { ...now.cssVarOverrides, [role]: customFontStack(customFont) } });
   };
 
   const getFontValue = () => {
     if (fontRole === 'all') return draft.fontId ?? null;
     const v = draft.cssVarOverrides[fontRole];
     if (!v) return null;
-    if (draft.customFont && v.includes(draft.customFont.family)) return 'custom';
+    if (draft.customFont && stackNamesFamily(v, draft.customFont.family)) return 'custom';
     return FONTS.find(f => v.includes(f.family))?.id ?? 'custom';
   };
 
@@ -526,7 +530,7 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
             />
           </div>
           {importTakenBy && (
-            <p className="muted" data-testid="font-import-taken">One imported typeface per graphic: this role can use {importTakenBy}.</p>
+            <p className="muted" data-testid="font-import-taken">One imported typeface per graphic: {importTakenBy}.</p>
           )}
           {draft.customFont && getFontValue() === 'custom' && (
             <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}>

@@ -109,6 +109,21 @@ test('an imported design takes its empty lines as they are; a catalog design rea
   assert.equal(draftToOptions(hairline, mergeDraft(empty, { lines })).lines, lines);
 });
 
+test('a role on the imported font follows it out when the font is replaced or cleared, and nothing else moves (#3599)', () => {
+  const face = (family) => ({ family, format: 'woff2', asset: { path: `fonts/${family}.woff2`, data: 'data:font/woff2;base64,AA==' } });
+  const onRole = mergeDraft(initialDraft(), {
+    customFont: face('Role Face'),
+    cssVarOverrides: { 'font-heading': '"Role Face", Arial, sans-serif', 'font-label': '"Role Face Sans", sans-serif', accent: '#123456' },
+  });
+  const others = { 'font-label': '"Role Face Sans", sans-serif', accent: '#123456' };
+  assert.deepEqual(mergeDraft(onRole, { customFont: null }).cssVarOverrides, others, 'cleared (a brand set to None)');
+  assert.deepEqual(mergeDraft(onRole, { customFont: face('Brand Face'), fontId: 'custom' }).cssVarOverrides, others, 'replaced (another brand)');
+  assert.equal(mergeDraft(onRole, { customFont: { ...face('role face') } }).cssVarOverrides, onRole.cssVarOverrides, 'the same face by name keeps its roles');
+  assert.equal(mergeDraft(onRole, { fontId: 'inter' }).cssVarOverrides, onRole.cssVarOverrides, 'a patch that leaves the font alone leaves them alone');
+  const explicit = { 'font-heading': '"Brand Face", Arial, sans-serif' };
+  assert.equal(mergeDraft(onRole, { customFont: face('Brand Face'), cssVarOverrides: explicit }).cssVarOverrides, explicit, 'a patch that sets the roles itself wins');
+});
+
 test('a palette resolves by id, and a captured or custom palette travels as itself', () => {
   const known = PALETTES[3];
   assert.deepEqual(draftToOptions(hairline, mergeDraft(initialDraft(), { paletteId: known.id })).palette, paletteById(known.id));
@@ -358,6 +373,7 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
         const vars = fontVars(buildDraftTemplate(v, pick(v)).css);
         return vars['font-label'] && !vars['font-label'].includes('--font-heading');
       });
+      if (!variant) return { missing: true };
       const font = { family: 'Role Face', format: 'woff2', asset: { path: 'fonts/role-face.woff2', data: 'data:font/woff2;base64,AA==' } };
       const picked = pick(variant);
       const base = buildDraftTemplate(variant, picked);
@@ -379,6 +395,7 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
         firstFamily: { base: firstFamily(base.css), heading: firstFamily(heading.css) },
       };
     });
+    assert.ok(!seen.missing, 'no lower third has a label face of its own to tell the roles apart');
     assert.equal(seen.heading['font-heading'], seen.stack, 'Heading takes the imported face');
     // Numbers that followed the heading follow it to a face that can hold their width; this one
     // was never measured, so they take the numeric fallback (model/fonts.ts numericFontStack).
