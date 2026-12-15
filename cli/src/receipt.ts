@@ -156,6 +156,8 @@ export interface SetDelivered {
   /** The production the delivery made, or added to (`added`), when it asked for one. */
   production?: { id: string; name: string; url: string; added?: true };
   receipt: DeliveryReceipt;
+  /** Whether a brief sent with it was kept for review; absent when none was sent or none answered. */
+  brief?: 'kept' | 'not kept';
   /** `conflict`: the operation already delivered different graphics. `unsupported`: the deployment
    *  has no set door (404). `unverified`: no answer, and a readback found nothing. */
   reason?: 'refused' | 'conflict' | 'unsupported' | 'unverified';
@@ -228,6 +230,7 @@ export async function deliverSetAndConfirm(
       replayed: earlier,
       graphics: written.graphics,
       ...(written.production ? { production: written.production } : {}),
+      ...(written.brief ? { brief: written.brief } : {}),
       receipt: confirmed ?? written.receipt ?? localReceipt(operationId, origin, 'library', 'delivery_unverified', `Check it with \`noacg status ${operationId}\`.`),
     };
   }

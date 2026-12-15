@@ -55,7 +55,7 @@ export async function publishNewGraphics(
         name: j.graphic,
         scenes: [j.scene],
         onDemand: sceneRoleOf(byName.get(j.graphic)) === 'on-demand',
-        sceneOrder: scenes.find((s) => s.id === j.scene)?.graphics,
+        sceneOrders: { [j.scene]: scenes.find((s) => s.id === j.scene)?.graphics ?? [] },
       }))
     : [];
   // The stored scenes come back with a current answer: the page's multiview draws them (#3528).
@@ -91,7 +91,7 @@ export async function publishNewGraphics(
       panel: panels[k],
       scenes: mine.map((s) => s.id),
       onDemand: sceneRoleOf(g) === 'on-demand',
-      sceneOrder: mine[0]?.graphics,
+      sceneOrders: Object.fromEntries(mine.map((s) => [s.id, s.graphics])),
     });
   }
   // Every refusal that needs no upload first: a refused add uploads nothing. The stored sounds must be

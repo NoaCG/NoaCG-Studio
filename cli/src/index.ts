@@ -104,12 +104,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
-  whoami                         Which key this machine holds, and whether it is still valid.
+  whoami                         Which key this machine holds, whether it is still valid, and
+                                 whether the account allows NoaCG to use its data to improve NoaCG.
   profile [favourite <name> [--out dir]]
                                  What the account knows about how the user works: agent mode, brands
                                  (styles) with their notes, the default brand, favourite graphics.
                                  favourite copies one into a new folder to adapt and save as new.
-  save <dir|zip>... [--name N] [--folder F] [--no-bench]
+  save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
@@ -117,6 +118,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
                                  folders and pins come with a new production.
+                                 --brief-file: what the user asked for, kept for review only when
+                                 whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
   bridge [--port 8899] [--origin URL]... [--vmix-port 8099] [--obs-config DIR] [--no-open] [--quiet] [--allow-public-osc]
                                  Run NoaCG Bridge: the local process that lets the NoaCG page

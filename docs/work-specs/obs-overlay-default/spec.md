@@ -187,5 +187,7 @@ The questions as asked:
 - The join keeps its re-Take of a graphic already on air (AC-6 says it leaves it): a further
   scene's link draws a graphic only once a Take reaches it, and scene links draw that Take settled.
   It is taken once and held while any of its scenes reports Program.
-- The quick publish of new graphics (#3528) still refuses a graphic in more than one scene, so a
-  cue's further scene reaches its link with Publish changes.
+- The quick publish of new graphics (#3528) follows a cue into every scene it is in (#3671): a new
+  graphic goes to each of its published scenes, and a published graphic newly put in a further
+  published scene goes there when it leaves no other. A move out of a scene still waits for Publish
+  changes.

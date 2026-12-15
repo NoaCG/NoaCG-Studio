@@ -199,6 +199,9 @@ export interface KeyInfo {
   lastUsedAt: string | null;
   /** The account the key acts for; null from a deployment too old to say. */
   account: AccountIdentity | null;
+  /** Whether the account allows NoaCG to use its data to improve NoaCG (#3436): the agent sends a
+   *  brief with a save only then. False from a deployment too old to say. */
+  improve: boolean;
 }
 
 /** Ask the deployment what this key is (`noacg whoami`). Null = the key is not valid there. */
@@ -206,8 +209,8 @@ export async function describeKey(origin: string, key: string): Promise<KeyInfo 
   const response = await fetch(`${origin}/api/me/agent-keys`, { headers: { authorization: `Bearer ${key}` } });
   if (response.status === 401) return null;
   if (!response.ok) throw new ApiError(await failureOf(response));
-  const body = (await response.json()) as { key?: Omit<KeyInfo, 'account'>; account?: unknown };
-  return body.key ? { ...body.key, account: accountOf(body) } : null;
+  const body = (await response.json()) as { key?: Omit<KeyInfo, 'account' | 'improve'>; account?: unknown; improve?: unknown };
+  return body.key ? { ...body.key, account: accountOf(body), improve: body.improve === true } : null;
 }
 
 /** Revoke this key on the server (`noacg logout`). True when it was live. */
@@ -240,6 +243,8 @@ export interface SetResult {
    *  `added`: an existing production of the account's it added the graphics to instead. */
   production?: { id: string; name: string; url: string; added?: true };
   receipt?: DeliveryReceipt;
+  /** Only when a brief was sent: whether the account kept it for review (#3436). */
+  brief?: 'kept' | 'not kept';
 }
 
 /** A set delivery's production destination (docs/AGENT_SAVE.md §11): its name, each graphic's layer
@@ -267,8 +272,11 @@ export function saveGraphicSet(
   docs: Array<Record<string, unknown>>,
   operationId: string,
   production?: ProductionRequest,
+  /** What the user asked the agent for (#3436): kept for review only if the account allows it. It is
+   *  not part of the payload, so a resent request means the same with or without it. */
+  brief?: string,
 ): Promise<SetResult> {
-  return postAsAgent(origin, key, 'graphic-sets', { graphics: docs, ...(production ? { production } : {}) }, operationId);
+  return postAsAgent(origin, key, 'graphic-sets', { graphics: docs, ...(production ? { production } : {}), ...(brief ? { brief } : {}) }, operationId);
 }
 
 /** What the replace door answers (api/_lib/me/graphicReplace.ts). */

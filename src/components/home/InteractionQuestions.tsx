@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Clip
 import {
   addOptionRow,
   cleanOptions,
+  hasOptionRows,
   isKnownType,
   isVoteType,
   moveItem,
@@ -47,6 +48,7 @@ const RESULTS: Record<QuestionType, string> = {
   open: 'Results: answers arrive as messages, for a message card.',
   word: 'Results: each word counted, for a word cloud.',
   rating: 'Results: counts per number and the average, for a rating or vote board.',
+  quiz: 'Results: counts per option, then the answer and % right after Reveal, for a quiz or vote board.',
 };
 
 /** The scales a rating offers: 1 to 3 up to 1 to 8. */
@@ -75,7 +77,8 @@ function draftView(type: QuestionType, text: string, rows: readonly string[], al
         questionId: null,
         revision: 0,
         question: words,
-        options: type === 'choice' ? cleanOptions(rows) : type === 'rating' ? ratingOptions(rating.scale, rating.low, rating.high) : [],
+        // A quiz's draft is its options only: the correct one never reaches a phone, not even here.
+        options: hasOptionRows(type) ? cleanOptions(rows) : type === 'rating' ? ratingOptions(rating.scale, rating.low, rating.high) : [],
         correctOption: null,
         openedAt: '',
         closedAt: null,
@@ -305,7 +308,7 @@ export function QuestionComposer({
   editing: ShowQuestion | null;
   locked?: boolean;
   phone: ComposerPhone;
-  onSave: (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec) => void;
+  onSave: (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec, correct?: number) => void;
   onCancel: () => void;
 }) {
   const [type, setType] = useState<QuestionType | null>(editing && isKnownType(editing.type) ? editing.type : null);
@@ -316,8 +319,13 @@ export function QuestionComposer({
   const [low, setLow] = useState(editing?.low ?? '');
   const [high, setHigh] = useState(editing?.high ?? '');
   const rating = useMemo(() => ({ scale, low, high }), [scale, low, high]);
+  // The correct option by its words, not its place: moving or removing a row never moves the answer.
+  const [correctText, setCorrectText] = useState<string>(editing?.correct !== undefined ? editing.options?.[editing.correct] ?? '' : '');
+  const filled = cleanOptions(rows);
+  const at = correctText ? filled.indexOf(correctText) : -1;
+  const correct = at >= 0 ? at : undefined;
   const view = useMemo(() => (type ? draftView(type, text, rows, allowChange, rating, phone) : null), [type, text, rows, allowChange, rating, phone]);
-  const problem = type ? questionProblem(type, text, rows) : null;
+  const problem = type ? questionProblem(type, text, rows, correct) : null;
   if (!type || !view) {
     return (
       <div className="pd-aud-composer" data-testid="question-composer">
@@ -334,6 +342,9 @@ export function QuestionComposer({
         <button onClick={() => setType('rating')} data-testid="question-type-rating">
           Rating
         </button>
+        <button onClick={() => setType('quiz')} data-testid="question-type-quiz">
+          Quiz
+        </button>
         <button onClick={onCancel} data-testid="question-cancel">
           Cancel
         </button>
@@ -349,13 +360,29 @@ export function QuestionComposer({
           readOnly={locked}
           maxLength={QUESTION_LIMITS.text}
           placeholder={
-            type === 'choice' ? 'Who wins tonight?' : type === 'word' ? 'Sum up tonight in one word' : type === 'rating' ? 'How was the show?' : 'What should we ask the guest?'
+            type === 'choice' ? 'Who wins tonight?' : type === 'quiz' ? 'Which planet is largest?' : type === 'word' ? 'Sum up tonight in one word' : type === 'rating' ? 'How was the show?' : 'What should we ask the guest?'
           }
           aria-label="Question"
           onChange={(e) => setText(e.target.value)}
           data-testid="question-text"
         />
-        {type === 'choice' && <OptionRows rows={rows} locked={locked} onChange={setRows} />}
+        {hasOptionRows(type) && <OptionRows rows={rows} locked={locked} onChange={setRows} />}
+        {type === 'quiz' && (
+          <select
+            value={correct !== undefined ? String(correct) : ''}
+            disabled={locked}
+            aria-label="Correct option"
+            onChange={(e) => setCorrectText(e.currentTarget.value === '' ? '' : filled[Number(e.currentTarget.value)] ?? '')}
+            data-testid="question-correct"
+          >
+            <option value="">Correct option…</option>
+            {filled.map((option, i) => (
+              <option key={i} value={i}>
+                {optionLetter(i)} {option}
+              </option>
+            ))}
+          </select>
+        )}
         {type === 'rating' && (
           <div className="pd-aud-scale" data-testid="question-scale">
             <select value={scale} disabled={locked} aria-label="Scale" onChange={(e) => setScale(Number(e.currentTarget.value))} data-testid="question-scale-size">
@@ -403,7 +430,7 @@ export function QuestionComposer({
           <button
             className="primary"
             disabled={locked || problem !== null}
-            onClick={() => onSave(type, text, cleanOptions(rows), allowChange, rating)}
+            onClick={() => onSave(type, text, filled, allowChange, rating, correct)}
             data-testid="question-save"
           >
             {editing ? 'Save' : 'Add question'}
@@ -514,7 +541,7 @@ export function QuestionList({
             data-testid={`question-${q.id}`}
           >
             <span className="pd-aud-q-type" data-testid="question-type">
-              {q.type === 'choice' ? 'Vote' : q.type === 'rating' ? 'Rating' : q.type === 'open' ? 'Open' : q.type === 'word' ? 'Word' : 'Newer'}
+              {q.type === 'choice' ? 'Vote' : q.type === 'rating' ? 'Rating' : q.type === 'quiz' ? 'Quiz' : q.type === 'open' ? 'Open' : q.type === 'word' ? 'Word' : 'Newer'}
             </span>
             <span className="pd-aud-q-text" data-testid="question-row-text">
               {q.text}

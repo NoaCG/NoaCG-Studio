@@ -4,7 +4,7 @@ import type { SavedGraphic } from './packets';
 import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
-import { scrubHiddenWords } from './wordCues.ts';
+import { scrubAudienceCues } from './quizCues.ts';
 import { controlFrozen, controlKeep, isControlCue, isServerCue } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
@@ -156,7 +156,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
     updatedAt: new Date().toISOString(),
   };
   // W11 (interaction phase 6): an undo or redo that brings a cue back brings no hidden word with it.
-  scrubHiddenWords(next);
+  scrubAudienceCues(next);
   next.graphics = stampRestoredDesigns(show, next.graphics);
   // An undo is a write like any other, except that a cue it brings back keeps the selection the
   // record had: history copies are the record's own bytes. So does a cue whose live candidate the
@@ -186,7 +186,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
  *  word taken off the cues carrying its question (W11). What a restore is checked against. */
 export function landedReplacement(show: Show, replacement: RundownSlice): RundownSlice {
   const next = { ...show, ...structuredClone(replacement) } as Show;
-  scrubHiddenWords(next);
+  scrubAudienceCues(next);
   next.graphics = stampRestoredDesigns(show, next.graphics);
   return rundownSlice(next);
 }
