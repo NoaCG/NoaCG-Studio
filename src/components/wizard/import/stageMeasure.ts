@@ -640,7 +640,7 @@ export function panelOfEachLine(
  * alignment control needs - the alignment READ OFF THE DRAWING (kept apart from `align`, which
  * the row swaps a declared answer into) and the nudge the file recorded.
  */
-export type BoxFit = Pick<PreviewBoxOverlay, 'box' | 'insetX' | 'insetY' | 'room'> & {
+export type BoxFit = Pick<PreviewBoxOverlay, 'box' | 'insetX' | 'insetY' | 'room' | 'held'> & {
   /** How the designer aligned the block, in the reader's words. The grid's "read from your
    *  drawing" answer, and the one the runtime derives when nobody declares otherwise. The
    *  overlay's own `align` is this or the row's declared answer (`alignOf`). */
@@ -714,6 +714,9 @@ function ownBandOf(
   const to = centred ? box.x + box.width : own.x + own.width;
   let above: { edge: number; text: boolean } | null = null;
   let below: { edge: number; text: boolean } | null = null;
+  // The same, under the line's own drawn run only.
+  let aboveOwn: { edge: number; text: boolean } | null = null;
+  let belowOwn: { edge: number; text: boolean } | null = null;
   for (const o of root.querySelectorAll<SVGGraphicsElement>('text, tspan, image, rect, path, polygon, ellipse, circle')) {
     if (o === textEl || o === boxEl || o.contains(textEl) || textEl.contains(o)) continue;
     const r = o.getBoundingClientRect();
@@ -725,10 +728,13 @@ function ownBandOf(
     const at = transformedBox(o.getBBox(), toText.inverse().multiply(ctm));
     if (at.x + at.width < from + 1 || at.x > to - 1) continue;
     const text = /^(text|tspan)$/i.test(o.tagName);
+    const mine = !(at.x + at.width < own.x + 1 || at.x > own.x + own.width - 1);
     if (at.y >= own.y + own.height - 1) {
       if (!below || at.y < below.edge) below = { edge: at.y, text };
+      if (mine && (!belowOwn || at.y < belowOwn.edge)) belowOwn = { edge: at.y, text };
     } else if (at.y + at.height <= own.y + 1) {
       if (!above || at.y + at.height > above.edge) above = { edge: at.y + at.height, text };
+      if (mine && (!aboveOwn || at.y + at.height > aboveOwn.edge)) aboveOwn = { edge: at.y + at.height, text };
     }
   }
   if (below && !below.text && below.edge < band.bottom) {
@@ -736,9 +742,9 @@ function ownBandOf(
     band.trimmed = true;
   }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
-  // Another line of the stack nearest over or under it trims nothing, but bounds its growth.
-  band.textAbove = !!above?.text;
-  band.textBelow = !!below?.text;
+  // Another line of the stack nearest over or under its own run trims nothing, but bounds its growth.
+  band.textAbove = !!aboveOwn?.text && aboveOwn.edge >= band.top - 1;
+  band.textBelow = !!belowOwn?.text && belowOwn.edge <= band.bottom + 1;
   return band;
 }
 
@@ -902,6 +908,7 @@ export function boxFitsOf(
       insetX: Math.max(0, insetX),
       insetY: Math.max(0, insetY),
       room: { x, y, width: W, height: H },
+      ...(room.held ? { held: true } : {}),
     };
   }
   return out;

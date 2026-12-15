@@ -197,3 +197,21 @@ test('two lines stacked in a scaled plate never wrap into each other', async () 
   assert.ok(out.clock <= out.zone + 0.5, `the clock (bottom ${out.clock}) paints over the zone (top ${out.zone})`);
   assert.deepEqual(out.over.sort(), ['f1', 'f2'], 'both values too long for their rooms are reported');
 });
+
+// A small label in the plate's corner is not a line of the question's stack: drawn above it but off
+// to the side of its run, it leaves the centred question the room above and below it.
+test('a label beside a centred line\'s run does not hold it', async () => {
+  const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await p.setContent(CLOCK
+    .replace(/<text id="f2"[^]*?<\/text>/, '<text transform="matrix(1 0 0 1 12 30)" fill="#bbb" font-size="16">Q3</text>')
+    .replace('<text id="f1" transform="matrix(1 0 0 1 40 118)"', '<text id="f1" transform="matrix(1 0 0 1 220 118)" text-anchor="middle"'));
+  await p.addScriptTag({ content: FIT });
+  const out = await p.evaluate(() => {
+    window.svgRestAndMeasure();
+    const room = window.svgFitRoom.f1;
+    return { held: !!room.held, height: room.height, own: document.getElementById('f1').getBBox().height };
+  });
+  await p.close();
+  assert.equal(out.held, false);
+  assert.ok(out.height > out.own + 20, `room ${out.height} grows about the line, past its own ${out.own}`);
+});
