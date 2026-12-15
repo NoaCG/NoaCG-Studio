@@ -57,7 +57,15 @@ test('ten brands and twenty favourites, with the longest notes, print under 4 KB
   for (const f of BIG.favourites) assert.ok(text.includes(f.name), f.name);
   assert.match(text, /^Mode: interview: ask one question at a time/m);
   assert.match(text, /\[default\]/);
-  assert.match(text, /shortened here; `noacg profile --json` has them whole/);
+  assert.match(text, /shortened here to stay short; `noacg profile --json` has it all/);
+});
+
+test('an account too large even without notes lists its first items and says how many more', () => {
+  const huge = { ...BIG, brands: Array.from({ length: 40 }, (_, i) => brand(i)), favourites: Array.from({ length: 80 }, (_, i) => favourite(i)) };
+  const text = profileText(huge);
+  assert.ok(Buffer.byteLength(text) <= PROFILE_TEXT_MAX_BYTES, `${Buffer.byteLength(text)} bytes`);
+  assert.match(text, /^- and \d+ more$/m);
+  assert.doesNotMatch(text, /"…"/, 'a dropped note is gone, not an ellipsis');
 });
 
 test('a small profile prints its notes whole, and an empty one says so plainly', () => {

@@ -21,7 +21,7 @@ import { apiError, json } from '../http.js';
 import { checkAgentProfileRateLimit } from '../rateLimit.js';
 import { agentAccessConfigured, serviceRoleDb, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
-import { Refusal, supabaseSendStore, withAssetData, type SendStore } from './connectorSend.js';
+import { Refusal, supabaseSendStore, TooLarge, withAssetData, type SendStore } from './connectorSend.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import { favouritesOf, normalizeProfile, WORKING_MODES, type WorkingMode } from '../../../src/model/accountProfileShape.js';
 
@@ -86,10 +86,11 @@ export interface ProfileStore {
   asset: SendStore['asset'];
 }
 
-/** At most this much of a copied favourite goes in one answer: the platform's response cap is
- *  about 4.5 MB, and the copy is JSON with its files inlined. */
-export const MAX_FAVOURITE_COPY_CHARS = 4_000_000;
+/** At most this many bytes of a copied favourite go in one answer: the platform's response cap
+ *  is about 4.5 MB, and the copy is JSON with its files inlined. */
+export const MAX_FAVOURITE_COPY_BYTES = 4_000_000;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -183,7 +184,9 @@ export interface ProfileDeps {
 /** The profile view for a user, read through `profiles`. Shared with the connector's library tool. */
 export async function readProfile(profiles: ProfileStore, userId: string): Promise<ProfileView> {
   const body = await profiles.profile(userId);
-  const ids = favouritesOf(normalizeProfile(body)).map((f) => f.graphicId);
+  // Only ids a library record can have reach the query: the body is the client's, and one id that
+  // is not a uuid would fail the whole read (22P02).
+  const ids = favouritesOf(normalizeProfile(body)).map((f) => f.graphicId).filter((id) => UUID.test(id));
   const [brands, graphics] = await Promise.all([profiles.brands(userId), profiles.graphics(userId, ids)]);
   return profileView(body, brands, graphics);
 }
@@ -200,28 +203,36 @@ export function createProfileHandler(deps: ProfileDeps = {}): { fetch(req: Reque
       try {
         const principal = await resolvePrincipal(req, { store: deps.store, configured });
         if (!principal.userId) return apiError('unauthorized', 'Not signed in - run `noacg login`, or set NOACG_AGENT_KEY.', 401);
-        if (!permits(principal, 'profile:read')) return apiError('forbidden', NO_PROFILE_SCOPE, 403);
+        if (!permits(principal, 'profile:read')) {
+          // A key without the line can get it by logging in again; an account whose plan has no
+          // cloud library cannot, and is not told to try.
+          const scoped = principal.granted === null || principal.granted.includes('profile:read');
+          return apiError('forbidden', scoped ? 'This account has no cloud library here, so there is no profile to read.' : NO_PROFILE_SCOPE, 403);
+        }
         const profiles = profilesOf();
         const view = await readProfile(profiles, principal.userId);
         const wanted = new URL(req.url).searchParams.get('favourite');
         if (wanted === null) return json(view);
+        if (!wanted.trim()) return apiError('invalid', 'Name the favourite to copy: `?favourite=<name or id>`.', 400);
 
         const picked = pickFavourite(view.favourites, wanted);
         if ('refused' in picked) return apiError('not_found', picked.refused, 404);
         const stored = await profiles.template(principal.userId, picked.found.id);
         if (!stored) return apiError('not_found', `The favourite "${picked.found.name}" is no longer in the library.`, 404);
         let template: Record<string, unknown>;
+        const tooLarge = () => apiError('too_large', `"${picked.found.name}" is too large to copy here with its files. Export it from the NoaCG library instead.`, 413);
         try {
-          template = await withAssetData(stored, principal.userId, profiles, `"${picked.found.name}"`);
+          // Downloads stop as soon as the files alone pass the cap, so a starred graphic carrying a
+          // video is refused without the function holding all of it.
+          template = await withAssetData(stored, principal.userId, profiles, `"${picked.found.name}"`, MAX_FAVOURITE_COPY_BYTES);
         } catch (e) {
+          if (e instanceof TooLarge) return tooLarge();
           if (e instanceof Refusal) return apiError('unavailable', e.message.replace(/send again\.$/, 'copy it again.'), 409);
           throw e;
         }
         const copy: FavouriteCopy = { graphic: picked.found, template };
         const body = JSON.stringify(copy);
-        if (body.length > MAX_FAVOURITE_COPY_CHARS) {
-          return apiError('too_large', `"${picked.found.name}" is too large to copy here (${Math.round(body.length / 1e6)} MB with its files). Export it from the NoaCG library instead.`, 413);
-        }
+        if (Buffer.byteLength(body) > MAX_FAVOURITE_COPY_BYTES) return tooLarge();
         return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
       } catch (e) {
         console.error('[profile]', e instanceof Error ? e.message : e);
