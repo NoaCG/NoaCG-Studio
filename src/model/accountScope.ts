@@ -28,7 +28,8 @@ export const LIBRARY_ACCOUNT_KEY = 'spx-gfx-account';
  *
  *   spx-gfx-sync                  the sync bookmark and its pending debts
  *   spx-gfx-brand                 the retired anonymous brand, which still syncs as a singleton
- *   spx-gfx-default-brand         the default-brand pointer, naming a look in this library
+ *   spx-gfx-default-brand         the old default-brand pointer, read until the profile answers
+ *   spx-gfx-profile               the account profile: working mode, default brand, favourites
  *   spx-gfx-remote-cap            the secret that pairs a graphic with its remote control panel
  *   spx-gfx-ai-spec-draft         the Create-with-AI setup draft (the user's own words)
  *   spx-gfx-ai                    which AI providers this account has keys for
@@ -44,6 +45,7 @@ export const ACCOUNT_LOCAL_KEYS = [
   'spx-gfx-sync',
   'spx-gfx-brand',
   'spx-gfx-default-brand',
+  'spx-gfx-profile',
   'spx-gfx-remote-cap',
   'spx-gfx-ai-spec-draft',
   'spx-gfx-ai',

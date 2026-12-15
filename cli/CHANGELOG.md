@@ -18,6 +18,11 @@ internal names.
   and it counts to that time, with no minutes worked out by hand. `noacg docs recipe <id>` prints
   a recipe, and the MCP tool's `docs` gives the same text for the topic `recipe <id>`. Nothing to
   do.
+- The graphic skill no longer starts `noacg preview` for everyone. A user who just wants the
+  graphic gets it with one line at the end offering the preview; a user who asks to watch ("show
+  me as you build"), in the request or later, gets it started as soon as the folder exists, and
+  it stays for the rest of the session. The Codex app's in-app browser is now named as a place to
+  show it. Nothing to do.
 - When you type into the preview's panel and ask your agent to keep that text, the graphic skill
   now writes it as each text field's default, so the next validate and the saved graphic show it.
   A number, list, colour or image field is not copied from the screen; the agent asks for its

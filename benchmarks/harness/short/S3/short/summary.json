@@ -1,0 +1,4411 @@
+{
+  "phase": "S3",
+  "set": "short",
+  "stages": {
+    "baseline": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "url": "https://noacg.studio",
+      "plugin": "cli/plugin",
+      "from": "S1 baseline (main b6c4b71), cells and singles copied in for pairing"
+    },
+    "polished2": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "url": "https://noacg.studio",
+      "plugin": "cli/plugin",
+      "skill": "4056de3074d29a9d"
+    }
+  },
+  "runDir": "<runDir>",
+  "cells": [
+    {
+      "id": "short-breaking-strap.baseline",
+      "costUnread": false,
+      "brief": "short-breaking-strap",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "452818b3-4574-482d-8d6f-ee59c8aa380c",
+      "costCents": 0,
+      "notionalUsd": 1.2104521999999998,
+      "wallSeconds": 175,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Label:text,Headline:text,Detail:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg docs contract",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:a3e4c1206b7778a2a2b9e3811ae162023f8915ad2475a60da3352a32c3b6a91d"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:07215a106dfa690560cf02c04dce05f912847d8f71ba4c4d741c73b4a55ba1ba"
+        },
+        {
+          "command": "noacg coverage --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 150ms --background video --out shots2/t150ms.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 400ms --background video --out shots2/t400ms.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 700ms --background video --out shots2/t700ms.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 1.5s --background video --out shots2/t1.5s.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-breaking-strap.baseline/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+        "benchValidated": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+        "reviewed": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-breaking-strap.polished2",
+      "costUnread": false,
+      "brief": "short-breaking-strap",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "810621c9-52bc-4c8b-8a12-616df5ab9648",
+      "costCents": 0,
+      "notionalUsd": 1.467366,
+      "wallSeconds": 164,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Label:text,Headline:text,Detail:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:306214e216da8ad9ee0d62f3f9fc377bb9c273e93b83a9f88bf24b13eacf2dba"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:306214e216da8ad9ee0d62f3f9fc377bb9c273e93b83a9f88bf24b13eacf2dba"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-breaking-strap.polished2/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28",
+        "benchValidated": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28",
+        "reviewed": "sha256:e844ddf949995518ab8890dea3b6fae1b74cf4e8a043607f99874c2e49c60f28",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-corner-timer.baseline",
+      "costUnread": false,
+      "brief": "short-corner-timer",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "38f26d1c-c485-4c9e-ad12-2b2fa4765c35",
+      "costCents": 0,
+      "notionalUsd": 1.1226036,
+      "wallSeconds": 140,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types countdown",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type countdown --design gt02 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:3a1a9a9093ddac73d4b7b569f474733399c03d1365d1e2d41daa926b9e0fa99c"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-corner-timer.baseline/frames",
+        "frames": 63,
+        "crops": 1,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd",
+        "benchValidated": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd",
+        "reviewed": "sha256:31ad9247d51e9d0a0c1b8b58b26ecef23dae6251730674a4c0fdca1143e316dd",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 23,
+        "unopened": [
+          "empty-video.jpg",
+          "empty-light.jpg"
+        ],
+        "all": false,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-corner-timer.polished2",
+      "costUnread": false,
+      "brief": "short-corner-timer",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "cc44da22-dd51-4208-9d38-7517e8086f29",
+      "costCents": 0,
+      "notionalUsd": 1.262507,
+      "wallSeconds": 157,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types countdown",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type countdown --design gt02 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:0a5e88f18df4a1836a7c418a55448296e67ab1544282c9dd0a8392a492722942"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:eb2c38058440fd1dd8556cd17ac06fe71a5ca53ac2d98a7508d73943829782cf"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "<runDir>/cells/short-corner-timer.polished2/frames",
+        "frames": 63,
+        "crops": 1,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 1
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a",
+        "benchValidated": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a",
+        "reviewed": "sha256:4bbb698649c76bd416a81ea992c2cea73eab726c6b6e65429a412bda61fee41a",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-darts-score.baseline",
+      "costUnread": false,
+      "brief": "short-darts-score",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "f44e8709-3ee7-457f-91dc-6c85353ae760",
+      "costCents": 0,
+      "notionalUsd": 2.0055366,
+      "wallSeconds": 356,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types duel-score",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts add Barlow Condensed .",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:732a8134ba4b96c454a17b5c05eee989bb5d5d1668eccfc9d2f28a082dd65340"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate .",
+          "code": 0,
+          "digest": "sha256:60977a8545cab59f4db2782679dab1ac1a9c6b466261d93d51ba794384ecd123"
+        },
+        {
+          "command": "noacg screenshot . --event pointA --event pointA --event pointB --event pointA --event pointA --event final --at 1.5s --out ../shots/win.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect .",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:60977a8545cab59f4db2782679dab1ac1a9c6b466261d93d51ba794384ecd123"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:72cf4a68b944d304a59a8c081858f385d3abaa7b3e545db70043421f107a387e"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:72cf4a68b944d304a59a8c081858f385d3abaa7b3e545db70043421f107a387e"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:ed8592bdbf0d6d5a946d72b8586a7e33264660b8a06d8f3b5433a53a1f919f0c"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:ed8592bdbf0d6d5a946d72b8586a7e33264660b8a06d8f3b5433a53a1f919f0c"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-darts-score.baseline/frames",
+        "frames": 78,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 4,
+        "buttons": [
+          "pointA",
+          "pointB",
+          "undoA",
+          "undoB",
+          "final",
+          "newGame"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+        "benchValidated": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+        "reviewed": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 33,
+        "opened": 29,
+        "unopened": [
+          "take-strip.jpg",
+          "event-pointa-strip.jpg",
+          "event-pointb-strip.jpg",
+          "out-strip.jpg"
+        ],
+        "all": false,
+        "fixed": 6
+      }
+    },
+    {
+      "id": "short-darts-score.polished2",
+      "costUnread": false,
+      "brief": "short-darts-score",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "cab5dfc2-3679-472f-94ac-ef59e0667f99",
+      "costCents": 0,
+      "notionalUsd": 2.5777008000000006,
+      "wallSeconds": 368,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types duel-score",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:95ad11a094197d6af4475ddc9c3f1a631a828d254eeae069960b1f12f6efdbc8"
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:39c95aa83377eaca325ad585ac0b71ff07910f630bd4f686104733e24e4732e7"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot . --data f1=3 --data f3=2 --background video --at 2s --out ../shots/mid.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot . --data f1=4 --data f3=2 --event final --background video --at 2s --out ../shots/fin.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c457ac60510631f2db46bba0323c3b565f786640ae8313099dd7d16fae292f2c"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:c457ac60510631f2db46bba0323c3b565f786640ae8313099dd7d16fae292f2c"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:06f862e84992b8bba1b8d56a46cef54cc151c1109832deb05e545db77e4f8fa8"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:06f862e84992b8bba1b8d56a46cef54cc151c1109832deb05e545db77e4f8fa8"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+        },
+        {
+          "command": "noacg screenshot ./graphic --event undoA --at 2s --background video --out ./shots/undo.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --state stress --out ./shots/stress2.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-darts-score.polished2/frames",
+        "frames": 78,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 4,
+        "buttons": [
+          "pointA",
+          "pointB",
+          "undoA",
+          "undoB",
+          "final",
+          "newGame"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+        "benchValidated": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+        "reviewed": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 33,
+        "opened": 33,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-episode-title.baseline",
+      "costUnread": false,
+      "brief": "short-episode-title",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "2fc9c0cd-5ecd-4452-a09c-d94513b9dbaa",
+      "costCents": 0,
+      "notionalUsd": 1.1956032,
+      "wallSeconds": 147,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg whoami",
+          "code": 1,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Series:text=,Episode word:hidden=EPISODE,Episode:number=4,Episode title:text= --name Episode title card --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields A:text --font playfair-display --out /tmp/claude-0/s/204798297698/scratchpad/fonttmp/g",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=The Long Road Back to Mönchengladbach and Everything After --data f0=Stories from the Northern Coast --data f3=12 --background video --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-episode-title.baseline/frames",
+        "frames": 33,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+        "benchValidated": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+        "reviewed": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 15,
+        "opened": 15,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-episode-title.polished2",
+      "costUnread": false,
+      "brief": "short-episode-title",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "6f909716-ca19-418e-ac15-1948a823d9a5",
+      "costCents": 0,
+      "notionalUsd": 1.5277671999999998,
+      "wallSeconds": 187,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Series:text,Episode:number,Title:text,Subtitle:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:2075be5c88412722c83a7f34990b63fce49ad1f64492b9ebbe09eb913d99ad25"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c0543293d0b0c971c9d618c6ad6369695cb5bdd78e519c9141a630b531382788"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:c0543293d0b0c971c9d618c6ad6369695cb5bdd78e519c9141a630b531382788"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:31839e27585c3a982fe93e531693ebee3cd9c051385e9d1e292467e7fe1b83e3"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:31839e27585c3a982fe93e531693ebee3cd9c051385e9d1e292467e7fe1b83e3"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-episode-title.polished2/frames",
+        "frames": 33,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 4,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+        "benchValidated": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+        "reviewed": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 15,
+        "opened": 15,
+        "unopened": [],
+        "all": true,
+        "fixed": 4
+      }
+    },
+    {
+      "id": "short-fi-name-strap.baseline",
+      "costUnread": false,
+      "brief": "short-fi-name-strap",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "cbb26d26-b613-4615-a52f-2e2cb6fb84d7",
+      "costCents": 0,
+      "notionalUsd": 1.1699601999999998,
+      "wallSeconds": 123,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type lower-third --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:c204d863ab2f8216c30f585b577e52326bad077ca9356105f196ece661ab6fce"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:105f9bee0a9adefc164b86994d3a43cefb843f36ea98369aaac51cf17709a489"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:105f9bee0a9adefc164b86994d3a43cefb843f36ea98369aaac51cf17709a489"
+        },
+        {
+          "command": "noacg docs contract",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-fi-name-strap.baseline/frames",
+        "frames": 28,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a",
+        "benchValidated": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a",
+        "reviewed": "sha256:fe6ebfa9f6c0b0fc85e56406261b267fef465bef99b4cd1625aeae5a60b4048a",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-fi-name-strap.polished2",
+      "costUnread": false,
+      "brief": "short-fi-name-strap",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "57cd8bf9-b1a8-431e-96f9-c9d8dc410111",
+      "costCents": 0,
+      "notionalUsd": 1.3256804000000002,
+      "wallSeconds": 145,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type lower-third --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:6cdc664500f00500f9bc21529e8c178ba44efe2d4b285ae38b8981e5ea091623"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:6cdc664500f00500f9bc21529e8c178ba44efe2d4b285ae38b8981e5ea091623"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --state onair --data f0=Alexandra Konstantopoulos-Vandermeulen --data f1=Pääkirjoitustoimittaja, Helsingin Sanomat --background video --out ./shots/hyphen.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-fi-name-strap.polished2/frames",
+        "frames": 28,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5",
+        "benchValidated": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5",
+        "reviewed": "sha256:0ce3be672c57ef350ff606fc76b3195ba1fac6979048b615fc496342fca3f2c5",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-guest-quote.baseline",
+      "costUnread": false,
+      "brief": "short-guest-quote",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "1dee6bfc-8c47-41c7-967b-5c5ed2a9d6ab",
+      "costCents": 0,
+      "notionalUsd": 1.3569338,
+      "wallSeconds": 182,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types statement-card",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Quote:text,Guest name:text,Guest role:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields A:text --font source-serif-4 --out /tmp/ssf",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c2f028966c6baecc56fb735eb5d2fd112c0782c5a01b3262649bd067aa5bbd45"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:d50bd0087858fec03898482ada47ce3e2b0c7e980dcb5df570da999e594e10b6"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f0=We didn't set out to change the whole industry. We set out to fix one problem properly, and then we kept going. We didn't set out to change the whole industry. We set out to fix one problem properly, and then we kept going. --data f2= --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f0= --data f1= --data f2= --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-guest-quote.baseline/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+        "benchValidated": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+        "reviewed": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-guest-quote.polished2",
+      "costUnread": false,
+      "brief": "short-guest-quote",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "5c147e9b-9afa-4495-a2fa-753c765ebc0c",
+      "costCents": 0,
+      "notionalUsd": 1.8385679999999998,
+      "wallSeconds": 226,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types statement-card",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Quote:textarea,Guest name:text,Guest role:text --out ./graphic",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Quote:text,Guest name:text,Guest role:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Quote:text --font source-serif-4 --out /tmp/serifscaf",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b1e59f6688784cb3122aba41aaef9c428aa5cf7f4a6ad62779dc0f7dd72f25ba"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:0e6256e7554a5bb4f2d443e871353f9cc85e4e07e96b108fa66dcadbf1044c74"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:728166353f149645b2a494ae28c90e1da7d6b552e97001620d184227b7a75b58"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f0=Everyone told us the grid could never run on wind alone. Ten years later, on the coldest night of the winter, it did — and not one of those people called to say they had been wrong. That is fine. The turbines kept turning anyway. --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:82ce86cc71dfe7b54493c249dfd8e199ef0265e86bcf8a940577c7687580a3ce"
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f0=Everyone told us the grid could never run on wind alone. Ten years later, on the coldest night of the winter, it did — and not one of those people called to say they had been wrong. That is fine. The turbines kept turning anyway. --data f1=Maria Lindqvist --data f2=Founder, Northwind Energy --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:82ce86cc71dfe7b54493c249dfd8e199ef0265e86bcf8a940577c7687580a3ce"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f1= --data f2= --out ./shots/empty.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f2= --out ./shots/noRole.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f0=We never set out to build a company. We set out to fix one problem, and we refused to stop until it was fixed. --out ./shots/empty.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --background video --data f0=We never set out to build a company. We set out to fix one problem, and we refused to stop until it was fixed. --data f1=Maria Lindqvist --out ./shots/noRole.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-guest-quote.polished2/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+        "benchValidated": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+        "reviewed": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-hockey-scorebug.baseline",
+      "costUnread": false,
+      "brief": "short-hockey-scorebug",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "b898d991-f176-473d-99a0-1d943efb1e76",
+      "costCents": 0,
+      "notionalUsd": 2.2069842,
+      "wallSeconds": 388,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types scoreboard",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types scorebug",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type scorebug --design neutral --font saira --out /tmp/sbtmp",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b4f2c5a6e77d3674b1b4cbfc98ee1723d00263331ef8f997618bedc2c0714e20"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 1,
+          "digest": "sha256:36aa0967fe754412e53986d281ab53c49149340a98fe48d8b2a1a84220d8ea03"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:8f3c7ff57c8968857c80c33d6e892e08112e0380f0b0f646dc5bd266315ba73a"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:10b328a20f84e9845de0388c099d32db8d30a81b7869bc7df8f73c354f32685a"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:10b328a20f84e9845de0388c099d32db8d30a81b7869bc7df8f73c354f32685a"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-hockey-scorebug.baseline/frames",
+        "frames": 108,
+        "crops": 4,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 8,
+        "buttons": [
+          "goalA",
+          "goalB",
+          "clockStart",
+          "clockStop",
+          "clockReset",
+          "interval",
+          "resumePlay",
+          "final"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+        "benchValidated": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+        "reviewed": "sha256:ca7e2670e9efb8a7e5d5c0d7ae12eb7872de31cb40e1a48f214c1b9fa0ef6c80",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 43,
+        "opened": 43,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-hockey-scorebug.polished2",
+      "costUnread": false,
+      "brief": "short-hockey-scorebug",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "e680f439-48d4-4acb-97c2-d24f72568f0e",
+      "costCents": 0,
+      "notionalUsd": 2.3283594,
+      "wallSeconds": 365,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types scoreboard",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types scorebug",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type scorebug --design neutral --font saira --out ./_fonttmp",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 1,
+          "digest": "sha256:5c36ff8a76ef23626c3b0530ca405a0072c2b1f1841e952ebca4b20652d5e8ef"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b44809adc3cf02de235906b276f9d732c81b357814084a31dc7996c490507d69"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:5c42f3d080eefb77714c94dea824a532ca597f49af904a0bcdf0beb5a0fc17b2"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:284d432c462a34fd2a0d42b98567ad24af7beeadcda03a8cf15967868d5fcb2b"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:ce94ce3d7a04f1aa25753ea72406495c02db622c890cef7ea6db7892dc544e10"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-hockey-scorebug.polished2/frames",
+        "frames": 108,
+        "crops": 4,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 8,
+        "buttons": [
+          "goalA",
+          "goalB",
+          "clockStart",
+          "clockStop",
+          "clockReset",
+          "interval",
+          "resumePlay",
+          "final"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c",
+        "benchValidated": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c",
+        "reviewed": "sha256:6e1a40f1ff1380df956e83651af3846dbd3ebc6a17ed0c9121a2890bd9b27e6c",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 43,
+        "opened": 43,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-instagram-handle.baseline",
+      "costUnread": false,
+      "brief": "short-instagram-handle",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "a5c7bfc9-b543-48bb-be07-48f88dd40fcb",
+      "costCents": 0,
+      "notionalUsd": 1.1861723999999998,
+      "wallSeconds": 154,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types social-bug",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type social-bug --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:f8864d91d480b9593e03d1730de4f83990963b2f0795296cf8993cc43fae8fbd"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:7584f7e395a9173a307a544cfd2d11a9858428f4cf35d26c0012e0a8242bd522"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:7584f7e395a9173a307a544cfd2d11a9858428f4cf35d26c0012e0a8242bd522"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:42d91bd4f4e8079f7adb3ed9fe10277c9c08b26f72e150bdb913042439ae47e1"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:42d91bd4f4e8079f7adb3ed9fe10277c9c08b26f72e150bdb913042439ae47e1"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-instagram-handle.baseline/frames",
+        "frames": 28,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+        "benchValidated": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+        "reviewed": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-instagram-handle.polished2",
+      "costUnread": false,
+      "brief": "short-instagram-handle",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "048c8d2f-68cc-4d60-a85e-edc8c4b7715b",
+      "costCents": 0,
+      "notionalUsd": 1.1704724,
+      "wallSeconds": 135,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types social-bug",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type social-bug --design neutral --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:940bb0a29122d03347fcf66003351e4680ff1d21e47a6c409135b78278233196"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b8fd1e99b2b32878f78250a056df05f08dafe576033fad404208f8641ab87501"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c41acdfddac6bf9d5c6ed59cbd6a477d7129eb63da90b20f34c4600b979a1004"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:c41acdfddac6bf9d5c6ed59cbd6a477d7129eb63da90b20f34c4600b979a1004"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-instagram-handle.polished2/frames",
+        "frames": 28,
+        "crops": 2,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 1
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be",
+        "benchValidated": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be",
+        "reviewed": "sha256:0589967ec4c575799fd06b4876c4991052b8780fb5b8e267f322a703a4dde6be",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-league-table.baseline",
+      "costUnread": false,
+      "brief": "short-league-table",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "2df2df6a-1c4a-41db-9d69-ac4ff03d8319",
+      "costCents": 0,
+      "notionalUsd": 2.9451064000000002,
+      "wallSeconds": 387,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types standings",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type standings --design st01 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:583239779f548fa4fc02f58d943f77102db954df30ec7fb384b42f73f61833e3"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:8d0dede1644e57605222c79e9096b82c4fa8061261f77bb42ce0556894e6c23c"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:33ae460c194641e2002b9f16aa0e2e2986cfcb2d3caef20b53bb09ec931a135c"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:50c0cc0208fc4bad88fb19424e23422aef9356f8c5258e5a11b55a845335d82a"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f2=BORUSSIA MÖNCHENGLADBACH | 12 | 9 | 2 | 1 | +18 | 29\nWOLVERHAMPTON WANDERERS | 12 | 8 | 3 | 1 | +14 | 27\nPORT ALVA FC | 12 | 7 | 3 | 2 | +9 | 24\nHARBOUR UNITED | 12 | 6 | 4 | 2 | -6 | 22\nWESTFIELD ROVERS | 12 | 6 | 2 | 4 | +3 | 20\nSEVENTH TEAM | 12 | 1 | 1 | 1 | 0 | 4 --event highlight --background video --out ./shots/long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:50c0cc0208fc4bad88fb19424e23422aef9356f8c5258e5a11b55a845335d82a"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:8a978897393b0d569f9e88a6a58bfdc344d3675744be27027419adfc08af5b25"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f3=P P P P P P P P P P P P P P P P P | W | D | L | GD | PTS --data f0=LEAGUE TABLE LEAGUE TABLE --background video --out ./shots/longcols.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:8a978897393b0d569f9e88a6a58bfdc344d3675744be27027419adfc08af5b25"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:e9dcece38ed5107e898156d8eb61008f1866e2f713c69e84ed458c9c4f9dcac5"
+        },
+        {
+          "command": "noacg screenshot ./graphic --state stress --event final --background video --out ./shots/stress-final.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1= --event final --background video --out ./shots/nosub-final.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-league-table.baseline/frames",
+        "frames": 62,
+        "crops": 4,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 5,
+        "buttons": [
+          "highlight",
+          "final"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+        "benchValidated": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+        "reviewed": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 26,
+        "opened": 26,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-league-table.polished2",
+      "costUnread": false,
+      "brief": "short-league-table",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "failed",
+      "reason": "no record handed in",
+      "sessionId": "9535d87e-1508-499a-a4e3-88842126da31",
+      "costCents": 0,
+      "notionalUsd": 1.800303,
+      "wallSeconds": 292,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types standings",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type standings --design st01 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:583239779f548fa4fc02f58d943f77102db954df30ec7fb384b42f73f61833e3"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c32a039afacc28c4fc36bd93c29a293f6333ef6d81a162b299277478e0b97d7e"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:333a8047511e6d6d25bdc4e7e3c63f583c0c2ef16577180db8b182fd1026f292"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:333a8047511e6d6d25bdc4e7e3c63f583c0c2ef16577180db8b182fd1026f292"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:09c064816dc660ff56da4ef1d8929bd3cc88d68ba77e4dfc967ecb3ea16822e8"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:09c064816dc660ff56da4ef1d8929bd3cc88d68ba77e4dfc967ecb3ea16822e8"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:fa3e80bec3132bc898c63de7e7ce054ccfdea353f04c12c41bc1d70d85c46c24"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:fa3e80bec3132bc898c63de7e7ce054ccfdea353f04c12c41bc1d70d85c46c24"
+        }
+      ]
+    },
+    {
+      "id": "short-news-ticker.baseline",
+      "costUnread": false,
+      "brief": "short-news-ticker",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "4edb043b-1dd0-49ab-b29a-818a41f6183a",
+      "costCents": 0,
+      "notionalUsd": 1.3954184000000005,
+      "wallSeconds": 217,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types ticker",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type ticker --design tk07 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b61f0139d1c192bd42fa094037ffd7cec0def0815aad04e78d93a4c158d58475"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:6145ff92a97949dc7c6c7c2af3aaa437da6480bdff7c9d79ab1741776ad4360b"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:2a6ac0d99d2897cf9f6c815c12fe1a1e7624037fd54dd02c190885abc374dbc9"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:97f7eb1cce0e20bd404bedcc03c1b205de6fbc0a5c9b84d84ed03678c3b6c914"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:97f7eb1cce0e20bd404bedcc03c1b205de6fbc0a5c9b84d84ed03678c3b6c914"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-news-ticker.baseline/frames",
+        "frames": 54,
+        "crops": 1,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [
+          "pause",
+          "resume",
+          "skip"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+        "benchValidated": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+        "reviewed": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 23,
+        "opened": 23,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-news-ticker.polished2",
+      "costUnread": false,
+      "brief": "short-news-ticker",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "6b83b41f-afd4-49b6-9c72-8b5cc58502e5",
+      "costCents": 0,
+      "notionalUsd": 1.371104,
+      "wallSeconds": 211,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types ticker",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type ticker --design tk10 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:9938e52bfbca9b9b96c6fb24eaf7d7b6bae8c7ddb218bada0226c469c48e875c"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:672fd84a601e8974730ce3e3d3672d72e27099b68d8fda3ec8e76ae77207b01b"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:672fd84a601e8974730ce3e3d3672d72e27099b68d8fda3ec8e76ae77207b01b"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-news-ticker.polished2/frames",
+        "frames": 54,
+        "crops": 1,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [
+          "pause",
+          "resume",
+          "skip"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069",
+        "benchValidated": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069",
+        "reviewed": "sha256:a2489d6972d27148ee603a8dbccf28cc1d0dd8d600606a8a92a719b55d267069",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 23,
+        "opened": 18,
+        "unopened": [
+          "most-video.jpg",
+          "most-light.jpg",
+          "event-pause-10000ms.jpg",
+          "take-2-01500ms.jpg",
+          "event-resume-after-pause-10000ms.jpg"
+        ],
+        "all": false,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-quick-poll.baseline",
+      "costUnread": false,
+      "brief": "short-quick-poll",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "3d81f9fa-f8f9-4f29-9167-8891bbc076db",
+      "costCents": 0,
+      "notionalUsd": 1.6542005999999998,
+      "wallSeconds": 172,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types poll",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type poll --design ig02 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:39f7b5b0f3c791d7eacbe228a125b46830d662ecbb4d5d91ccf2c87e57a8ff6d"
+        },
+        {
+          "command": "noacg screenshot . --background video --out ../shots/video.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:ad8357f66ac4d8622e2f93e35113e55e86779c5c8ea0edca13a835bb5fbc380e"
+        },
+        {
+          "command": "noacg screenshot . --background video --out ../shots/video.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect .",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage . --out ../outputs/coverage",
+          "code": 0,
+          "digest": "sha256:ad8357f66ac4d8622e2f93e35113e55e86779c5c8ea0edca13a835bb5fbc380e"
+        },
+        {
+          "command": "noacg validate .",
+          "code": 0,
+          "digest": "sha256:c0883ee8c3d25c37441d39eeb986cc31b3d6fa5478b8ee5c48275ea2aace9b48"
+        },
+        {
+          "command": "noacg screenshot . --data {\"f1\":\"\"} --background video --out ../shots/empty.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage . --out ../outputs/coverage",
+          "code": 0,
+          "digest": "sha256:c0883ee8c3d25c37441d39eeb986cc31b3d6fa5478b8ee5c48275ea2aace9b48"
+        },
+        {
+          "command": "noacg validate .",
+          "code": 0,
+          "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+        },
+        {
+          "command": "noacg coverage . --out ../outputs/coverage",
+          "code": 0,
+          "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-quick-poll.baseline/frames",
+        "frames": 35,
+        "crops": 1,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+        "benchValidated": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+        "reviewed": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 17,
+        "opened": 17,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-quick-poll.polished2",
+      "costUnread": false,
+      "brief": "short-quick-poll",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "6798d448-1796-408e-a1b4-536bafb5a4c7",
+      "costCents": 0,
+      "notionalUsd": 2.3272771999999997,
+      "wallSeconds": 261,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types poll",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types live-poll",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type poll --design ig13 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:bca9197b75465d860153fe6fc1832c1027b24f91ef3c9fa71f522eef75297295"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:d17d769470beaac265a542878f3af0e1de714826e6243488ee119aa28d742955"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:7789219e564ed79e4e1cb123f5c62bb79107fd9691b9db1713eaeded7f79e5ac"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:64fc9e86b3c953f8288fb2e242db5eb6fd22a81fe25a5a6fefc02b9ceac37516"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:61eb646f835cf87d55a20cb5955404c8ba2238ca1eaf8fc770bb19830cb201fa"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:2a53ca05c9b767950c32636c6bb42874f34ffa2d6c236ea93e02fad473db71e0"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Should the city council close the old town to all private cars on summer weekends starting next year? --out ./shots/longq.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:2a53ca05c9b767950c32636c6bb42874f34ffa2d6c236ea93e02fad473db71e0"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:6a6e886d5a396ff55a8e7d9a74bbdc1ed42b721cbbdc12c8a5a053b3abca5d4f"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1= --out ./shots/emptyq.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1= --out ./shots/emptyq.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-quick-poll.polished2/frames",
+        "frames": 35,
+        "crops": 1,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+        "benchValidated": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+        "reviewed": "sha256:2c734d6ec84eff8386729f84eca1857f701a08dd6beb9467c4951afaa3ac9f8f",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 17,
+        "opened": 17,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-sponsor-strip.baseline",
+      "costUnread": false,
+      "brief": "short-sponsor-strip",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "cdf04662-8ddc-406c-b31b-22376c2ae265",
+      "costCents": 0,
+      "notionalUsd": 0.9787694,
+      "wallSeconds": 111,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types sponsor-strip",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type sponsor-strip --design bug17 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:d461af447e76133f3e7238c17cb3cc5af7774b233fd03e1a4e08b4fa0a377e96"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:61c8def67409d198fbed27957a5b61c4e6c9219ebc99fb066f84cec417479a38"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-sponsor-strip.baseline/frames",
+        "frames": 28,
+        "crops": 4,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 4,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+        "benchValidated": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+        "reviewed": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-sponsor-strip.polished2",
+      "costUnread": false,
+      "brief": "short-sponsor-strip",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "d2171219-ebe8-48cd-a892-25c4b4642b9e",
+      "costCents": 0,
+      "notionalUsd": 1.4266454,
+      "wallSeconds": 189,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types sponsor-strip",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type sponsor-strip --design neutral --name Sponsor strip --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:7136d9c8c9b0ef224e38efc045e0c7cc970d7971389686791baa6486f5882f90"
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:9d40b39227847977cbba273dbcf4cecd9052021c50dd604bc3abceb646f27a73"
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:81275e95d06fa9e64a49800ac3076ab5b95d807bdc1b9a67148c3ea2a9457f61"
+        },
+        {
+          "command": "noacg validate . --screenshots ../shots",
+          "code": 0,
+          "digest": "sha256:c4a1e5ff4c4d75babe212c98897b5b45b4070386ded545b74531419ac0c53981"
+        },
+        {
+          "command": "noacg inspect .",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:99560ed2aa93b7ebba1e394520be99a4d25dbdcd9f25f2633f9b6922c546b87a"
+        },
+        {
+          "command": "noacg validate .",
+          "code": 0,
+          "digest": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-sponsor-strip.polished2/frames",
+        "frames": 28,
+        "crops": 4,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 4,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c",
+        "benchValidated": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c",
+        "reviewed": "sha256:f4a91b9b6ccc37cc63150f462f4e05db0241d0077b857f8562e70bec445d771c",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-starting-soon.baseline",
+      "costUnread": false,
+      "brief": "short-starting-soon",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "f8fbe0b3-1e68-4694-94cb-7906cacf0d78",
+      "costCents": 0,
+      "notionalUsd": 1.2207393999999998,
+      "wallSeconds": 215,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types holding-screen",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:a9d570c5fde1833465cb6077d9c1c41363e4692bb2eb9e5d100fb8f432f40cf1"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data {\"f1\":\"Friday Night Speedruns\"} --out ./shots/named.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=Friday Night Speedruns --out ./shots/named.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-starting-soon.baseline/frames",
+        "frames": 63,
+        "crops": 2,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+        "benchValidated": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+        "reviewed": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-starting-soon.polished2",
+      "costUnread": false,
+      "brief": "short-starting-soon",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "6c220ea8-bdd7-4637-be1c-5b443e11646c",
+      "costCents": 0,
+      "notionalUsd": 1.5843387999999998,
+      "wallSeconds": 300,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types countdown",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types holding-screen",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:a9d570c5fde1833465cb6077d9c1c41363e4692bb2eb9e5d100fb8f432f40cf1"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:a36ed041258d84c74dcc39f56190e5efabcb793c64c56c14cfa5780160acfc32"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+        },
+        {
+          "command": "noacg coverage --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "<runDir>/cells/short-starting-soon.polished2/frames",
+        "frames": 63,
+        "crops": 2,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+        "benchValidated": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+        "reviewed": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 15,
+        "unopened": [
+          "long-video.jpg",
+          "empty-video.jpg",
+          "take-strip.jpg",
+          "event-pause-strip.jpg",
+          "event-removeminute-10000ms.jpg",
+          "event-addminute-strip.jpg",
+          "event-addminute-10000ms.jpg",
+          "update-f2-strip.jpg",
+          "out-strip.jpg",
+          "take-2-strip.jpg"
+        ],
+        "all": false,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-sv-new-year-countdown.baseline",
+      "costUnread": false,
+      "brief": "short-sv-new-year-countdown",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "a81f82dc-fbfd-4162-925c-cdcdbbc38b39",
+      "costCents": 0,
+      "notionalUsd": 2.0217516,
+      "wallSeconds": 304,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types countdown",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type countdown --design gt08 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b426693acd035a9bbc5c698753d93446aebe94e4b8e22a25a4621c5eea8a22ba"
+        },
+        {
+          "command": "noacg screenshot --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --at 6s --background video --out shots/done.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --data f2=Gott nytt år 2027 – skål allihop! --at 6s --out shots/done-long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:fa1054d05d7c40888f45126a9ed85372060d1c69c52897fcb1249c242e5c0ceb"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --at 6s --background video --out shots/done.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --data f2=Gott nytt år 2027 – skål allihop, nu kör vi! --at 6s --out shots/done-long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:25f3677d568599e4dbe95f392819cee6d7373e6151c2408a190ef09b8edec256"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --data f2=Gott nytt år 2027 – skål allihop, nu kör vi! --at 6s --out shots/done-long.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:207c4c9b8772ef7a9a4167ba790477ceccd92fd051b00ba8c6358c81ffb53367"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:207c4c9b8772ef7a9a4167ba790477ceccd92fd051b00ba8c6358c81ffb53367"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-sv-new-year-countdown.baseline/frames",
+        "frames": 63,
+        "crops": 1,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 2,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75",
+        "benchValidated": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75",
+        "reviewed": "sha256:c1c68ac2d476a2a6cfe813e79f9be4eddd5e565a3c91cad9ef11b31e6371dd75",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-sv-new-year-countdown.polished2",
+      "costUnread": false,
+      "brief": "short-sv-new-year-countdown",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "9f007e6b-52f8-428f-862f-44c47bf54665",
+      "costCents": 0,
+      "notionalUsd": 1.6027328,
+      "wallSeconds": 208,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types countdown",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --type countdown --design gt01 --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:d1f7bd4e3f6925152847d5c3610732b37abdf78d992297413dbb0dd63df0a367"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data {\"f1\":\"0.1\"} --at 9 --out ./shots/final10.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data {\"f1\":\"0.05\"} --at 6 --out ./shots/midnight.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data {\"f1\":\"0.1\"} --at 1500ms --out ./shots/final10.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data {\"f1\":\"0.05\"} --at 5s --out ./shots/midnight.png",
+          "code": 2,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.1 --at 1500ms --out ./shots/final10.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --at 5s --out ./shots/midnight.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5"
+        },
+        {
+          "command": "noacg screenshot ./graphic --data f1=0.05 --at 5s --out ./shots/midnight.png",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 1,
+          "digest": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 1,
+        "dir": "<runDir>/cells/short-sv-new-year-countdown.polished2/frames",
+        "frames": 63,
+        "crops": 2,
+        "findings": [
+          "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+          "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+        ],
+        "failures": [],
+        "digest": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [
+          "pause",
+          "resume",
+          "removeMinute",
+          "addMinute"
+        ],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5",
+        "benchValidated": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5",
+        "reviewed": "sha256:7db76964310fd3547ef882ee10724caed22944ed02e68f0ef27fd7f3a91c94e5",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-up-next.baseline",
+      "costUnread": false,
+      "brief": "short-up-next",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "3f83d110-08ef-4e14-8743-f79cf2582e50",
+      "costCents": 0,
+      "notionalUsd": 1.1191225999999999,
+      "wallSeconds": 136,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Up next word:text,Programme:text,Start time:text,Detail:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg docs contract",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg docs contract",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types now-next",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:edeec423693685b6f5776bebfac058e290ace021284babebef3cf0d5f29ee9f2"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-up-next.baseline/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235",
+        "benchValidated": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235",
+        "reviewed": "sha256:14540876eb913037dd50922989a8256565380a65aa5022b1155102039a873235",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-up-next.polished2",
+      "costUnread": false,
+      "brief": "short-up-next",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "29152e10-d94c-405f-a3d8-a1da233f1503",
+      "costCents": 0,
+      "notionalUsd": 1.2690276,
+      "wallSeconds": 158,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --help",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Programme:text=The Long Coast,Episode:text=Episode 3 · Shetland to Orkney,Start time:text=21:00,Up next word:hidden=UP NEXT --name Up Next --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:f6a90c695762ae5d4886de1eec4a473077687a062b6c5e5b21a7cf3673d750f3"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:e5d03aed73a14677eb1361f33ec3c85e522566bbf228229c994b84b269a7f8e4"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:330c9dca24979f46df45897fb20e7314ed0479637acc27d437d54de9d39f3ab1"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:f8b5d85eca4dfb443bf55296cf17d24a3a0795d2a229f5c727db0443ed13e471"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-up-next.polished2/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+        "benchValidated": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+        "reviewed": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      }
+    },
+    {
+      "id": "short-winner-lower-third.baseline",
+      "costUnread": false,
+      "brief": "short-winner-lower-third",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "5994b5aa-3fdc-442e-8a27-a7441d2a73ba",
+      "costCents": 0,
+      "notionalUsd": 1.3146864000000003,
+      "wallSeconds": 179,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types winner-card",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Label:text,Winner:text,Detail:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types lower-third",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types award-bug",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:871823d07507be5608f869a107c11550be84b815e0f50e8319dc61940419c175"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:5d4d6763855405f14ed4ada1be08eaeca1a0282c5a204ae31021d6022d1c574d"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:66af5fdfd21fc5aabb2b6a323deec8db4d7fce05d4b19c771a958a4d42c2b129"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:66af5fdfd21fc5aabb2b6a323deec8db4d7fce05d4b19c771a958a4d42c2b129"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-winner-lower-third.baseline/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4",
+        "benchValidated": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4",
+        "reviewed": "sha256:b2d8d1a58c63bbe7b39276bb5a51ac25be52ba09d97aa0a5872f363d52ce3ca4",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      }
+    },
+    {
+      "id": "short-winner-lower-third.polished2",
+      "costUnread": false,
+      "brief": "short-winner-lower-third",
+      "arm": "polished2",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "outcome": "delivered",
+      "reason": null,
+      "sessionId": "53b3449f-7181-4e68-8daa-993c122ec69a",
+      "costCents": 0,
+      "notionalUsd": 1.4956180000000001,
+      "wallSeconds": 183,
+      "cleanup": null,
+      "progress": null,
+      "trace": [
+        {
+          "command": "noacg --version",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg types",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg doctor",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields Kicker:text,Winner:text,Award:text --out ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:a40da004fb0e68f844d2aaaf107c0df99404a3c97a469a137452e6d109735973"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:04c7aff6178b30e8f9b67280c8f936cbe4f04835fe5c800072b55cd44df89d68"
+        },
+        {
+          "command": "noacg fonts",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg scaffold --fields A:text --font playfair-display --out ./pf",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:c897514bfc250d9fee9f95223cda5fcfda51b07a4b6f99633797dea6202fe96d"
+        },
+        {
+          "command": "noacg validate ./graphic",
+          "code": 0,
+          "digest": "sha256:9da384c8be9984cd45ee8725c6761ec33a2e58e6add09aba16309fcf550a3834"
+        },
+        {
+          "command": "noacg inspect ./graphic",
+          "code": 0,
+          "digest": null
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:9da384c8be9984cd45ee8725c6761ec33a2e58e6add09aba16309fcf550a3834"
+        },
+        {
+          "command": "noacg validate ./graphic --screenshots ./shots",
+          "code": 0,
+          "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+        },
+        {
+          "command": "noacg coverage ./graphic --out ./outputs/coverage",
+          "code": 0,
+          "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+        },
+        {
+          "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+          "code": 0,
+          "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+        }
+      ],
+      "shape": {
+        "ok": true
+      },
+      "capture": {
+        "exit": 0,
+        "dir": "<runDir>/cells/short-winner-lower-third.polished2/frames",
+        "frames": 28,
+        "crops": 3,
+        "findings": [],
+        "failures": [],
+        "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+      },
+      "validation": {
+        "ok": true,
+        "errors": [],
+        "warnings": 0
+      },
+      "operator": {
+        "inputs": 3,
+        "buttons": [],
+        "missing": []
+      },
+      "digest": {
+        "ok": true,
+        "delivered": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+        "benchValidated": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+        "reviewed": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+        "problems": []
+      },
+      "functional": true,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 4
+      }
+    }
+  ],
+  "gallery": {
+    "review": "<runDir>/review.html",
+    "key": "<runDir>/key.json",
+    "notes": "<runDir>/notes.md",
+    "ids": [
+      "658803",
+      "d794e0",
+      "702cfc",
+      "b03c4a",
+      "44662a",
+      "487bbe",
+      "0923f2",
+      "acec07",
+      "32e599",
+      "bcb71c",
+      "446458",
+      "61ffac",
+      "51b507",
+      "c54bc3",
+      "110416",
+      "2dfa40",
+      "1102cc",
+      "789e51",
+      "1f9fae",
+      "a14eab",
+      "c89790",
+      "f890d5",
+      "bf018e",
+      "ec130b",
+      "73d0f8",
+      "8c9493",
+      "5b2891",
+      "cc15a2",
+      "754354",
+      "7dcf0e",
+      "585a89",
+      "755e94"
+    ]
+  }
+}
