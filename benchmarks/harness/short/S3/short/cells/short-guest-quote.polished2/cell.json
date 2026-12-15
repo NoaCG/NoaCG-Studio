@@ -1,0 +1,179 @@
+{
+  "costUnread": false,
+  "brief": "short-guest-quote",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "5c147e9b-9afa-4495-a2fa-753c765ebc0c",
+  "costCents": 0,
+  "notionalUsd": 1.8385679999999998,
+  "wallSeconds": 226,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types statement-card",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Quote:textarea,Guest name:text,Guest role:text --out ./graphic",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Quote:text,Guest name:text,Guest role:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Quote:text --font source-serif-4 --out /tmp/serifscaf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b1e59f6688784cb3122aba41aaef9c428aa5cf7f4a6ad62779dc0f7dd72f25ba"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0e6256e7554a5bb4f2d443e871353f9cc85e4e07e96b108fa66dcadbf1044c74"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:728166353f149645b2a494ae28c90e1da7d6b552e97001620d184227b7a75b58"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f0=Everyone told us the grid could never run on wind alone. Ten years later, on the coldest night of the winter, it did — and not one of those people called to say they had been wrong. That is fine. The turbines kept turning anyway. --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:82ce86cc71dfe7b54493c249dfd8e199ef0265e86bcf8a940577c7687580a3ce"
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f0=Everyone told us the grid could never run on wind alone. Ten years later, on the coldest night of the winter, it did — and not one of those people called to say they had been wrong. That is fine. The turbines kept turning anyway. --data f1=Maria Lindqvist --data f2=Founder, Northwind Energy --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:82ce86cc71dfe7b54493c249dfd8e199ef0265e86bcf8a940577c7687580a3ce"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f1= --data f2= --out ./shots/empty.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f2= --out ./shots/noRole.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f0=We never set out to build a company. We set out to fix one problem, and we refused to stop until it was fixed. --out ./shots/empty.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --background video --data f0=We never set out to build a company. We set out to fix one problem, and we refused to stop until it was fixed. --data f1=Maria Lindqvist --out ./shots/noRole.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-guest-quote.polished2/frames",
+    "frames": 28,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+    "benchValidated": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+    "reviewed": "sha256:82dea9fad9eccde9fd0e0d31e5f0604aecf848161a943f411997dfea6a4ac5bc",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

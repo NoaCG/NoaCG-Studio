@@ -1,0 +1,161 @@
+{
+  "costUnread": false,
+  "brief": "short-darts-score",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "f44e8709-3ee7-457f-91dc-6c85353ae760",
+  "costCents": 0,
+  "notionalUsd": 2.0055366,
+  "wallSeconds": 356,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types duel-score",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts add Barlow Condensed .",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:732a8134ba4b96c454a17b5c05eee989bb5d5d1668eccfc9d2f28a082dd65340"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate .",
+      "code": 0,
+      "digest": "sha256:60977a8545cab59f4db2782679dab1ac1a9c6b466261d93d51ba794384ecd123"
+    },
+    {
+      "command": "noacg screenshot . --event pointA --event pointA --event pointB --event pointA --event pointA --event final --at 1.5s --out ../shots/win.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect .",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:60977a8545cab59f4db2782679dab1ac1a9c6b466261d93d51ba794384ecd123"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:72cf4a68b944d304a59a8c081858f385d3abaa7b3e545db70043421f107a387e"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:72cf4a68b944d304a59a8c081858f385d3abaa7b3e545db70043421f107a387e"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:ed8592bdbf0d6d5a946d72b8586a7e33264660b8a06d8f3b5433a53a1f919f0c"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:ed8592bdbf0d6d5a946d72b8586a7e33264660b8a06d8f3b5433a53a1f919f0c"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-darts-score.baseline/frames",
+    "frames": 78,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "pointA",
+      "pointB",
+      "undoA",
+      "undoB",
+      "final",
+      "newGame"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+    "benchValidated": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+    "reviewed": "sha256:c141bc05a303cd92321b5567331706e2343ce24c555dc6a1b72e00fabd5f469d",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 33,
+    "opened": 29,
+    "unopened": [
+      "take-strip.jpg",
+      "event-pointa-strip.jpg",
+      "event-pointb-strip.jpg",
+      "out-strip.jpg"
+    ],
+    "all": false,
+    "fixed": 6
+  }
+}

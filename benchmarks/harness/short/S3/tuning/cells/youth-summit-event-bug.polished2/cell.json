@@ -1,0 +1,119 @@
+{
+  "costUnread": false,
+  "brief": "youth-summit-event-bug",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "49118a00-43df-4fce-afb9-63a25e8bda8a",
+  "costCents": 0,
+  "notionalUsd": 1.5003064,
+  "wallSeconds": 218,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types event-bug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type event-bug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:523c55fd537a15f6e7c410fdb67db4cb0059b67d214825714d55823a1a2defab"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:23762e6fae41d8ee7feaa736374023ab8aa602457057434ecf6a13ebb0096321"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f57ccb2a1fde02ae040a71d679d6ee150eb86dc332fcab8a8b659783fc98a0e6"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:b4862a61f6c637cef52d2a4a28a4a6e19001b567b227c09cda95d23eb08d33cd"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:b4862a61f6c637cef52d2a4a28a4a6e19001b567b227c09cda95d23eb08d33cd"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/youth-summit-event-bug.polished2/frames",
+    "frames": 33,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8",
+    "benchValidated": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8",
+    "reviewed": "sha256:777d47db44a83006699f9191882c8bdbe73573a16ffc8722aa822c23262c5be8",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 15,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

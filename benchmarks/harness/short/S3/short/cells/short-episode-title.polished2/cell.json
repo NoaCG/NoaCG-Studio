@@ -1,0 +1,129 @@
+{
+  "costUnread": false,
+  "brief": "short-episode-title",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "6f909716-ca19-418e-ac15-1948a823d9a5",
+  "costCents": 0,
+  "notionalUsd": 1.5277671999999998,
+  "wallSeconds": 187,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Series:text,Episode:number,Title:text,Subtitle:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2075be5c88412722c83a7f34990b63fce49ad1f64492b9ebbe09eb913d99ad25"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c0543293d0b0c971c9d618c6ad6369695cb5bdd78e519c9141a630b531382788"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c0543293d0b0c971c9d618c6ad6369695cb5bdd78e519c9141a630b531382788"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:31839e27585c3a982fe93e531693ebee3cd9c051385e9d1e292467e7fe1b83e3"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:31839e27585c3a982fe93e531693ebee3cd9c051385e9d1e292467e7fe1b83e3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-episode-title.polished2/frames",
+    "frames": 33,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+    "benchValidated": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+    "reviewed": "sha256:70bd559498f3c7761cc4b3a20292249bdcc3fd4d124dc19519d7ba15c0566e16",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 15,
+    "unopened": [],
+    "all": true,
+    "fixed": 4
+  }
+}

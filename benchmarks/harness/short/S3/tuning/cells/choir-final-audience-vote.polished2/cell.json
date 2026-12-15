@@ -1,0 +1,153 @@
+{
+  "costUnread": false,
+  "brief": "choir-final-audience-vote",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "not-ready",
+  "reason": "the session said NOT READY",
+  "sessionId": "3869901e-37c1-4f34-a59a-271119852259",
+  "costCents": 0,
+  "notionalUsd": 1.5130496,
+  "wallSeconds": 311,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types live-poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types live-poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --font playfair-display --out /tmp/fsc",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:de66404cde3c5ebc4eebe82c6c018fab17c3ae238ffb98e4171b151362725021"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:75aacd9adff63cfa7a7b09a0f5cbb3145a64d7fbf689e26714ab561b033c690f"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:75aacd9adff63cfa7a7b09a0f5cbb3145a64d7fbf689e26714ab561b033c690f"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:647397c5c2979a9d37addd66f4df39ada5303d233e8d36a7b58207b121cc7f74"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/choir-final-audience-vote.polished2/frames",
+    "frames": 71,
+    "crops": 6,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "close",
+      "result",
+      "call"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07",
+    "benchValidated": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07",
+    "reviewed": "sha256:e9527c6f9158273f927c0b0849ac9106a72ae080d12613ef8bdb812e9cbeaf07",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 30,
+    "opened": 6,
+    "unopened": [
+      "off.jpg",
+      "sample-video.jpg",
+      "sample-light.jpg",
+      "long-light.jpg",
+      "empty-light.jpg",
+      "most-video.jpg",
+      "most-light.jpg",
+      "take-strip.jpg",
+      "event-close-10000ms.jpg",
+      "event-result-10000ms.jpg",
+      "event-call-strip.jpg",
+      "event-call-10000ms.jpg",
+      "next-2-strip.jpg",
+      "next-2-01500ms.jpg",
+      "empty-end.jpg",
+      "update-strip.jpg",
+      "update-01500ms.jpg",
+      "update-f1-strip.jpg",
+      "update-f1-01500ms.jpg",
+      "out-strip.jpg",
+      "out-end-strip.jpg",
+      "take-2-strip.jpg",
+      "take-2-01840ms.jpg",
+      "event-call-after-result-10000ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}
