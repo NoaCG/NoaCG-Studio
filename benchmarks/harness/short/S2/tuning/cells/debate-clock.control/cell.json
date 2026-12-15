@@ -1,0 +1,138 @@
+{
+  "costUnread": false,
+  "brief": "debate-clock",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "22d21032-d857-445c-a044-b8f389c702ad",
+  "costCents": 0,
+  "notionalUsd": 1.7388347999999998,
+  "wallSeconds": 237,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types speaking-timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type speaking-timer --design dc01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d06c949cc0cc4ded2cedc24d8f72cc2155c3daac19de0564df5821a9b6f6b00c"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:59fb0dd972db91cf11e959660673fd46fc33257882958ae5035d4d2922ab1627"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:59fb0dd972db91cf11e959660673fd46fc33257882958ae5035d4d2922ab1627"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event wait:3s --event penalty --at 1s --background video --out ./shots/penalty-live.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event wait:3s --event switch --at 4s --background video --out ./shots/switch-back.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/debate-clock.control/frames",
+    "frames": 61,
+    "crops": 9,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 10,
+    "buttons": [
+      "switch",
+      "penalty",
+      "reset"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036",
+    "benchValidated": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036",
+    "reviewed": "sha256:8a90f798b7e2312304f02bc15129d90d8e754a8fa55fae029e3dc56d269b1036",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 27,
+    "opened": 27,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

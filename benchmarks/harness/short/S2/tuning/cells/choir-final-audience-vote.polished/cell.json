@@ -1,0 +1,97 @@
+{
+  "costUnread": false,
+  "brief": "choir-final-audience-vote",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "failed",
+  "reason": "no record handed in",
+  "sessionId": "51f53276-2fb4-44f2-9905-dc1bbbece302",
+  "costCents": 0,
+  "notionalUsd": 1.5894808000000002,
+  "wallSeconds": 252,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types live-poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type live-poll --design pl04 --font playfair-display --out /tmp/pf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:4b096e8b9beacd6fe5987e86e9d229da4ddcf607730e7954e36751e8df3ec612"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f80f11d1b42cab1507e8602812ec7898f6c297d8e85b330b1c46d70216fc1cf3"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:f80f11d1b42cab1507e8602812ec7898f6c297d8e85b330b1c46d70216fc1cf3"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:9a18a00463a7ac23121fec10cafb713606df4acab59861a14ee401a38c6456f8"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:9a18a00463a7ac23121fec10cafb713606df4acab59861a14ee401a38c6456f8"
+    }
+  ]
+}

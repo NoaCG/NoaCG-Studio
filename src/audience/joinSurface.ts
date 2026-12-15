@@ -68,7 +68,7 @@ const CSS = `
    card that reads as a card only for SOME brands is not a card. */
 .nj-card { background:var(--nj-panel); color:var(--nj-card-text); border:1px solid var(--nj-outline); border-radius:14px;
   padding:16px; margin-bottom:14px; }
-/* margin, not margin-bottom: the presenter view uses this class on a <p>, which would otherwise
+/* margin, not margin-bottom: the host page uses this class on a <p>, which would otherwise
    keep the browser's 1em top margin and sit lower in its card than the same label does here. */
 .nj-label { display:block; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--nj-card-muted); margin:0 0 6px; }
 /* 44px minimum on everything a thumb aims at, inputs included — the iOS/Android floor, and the
@@ -107,6 +107,12 @@ const CSS = `
 .nj-mine { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .nj-mine li { font-size:14px; line-height:1.45; color:var(--nj-card-muted); border-left:2px solid var(--nj-accent-line); padding-left:10px; }
 .nj-waiting { text-align:center; padding:26px 10px; color:var(--nj-muted); font-size:16px; line-height:1.5; }
+/* The host page (src/audience/hostView.ts): read at arm's length, so the note and the answer are
+   the largest words on it, and the note's edge is the accent so it is found at a glance. */
+.nj-host .nj-prompt { margin:0; }
+.nj-host-note { border-color:var(--nj-accent-line); }
+.nj-host-note .nj-prompt { font-size:30px; line-height:1.25; }
+.nj-host-answer { margin:12px 0 0; font-size:22px; font-weight:700; color:var(--nj-accent-text); }
 `;
 
 /**
@@ -131,7 +137,7 @@ const FONT_FACE_CSS = FONTS.map((font) => bundledFaceRules(font.family, font).re
 
 /**
  * Put the join look on a document. Exported because the join ENTRY renders two things this
- * function does not — the presenter view and the "nothing to show" message — and both were
+ * function does not — the host page and the "nothing to show" message — and both were
  * shipping unstyled: `nj-*` class names against a stylesheet that only existed once
  * `mountJoinSurface` had run. A presenter opening their own link got serif text flush against
  * the left edge of a black page.

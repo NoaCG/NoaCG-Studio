@@ -1,0 +1,162 @@
+{
+  "costUnread": false,
+  "brief": "short-league-table",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "ed909f85-5cb9-4fd0-b029-341817d7b390",
+  "costCents": 0,
+  "notionalUsd": 2.8163083999999996,
+  "wallSeconds": 349,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types standings",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type standings --design st01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:583239779f548fa4fc02f58d943f77102db954df30ec7fb384b42f73f61833e3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:9c7aea2e92214bcd26496c109520cba5c123ebeceb4a1c6299b7cdd5abc7f144"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:199abfce60f56db1f990dcd510c01c1258f9418decb62196084cefd0677080f9"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=BORUSSIA MÖNCHENGLADBACH | 16 | 12 | 3 | 1 | +124 | 39\nWOLVERHAMPTON WANDERERS | 16 | 11 | 2 | 3 | -17 | 35\nCASTLEFORD ROVERS | 16 | 10 | 4 | 2 | +12 | 34\nVALE TOWN | 16 | 9 | 3 | 4 | +8 | 30\nST. ALDRIC'S | 16 | 8 | 5 | 3 | +6 | 29 --event final --at 3s --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:199abfce60f56db1f990dcd510c01c1258f9418decb62196084cefd0677080f9"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event f0=LEAGUE TABLE LEAGUE TABLE --at 1.5s --out ./shots/upd.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:279d996784b5e3e4d5371191a7e05c7383ecc2776b9e73e04f0a0cc4282caa43"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:279d996784b5e3e4d5371191a7e05c7383ecc2776b9e73e04f0a0cc4282caa43"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:879bcc626d431e6ab895fb5461b5f50ffd51112d3f82faa5842f7b5e1b49b8ad"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event final --at 2s --background video --out ./shots/final.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 1,
+      "digest": "sha256:879bcc626d431e6ab895fb5461b5f50ffd51112d3f82faa5842f7b5e1b49b8ad"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event final --at 2s --background video --out ./shots/final.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-league-table.polished/frames",
+    "frames": 62,
+    "crops": 4,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 5,
+    "buttons": [
+      "highlight",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db",
+    "benchValidated": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db",
+    "reviewed": "sha256:d79f64bbcd37ae5ba67f01ebe4121c962b448d476382fd7978b4876b421067db",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 26,
+    "opened": 26,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
