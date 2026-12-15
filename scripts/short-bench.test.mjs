@@ -1,0 +1,118 @@
+// guards: benchmarks/harness/short/**, benchmarks/harness/lib/subscription.mjs, benchmarks/harness/lib/ledger.mjs, scripts/short-bench.mjs
+//
+// THE SHORT-PROMPT SET of #3433 (docs/work-specs/agent-polished-default/spec.md D2, AC-1), at zero
+// tokens: the brief file's shape, the S phases the ledger takes and the harness bench refuses, and
+// how a cloud session's children reach the subscription without a key.
+
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { EARLIER_BRIEF_FILES, ladderJudge } from '../benchmarks/harness/lib/ladder.mjs';
+import { appendEntry, emptyLedger } from '../benchmarks/harness/lib/ledger.mjs';
+import { assertNoKeys, SESSION_PROXY, sessionProxyEnv, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
+import { refuseBuild } from './harness-bench.mjs';
+import { funding, ranIn, SHORT_BRIEFS, shortBriefs, shortPhase, tallyShort } from './short-bench.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'short-bench-'));
+
+test('the short set is sixteen one-line, typeless briefs with ids of their own', () => {
+  const file = JSON.parse(readFileSync(SHORT_BRIEFS, 'utf8'));
+  assert.equal(file.version, 1);
+  const briefs = file.briefs;
+  assert.equal(briefs.length, 16, 'D2: sixteen short briefs');
+  const ids = briefs.map((b) => b.id);
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+  const earlier = new Set(EARLIER_BRIEF_FILES.filter((f) => existsSync(path.join(ROOT, f))).flatMap((f) => {
+    const doc = JSON.parse(readFileSync(path.join(ROOT, f), 'utf8'));
+    return (Array.isArray(doc) ? doc : doc.briefs ?? []).map((b) => b.id);
+  }));
+  for (const b of briefs) {
+    assert.match(b.id, /^short-[a-z0-9-]+$/, `${b.id}: a stable short- id`);
+    assert.ok(!earlier.has(b.id), `${b.id} is already a brief elsewhere`);
+    assert.equal(b.kind, 'noacg', `${b.id}: a library graphic`);
+    assert.equal(b.type, null, `${b.id}: typeless, as the agent door has no type picker`);
+    assert.equal(typeof b.prompt, 'string');
+    assert.ok(b.prompt.trim().length > 0 && b.prompt.length <= 120, `${b.id}: a short prompt (${b.prompt.length} characters)`);
+    assert.ok(!/\n/.test(b.prompt), `${b.id}: one line`);
+    assert.ok(b.stress && typeof b.stress === 'object' && !Array.isArray(b.stress), `${b.id}: stress is an object`);
+    for (const [k, v] of Object.entries(b.stress)) assert.equal(typeof v, 'string', `${b.id}: stress ${k} is a string`);
+    assert.ok(Array.isArray(b.expect?.actions), `${b.id}: expect.actions is a list`);
+    assert.equal(typeof b.judge, 'string', `${b.id}: a judge note`);
+  }
+  // The tuning and sealed exam briefs are 221 characters and up: the set must be well under them.
+  assert.ok(Math.max(...briefs.map((b) => b.prompt.length)) < 120);
+  assert.deepEqual(shortBriefs(['short-up-next']).map((b) => b.id), ['short-up-next']);
+  assert.throws(() => shortBriefs(['nope']), /no short brief nope/);
+});
+
+test('S phases: the ledger takes them, the harness bench does not build them', () => {
+  assert.equal(shortPhase('S1'), 'S1');
+  for (const bad of ['S01', 'L1', 'H3', 'short', '', undefined]) assert.throws(() => shortPhase(bad), /short-prompt phase/);
+  const ledger = emptyLedger();
+  appendEntry(ledger, { kind: 'session', phase: 'S1', stage: 'baseline', arm: 'baseline', funding: 'subscription', outcome: 'delivered', brief: 'short-up-next' });
+  assert.throws(() => appendEntry(ledger, { kind: 'session', phase: 'S1', funding: 'subscription', outcome: 'delivered', listCostCents: 5 }), /a cost on an entry the credit did not fund/);
+  assert.match(refuseBuild(emptyLedger(), 'S1', ['subscription']), /scripts\/short-bench\.mjs/);
+});
+
+test('a cloud session\'s children reach the subscription through its proxy, and nothing else of ours', () => {
+  const cloud = { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1', ANTHROPIC_BASE_URL: 'https://proxy.example', HTTPS_PROXY: 'http://p:1', NODE_EXTRA_CA_CERTS: '/ca.pem', OPENAI_API_KEY: 'k', ANTHROPIC_BENCH_API_KEY: 'b', GH_TOKEN: 'g' };
+  assert.equal(sessionProxyEnv({ ANTHROPIC_BASE_URL: 'https://x' }), null, 'not a cloud session');
+  assert.equal(sessionProxyEnv({ CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1' }), null, 'no proxy to use');
+  assert.equal(sessionProxyEnv({ CLAUDE_CODE_REMOTE: 'true', ANTHROPIC_BASE_URL: 'https://x' }), null, 'no cloud session id');
+  assert.deepEqual(sessionProxyEnv(cloud), { ANTHROPIC_BASE_URL: 'https://proxy.example', [SESSION_PROXY]: '1', HTTPS_PROXY: 'http://p:1', NODE_EXTRA_CA_CERTS: '/ca.pem' });
+
+  const home = tmp();
+  const env = subscriptionEnv({ token: null, sessionProxy: true, home, pathDirs: ['/bin'], from: cloud });
+  assert.equal(env.ANTHROPIC_BASE_URL, 'https://proxy.example');
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_BENCH_API_KEY', 'GH_TOKEN', 'CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_REMOTE_SESSION_ID']) assert.equal(env[k], undefined, `${k} stays out`);
+  assert.doesNotThrow(() => assertNoKeys(env));
+  // The base URL passes only beside the marker and without a token; any key still refuses.
+  assert.throws(() => assertNoKeys({ ...env, ANTHROPIC_API_KEY: 'k' }), /ANTHROPIC_API_KEY/);
+  assert.throws(() => assertNoKeys({ ...env, CLAUDE_CODE_OAUTH_TOKEN: 't' }), /ANTHROPIC_BASE_URL/);
+  assert.throws(() => assertNoKeys({ ANTHROPIC_BASE_URL: 'https://gateway.example' }), /ANTHROPIC_BASE_URL/);
+  // Asked for outside a cloud session, or not asked for: the token is still required.
+  assert.throws(() => subscriptionEnv({ token: null, sessionProxy: true, home, pathDirs: [], from: {} }), /CLAUDE_CODE_OAUTH_TOKEN/);
+  assert.throws(() => subscriptionEnv({ token: null, home, pathDirs: [], from: cloud }), /CLAUDE_CODE_OAUTH_TOKEN/);
+  // With a token, the token is used and the proxy is not.
+  const owned = subscriptionEnv({ token: 'oauth', sessionProxy: true, home, pathDirs: [], from: cloud });
+  assert.equal(owned.CLAUDE_CODE_OAUTH_TOKEN, 'oauth');
+  assert.equal(owned.ANTHROPIC_BASE_URL, undefined);
+});
+
+test('the bench funds its children with the token first, a cloud session\'s proxy second, else nothing', () => {
+  const cloud = { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1', ANTHROPIC_BASE_URL: 'https://proxy.example' };
+  assert.deepEqual(funding({ token: 't', from: cloud }), { token: 't', sessionProxy: false });
+  assert.deepEqual(funding({ token: undefined, from: cloud }), { token: null, sessionProxy: true });
+  assert.throws(() => funding({ token: undefined, from: { CLAUDE_CODE_REMOTE: 'true' } }), /no Claude Code cloud session proxy/);
+  assert.throws(() => funding({ token: undefined, from: {} }), /nothing can reach the subscription/);
+});
+
+test('two stages in one run directory: each tallies alone, over the whole set, and a resumed run skips what ran', () => {
+  const runDir = tmp();
+  const fingerprint = ladderJudge(ROOT).fingerprint;
+  const cell = (brief, arm, outcome) => {
+    const dir = path.join(runDir, 'cells', `${brief}.${arm}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, model: 'm', outcome, notionalUsd: 1, wallSeconds: 100, shape: { ok: true }, validation: { ok: true, errors: [] }, operator: { missing: [] } }));
+  };
+  cell('short-up-next', 'baseline', 'delivered');
+  cell('short-up-next', 'polished', 'delivered');
+  cell('short-guest-quote', 'polished', 'paused');
+  const reading = (id, airable) => JSON.stringify({ judge: fingerprint, task: 'single', id, brief: id.split('.')[0], answer: { airable, basicMistakes: [] } });
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), [1, 2, 3].flatMap(() => [reading('short-up-next.baseline', true), reading('short-up-next.polished', false)]).join('\n') + '\n');
+  assert.throws(() => tallyShort({ runDir }), /name one with --stage/);
+  const base = tallyShort({ runDir, stage: 'baseline' });
+  const pol = tallyShort({ runDir, stage: 'polished' });
+  assert.equal(base.all.briefs, 16, 'the whole set, so a missing brief shows');
+  assert.equal(base.verdict, 'incomplete');
+  assert.equal(base.rows.find((r) => r.brief === 'short-up-next').usable, true);
+  assert.equal(pol.rows.find((r) => r.brief === 'short-up-next').usable, false, "the polished cell is judged by its own readings only");
+  assert.equal(ranIn(runDir, 'short-up-next.baseline'), true);
+  assert.equal(ranIn(runDir, 'short-guest-quote.polished'), false, 'a paused cell runs again');
+  assert.equal(ranIn(runDir, 'short-quick-poll.baseline'), false);
+});

@@ -1,0 +1,124 @@
+{
+  "costUnread": false,
+  "brief": "short-episode-title",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "2fc9c0cd-5ecd-4452-a09c-d94513b9dbaa",
+  "costCents": 0,
+  "notionalUsd": 1.1956032,
+  "wallSeconds": 147,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg whoami",
+      "code": 1,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Series:text=,Episode word:hidden=EPISODE,Episode:number=4,Episode title:text= --name Episode title card --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields A:text --font playfair-display --out /tmp/claude-0/s/204798297698/scratchpad/fonttmp/g",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=The Long Road Back to Mönchengladbach and Everything After --data f0=Stories from the Northern Coast --data f3=12 --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-episode-title.baseline/frames",
+    "frames": 33,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+    "benchValidated": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+    "reviewed": "sha256:e5e1fc9856b9976062e3d036a79396f4ed025d1a4a3b29ca7dc4818bdfdb5bd1",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 15,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
