@@ -11,8 +11,10 @@
 // then 0154 (a list add or remove while paused, #3662), whose literal must equal the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
-// (an operator press), `list` (a hosted page's list press: `path` with `add` or `remove`), `sheet`
-// (the server tick), `owner` (the owner's Data view), `pause`, `resume`, and `data` (the tree operators read at that moment must be `expect`: while paused, what is on air).
+// (an operator press), `list` (a hosted page's list press, `path` with `add` or `remove`, or a
+// batch of them as `presses`), `sheet` (the server tick), `owner` (the owner's Data view), `pause`,
+// `resume`, and `data` (the tree operators read at that moment must be `expect`: while paused,
+// what is on air).
 // `rows` are the update rows the case appends, in order, as {graphic, src, data}; `data_after` is the
 // final tree.
 
@@ -1890,6 +1892,173 @@ export const PAUSE_CONFORMANCE = [
     ],
     "data_after": {
       "called": "B1\nB7\nG5"
+    }
+  },
+  {
+    "name": "an add and a remove of one line in one batch while paused leave the API's list as it held it",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1",
+            "B7"
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "presses": [
+          {
+            "path": "called",
+            "add": "G5"
+          },
+          {
+            "path": "called",
+            "remove": "G5"
+          }
+        ]
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "B7"
+      ]
+    }
+  },
+  {
+    "name": "a list inside a list row takes a list press while paused whole, over the API's list, as before",
+    "bindings": {
+      "Board": {
+        "f0": "rounds.0.called"
+      }
+    },
+    "data": {
+      "rounds": [
+        {
+          "called": [
+            "B1"
+          ]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "rounds": [
+            {
+              "called": [
+                "B1",
+                "B7"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "path": "rounds.0.called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "rounds": [
+        {
+          "called": [
+            "B1",
+            "G5"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a list the API turned into a number while paused takes a list press whole, as before",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": 7
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "G5"
+      ]
     }
   }
 ];

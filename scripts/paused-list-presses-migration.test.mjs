@@ -35,15 +35,15 @@ test('outside the lines it adds, control_data_adjust_by_slug is 0137\'s word for
   assert.equal(rest, body(before, 'control_data_adjust_by_slug'));
 });
 
-test('while paused, each list an add or a remove moved on air folds those operations onto the held list', () => {
+test('while paused, each list the door wrote for an add or a remove folds those operations onto the held list', () => {
   const step = body(sql, 'control_data_adjust_by_slug').match(STEP)[0];
   assert.match(step, /if v_paused and v_result is not null then/, 'only after the door wrote, only while paused');
-  assert.match(step, /\(v_result->'data'\) #> string_to_array\(x\.value->>'path', '\.'\)\s+is distinct from v_stored #>/,
-    'only a list the press moved on air (#3663 keeps a press that moved nothing)');
+  assert.match(step, /and x\.value->>'path' = any \(v_units\);/,
+    'only a list the door wrote (#3663 keeps a press that moved nothing)');
   assert.match(step, /v_fold := coalesce\(v_pending, v_stored\);/, 'onto the list the feed holds');
   assert.match(step, /v_new := public\.production_data_pressed\(v_new, v_press\);/, 'with 0137\'s own fold');
-  assert.match(step, /production_data_patch_unit\(v_stored, v_at\) is distinct from v_at\s+or not public\.production_data_holds\(v_fold, v_at\);/,
-    'never for a list inside a list, nor where the held tree has no place for it');
+  assert.match(step, /production_data_patch_unit\(v_stored, v_at\) is distinct from v_at\s+or not public\.production_data_holds\(v_fold, v_at\)\s+or coalesce\(jsonb_typeof\(v_fold #> v_at\), 'null'\) not in \('array', 'string', 'null'\);/,
+    'never for a list inside a list, where the held tree has no place for it, or onto a number, true or false');
   assert.match(step, /and not \(x\.value->>'path' = v_p\s+and \(coalesce\(jsonb_typeof\(x\.value #> '\{press,add\}'\)/,
     'never when another press in the batch is inside the list');
   assert.match(step, /update public\.control_shows s set data_pending = v_next/);
@@ -58,11 +58,12 @@ test('the function keeps its grants, and the file is a change that drops nothing
 
 test('the self-check presses as a signed-out page, with #3662\'s case first among the list cases', () => {
   const check = sql.slice(sql.indexOf('-- ── 2. Prove it'));
-  assert.match(check, /when 'list' then\s+set local role anon;\s+v_ans := public\.control_data_adjust_by_slug\(v_slug,/);
+  assert.match(check, /when 'list' then\s+set local role anon;[\s\S]*?v_ans := public\.control_data_adjust_by_slug\(v_slug, v_got\);\s+execute format\('set local role %I', v_role\);/);
   const cases = JSON.parse(/\$pause\$([\s\S]*?)\$pause\$/.exec(check)[1]);
   const first = cases.find((c) => c.steps.some((s) => s.op === 'list'));
   assert.deepEqual(first.steps, [{ op: 'pause' }, { op: 'patch', patch: { called: ['B1', 'B7'] } }, { op: 'list', path: 'called', add: 'G5' }, { op: 'resume' }]);
   assert.deepEqual(first.data_after, { called: ['B1', 'B7', 'G5'] });
   assert.ok(cases.some((c) => c.steps.some((s) => s.op === 'list' && 'remove' in s)), 'a remove');
+  assert.ok(cases.some((c) => c.steps.some((s) => s.op === 'list' && s.presses?.length > 1)), 'an add and a remove in one batch');
   assert.match(check, /raise exception '0154 self-check passed';/);
 });
