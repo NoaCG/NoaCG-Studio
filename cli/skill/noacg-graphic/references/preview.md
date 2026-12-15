@@ -70,7 +70,10 @@ noacg preview status ./my-graphic --json
   told you.
 - `fields`: the text each field's element shows right now. What the user typed into the panel
   is here once they pressed Update or Play, so a screenshot or a stress test with their real text
-  uses these values.
+  uses these values. It stays preview data: when the user asks to keep it ("keep this text"),
+  write it as that field's default `value` in the definition in `<slug>.html`, then validate.
+  Only for a `textfield`: for any other kind, the text an element shows is not the value it
+  stores, so ask the user for the value instead.
 - `onAir` and `state`: whether the graphic is on air and which state each group is in.
 - `open`: how many pages are showing the preview. With `0`, nobody is looking: open it again.
 - `edited`: a source changed since the last validate.
