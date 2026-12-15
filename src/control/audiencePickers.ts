@@ -21,7 +21,7 @@ import { joinCards, joinLinkField } from '../model/joinCues';
 import { wordCloudFields } from '../model/wordCloud';
 import { freeName } from '../model/poolIdentity';
 import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStaging';
-import { drawsScores, fitsVote, pollFieldMap, RATING_BOARD_IDS, resultDestinations, RESULT_BOARDS } from './resultStaging';
+import { drawsScores, fitsVote, pollFieldMap, resultDestinations, RESULT_BOARDS } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
 
@@ -91,8 +91,12 @@ function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTa
 
 function builtIns(kind: PickerKind, rating: boolean): { id: string; name: string }[] {
   if (kind === 'join') return [...JOIN_CARDS];
-  // A rating's own boards first, as they are the ones that show its average.
-  if (kind === 'results') return rating ? [...RESULT_BOARDS.filter((b) => RATING_BOARD_IDS.has(b.id)), ...RESULT_BOARDS.filter((b) => !RATING_BOARD_IDS.has(b.id))] : RESULT_BOARDS.filter((b) => !RATING_BOARD_IDS.has(b.id));
+  if (kind === 'results') {
+    const boards = RESULT_BOARDS.map(({ id, name }) => ({ id, name }));
+    const votes = boards.filter((_, i) => !RESULT_BOARDS[i].rating);
+    // A rating's own boards first, as they are the ones that show its average.
+    return rating ? [...boards.filter((_, i) => RESULT_BOARDS[i].rating), ...votes] : votes;
+  }
   if (kind === 'message') return MESSAGE_CARDS.map((name) => ({ id: name, name }));
   if (kind === 'wall') return [...ANSWER_WALLS];
   return [...WORD_CLOUDS];

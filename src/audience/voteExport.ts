@@ -9,7 +9,7 @@
 // Pure and Node-runnable (scripts/vote-export.test.mjs).
 
 import type { AudienceRound, RoundVote } from './audienceTypes.ts';
-import { ratingScale } from '../model/questions.ts';
+import { isRatingRound } from '../model/questions.ts';
 
 /** An option's letter, as the phone and a chat vote name it: A, B, C... */
 const letter = (index: number): string => String.fromCharCode(65 + index);
@@ -27,7 +27,7 @@ export function votesCsv(round: Pick<AudienceRound, 'options'>, votes: readonly 
   const rows = [['Time (UTC)', 'Option', 'Answer', 'Source', 'Voter']];
   const time = (at: string) => Date.parse(at) || 0;
   // A rating's option is its number: "4", not "D" (questions.ts `ratingScale`).
-  const rating = ratingScale(round.options) !== null;
+  const rating = isRatingRound(round);
   for (const v of [...votes].sort((a, b) => time(a.at) - time(b.at))) {
     // A vote with no known time (one a rehearsal kept before votes had times) has an empty cell.
     const when = Number.isFinite(Date.parse(v.at)) ? new Date(v.at).toISOString() : '';

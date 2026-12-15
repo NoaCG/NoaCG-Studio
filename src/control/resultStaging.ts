@@ -19,7 +19,9 @@
 
 import type { Show } from '../model/shows';
 import { planResultCue, type ResultPlan, type ResultTargetKey } from '../model/resultCues';
-import { ratingAverage, ratingScale } from '../model/questions';
+import { isRatingRound, ratingAverage } from '../model/questions';
+
+export { isRatingRound };
 import { lastTitled, voteBoardFields } from './messageStaging';
 import { countSays, graphicLanguage, voteCountLine } from './voteCountWords';
 import { POLL_LIVE_ON, POLL_LIVE_TITLE, POLL_STATUS_CLOSED, POLL_STATUS_OPEN, POLL_STATUS_TITLE } from '../model/voteFields';
@@ -28,7 +30,7 @@ type Field = { field: string; title?: string };
 
 /** The live vote boards the catalog offers when the production has no result graphic (S5), by
  *  catalog id and the name the operator reads (src/templates/poll/index.ts). */
-export const RESULT_BOARDS: readonly { id: string; name: string }[] = [
+export const RESULT_BOARDS: readonly { id: string; name: string; rating?: true }[] = [
   { id: 'pl01', name: 'House Vote' },
   { id: 'pl02', name: 'Sport Vote' },
   { id: 'pl03', name: 'Glass Vote' },
@@ -43,12 +45,10 @@ export const RESULT_BOARDS: readonly { id: string; name: string }[] = [
   { id: 'pl12', name: 'Result Donut Full' },
   { id: 'pl13', name: 'Result Donut Lower' },
   { id: 'pl14', name: 'Result Donut Side' },
-  { id: 'pl15', name: 'Rating Lower' },
-  { id: 'pl16', name: 'Rating Full' },
+  // The rating boards: offered for a rating only (D6).
+  { id: 'pl15', name: 'Rating Lower', rating: true },
+  { id: 'pl16', name: 'Rating Full', rating: true },
 ];
-
-/** The built-in rating boards (pl15, pl16): offered for a rating only (D6). */
-export const RATING_BOARD_IDS: ReadonlySet<string> = new Set(['pl15', 'pl16']);
 
 /** The title of the field a rating's average goes in (D2): "3.8", one decimal, empty with no votes. */
 export const AVERAGE_TITLE = 'Average';
@@ -87,15 +87,6 @@ export function pollFieldMap(fields: readonly Field[]): PollFieldMap | null {
     live: lastTitled(fields, [POLL_LIVE_TITLE.toLowerCase()]),
     average: lastTitled(fields, [AVERAGE_TITLE.toLowerCase()]),
   };
-}
-
-/**
- * Whether a vote's options are a rating's: the one test every part of the results uses, the phones
- * and chat votes too (questions.ts `ratingScale`), so the picker, the button, the write and the
- * follow can never disagree about it.
- */
-export function isRatingRound(round: { options: readonly string[] }): boolean {
-  return ratingScale(round.options) !== null;
 }
 
 /** Whether a graphic's vote fields fit a vote (D6): a rating board, one with an Average, takes

@@ -20,7 +20,7 @@ import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { definePollVariant } from './shared';
-import { ratingAverage } from '../../model/questions';
+import { RATING_LABEL_JOIN, ratingAverage } from '../../model/questions';
 import { BAR_GROW, BAR_STAGGER } from './pollMotion';
 
 export type ResultLayout = 'across' | 'up' | 'donut';
@@ -109,11 +109,12 @@ function renderPollRow(row) {
 
 /** A rating's columns (D5): the number under its column, and a scale end's own word ("1 · Poor")
  *  under its number, so the board reads as a scale rather than as eight named options. */
+const JOIN = JSON.stringify(RATING_LABEL_JOIN);
 const RATING_ROW_JS = `// renderPollRow(row): one number of the scale as a column - its figures, its upright track,
 // the number, and under the first and the last number the scale's end word.
 function renderPollRow(row) {
-  var parts = String(row.label).split(' · ');
-  var end = parts.length > 1 ? '<span class="poll-row-end">' + escapeHtml(parts.slice(1).join(' · ')) + '</span>' : '';
+  var parts = String(row.label).split(${JOIN});
+  var end = parts.length > 1 ? '<span class="poll-row-end">' + escapeHtml(parts.slice(1).join(${JOIN})) + '</span>' : '';
   return '<div class="poll-row">'
        +   pollFiguresHtml(row)
        +   '<div class="poll-col"><div class="poll-bar"><div class="poll-bar-fill" data-value="' + row.percent + '"></div></div></div>'
@@ -241,13 +242,14 @@ function sampleAverage(options: string): string {
   return ratingAverage(rows.map((r) => r.label), rows.map((r) => r.count));
 }
 
-function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[], rating = false): string {
+function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[], average: string | null = null): string {
+  const rating = average !== null;
   const sample = rating ? RATING_SAMPLE : SAMPLE;
   // The average comes first in the markup so an empty one (no votes yet) also hides its word:
   // \`.poll-avg-value:empty ~ .poll-avg-label\`. The row order puts the word first on screen.
-  const average = rating ? `
+  const averageHtml = rating ? `
         <!-- The average: a rating's one figure, filled by result staging (field Average). -->
-        <div class="poll-avg"><span id="f5" class="poll-avg-value">${sampleAverage(lines[1]?.sample || RATING_SAMPLE.options)}</span><span id="f6" class="poll-avg-label">${RATING_SAMPLE.averageLabel}</span></div>` : '';
+        <div class="poll-avg"><span id="f5" class="poll-avg-value">${average}</span><span id="f6" class="poll-avg-label">${RATING_SAMPLE.averageLabel}</span></div>` : '';
   const donut = layout === 'donut' ? `
         <!-- The ring: painted from the options' shares by pollDonutPaint(). -->
         <div class="poll-donut" aria-hidden="true"></div>` : '';
@@ -261,7 +263,7 @@ function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample:
         <!-- The question - slides up from behind this overflow mask on entrance. -->
         <div class="poll-mask"><span id="f0">${lines[0]?.sample || sample.question}</span></div>
         <!-- The count line: how many voted. Plain operator text. -->
-        <div class="poll-foot"><span id="f2">${lines[2]?.sample || sample.footnote}</span></div>${average}
+        <div class="poll-foot"><span id="f2">${lines[2]?.sample || sample.footnote}</span></div>${averageHtml}
       </div>
       <div class="poll-chart">${donut}
         <!-- The options - rendered by pollRebuild() from the hidden source below the box. -->
@@ -679,10 +681,12 @@ function resultBoard(id: string, layout: ResultLayout, placement: ResultPlacemen
       defaultZone: STAGE[placement].zone,
     },
     { name, description, uicolor: '4' },
-    (o) => ({
+    (o) => {
+      const average = rating ? sampleAverage(o.lines[1]?.sample || RATING_SAMPLE.options) : null;
+      return {
       // Columns at the side need the most width per option: eight of them with their figures.
       stageWidth: layout === 'up' && placement === 'side' ? 780 : STAGE[placement].width,
-      html: html(layout, placement, o.lines, rating),
+      html: html(layout, placement, o.lines, average),
       css: `${baseCss(placement)}
 
 ${placementCss(placement)}
@@ -699,12 +703,13 @@ ${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
         ? {
             revealOnResult: ['.poll-avg'],
             extraFields: [
-              { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: sampleAverage(o.lines[1]?.sample || RATING_SAMPLE.options) },
+              { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: average ?? '' },
               { field: 'f6', ftype: 'textfield' as const, title: 'Average label', value: RATING_SAMPLE.averageLabel },
             ],
           }
         : {}),
-    }),
+      };
+    },
   );
 }
 
