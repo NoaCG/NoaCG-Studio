@@ -1,4 +1,4 @@
-// wn03 "Frost Champion" — the glass final-result card. The whole moment sits on one frosted
+// wn03 "Glass Champion" — the glass final-result card. The whole moment sits on one frosted
 // panel: crest, champion, and then the score line arriving on the press. Celebrating rings the
 // panel in the accent rather than recolouring the type — the glass family's way of raising its
 // voice without changing it.
@@ -19,7 +19,7 @@ export const wn03: TemplateVariant = defineRevealVariant(
   {
     id: 'wn03',
     category: 'reveal',
-    name: 'Frost Champion',
+    name: 'Glass Champion',
     styleTag: 'glass',
     description: 'The result on one frosted panel — the score arrives on the press.',
     maxLines: 3,
@@ -35,7 +35,7 @@ export const wn03: TemplateVariant = defineRevealVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Champion',
+    name: 'Glass Champion',
     description:
       'The glass final-result card: crest, champion and score on one frosted, softly-rounded ' +
       'panel, the score revealed on the press, and an accent ring for the celebration.',

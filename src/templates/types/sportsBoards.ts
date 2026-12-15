@@ -85,7 +85,7 @@ export const fixturesType: GraphicType = {
     },
     {
       id: 'ig27',
-      name: 'Volt Fixtures',
+      name: 'Sport Fixtures',
       description: 'A sport slab round-up: an accent heading bar, heavy caps, results in filled blocks.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -99,7 +99,7 @@ export const fixturesType: GraphicType = {
     },
     {
       id: 'ig28',
-      name: 'Frost Fixtures',
+      name: 'Glass Fixtures',
       description: 'A frosted fixtures board: soft rows with the score in an accent-tinted pill.',
       styleTag: 'glass',
       palette: paletteById('frost'),

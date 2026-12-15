@@ -1,4 +1,4 @@
-// nm02 "Frost Nominees" — the glass nominee card, sibling of lt08 Frosted Card. Each finalist
+// nm02 "Glass Nominees" — the glass nominee card, sibling of lt08 Frosted Card. Each finalist
 // sits on a frosted tile; the suspense state blurs the room back, and the winner's tile rings
 // in the accent while the others sink. The ceremonial member of the reveal family — an awards
 // evening rather than a game show.
@@ -18,7 +18,7 @@ export const nm02: TemplateVariant = defineRevealVariant(
   {
     id: 'nm02',
     category: 'reveal',
-    name: 'Frost Nominees',
+    name: 'Glass Nominees',
     styleTag: 'glass',
     description: 'Finalists on frosted tiles — the winner rings in the accent.',
     maxLines: 2,
@@ -33,7 +33,7 @@ export const nm02: TemplateVariant = defineRevealVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Nominees',
+    name: 'Glass Nominees',
     description:
       'The glass nominee reveal: a cool stage, the finalists on frosted, softly-rounded tiles, ' +
       'a suspense hold that sinks them back, and an accent ring on the winner.',

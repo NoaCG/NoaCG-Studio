@@ -18,7 +18,7 @@
 //
 // The words are the plan's (§9.3): "Preparing 18 of 24", "Ready for playout", "Ready · 1 change
 // preparing", the Degraded lines, and "CasparCG 1-20 not answering (40 s)"; per-graphic replacement
-// added "Waiting for clear: Scorebug" and "Change failed: Frost Quiz (script error)". Green is only
+// added "Waiting for clear: Scorebug" and "Change failed: Glass Quiz (script error)". Green is only
 // ever "all of it holds"; amber is degraded, never green; red is an output that should be there and
 // is not.
 //

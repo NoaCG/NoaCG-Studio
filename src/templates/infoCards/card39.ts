@@ -1,4 +1,4 @@
-// card39 "Frost Product" — the GLASS product card, sibling of lt08 "Frosted Card" and card03
+// card39 "Glass Product" — the GLASS product card, sibling of lt08 "Frosted Card" and card03
 // "Frosted Panel". Same translucent recipe grown to a commerce lockup, but stacked rather than
 // side-by-side: a wide product shot across the top of the panel, then the name, the price row,
 // and the benefit line beneath it. That vertical shape is what suits a portrait shopping
@@ -15,7 +15,7 @@ export const card39: TemplateVariant = defineCardVariant(
   {
     id: 'card39',
     category: 'info-card',
-    name: 'Frost Product',
+    name: 'Glass Product',
     styleTag: 'glass',
     description: 'A frosted product card: a wide shot over the name, its price, and one benefit line.',
     maxLines: 5,
@@ -33,7 +33,7 @@ export const card39: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-right',
   },
   {
-    name: 'Frost Product',
+    name: 'Glass Product',
     description:
       'A translucent blurred glass card for live shopping: a wide product shot across the top, ' +
       'then the product name, a large price beside the struck-through previous price and an ' +
@@ -42,7 +42,7 @@ export const card39: TemplateVariant = defineCardVariant(
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Product: [wide shot] over [name / price row / detail], all inside one frosted panel. -->
+    html: `    <!-- Glass Product: [wide shot] over [name / price row / detail], all inside one frosted panel. -->
     <div class="info-card-box">
       <!-- The product shot. Empty = the img stays hidden and the slot shows its dashed mark. -->
       <div class="info-card-shot">

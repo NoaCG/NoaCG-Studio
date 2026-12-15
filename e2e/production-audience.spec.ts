@@ -775,8 +775,8 @@ test('a second operator tab updates the same result cue; a graphic without the f
   await questionRow(two, 'Best goal?').getByTestId('question-row-text').click();
   await two.getByTestId('audience-round-stage').click();
   await expect(two.getByTestId('audience-note')).toContainText('no longer has the result fields');
-  await two.getByTestId('result-choose-board').filter({ hasText: 'Volt Vote' }).click();
-  await expect(two.getByTestId('audience-note')).toContainText('✓ The earlier result cue’s graphic no longer has the result fields, so this is a new one. Added a result cue on “Volt Vote”');
+  await two.getByTestId('result-choose-board').filter({ hasText: 'Sport Vote' }).click();
+  await expect(two.getByTestId('audience-note')).toContainText('✓ The earlier result cue’s graphic no longer has the result fields, so this is a new one. Added a result cue on “Sport Vote”');
   const after = await results();
   expect(after.cues).toHaveLength(2);
   expect(after.mapped).toContain(after.cues.find((c) => c.id !== before.cues[0].id)!.id);
@@ -1597,7 +1597,7 @@ test('#1313, #2334: with only a scoreboard, Prepare adds no cue and offers the Q
   const row = messages.locator('.pd-aud-row').first();
   await row.getByTestId('audience-prepare').click();
   await expect(row.getByTestId('audience-no-destination')).toBeVisible();
-  await expect(row.getByTestId('audience-choose-card')).toHaveText(['House Q&A', 'Volt Q&A', 'Frost Q&A', 'Clean Q&A']);
+  await expect(row.getByTestId('audience-choose-card')).toHaveText(['House Q&A', 'Sport Q&A', 'Glass Q&A', 'Clean Q&A']);
   // Asking wrote nothing: the scoreboard's cue is as it was and no cue was added.
   expect((await record(messages, showId)).cues).toEqual(before.cues);
 

@@ -296,7 +296,7 @@ Buckets are exclusive, in that order. What each means for the work:
 **Furthest from anything a kit offers — expand these into a family** (each is a real idea with no
 siblings): `gt04` Stage Ring 0.55, `lt12` House Breaking 0.54, `gt03` Sunny Pop 0.51, `card68` Now
 Playing Scrim 0.51, `card49` Clean Partners 0.49, `al12` Quiet Warning 0.48, `pi10` Source Folio
-0.48, `card46` Frost Location 0.47, `al11` Breaking Edition 0.44, `lt48` Glass Tag 0.42, `ig07`
+0.48, `card46` Glass Location 0.47, `al11` Breaking Edition 0.44, `lt48` Glass Tag 0.42, `ig07`
 Election Bars 0.41, `lt06` Split Bar 0.41.
 
 Note what that list is: a countdown that is a ring, a breaking-news strap, a now-playing scrim, a

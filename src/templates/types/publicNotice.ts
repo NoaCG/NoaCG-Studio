@@ -201,7 +201,7 @@ export const publicNoticeType: GraphicType = {
     },
     {
       id: 'pi12',
-      name: 'Frost Notice Rotator',
+      name: 'Glass Notice Rotator',
       description: 'A frosted two-language notice whose messages rotate in one stable panel.',
       styleTag: 'glass',
       palette: paletteById('frost'),

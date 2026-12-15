@@ -306,7 +306,7 @@ test('the notice’s level events reach the generated control page', async ({ pa
 });
 
 test('a pack graphic survives save, reload and reopen unchanged', async ({ page }) => {
-  await bootstrapGraphic(page, { category: 'Info cards', name: 'Frost Checklist' });
+  await bootstrapGraphic(page, { category: 'Info cards', name: 'Glass Checklist' });
   await openWorkingGraphicInEditor(page);
 
   const before = await page.evaluate(async () => {

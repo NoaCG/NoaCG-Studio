@@ -1,4 +1,4 @@
-// bug12 "Signal Live" — the MINIMAL live bug: no panel, just a breathing accent dot and the
+// bug12 "Clean Live" — the MINIMAL live bug: no panel, just a breathing accent dot and the
 // status word over the video, carried by a soft text shadow. Live / Replay / Standby are real
 // machine states with their own editable wording. Sibling of lt01 Hairline and bug04 Hairline
 // Bug. See docs/DESIGN_LANGUAGE.md §8.
@@ -12,7 +12,7 @@ export const bug12: TemplateVariant = defineBugVariant(
   {
     id: 'bug12',
     category: 'corner-bug',
-    name: 'Signal Live',
+    name: 'Clean Live',
     styleTag: 'minimal',
     description: 'A panel-free live mark: a breathing accent dot beside a switchable status word.',
     maxLines: 1,
@@ -24,7 +24,7 @@ export const bug12: TemplateVariant = defineBugVariant(
     defaultZone: 'top-right',
   },
   {
-    name: 'Signal Live',
+    name: 'Clean Live',
     description:
       'No panel: a breathing red lamp and the status word sit straight on the video, with a ' +
       'soft text shadow for bright footage. Live, Replay and Standby are real machine states ' +
@@ -38,7 +38,7 @@ export const bug12: TemplateVariant = defineBugVariant(
     const ids = { status: 'f0', live: `f${base}`, replay: `f${base + 1}`, standby: `f${base + 2}` };
 
     return {
-      html: `    <!-- Signal Live: no panel — the breathing lamp, then the status word. -->
+      html: `    <!-- Clean Live: no panel — the breathing lamp, then the status word. -->
     <div class="corner-bug-box">
       <div class="corner-bug-dot"></div>
 ${bugLineMasks(o)}

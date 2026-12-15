@@ -1,4 +1,4 @@
-// bug34 "Frost Location Chip" — the GLASS location/status chip: one frosted pill holding the
+// bug34 "Glass Location Chip" — the GLASS location/status chip: one frosted pill holding the
 // place and the status, divided by a small accent dot. The compact overlay a travel, IRL or
 // remote-interview stream leaves up while the location matters. Sibling of lt08 Frosted Card.
 
@@ -9,7 +9,7 @@ export const bug34: TemplateVariant = defineBugVariant(
   {
     id: 'bug34',
     category: 'corner-bug',
-    name: 'Frost Location Chip',
+    name: 'Glass Location Chip',
     styleTag: 'glass',
     description: 'A frosted pill: the location and the status, split by a small accent dot.',
     maxLines: 2,
@@ -24,7 +24,7 @@ export const bug34: TemplateVariant = defineBugVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Frost Location Chip',
+    name: 'Glass Location Chip',
     description:
       'A compact frosted pill carrying where we are and what is happening there: the place in ' +
       'the display voice, a small accent dot, then the status as a soft caps label. Small ' +
@@ -32,7 +32,7 @@ export const bug34: TemplateVariant = defineBugVariant(
     uicolor: '3',
   },
   (o) => ({
-    html: `    <!-- Frost Location Chip: the location, an accent dot, then the status. -->
+    html: `    <!-- Glass Location Chip: the location, an accent dot, then the status. -->
     <div class="corner-bug-box">
 ${bugLineMasks(o)}
     </div>`,

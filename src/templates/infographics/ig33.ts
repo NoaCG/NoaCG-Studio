@@ -1,4 +1,4 @@
-// ig33 'Frost Milestones' - the glass milestone rail. It retains the milestone-run builder
+// ig33 'Glass Milestones' - the glass milestone rail. It retains the milestone-run builder
 // unchanged and places its evenly spaced nodes on a translucent keylined panel.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -16,7 +16,7 @@ export const ig33: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig33',
     category: 'infographic',
-    name: 'Frost Milestones',
+    name: 'Glass Milestones',
     styleTag: 'glass',
     description:
       'A frosted milestone rail with softly lit reached nodes and a derived running position.',
@@ -32,7 +32,7 @@ export const ig33: TemplateVariant = defineInfographicVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Milestones',
+    name: 'Glass Milestones',
     description:
       'A translucent keylined tier rail with softly glowing reached nodes and the measured milestone-run entrance.',
     uicolor: '5',
@@ -44,7 +44,7 @@ export const ig33: TemplateVariant = defineInfographicVariant(
       // The stage: the width this design holds a full-length value at, so the panel
       // stops re-sizing itself between one piece of content and the next.
       stageWidth: 1040,
-      html: `    <!-- Frost Milestones: glass heading and evenly spaced milestone rail. -->
+      html: `    <!-- Glass Milestones: glass heading and evenly spaced milestone rail. -->
     <div class="infographic-box"><div class="infographic-head"><div class="infographic-head-left"><span class="infographic-kicker" id="f2">MILESTONES</span><span class="infographic-current" id="infographic-current"></span></div><span class="infographic-reached" id="infographic-reached"></span></div>
       <div class="infographic-rail"><div class="infographic-milestone-track"><div class="infographic-milestone-fill" data-value="0"></div></div><div class="infographic-nodes" id="infographic-nodes"></div></div>
     </div><div id="f0" class="noacg-data-source">${milestonesText}</div><div id="f1" class="noacg-data-source">${currentText}</div>`,

@@ -220,13 +220,18 @@ test('typed, Take with the send still unanswered, then the page reloads: the edi
     await route.continue().catch(() => {});
   });
   await box.fill('Kept over the reload');
+  const sent = page.waitForRequest('**/rest/v1/rpc/control_send_seq');
   await page.getByTestId('verb-take').click();
-  await page.waitForTimeout(50);
+  // The reload comes while the Take's send is out and held unanswered.
+  await sent;
   await page.reload();
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  // The route stays up until the reloaded page has booted (#3634): unrouting turns request
+  // interception off, and turned off while the boot was still importing its modules it left three
+  // of them never fetched, so the app never mounted.
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
   await first().click();
   await expect(page.getByTestId(field)).toHaveValue('Kept over the reload');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 
   await clearPublishedShows(page);
   await wipeMyGraphics(page);

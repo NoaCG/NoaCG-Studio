@@ -286,7 +286,7 @@ export const scorebugType: GraphicType = {
     },
     {
       id: 'sb06',
-      name: 'Volt Scorebug',
+      name: 'Sport Scorebug',
       description: 'A hard sport slab bug: colour bars behind team codes, scores, and a shot-style countdown.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -298,7 +298,7 @@ export const scorebugType: GraphicType = {
     },
     {
       id: 'sb07',
-      name: 'Frost Scorebug',
+      name: 'Glass Scorebug',
       description: 'A frosted scorebug pill: soft colour dots, a centred score pair, period and clock.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -414,7 +414,7 @@ export const matchBoardType: GraphicType = {
     },
     {
       id: 'sb10',
-      name: 'Volt Match Board',
+      name: 'Sport Match Board',
       description: 'A stadium slab board: club-colour bands, big crests, a huge score pair, period cells.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -428,7 +428,7 @@ export const matchBoardType: GraphicType = {
     },
     {
       id: 'sb11',
-      name: 'Frost Match Board',
+      name: 'Glass Match Board',
       description: 'A frosted card board: competitors stacked as rows, set columns, and a match clock.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -588,7 +588,7 @@ export const matchStatusType: GraphicType = {
     },
     {
       id: 'sb14',
-      name: 'Volt Status Card',
+      name: 'Sport Status Card',
       description: 'A sport result slate: a solid accent status banner over the clubs and a huge score.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -602,7 +602,7 @@ export const matchStatusType: GraphicType = {
     },
     {
       id: 'sb15',
-      name: 'Frost Status Card',
+      name: 'Glass Status Card',
       description: 'A frosted result card: a status pill, competitors stacked with scores, and a note.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -724,7 +724,7 @@ export const matchEventType: GraphicType = {
     },
     {
       id: 'sb18',
-      name: 'Volt Event Card',
+      name: 'Sport Event Card',
       description: 'A sport event strap: a colour minute block, an accent kind bar, and the two facts.',
       styleTag: 'sport',
       palette: paletteById('inferno'),
@@ -738,7 +738,7 @@ export const matchEventType: GraphicType = {
     },
     {
       id: 'sb19',
-      name: 'Frost Event Card',
+      name: 'Glass Event Card',
       description: 'A frosted event card: a minute chip, a tracked event label, and the two facts.',
       styleTag: 'glass',
       palette: paletteById('frost'),

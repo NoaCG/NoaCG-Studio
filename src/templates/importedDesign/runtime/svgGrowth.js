@@ -1098,7 +1098,8 @@ function svgBlockExtras(rest) {
  *  block the runtime had ever actually grown and wrong for a centred one: it would have left the
  *  owner's question standing where it was while the plate grew away underneath it. */
 function svgGrowShare(room, dir) {
-  var v = room && room.align ? room.align.v : 'top';
+  // A block HELD under another line of its stack is composed downward, as a top one is (#3641).
+  var v = room && room.align && !room.held ? room.align.v : 'top';
   if (v === 'middle') return 0.5;
   if (dir < 0) return v === 'top' ? 1 : 0;
   return v === 'top' ? 0 : 1;

@@ -85,6 +85,9 @@ export function splitQuarantined(specs, quarantined, { changed = [] } = {}) {
  * maps each other contributing file to the specs it selected. A quarantined spec leaves the
  * blocking list exactly as the offline split does (`splitQuarantined`): it runs per landing under
  * the quarantine, unless this change edits it. `none` with no reasons is the untriggered case.
+ * `reasons.files` is only read for the step summary, yet the plan travels through one argv string
+ * and one env string (each capped at 128 KiB), so it keeps the first REASON_FILES_CAP files and
+ * counts the rest in `reasons.omitted`: a 181-file rename (#3655) made it 157 KB alone.
  *
  * @param {{ configuredSpecs?: string[], configuredAll?: boolean, configuredReasons?: object }} plan
  * @param {string[]} quarantined store identities
@@ -98,8 +101,16 @@ export function configuredManifest(plan, quarantined, changed = []) {
     mode: specs.length === 0 ? 'none' : plan.configuredAll ? 'all' : 'subset',
     specs,
     quarantined: split.quarantined,
-    reasons: plan.configuredReasons ?? { whole: [], files: {} },
+    reasons: capReasons(plan.configuredReasons ?? { whole: [], files: {} }),
   };
+}
+
+export const REASON_FILES_CAP = 40;
+
+function capReasons(reasons) {
+  const entries = Object.entries(reasons.files ?? {});
+  if (entries.length <= REASON_FILES_CAP) return reasons;
+  return { ...reasons, files: Object.fromEntries(entries.slice(0, REASON_FILES_CAP)), omitted: entries.length - REASON_FILES_CAP };
 }
 
 /**
@@ -2751,4 +2762,6 @@ function main() {
   return status;
 }
 
-if (isEntrypoint) process.exit(main());
+// exitCode, not exit(): exit() ends the process before a piped stdout drains, so a plan over
+// 64 KiB (a wide rename, #3655) reached `$(...)` cut off at 65536 bytes and failed to parse.
+if (isEntrypoint) process.exitCode = main();

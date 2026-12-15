@@ -1,4 +1,4 @@
-// bug11 "Volt Live" — the SPORT live bug: a solid accent chip with the status word in the
+// bug11 "Sport Live" — the SPORT live bug: a solid accent chip with the status word in the
 // family's dark chip ink, square-cornered on a hard offset shadow. Live / Replay / Standby are
 // real machine states; the off-air modes drop the chip back to the neutral slab so the accent
 // only ever means "on air". Sibling of lt05/lt06 and bug03 Slab Bug. See DESIGN_LANGUAGE §8.
@@ -12,7 +12,7 @@ export const bug11: TemplateVariant = defineBugVariant(
   {
     id: 'bug11',
     category: 'corner-bug',
-    name: 'Volt Live',
+    name: 'Sport Live',
     styleTag: 'sport',
     description: 'A solid accent live chip: the status word in chip ink, neutral when off air.',
     maxLines: 1,
@@ -24,7 +24,7 @@ export const bug11: TemplateVariant = defineBugVariant(
     defaultZone: 'top-right',
   },
   {
-    name: 'Volt Live',
+    name: 'Sport Live',
     description:
       'The sport on-air chip: a solid accent block with a breathing lamp and the status word ' +
       'in heavy condensed caps, set in the family dark chip ink. Replay and Standby drop the ' +
@@ -38,7 +38,7 @@ export const bug11: TemplateVariant = defineBugVariant(
     const ids = { status: 'f0', live: `f${base}`, replay: `f${base + 1}`, standby: `f${base + 2}` };
 
     return {
-      html: `    <!-- Volt Live: a solid accent chip — the lamp, then the status word. -->
+      html: `    <!-- Sport Live: a solid accent chip — the lamp, then the status word. -->
     <div class="corner-bug-box">
       <div class="corner-bug-dot"></div>
 ${bugLineMasks(o)}

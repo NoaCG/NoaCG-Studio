@@ -115,7 +115,7 @@ export const titleCardType: GraphicType = {
       // Designed FOR this cell: no glass title card existed. A frosted opener panel — sibling
       // of lt08 Frosted Card / card03 Frosted Panel.
       id: 'card09',
-      name: 'Frost Title',
+      name: 'Glass Title',
       description: 'A frosted panel opener: a soft accent kicker over a large title and a subtitle.',
       styleTag: 'glass',
       palette: paletteById('frost'),

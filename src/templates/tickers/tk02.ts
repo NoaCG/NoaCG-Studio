@@ -1,4 +1,4 @@
-// tk02 "Volt Rail" - the sport ticker, sibling of lt05 (Angle Slab) / lt06 (Split Bar).
+// tk02 "Sport Rail" - the sport ticker, sibling of lt05 (Angle Slab) / lt06 (Split Bar).
 // Same family tokens: zero radius, the -8deg forward lean, condensed heavy caps, one loud
 // volt accent. Skew placement note: lt05 paints its lean on a ::before layer because the
 // snap-stinger preset tweens the box's own skewX. Here the marquee preset only animates
@@ -20,7 +20,7 @@ export const tk02: TemplateVariant = defineTickerVariant(
   {
     id: 'tk02',
     category: 'ticker',
-    name: 'Volt Rail',
+    name: 'Sport Rail',
     styleTag: 'sport',
     description: 'A dark zero-radius rail with a skewed volt label chip - fast, loud esport energy.',
     maxLines: 2,
@@ -35,7 +35,7 @@ export const tk02: TemplateVariant = defineTickerVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Rail',
+    name: 'Sport Rail',
     description:
       'The sport rail: a hard-cornered dark slab strip with a forward-leaning solid-accent ' +
       'label chip - the same -8deg lean as Angle Slab. Items run in condensed uppercase with ' +
@@ -45,7 +45,7 @@ export const tk02: TemplateVariant = defineTickerVariant(
   (o) => ({
     // Structure: the rail (.ticker-box) holds the leaning label chip, then the clipping
     // viewport whose #ticker-track is filled (twice) by rebuildTicker() and slid by the preset.
-    html: `    <!-- Volt Rail: dark slab strip - leaning label chip, then the scrolling window. -->
+    html: `    <!-- Sport Rail: dark slab strip - leaning label chip, then the scrolling window. -->
     <div class="ticker-box">
       <!-- The label chip: skewed directly (no preset ever animates it); the span counter-skews. -->
       <div class="ticker-label"><span id="f1">${o.lines[1]?.sample || 'LIVE'}</span></div>

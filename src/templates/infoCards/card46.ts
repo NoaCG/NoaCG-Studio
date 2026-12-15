@@ -1,5 +1,5 @@
-// card46 "Frost Location" — the GLASS location card, sibling of lt08 "Frosted Card" / card03
-// "Frosted Panel" / card39 "Frost Product". A travel/IRL "where we are" card: a wide picture
+// card46 "Glass Location" — the GLASS location card, sibling of lt08 "Frosted Card" / card03
+// "Frosted Panel" / card39 "Glass Product". A travel/IRL "where we are" card: a wide picture
 // across the top of a frosted panel, a drawn map pin beside the place name, the region under
 // it, and one live detail line (local time, weather, distance — whatever the stream is about).
 //
@@ -20,7 +20,7 @@ export const card46: TemplateVariant = defineCardVariant(
   {
     id: 'card46',
     category: 'info-card',
-    name: 'Frost Location',
+    name: 'Glass Location',
     styleTag: 'glass',
     description: 'A location card: your picture over a pinned place name, its region, and a live detail.',
     maxLines: 3,
@@ -36,7 +36,7 @@ export const card46: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Frost Location',
+    name: 'Glass Location',
     description:
       'A frosted location card for travel and IRL streams: a wide picture across the top (your ' +
       'own still — a map export, a photo, a drone frame), then a drawn map pin beside the place ' +
@@ -45,7 +45,7 @@ export const card46: TemplateVariant = defineCardVariant(
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Location: [picture] over [pin + place / region / detail], in one frosted panel. -->
+    html: `    <!-- Glass Location: [picture] over [pin + place / region / detail], in one frosted panel. -->
     <div class="info-card-box">
       <!-- The picture — the operator's own still. Empty = hidden, and the slot shows its mark. -->
       <div class="info-card-shot">

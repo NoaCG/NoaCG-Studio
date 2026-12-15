@@ -1,4 +1,4 @@
-// card79 'Frost Scan' - the glass QR card. The surrounding panel is translucent, while the
+// card79 'Glass Scan' - the glass QR card. The surrounding panel is translucent, while the
 // code itself remains on an opaque white tile with fixed padding for scannability.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const card79: TemplateVariant = defineCardVariant(
   {
     id: 'card79',
     category: 'info-card',
-    name: 'Frost Scan',
+    name: 'Glass Scan',
     styleTag: 'glass',
     description:
       'A frosted QR card with a protected white code tile, headline, and readable address.',
@@ -33,13 +33,13 @@ export const card79: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-right',
   },
   {
-    name: 'Frost Scan',
+    name: 'Glass Scan',
     description:
       'A translucent keylined QR card whose opaque white quiet-zone tile remains isolated from the family tint.',
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Scan: protected QR tile beside a frosted copy panel. -->
+    html: `    <!-- Glass Scan: protected QR tile beside a frosted copy panel. -->
     <div class="info-card-box"><div class="info-card-qr"><img id="${designFieldId(o)}" class="info-card-qr-image" style="display: none" alt="" /></div>
       <div class="info-card-body"><div class="info-card-accent"></div>${maskLines(
         [

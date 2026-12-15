@@ -1,4 +1,4 @@
-// sb10 "Volt Match Board" — the sport full scoreboard, sibling of sb06 "Volt Scorebug" and
+// sb10 "Sport Match Board" — the sport full scoreboard, sibling of sb06 "Sport Scorebug" and
 // lt06 "Split Bar". The stadium board: a hard slab with a full-bleed club-colour band behind
 // each side, oversized crests, a huge score pair, and the period breakdown as accent-topped
 // cells along the bottom.
@@ -24,7 +24,7 @@ export const sb10: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb10',
     category: 'scoreboard',
-    name: 'Volt Match Board',
+    name: 'Sport Match Board',
     styleTag: 'sport',
     description: 'A stadium slab board: club-colour bands, big crests, a huge score pair, period cells.',
     maxLines: 1,
@@ -36,16 +36,16 @@ export const sb10: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Match Board',
+    name: 'Sport Match Board',
     description:
-      'The sport full scoreboard, sibling of sb06 Volt Scorebug and lt06 Split Bar: a hard slab ' +
+      'The sport full scoreboard, sibling of sb06 Sport Scorebug and lt06 Split Bar: a hard slab ' +
       'with a club-colour band behind each side, oversized crests, full club names, a huge score ' +
       'pair on a leaning accent plate, and the period breakdown as accent-topped cells. Built ' +
       'for the interval and full-time full-frame moment.',
     uicolor: '2',
   },
   () => ({
-    html: `    <!-- Volt Match Board: sport slab — status bar, colour-banded sides, score plate, period cells. -->
+    html: `    <!-- Sport Match Board: sport slab — status bar, colour-banded sides, score plate, period cells. -->
     <div class="scoreboard-box">
       <!-- The accent cap — the leaning slab edge, and the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>

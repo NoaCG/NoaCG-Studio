@@ -1,4 +1,4 @@
-// sb18 "Volt Event Card" — the sport match-event card, sibling of sb06 "Volt Scorebug" and
+// sb18 "Sport Event Card" — the sport match-event card, sibling of sb06 "Sport Scorebug" and
 // lt06 "Split Bar". A hard slab strap: the club-colour block carries the minute, the accent
 // bar carries the event kind, and the two facts sit in a dark panel beside them.
 //
@@ -15,7 +15,7 @@ export const sb18: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb18',
     category: 'scoreboard',
-    name: 'Volt Event Card',
+    name: 'Sport Event Card',
     styleTag: 'sport',
     description: 'A sport event strap: a colour minute block, an accent kind bar, and the two facts.',
     maxLines: 1,
@@ -27,16 +27,16 @@ export const sb18: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Volt Event Card',
+    name: 'Sport Event Card',
     description:
-      'The sport match-event card, sibling of sb06 Volt Scorebug and lt06 Split Bar: a hard ' +
+      'The sport match-event card, sibling of sb06 Sport Scorebug and lt06 Split Bar: a hard ' +
       'horizontal strap with the minute in a club-colour block, the event kind on an accent ' +
       'bar, and the club plus the two facts in a dark panel. Serves penalties, bookings, ' +
       'substitutions and goals, and clears itself on a timer.',
     uicolor: '2',
   },
   () => ({
-    html: `    <!-- Volt Event Card: sport strap — [minute block][accent kind bar][club + two facts]. -->
+    html: `    <!-- Sport Event Card: sport strap — [minute block][accent kind bar][club + two facts]. -->
     <div class="scoreboard-box">
       <!-- The minute block — the club's own colour, carrying the time stamp. -->
       <div class="scoreboard-eventhead">

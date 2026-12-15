@@ -1,4 +1,4 @@
-// pc03 "Frost Player" — the glass competitor card, sibling of lt08 Frosted Card. The whole
+// pc03 "Glass Player" — the glass competitor card, sibling of lt08 Frosted Card. The whole
 // card is one frosted panel: a rounded portrait, the identity beside it, and the stat block
 // arriving on the Continue press as a row of glass tiles. The softest member of the pack — an
 // interview bumper or a pre-game introduction rather than a stinger.
@@ -18,7 +18,7 @@ export const pc03: TemplateVariant = defineMatchupVariant(
   {
     id: 'pc03',
     category: 'matchup',
-    name: 'Frost Player',
+    name: 'Glass Player',
     styleTag: 'glass',
     description: 'A frosted competitor card: rounded portrait, glass stat tiles on the press.',
     maxLines: 3,
@@ -34,7 +34,7 @@ export const pc03: TemplateVariant = defineMatchupVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Player',
+    name: 'Glass Player',
     description:
       'The glass competitor card: one frosted panel holding a rounded portrait and the ' +
       'identity block, with the stat figures arriving as glass tiles on the Continue press.',

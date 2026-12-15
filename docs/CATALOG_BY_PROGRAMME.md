@@ -325,10 +325,10 @@ contract is what worked. Each returned file was checked two ways before use:
    then compared. **Kind agreed on 31 of 35, genre on 27 of 35.** Two kind readings were
    wrong and are corrected in the join: `bug29` House Award Bug is an award BUG, not a reveal;
    `card55` In Memoriam is a memorial card, not an opener. Two were defensible either way
-   (`card19` Frost Now Next carries a track AND a coming-up line; `sb21` Volt Podiums is a
+   (`card19` Glass Now Next carries a track AND a coming-up line; `sb21` Sport Podiums is a
    score strip that the delegate called a scorebug). All eight genre disagreements were on
    designs whose words name no show: the delegate read a family or a pack into them (`lt32`
-   Scrim as `any`, `st03` Frost Leaderboard as `sports`, `card46` Frost Location as `creator`),
+   Scrim as `any`, `st03` Glass Leaderboard as `sports`, `card46` Glass Location as `creator`),
    which is exactly the reading §0 warns against, so the genre column is used only where the
    design's own words name the show. The shape check found one defect: the Sonnet chunk
    wrapped its rows in eight lines of commentary that had to be filtered; all 108 rows were

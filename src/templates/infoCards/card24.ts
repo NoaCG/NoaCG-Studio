@@ -1,4 +1,4 @@
-// card24 "Volt Headline" — the SPORT headline card: the full-time report, the transfer, the
+// card24 "Sport Headline" — the SPORT headline card: the full-time report, the transfer, the
 // result that needs a paragraph of context. A flat slab under an accent rail, a heavy condensed
 // caps headline, and the report itself in sentence case — a paragraph in caps is unreadable,
 // whatever the family says. Sibling of lt06 "Split Bar" and card16 "Topic Slab".
@@ -14,7 +14,7 @@ export const card24: TemplateVariant = defineCardVariant(
   {
     id: 'card24',
     category: 'info-card',
-    name: 'Volt Headline',
+    name: 'Sport Headline',
     styleTag: 'sport',
     description: 'A sport report card: a caps headline over the match report and its source.',
     maxLines: 4,
@@ -26,7 +26,7 @@ export const card24: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Headline',
+    name: 'Sport Headline',
     description:
       'The sport report card: a flat near-black slab under a chunky accent rail, a FULL TIME ' +
       'style kicker, a heavy condensed caps headline, and the report itself in readable ' +
