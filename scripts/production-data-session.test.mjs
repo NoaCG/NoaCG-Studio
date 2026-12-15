@@ -55,8 +55,8 @@ function fakeIo({ local = {}, backendConfigured = true, relative = true } = {}) 
       calls.fetched.push(key);
       return next(answers.fetches);
     },
-    patchProductionData: (key, patch, ownerShowId) => {
-      calls.patched.push(ownerShowId === undefined ? [key, patch] : [key, patch, ownerShowId]);
+    patchProductionData: (key, patch, ownerShowId, addressed) => {
+      calls.patched.push(addressed !== undefined ? [key, patch, ownerShowId, addressed] : ownerShowId === undefined ? [key, patch] : [key, patch, ownerShowId]);
       return next(answers.patches);
     },
     patchProductionDataBySlug: (slug, patch) => {
@@ -214,6 +214,23 @@ test('an edit made before the key answers reaches the server tree once it does, 
   assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1, clock: '12:00' });
   assert.deepEqual(t.calls.saved, []);
   assert.deepEqual(t.calls.notes, [], 'a key that answers in time says nothing');
+});
+
+test('held edits inside a list go with their leaves by path once the key reads (#885)', async () => {
+  const stale = { drivers: [{ gap: '+0.1' }, { gap: '+1.0' }] };
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', stale);
+  t.data.setLiveData({ drivers: [{ gap: '+0.2' }, { gap: '+1.0' }] });
+  t.data.setLiveData({ drivers: [{ gap: '+0.3' }, { gap: '+1.0' }], title: 'B' });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [[
+    'key-1',
+    { drivers: [{ gap: '+0.3' }, { gap: '+1.0' }], title: 'B' },
+    'prod-1',
+    { patch: { title: 'B' }, writes: [{ path: 'drivers.0.gap', value: '+0.3' }] },
+  ]], 'the two edits fold, and only the leaf they moved is addressed');
 });
 
 test('a key read that cannot tell is read again, the key stays unknown meanwhile, and the held edit goes once it reads (#3186)', async () => {
@@ -652,6 +669,31 @@ test('the key road: an owner edit is a PATCH naming its removals, and the answer
 
   t.data.setLiveData({ home: 2, clock: '10:00' });
   assert.equal(t.calls.patched.length, 1, 'no change, no PATCH');
+});
+
+test('the key road: an edit inside a list also says its leaves by path, so a stale list cannot overwrite a feed (#885)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  const read = { drivers: [{ name: 'Ada', gap: '+0.1' }, { name: 'Cy', gap: '+1.0' }], title: 'A' };
+  t.answers.fetches[0].resolve({ data: read });
+  await flush();
+
+  const next = { drivers: [{ name: 'Ada', gap: '+0.2' }, { name: 'Cy', gap: '+1.0' }], title: 'B' };
+  t.data.setLiveData(next);
+  // The whole patch rides along for a database without the addressed door (0149).
+  assert.deepEqual(t.calls.patched, [[
+    'key-1',
+    { drivers: next.drivers, title: 'B' },
+    'prod-1',
+    { patch: { title: 'B' }, writes: [{ path: 'drivers.0.gap', value: '+0.2' }] },
+  ]]);
+  // The server's answer, holding the feed's newer figure, is what stands.
+  const server = { drivers: [{ name: 'Ada', gap: '+0.2' }, { name: 'Cy', gap: '+1.5' }], title: 'B' };
+  t.answers.patches[0].resolve(server);
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, server);
 });
 
 test('the key road: a refused PATCH says so and re-reads the server', async () => {

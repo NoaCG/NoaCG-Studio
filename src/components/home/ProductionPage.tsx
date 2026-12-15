@@ -1365,7 +1365,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const showIdNow = show?.id;
   useEffect(() => {
     if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
-    if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+    // After this commit, not inside it: the page can mount already signed in (one shared sign-in
+    // state, #3608), and the prepare run's reset effect (usePrepareForLive) runs on mount - twice
+    // under StrictMode - so a publish started here would be cancelled by it. The cleanup keeps
+    // the one-shot note for the effect that actually stays.
+    const later = setTimeout(() => {
+      if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+    }, 0);
+    return () => clearTimeout(later);
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.

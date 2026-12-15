@@ -1,6 +1,5 @@
-// True when the signed-in user is a community moderator, who reviews community packs. The app has
-// no auth store, so this fetches on demand via the is_moderator() RPC and re-checks whenever auth
-// changes.
+// True when the signed-in user is a community moderator, who reviews community packs. This fetches
+// on demand via the is_moderator() RPC and re-checks whenever the shared auth state changes.
 // Returns false offline / logged out / for a non-moderator, so it can gate a UI affordance without
 // ever showing it in the offline app.
 
@@ -22,10 +21,12 @@ export function useIsModerator(): boolean {
   useEffect(() => {
     if (!isBackendConfigured()) return;
     let alive = true;
+    let latest = 0; // only the newest answer counts; an older one can land after a sign-out
     const unsub = subscribeAuth((state) => {
+      const ask = ++latest;
       if (state.status === 'signed-in' && state.user) {
         void isModerator().then((m) => {
-          if (alive) setModerator(m);
+          if (alive && ask === latest) setModerator(m);
         });
       } else if (alive) {
         setModerator(false);
