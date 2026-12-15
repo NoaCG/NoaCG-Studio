@@ -66,12 +66,35 @@ export interface ControllerPayload {
    *  order, by the names in graphics: their live blocks stay above the editor whatever cue is
    *  selected. Absent = none is pinned. */
   pinned?: string[];
+  /** The PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-7): the pinned cues this
+   *  controller airs, by cue id in pin order, each a chip with its own Play and Out. Absent = none. */
+  pinCues?: string[];
+  /** The pins it cannot honour (folders, live candidate cues, ...), named once under the strip. */
+  pinsLeftOut?: PinLeftOut[];
   /** Some cue of the production is timed: the rundown says that this controller takes every cue
    *  by hand (docs/RUNDOWN_AUTOMATION_PLAN.md §2.8). Absent = none is. */
   timedCues?: boolean;
   /** The design canvas the monitors letterbox into (the first graphic's, typically 1920×1080). */
   width: number;
   height: number;
+}
+
+/** A pin the exported controller cannot honour, named under its strip with the reason. */
+export interface PinLeftOut {
+  name: string;
+  why: string;
+}
+
+/** The one line under the strip that names what was left out. */
+export function pinsLeftOutLine(left: readonly PinLeftOut[]): string {
+  return `Left out here: ${left.map((p) => `${p.name} (${p.why})`).join(', ')}.`;
+}
+
+/** The strip and its note, at the top of the control area; nothing at all with nothing pinned (D4). */
+function pinStripHtml(payload: ControllerPayload): string {
+  const strip = payload.pinCues?.length ? '<div class="pin-strip" id="pin-strip" data-testid="pin-strip"></div>' : '';
+  const left = payload.pinsLeftOut?.length ? `<p class="pin-left-out" data-testid="pin-left-out">${escapeHtml(pinsLeftOutLine(payload.pinsLeftOut))}</p>` : '';
+  return strip + left;
 }
 
 function jsonForScript(value: unknown): string {
@@ -300,6 +323,21 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .events-more summary { cursor:pointer; font-size:11.5px; color:var(--dim); padding:3px 0; }
   .events-more .events-row { margin-top:4px; }
 
+  /* THE PIN STRIP (show-control-surfaces AC-7), the studio's chips: a dot, the name and the cue's
+     own Play and Out. On air reads red like a rundown row. */
+  .pin-strip { display:flex; flex-wrap:wrap; gap:6px; flex:none; }
+  .pin-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 9px; max-width:100%; min-width:0;
+    border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .pin-chip.live { border-color:rgba(239,68,68,.85); background:rgba(239,68,68,.09); }
+  .pin-dot { width:7px; height:7px; border-radius:50%; border:1.5px solid var(--dim); flex:none; }
+  .pin-chip.live .pin-dot { background:var(--air); border-color:var(--air); }
+  .pin-name { font-size:12.5px; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pin-chip button { font:inherit; font-size:11.5px; line-height:1.2; padding:3px 9px; color:var(--text);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+  .pin-chip button:disabled { opacity:.4; cursor:default; }
+  .pin-left-out { margin:0; font-size:12px; color:var(--dim); flex:none; }
+  .pin-strip + .pin-left-out { margin-top:-4px; }
+
   /* PINNED LIVE CONTROLS: one block per pinned graphic above the editor, each acting on the cue
      on its own layer. The selected cue's graphic, when pinned, is the block with the edge. */
   .live-stack { display:flex; flex-direction:column; gap:8px; flex:none; }
@@ -376,7 +414,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
       padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px)); margin:0 -14px; flex-wrap:nowrap; }
     .verbs button { flex:1 1 0; justify-content:center; min-height:52px; padding:0 10px; }
     .verbs kbd, .verbs .pvw, .verbs #v-update, .onair-line { display:none; }
-    .live-block button { min-height:40px; }
+    .live-block button, .pin-chip button { min-height:40px; }
   }
 </style>
 </head>
@@ -424,6 +462,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     <!-- THE CONTROL AREA: the one scroller on the page, the same shape the in-app dashboard
          and the hosted page carry (docs/CONTROL_PANEL_PARITY.md). -->
     <div class="controls">
+    ${pinStripHtml(payload)}
     <div class="live-stack" id="live-stack"></div>
     <div class="editor" id="editor" style="display:none">
       <div class="ed-head">
@@ -1199,10 +1238,63 @@ function paintStack() {
   buttonPaints.stack.concat(buttonPaints.editor).forEach(function (repaint) { repaint(); });
 }
 
+// ── THE PIN STRIP (show-control-surfaces AC-7), built once (the pins are fixed at export) and
+// painted from the tally. A chip presses its own cue: Play is the cue's Take to program (a cue
+// already on air takes again, as a cue shortcut does), Out is its graphic's Out while the cue is up.
+// Neither moves the selection or stages anything on PREVIEW. ──
+var pinChips = [];
+function buildPins() {
+  var host = document.getElementById('pin-strip');
+  if (!host) return;
+  (PAYLOAD.pinCues || []).forEach(function (id) {
+    var cue = cueById(id);
+    if (!cue) return;
+    var chip = document.createElement('div');
+    chip.className = 'pin-chip';
+    chip.setAttribute('data-testid', 'pin-chip');
+    chip.setAttribute('data-kind', 'cue');
+    chip.setAttribute('data-id', cue.id);
+    var dot = document.createElement('span');
+    dot.className = 'pin-dot';
+    dot.setAttribute('role', 'img');
+    var nm = document.createElement('span');
+    nm.className = 'pin-name';
+    nm.textContent = cue.label;
+    var play = document.createElement('button');
+    play.type = 'button';
+    play.textContent = 'Play';
+    play.setAttribute('data-testid', 'pin-play');
+    play.onclick = function () { takeTo('program', cue, '⟳ Play now: '); };
+    var out = document.createElement('button');
+    out.type = 'button';
+    out.textContent = 'Out';
+    out.setAttribute('data-testid', 'pin-out');
+    out.onclick = function () { if (pgmLive[cue.graphic] === cue.id) outCue('program', cue); };
+    chip.appendChild(dot);
+    chip.appendChild(nm);
+    chip.appendChild(play);
+    chip.appendChild(out);
+    host.appendChild(chip);
+    pinChips.push({ cue: cue, el: chip, dot: dot, out: out });
+  });
+}
+function paintPins() {
+  pinChips.forEach(function (p) {
+    var live = pgmLive[p.cue.graphic] === p.cue.id;
+    p.el.className = 'pin-chip' + (live ? ' live' : '');
+    if (live) p.el.setAttribute('data-live', 'true');
+    else p.el.removeAttribute('data-live');
+    p.dot.setAttribute('aria-label', live ? 'On air' : 'Off air');
+    p.out.disabled = !live;
+  });
+}
+
 // ── The verbs: each is ONE batch of protocol rows; the 'cue' meta row is what carries the
 // tally to every follower (receivers ignore it — same shape as the hosted log). ──
-function takeTo(stream) {
-  var cue = cueById(selectedId);
+// A pin chip passes its own cue (program only) and its feed word; every other caller takes the
+// selection.
+function takeTo(stream, pinned, word) {
+  var cue = pinned || cueById(selectedId);
   if (!cue) return;
   var items = [];
   if (stream === 'preview') {
@@ -1224,7 +1316,7 @@ function takeTo(stream) {
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
   send(items);
-  feed((stream === 'preview' ? '→ Preview: ' : '⟳ Take: ') + cue.label + ' · ' + cue.graphic);
+  feed((word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
 }
 function updateLive() {
   var cue = cueById(selectedId);
@@ -1238,8 +1330,8 @@ function nextLive() {
   send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }]);
   feed('» Next: ' + cue.graphic);
 }
-function outCue(stream) {
-  var cue = cueById(selectedId);
+function outCue(stream, pinned) {
+  var cue = pinned || cueById(selectedId);
   if (!cue) return;
   send([
     { graphic: cue.graphic, stream: stream, msg: { t: 'stop' } },
@@ -1437,6 +1529,7 @@ function paint() {
 
   paintEditor();
   paintStack();
+  paintPins();
 }
 
 // Which cue the FIELDS were built for. paint() runs on every log poll (400 ms), and rebuilding
@@ -1739,6 +1832,7 @@ fetch('/relay/ping')
     document.getElementById('nolisten').style.display = 'block';
   });
 buildStack();
+buildPins();
 paint();
 </script>
 </body>
