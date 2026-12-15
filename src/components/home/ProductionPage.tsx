@@ -3950,7 +3950,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
       : null,
     graphicOf: previewGraphicName,
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
+    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (sceneOfGraphic.get(graphic) ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),

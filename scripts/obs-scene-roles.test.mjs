@@ -1,4 +1,4 @@
-// guards: src/model/obsScenes.ts, src/model/shows.ts, src/model/teamShowMerge.ts
+// guards: src/model/obsScenes.ts, src/model/shows.ts, src/model/teamShowMerge.ts, src/control/sceneReady.ts
 //
 // SHARED COLLECTIONS AND ROLES ON THE RECORD (docs/work-specs/obs-scene-operations/spec.md AC-7, AC-8
 // "The role", and "Compatibility"): the Shared mark on a scene folder and the role on a scene-owned
@@ -302,4 +302,29 @@ test('obs-overlay-default AC-6, D7: Ready counts the cue in each of its scenes, 
   // A record without it: a step of Score's own graphics names nobody, as before.
   const plain = obsScenesOf(production());
   assert.equal(sceneReadyViews({ scenes: plain, published: plain, productionPublished: true, positions: new Map(), air: { liveCue: { Pictures: 'dp' }, tookAt: {} } }).get('score').others, undefined);
+});
+
+test('obs-overlay-default AC-4, D8: a scene left with only a cue that is also in it stays, as an empty scene; a cue moved out of its scene loses its further ones for good', async () => {
+  const { moveCueIntoFolder } = await import('../src/model/shows.ts');
+  const record = {
+    ...production(),
+    graphics: [pool('lt', 'Lower third'), pool('clock', 'Clock')],
+    folders: [
+      { id: 'desk', name: 'Desk', mode: 'manual', obsScene: true },
+      { id: 'game', name: 'Game', mode: 'manual', obsScene: true },
+      { id: 'plain', name: 'Plain', mode: 'manual' },
+    ],
+    cues: [cue('d1', 'lt', 'desk'), cue('g1', 'clock', 'game'), cue('x', 'clock', 'plain')],
+  };
+  withStore([record], () => {
+    setCueAlsoInScene('p1', 'd1', 'game', true);
+    // Game's own cue leaves: the scene stays, holding the Desk cue that is also in it.
+    assert.equal(moveCueIntoFolder('p1', 'g1', 'plain').error, null);
+    assert.deepEqual(obsScenesOf(read()).map((s) => [s.id, s.graphics]), [['desk', ['Lower third']], ['game', ['Lower third']]]);
+    // The cue leaves its scene: its further scene goes with the write, and coming back brings none.
+    moveCueIntoFolder('p1', 'd1', 'plain');
+    assert.equal('alsoIn' in read().cues.find((c) => c.id === 'd1'), false);
+    moveCueIntoFolder('p1', 'd1', 'desk');
+    assert.deepEqual(obsScenesOf(read()).find((s) => s.id === 'game').graphics, []);
+  });
 });
