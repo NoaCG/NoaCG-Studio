@@ -558,6 +558,8 @@ test('position: no pair for a full-frame root, another rule that places the root
   none(scaffoldCss('left', 'top').replace('.lt {', '.stage .lt {'), 'no rule for the root itself');
   none(scaffoldCss('left', 'top').replace('  opacity: 0;', '  &.is-wide { left: 40px; }\n  opacity: 0;'), 'a nested rule');
   none(scaffoldCss('left', 'top', '.lt[data-mode="a b"] { top: 0; }\n'), 'an attribute with a space');
+  none(scaffoldCss('left', 'top', ':is(.lt) { left: 300px; }\n'), 'the root inside a functional selector');
+  none(scaffoldCss('left', 'top', ':where(.stage .lt, .x) { top: 0; }\n'), 'and one with a combinator inside');
   none(':root { --a: 1px; }\n.lt { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }\n', 'full frame in percent');
   // These are fine: a rule for another element, or one that names the root but does not place it.
   assert.equal(readPlacement(scaffoldCss('left', 'top', '.lt-text { left: 2px; }\nbody[data-state="on"] .lt { opacity: 1; }\n.lt::before { position: absolute; left: 0; top: 0; }\n.lt .tag, .lt > .bar { top: -20px; }\n.lt:after { left: 0; }\n'), '.lt', HD).length, 2, 'its parts and its pseudo-elements are not the root');
@@ -841,6 +843,15 @@ test('position over the wire: the pair is offered, a move writes one number, und
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).error, /position was changed since/);
   assert.ok((await fs.readFile(cssFile, 'utf8')).includes('right: 96px;'), 'the agent\'s side is kept');
+  // The root renamed since, at the same declaration: the new root is the agent's, undo leaves it.
+  await fs.writeFile(cssFile, CSS);
+  await post('tune', { axis: 'x', value: 96 });
+  await fs.writeFile(cssFile, CSS.replace('left: 80px;', 'left: 96px;').replace(/\.graphic/g, '.renamed'));
+  await fs.writeFile(path.join(dir, 'js', 'template.js'), JS.replace('"root": ".graphic"', '"root": ".renamed"'));
+  const other = await post('tune/undo', {});
+  assert.equal(other.status, 400, 'another root is not this preview\'s to step back');
+  assert.ok((await fs.readFile(cssFile, 'utf8')).includes('left: 96px;'));
+  await fs.writeFile(path.join(dir, 'js', 'template.js'), JS);
   // A centre offset is told as written, so it never reads as an inset.
   await fs.writeFile(cssFile, CSS.replace('left: 80px;', 'left: calc(50% + 0px);'));
   assert.deepEqual(await (await post('tune', { axis: 'x', value: 40 })).json(), { ok: true, name: 'left', from: 'calc(50% + 0px)', to: 'calc(50% + 40px)' });
