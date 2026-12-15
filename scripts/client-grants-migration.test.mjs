@@ -39,7 +39,7 @@ const DML = ['select', 'insert', 'update', 'delete'];
 const policyClaims = () => {
   const claims = [];
   const re =
-    /create\s+policy\s+"[^"]+"\s+on\s+public\.(\w+)\s+(?:as\s+(\w+)\s+)?for\s+(\w+)\s+to\s+([\w\s,]+?)\s*(?:using|with\s+check)\b/gi;
+    /create\s+policy\s+(?:"[^"]+"|\w+)\s+on\s+public\.(\w+)\s+(?:as\s+(\w+)\s+)?for\s+(\w+)\s+to\s+([\w\s,]+?)\s*(?:using|with\s+check)\b/gi;
   let m;
   while ((m = re.exec(corpus))) {
     const [, table, kind, command, roleList] = m;
