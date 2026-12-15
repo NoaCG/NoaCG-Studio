@@ -4,7 +4,7 @@
 // Where points come from: each REVEALED quiz question gives one point to every phone whose vote was
 // its correct option. The correct option and the reveal live only on the question in this record
 // (the quiz step, D3), so the list of answers is made here and sent with each read of the points
-// (migration 0157, `audience_quiz_points`), which counts each closed round once and answers only
+// (migration 0158, `audience_quiz_points`), which counts each closed round once and answers only
 // approved nicknames. A question not yet revealed, or revealed and taken back, sends nothing.
 //
 // Where rows go: fields titled `Name 1`, `Points 1`, `Name 2`, ... (the ranking recipe's titles,

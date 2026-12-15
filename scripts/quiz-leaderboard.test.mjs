@@ -7,7 +7,7 @@
 // is listed; the board is ordered by points with ties sharing a place and cut to the graphic's rows;
 // before the first reveal it has no rows; only an approved nickname ever reaches a row, and a phone
 // whose newest nickname is pending, rejected or anonymous is unnamed; the rehearsal provider answers
-// as migration 0157 does; a press adds the cue and every later follow only rewrites one.
+// as migration 0158 does; a press adds the cue and every later follow only rewrites one.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';

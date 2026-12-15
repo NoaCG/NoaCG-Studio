@@ -89,7 +89,7 @@ interface JoinRow {
       /** 0127; absent from a server that has not run it (then a vote can change, as before). */
       allowChange?: boolean;
     } | null;
-    /** 0157; absent from a server that has not run it (then no nickname field). */
+    /** 0158; absent from a server that has not run it (then no nickname field). */
     nicknames?: boolean;
   };
   brand: AudienceBrand | null;
@@ -213,7 +213,7 @@ function refusalOf(message: string): SubmitResult {
   if (/your vote is already in/.test(message)) return { ok: false, error: VOTE_FINAL };
   // The round's burst cap (0127): a big room voting at once, not this phone's fault.
   if (/too many votes at once/.test(message)) return { ok: false, error: TOO_MANY_VOTES };
-  // A nickname's length (0157): said, so the phone can fix it.
+  // A nickname's length (0158): said, so the phone can fix it.
   if (/nickname is 1 to 24 characters/.test(message)) return { ok: false, error: NICKNAME_REFUSED };
   return { ok: false, error: REFUSED };
 }
@@ -452,7 +452,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
     async quizPoints(answers): Promise<QuizScore[]> {
       if (answers.length === 0) return [];
       const sb = await client();
-      // One jsonb list, never a set of rows (0157), so a big room is never cut at a page.
+      // One jsonb list, never a set of rows (0158), so a big room is never cut at a page.
       const raw = await operator<unknown>(() =>
         sb.rpc('audience_quiz_points', { p_slug: control(), p_answers: answers.map((a) => ({ round: a.roundId, option: a.option })) }),
       );

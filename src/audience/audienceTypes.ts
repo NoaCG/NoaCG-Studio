@@ -170,14 +170,14 @@ export interface AudienceState {
   nicknames?: boolean;
 }
 
-/** The source a phone's nickname carries in Messages (migration 0157): only the nickname door sets
+/** The source a phone's nickname carries in Messages (migration 0158): only the nickname door sets
  *  it, so an import or a paste can never pass for one. */
 export const NICKNAME_SOURCE = 'Nickname';
 
-/** The longest nickname, in characters (0157). */
+/** The longest nickname, in characters (0158). */
 export const NICKNAME_MAX = 24;
 
-/** A nickname as 0157 stores it, trimmed, or null when it is empty or longer than NICKNAME_MAX. */
+/** A nickname as 0158 stores it, trimmed, or null when it is empty or longer than NICKNAME_MAX. */
 export function cleanNickname(name: string): string | null {
   const clean = name.trim();
   return clean && Array.from(clean).length <= NICKNAME_MAX ? clean : null;
@@ -359,7 +359,7 @@ export interface AudienceBackend {
   chatVotes?(roundId: string, votes: ChatVote[]): Promise<ChatVoteOutcome>;
   /** Let phones give a nickname from now on (AC-8). Throws when it was not saved. */
   askNicknames?(): Promise<void>;
-  /** The approved nicknames' points over `answers`, the revealed quiz questions (0157): each closed
+  /** The approved nicknames' points over `answers`, the revealed quiz questions (0158): each closed
    *  round counts once, a phone's newest nickname decides, and nothing else leaves the provider. */
   quizPoints(answers: QuizAnswer[]): Promise<QuizScore[]>;
 }
@@ -425,7 +425,7 @@ export function clampProvenance(item: Pick<CandidateInput, 'externalId' | 'sourc
     return t ? t : null;
   };
   const source = one(item.source, 60);
-  // Only a phone's own nickname carries that source (0157's guard clears it on anything else).
+  // Only a phone's own nickname carries that source (0158's guard clears it on anything else).
   return { externalId: one(item.externalId, 200), source: source?.toLowerCase() === NICKNAME_SOURCE.toLowerCase() ? null : source, reference: one(item.reference, 200) };
 }
 
