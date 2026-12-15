@@ -1,0 +1,135 @@
+// THE ACCOUNT PROFILE: what the user's agent reads before it makes anything
+// (docs/work-specs/account-style-profile/spec.md, D2; #3435).
+//
+// One small record per account, beside the brands rather than inside one: the WORKING MODE the
+// agent uses (the three ways of working in docs/work-specs/agent-polished-default/spec.md), the
+// DEFAULT BRAND for new graphics, and the FAVOURITE graphics, each with an optional one-line note.
+// Nothing else goes in it. The brands themselves stay saved looks (model/packets.ts); a brand's
+// own notes are its tone.
+//
+// It lives in localStorage under this account's key and syncs as a per-account SINGLETON
+// (backend/storage.ts), so it is the same in every browser the person signs in to and the server
+// can hand it to their agent.
+//
+// IT MERGES, FIELD BY FIELD. A singleton gets no "(conflicted copy)", and a whole-record
+// last-write-wins would let one browser's write erase another's: a new browser that picks a
+// working mode before its first pull would push a profile with no favourites over the account's.
+// So every field carries the time it was last set, a removed favourite stays as a dated
+// tombstone, and two versions merge with the newer value winning PER FIELD and PER FAVOURITE
+// (`mergeProfiles`, which the local provider applies to every pulled version, backend/storage.ts). Nothing is lost except
+// an older value of the same field.
+
+import { accountKey } from './accountScope';
+import { EPOCH, FAVOURITE_NOTE_MAX, favouritesOf, isRecord, newId, normalizeProfile, type AccountProfile, type Favourite, type WorkingMode } from './accountProfileShape';
+
+export * from './accountProfileShape';
+
+const PROFILE_KEY = 'spx-gfx-profile';
+/** The old per-browser default-brand pointer (model/brand.ts). Read here, not imported, because
+ *  brand.ts reads this module. */
+const LEGACY_DEFAULT_BRAND_KEY = 'spx-gfx-default-brand';
+
+function notifyDataChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+}
+
+function readRaw(): unknown {
+  try {
+    const raw = localStorage.getItem(accountKey(PROFILE_KEY));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This account's profile, or null when nothing has ever been set. Never writes. */
+export function loadProfile(): AccountProfile | null {
+  return normalizeProfile(readRaw());
+}
+
+/** A stored record of a version this build does not know is left alone, read-only
+ *  (`root/version-every-persisted-format-ship-breaking`), never replaced by a new one. */
+function storedIsNewer(): boolean {
+  const raw = readRaw();
+  return isRecord(raw) && raw.version !== 1;
+}
+
+/** Write the whole record as it is (the sync seam's put: the version it carries is kept). */
+export function saveProfileRecord(profile: AccountProfile): void {
+  if (storedIsNewer()) return;
+  try {
+    localStorage.setItem(accountKey(PROFILE_KEY), JSON.stringify(profile));
+    notifyDataChanged();
+  } catch {
+    // Storage full or unavailable: the change just will not persist. Non-fatal, as for the brand.
+  }
+}
+
+/** The sync seam's remove. */
+export function clearProfile(): void {
+  try {
+    localStorage.removeItem(accountKey(PROFILE_KEY));
+    notifyDataChanged();
+  } catch {
+    // Non-fatal.
+  }
+}
+
+/** A profile's first version. A default brand this browser chose before the profile existed is
+ *  carried into it, dated as old as can be, so the account and the agent learn it while any
+ *  choice made since, anywhere, still wins the merge. */
+function firstProfile(): AccountProfile {
+  const profile: AccountProfile = { version: 1, id: newId(), favourites: [], updatedAt: EPOCH };
+  try {
+    const legacy = localStorage.getItem(accountKey(LEGACY_DEFAULT_BRAND_KEY));
+    if (legacy) {
+      profile.defaultBrandId = legacy;
+      profile.defaultBrandAt = EPOCH;
+    }
+  } catch {
+    // Unavailable storage: start empty.
+  }
+  return profile;
+}
+
+/** Change the profile: `change` gets a copy of the current one (or a first one) and stamps what it
+ *  sets with `now`; the record is written whole. Returns what was written, or null when the
+ *  stored record is from a newer build and so is not written over. */
+function updateProfile(change: (profile: AccountProfile, now: string) => AccountProfile): AccountProfile | null {
+  if (storedIsNewer()) return null;
+  const current = loadProfile() ?? firstProfile();
+  const now = new Date().toISOString();
+  const next = { ...change({ ...current, favourites: [...current.favourites] }, now), updatedAt: now };
+  saveProfileRecord(next);
+  return next;
+}
+
+export function setWorkingMode(mode: WorkingMode): void {
+  updateProfile((p, now) => ({ ...p, mode, modeAt: now }));
+}
+
+/** The default brand, written to the profile. False when the stored profile is a newer build's. */
+export function setProfileDefaultBrand(lookId: string | null): boolean {
+  return updateProfile((p, now) => ({ ...p, defaultBrandId: lookId, defaultBrandAt: now })) !== null;
+}
+
+export function favouriteOf(profile: AccountProfile | null, graphicId: string): Favourite | null {
+  return favouritesOf(profile).find((f) => f.graphicId === graphicId) ?? null;
+}
+
+/** Star a graphic, or change its note when it is already starred. */
+export function setFavourite(graphicId: string, note = ''): void {
+  const clean = note.replace(/\s+/g, ' ').trim().slice(0, FAVOURITE_NOTE_MAX);
+  updateProfile((p, now) => ({
+    ...p,
+    favourites: [...p.favourites.filter((f) => f.graphicId !== graphicId), { graphicId, note: clean, at: now }],
+  }));
+}
+
+export function removeFavourite(graphicId: string): void {
+  if (!favouriteOf(loadProfile(), graphicId)) return;
+  updateProfile((p, now) => ({
+    ...p,
+    favourites: [...p.favourites.filter((f) => f.graphicId !== graphicId), { graphicId, note: '', at: now, removed: true }],
+  }));
+}

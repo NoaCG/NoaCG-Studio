@@ -29,6 +29,7 @@ import type { CustomFont, StyleTag } from './fonts';
 import type { AssetFile } from './types';
 import { registerAppFont } from './fonts';
 import { accountKey } from './accountScope';
+import { loadProfile, setProfileDefaultBrand } from './accountProfile';
 
 export interface ProjectBrand {
   /** The style family of the graphic this look came from (used to sort its siblings first). */
@@ -130,8 +131,14 @@ function notifyDataChanged(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
 }
 
-/** Which saved look is the default for new graphics, or null when none has been chosen. */
+/** Which saved look is the default for new graphics, or null when none has been chosen.
+ *
+ *  The answer lives in the ACCOUNT PROFILE (model/accountProfile.ts), so every browser the person
+ *  signs in to, and their agent, agree on it. A profile that has never been told falls back to
+ *  the old per-browser pointer, so a default chosen before the profile existed still answers. */
 export function getDefaultBrandId(): string | null {
+  const fromProfile = loadProfile()?.defaultBrandId;
+  if (fromProfile !== undefined) return fromProfile;
   try {
     return localStorage.getItem(accountKey(DEFAULT_BRAND_KEY));
   } catch {
@@ -139,15 +146,16 @@ export function getDefaultBrandId(): string | null {
   }
 }
 
-/** Point "new graphics" at a saved look (or at nothing, with null). */
+/** Point "new graphics" at a saved look (or at nothing, with null). Written to the account
+ *  profile; the old per-browser pointer is retired as soon as the profile holds the answer. */
 export function setDefaultBrand(lookId: string | null): void {
+  if (!setProfileDefaultBrand(lookId)) return;
   try {
-    if (lookId) localStorage.setItem(accountKey(DEFAULT_BRAND_KEY), lookId);
-    else localStorage.removeItem(accountKey(DEFAULT_BRAND_KEY));
-    notifyDataChanged();
+    localStorage.removeItem(accountKey(DEFAULT_BRAND_KEY));
   } catch {
-    // Storage full or unavailable — the pointer just won't persist. Non-fatal.
+    // Unavailable storage: the profile already answers first.
   }
+  notifyDataChanged();
 }
 
 /** Forget which brand is the default (the star goes out; no brand is deleted). */

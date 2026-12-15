@@ -13,7 +13,9 @@ import { commitDurableWrites } from '../../model/durableStore';
 import GraphicThumb from './GraphicThumb';
 import ProductionPicker from './ProductionPicker';
 import RowMenu, { type RowMenuItem } from './RowMenu';
-import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconTrash, IconTv } from '../icons';
+import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv } from '../icons';
+import { FAVOURITE_NOTE_MAX, favouriteOf, removeFavourite, setFavourite } from '../../model/accountProfile';
+import { useAccountProfile } from '../profile/useAccountProfile';
 
 /** A saved graphic's thumbnail shows the data an operator last selected, when there is one.
  *  Exported because the dashboard's shelf renders the same graphic and must show it the same
@@ -112,6 +114,16 @@ export default function GraphicRow({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(g.name);
   const [deleteArmed, setDeleteArmed] = useState(false);
+  // FAVOURITE (docs/work-specs/account-style-profile/spec.md AC-1): a star in the account profile
+  // with an optional one-line note the user's agent reads beside it. Starring opens the note.
+  const favourite = favouriteOf(useAccountProfile().profile, g.id);
+  const [noting, setNoting] = useState(false);
+  const [note, setNote] = useState('');
+  const openNote = () => { setNote(favourite?.note ?? ''); setNoting(true); };
+  const commitNote = () => {
+    setNoting(false);
+    setFavourite(g.id, note);
+  };
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (deleteTimer.current) clearTimeout(deleteTimer.current); }, []);
 
@@ -189,6 +201,9 @@ export default function GraphicRow({
         }),
       testid: 'export-graphic',
     },
+    favourite
+      ? { label: 'Remove from favourites', icon: <IconStar />, onClick: () => removeFavourite(g.id), testid: 'unfavourite-graphic' }
+      : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); openNote(); }, testid: 'favourite-graphic' },
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
     {
@@ -284,6 +299,34 @@ export default function GraphicRow({
           >
             <strong>{g.name}</strong>
           </button>
+        )}
+        {favourite && !noting && (
+          <button
+            className="lib-fav"
+            onClick={openNote}
+            title={favourite.note ? `Favourite: ${favourite.note}` : 'Favourite. Add a note for your agent'}
+            aria-label={`Favourite note for ${g.name}`}
+            data-testid="favourite-star"
+          >
+            <IconStar filled size={14} />
+          </button>
+        )}
+        {noting && (
+          <input
+            autoFocus
+            className="lib-fav-note"
+            value={note}
+            maxLength={FAVOURITE_NOTE_MAX}
+            placeholder="Note for your agent"
+            aria-label={`Favourite note for ${g.name}`}
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={commitNote}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitNote();
+              if (e.key === 'Escape') setNoting(false);
+            }}
+            data-testid="favourite-note"
+          />
         )}
         {/* On a CARD the type and date ride under the name; the table gives each its own
             column, so repeating them here would print every value twice. */}
