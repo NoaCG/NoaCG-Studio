@@ -1,4 +1,4 @@
-// lt16 "Frost Handle" — the GLASS social handle, the small sibling of lt08/lt15: a compact
+// lt16 "Glass Handle" — the GLASS social handle, the small sibling of lt08/lt15: a compact
 // frosted strip that parks bottom-right for a segment, holding a handle over its platform.
 // Sized to persist quietly, not to announce itself. Its accent is a small dot (glass geometry)
 // standing before the handle — a real element, so the social-handle graphic type can address it.
@@ -10,7 +10,7 @@ export const lt16: TemplateVariant = defineVariant(
   {
     id: 'lt16',
     category: 'lower-third',
-    name: 'Frost Handle',
+    name: 'Glass Handle',
     styleTag: 'glass',
     description: 'A compact frosted social strip: a handle over its platform, led by an accent dot.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const lt16: TemplateVariant = defineVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Frost Handle',
+    name: 'Glass Handle',
     description:
       'A compact glass social strip in the lt08 family: a translucent blurred tile with a ' +
       'small accent dot before the handle and the platform as a soft caps label beneath. ' +
@@ -33,7 +33,7 @@ export const lt16: TemplateVariant = defineVariant(
     uicolor: '3',
   },
   (o) => ({
-    html: `    <!-- Frost Handle: a compact frosted strip — [accent dot] handle over platform. -->
+    html: `    <!-- Glass Handle: a compact frosted strip — [accent dot] handle over platform. -->
     <div class="lower-third-accent"></div>
     <div class="lower-third-box">
 ${lineMasks(o)}

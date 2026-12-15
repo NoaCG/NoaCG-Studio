@@ -50,10 +50,10 @@ const read = (over = {}) =>
   describeReadiness({ presence: 'joined', peers: [output()], expected: [], published: V12, fallback: FALLBACK, now: NOW, ...over });
 
 test('an output counts its graphics as they finish, and names what fails', () => {
-  const graphics = ['Strap', 'Frost Quiz', 'Bug', 'Clock'];
+  const graphics = ['Strap', 'Glass Quiz', 'Bug', 'Clock'];
   const checks = new Map([
     ['Strap', ok],
-    ['Frost Quiz', { ...ok, error: 'SyntaxError: Unexpected token ?' }],
+    ['Glass Quiz', { ...ok, error: 'SyntaxError: Unexpected token ?' }],
   ]);
   const preparing = outputReadiness({ graphics, checks, version: V12 });
   assert.equal(preparing.n, 2);
@@ -66,10 +66,10 @@ test('an output counts its graphics as they finish, and names what fails', () =>
   assert.equal(done.n, 4);
   assert.deepEqual(
     done.is.map((i) => `${i.k}:${i.g ?? ''}:${i.d ?? ''}`),
-    ['script:Frost Quiz:SyntaxError: Unexpected token ?', 'silent:Clock:', 'font:Bug:Manrope', 'image:Bug:logo.png', 'sync::'],
+    ['script:Glass Quiz:SyntaxError: Unexpected token ?', 'silent:Clock:', 'font:Bug:Manrope', 'image:Bug:logo.png', 'sync::'],
     'script errors first, a typeface named once, then images, then sync',
   );
-  assert.equal(outputStateWords(done), 'Not ready: Frost Quiz (script error), Clock (did not answer) (v12)');
+  assert.equal(outputStateWords(done), 'Not ready: Glass Quiz (script error), Clock (did not answer) (v12)');
 });
 
 test('a font the stage released a graphic without counts only while it is still missing', () => {
@@ -100,20 +100,20 @@ test('the operator reads the plan’s words for every state', () => {
   assert.equal(ready.summary.tone, 'ok');
   assert.equal(ready.outputs[0].state, 'Ready for playout');
 
-  const broken = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'script', g: 'Frost Quiz', d: 'boom' }] } })] });
-  assert.equal(broken.summary.label, '▲ Not ready: Frost Quiz (script error)');
+  const broken = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'script', g: 'Glass Quiz', d: 'boom' }] } })] });
+  assert.equal(broken.summary.label, '▲ Not ready: Glass Quiz (script error)');
   assert.equal(broken.summary.tone, 'warn');
   // The production page's status reads these, never the label's words.
-  assert.equal(broken.outputs[0].broken, 'Not ready: Frost Quiz', 'marked for the production page, which reads it red');
-  assert.deepEqual(broken.summary.broken, { line: 'Not ready: Frost Quiz (script error)', short: 'Not ready: Frost Quiz' });
-  assert.equal(broken.summary.lead, 'Not ready: Frost Quiz (script error)');
+  assert.equal(broken.outputs[0].broken, 'Not ready: Glass Quiz', 'marked for the production page, which reads it red');
+  assert.deepEqual(broken.summary.broken, { line: 'Not ready: Glass Quiz (script error)', short: 'Not ready: Glass Quiz' });
+  assert.equal(broken.summary.lead, 'Not ready: Glass Quiz (script error)');
   assert.equal(ready.outputs[0].broken, undefined);
   assert.equal(ready.summary.broken, null);
   assert.equal(ready.summary.lead, 'Ready for playout · 1 of 1 output');
   const loading = read({ peers: [output({ ready: { n: 18, of: 24, v: V12, is: [] } })] });
   assert.deepEqual([loading.summary.lead, loading.summary.preparing], ['Preparing 18 of 24', true]);
   assert.equal(ready.summary.preparing, false);
-  assert.match(broken.outputs[0].detail[0], /Frost Quiz threw an error while loading: boom/);
+  assert.match(broken.outputs[0].detail[0], /Glass Quiz threw an error while loading: boom/);
 
   const font = read({ peers: [output({ ready: { n: 4, of: 4, v: V12, is: [{ k: 'font', g: 'Strap', d: 'Manrope' }] } })] });
   assert.equal(font.summary.label, '▲ Using a fallback font for Manrope');
@@ -261,12 +261,12 @@ test('a newer version being prepared reads as the plan words it', () => {
   // Preparing a version that is no longer the published one is just behind.
   assert.equal(read({ published: { n: 14, h: 'cccc' }, peers: chg({ s: 'preparing' }) }).summary.label, '▲ Behind: showing v12');
   // A change that failed names its graphic, from any output: the graphic keeps the frame it has.
-  const failed = read({ published: V13, peers: chg({ s: 'failed', is: [{ k: 'script', g: 'Frost Quiz' }] }) });
-  assert.equal(failed.summary.label, '▲ Change failed: Frost Quiz (script error)');
-  assert.equal(failed.summary.lead, 'Change failed: Frost Quiz (script error)');
+  const failed = read({ published: V13, peers: chg({ s: 'failed', is: [{ k: 'script', g: 'Glass Quiz' }] }) });
+  assert.equal(failed.summary.label, '▲ Change failed: Glass Quiz (script error)');
+  assert.equal(failed.summary.lead, 'Change failed: Glass Quiz (script error)');
   // …and the status reads it red, as a graphic that cannot play (playout-workflow-simplification D5).
-  assert.deepEqual(failed.summary.broken, { line: 'Change failed: Frost Quiz (script error)', short: 'Change failed: Frost Quiz' });
-  assert.match(failed.outputs[0].detail.join(' '), /Frost Quiz: v13 script error. It keeps playing its previous version here/);
+  assert.deepEqual(failed.summary.broken, { line: 'Change failed: Glass Quiz (script error)', short: 'Change failed: Glass Quiz' });
+  assert.match(failed.outputs[0].detail.join(' '), /Glass Quiz: v13 script error. It keeps playing its previous version here/);
   // An output that reloads whole (built before per-graphic replacement) waits for everything.
   const waiting = read({ published: V13, peers: chg({ s: 'waiting', n: 1, air: 2 }) });
   assert.equal(waiting.summary.label, '▲ Behind: showing v12');

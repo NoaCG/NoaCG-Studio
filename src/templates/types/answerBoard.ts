@@ -261,7 +261,7 @@ export const twoAnswerBoardType: GraphicType = {
     },
     {
       id: 'qz07',
-      name: 'Frost Split',
+      name: 'Glass Split',
       description: 'A frosted board for two answers: the question over two equal glass answer blocks.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -310,7 +310,7 @@ export const threeAnswerBoardType: GraphicType = {
   designs: [
     {
       id: 'qz09',
-      name: 'Volt Triple',
+      name: 'Sport Triple',
       description: 'A leaning sport board for three answers: tall lettered rows under the question.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -328,7 +328,7 @@ export const threeAnswerBoardType: GraphicType = {
     },
     {
       id: 'qz11',
-      name: 'Frost Triple',
+      name: 'Glass Triple',
       description: 'A frosted board for three answers: the question over three tall glass answer chips.',
       styleTag: 'glass',
       palette: paletteById('frost'),

@@ -18,7 +18,7 @@ export const GAME_TIMERS: TemplateVariant[] = [
   gt03, // game-show countdown #3 — the playful badge clock (kids' show, exuberant)
   gt04, // game-show countdown #4 — the composed stage-ring clock (kids' show, controlled)
   gt05, // House Countdown — noacg, amber bar + void panel (sibling lt11 House Strap)
-  gt06, // Frost Countdown — glass, frosted card + accent-ringed clock pill (sibling lt08 / ss03)
+  gt06, // Glass Countdown — glass, frosted card + accent-ringed clock pill (sibling lt08 / ss03)
   gt07, // Sticker Clock - paper label, ink title strip, heavy clock (sibling lt68)
   gt08, // Showtime Clock - marquee pill, clock in a ringed well (sibling lt69)
   gt09, // Arcade Clock - pixel-cornered neon panel, glowing clock (sibling lt70)

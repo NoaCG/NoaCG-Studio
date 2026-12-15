@@ -166,7 +166,7 @@ export const socialBugType: GraphicType = {
       // AUTHORED WITHOUT A MARK. The type permits one and the strap chassis would place it
       // beside the words; nobody has drawn it into this compact strip yet.
       logo: 'none',
-      name: 'Frost Handle',
+      name: 'Glass Handle',
       description: 'A compact frosted social strip: a handle over its platform, led by an accent dot.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -180,7 +180,7 @@ export const socialBugType: GraphicType = {
       // AUTHORED WITHOUT A MARK. The type permits one and the strap chassis would place it
       // beside the words; nobody has drawn it into this compact strip yet.
       logo: 'none',
-      name: 'Volt Handle',
+      name: 'Sport Handle',
       description: 'A compact sport strip with an accent edge — a handle in heavy caps over its platform.',
       styleTag: 'sport',
       palette: paletteById('volt'),

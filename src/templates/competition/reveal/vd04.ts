@@ -1,4 +1,4 @@
-// vd04 "Frost Verdict" - the glass ruling card, sibling of lt08 Frosted Card. The prompt and
+// vd04 "Glass Verdict" - the glass ruling card, sibling of lt08 Frosted Card. The prompt and
 // ruling share a frosted panel; the verdict mark sits in a rounded glass medallion and the
 // result colours its accent ring. The type's one judged state and verdict field do not change.
 
@@ -17,7 +17,7 @@ export const vd04: TemplateVariant = defineRevealVariant(
   {
     id: 'vd04',
     category: 'reveal',
-    name: 'Frost Verdict',
+    name: 'Glass Verdict',
     styleTag: 'glass',
     description: 'A frosted ruling card with the verdict held in a softly-ringed medallion.',
     maxLines: 3,
@@ -33,7 +33,7 @@ export const vd04: TemplateVariant = defineRevealVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Verdict',
+    name: 'Glass Verdict',
     description:
       'The glass ruling card: a cool stage, the prompt on a frosted panel, and the verdict ' +
       'inside a rounded medallion whose ring takes the ruling colour.',

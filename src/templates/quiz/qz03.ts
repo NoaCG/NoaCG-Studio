@@ -1,4 +1,4 @@
-// qz03 "Frost Quiz" — the GLASS quiz card, sibling of lt08 "Frosted Card" / card09 "Frost
+// qz03 "Glass Quiz" — the GLASS quiz card, sibling of lt08 "Frosted Card" / card09 "Frost
 // Title". A translucent frosted panel with the question in the family's heavier weight and
 // four answer rows, each a softly-rounded glass chip led by an accent letter block. On
 // Continue the correct row floods accent while the others fade; a pick shows as an accent ring,
@@ -11,7 +11,7 @@ export const qz03: TemplateVariant = defineQuizVariant(
   {
     id: 'qz03',
     category: 'quiz',
-    name: 'Frost Quiz',
+    name: 'Glass Quiz',
     styleTag: 'glass',
     description: 'A frosted quiz card with softly-rounded answer chips led by accent letter blocks.',
     maxLines: 1,
@@ -23,9 +23,9 @@ export const qz03: TemplateVariant = defineQuizVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Quiz',
+    name: 'Glass Quiz',
     description:
-      'The glass quiz card, sibling of lt08 Frosted Card and card09 Frost Title: a translucent ' +
+      'The glass quiz card, sibling of lt08 Frosted Card and card09 Glass Title: a translucent ' +
       'frosted panel with the question above four answer rows, each a softly-rounded glass chip ' +
       'led by an accent letter block. On Continue the correct row floods accent while the ' +
       'others fade.',
@@ -34,7 +34,7 @@ export const qz03: TemplateVariant = defineQuizVariant(
   (o) => ({
     // Structure: the frosted card (.quiz-box) holds the masked question and the four rows. Each
     // row carries quiz-option (shared look) and quiz-option-N (its staggered-entrance identity).
-    html: `    <!-- Frost Quiz: frosted card — question on top, four glass answer rows below. -->
+    html: `    <!-- Glass Quiz: frosted card — question on top, four glass answer rows below. -->
     <div class="quiz-box">
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="quiz-mask"><span id="f0">${o.lines[0]?.sample || 'Which planet is known as the Red Planet?'}</span></div>

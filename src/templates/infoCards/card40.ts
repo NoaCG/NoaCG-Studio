@@ -1,4 +1,4 @@
-// card40 "Volt Offer" — the SPORT offer card, sibling of lt05 "Angle Slab" / card02 "Slab Card"
+// card40 "Sport Offer" — the SPORT offer card, sibling of lt05 "Angle Slab" / card02 "Slab Card"
 // / card08 "Slab Title". Same sport DNA: a near-black slab painted at the family -8° lean on
 // ::before (a layer no preset ever flattens), a chunky accent edge fused to the leaning side.
 //
@@ -17,7 +17,7 @@ export const card40: TemplateVariant = defineCardVariant(
   {
     id: 'card40',
     category: 'info-card',
-    name: 'Volt Offer',
+    name: 'Sport Offer',
     styleTag: 'sport',
     description: 'A flash-offer slab: a huge discount claim over its terms, promo code, and deadline.',
     maxLines: 5,
@@ -35,7 +35,7 @@ export const card40: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Offer',
+    name: 'Sport Offer',
     description:
       'A forward-leaning sport slab with a chunky accent edge: a small accent kicker over one ' +
       'enormous discount claim, the terms line under it, then a solid promo-code chip and a ' +
@@ -44,7 +44,7 @@ export const card40: TemplateVariant = defineCardVariant(
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Offer: [accent edge] | [leaning slab: kicker / claim / terms / code + deadline]. -->
+    html: `    <!-- Sport Offer: [accent edge] | [leaning slab: kicker / claim / terms / code + deadline]. -->
     <div class="info-card-accent"></div>
     <div class="info-card-box">
 ${maskLines([

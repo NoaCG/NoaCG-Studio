@@ -1,4 +1,4 @@
-// sb07 "Frost Scorebug" — the glass compact scorebug, sibling of sb04 "Frost Score" and
+// sb07 "Glass Scorebug" — the glass compact scorebug, sibling of sb04 "Glass Score" and
 // lt08 "Frosted Card". A single frosted pill: the two clubs' colours as soft dots, the score
 // pair in the middle around a hairline divider, and the period and clock riding the right end.
 //
@@ -16,7 +16,7 @@ export const sb07: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb07',
     category: 'scoreboard',
-    name: 'Frost Scorebug',
+    name: 'Glass Scorebug',
     styleTag: 'glass',
     description: 'A frosted scorebug pill: soft colour dots, a centred score pair, period and clock.',
     maxLines: 1,
@@ -28,9 +28,9 @@ export const sb07: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'top-center',
   },
   {
-    name: 'Frost Scorebug',
+    name: 'Glass Scorebug',
     description:
-      'The glass compact scorebug, sibling of sb04 Frost Score and lt08 Frosted Card: one ' +
+      'The glass compact scorebug, sibling of sb04 Glass Score and lt08 Frosted Card: one ' +
       'frosted pill holding two club colour dots, the team names against a centred score pair, ' +
       'and a hairline-separated clock end carrying the period and the running time. Drawn for ' +
       'handball and the indoor sports — the clock counts down and the pill glows when a period ends.',
@@ -38,7 +38,7 @@ export const sb07: TemplateVariant = defineScoreboardVariant(
   },
   () => ({
     // Structure: one pill — [dot Sweden 24] [ : ] [26 Denmark dot] [hairline] [2H / 8:12].
-    html: `    <!-- Frost Scorebug: one frosted pill — two teams around a centred score pair, then the clock. -->
+    html: `    <!-- Glass Scorebug: one frosted pill — two teams around a centred score pair, then the clock. -->
     <div class="scoreboard-box">
       <!-- The accent bar — a soft glass edge that doubles as the flag marker. -->
       <div class="scoreboard-accent"></div>

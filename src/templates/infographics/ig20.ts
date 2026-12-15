@@ -1,4 +1,4 @@
-// ig20 "Volt Recap" — the SPORT recap board: half-time notes by unit — defence, midfield,
+// ig20 "Sport Recap" — the SPORT recap board: half-time notes by unit — defence, midfield,
 // attack. A flat slab under a chunky accent rail, heavy condensed caps, one "unit | note" per
 // line. The board a studio walks through while the teams are in the dressing room.
 
@@ -13,7 +13,7 @@ export const ig20: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig20',
     category: 'infographic',
-    name: 'Volt Recap',
+    name: 'Sport Recap',
     styleTag: 'sport',
     description: 'A sport half-time board — one "unit | note" per line, in heavy caps.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const ig20: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Recap',
+    name: 'Sport Recap',
     description:
       'The sport recap board: a flat near-black slab under a chunky accent rail, a tracked-caps ' +
       'heading, and notes as an accent unit column against the instruction. For half-time ' +

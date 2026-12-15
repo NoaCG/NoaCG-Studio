@@ -1,6 +1,6 @@
 // ss20 "Marquee Card" - the coming-up slate for an event with a PROGRAMME: a summit, a
 // conference day, a festival stage, a school open evening. Glass family, sibling of ss03
-// "Frost Hold" and lt08 "Frosted Card", and deliberately a different card from ss03 rather
+// "Glass Hold" and lt08 "Frosted Card", and deliberately a different card from ss03 rather
 // than a re-skin of it.
 //
 // THE COMPOSITION is a LAYERED BADGE, not a panel with text on it. Four pieces are stacked and

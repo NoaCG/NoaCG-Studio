@@ -335,7 +335,7 @@ Eight of the gaps below now ship, as eight types and two new categories (25 desi
 kept the rule the first twelve were built on — *persist a machine only when the derived one is
 wrong* — so only the transition declares one.
 
-- **Goal / progress bar** → the **goal-meter** type (`ig22` House Goal, `ig23` Frost Goal).
+- **Goal / progress bar** → the **goal-meter** type (`ig22` House Goal, `ig23` Glass Goal).
   Two numbers and everything else derived: the share, the grouped figures, the caption. The
   bar and the ring are one type because they differ only in where the derived share is drawn.
   A second measured builder (`infographicGoalRing`) and its `goal-ring` preset exist because a
@@ -376,7 +376,7 @@ wrong* — so only the transition declares one.
   ticker type is the one that cycles and it earns it with a real machine, a timer armed at the
   end of a finite entrance, and a pause/resume an operator can reach. A CSS keyframe loop
   swapping slot opacity would be none of those.
-- **Location / travel cards** → `card46` Frost Location and `card47` Volt Location
+- **Location / travel cards** → `card46` Glass Location and `card47` Sport Location
   (hand-written). The pin is a DRAWN MARKER: there is no map surface, no tiles and no
   projection anywhere in the product, so nothing here plots a coordinate — the picture is an
   image field the operator chooses and the coordinates are text they type.

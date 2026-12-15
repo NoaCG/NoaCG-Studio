@@ -1,7 +1,7 @@
 // card11 "Keynote Title" — the GLASS keynote opener. A frosted panel with a short rounded
 // accent stroke above the kicker, the talk's title set large and light, and the speaker line
 // under it. Built for the moment the room goes dark and the keynote begins, and calm enough to
-// sit over a slowly moving stage shot. Sibling of lt08 "Frosted Card" and card09 "Frost Title".
+// sit over a slowly moving stage shot. Sibling of lt08 "Frosted Card" and card09 "Glass Title".
 
 import { type TemplateVariant } from '../../model/wizard';
 import { CARD11_SAMPLES, TITLE_CARD_FIELDS } from '../pack4/content';

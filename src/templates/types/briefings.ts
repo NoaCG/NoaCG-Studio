@@ -131,7 +131,7 @@ export const nowNextType: GraphicType = {
     },
     {
       id: 'card19',
-      name: 'Frost Now Next',
+      name: 'Glass Now Next',
       description: 'A frosted now-playing card: the track and artist, then what is coming up.',
       styleTag: 'glass',
       palette: FROST.palette,
@@ -143,7 +143,7 @@ export const nowNextType: GraphicType = {
     },
     {
       id: 'card20',
-      name: 'Volt Now Next',
+      name: 'Sport Now Next',
       description: 'A sport slab: the event on now with its detail, then the next one up.',
       styleTag: 'sport',
       palette: VOLT.palette,
@@ -232,7 +232,7 @@ export const headlineCardType: GraphicType = {
     },
     {
       id: 'card23',
-      name: 'Frost Headline',
+      name: 'Glass Headline',
       description: 'A frosted announcement card: the news, the detail, and where to act on it.',
       styleTag: 'glass',
       palette: FROST.palette,
@@ -244,7 +244,7 @@ export const headlineCardType: GraphicType = {
     },
     {
       id: 'card24',
-      name: 'Volt Headline',
+      name: 'Sport Headline',
       description: 'A sport report card: a caps headline over the match report and its source.',
       styleTag: 'sport',
       palette: VOLT.palette,
@@ -341,7 +341,7 @@ export const processStepsType: GraphicType = {
     },
     {
       id: 'card27',
-      name: 'Frost Checklist',
+      name: 'Glass Checklist',
       description: 'A frosted checklist: drawn tick boxes, one item revealed per Continue.',
       styleTag: 'glass',
       palette: FROST.palette,
@@ -353,7 +353,7 @@ export const processStepsType: GraphicType = {
     },
     {
       id: 'card28',
-      name: 'Volt Process',
+      name: 'Sport Process',
       description: 'A sport runsheet: accent-chip numbers, heavy caps steps, one per Continue.',
       styleTag: 'sport',
       palette: VOLT.palette,
@@ -486,7 +486,7 @@ export const noticeCardType: GraphicType = {
     },
     {
       id: 'card31',
-      name: 'Frost Advisory',
+      name: 'Glass Advisory',
       description: 'A frosted venue advisory: the policy, the detail, and what the audience should do.',
       styleTag: 'glass',
       palette: FROST.palette,

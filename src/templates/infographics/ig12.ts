@@ -1,4 +1,4 @@
-// ig12 "Volt Poll" — the SPORT poll board, sibling of lt06 "Split Bar" / card02 "Slab Card".
+// ig12 "Sport Poll" — the SPORT poll board, sibling of lt06 "Split Bar" / card02 "Slab Card".
 // A solid dark slab holding a horizontal bar chart: a heavy accent caps heading, then
 // label/value rows with square-cut accent fills that grow to each value. Same bars rebuild as
 // ig02 (dataRuntimes.ts), in the sport skin — zero radius throughout.
@@ -13,7 +13,7 @@ export const ig12: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig12',
     category: 'infographic',
-    name: 'Volt Poll',
+    name: 'Sport Poll',
     styleTag: 'sport',
     description: 'A solid sport slab bar chart: heavy caps labels with square-cut accent fills.',
     maxLines: 2,
@@ -28,7 +28,7 @@ export const ig12: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Poll',
+    name: 'Sport Poll',
     description:
       'The sport poll board, sibling of lt06 Split Bar and card02 Slab Card: a solid dark slab ' +
       'with a heavy accent caps heading and label/value rows whose square-cut accent fills grow ' +
@@ -46,7 +46,7 @@ export const ig12: TemplateVariant = defineInfographicVariant(
       // stops re-sizing itself between one piece of content and the next.
 
       stageWidth: 560,
-      html: `    <!-- Volt Poll: solid slab — heavy caps heading on top, the bar rows below. -->
+      html: `    <!-- Sport Poll: solid slab — heavy caps heading on top, the bar rows below. -->
     <div class="infographic-box">
       <!-- Heading — the slab's heavy accent caps kicker (SPX writes field f1 here). -->
       <div class="infographic-heading" id="f1">${headingText}</div>

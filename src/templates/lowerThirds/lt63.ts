@@ -1,4 +1,4 @@
-// lt63 "Broadsheet Band" - the full-width news band: a paper-white bar that reaches both frame
+// lt63 "Print Band" - the full-width news band: a paper-white bar that reaches both frame
 // edges, with the name and its role set on ONE row behind a printed rule.
 //
 // The absence this answers is docs/CATALOG_WORK_QUEUE.md §1: 99 of the 103 lower thirds render
@@ -40,7 +40,7 @@ export const lt63: TemplateVariant = defineVariant(
   {
     id: 'lt63',
     category: 'lower-third',
-    name: 'Broadsheet Band',
+    name: 'Print Band',
     styleTag: 'editorial',
     description: 'A full-width paper band: name and role on one row, separated by printed rules.',
     maxLines: 3,
@@ -59,7 +59,7 @@ export const lt63: TemplateVariant = defineVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Broadsheet Band',
+    name: 'Print Band',
     description:
       'The newspaper band: a paper-white bar reaching both edges of the frame under a navy ' +
       'hairline, with the name and its role set on one row and divided by printed rules. The ' +
@@ -67,7 +67,7 @@ export const lt63: TemplateVariant = defineVariant(
     uicolor: '2',
   },
   (o) => ({
-    html: `    <!-- Broadsheet Band: a hairline rule over a full-width paper band; the lines share one row. -->
+    html: `    <!-- Print Band: a hairline rule over a full-width paper band; the lines share one row. -->
     <div class="lower-third-accent"></div>
     <div class="lower-third-box">
 ${lineMasks(o, '      ')}

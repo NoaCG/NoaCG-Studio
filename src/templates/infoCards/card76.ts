@@ -1,4 +1,4 @@
-// card76 'Volt Listing' - the sport listing card, built as a hard-edged image and value slab.
+// card76 'Sport Listing' - the sport listing card, built as a hard-edged image and value slab.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { designFieldId, maskLine, maskLines } from '../shared/standard';
@@ -8,7 +8,7 @@ export const card76: TemplateVariant = defineCardVariant(
   {
     id: 'card76',
     category: 'info-card',
-    name: 'Volt Listing',
+    name: 'Sport Listing',
     styleTag: 'sport',
     description:
       'A sport listing slab: photo and title beside a high-impact labelled value.',
@@ -34,13 +34,13 @@ export const card76: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Volt Listing',
+    name: 'Sport Listing',
     description:
       'A hard sport slab with a framed image, condensed listing copy, and an accent-filled value block.',
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Listing: photo / listing copy / value slab. -->
+    html: `    <!-- Sport Listing: photo / listing copy / value slab. -->
     <div class="info-card-box"><div class="info-card-shot"><img id="${designFieldId(o)}" class="info-card-photo" style="display: none" alt="" /></div>
       <div class="info-card-body">${maskLines([
         maskLine('info-card', o, 0, 'info-card-listing-title', '        '),

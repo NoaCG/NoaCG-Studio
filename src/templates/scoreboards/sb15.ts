@@ -1,5 +1,5 @@
-// sb15 "Frost Status Card" — the glass match-status and final-score card, sibling of sb11
-// "Frost Match Board" and lt08 "Frosted Card". A centred frosted card: a status pill at the
+// sb15 "Glass Status Card" — the glass match-status and final-score card, sibling of sb11
+// "Glass Match Board" and lt08 "Frosted Card". A centred frosted card: a status pill at the
 // top, the two competitors stacked with their scores in a right-hand column, and the note
 // beneath.
 //
@@ -17,7 +17,7 @@ export const sb15: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb15',
     category: 'scoreboard',
-    name: 'Frost Status Card',
+    name: 'Glass Status Card',
     styleTag: 'glass',
     description: 'A frosted result card: a status pill, competitors stacked with scores, and a note.',
     maxLines: 1,
@@ -29,16 +29,16 @@ export const sb15: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Status Card',
+    name: 'Glass Status Card',
     description:
-      'The glass match-status and final-score card, sibling of sb11 Frost Match Board and lt08 ' +
+      'The glass match-status and final-score card, sibling of sb11 Glass Match Board and lt08 ' +
       'Frosted Card: a centred frosted card with a status pill, the two competitors stacked as ' +
       'rows with a colour dot and their score in a right-hand column, and a quiet note beneath. ' +
       'Drawn for the individual sports, where two names are read in turn rather than compared.',
     uicolor: '5',
   },
   () => ({
-    html: `    <!-- Frost Status Card: frosted card — status pill, two stacked competitor rows, note. -->
+    html: `    <!-- Glass Status Card: frosted card — status pill, two stacked competitor rows, note. -->
     <div class="scoreboard-box">
       <!-- The accent bar — a soft glass edge, and the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>

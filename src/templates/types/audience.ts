@@ -102,8 +102,8 @@ export const viewerQuestionType: GraphicType = {
   },
   designs: designs([
     { id: 'aq01', name: 'House Question', family: 'noacg', palette: 'noacg', fontId: 'space-grotesk', blurb: 'The house viewer-question card: a void panel with an amber edge, a mono label, and the asker under the question.', create: (_t, o) => aq01.create(o) },
-    { id: 'aq02', name: 'Volt Question', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport slab: a filled accent label over the question in condensed caps, with the asker beneath.', create: (_t, o) => aq02.create(o) },
-    { id: 'aq03', name: 'Frost Question', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted card with a soft pill label, a hanging quote mark, and the asker under the question.', create: (_t, o) => aq03.create(o) },
+    { id: 'aq02', name: 'Sport Question', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport slab: a filled accent label over the question in condensed caps, with the asker beneath.', create: (_t, o) => aq02.create(o) },
+    { id: 'aq03', name: 'Glass Question', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted card with a soft pill label, a hanging quote mark, and the asker under the question.', create: (_t, o) => aq03.create(o) },
     { id: 'aq04', name: 'Clean Question', family: 'minimal', palette: 'ivory', fontId: 'inter', blurb: 'A quiet card: a small accent label, a hanging quote mark, and the asker in a hairline-quiet byline.', create: (_t, o) => aq04.create(o) },
   ]),
 };
@@ -137,8 +137,8 @@ export const qaCardType: GraphicType = {
   },
   designs: designs([
     { id: 'qa01', name: 'House Q&A', family: 'noacg', palette: 'noacg', fontId: 'space-grotesk', blurb: 'The house Q&A card: a void panel with an amber edge, the question above, the answer revealed on Continue.', create: (_t, o) => qa01.create(o) },
-    { id: 'qa02', name: 'Volt Q&A', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport slab: the question in condensed caps, the answer arriving behind a solid accent edge.', create: (_t, o) => qa02.create(o) },
-    { id: 'qa03', name: 'Frost Q&A', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted card: the question above, the answer landing in its own softly-rounded glass block.', create: (_t, o) => qa03.create(o) },
+    { id: 'qa02', name: 'Sport Q&A', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport slab: the question in condensed caps, the answer arriving behind a solid accent edge.', create: (_t, o) => qa02.create(o) },
+    { id: 'qa03', name: 'Glass Q&A', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted card: the question above, the answer landing in its own softly-rounded glass block.', create: (_t, o) => qa03.create(o) },
     { id: 'qa04', name: 'Clean Q&A', family: 'minimal', palette: 'ivory', fontId: 'inter', blurb: 'A quiet card: the question over a dim keyline, with the answer arriving beneath it on Continue.', create: (_t, o) => qa04.create(o) },
   ]),
 };
@@ -196,8 +196,8 @@ export const chatHighlightType: GraphicType = {
   },
   designs: designs([
     { id: 'ch01', name: 'House Comment', family: 'noacg', palette: 'noacg', fontId: 'space-grotesk', blurb: 'The house chat strap: a void panel with an amber edge, the handle and source above the comment.', create: (_t, o) => ch01.create(o) },
-    { id: 'ch02', name: 'Volt Comment', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport strap: the handle and source in caps above the comment, with an accent edge.', create: (_t, o) => ch02.create(o) },
-    { id: 'ch03', name: 'Frost Comment', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted chat strap: the handle and source above a soft, readable comment.', create: (_t, o) => ch03.create(o) },
+    { id: 'ch02', name: 'Sport Comment', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport strap: the handle and source in caps above the comment, with an accent edge.', create: (_t, o) => ch02.create(o) },
+    { id: 'ch03', name: 'Glass Comment', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted chat strap: the handle and source above a soft, readable comment.', create: (_t, o) => ch03.create(o) },
     { id: 'ch04', name: 'Clean Comment', family: 'minimal', palette: 'ivory', fontId: 'inter', blurb: 'A quiet chat strap: the handle and source in a hairline byline above the comment.', create: (_t, o) => ch04.create(o) },
   ]),
 };
@@ -270,8 +270,8 @@ export const questionQueueType: GraphicType = {
   },
   designs: designs([
     { id: 'qq01', name: 'House Queue', family: 'noacg', palette: 'noacg', fontId: 'space-grotesk', blurb: 'The house question queue: a void panel with an amber edge marking the question being answered now.', create: (_t, o) => qq01.create(o) },
-    { id: 'qq02', name: 'Volt Queue', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport running order: condensed caps questions with a solid accent edge on the live one.', create: (_t, o) => qq02.create(o) },
-    { id: 'qq03', name: 'Frost Queue', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted question queue: soft rows with an accent dot against the one being answered.', create: (_t, o) => qq03.create(o) },
+    { id: 'qq02', name: 'Sport Queue', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A leaning sport running order: condensed caps questions with a solid accent edge on the live one.', create: (_t, o) => qq02.create(o) },
+    { id: 'qq03', name: 'Glass Queue', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted question queue: soft rows with an accent dot against the one being answered.', create: (_t, o) => qq03.create(o) },
     { id: 'qq04', name: 'Clean Queue', family: 'minimal', palette: 'ivory', fontId: 'inter', blurb: 'A quiet question queue: hairline-quiet rows with an accent dot against the live one.', create: (_t, o) => qq04.create(o) },
   ]),
 };
@@ -303,8 +303,8 @@ export const communityRequestType: GraphicType = {
   },
   designs: designs([
     { id: 'rq01', name: 'House Request', family: 'noacg', palette: 'noacg', fontId: 'space-grotesk', blurb: 'The house request card: a void panel with an amber edge, the request, and who sent it.', create: (_t, o) => rq01.create(o) },
-    { id: 'rq02', name: 'Volt Request', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A bold leaning request card for high-contrast community brands, with an accent label and edge.', create: (_t, o) => rq02.create(o) },
-    { id: 'rq03', name: 'Frost Request', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted request card: a soft pill label over a generously led request, with the sender beneath.', create: (_t, o) => rq03.create(o) },
+    { id: 'rq02', name: 'Sport Request', family: 'sport', palette: 'volt', fontId: 'oswald', blurb: 'A bold leaning request card for high-contrast community brands, with an accent label and edge.', create: (_t, o) => rq02.create(o) },
+    { id: 'rq03', name: 'Glass Request', family: 'glass', palette: 'frost', fontId: 'manrope', blurb: 'A frosted request card: a soft pill label over a generously led request, with the sender beneath.', create: (_t, o) => rq03.create(o) },
     { id: 'rq04', name: 'Clean Request', family: 'minimal', palette: 'ivory', fontId: 'inter', blurb: 'A quiet request card: a small accent label, a calmly led request, and the sender and place beneath.', create: (_t, o) => rq04.create(o) },
   ]),
 };

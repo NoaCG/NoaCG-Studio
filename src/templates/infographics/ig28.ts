@@ -1,5 +1,5 @@
-// ig28 "Frost Fixtures" — the glass fixtures and results board, sibling of ig32 "Frost Table"
-// and ig09 "Frost Schedule". A frosted round-up with the score in a soft accent pill.
+// ig28 "Glass Fixtures" — the glass fixtures and results board, sibling of ig32 "Frost Table"
+// and ig09 "Glass Schedule". A frosted round-up with the score in a soft accent pill.
 //
 // This is also the pack's UPCOMING-MATCH board in its lightest form: with a single row and no
 // score typed, it reads as "next match", which is exactly what a hold screen or a break bumper
@@ -21,7 +21,7 @@ export const ig28: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig28',
     category: 'infographic',
-    name: 'Frost Fixtures',
+    name: 'Glass Fixtures',
     styleTag: 'glass',
     description: 'A frosted fixtures board: soft rows with the score in an accent-tinted pill.',
     maxLines: 3,
@@ -37,7 +37,7 @@ export const ig28: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Fixtures',
+    name: 'Glass Fixtures',
     description:
       'The glass fixtures and results board, sibling of ig32 Frost Table and ig09 Frost ' +
       'Schedule: a frosted card with a soft heading, the round beside it, and one airy row per ' +
@@ -58,7 +58,7 @@ export const ig28: TemplateVariant = defineInfographicVariant(
 
       stageWidth: 960,
       html: listBoardHtml({
-        note: 'Frost Fixtures: frosted card — soft heading, then one airy row per match.',
+        note: 'Glass Fixtures: frosted card — soft heading, then one airy row per match.',
         heading: headingText,
         sub: noteText,
         subField: 'f2',

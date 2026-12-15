@@ -2,7 +2,7 @@
 // clock detached into its own module beside them. Sport family, sibling of sb06 "Volt
 // Scorebug" and lt05 "Angle Slab".
 //
-// Why it is a different board from sb10 "Volt Match Board" rather than a re-skin of it: sb10
+// Why it is a different board from sb10 "Sport Match Board" rather than a re-skin of it: sb10
 // is the symmetric full-frame slab shown at the interval - crest, name, SCORE : SCORE, name,
 // crest, read left to right across the middle of the picture. This is the board that stays up
 // while play continues, so it is anchored in a CORNER and reads top to bottom: one plate per

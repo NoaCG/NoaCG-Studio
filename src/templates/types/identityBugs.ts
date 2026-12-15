@@ -104,7 +104,7 @@ export const stationBugType: GraphicType = {
     },
     {
       id: 'bug06',
-      name: 'Frost Ident',
+      name: 'Glass Ident',
       description: 'A frosted ident tile: the channel logo, an accent dot, the channel over its show.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -251,7 +251,7 @@ export const liveBugType: GraphicType = {
     },
     {
       id: 'bug10',
-      name: 'Frost Live',
+      name: 'Glass Live',
       description: 'A frosted live pill: a breathing accent dot beside a switchable status word.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -261,7 +261,7 @@ export const liveBugType: GraphicType = {
     },
     {
       id: 'bug11',
-      name: 'Volt Live',
+      name: 'Sport Live',
       description: 'A solid accent live chip: the status word in chip ink, neutral when off air.',
       styleTag: 'sport',
       palette: paletteById('signal'),
@@ -271,7 +271,7 @@ export const liveBugType: GraphicType = {
     },
     {
       id: 'bug12',
-      name: 'Signal Live',
+      name: 'Clean Live',
       description: 'A panel-free live mark: a breathing accent dot beside a switchable status word.',
       styleTag: 'minimal',
       palette: paletteById('signal'),
@@ -321,7 +321,7 @@ export const logoBugType: GraphicType = {
     },
     {
       id: 'bug14',
-      name: 'Frost Mark',
+      name: 'Glass Tile',
       description: 'Logo only: one small frosted tile holding the logo and nothing else.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -430,7 +430,7 @@ export const sponsorStripType: GraphicType = {
     },
     {
       id: 'bug18',
-      name: 'Frost Sponsor Strip',
+      name: 'Glass Sponsor Strip',
       description: 'A frosted partner bar: the kicker inline at the left, three sponsor slots beside it.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -572,7 +572,7 @@ export const sponsorRotatorType: GraphicType = {
     },
     {
       id: 'bug22',
-      name: 'Frost Sponsor Rotation',
+      name: 'Glass Sponsor Rotation',
       description: 'A frosted sponsor pill that cycles three partner logos on a timer.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -647,7 +647,7 @@ export const eventBugType: GraphicType = {
     },
     {
       id: 'bug26',
-      name: 'Frost Event Bug',
+      name: 'Glass Event Bug',
       description: 'A frosted event tile: the event logo above its name and the day or venue.',
       styleTag: 'glass',
       palette: paletteById('orchid'),
@@ -799,7 +799,7 @@ export const statusChipType: GraphicType = {
     },
     {
       id: 'bug34',
-      name: 'Frost Location Chip',
+      name: 'Glass Location Chip',
       description: 'A frosted pill: the location and the status, split by a small accent dot.',
       styleTag: 'glass',
       palette: paletteById('frost'),
