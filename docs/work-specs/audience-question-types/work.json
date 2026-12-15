@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "f9edc21a88fd8fde5cea5e9750c2340c9b3d16c4b17baf2595a14215a6619a2d",
+  "specSha256": "b6e7dcbd4697ef81c475bcf07e72c7b2d3a2487ba3b5eaedfe30b00ab4e2a739",
   "authority": {
-    "status": "draft",
-    "source": "Issue #3440: the owner's Direction binds this spec; the owner approves it before anything is built. Not yet agreed."
+    "status": "agreed",
+    "source": "Issue #3440, owner decision 2026-12-14 (comment 2026-12-14T21:03Z): \"spec approved with its own recommendations for rating, quiz and Q and A, plus a new leaderboard step: a nickname on the join page, approved by the operator in Messages before air; points for a correct answer (no speed bonus); a top five lower third and a top ten full board on the existing ranking graphic. Upvotes are on by default, with one switch per question. Build phase by phase, each phase landed and verified.\" Recorded as owner decisions 4 to 6 and AC-8."
   },
   "review": null
 }

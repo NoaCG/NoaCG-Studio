@@ -115,6 +115,12 @@ test('the live figures are the Options and Vote count lines, worded as the saved
   assert.deepEqual(followValues(open(), tally(1, 0), [f('f0', 'Question'), f('f1', 'Options')]), { f1: 'Home | 1\nAway | 0' });
 });
 
+test('a rating\u2019s Average follows with its counts (audience-question-types AC-2)', () => {
+  const scale = { question: 'Rate it', options: ['1 · Poor', '2', '3 · Great'] };
+  const fields = [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count'), f('f5', 'Average')];
+  assert.deepEqual(followValues(scale, { counts: [1, 0, 3], total: 4 }, fields), { f1: '1 · Poor | 1\n2 | 0\n3 · Great | 3', f2: '4 votes · voting open', f5: '2.5' });
+});
+
 test('only an open vote with a result cue on a result graphic follows', () => {
   assert.equal(followTarget(show(), [open()]).cueId, 'c1');
   assert.equal(followTarget(show(), [open({ closedAt: '2026-01-01T00:00:00Z' })]), null);

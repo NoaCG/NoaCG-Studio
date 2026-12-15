@@ -63,6 +63,23 @@ test('a saved design is offered where staging takes it, never a deleted one, a q
   assert.equal(pickerItems(show, library, 'message').some((i) => i.group === 'saved'), false);
 });
 
+// A RATING (audience-question-types D6): a board with an Average is offered only for a rating,
+// first among the built-ins; every vote board is offered for both.
+test('results: a rating board is offered for a rating only, and a rating is offered every vote board too', () => {
+  const RATING = [...VOTE, f('f5', 'Average')];
+  const show = { graphics: [graphic('p1', 'Results band', VOTE), graphic('p2', 'Rating band', RATING)] };
+  const library = [saved('s1', 'Saved rating', RATING), saved('s2', 'Saved vote', VOTE)];
+  assert.equal(fitsPicker('results', RATING), false);
+  assert.equal(fitsPicker('results', RATING, true), true);
+  assert.equal(fitsPicker('results', VOTE, true), true);
+  const vote = pickerItems(show, library, 'results');
+  assert.deepEqual(vote.filter((i) => i.group !== 'built-in').map((i) => i.id), ['p1', 's2']);
+  assert.equal(vote.some((i) => i.id === 'pl15' || i.id === 'pl16'), false);
+  const rating = pickerItems(show, library, 'results', true);
+  assert.deepEqual(rating.filter((i) => i.group !== 'built-in').map((i) => i.id), ['p1', 'p2', 's1', 's2']);
+  assert.deepEqual(rating.filter((i) => i.group === 'built-in').slice(0, 3).map((i) => i.id), ['pl15', 'pl16', 'pl01']);
+});
+
 // #3426: a card with a Question layer and Option layers takes the vote's fields but draws no
 // counts. Imported artwork carries each bound layer's vote role, so the picker can tell.
 test('a results design that draws no counts is offered, marked, and named so; one with bars, figures or percentages is not marked', () => {

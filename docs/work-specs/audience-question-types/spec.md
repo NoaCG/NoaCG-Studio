@@ -2,8 +2,8 @@
 
 Issue #3440. Baseline: main `b31422e`, 2026-12-14; line numbers are of that revision. Parent:
 [interaction](../interaction/spec.md) (D5 named three types and said results are chosen
-afterwards). Moderation follows #3425. Authority: none yet; the owner approves this spec before
-anything is built (`work.json`, status draft).
+afterwards). Moderation follows #3425. Authority: the owner approved this spec on 2026-12-14 (#3440,
+`work.json`, status agreed).
 
 ## Why
 
@@ -59,6 +59,14 @@ audience airs without the operator choosing it.
 1. **Research the audience tools and propose the next types** worth adding for live streams.
 2. **Every type has at least one result on air, as a lower third and as a full-screen graphic.**
 3. **Audience text is moderated by the operator before it airs** (#3425).
+4. **Approved with its own recommendations** (2026-12-14): rating, quiz and Q and A, in that
+   order. Build phase by phase, each phase landed and verified.
+5. **Quiz points and a leaderboard across questions: yes** (2026-12-14), as a new step after
+   AC-4 (AC-8): a nickname on the join page, approved by the operator in Messages before air;
+   points for a correct answer, no speed bonus; a top five lower third and a top ten full board
+   on the existing ranking graphic.
+6. **Q and A upvotes can be turned off** (2026-12-14): one switch per question, on by default
+   (AC-5).
 
 ### Derived decisions (mine; each can be reverted on its own)
 
@@ -90,8 +98,9 @@ audience airs without the operator choosing it.
 
 ## Acceptance criteria
 
-Ordered so each step lands alone: AC-1 and AC-2 ship rating, AC-3 and AC-4 quiz, AC-5 and AC-6
-Q and A, AC-7 closes.
+Ordered so each step lands alone: AC-1 and AC-2 ship rating, AC-3 and AC-4 quiz, AC-8 the
+leaderboard, AC-5 and AC-6 Q and A, AC-7 closes. AC-8 was added after approval and keeps its
+number so the earlier references stay valid.
 
 ### AC-1: A rating question is asked, answered and counted
 
@@ -124,11 +133,28 @@ options and counts with no correct mark; after Reveal and Update the correct opt
 the others dimmed, with "% right". The existing catalog quiz boards take the question by the same
 press. Layer: the configured suite renders both; the journey above.
 
+### AC-8: Quiz points add up to a leaderboard of approved nicknames
+
+A phone may give a nickname on the join page; it lands in Messages for approval like other
+audience text and no graphic shows it until the operator approves it; a hidden or rejected
+nickname never airs and its phone counts as unnamed. Each revealed quiz question gives one point
+to every phone whose choice was correct, no speed bonus; a question not yet revealed gives none,
+and a reveal pressed again does not count twice. "Add results to rundown" on the production's
+quiz offers a top five lower third and a top ten full board on the existing ranking graphic
+(`src/templates/behaviours/ranking.ts`), ordered by points with ties sharing a place; only
+approved nicknames appear. Before the first reveal the cue shows no rows; later reveals reach
+air only through Update or Continue, like every result value. Layer: migration test for the
+nickname and points reads beside `scripts/audience-operator-migration.test.mjs`; Node test of
+the scoring and ordering; the configured suite renders both boards; a journey in
+`e2e/production-audience.spec.ts` with two phones, two revealed questions and one unapproved
+nickname.
+
 ### AC-5: Q and A questions are approved before phones or air see them
 
 A phone sends a question; it appears in Messages under the Q and A, not on other phones; after
 Approve (or Approve all) it appears on phones with an upvote; one upvote per phone per question,
-refused twice by the database; hiding it removes it from phones and from every cue on the next
+refused twice by the database; the question's Upvotes switch, on by default, turned off removes
+the upvote from phones and orders the result by the operator's order; hiding it removes it from phones and from every cue on the next
 write. Layer: migration test for the upvote rule; Node test of the ordering; a journey in
 `e2e/production-audience.spec.ts`.
 
@@ -145,17 +171,3 @@ The parent's rehearsal (interaction AC-15), on a published production with two p
 one rating, one quiz with reveal, one Q and A, each staged before Go live and taken on air as a
 lower third and full screen. Layer: observed run, `evidence/ac-7-rehearsal.md`, naming what each
 step showed.
-
-## Open questions for the owner
-
-1. **Is rating, quiz, Q and A the right next set?** Recommendation: yes; all three tools offer
-   rating and quiz, and Q and A is the common live-stream format. If you would rather have
-   ranking or number guess, that step replaces Q and A, with its own storage and graphic.
-2. **Quiz points and a leaderboard across questions?** Recommendation: not yet. A leaderboard
-   needs a nickname per phone, and nicknames are audience text the operator must approve before
-   air. If yes, a step after AC-4 adds a nickname on the join page, approval in Messages, points
-   for a correct answer (no speed bonus) and a top five lower third and top ten full board on
-   the existing ranking graphic.
-3. **Q and A upvotes: may the operator turn them off?** Recommendation: yes, one switch per
-   question, default on; Slido cannot, and a show may want only the operator's order. If no,
-   AC-5 drops the switch.

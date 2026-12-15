@@ -66,11 +66,15 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
+  isRatingRound,
+  isVoteType,
   makeQuestion,
   moveQuestion,
   questionLocked,
   removeQuestion,
   toLive,
+  voteOptions,
+  type RatingSpec,
   type QuestionType,
   type ShowQuestion,
 } from '../../model/questions';
@@ -197,6 +201,10 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
 
 /** A result cue's name in the rundown (tests and older cues know it by its prefix). */
 const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
+
+/** Whether a question's results are a rating's (D6): decided from the options it goes live with,
+ *  the same test the write, the follow, phones and chat make on the round. */
+const ratingQuestion = (q: ShowQuestion): boolean => isVoteType(q.type) && isRatingRound({ options: voteOptions(q) });
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
 /** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
@@ -1035,8 +1043,6 @@ export default function ProductionAudienceWorkspace({
    * never happens. A control that does nothing is worse than a control that is not there, so the
    * row is only offered where the production has somewhere to send it.
    */
-  /** Where results go, once chosen (Show.resultTarget, S5), and what could take them. */
-  const resultTarget = rememberedResultTarget(show);
   const canRunLiveFigures = useMemo(
     () => show.graphics.some((g) => pollFieldMap(g.template.fields ?? [])?.live),
     [show.graphics],
@@ -1236,6 +1242,10 @@ export default function ProductionAudienceWorkspace({
   }, [questions, roundOf, rows, tallies, wordTallies]);
   const liveQuestion = liveRound?.questionId ? questions.find((q) => q.id === liveRound.questionId) ?? null : null;
   const selected = questions.find((q) => q.id === selectedId) ?? null;
+  /** Whether the selected question's results are a rating's (D6), and where they go once chosen
+   *  (Show.resultTarget or Show.ratingTarget, S5). */
+  const selectedRating = selected ? ratingQuestion(selected) : false;
+  const resultTarget = rememberedResultTarget(show, selectedRating);
   const selectedRound = selected ? roundOf.get(selected.id) : undefined;
   /** The selected vote's earlier counts, newest first (0127). */
   const earlierCounts = useMemo(
@@ -1253,17 +1263,17 @@ export default function ProductionAudienceWorkspace({
     return !failure;
   };
 
-  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean) => {
+  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec) => {
     const editing = composer?.editing ?? null;
     if (editing) {
       const state = rowStates[editing.id];
       void editList((list) => {
-        const done = editQuestion(list, editing.id, { text, options, allowChange }, state?.locked ?? false);
+        const done = editQuestion(list, editing.id, { text, options, allowChange, rating }, state?.locked ?? false);
         return 'error' in done ? done.error : done.list;
       }, 'The question was not saved').then((ok) => ok && setComposer(null));
       return;
     }
-    const made = makeQuestion(uuid(), type, text, options, allowChange);
+    const made = makeQuestion(uuid(), type, text, options, allowChange, rating);
     if ('error' in made) {
       setNote(made.error);
       return;
@@ -1345,10 +1355,10 @@ export default function ProductionAudienceWorkspace({
     setRunChoice(null);
     try {
       const before = await backend.rounds().catch(() => null);
-      const was = q.type === 'choice' ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
+      const was = isVoteType(q.type) ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
       const tally = was ? await backend.tally(was.id).catch(() => null) : null;
       // Whether to ask is never guessed: a vote whose count cannot be read now does not go live.
-      if (!run && q.type === 'choice' && (!before || (was && !tally))) {
+      if (!run && isVoteType(q.type) && (!before || (was && !tally))) {
         setNote('The question did not go live: its count could not be read. Try again.');
         return;
       }
@@ -1904,7 +1914,7 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id, ratingQuestion(q))?.graphicId);
       const round = asked.round;
       // A question this page has seen asked that the provider now reports never asked is a read
       // that came back empty, not a question to prepare at zero.
@@ -1981,7 +1991,7 @@ export default function ProductionAudienceWorkspace({
       setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
       return;
     }
-    const options = q.options ?? [];
+    const options = voteOptions(q);
     const result = await stageResults(
       show,
       {
@@ -2255,7 +2265,9 @@ export default function ProductionAudienceWorkspace({
    *  to choose), or Change. */
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
-  const resultItems = useMemo(() => pickerItems(show, library, 'results'), [show, library]);
+  const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedRating), [show, library, selectedRating]);
+  /** Where the selected question's Add results press would write, as the button names it. */
+  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedRating) : null;
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2443,7 +2455,7 @@ export default function ProductionAudienceWorkspace({
               <div className="pd-aud-round-head">
                 <h3 data-testid="question-selected-text">{selected.text}</h3>
                 <span className="hint">
-                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'word' ? 'Word' : 'Open'}
+                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
                   {rowStates[selected.id]?.live ? ' · live on phones' : ''}
                 </span>
               </div>
@@ -2462,10 +2474,10 @@ export default function ProductionAudienceWorkspace({
                   Its words stay as they were asked while it is live or has answers. Duplicate it to change them.
                 </p>
               )}
-              {selected.type === 'choice' && (
+              {isVoteType(selected.type) && (
                 <>
                   <ul className="pd-aud-tally" data-testid="audience-tally">
-                    {(selectedRound?.options ?? selected.options ?? []).map((option, i) => {
+                    {(selectedRound?.options ?? voteOptions(selected)).map((option, i) => {
                       const count = selectedTally?.counts[i] ?? 0;
                       const share = selectedTally && selectedTally.total > 0 ? Math.round((count / selectedTally.total) * 100) : 0;
                       return (
@@ -2504,14 +2516,14 @@ export default function ProductionAudienceWorkspace({
                       onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
-                      {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
-                      {noScoresOn(show, resultDestinationOf(show, selected.id)) && (
+                      {selectedDestination ? `Add results to rundown on ${selectedDestination.name}` : 'Add results to rundown'}
+                      {noScoresOn(show, selectedDestination) && (
                         <span className="pd-aud-noscores" data-testid="result-no-scores">
                           No scores
                         </span>
                       )}
                     </button>
-                    {(resultTarget || resultDestinationOf(show, selected.id)) && (
+                    {(resultTarget || selectedDestination) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
                         Change
                       </button>

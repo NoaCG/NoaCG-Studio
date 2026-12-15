@@ -9,6 +9,7 @@
 // Pure and Node-runnable (scripts/vote-export.test.mjs).
 
 import type { AudienceRound, RoundVote } from './audienceTypes.ts';
+import { isRatingRound } from '../model/questions.ts';
 
 /** An option's letter, as the phone and a chat vote name it: A, B, C... */
 const letter = (index: number): string => String.fromCharCode(65 + index);
@@ -20,15 +21,17 @@ function cell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** The CSV for one round's votes, oldest first: Time (UTC, ISO), Option (letter), Answer (the
+/** The CSV for one round's votes, oldest first: Time (UTC, ISO), Option (letter, or a rating's number), Answer (the
  *  option's words as asked), Source (phone or chat), Voter. Lines end in CRLF (RFC 4180). */
 export function votesCsv(round: Pick<AudienceRound, 'options'>, votes: readonly RoundVote[]): string {
   const rows = [['Time (UTC)', 'Option', 'Answer', 'Source', 'Voter']];
   const time = (at: string) => Date.parse(at) || 0;
+  // A rating's option is its number: "4", not "D" (questions.ts `ratingScale`).
+  const rating = isRatingRound(round);
   for (const v of [...votes].sort((a, b) => time(a.at) - time(b.at))) {
     // A vote with no known time (one a rehearsal kept before votes had times) has an empty cell.
     const when = Number.isFinite(Date.parse(v.at)) ? new Date(v.at).toISOString() : '';
-    rows.push([when, letter(v.option), round.options[v.option] ?? '', v.source, v.voter]);
+    rows.push([when, rating ? String(v.option + 1) : letter(v.option), round.options[v.option] ?? '', v.source, v.voter]);
   }
   return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
