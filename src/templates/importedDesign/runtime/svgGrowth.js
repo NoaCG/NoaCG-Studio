@@ -344,19 +344,25 @@ function svgLayoutRest() {
  *  which side of an edge the line is on. PAINTED is the most the fit will paint there - the value
  *  as it stands, never wider than the room measured for it - which is what the cap has to keep
  *  inside the frame once the line travels (svgMovingBox). Anything that is not a bound <text>
- *  with an alignment, a placed line and a turned one answer their own rectangle. */
+ *  with an alignment, a placed line, a hidden one and a tilted one answer their own rectangle. */
 function svgDrawnRect(el, painted) {
   var r = el.getBoundingClientRect();
   var out = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
   var id = el.id;
   if ((el.tagName || '').toLowerCase() !== 'text' || !svgFitAlign[id] || svgFitWidths[id] == null) return out;
-  if (svgFitPlaced(el) || svgTurned(el)) return out;
+  // A hidden line (a state not entered) has no box to place, and a tilted one has no sideways
+  // width that its drawn length gives: both answer what is on screen.
+  if (!(r.width > 0) || !(r.height > 0) || svgFitPlaced(el)) return out;
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  if (m && (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6)) return out;
   var scale = svgUserScale(el);
   var w = svgFitWidths[id] * scale;
-  if (painted) w = svgFitRoom[id] ? Math.min(r.width, svgFitRoom[id].width * scale) : r.width;
+  // The most the fit paints: the value, never wider than its room and any panel's grant to it.
+  if (painted) w = svgFitRoom[id] ? Math.min(r.width, (svgFitRoom[id].width + (svgFitExtra[id] || 0)) * scale) : r.width;
   var h = svgFitAlign[id].h;
-  var x = svgAnchorX(el, r);
-  out.left = h === 'middle' ? x - w / 2 : h === 'end' ? x - w : x;
+  // A line measured in no box keeps the default alignment, so the anchor the file STATES is read.
+  if (!svgFitAlign[id].band) h = getComputedStyle(el).textAnchor || 'start';
+  out.left = h === 'middle' ? (r.left + r.right - w) / 2 : h === 'end' ? r.right - w : r.left;
   out.right = out.left + w;
   out.width = w;
   return out;
@@ -677,8 +683,13 @@ function svgRestOneRule(rule, index) {
       else if (svgIsEndCap(el, r, box, axis, 1)) capSide = 1;
       else if (svgIsEndCap(el, r, box, axis, -1)) capSide = -1;
       if (!capSide) continue;
+      // By CONTAINMENT as well: a group already travelling carries the cap inside it, and a cap
+      // collected again would be moved twice (svgCollectSpanners asks the same).
       var listed = false;
-      for (var j = 0; j < rest.followers.length; j++) if (rest.followers[j].el === el) listed = true;
+      for (var j = 0; j < rest.followers.length; j++) {
+        var o = rest.followers[j].el;
+        if (o === el || (o.contains && (o.contains(el) || el.contains(o)))) listed = true;
+      }
       if (!listed) {
         rest.followers.push({ el: el, base: el.getAttribute('transform'), mode: 'move', side: capSide });
       }
