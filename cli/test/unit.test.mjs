@@ -1858,12 +1858,30 @@ test('a re-derived SPX steps count is reported, in the summary and on the html i
   assert.match(await fs.readFile(path.join(dir, 'grown_path.html'), 'utf8'), /"steps": "2"/);
 });
 
+test('`noacg docs recipe <id>` prints a recipe and refuses an unknown id with the list (agent-graphic-recipes AC-1)', async () => {
+  const { recipeIds } = await import('../dist/commands/docs.js');
+  const ids = await recipeIds();
+  assert.ok(ids.includes('timer'), `the timer recipe ships: ${ids.join(', ')}`);
+  const printed = JSON.parse((await run(['docs', 'recipe', 'timer', '--json'])).stdout);
+  assert.equal(printed.ok, true);
+  assert.equal(printed.text, await readDoc('recipe timer'));
+  assert.match(printed.text, /^# Recipe: timer/);
+  const unknown = await run(['docs', 'recipe', 'no-such-kind', '--json']);
+  assert.equal(unknown.code, 2, 'an unknown recipe is a usage error');
+  assert.match(JSON.parse(unknown.stdout).error, new RegExp(`Unknown recipe "no-such-kind"\\. Recipes: ${ids.join(', ')}`));
+  assert.match(JSON.parse((await run(['docs', 'recipe', '--json'])).stdout).error, /Name a recipe\. Recipes: /);
+  assert.match(JSON.parse((await run(['docs', 'recipe', 'timer', 'extra', '--json'])).stdout).error, /one recipe id/);
+  assert.deepEqual(JSON.parse((await run(['docs', '--json'])).stdout).recipes, ids, 'the topic list names the recipes too');
+});
+
 test('every file or doc the printed docs name exists for a CLI user (issue #769)', async () => {
-  const { readDoc, docTopics } = await import('../dist/commands/docs.js');
-  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).map((f) => f.replace(/\.md$/, ''));
+  const { readDoc, docTopics, recipeIds } = await import('../dist/commands/docs.js');
+  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+  const recipes = (await recipeIds()).map((id) => `recipe ${id}`);
+  assert.ok(recipes.length, 'the skill ships at least one recipe (agent-graphic-recipes AC-1)');
   // The files of a graphic package and the user's own project instructions: things the reader has.
   const theirs = new Set(['FIELDS.md', 'README.md', 'GETTING-ON-AIR.md', 'CLAUDE.md', 'AGENTS.md']);
-  for (const topic of [...new Set([...docTopics(), ...refs])]) {
+  for (const topic of [...new Set([...docTopics(), ...refs]), ...recipes]) {
     const text = await readDoc(topic);
     // A repository path is something only a NoaCG checkout has.
     for (const m of text.matchAll(/(?<![\w./-])(?:src|docs|scripts|cli|e2e|benchmarks|public)\/[\w./-]+/g)) {
@@ -1874,7 +1892,7 @@ test('every file or doc the printed docs name exists for a CLI user (issue #769)
       assert.ok(theirs.has(m[0]), `noacg docs ${topic} names ${m[0]}, a file a CLI user does not have`);
     }
     if (topic === 'contract') assert.match(text, /<!-- now-playing\.html -->/, 'a comment inside an example is part of it');
-    for (const m of text.matchAll(/`noacg docs ([a-z-]+)`/g)) {
+    for (const m of text.matchAll(/`noacg docs ((?:recipe )?[a-z-]+)`/g)) {
       await assert.doesNotReject(readDoc(m[1]), `noacg docs ${topic} points at noacg docs ${m[1]}, which does not print`);
     }
   }

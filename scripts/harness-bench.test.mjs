@@ -996,6 +996,9 @@ test('a cli/skill another plan changed after tuning: the exam runs the lock\'s s
   // Where a session would still meet the checkout's text, the exam is refused and says where.
   const docsMoved = asBundle([fileOf('SKILL.md', 'connect before the brief\n'), fileOf('references/contract.md', 'a new contract\n'), tunedFiles[2]]);
   assert.match(pick({ bundle: docsMoved }).refusal, /`noacg docs contract` would print text tuning never saw/);
+  // A recipe the checkout added or changed prints too, through `noacg docs recipe <id>`.
+  const recipeAdded = asBundle([fileOf('SKILL.md', 'connect before the brief\n'), tunedFiles[1], tunedFiles[2], fileOf('references/recipes/timer.md', '# Recipe: timer\n')]);
+  assert.match(pick({ bundle: recipeAdded }).refusal, /`noacg docs recipe timer` would print text tuning never saw/);
   const cliMoved = asBundle([fileOf('SKILL.md', 'npx -y @noacg/cli@0.12.0\n'), tunedFiles[1], tunedFiles[2]], '0.12.0');
   assert.match(pick({ bundle: cliMoved }).refusal, /the CLI is v0\.12\.0 where that skill's commands pin v0\.11\.0/);
   assert.match(pick({ find: () => null }).refusal, /no commit on this branch holds those bytes/);
