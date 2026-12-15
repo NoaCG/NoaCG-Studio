@@ -1,0 +1,117 @@
+{
+  "costUnread": false,
+  "brief": "short-starting-soon",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "f8fbe0b3-1e68-4694-94cb-7906cacf0d78",
+  "costCents": 0,
+  "notionalUsd": 1.2207393999999998,
+  "wallSeconds": 215,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types holding-screen",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a9d570c5fde1833465cb6077d9c1c41363e4692bb2eb9e5d100fb8f432f40cf1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data {\"f1\":\"Friday Night Speedruns\"} --out ./shots/named.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Friday Night Speedruns --out ./shots/named.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/short-starting-soon.baseline/frames",
+    "frames": 63,
+    "crops": 2,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+    "benchValidated": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+    "reviewed": "sha256:0331909e305819af19484df776eca3ad26dcb15a69cd833fa69c7f96bbfeb9e1",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 25,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

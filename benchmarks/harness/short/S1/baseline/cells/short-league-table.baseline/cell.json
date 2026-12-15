@@ -1,0 +1,172 @@
+{
+  "costUnread": false,
+  "brief": "short-league-table",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "2df2df6a-1c4a-41db-9d69-ac4ff03d8319",
+  "costCents": 0,
+  "notionalUsd": 2.9451064000000002,
+  "wallSeconds": 387,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types standings",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type standings --design st01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:583239779f548fa4fc02f58d943f77102db954df30ec7fb384b42f73f61833e3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8d0dede1644e57605222c79e9096b82c4fa8061261f77bb42ce0556894e6c23c"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:33ae460c194641e2002b9f16aa0e2e2986cfcb2d3caef20b53bb09ec931a135c"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:50c0cc0208fc4bad88fb19424e23422aef9356f8c5258e5a11b55a845335d82a"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=BORUSSIA MÖNCHENGLADBACH | 12 | 9 | 2 | 1 | +18 | 29\nWOLVERHAMPTON WANDERERS | 12 | 8 | 3 | 1 | +14 | 27\nPORT ALVA FC | 12 | 7 | 3 | 2 | +9 | 24\nHARBOUR UNITED | 12 | 6 | 4 | 2 | -6 | 22\nWESTFIELD ROVERS | 12 | 6 | 2 | 4 | +3 | 20\nSEVENTH TEAM | 12 | 1 | 1 | 1 | 0 | 4 --event highlight --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:50c0cc0208fc4bad88fb19424e23422aef9356f8c5258e5a11b55a845335d82a"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8a978897393b0d569f9e88a6a58bfdc344d3675744be27027419adfc08af5b25"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f3=P P P P P P P P P P P P P P P P P | W | D | L | GD | PTS --data f0=LEAGUE TABLE LEAGUE TABLE --background video --out ./shots/longcols.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:8a978897393b0d569f9e88a6a58bfdc344d3675744be27027419adfc08af5b25"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e9dcece38ed5107e898156d8eb61008f1866e2f713c69e84ed458c9c4f9dcac5"
+    },
+    {
+      "command": "noacg screenshot ./graphic --state stress --event final --background video --out ./shots/stress-final.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1= --event final --background video --out ./shots/nosub-final.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-league-table.baseline/frames",
+    "frames": 62,
+    "crops": 4,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 5,
+    "buttons": [
+      "highlight",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+    "benchValidated": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+    "reviewed": "sha256:2bcec046ef7c1cef3c901ff1bf0ecd5b67bb0e1f24be5918cd231c46f380fc2c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 26,
+    "opened": 26,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
