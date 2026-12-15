@@ -97,7 +97,6 @@ const RING = async ({ markup, rounds }) => {
   const style = w.getComputedStyle(ring);
   const donut = style.fill === 'none' || style.fillOpacity === '0';
   const mid = donut ? r * scale : (r * scale) / 2;   // the middle of what is painted
-  const ringInk = donut ? style.stroke : style.fill;
   // Read now: the style is live, and empties once the frame is taken down below.
   const stroke = parseFloat(style.strokeWidth);
   const barInks = [...w.document.querySelectorAll('[data-name^="Bar "], [id^="Bar_x20_"]')].filter((b, i, all) => all.indexOf(b) === i)
@@ -144,7 +143,7 @@ const RING = async ({ markup, rounds }) => {
   }
   document.getElementById('fx')?.remove();
   return {
-    ringPainter, donut, ringInk, r, rounds: out,
+    ringPainter, donut, r, rounds: out,
     barInks,
     stroke };
 };
