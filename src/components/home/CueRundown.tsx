@@ -1137,9 +1137,6 @@ export default function CueRundown({
                 <strong>{view.label}</strong>
                 {cue.hotkey && <kbd className="pd-cue-hotkey" title={verbWords('trigger-cue')}>{cueShortcutLabel(cue.hotkey)}</kbd>}
                 <span className="pd-cue-type" data-testid="cue-type-text">{kind.name}</span>
-                {/* What the clip does at its end, after its name: a loop is stopped by Out alone, a
-                    clip that plays the next one hands over by itself, and a clear leaves the layer
-                    empty. */}
                 {alsoScenes.has(cue.id) && (() => {
                   const says = `Also in ${alsoScenes.get(cue.id)!.map((id) => { const f = show.folders?.find((x) => x.id === id); return f ? folderName(f) : id; }).join(', ')}`;
                   return (
@@ -1148,6 +1145,9 @@ export default function CueRundown({
                     </span>
                   );
                 })()}
+                {/* What the clip does at its end, after its name: a loop is stopped by Out alone, a
+                    clip that plays the next one hands over by itself, and a clear leaves the layer
+                    empty. */}
                 {endMark && (
                   <span className="pd-cue-mark" role="img" aria-label={endMark.says} title={endMark.says} data-testid={endMark.testid}>
                     {endMark.glyph}
@@ -1416,7 +1416,7 @@ export default function CueRundown({
                   {(() => {
                     // ONE CUE IN SEVERAL SCENES (obs-overlay-default AC-4, D4, D6): the same cue in
                     // a further scene, one air state and no copy. Untick to take it out of that one.
-                    const inScene = !!obsScenes && isGraphicCue(cue) && !!cue.folderId && sceneIds.has(cue.folderId) && !takesRange;
+                    const inScene = !!obsScenes && !!poolEntry && isGraphicCue(cue) && !!cue.folderId && sceneIds.has(cue.folderId) && !takesRange;
                     if (!inScene || menuRowId !== rowMenuId) return null;
                     const also = new Set(alsoScenes.get(cue.id) ?? []);
                     return (show.folders ?? []).filter((f) => sceneIds.has(f.id) && f.id !== cue.folderId).map((f) => (

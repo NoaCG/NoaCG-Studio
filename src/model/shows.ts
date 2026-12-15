@@ -38,7 +38,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, alsoInOf, obsScenesOf, scenesOfCue, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, keepAlsoInScenes, obsScenesOf, pruneAlsoIn, scenesOfCue, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
@@ -129,7 +129,7 @@ export interface ShowCue {
    *  (folder ids) this graphic cue is also in, beside its home folder: the same cue, one graphic,
    *  one air state, no copy. Read only through ./obsScenes.ts `alsoInOf` and `sceneMembers`; an id
    *  that is not a scene now, or a home that is not one, counts for nothing. Absent on every cue
-   *  before it. Written only by `setCueAlsoInScene` and pruned by `setFolderObsScene`. */
+   *  before it. Written only by `setCueAlsoInScene`; every write prunes it (`pruneAlsoIn`). */
   alsoIn?: string[];
   /** ADDITIVE OPTIONAL. How this GRAPHIC cue ends by itself (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0
    *  and §2.2). Absent = manual, which is how every cue saved before it keeps behaving. A server
@@ -1045,6 +1045,7 @@ export function removeShowGraphicChecked(showId: string, graphicId: string): { s
  *  write that removes cues runs in the same write. Nothing is reordered. */
 function pruneShowFolders(show: Show): void {
   if (!show.folders && !show.cues?.some((c) => c.folderId)) return;
+  keepAlsoInScenes(show);
   const pruned = pruneFolders(show.cues ?? [], show.folders);
   if (!pruned.changed) return;
   show.cues = [...pruned.cues];
@@ -1318,6 +1319,7 @@ function separationDeps(show: Show): { freeLayer: (graphics: Show['graphics']) =
  *  ids: every pool graphic in one OBS scene at most. With the switch off it changes nothing.
  *  Answers the sentence of a refused write (C10, C11). */
 function separateAfterWrite(show: Show, before: SceneSnapshot): string | null {
+  pruneAlsoIn(show);
   const separated = separateSceneGraphics(show, before, separationDeps(show));
   return typeof separated === 'string' ? separated : null;
 }
@@ -3786,18 +3788,9 @@ export function setFolderObsScene(showId: string, folderId: string, on: boolean)
     const folder = folderOf(show, folderId);
     if (!folder || !!folder.obsScene === on) return false;
     if (on) folder.obsScene = true;
-    else {
-      delete folder.obsScene;
-      // D8: a folder that is no longer a scene ends every further membership in it, and its own
-      // cues' further ones, so marking it again brings none of them back.
-      show.cues = (show.cues ?? []).map((c) => {
-        if (c.alsoIn === undefined) return c;
-        const kept = c.folderId === folderId ? [] : alsoInOf(c).filter((id) => id !== folderId);
-        if (kept.length === c.alsoIn.length) return c;
-        const { alsoIn: _was, ...rest } = c;
-        return kept.length ? { ...rest, alsoIn: kept } : rest;
-      });
-    }
+    // D8: unmarked, every further membership in it, and its own cues' further ones, end with the
+    // write (`pruneAlsoIn`), so marking it again brings none of them back.
+    else delete folder.obsScene;
     return true;
   });
 }

@@ -7,8 +7,9 @@
 // (./graphicVerbs.ts `takeSent`), so the rundown, a folder, a Companion key, the dock and a scene's
 // join all meet this rule. Pure: scripts/scene-layers.test.mjs runs it in Node.
 
-/** Each scene graphic's scene, by graphic name, from the scenes as a publish carries them
- *  (model/obsScenes.ts `obsScenesOf`: one graphic is in one scene, OS1b C2). */
+/** Each scene graphic's first scene, by graphic name, from the scenes as a publish carries them
+ *  (model/obsScenes.ts `obsScenesOf`). One cue can be in several scenes (obs-overlay-default AC-4):
+ *  a rule about all of them reads `scenesOfGraphics`. */
 export function sceneOfGraphics(scenes: readonly { id: string; graphics: readonly string[] }[]): Map<string, string> {
   const of = new Map<string, string>();
   for (const s of scenes) for (const g of s.graphics) if (!of.has(g)) of.set(g, s.id);

@@ -60,6 +60,8 @@ export function sceneOnProgram(entries: readonly Pick<LiveEntry, 'kind' | 'scene
 
 /** Why a held join did not go, on the note line. */
 export const HELD_ON_PROGRAM = 'held: its OBS scene is on Program, press Ready there';
+/** The same, when another scene that shows its cue is the one on Program (obs-overlay-default D7). */
+export const HELD_ELSEWHERE = 'held: another OBS scene that shows it is on Program, press Ready in this scene';
 
 /** A mark of a graphic's air that moves with every Take or Out of it, by anyone: the cue on air,
  *  and the marker write of its last Take (./airState.ts `moveLiveCue`), so a re-Take of the same
@@ -139,10 +141,10 @@ export async function takeJoined(io: SceneJoinIo, joins: readonly SceneJoin[], n
     // One cue in several scenes (obs-overlay-default D7): its Take shows in every scene that holds
     // its graphic, so a join is held when any of them reports Program, not only the joining one.
     const entries = io.entries();
-    const heldBy = sceneOnProgram(entries, j.scene) || obsScenesOf(record!).some((s) => s.id !== j.scene && s.graphics.includes(j.graphic) && sceneOnProgram(entries, s.id));
-    if (heldBy) {
+    const here = sceneOnProgram(entries, j.scene);
+    if (here || obsScenesOf(record!).some((s) => s.id !== j.scene && s.graphics.includes(j.graphic) && sceneOnProgram(entries, s.id))) {
       io.hold({ scene: j.scene, graphic: j.graphic, mark: io.airOf(j.graphic) });
-      failures.push({ join: j, error: new Error(HELD_ON_PROGRAM) });
+      failures.push({ join: j, error: new Error(here ? HELD_ON_PROGRAM : HELD_ELSEWHERE) });
       continue;
     }
     try {
