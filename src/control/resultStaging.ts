@@ -19,7 +19,8 @@
 
 import type { Show } from '../model/shows';
 import { planResultCue, type ResultPlan, type ResultTargetKey } from '../model/resultCues';
-import { isRatingRound, ratingAverage } from '../model/questions';
+import { isRatingRound, optionLetter, quizCorrectFor, ratingAverage, readQuestions } from '../model/questions';
+import { quizAnswerFields, QUIZ_CORRECT_TITLE } from '../model/quizCues';
 
 export { isRatingRound };
 import { lastTitled, voteBoardFields } from './messageStaging';
@@ -30,7 +31,7 @@ type Field = { field: string; title?: string };
 
 /** The live vote boards the catalog offers when the production has no result graphic (S5), by
  *  catalog id and the name the operator reads (src/templates/poll/index.ts). */
-export const RESULT_BOARDS: readonly { id: string; name: string; rating?: true }[] = [
+export const RESULT_BOARDS: readonly { id: string; name: string; kind?: 'rating' | 'quiz' }[] = [
   { id: 'pl01', name: 'House Vote' },
   { id: 'pl02', name: 'Sport Vote' },
   { id: 'pl03', name: 'Glass Vote' },
@@ -46,9 +47,36 @@ export const RESULT_BOARDS: readonly { id: string; name: string; rating?: true }
   { id: 'pl13', name: 'Result Donut Lower' },
   { id: 'pl14', name: 'Result Donut Side' },
   // The rating boards: offered for a rating only (D6).
-  { id: 'pl15', name: 'Rating Lower', rating: true },
-  { id: 'pl16', name: 'Rating Full', rating: true },
+  { id: 'pl15', name: 'Rating Lower', kind: 'rating' },
+  { id: 'pl16', name: 'Rating Full', kind: 'rating' },
+  // The quiz result boards: offered for a quiz only (D5, D6).
+  { id: 'pl17', name: 'Quiz Lower', kind: 'quiz' },
+  { id: 'pl18', name: 'Quiz Full', kind: 'quiz' },
 ];
+
+/** The catalog's quiz answer boards (templates/quiz), offered for a quiz (AC-4) when their answer
+ *  rows fit its options: `answers` is their row count, `shown` that an "Answers shown" choice lets
+ *  them use 2 up to that many. */
+export const QUIZ_BOARDS: readonly { id: string; name: string; answers: number; shown?: true }[] = [
+  { id: 'qz01', name: 'Arena Quiz', answers: 4 },
+  { id: 'qz02', name: 'House Quiz', answers: 4 },
+  { id: 'qz03', name: 'Glass Quiz', answers: 4 },
+  { id: 'qz04', name: 'Clean Quiz', answers: 4 },
+  { id: 'qz09', name: 'Sport Triple', answers: 3 },
+  { id: 'qz10', name: 'House Triple', answers: 3 },
+  { id: 'qz11', name: 'Glass Triple', answers: 3 },
+  { id: 'qz12', name: 'Clean Triple', answers: 3 },
+  { id: 'qz05', name: 'Arena Split', answers: 2 },
+  { id: 'qz06', name: 'House Split', answers: 2 },
+  { id: 'qz07', name: 'Glass Split', answers: 2 },
+  { id: 'qz08', name: 'Clean Split', answers: 2 },
+  { id: 'qz13', name: 'Sticker Quiz', answers: 4, shown: true },
+  { id: 'qz14', name: 'Showtime Quiz', answers: 4, shown: true },
+  { id: 'qz15', name: 'Arcade Quiz', answers: 4, shown: true },
+];
+
+/** What a vote's results are: a Multiple choice question's, a rating's (D2) or a quiz's (D3). */
+export type VoteKind = 'choice' | 'rating' | 'quiz';
 
 /** The title of the field a rating's average goes in (D2): "3.8", one decimal, empty with no votes. */
 export const AVERAGE_TITLE = 'Average';
@@ -64,6 +92,10 @@ export interface PollFieldMap {
   live: string | null;
   /** A rating's average (D2). A graphic with one is a rating board and takes only ratings (D6). */
   average: string | null;
+  /** A quiz's correct option as its letter, and its share of right answers ("62% right") (D3). A
+   *  graphic with either is a quiz board and takes only quizzes (D6). */
+  correct: string | null;
+  right: string | null;
 }
 
 /**
@@ -77,6 +109,7 @@ export interface PollFieldMap {
 export function pollFieldMap(fields: readonly Field[]): PollFieldMap | null {
   const board = voteBoardFields(fields);
   if (!board) return null;
+  const quiz = quizAnswerFields(fields);
   return {
     question: board.question,
     options: board.options,
@@ -86,19 +119,87 @@ export function pollFieldMap(fields: readonly Field[]): PollFieldMap | null {
     status: lastTitled(fields, [POLL_STATUS_TITLE.toLowerCase()]),
     live: lastTitled(fields, [POLL_LIVE_TITLE.toLowerCase()]),
     average: lastTitled(fields, [AVERAGE_TITLE.toLowerCase()]),
+    correct: quiz?.correct ?? null,
+    right: quiz?.right ?? null,
   };
 }
 
 /** Whether a graphic's vote fields fit a vote (D6): a rating board, one with an Average, takes
- *  only a rating; every other vote board takes both. */
-export function fitsVote(map: PollFieldMap | null, rating: boolean): map is PollFieldMap {
-  return map !== null && (rating || !map.average);
+ *  only a rating; a quiz board, one with a correct answer field, only a quiz; every other vote board
+ *  takes all three. */
+export function fitsVote(map: PollFieldMap | null, kind: VoteKind): map is PollFieldMap {
+  return map !== null && (kind === 'rating' || !map.average) && (kind === 'quiz' || !(map.correct || map.right));
 }
 
-/** Which remembered graphic a vote's results go on: a rating's own, or the vote's. */
-export const voteTarget = (rating: boolean): ResultTargetKey => (rating ? 'ratingTarget' : 'resultTarget');
+/** A catalog quiz answer board's fields (templates/quiz: Question, Answer A.., Correct answer, and
+ *  optional Audience results and Answers shown), or null when the graphic is not one. A vote board
+ *  (one with Options) never is. */
+export interface QuizBoardMap {
+  question: string;
+  answers: string[];
+  correct: string;
+  audience: string | null;
+  shown: string | null;
+}
+
+export function quizBoardMap(fields: readonly Field[]): QuizBoardMap | null {
+  if (voteBoardFields(fields)) return null;
+  const question = lastTitled(fields, ['question']);
+  const correct = lastTitled(fields, [QUIZ_CORRECT_TITLE.toLowerCase()]);
+  const answers: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const field = lastTitled(fields, [`answer ${optionLetter(i).toLowerCase()}`]);
+    if (!field) break;
+    answers.push(field);
+  }
+  if (!question || !correct || answers.length < 2) return null;
+  return { question, answers, correct, audience: lastTitled(fields, ['audience results']), shown: lastTitled(fields, ['answers shown']) };
+}
+
+/**
+ * The fields a result board's own presses carry (Continue, Close voting, Show result, an answer
+ * board's events): the on-air cue's figures go out as an update ahead of the press
+ * (control/graphicVerbs.ts `figuresFor`). A vote board's counts, status and average, and a quiz's
+ * answer once revealed, so a Reveal reaches air on Continue as on Update (AC-4). A catalog answer
+ * board's answer key and audience shares likewise; its words stay the cue's, aired by Take.
+ */
+export function resultFigureFields(fields: readonly Field[]): string[] {
+  const map = pollFieldMap(fields);
+  if (map) return [map.options, map.count, map.status, map.average, map.correct, map.right].filter((f): f is string => !!f);
+  const board = quizBoardMap(fields);
+  return board ? [board.correct, board.audience].filter((f): f is string => !!f) : [];
+}
+
+/** Whether a quiz answer board has rows for `options` answers (0: not known yet, any). */
+export function fitsQuizBoard(map: QuizBoardMap | null, options: number): map is QuizBoardMap {
+  if (!map) return false;
+  return options === 0 || map.answers.length === options || (map.shown !== null && options >= 2 && options <= map.answers.length);
+}
+
+/** Whether a graphic takes the results of a vote of `kind` with `options` options (0: any count):
+ *  THE fit test the picker, the button, the write and the remembered graphic all make (D6). */
+export function fitsResult(fields: readonly Field[], kind: VoteKind, options = 0): boolean {
+  return fitsVote(pollFieldMap(fields), kind) || (kind === 'quiz' && fitsQuizBoard(quizBoardMap(fields), options));
+}
+
+/** Which remembered graphic a vote's results go on: a rating's own, a quiz's own, or the vote's. */
+const TARGETS = { choice: 'resultTarget', rating: 'ratingTarget', quiz: 'quizTarget' } as const satisfies Record<VoteKind, ResultTargetKey>;
+export const voteTarget = (kind: VoteKind): (typeof TARGETS)[VoteKind] => TARGETS[kind];
+
+/** What a vote's results are, from its question's type (which never changes, R8) and the options it
+ *  goes live with: THE one rule the picker, the button and the write share. */
+export function voteKind(type: string | undefined, options: readonly string[]): VoteKind {
+  return type === 'quiz' ? 'quiz' : isRatingRound({ options }) ? 'rating' : 'choice';
+}
+
+/** A question's vote kind, its type read from the production's list. */
+export function voteKindOf(show: Pick<Show, 'questions'> | null | undefined, questionId: string, round: { options: readonly string[] }): VoteKind {
+  return voteKind(readQuestions(show?.questions).find((q) => q.id === questionId)?.type, round.options);
+}
 
 export interface ResultRound {
+  /** The server round (a count): what a quiz's reveal is of. Absent before the question went live. */
+  id?: string;
   question: string;
   options: readonly string[];
 }
@@ -116,7 +217,7 @@ export interface ResultTally {
  * `lang`: the graphic's declared language (`graphicLanguage`), which the count line is worded in
  * (#3419); '' keeps today's English.
  */
-export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean, notYet = false, lang = ''): Record<string, string> {
+export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFieldMap, closed: boolean, liveFigures: boolean, notYet = false, lang = '', correct: number | null = null): Record<string, string> {
   const values: Record<string, string> = {
     [map.question]: round.question,
     [map.options]: round.options.map((label, i) => `${label} | ${tally.counts[i] ?? 0}`).join('\n'),
@@ -125,6 +226,31 @@ export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFie
   if (map.status) values[map.status] = notYet ? '' : closed ? POLL_STATUS_CLOSED : POLL_STATUS_OPEN;
   if (map.live) values[map.live] = liveFigures ? POLL_LIVE_ON : '';
   if (map.average) values[map.average] = ratingAverage(round.options, tally.counts);
+  // A quiz's answer: written on every stage, empty until the reveal (AC-3), so a write never
+  // leaves an answer a later state should not carry.
+  if (map.correct) values[map.correct] = correct === null ? '' : optionLetter(correct);
+  if (map.right) values[map.right] = rightLine(tally, correct);
+  return values;
+}
+
+/** An option's whole-number share of the votes, 0 with none. */
+const sharePercent = (tally: ResultTally, i: number): number => (tally.total > 0 ? Math.round(((tally.counts[i] ?? 0) / tally.total) * 100) : 0);
+
+/** The share of right answers, "62% right", or '' before the reveal or with no votes. */
+export function rightLine(tally: ResultTally, correct: number | null): string {
+  return correct === null || tally.total <= 0 ? '' : `${sharePercent(tally, correct)}% right`;
+}
+
+/** A quiz's result on a catalog quiz answer board (AC-4): the question, one option per row (the
+ *  rows it does not use emptied and, where it can, hidden), the audience's shares in row order, and
+ *  the correct letter only after the reveal. */
+export function quizBoardValues(round: ResultRound, tally: ResultTally, map: QuizBoardMap, correct: number | null): Record<string, string> {
+  const values: Record<string, string> = { [map.question]: round.question, [map.correct]: correct === null ? '' : optionLetter(correct) };
+  map.answers.forEach((field, i) => (values[field] = round.options[i] ?? ''));
+  if (map.shown) values[map.shown] = String(round.options.length);
+  if (map.audience) {
+    values[map.audience] = round.options.map((_, i) => sharePercent(tally, i)).join(' | ');
+  }
   return values;
 }
 
@@ -150,24 +276,29 @@ export interface ResultDestination {
   name: string;
 }
 
-/** The production's result graphics that fit a vote (`rating`: a rating's, D6), in pool order. */
-export function resultDestinations(show: Pick<Show, 'graphics'>, rating = false): ResultDestination[] {
-  return show.graphics.filter((g) => fitsVote(pollFieldMap(g.template.fields ?? []), rating)).map((g) => ({ graphicId: g.id, name: g.name }));
+/** The production's result graphics that fit a vote of `kind` with `options` options (D6), in pool order. */
+export function resultDestinations(show: Pick<Show, 'graphics'>, kind: VoteKind = 'choice', options = 0): ResultDestination[] {
+  return show.graphics.filter((g) => fitsResult(g.template.fields ?? [], kind, options)).map((g) => ({ graphicId: g.id, name: g.name }));
 }
 
-/** The remembered result graphic of a vote or a rating while it can still take results. Never a guess. */
-export function rememberedResultTarget(show: Pick<Show, 'graphics' | 'resultTarget' | 'ratingTarget'>, rating = false): ResultDestination | null {
-  const id = rating ? show.ratingTarget : show.resultTarget;
+/** The remembered result graphic of a vote, a rating or a quiz while it can still take results. Never a guess. */
+export function rememberedResultTarget(show: Pick<Show, 'graphics' | 'resultTarget' | 'ratingTarget' | 'quizTarget'>, kind: VoteKind = 'choice', options = 0): ResultDestination | null {
+  const id = show[voteTarget(kind)];
   if (!id) return null;
-  return resultDestinations(show, rating).find((d) => d.graphicId === id) ?? null;
+  return resultDestinations(show, kind, options).find((d) => d.graphicId === id) ?? null;
 }
 
 /** Where a press of "Add results to rundown" would write for this question, as the button names it:
  *  its result cue's graphic while that cue can take results, else the remembered graphic, else
  *  null (the press asks). The same planner the write uses, so the button never names one graphic
  *  and write another. */
-export function resultDestinationOf(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'ratingTarget'>, questionId: string, rating = false): ResultDestination | null {
-  const plan = planResultCue(show, questionId, (fields) => fitsVote(pollFieldMap(fields), rating), null, voteTarget(rating));
+export function resultDestinationOf(
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'ratingTarget' | 'quizTarget'>,
+  questionId: string,
+  kind: VoteKind = 'choice',
+  options = 0,
+): ResultDestination | null {
+  const plan = planResultCue(show, questionId, (fields) => fitsResult(fields, kind, options), null, voteTarget(kind));
   if (plan.kind === 'choose') return null;
   const g = show.graphics.find((x) => x.id === plan.graphicId);
   return g ? { graphicId: g.id, name: g.name } : null;
@@ -242,13 +373,14 @@ export interface ResultStagingDeps {
     questionId: string,
     opts: {
       /** `html`: the graphic's document, for the language its count line is worded in (#3419). */
-      valuesFor: (fields: readonly Field[], html?: string) => Record<string, string> | null;
+      /** `show`: the record this pass writes, which a quiz's reveal is read from (AC-3). */
+      valuesFor: (fields: readonly Field[], html?: string, show?: Show) => Record<string, string> | null;
       label: string;
       chosen?: string | null;
       adopt?: string | null;
       closeOnly?: boolean;
       joinLink?: (joinSlug: string) => string;
-      /** Where an explicit pick is remembered: a vote's or a rating's (D6). */
+      /** Where an explicit pick is remembered: a vote's, a rating's or a quiz's (D6). */
       target?: ResultTargetKey;
     },
   ) => { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } };
@@ -270,7 +402,7 @@ export type ResultOutcome =
  * durable write landed; a refused write says so (S6).
  */
 export async function stageResults(
-  show: Pick<Show, 'id' | 'graphics'>,
+  show: Pick<Show, 'id' | 'graphics' | 'questions'>,
   input: {
     questionId: string;
     round: ResultRound;
@@ -292,12 +424,22 @@ export async function stageResults(
   },
   deps: ResultStagingDeps,
 ): Promise<ResultOutcome> {
-  const rating = isRatingRound(input.round);
-  const valuesFor = (fields: readonly Field[], html?: string) => {
+  // A question's type never changes (R8), so this copy's says what kind of results these are.
+  const kind = voteKindOf(show, input.questionId, input.round);
+  // Whether the last pass wrote a quiz's answer, for the note.
+  let answered = false;
+  const valuesFor = (fields: readonly Field[], html?: string, stored?: Show) => {
+    // A quiz's answer is read from the record this pass writes, never from the caller's copy: a
+    // reveal taken back in another tab (a Go live, Clear results) is never written back (AC-3).
+    const question = kind === 'quiz' && stored ? readQuestions(stored.questions).find((q) => q.id === input.questionId) : undefined;
+    const correct = quizCorrectFor(question, { id: input.round.id, closed: input.closed });
+    answered = correct !== null;
     const map = pollFieldMap(fields);
-    return fitsVote(map, rating) ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed, graphicLanguage(html)) : null;
+    if (fitsVote(map, kind)) return tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed, graphicLanguage(html), correct);
+    const board = kind === 'quiz' ? quizBoardMap(fields) : null;
+    return fitsQuizBoard(board, input.round.options.length) ? quizBoardValues(input.round, input.tally, board, correct) : null;
   };
-  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink, target: voteTarget(rating) });
+  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink, target: voteTarget(kind) });
   deps.setShows(made.shows);
   if (made.error) return { ok: false, choose: false, message: `No result was written: ${made.error}` };
   // This tab's run: when it found nowhere to write, nothing was written and the operator chooses.
@@ -350,7 +492,7 @@ export async function stageResults(
       cueId,
       graphic,
       message: input.closed
-        ? `✓ The result cue on “${graphic}” now carries the final ${votes}. Take it when you want them on air.`
+        ? `✓ The result cue on “${graphic}” now carries the final ${votes}${answered ? ' and the answer' : ''}. Take it when you want them on air.`
         : `✓ Updated the result cue on “${graphic}” with ${votes}. While voting runs, its counts follow on air by themselves.`,
     };
   }

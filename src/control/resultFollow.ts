@@ -31,7 +31,8 @@ import { behindMark, type VoteMark } from './voteMark.ts';
 import { storePart } from './storePart.ts';
 import { handOffLead } from './webLockLead.ts';
 import type { Lead } from './bridgeWatch';
-import { pollFieldMap, resultCueMap, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
+import { pollFieldMap, quizBoardMap, quizBoardValues, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
+import { graphicLanguage } from './voteCountWords.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
  *  whether one has opened (a change signal from the provider also asks at once). */
@@ -97,7 +98,12 @@ export function followValues(
   lang = '',
 ): Record<string, string> | null {
   const map = pollFieldMap(fields);
-  if (!map) return null;
+  if (!map) {
+    // A quiz on a catalog answer board (audience-question-types AC-4): its audience shares follow.
+    // The answer key never does: it is written by staging after the Reveal, and rides the presses.
+    const board = quizBoardMap(fields);
+    return board?.audience ? { [board.audience]: quizBoardValues(round, tally, board, null)[board.audience] } : null;
+  }
   const all = tallyValues(round, tally, map, closed, false, false, lang);
   const out: Record<string, string> = { [map.options]: all[map.options] };
   if (map.count) out[map.count] = all[map.count];
@@ -112,8 +118,13 @@ export function followTarget(
   rounds: readonly FollowRound[],
 ): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[]; lang: string } | null {
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
-  const found = show && round ? resultCueMap(show, show.resultCues?.[round.questionId!]) : null;
-  return round && found ? { round, cueId: found.cue.id, fields: found.fields, lang: found.lang } : null;
+  const cueId = show && round ? show.resultCues?.[round.questionId!] : undefined;
+  const cue = cueId ? (show!.cues ?? []).find((c) => c.id === cueId) : undefined;
+  const template = cue ? show!.graphics.find((g) => g.id === cue.sourceId)?.template : undefined;
+  // Whatever the cue's graphic has that follows (a vote board's counts, an answer board's shares).
+  const fields = template?.fields ?? [];
+  if (!round || !cue || !followValues(round, { counts: [], total: 0 }, fields)) return null;
+  return { round, cueId: cue.id, fields, lang: graphicLanguage(template?.html) };
 }
 
 /** A page on the production's live topic as the sender choice reads its Presence entry. */
