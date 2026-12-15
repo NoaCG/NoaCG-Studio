@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { LADDER_VALUES } from './ladder-values.mjs';
 
 const root = (rel) => fileURLToPath(new URL(`../${rel}`, import.meta.url));
 function constant(rel, name) {
@@ -165,3 +166,34 @@ test('a quarter turn written as rotate() measures as the matrix does', async () 
   assert.ok(Math.abs(rotated.width - exact.width) < 0.5, `room ${rotated.width} against ${exact.width}`);
 });
 
+// A SCALED BLOCK KEEPS THE GAP ITS DESIGNER DREW BETWEEN TWO LINES (#3641). The clock block of
+// e2e/fixtures/svg-corpus/illustrator-rotated-sidebar-strip.svg, drawn at full size and scaled to
+// 70%: the clock over its zone in one plate. With a long value in both, neither may wrap into the
+// other's room - the clock is centred in the plate and the zone sits at its bottom, and each used
+// to take the whole plate as its band - so their painted blocks stay apart.
+const CLOCK = `<!doctype html><html><head><style>
+  body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1920px;height:1080px}
+</style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" font-family="sans-serif">
+  <g transform="matrix(0.7 0 0 0.7 1520 96)">
+    <rect x="0" y="0" fill="#161B24" width="440" height="200"/>
+    <text id="f1" transform="matrix(1 0 0 1 40 118)" fill="#fff" font-family="monospace" font-size="64">21:45</text>
+    <text id="f2" transform="matrix(1 0 0 1 40 168)" fill="#bbb" font-size="22" letter-spacing="3">EEST</text>
+  </g>
+</svg></div></div></body></html>`;
+
+test('two lines stacked in a scaled plate never wrap into each other', async () => {
+  const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await p.setContent(CLOCK);
+  await p.addScriptTag({ content: FIT });
+  const out = await p.evaluate((value) => {
+    window.refitSvgText();
+    for (const id of ['f1', 'f2']) document.getElementById(id).textContent = value;
+    window.refitSvgText();
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    return { clock: box('f1').bottom, zone: box('f2').top, over: window.noacgTextOverflow() };
+  }, LADDER_VALUES.over1);
+  await p.close();
+  assert.ok(out.clock <= out.zone + 0.5, `the clock (bottom ${out.clock}) paints over the zone (top ${out.zone})`);
+  assert.deepEqual(out.over.sort(), ['f1', 'f2'], 'both values too long for their rooms are reported');
+});

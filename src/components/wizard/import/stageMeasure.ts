@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, roomAlignOf, roomsOf, type RoomLine, type SaidAlign } from './stageRoom';
+import { drawnStep, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
@@ -703,8 +703,8 @@ function ownBandOf(
   own: DOMRect,
   box: { x: number; y: number; width: number; height: number },
   centred: boolean,
-): { top: number; bottom: number; trimmed: boolean } {
-  const band = { top: box.y, bottom: box.y + box.height, trimmed: false };
+): RoomAlign['band'] {
+  const band = { top: box.y, bottom: box.y + box.height, trimmed: false, textAbove: false, textBelow: false };
   const root = boxEl.ownerSVGElement;
   const toText = textEl.getScreenCTM();
   if (!root || !toText) return band;
@@ -736,6 +736,9 @@ function ownBandOf(
     band.trimmed = true;
   }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
+  // Another line of the stack nearest over or under it trims nothing, but bounds its growth.
+  band.textAbove = !!above?.text;
+  band.textBelow = !!below?.text;
   return band;
 }
 
@@ -886,12 +889,14 @@ export function boxFitsOf(
     const insetX = h === 'middle' ? Math.min(anchor! - box.left, box.right - anchor!) - W / 2
       : h === 'end' ? (anchor ?? own.x + own.width) - box.left - W
       : box.right - (anchor ?? own.x) - W;
-    const insetY = v === 'middle' ? Math.min(boxCy - band.top, band.bottom - boxCy) - H / 2
-      : v === 'bottom' ? room.top + own.height - H - band.top
+    // A block held under another line of its stack grows downward, as a top one does.
+    const vv = room.held ? 'top' : v;
+    const insetY = vv === 'middle' ? Math.min(boxCy - band.top, band.bottom - boxCy) - H / 2
+      : vv === 'bottom' ? room.top + own.height - H - band.top
       : band.bottom - (room.top + H);
     const ax = anchor ?? own.x;
     const x = h === 'middle' ? ax - W / 2 : h === 'end' ? ax - W : ax;
-    const y = v === 'middle' ? boxCy - H / 2 : v === 'bottom' ? room.top + own.height - H : room.top;
+    const y = vv === 'middle' ? boxCy - H / 2 : vv === 'bottom' ? room.top + own.height - H : room.top;
     out[lineId] = {
       ...p.fit,
       insetX: Math.max(0, insetX),

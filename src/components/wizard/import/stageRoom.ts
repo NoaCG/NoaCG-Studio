@@ -31,7 +31,8 @@ export interface RoomAlign {
   v: 'top' | 'middle' | 'bottom';
   /** The box, in the line's units. */
   box: { left: number; right: number; top: number; bottom: number };
-  band: { top: number; bottom: number; trimmed: boolean };
+  /** The band, and whether another line of the stack is drawn nearest over or under the line. */
+  band: { top: number; bottom: number; trimmed: boolean; textAbove: boolean; textBelow: boolean };
   /** Where the line grows from sideways, or null for a start line drawn where it stands. */
   anchor: number | null;
   /** The room the box gives a middle or end line (`align.width`), 0 where it gives none. */
@@ -57,6 +58,8 @@ export interface Room {
   height: number;
   top: number;
   penned: boolean;
+  /** Under another line of its stack, so its block grows downward (`room.held`). */
+  held?: boolean;
 }
 
 const rectOf = (el: Element): Rect => {
@@ -420,11 +423,14 @@ export function roomsOf(
       const drawnGap = band.bottom - (own.y + own.height);
       const farPad = align.v === 'bottom' && band.trimmed ? Math.min(half, Math.max(0, drawnGap)) : half;
       const inside = { top: band.top + farPad, bottom: band.bottom - half };
+      // Another line of the stack in the band keeps the whole drawn gap (#3641).
+      if (band.textBelow) inside.bottom = Math.min(inside.bottom, own.y + own.height);
+      if (band.textAbove) room.held = true;
       const mid = align.v === 'middle' ? align.boxCy : room.top + own.height / 2;
       const symmetric = align.v === 'middle'
         ? 2 * Math.min(mid - inside.top, inside.bottom - mid)
         : mid + own.height / 2 - inside.top;
-      if (symmetric > room.height) room.height = symmetric;
+      if (symmetric > room.height && !room.held) room.height = symmetric;
     }
     // Never past the frame (a turned start line was cut along its own length; any other turned
     // line is cut along its own length here, `svgTurnedMost`).
