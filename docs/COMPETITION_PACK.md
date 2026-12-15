@@ -20,19 +20,19 @@ characters, statuses, and current row remain operator data.
 
 | Ask | Type | Designs |
 |---|---|---|
-| Esports scoreboards | `esports-score` | es01 Series Scorebug · es02 House Series · es03 Frost Series · es04 Clean Series |
+| Esports scoreboards | `esports-score` | es01 Series Scorebug · es02 House Series · es03 Glass Series · es04 Clean Series |
 | Map / round / game indicators | `map-round` | mr01 Map Ladder · mr02 House Maps · mr03 Round Strip · mr04 Map Veto |
-| Versus / match-ups (with a winner pick) | `matchup` | mu01 Match-up Slam · mu02 House Match-up · mu03 Frost Match-up · mu04 Clean Match-up |
+| Versus / match-ups (with a winner pick) | `matchup` | mu01 Match-up Slam · mu02 House Match-up · mu03 Glass Match-up · mu04 Clean Match-up |
 | Head-to-head comparisons | `head-to-head` | h201 Head to Head · h202 House Compare · h203 Clean Compare |
-| Player / team cards | `player-card` | pc01 Player Card · pc02 House Player · pc03 Frost Player |
+| Player / team cards | `player-card` | pc01 Player Card · pc02 House Player · pc03 Glass Player |
 | Rosters and line-ups | `roster` | rs01 Starting Line-up · rs02 House Roster · rs03 Clean Line-up · rs04 Initiative Order |
-| Standings, leaderboards, result tables | `standings` | st01 League Table · st02 House Standings · st03 Frost Leaderboard · st04 Clean Results |
-| Live timing towers | `timing-tower` | tt01 Timing Tower · tt02 House Timing · tt03 Frost Splits · tt04 Clean Timing |
+| Standings, leaderboards, result tables | `standings` | st01 League Table · st02 House Standings · st03 Glass Leaderboard · st04 Clean Results |
+| Live timing towers | `timing-tower` | tt01 Timing Tower · tt02 House Timing · tt03 Glass Splits · tt04 Clean Timing |
 | Brackets | `bracket` | br01 Playoff Bracket · br02 House Bracket |
-| Nominee / finalist reveals | `nominee-reveal` | nm01 House Nominees · nm02 Frost Nominees · nm03 Clean Nominees |
+| Nominee / finalist reveals | `nominee-reveal` | nm01 House Nominees · nm02 Glass Nominees · nm03 Clean Nominees |
 | Correct / incorrect reveals | `verdict-card` | vd01 Call Verdict · vd02 House Verdict · vd03 Clean Verdict |
-| Final result and winner | `winner-card` | wn01 Champion Card · wn02 House Champion · wn03 Frost Champion |
-| Award and launch reveals | `award-reveal` | aw01 House Award · aw02 Frost Award · aw03 Launch Reveal |
+| Final result and winner | `winner-card` | wn01 Champion Card · wn02 House Champion · wn03 Glass Champion |
+| Award and launch reveals | `award-reveal` | aw01 House Award · aw02 Glass Award · aw03 Launch Reveal |
 
 Four wizard categories group them: **Esports scoreboards** (`esports-score`, 8),
 **Match-ups & competitors** (`matchup`, 10), **Results & standings** (`results-board`, 14),
@@ -313,7 +313,7 @@ should not carry a 120px hole where a logo might one day go.
 to `var(--panel-bg)`, which in a glass palette is a translucent white — so light type on an
 accent-filled chip. The four glass designs here (es03, mu03, pc03, st03) therefore hard-code a
 dark ink with a comment, instead of using the token. The token itself is a pre-existing defect
-(the shipped qz03 Frost Quiz has the same unreadable chip) and is filed separately; when it is
+(the shipped qz03 Glass Quiz has the same unreadable chip) and is filed separately; when it is
 fixed these four move back onto `var(--accent-ink)`.
 
 ---

@@ -1,4 +1,4 @@
-// al03 "Frost Alert" — the glass alert card. Where al01 is a band across the frame, this one
+// al03 "Glass Alert" — the glass alert card. Where al01 is a band across the frame, this one
 // is a contained rounded panel that sits in a corner: the shape a streaming or magazine
 // programme uses when an alert has to coexist with a busy picture rather than take it over.
 // Sibling of lt08/lt09 and card03.
@@ -19,7 +19,7 @@ export const al03: TemplateVariant = defineAlertVariant(
   {
     id: 'al03',
     category: 'alert',
-    name: 'Frost Alert',
+    name: 'Glass Alert',
     styleTag: 'glass',
     description: 'A frosted alert panel with a full-height severity flag — for a busy picture.',
     maxLines: 3,
@@ -35,7 +35,7 @@ export const al03: TemplateVariant = defineAlertVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Frost Alert',
+    name: 'Glass Alert',
     description:
       'A frosted, rounded alert panel with the severity flag running its full height. Built ' +
       'to sit beside the action rather than across it — the panel keeps a solid floor under ' +
@@ -46,7 +46,7 @@ export const al03: TemplateVariant = defineAlertVariant(
     hasLevels: true,
     // The four severity words are operator fields — see alertLevelStackHtml.
     extraFields: alertLevelFields(o),
-    html: `    <!-- Frost Alert: a contained panel — severity flag left, text stack right. -->
+    html: `    <!-- Glass Alert: a contained panel — severity flag left, text stack right. -->
     <div class="alert-box">
 ${alertLevelStackHtml(o, '      ')}
       <!-- The text column. Each line is a real SPX field inside its own reveal mask. -->

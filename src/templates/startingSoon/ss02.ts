@@ -1,4 +1,4 @@
-// ss02 "Volt Hold" — the sport holding screen, sibling of lt05 (Angle Slab) and
+// ss02 "Sport Hold" — the sport holding screen, sibling of lt05 (Angle Slab) and
 // lt06 (Split Bar). A bold centered stack: a small accent chip (lt06's solid accent
 // bar), a huge condensed show name on a dark slab, and the countdown mounted in a
 // heavy slab with a chunky accent edge (lt05's fused 10px slab). Every lean is
@@ -13,7 +13,7 @@ export const ss02: TemplateVariant = defineStartingSoonVariant(
   {
     id: 'ss02',
     category: 'starting-soon',
-    name: 'Volt Hold',
+    name: 'Sport Hold',
     styleTag: 'sport',
     description: 'Centered sport stack — accent chip, huge condensed show name, slab-mounted countdown.',
     maxLines: 2,
@@ -28,7 +28,7 @@ export const ss02: TemplateVariant = defineStartingSoonVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Hold',
+    name: 'Sport Hold',
     description:
       'The sport pre-show screen, built from the lower-third family DNA: a skewed accent ' +
       'chip for the title (lt06’s solid accent bar), a huge condensed show name on a ' +
@@ -42,7 +42,7 @@ export const ss02: TemplateVariant = defineStartingSoonVariant(
     stageWidth: 960,
     // Stack order: chip (f0) → show name (f1) → clock slab. The masks wrap the field
     // spans (structure contract); the accent edge is the one .starting-soon-pulse element.
-    html: `    <!-- Volt Hold: a centered sport stack. Every lean is painted on a ::before layer. -->
+    html: `    <!-- Sport Hold: a centered sport stack. Every lean is painted on a ::before layer. -->
     <div class="starting-soon-box">
       <!-- The title chip — the loud accent moment up top (its slab lives on ::before). -->
       <div class="starting-soon-mask starting-soon-chip-mask"><span id="f0" class="starting-soon-chip">${o.lines[0]?.sample || 'STARTING SOON'}</span></div>

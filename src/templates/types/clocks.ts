@@ -191,13 +191,13 @@ export const countdownType: GraphicType = {
     },
     {
       // Designed FOR this cell: no glass countdown existed. A frosted card with the clock in
-      // an accent-ringed pill — sibling of lt08 Frosted Card and the ss03 Frost Hold.
+      // an accent-ringed pill — sibling of lt08 Frosted Card and the ss03 Glass Hold.
       id: 'gt06',
       // AUTHORED WITHOUT A MARK, and it stays that way. The type PERMITS one - a clock is not a
       // kind of graphic that excludes a mark - but whether this DESIGN has somewhere to put one is
       // a drawing decision, and nobody has drawn it. Opt in by changing this line and placing it.
       logo: 'none',
-      name: 'Frost Countdown',
+      name: 'Glass Countdown',
       description: 'A frosted card with a soft label over a clock set in an accent-ringed glass pill.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -325,7 +325,7 @@ export const holdingScreenType: GraphicType = {
       id: 'ss02',
       // AUTHORED WITHOUT A MARK. The type permits one; nobody has placed one in this design yet.
       logo: 'none',
-      name: 'Volt Hold',
+      name: 'Sport Hold',
       description: 'Centered sport stack — accent chip, huge condensed show name, slab-mounted countdown.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -337,7 +337,7 @@ export const holdingScreenType: GraphicType = {
       id: 'ss03',
       // AUTHORED WITHOUT A MARK. The type permits one; nobody has placed one in this design yet.
       logo: 'none',
-      name: 'Frost Hold',
+      name: 'Glass Hold',
       description: 'A centered frosted card with the countdown breathing inside a soft glass pill.',
       styleTag: 'glass',
       palette: paletteById('frost'),

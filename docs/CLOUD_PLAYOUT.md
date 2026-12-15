@@ -270,7 +270,7 @@ The page:
   Stop/Clear, or until a Take replaces it, which then airs the new body. Live content (Update,
   events, data) keeps reaching the frame on air meanwhile, and a frame that takes over is first
   given the values its graphic holds. A change that fails keeps the old frame ("Change failed:
-  Frost Quiz"). New graphics join at once; removed ones leave once off air. Nothing reloads for a
+  Glass Quiz"). New graphics join at once; removed ones leave once off air. Nothing reloads for a
   graphic change: the entry says which graphics wait (`chg.w`, "Waiting for clear: Scorebug"), and
   its version becomes the published one once every graphic holds it. Each output does this on its
   own, with no command of its own on the log. The page reloads, through the boot recovery above
@@ -604,8 +604,8 @@ The production page presents:
   (`components/control/OutputHealth.tsx`, words from `control/readiness.ts`, read through
   `useReadinessView`), on a phone too: each output's
   own READY answer in the plan's words ("Preparing 18 of 24", "Ready for
-  playout", "Not ready: Frost Quiz (script error)", "Waiting for clear: Scorebug", "Change failed:
-  Frost Quiz", "Commands may arrive up to 30 s late"), and an output that was connected and is gone as "CasparCG 1-20 not answering
+  playout", "Not ready: Glass Quiz (script error)", "Waiting for clear: Scorebug", "Change failed:
+  Glass Quiz", "Commands may arrive up to 30 s late"), and an output that was connected and is gone as "CasparCG 1-20 not answering
   (40 s)", red after 15 s. It is a button; its panel lists every output and what to do. The
   production page remembers the outputs it has seen per production in the browser and announces
   them, its published version and its stamp in its own Presence entry. READY is a status, never permission: no verb waits for it. With no output

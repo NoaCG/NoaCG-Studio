@@ -1,5 +1,5 @@
 // ss07 "Intermission" — the interval card for a concert, a play, a gala or a long conference
-// session. Glass family, sibling of ss03 (Frost Hold) and lt08 (Frosted Card).
+// session. Glass family, sibling of ss03 (Glass Hold) and lt08 (Frosted Card).
 //
 // An interval is scheduled, not improvised: the house knows the second half starts at 20:15,
 // and everyone in the room is checking a watch against it. So this card counts to a WALL-CLOCK

@@ -41,7 +41,7 @@ export const VETTED_EXEMPLAR_IDS: readonly string[] = [
   'lt11', // House Strap - amber accent, broadcast-width panel (noacg)
   'lt02', // Underline - panel-free typography, accent rule (minimal)
   'lt05', // Angle Slab - forward-leaning condensed sport slab (sport)
-  'lt15', // Frost Strap - translucent glass, soft accent edge (glass)
+  'lt15', // Glass Strap - translucent glass, soft accent edge (glass)
   'lt25', // Masthead - editorial rule-led composition (editorial)
   'lt32', // Scrim - cinematic gradient scrim (cinematic)
   'lt30', // Dateline - editorial dateline hierarchy (editorial)

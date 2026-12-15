@@ -16,7 +16,7 @@ import { ONLY_CATEGORIES, ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '.
 // The lesson it paid for is the one this file encodes.
 //
 // The second is why the file is still here with that design gone: the same sweep caught lt63
-// "Broadsheet Band" putting its dateline 5.5px past the safe edge, through a mechanism nothing
+// "Print Band" putting its dateline 5.5px past the safe edge, through a mechanism nothing
 // about turned type - a tracked label's layout box carries a letter-space after its final glyph.
 // One long value found two unrelated faults in two designs, which is the argument for the gate
 // rather than for either fix.

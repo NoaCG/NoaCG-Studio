@@ -120,7 +120,7 @@ export const lowerThirdType: GraphicType = {
       // card but leads it with a real soft accent edge and holds to the two lines this type
       // declares.
       id: 'lt15',
-      name: 'Frost Strap',
+      name: 'Glass Strap',
       description: 'A frosted glass strap led by a soft accent edge — name over a dimmed title.',
       styleTag: 'glass',
       palette: paletteById('frost'),

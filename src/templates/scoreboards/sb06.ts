@@ -1,4 +1,4 @@
-// sb06 "Volt Scorebug" — the sport compact scorebug, sibling of sb01 "Match Strip" and
+// sb06 "Sport Scorebug" — the sport compact scorebug, sibling of sb01 "Match Strip" and
 // lt06 "Split Bar". The stadium look: a hard black slab with a leaning accent cap, club
 // colours as full-height bars behind the team codes, and a countdown clock in its own tile.
 //
@@ -16,7 +16,7 @@ export const sb06: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb06',
     category: 'scoreboard',
-    name: 'Volt Scorebug',
+    name: 'Sport Scorebug',
     styleTag: 'sport',
     description: 'A hard sport slab bug: colour bars behind team codes, scores, and a shot-style countdown.',
     maxLines: 1,
@@ -28,7 +28,7 @@ export const sb06: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'top-left',
   },
   {
-    name: 'Volt Scorebug',
+    name: 'Sport Scorebug',
     description:
       'The sport compact scorebug, sibling of sb01 Match Strip and lt06 Split Bar: a hard black ' +
       'slab with a leaning accent cap, each team code sitting on its own club-colour bar, and a ' +
@@ -38,7 +38,7 @@ export const sb06: TemplateVariant = defineScoreboardVariant(
   },
   () => ({
     // Structure: [leaning cap] [colour bar + LAL 88] [colour bar + BOS 84] [Q4 / 2:41 tile].
-    html: `    <!-- Volt Scorebug: sport slab — leaning cap, two colour-barred team codes, countdown tile. -->
+    html: `    <!-- Sport Scorebug: sport slab — leaning cap, two colour-barred team codes, countdown tile. -->
     <div class="scoreboard-box">
       <!-- The accent cap — the leaning slab edge that also serves as the flag marker. -->
       <div class="scoreboard-accent"></div>

@@ -56,7 +56,7 @@ import { ls41 } from './ls41';
 export const SPECIALIST_LOWER_THIRDS: TemplateVariant[] = [
   // Interview — two people, equal billing
   ls01, // Split Interview — one rule across two content-sized columns (minimal)
-  ls02, // Duo Frost — two separate frosted cards, one per person (glass)
+  ls02, // Duo Glass — two separate frosted cards, one per person (glass)
   ls03, // Duo Void — the house strap widened for two (noacg)
   // Host & guest — deliberately unequal
   ls04, // Host & Guest — the guest large, the host beside them, role chips (glass)

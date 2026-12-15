@@ -1,4 +1,4 @@
-// card28 "Volt Process" — the SPORT runsheet. Match-day routine, warm-up schedule, the order
+// card28 "Sport Process" — the SPORT runsheet. Match-day routine, warm-up schedule, the order
 // of play: a flat slab under an accent rail, with each step numbered in a solid accent chip.
 // Created stepped, so a stadium screen or a pre-match studio can walk it one press at a time.
 // Sibling of lt06 "Split Bar" and card12 "Segment Title".
@@ -14,7 +14,7 @@ export const card28: TemplateVariant = defineCardVariant(
   {
     id: 'card28',
     category: 'info-card',
-    name: 'Volt Process',
+    name: 'Sport Process',
     styleTag: 'sport',
     description: 'A sport runsheet: accent-chip numbers, heavy caps steps, one per Continue.',
     maxLines: 5,
@@ -27,7 +27,7 @@ export const card28: TemplateVariant = defineCardVariant(
     defaultSteps: true,
   },
   {
-    name: 'Volt Process',
+    name: 'Sport Process',
     description:
       'The sport runsheet: a flat near-black slab under a chunky accent rail, a tracked-caps ' +
       'heading, and steps numbered in solid accent chips. Built for match-day routines, warm-up ' +

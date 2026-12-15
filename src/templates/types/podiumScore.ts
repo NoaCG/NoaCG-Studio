@@ -141,7 +141,7 @@ export const podiumScoreType: GraphicType = {
   designs: [
     {
       id: 'sb21',
-      name: 'Volt Podiums',
+      name: 'Sport Podiums',
       description: 'Four-contestant game-show scores: a volt slab of name-over-points columns with a movable spotlight.',
       styleTag: 'sport',
       palette: paletteById('volt'),

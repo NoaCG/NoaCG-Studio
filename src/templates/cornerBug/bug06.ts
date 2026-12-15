@@ -1,4 +1,4 @@
-// bug06 "Frost Ident" — the GLASS station/show ident, the corner-scale sibling of lt08
+// bug06 "Glass Ident" — the GLASS station/show ident, the corner-scale sibling of lt08
 // Frosted Card and bug01 Glass Mark: one frosted tile holding the channel logo, an accent dot,
 // and the channel name over the show on air. Drawn for a top-left safe area and sized to stay
 // there all segment. See docs/DESIGN_LANGUAGE.md §8.
@@ -11,7 +11,7 @@ export const bug06: TemplateVariant = defineBugVariant(
   {
     id: 'bug06',
     category: 'corner-bug',
-    name: 'Frost Ident',
+    name: 'Glass Ident',
     styleTag: 'glass',
     description: 'A frosted ident tile: the channel logo, an accent dot, the channel over its show.',
     maxLines: 2,
@@ -26,7 +26,7 @@ export const bug06: TemplateVariant = defineBugVariant(
     defaultZone: 'top-left',
   },
   {
-    name: 'Frost Ident',
+    name: 'Glass Ident',
     description:
       'A compact frosted tile carrying the channel identity: the logo (or an accent lozenge ' +
       'placeholder) beside a small accent dot, the channel name, and the show currently on air ' +
@@ -42,7 +42,7 @@ export const bug06: TemplateVariant = defineBugVariant(
     };
 
     return {
-      html: `    <!-- Frost Ident: one frosted tile — logo, accent dot, channel over show. -->
+      html: `    <!-- Glass Ident: one frosted tile — logo, accent dot, channel over show. -->
     <div class="corner-bug-box">
 ${bugSlotHtml(slot, 'diamond')}
       <div class="corner-bug-text">

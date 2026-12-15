@@ -1,4 +1,4 @@
-// card80 "Broadsheet Title" - the printed title card: a masthead rule, a section kicker, a
+// card80 "Print Title" - the printed title card: a masthead rule, a section kicker, a
 // display serif headline, and a standfirst set in TWO COLUMNS the way a newspaper sets one.
 //
 // It is the sibling of lt59 (docs/DESIGN_LANGUAGE.md §8 - "would these two appear in the same
@@ -18,7 +18,7 @@ export const card80: TemplateVariant = defineCardVariant(
   {
     id: 'card80',
     category: 'info-card',
-    name: 'Broadsheet Title',
+    name: 'Print Title',
     styleTag: 'editorial',
     description:
       'A printed title card on paper: masthead rule, serif headline, and a standfirst set in two columns.',
@@ -47,7 +47,7 @@ export const card80: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Broadsheet Title',
+    name: 'Print Title',
     description:
       'The newspaper page as a title card: a printed rule across the top, a wide-tracked ' +
       'section kicker, a display-serif headline, a two-column standfirst, and a byline under ' +
@@ -55,7 +55,7 @@ export const card80: TemplateVariant = defineCardVariant(
     uicolor: '4',
   },
   (o) => ({
-    html: `    <!-- Broadsheet Title: masthead rule / section / headline / two-column standfirst / byline. -->
+    html: `    <!-- Print Title: masthead rule / section / headline / two-column standfirst / byline. -->
     <div class="info-card-box">
       <!-- The masthead rule. Editorial structure is a RULE, not a chip - it draws first. -->
       <div class="info-card-accent"></div>

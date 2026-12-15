@@ -57,37 +57,37 @@ export const CORNER_BUGS: TemplateVariant[] = [
 
   // Station / show ident — the channel's own mark (type: station-bug).
   bug05, // House Ident — noacg
-  bug06, // Frost Ident — glass
+  bug06, // Glass Ident — glass
   bug07, // Slab Ident — sport
   bug08, // Rule Ident — minimal
 
   // Live status — the on-air state, switched by the operator (type: live-bug).
   bug09, // House Live — noacg
-  bug10, // Frost Live — glass
-  bug11, // Volt Live — sport
-  bug12, // Signal Live — minimal
+  bug10, // Glass Live — glass
+  bug11, // Sport Live — sport
+  bug12, // Clean Live — minimal
 
   // Logo-only marks — no caption at all (type: logo-bug).
   bug13, // House Mark — noacg
-  bug14, // Frost Mark — glass
+  bug14, // Glass Tile — glass
   bug15, // Block Mark — sport
   bug16, // Clear Mark — minimal
 
   // Sponsor / partner strips — a kicker and up to three logos (type: sponsor-strip).
   bug17, // House Sponsor Strip — noacg
-  bug18, // Frost Sponsor Strip — glass
+  bug18, // Glass Sponsor Strip — glass
   bug19, // Slab Sponsor Strip — sport
   bug20, // Quiet Sponsor Strip — minimal
 
   // Sponsor rotation — one slot, several partners, on a timer (type: sponsor-rotator).
   bug21, // House Sponsor Rotation — noacg
-  bug22, // Frost Sponsor Rotation — glass
+  bug22, // Glass Sponsor Rotation — glass
   bug23, // Slab Sponsor Rotation — sport
   bug24, // Quiet Sponsor Rotation — minimal
 
   // Event idents — the conference, festival or fixture mark (type: event-bug).
   bug25, // House Event Bug — noacg
-  bug26, // Frost Event Bug — glass
+  bug26, // Glass Event Bug — glass
   bug27, // Fixture Bug — sport
   bug28, // Session Bug — minimal
 
@@ -99,7 +99,7 @@ export const CORNER_BUGS: TemplateVariant[] = [
 
   // Location / status chips — where the camera is (type: status-chip).
   bug33, // House Location Chip — noacg
-  bug34, // Frost Location Chip — glass
+  bug34, // Glass Location Chip — glass
   bug35, // Venue Chip — sport
   bug36, // Quiet Location Chip — minimal
   bug37, // House Temp — the weather pack's corner temperature bug (noacg)

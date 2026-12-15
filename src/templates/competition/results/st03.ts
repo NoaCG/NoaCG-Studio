@@ -1,4 +1,4 @@
-// st03 "Frost Leaderboard" — the glass standings board, sibling of lt08 Frosted Card. Each row
+// st03 "Glass Leaderboard" — the glass standings board, sibling of lt08 Frosted Card. Each row
 // is its own frosted tile with the position in an accent ring, which is what makes it read as a
 // leaderboard rather than a league table: the eye goes to the ranking, not the columns. The
 // FINAL state rings the leader instead of filling it.
@@ -19,7 +19,7 @@ export const st03: TemplateVariant = defineResultsVariant(
   {
     id: 'st03',
     category: 'results-board',
-    name: 'Frost Leaderboard',
+    name: 'Glass Leaderboard',
     styleTag: 'glass',
     description: 'A frosted leaderboard: ranked glass tiles with the position in an accent ring.',
     maxLines: 2,
@@ -34,7 +34,7 @@ export const st03: TemplateVariant = defineResultsVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Leaderboard',
+    name: 'Glass Leaderboard',
     description:
       'The glass leaderboard: frosted, softly-rounded row tiles with each position in an ' +
       'accent ring, any columns the operator declares, and an accent ring on the leader once ' +

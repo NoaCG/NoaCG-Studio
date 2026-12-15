@@ -102,7 +102,7 @@ export const INFO_CARDS: TemplateVariant[] = [
   card06, // House Topic — noacg topic card, amber bar + void panel (sibling lt11)
   card07, // Clean Title — minimal title card (sibling lt01 / lt02)
   card08, // Slab Title — sport title card, leaning slab (sibling lt05 / card02)
-  card09, // Frost Title — glass title card, frosted panel (sibling lt08 / card03)
+  card09, // Glass Title — glass title card, frosted panel (sibling lt08 / card03)
   // ── The title / topic / information pack ──
   card10, // Session Title — minimal session opener (title-card)
   card11, // Keynote Title — glass keynote opener (title-card)
@@ -113,19 +113,19 @@ export const INFO_CARDS: TemplateVariant[] = [
   card16, // Topic Slab — sport talking point (topic-card)
   card17, // Key Term — house explainer card (topic-card)
   card18, // Now & Next — minimal now/next (now-next)
-  card19, // Frost Now Next — glass now-playing (now-next)
-  card20, // Volt Now Next — sport now/next slab (now-next)
+  card19, // Glass Now Next — glass now-playing (now-next)
+  card20, // Sport Now Next — sport now/next slab (now-next)
   card21, // House Now Next — house now/next (now-next)
   card22, // News Headline — minimal headline + body (headline-card)
-  card23, // Frost Headline — glass announcement (headline-card)
-  card24, // Volt Headline — sport report (headline-card)
+  card23, // Glass Headline — glass announcement (headline-card)
+  card24, // Sport Headline — sport report (headline-card)
   card25, // House Headline — house release note (headline-card)
   card26, // Clean Steps — minimal numbered process (process-steps)
-  card27, // Frost Checklist — glass checklist (process-steps)
-  card28, // Volt Process — sport runsheet (process-steps)
+  card27, // Glass Checklist — glass checklist (process-steps)
+  card28, // Sport Process — sport runsheet (process-steps)
   card29, // House Runbook — house process (process-steps)
   card30, // Public Advisory — minimal public information (notice-card)
-  card31, // Frost Advisory — glass venue advisory (notice-card)
+  card31, // Glass Advisory — glass venue advisory (notice-card)
   card32, // Alert Slab — sport safety notice (notice-card)
   card33, // House Notice — house service notice (notice-card)
   card34, // Statement Card — minimal long text (statement-card)
@@ -133,23 +133,23 @@ export const INFO_CARDS: TemplateVariant[] = [
   card36, // Translation Slab — sport translation (statement-card)
   card37, // House Statement — house long text (statement-card)
   card38, // House Product — noacg live-shopping card, shot + price row (sibling lt11 / card06)
-  card39, // Frost Product — glass live-shopping card, stacked shot + price row (sibling card03)
+  card39, // Glass Product — glass live-shopping card, stacked shot + price row (sibling card03)
   card72, // Clean Product - minimal product card
-  card73, // Volt Product - sport product slab
-  card40, // Volt Offer — sport flash-offer slab, claim + promo code (sibling lt05 / card02)
+  card73, // Sport Product - sport product slab
+  card40, // Sport Offer — sport flash-offer slab, claim + promo code (sibling lt05 / card02)
   card41, // Clean Offer — minimal panel-free offer card (sibling lt01 / card07)
   card74, // House Offer - noacg offer card
-  card75, // Frost Offer - glass offer card
+  card75, // Glass Offer - glass offer card
   card42, // Clean Listing — minimal property/lot/resource card (sibling lt03 / ig05)
   card43, // House Lot — noacg auction/listing card, live value block (sibling lt11 / card38)
-  card76, // Volt Listing - sport listing slab
-  card77, // Frost Listing - glass listing card
+  card76, // Sport Listing - sport listing slab
+  card77, // Glass Listing - glass listing card
   card44, // House Scan — noacg QR card, quiet-zone tile + address (sibling lt11 / card38)
   card45, // Clean Scan — minimal stacked QR card (sibling lt01 / card07)
-  card78, // Volt Scan - sport QR card with protected white tile
-  card79, // Frost Scan - glass QR card with protected white tile
-  card46, // Frost Location — glass travel/location card, drawn pin (sibling card03 / card39)
-  card47, // Volt Location — sport venue marker, drawn pin (sibling lt05 / card02)
+  card78, // Sport Scan - sport QR card with protected white tile
+  card79, // Glass Scan - glass QR card with protected white tile
+  card46, // Glass Location — glass travel/location card, drawn pin (sibling card03 / card39)
+  card47, // Sport Location — sport venue marker, drawn pin (sibling lt05 / card02)
   card48, // House Sponsors — noacg sponsor strip, four partner slots (sibling lt11 / bug02)
   card49, // Clean Partners — minimal partners board, 3 × 2 slot grid (sibling lt01 / card42)
   // ── Words on screen: readings, lyrics, quotes, translations ──
@@ -179,7 +179,7 @@ export const INFO_CARDS: TemplateVariant[] = [
   card70, // Location Scrim - place + context
   card71, // Prepared Lyric - prepared caption / lyric
   // Typographic voices - the pack answering docs/CATALOG_VARIETY.md §3's missing voices.
-  card80, // Broadsheet Title - serif headline on paper, two-column standfirst (sibling lt59)
+  card80, // Print Title - serif headline on paper, two-column standfirst (sibling lt59)
   card81, // Lowercase Title - no capitals anywhere, on paper (sibling lt60)
   card82, // Poster Topic - outlined index numeral beside a condensed topic (sibling lt61)
   card83, // Stacked Words - the type IS the composition, with a vertical spine label

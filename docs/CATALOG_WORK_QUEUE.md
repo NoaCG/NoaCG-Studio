@@ -44,7 +44,7 @@ footprint of anything drawn, so a new design's silhouette is checkable before re
 
 Three were drawn; the owner kept two and rejected the third on sight.
 
-- **lt63 "Broadsheet Band"** (full-width band) — KEPT. *"This is a unique look... definitely a new
+- **lt63 "Print Band"** (full-width band) — KEPT. *"This is a unique look... definitely a new
   look, so let's keep it."*
 - **lt64 "Portrait Column"** (tall panel) — KEPT. *"Very niche, but I don't see a problem with it,
   so we should have it if anyone wants it."*

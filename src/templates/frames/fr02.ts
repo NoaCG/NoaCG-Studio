@@ -1,4 +1,4 @@
-// fr02 "Frost Interview" — the GLASS two-up interview frame, sibling of lt08 "Frosted Card".
+// fr02 "Glass Interview" — the GLASS two-up interview frame, sibling of lt08 "Frosted Card".
 // Two equal camera windows side by side, each with a soft keyline edge and its own frosted
 // nameplate pill sitting inside the window's bottom-left corner. The remote-interview layout:
 // host and guest, named, with nothing painted between them but air.
@@ -15,7 +15,7 @@ export const fr02: TemplateVariant = defineFrameVariant(
   {
     id: 'fr02',
     category: 'frame',
-    name: 'Frost Interview',
+    name: 'Glass Interview',
     styleTag: 'glass',
     description: 'A two-up interview surround: two camera windows, each with its own frosted nameplate.',
     maxLines: 4,
@@ -32,7 +32,7 @@ export const fr02: TemplateVariant = defineFrameVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Interview',
+    name: 'Glass Interview',
     description:
       'A two-up remote-interview surround in the glass family: two equal camera windows with ' +
       'soft keyline edges, each carrying a frosted nameplate pill inside its bottom-left ' +
