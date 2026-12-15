@@ -1,0 +1,154 @@
+{
+  "costUnread": false,
+  "brief": "school-scoreboard",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "d8305166-11ca-4025-a90a-89abb4c4fb4e",
+  "costCents": 0,
+  "notionalUsd": 2.1910267999999995,
+  "wallSeconds": 311,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scoreboard",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scoreboard --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scoreboard --design neutral --font saira --out /tmp/sairasc",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:df2c3092fb7683321278986ca9a68002de8c2192d903be5acfc8f833ebac9d7c"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:3f68c9eaf83a26c15b1720a5c562b98ffb519a3e10454fcfd4b1b92c3b9cc3b3"
+    },
+    {
+      "command": "noacg inspect .",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:3f68c9eaf83a26c15b1720a5c562b98ffb519a3e10454fcfd4b1b92c3b9cc3b3"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:3f68c9eaf83a26c15b1720a5c562b98ffb519a3e10454fcfd4b1b92c3b9cc3b3"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/school-scoreboard.polished2/frames",
+    "frames": 72,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "goalA",
+      "goalB",
+      "clearFlag",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37",
+    "benchValidated": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37",
+    "reviewed": "sha256:98b0633dc32d485579a9a4f135289121367bf9d62a963d2cf7753ac02bc4ed37",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 7,
+    "unopened": [
+      "off.jpg",
+      "sample-video.jpg",
+      "sample-light.jpg",
+      "long-video.jpg",
+      "long-light.jpg",
+      "empty-video.jpg",
+      "empty-light.jpg",
+      "long-side-1-video.jpg",
+      "long-side-1-light.jpg",
+      "long-side-2-video.jpg",
+      "long-side-2-light.jpg",
+      "event-goala-strip.jpg",
+      "event-goala-10000ms.jpg",
+      "event-goalb-10000ms.jpg",
+      "event-clearflag-strip.jpg",
+      "event-clearflag-10000ms.jpg",
+      "event-final-10000ms.jpg",
+      "update-strip.jpg",
+      "update-01500ms.jpg",
+      "update-f1-01500ms.jpg",
+      "update-f3-strip.jpg",
+      "update-f3-01500ms.jpg",
+      "take-2-01500ms.jpg",
+      "event-clearflag-after-goala-10000ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}

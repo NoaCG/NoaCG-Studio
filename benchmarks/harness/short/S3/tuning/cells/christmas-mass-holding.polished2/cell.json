@@ -1,0 +1,197 @@
+{
+  "costUnread": false,
+  "brief": "christmas-mass-holding",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "88459669-747b-48ac-aa29-408a259fb0bd",
+  "costCents": 0,
+  "notionalUsd": 3.6747215999999994,
+  "wallSeconds": 817,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types holding-screen",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type title-card --design neutral --font playfair-display --out /tmp/fontsrc",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:64da45123f48863949cec2a9ef09236139adeeb62661441def669f1942bc63ae"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till midnattsmässan på julnatten i vår församling --data f3=Welcome to Midnight Mass on Christmas Night in our parish --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:4be8d651e6868592678a8d1ed9dd97004be996c9e735400cc24f6ece81e25159"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till midnattsmässan på julnatten i vår församling --data f3=Welcome to Midnight Mass on Christmas Night in our parish --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till midnattsmässan på julnatten i vår församling --data f3=Welcome to Midnight Mass on Christmas Night in our parish --at 3s --out ./shots/long2.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:9ad4f17e1873d43a548d63d7c2738494fbeef494e6d301be96e7d386f81936af"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till midnattsmässan på julnatten i vår församling --data f3=Welcome to Midnight Mass on Christmas Night in our parish --at 3s --out ./shots/long2.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:9ad4f17e1873d43a548d63d7c2738494fbeef494e6d301be96e7d386f81936af"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a9e2ba2e408a876f513d00b6d8f5feb012d2b02aa412ca7c3685fda7401a3b2b"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till midnattsmässan på julnatten i vår församling --data f3=Welcome to Midnight Mass on Christmas Night in our parish --at 3s --out ./shots/long2.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:a9e2ba2e408a876f513d00b6d8f5feb012d2b02aa412ca7c3685fda7401a3b2b"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:525635ea8c9f447fa69e4152a317a93df848c00d2536603a5099c100e7a0348e"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till den heliga midnattsmässan på julnatten i vår katolska församling --data f3=Welcome to the Holy Midnight Mass on Christmas Night in our Catholic parish --at 3s --out ./shots/long3.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0a492029afa255f090333efdd49212c1c323b6a6e60489902379e6bf64d81ccc"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Välkommen till den heliga midnattsmässan på julnatten i vår katolska församling --data f3=Welcome to the Holy Midnight Mass on Christmas Night in our Catholic parish --at 3s --out ./shots/long3.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:0a492029afa255f090333efdd49212c1c323b6a6e60489902379e6bf64d81ccc"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/christmas-mass-holding.polished2/frames",
+    "frames": 63,
+    "crops": 5,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 6,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b",
+    "benchValidated": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b",
+    "reviewed": "sha256:b261f6fc302b358d0bb7ca6be693a37a859b1424efa2e600fed2b31b61394a3b",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 25,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

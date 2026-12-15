@@ -1,0 +1,124 @@
+{
+  "costUnread": false,
+  "brief": "short-instagram-handle",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "a5c7bfc9-b543-48bb-be07-48f88dd40fcb",
+  "costCents": 0,
+  "notionalUsd": 1.1861723999999998,
+  "wallSeconds": 154,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types social-bug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type social-bug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f8864d91d480b9593e03d1730de4f83990963b2f0795296cf8993cc43fae8fbd"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:7584f7e395a9173a307a544cfd2d11a9858428f4cf35d26c0012e0a8242bd522"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:7584f7e395a9173a307a544cfd2d11a9858428f4cf35d26c0012e0a8242bd522"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:42d91bd4f4e8079f7adb3ed9fe10277c9c08b26f72e150bdb913042439ae47e1"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:42d91bd4f4e8079f7adb3ed9fe10277c9c08b26f72e150bdb913042439ae47e1"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-instagram-handle.baseline/frames",
+    "frames": 28,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 2,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+    "benchValidated": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+    "reviewed": "sha256:174089363942754046444184355456052050d597279f015e62f63f89a4822ba6",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

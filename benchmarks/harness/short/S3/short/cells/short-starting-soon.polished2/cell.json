@@ -1,0 +1,133 @@
+{
+  "costUnread": false,
+  "brief": "short-starting-soon",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "6c220ea8-bdd7-4637-be1c-5b443e11646c",
+  "costCents": 0,
+  "notionalUsd": 1.5843387999999998,
+  "wallSeconds": 300,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types holding-screen",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type holding-screen --design ss04 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a9d570c5fde1833465cb6077d9c1c41363e4692bb2eb9e5d100fb8f432f40cf1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a36ed041258d84c74dcc39f56190e5efabcb793c64c56c14cfa5780160acfc32"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+    },
+    {
+      "command": "noacg coverage --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/short-starting-soon.polished2/frames",
+    "frames": 63,
+    "crops": 2,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "pause",
+      "resume",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+    "benchValidated": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+    "reviewed": "sha256:bcd3876555c4217da873cf763b540e81c87b1c284f2d0d97d450663d2c56a16c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 25,
+    "opened": 15,
+    "unopened": [
+      "long-video.jpg",
+      "empty-video.jpg",
+      "take-strip.jpg",
+      "event-pause-strip.jpg",
+      "event-removeminute-10000ms.jpg",
+      "event-addminute-strip.jpg",
+      "event-addminute-10000ms.jpg",
+      "update-f2-strip.jpg",
+      "out-strip.jpg",
+      "take-2-strip.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}
