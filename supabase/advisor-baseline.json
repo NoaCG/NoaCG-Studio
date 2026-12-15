@@ -28,6 +28,11 @@
       "level": "WARN",
       "detail": "Function `public.audience_list(p_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_list`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_audience_nickname_p_join_slug text, p_device text, p_nickname text": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_nickname(p_join_slug text, p_device text, p_nickname text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_nickname`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_audience_open_round_p_slug text, p_kind text, p_question text, p_options jsonb, p_correct integer": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -52,6 +57,11 @@
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.audience_presenter_by_slug(p_presenter_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_presenter_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "anon_security_definer_function_executable_public_audience_quiz_points_p_slug text, p_answers jsonb": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_quiz_points(p_slug text, p_answers jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_quiz_points`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "anon_security_definer_function_executable_public_audience_rounds_list_p_slug text": {
       "name": "anon_security_definer_function_executable",
@@ -373,6 +383,11 @@
       "level": "WARN",
       "detail": "Function `public.audience_list(p_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_list`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_audience_nickname_p_join_slug text, p_device text, p_nickname text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_nickname(p_join_slug text, p_device text, p_nickname text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_nickname`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_audience_open_round_p_slug text, p_kind text, p_question text, p_options jsonb, p_correct integer": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
@@ -397,6 +412,11 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.audience_presenter_by_slug(p_presenter_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_presenter_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_audience_quiz_points_p_slug text, p_answers jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_quiz_points(p_slug text, p_answers jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_quiz_points`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_audience_rounds_list_p_slug text": {
       "name": "authenticated_security_definer_function_executable",
