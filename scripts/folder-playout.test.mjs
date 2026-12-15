@@ -1143,6 +1143,18 @@ test('On Out: what a folder owes is kept for the tab, so an Out after a reload s
   assert.deepEqual(kept, {});
 });
 
+test('On Out: a folder owes its Out while its own debt stands, never a debt another folder holds (issue #3628)', async () => {
+  const B = { id: 'B', name: 'Other', mode: 'together' };
+  let kept = { A: ['lights'] };
+  const io = { oscSent: { load: () => kept, save: (sent) => (kept = sent) } };
+  // The lights were sent by A, then moved to B: B's Out has nothing to send, A's does.
+  const r = folderRig({ folders: [TOGETHER, B], cues: [osc('lights', 'B')], io });
+  assert.deepEqual([r.fp.owesOut('A'), r.fp.owesOut('B')], [true, false]);
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(r), ['osc out lights']);
+  assert.equal(r.fp.owesOut('A'), false, 'sent once, owed no more');
+});
+
 test('On Out: Out while a One-by-one OSC Take is on its way sends its On Out as soon as it lands; a Take that may have left owes one', async () => {
   const M = { id: 'M', name: 'Steps', mode: 'manual' };
   const r = folderRig({ folders: [M], cues: [osc('lights', 'M'), graphic('g1', 'M')] });

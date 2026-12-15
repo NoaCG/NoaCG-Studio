@@ -4021,6 +4021,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           name: folderName(selectedFolder),
           up: folderUp(selectedFolder.id),
           stepped: typeof folderSteps[selectedFolder.id] === 'string',
+          owesOut: folderPlayout.owesOut(selectedFolder.id),
           step: heldStep,
           stepBlocked: heldStepCue ? stepBlocker(heldStepCue) : null,
           takeBlocked: heldStep ? null : takeBlockerFor(selectedFolder),
@@ -5293,8 +5294,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cueOnAir: cueOnAirNow,
     // A Take still being sent counts: its Out is the press that stops it.
     folderOnAir: (f) => folderUp(f.id),
-    // A member whose On Out is owed by its folder (false in the map) is sent by the folder's Out.
-    folderOwesOut: (f) => (rundown.members.get(f.id) ?? []).some((c) => oscOwed.get(c.id) === false),
+    // What the folder owes is sent by its Out, the verb bar's too (control/folderPlayout.ts `owesOut`).
+    folderOwesOut: (f) => folderPlayout.owesOut(f.id),
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
