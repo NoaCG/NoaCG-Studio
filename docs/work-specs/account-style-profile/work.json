@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "7670af154290643f8119ef6fe722068a8f510f90f3d7cd69ddc6873837d742f6",
+  "specSha256": "f9375c5afd3e9a3563be5ab8efdd77dd6ad29fa5f96804e510a2040d5fe74830",
   "authority": {
-    "status": "draft",
-    "source": "Issue #3435: the owner's Direction (O1 to O4) binds this spec; D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+    "status": "agreed",
+    "source": "Owner on issue #3435, 2026-12-14: spec approved with its own recommendations. The agent changes the profile only on the user's explicit words, with its own consent line. Team favourites are shared as files. Keep \"brand\" in the studio and accept both words in prompts. Build phase by phase, each phase landed and verified."
   },
   "review": null
 }

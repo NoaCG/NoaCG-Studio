@@ -1,10 +1,11 @@
 # Account style profile: what the agent knows about the user, kept in the account
 
-Draft for the owner's approval. Answers issue #3435. Baseline: main `db9f6a9`, 2026-12-14; line
+Answers issue #3435. Baseline: main `db9f6a9`, 2026-12-14; line
 numbers are of that revision. Siblings: #3433 (`docs/work-specs/agent-polished-default/spec.md`,
 whose working modes this profile stores) and #3434 (`docs/work-specs/agent-graphic-recipes/spec.md`,
 recipes per graphic type). Outcome served: the agent door (`docs/GOALS.md`, scenario 2: need,
-agent, graphics package in a production, on air). Authority: none yet (`work.json`, status draft).
+agent, graphics package in a production, on air). Authority: the owner approved this spec with its
+own recommendations on the issue, 2026-12-14 (`work.json`, agreed).
 
 ## Why
 
@@ -59,6 +60,11 @@ and switches it off for a session with one sentence.
 - **O3.** Favourite graphics become recipes the agent can reuse.
 - **O4.** "Ignore my profile" in the prompt makes the agent work for that session with no
   recommendations or memories. No local override file.
+- **O5 (2026-12-14, answers the open questions).** The spec is approved with its own
+  recommendations. The agent changes the profile only on the user's explicit words, through its
+  own consent line (`profile:write`), and names each change in its report. Team favourites are
+  shared as files. The studio keeps the word "brand"; prompts accept both "brand" and "style".
+  Build phase by phase, each phase landed and verified.
 
 ### Derived decisions (mine; each can be reverted on its own)
 
@@ -140,16 +146,6 @@ personal mode and default are never visible to teammates. Check layer: a journey
 
 ## Open questions for the owner
 
-1. **May the agent change the profile when the user asks it to?** For example "remember that I
-   want fewer questions" or "save this one as a favourite". Recommendation: yes, only on the user's
-   explicit words, through a separate `profile:write` consent line, and each change shown in the
-   report; never on its own guess (non-goals). If no, the profile changes only in the studio, and
-   "get to know them" means reading what the user set there.
-2. **Should a favourite be reusable by teammates' agents as files, or only as a description?**
-   Recommendation: as files, for team favourites only (D6), because "like the winner card" needs
-   the real design. If description only, AC-4 works for personal favourites and AC-6 lists team
-   favourites without the copy command.
-3. **Is "brand" and "style" one thing to the user?** D1 makes a named style the existing brand, and
-   the studio keeps the word "brand". Recommendation: keep "brand" in the studio and accept both
-   words in prompts, so nothing is renamed. If you want "style" everywhere, AC-1 adds a rename of
-   the brand surfaces and their copy.
+None. The three questions this draft asked were answered by the owner on #3435 (O5): yes, the
+agent may change the profile on the user's explicit words with its own consent line; team
+favourites are shared as files; "brand" stays in the studio and prompts accept both words.
