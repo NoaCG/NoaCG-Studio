@@ -16,6 +16,7 @@
 // The field SHAPES here mirror what each type declares in `src/templates/types/`; the type is
 // the source of truth and `e2e/graphic-types.spec.ts` compares the two on every run.
 
+import { lateFaceRefitJs } from '../shared/lateFace';
 import type { SpxField } from '../../model/types';
 import { DATA_SOURCE_CLASS } from '../shared/base';
 
@@ -440,12 +441,8 @@ function pairPodiumRows() {
     podium.classList.remove('scoreboard-podium-lone');
     if (!podium.classList.contains('scoreboard-podium-empty')) shown.push(podium);
   }
-  var wasPaired = row.classList.contains('scoreboard-podiums-paired');
   row.classList.remove('scoreboard-podiums-paired');
-  if (shown.length < 3) {                      // two columns already are two by two
-    if (wasPaired) fitStagedText();
-    return;
-  }
+  if (shown.length < 3) return;                // two columns already are two by two
   fitStagedText();                             // the board as one row, at the size the fit gives it
   var split = false;
   for (var j = 0; j < shown.length && !split; j += 1) {
@@ -456,11 +453,25 @@ function pairPodiumRows() {
   row.classList.add('scoreboard-podiums-paired');
   // An odd last column sits centred under the pair above it.
   if (shown.length % 2) shown[shown.length - 1].classList.add('scoreboard-podium-lone');
-  fitStagedText();
+  // No fit here: update() fits the board right after rebuildScoreboard(), and so does the
+  // stage fit's own load handler. The face handlers below fit after deciding.
 }
 
-// The design's face changes every word's width. The stage fit measures again once it is in,
-// so decide again after that, on the face the board is drawn in.
+// Decide again on the face the board is drawn in, once the stage fit has measured with it.
+function repairPodiumRows() {
+  pairPodiumRows();
+  if (typeof fitStagedText === 'function') fitStagedText();
+}
+
+// The design's face changes every word's width. The stage fit takes the board's own height
+// reserve at fonts.ready, so the board goes back to one row FIRST (this handler runs before the
+// stage fit's), or a paired board would become the height it holds from then on.
 if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
-  document.fonts.ready.then(function () { setTimeout(pairPodiumRows, 0); });
-}`;
+  document.fonts.ready.then(function () {
+    var row = document.querySelector('.scoreboard-podiums');
+    if (row) row.classList.remove('scoreboard-podiums-paired');
+    setTimeout(repairPodiumRows, 0);
+  });
+}
+// A face that lands later, for a value that needs it, changes the widths too.
+${lateFaceRefitJs('setTimeout(repairPodiumRows, 0);')}`;

@@ -177,8 +177,8 @@ ${keepWordsWholeCss('scoreboard', ['scoreboard-heading', 'scoreboard-team'])}
   color: var(--text-color);        /* decided */
 }`,
     hasAccent: true,
-    // The stage: the width this board holds a full match at (two long club names, two-digit
-    // scores) without giving any of them up. Short names leave the room where the anchor is.
+    // The stage: the width four contestants' columns and the heading share. Short names leave
+    // the room where the anchor is; names too long for one row at the type floor go two by two.
     stageWidth: 960,
     fields: podiumFields({ heading: 'SCORES', names: [...NAMES], scores: [...SCORES] }),
     popFields: ['f2', 'f4', 'f6', 'f8'],
