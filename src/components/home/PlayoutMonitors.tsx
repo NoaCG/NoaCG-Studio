@@ -8,7 +8,9 @@ import type { CueDraft } from '../../control/cueDraft';
 import { staleWords, type AirState, type LostHop } from '../../control/playoutStatus';
 import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STATE_TYPE, type PreviewStateMessage } from '../../preview/previewProtocol';
 import { frameCss, isIdentity, qualifyStep, readMeasurement, safeInsets, QUALIFY_GAP_MS, type AppliedAppearance, type Measurement } from '../../control/cueAdjust';
+import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
+import { geometryOf, NO_GEOMETRY, type createMeasurer, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import ProgramStage, { type ProgramStageHandle } from './ProgramStage';
 import { lengthText } from './clipLength';
 import { useServerThumbnail } from './serverThumbnail';
@@ -26,6 +28,12 @@ export interface PreviewCompanionFrame {
   /** The pool graphic's identity and version: its document is composed once per key. */
   key: string;
   graphic: string;
+  /** Up on air already, drawn behind the cue as aired (issue #3626), rather than going up with a
+   *  folder's Take. Only these are named by the overlap warning. */
+  live: boolean;
+  /** Its overlap box's measuring, as air holds it: what a new design, values, style or stage
+   *  measures again (adjustGeometry `MeasureJob`). */
+  job: MeasureJob;
   template: SpxTemplate;
   /** The values it settles with, as the settle command carries them. */
   settle: string;
@@ -68,6 +76,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
       onLoad={draw}
       data-testid="preview-companion"
       data-graphic={frame.graphic}
+      data-live={frame.live ? 'true' : undefined}
       data-z={frame.z}
       data-appearance={frame.look && !isIdentity(frame.look) ? JSON.stringify(frame.look) : undefined}
       style={{
@@ -168,6 +177,7 @@ export default function PlayoutMonitors({
   previewLook = null,
   guides = false,
   measure = null,
+  overlap = null,
   previewStyle = null,
   multiview = null,
   noSceneLine = false,
@@ -244,6 +254,10 @@ export default function PlayoutMonitors({
   /** Measure the previewed cue after each settle, for the identity `key`: on while its graphic is
    *  adjusted or the block is open, so a production nobody adjusts measures nothing. */
   measure?: { keyOf: (settleData: string) => string; onMeasured: (key: string, m: Measurement) => void } | null;
+  /** THE OVERLAP LINE's boxes (issue #3626 AC-2): a part of their own and the measurer that fills
+   *  it, and the previewed cue's job. While graphics are up behind the cue this monitor asks for
+   *  the cue and each of them, so a graphic nobody adjusted has a box too. Absent: no line. */
+  overlap?: { part: StorePart<GeometryPart>; measurer: Pick<ReturnType<typeof createMeasurer>, 'want'>; cue: MeasureJob | null } | null;
   /** The previewed cue's type and colour (phase 2), told to its document before each settle, as the
    *  output stage tells a graphic's. */
   previewStyle?: PreviewStyle | null;
@@ -411,6 +425,34 @@ export default function PlayoutMonitors({
   const look = previewLook?.of() ?? null;
   const lookCss = frameCss(look);
   const inset = safeInsets(stage);
+  /** THE OVERLAP LINE (issue #3626 AC-2): information only. Overlap is allowed and often meant, so
+   *  it never asks, never colours or disables a verb, and nothing moves or goes off because of it.
+   *  Computed here, under the geometry subscription, so a measurement redraws this monitor and never
+   *  the page. Only a graphic up already is named, never the previewed cue's own. */
+  const behind = previewCompanions.filter((f) => f.live);
+  const cueJob = previewDoc && behind.length > 0 ? (overlap?.cue ?? null) : null;
+  // Each graphic up as air holds it (its aired values and style), the cue with its saved values.
+  const overlapJobs: MeasureJob[] = cueJob ? [cueJob, ...behind.map((f) => f.job)] : [];
+  const overlapKey = overlapJobs.map((j) => `${j.cueId}:${j.id}`).join('\n');
+  const jobsRef = useRef(overlapJobs);
+  jobsRef.current = overlapJobs;
+  const overlapMeasurer = overlap?.measurer;
+  useEffect(() => {
+    overlapMeasurer?.want(jobsRef.current);
+  }, [overlapKey, overlapMeasurer]);
+  useEffect(() => () => overlapMeasurer?.want([]), [overlapMeasurer]);
+  const boxes = useStorePart((overlap?.part as StorePart<unknown> | undefined) ?? NO_PART) as GeometryPart | null;
+  // Only a box measured for exactly this cue as it airs: no measurement yet, no warning (D4).
+  const paintOf = (job: MeasureJob) => {
+    const at = geometryOf(boxes ?? NO_GEOMETRY, job.cueId, job.graphicId, job.id);
+    return at.fresh ? (at.m?.paint ?? null) : null;
+  };
+  const overlaps = cueJob
+    ? overlapNames(
+        { paint: paintOf(cueJob), frame: look?.frame },
+        behind.map((f) => ({ graphic: f.graphic, paint: paintOf(f.job), frame: f.look?.frame })),
+      )
+    : [];
 
   /** The graphics drawn beside the previewed cue (issue #3381), and their stage for a PREVIEW with
    *  no document of its own to draw them in (a server cue's still, a control cue). */
@@ -587,6 +629,11 @@ export default function PlayoutMonitors({
             </div>
           )}
         </div>
+        {overlaps.length > 0 && (
+          <p className="hint pd-pvw-overlap" data-testid="preview-overlap">
+            Overlaps {overlaps.join(', ')}
+          </p>
+        )}
       </div>
 
       {grid ?? (<>
