@@ -39,8 +39,9 @@ import type { EasingId } from '../../../model/easings';
 import {
   customFontFaceCss,
   ensureFontFace,
-  ensureNumericFontFace,
   fontByStack,
+  fontNameKey,
+  numericFaceFor,
   numericFontStack,
   stackNamesFamily,
   type CustomFont,
@@ -186,9 +187,25 @@ export function mergeDraft(draft: WizardDraft, patch: DraftPatch): WizardDraft {
   return {
     ...draft,
     ...patch,
+    cssVarOverrides: patch.cssVarOverrides ?? withoutReplacedFont(draft, patch),
     animation: patch.animation ? { ...draft.animation, ...patch.animation } : draft.animation,
     nudge: patch.nudge ? { ...draft.nudge, ...patch.nudge } : draft.nudge,
   };
+}
+
+/**
+ * A typeface role that pointed at the imported font follows it out when a patch replaces or
+ * clears that font (a brand switch, None): the draft holds one imported file, and a role left
+ * naming the old one would point at a face nothing ships (#3599). The role then follows the
+ * graphic's typeface again.
+ */
+function withoutReplacedFont(draft: WizardDraft, patch: DraftPatch): WizardDraft['cssVarOverrides'] {
+  const old = draft.customFont;
+  if (!old || !('customFont' in patch) || (patch.customFont && fontNameKey(patch.customFont.family) === fontNameKey(old.family))) {
+    return draft.cssVarOverrides;
+  }
+  const kept = Object.entries(draft.cssVarOverrides).filter(([, value]) => !stackNamesFamily(value, old.family));
+  return kept.length === Object.keys(draft.cssVarOverrides).length ? draft.cssVarOverrides : Object.fromEntries(kept);
 }
 
 export function initialDraft(): WizardDraft {
@@ -361,7 +378,9 @@ export function buildDraftTemplate(
     const numericSource = heading && (font && stackNamesFamily(heading, font.family) ? font : fontByStack(heading));
     if (numericSource && !('font-numeric' in draft.cssVarOverrides) && getCssVariable(css, 'font-numeric') === 'var(--font-heading)') {
       css = setCssVariable(css, 'font-numeric', numericFontStack(numericSource));
-      css = ensureNumericFontFace(css, numericSource);
+      // Appended for the reason the imported face is: the design's own face stays first.
+      const face = numericFaceFor(numericSource);
+      if (ensureFontFace(css, face) !== css) css = `${css}\n\n${ensureFontFace('', face).trim()}`;
     }
     template = { ...template, css };
   }
