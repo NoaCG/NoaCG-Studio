@@ -355,10 +355,18 @@ function svgDrawnRect(el, painted) {
   if (!(r.width > 0) || !(r.height > 0) || svgFitPlaced(el)) return out;
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
   if (m && (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6)) return out;
-  var scale = svgUserScale(el);
+  // The widths are in the line's OWN units, so its own transform scales them too: the parent's
+  // scale alone (svgUserScale) read a line drawn at scale(2) as half its width. Unrotated, as
+  // checked above, so the scale is the matrix's own.
+  var scale = m && m.a ? Math.abs(m.a) : svgUserScale(el);
   var w = svgFitWidths[id] * scale;
-  // The most the fit paints: the value, never wider than its room and any panel's grant to it.
-  if (painted) w = svgFitRoom[id] ? Math.min(r.width, (svgFitRoom[id].width + (svgFitExtra[id] || 0)) * scale) : r.width;
+  // The most the fit paints: the value, never wider than its room and any panel's grant to it
+  // (a grant is in the parent's units, svgFitExtra).
+  if (painted) {
+    w = svgFitRoom[id]
+      ? Math.min(r.width, svgFitRoom[id].width * scale + (svgFitExtra[id] || 0) * svgUserScale(el))
+      : r.width;
+  }
   var h = svgFitAlign[id].h;
   // A line measured in no box keeps the default alignment, so the anchor the file STATES is read.
   if (!svgFitAlign[id].band) h = getComputedStyle(el).textAnchor || 'start';
