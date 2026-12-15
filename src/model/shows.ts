@@ -3787,7 +3787,17 @@ export function setFolderObsScene(showId: string, folderId: string, on: boolean)
   return patchShowChecked(showId, (show) => {
     const folder = folderOf(show, folderId);
     if (!folder || !!folder.obsScene === on) return false;
-    if (on) folder.obsScene = true;
+    if (on) {
+      folder.obsScene = true;
+      // Marked anew, it starts with no further cue and its cues with no further scene: a field
+      // another writer kept while it was no scene (an older build, an import) never comes back.
+      show.cues = (show.cues ?? []).map((c) => {
+        if (c.alsoIn === undefined || (c.folderId !== folderId && !alsoInOf(c).includes(folderId))) return c;
+        const { alsoIn: was, ...rest } = c;
+        const kept = c.folderId === folderId ? [] : alsoInOf({ alsoIn: was }).filter((id) => id !== folderId);
+        return kept.length ? { ...rest, alsoIn: kept } : rest;
+      });
+    }
     // D8: unmarked, every further membership in it, and its own cues' further ones, end with the
     // write (`pruneAlsoIn`), so marking it again brings none of them back.
     else delete folder.obsScene;
