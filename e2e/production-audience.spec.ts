@@ -725,13 +725,15 @@ test('quiz points add up on a leaderboard of approved nicknames only, through Up
   const phones = async (act: { nickname?: [string, string][]; vote?: [string, number][] }) =>
     audience.evaluate(async (act) => {
       const { loadShows } = await __noacgImport('/src/model/shows.ts');
-      const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+      const { localAudienceFor, LOCAL_ROOM_KEY } = await __noacgImport('/src/audience/localAudience.ts');
       const show = loadShows()[0];
       const room = localAudienceFor(show.id, show.name);
       const said: boolean[] = [];
       for (const [device, name] of act.nickname ?? []) said.push((await room.nickname(device, name)).ok);
       const round = (await room.joinView('phone-x')).state.round;
       for (const [device, option] of act.vote ?? []) said.push(round ? (await room.vote(device, round.id, option, round.revision)).ok : false);
+      // A rehearsal phone is another tab: its change reaches the workspace as a storage event.
+      window.dispatchEvent(new StorageEvent('storage', { key: LOCAL_ROOM_KEY }));
       return said;
     }, act);
   const addQuiz = async (text: string, options: string[], correct: number) => {
@@ -789,9 +791,14 @@ test('quiz points add up on a leaderboard of approved nicknames only, through Up
   await stopLive(audience, 'Smallest planet?');
   await audience.getByTestId('audience-quiz-reveal').click();
   await expect.poll(async () => (await board())?.rows).toEqual(['Ana 2']);
-  await ana.getByTestId('audience-anonymize').check();
+  // Approved, it has left the inbox: the operator finds it under All.
+  await audience.getByTestId('audience-filter-all').click();
+  // The box follows the saved row, so it is clicked and then read back.
+  await ana.getByTestId('audience-anonymize').click();
+  await expect(ana.getByTestId('audience-anonymize')).toBeChecked();
   await expect.poll(async () => (await board())?.rows).toEqual([]);
-  await ana.getByTestId('audience-anonymize').uncheck();
+  await ana.getByTestId('audience-anonymize').click();
+  await expect(ana.getByTestId('audience-anonymize')).not.toBeChecked();
   await expect.poll(async () => (await board())?.rows).toEqual(['Ana 2']);
 
   // Ben, right twice and never approved, is on no cue and not on air.

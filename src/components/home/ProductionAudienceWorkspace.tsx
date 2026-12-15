@@ -3043,7 +3043,6 @@ export default function ProductionAudienceWorkspace({
                 <select value={pasteRound ? 'live' : 'none'} onChange={(e) => setPasteTo(e.target.value as 'live' | 'none')} data-testid="paste-destination">
                   {liveRound?.kind === 'open' && <option value="live">{liveQuestion?.text ?? liveRound.question}</option>}
                   <option value="none">No question</option>
-          {(rows.some(isNickname) || questionFilter === 'nicknames') && <option value="nicknames">Nicknames</option>}
                 </select>
               </label>
               {/* Where messages go, named and changeable. Only compatible graphics are offered, and
@@ -3094,6 +3093,7 @@ export default function ProductionAudienceWorkspace({
         <select value={questionFilter} onChange={(e) => setQuestionFilter(e.target.value)} aria-label="Messages of" data-testid="message-question-filter">
           <option value="all">All questions</option>
           <option value="none">No question</option>
+          {(rows.some(isNickname) || questionFilter === 'nicknames') && <option value="nicknames">Nicknames</option>}
           {questions
             .filter((q) => q.type === 'open')
             .map((q) => (
