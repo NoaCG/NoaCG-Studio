@@ -44,7 +44,7 @@ async function stored() {
 
 async function added(name, over = {}) {
   const s = spec(name, '.join{}', over.spec);
-  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrder || over.sceneOrders ? { sceneOrders: over.sceneOrders ?? { [over.scenes[0]]: over.sceneOrder } } : {}) };
+  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrders ? { sceneOrders: over.sceneOrders } : {}) };
 }
 
 test('the new graphics are the pool names the published stamp does not name, in pool order', () => {
@@ -206,7 +206,7 @@ test('a new graphic in a published OBS scene goes out with that scene membership
   before.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: ['Hairline'], shared: true });
   const untouched = JSON.parse(JSON.stringify(before.output.scenes));
   // Saved: Join placed before Scorebug in Studio's rundown; Desk as published.
-  const join = await added('Join', { scenes: ['scene-a'], sceneOrder: ['Join', 'Scorebug'] });
+  const join = await added('Join', { scenes: ['scene-a'], sceneOrders: { 'scene-a': ['Join', 'Scorebug'] } });
   const plan = await planAdditive({ ...before, added: [join], cues: [cue('j1', 'Join')], uploader: 'u1' });
   assert.equal(plan.kind, 'publish');
   // The scene it joined gains it, in the saved order; every other field of that entry stays.
@@ -236,13 +236,13 @@ test('a joining graphic keeps the stored order where the saved one moved a publi
   const before = await stored();
   before.output.scenes[0] = { id: 'scene-a', name: 'Studio', graphics: ['Scorebug', 'Hairline'], onDemand: ['Hairline'] };
   // Saved order swaps the two published ones: that reorder waits for Publish changes.
-  const join = await added('Join', { scenes: ['scene-a'], onDemand: true, sceneOrder: ['Hairline', 'Join', 'Scorebug'] });
+  const join = await added('Join', { scenes: ['scene-a'], onDemand: true, sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } });
   const plan = await planAdditive({ ...before, added: [join], cues: [] });
   assert.deepEqual(plan.output.scenes[0], { id: 'scene-a', name: 'Studio', graphics: ['Scorebug', 'Hairline', 'Join'], onDemand: ['Hairline', 'Join'] });
   // An empty published scene (made before its graphics exist, #3382) takes its first graphic.
   const empty = await stored();
   empty.output.scenes[0] = { id: 'scene-a', name: 'Studio', graphics: [] };
-  const first = await planAdditive({ ...empty, added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Join'] })], cues: [] });
+  const first = await planAdditive({ ...empty, added: [await added('Join', { scenes: ['scene-a'], sceneOrders: { 'scene-a': ['Join'] } })], cues: [] });
   assert.deepEqual(first.output.scenes[0].graphics, ['Join']);
   assert.deepEqual(joinedScenes(first.scenes.before, first.scenes.after), [{ scene: 'scene-a', graphic: 'Join' }]);
 });
@@ -290,7 +290,7 @@ test('a published graphic put into a published OBS scene changes that scene entr
   const demand = await planAdditive({ ...(await stored()), added: [], moved: [{ ...moved, onDemand: true }], cues: [], uploader: 'u1' });
   assert.deepEqual(demand.output.scenes[0].onDemand, ['Hairline']);
   // With a new graphic in the same scene, both go in the saved order.
-  const both = await planAdditive({ ...(await stored()), added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Hairline', 'Join', 'Scorebug'] })], moved: [{ ...moved, sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } }], cues: [], uploader: 'u1' });
+  const both = await planAdditive({ ...(await stored()), added: [await added('Join', { scenes: ['scene-a'], sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } })], moved: [{ ...moved, sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } }], cues: [], uploader: 'u1' });
   assert.deepEqual(both.output.scenes[0].graphics, ['Hairline', 'Join', 'Scorebug']);
   assert.deepEqual(joinedScenes(both.scenes.before, both.scenes.after).map((j) => j.graphic), ['Hairline', 'Join']);
 });

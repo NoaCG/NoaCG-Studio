@@ -197,13 +197,6 @@ export function mergeCues(stored: readonly OutputCue[], cues: readonly OutputCue
   return result.map((cue) => (cue.next && !ids.has(cue.next) ? (({ next: _gone, ...rest }) => rest)(cue) : cue));
 }
 
-/** The stored payload's entry for scene `id`, as stored, when it is a well-formed scene. */
-function storedScene(raw: { scenes?: unknown }, id: string): (ObsScene & Record<string, unknown>) | undefined {
-  if (!Array.isArray(raw.scenes)) return undefined;
-  const found = raw.scenes.find((s: { id?: unknown } | null) => s?.id === id);
-  return found && readObsScenes([found]) ? found : undefined;
-}
-
 /** The stored scenes with each new graphic in each of its scenes: an untouched entry is the same
  *  object, a touched one gains the names in its saved order while that order keeps the stored names'
  *  order (else after them), and its on-demand ones. */
@@ -263,7 +256,7 @@ async function check(output: unknown, candidates: readonly AddedGraphic[], uploa
   for (const a of added) {
     if ((await graphicDigest(a.spec)) !== a.digest) return { kind: 'refused', reason: TOUCHES_PUBLISHED };
     if (!stage || a.spec.resolution.width > stage.width || a.spec.resolution.height > stage.height) return { kind: 'refused', reason: BIGGER_STAGE };
-    if (a.scenes.some((id) => !storedScene(raw, id))) return { kind: 'refused', reason: SCENE_NOT_PUBLISHED };
+    if (a.scenes.some((id) => !storedScenes.some((sc) => sc.id === id))) return { kind: 'refused', reason: SCENE_NOT_PUBLISHED };
   }
   // An output fetches a sound only by the key of the publication's audio owner (api/_lib/outputAudio.ts),
   // which this write makes the uploader (migration 0121): the stored sounds must be under its key.
