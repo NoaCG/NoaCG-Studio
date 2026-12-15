@@ -1,0 +1,34 @@
+# What the orchestrator can do in Codex Cloud
+
+Keep the wave with a coordinator that can read and save the private wave record. This Codex session cannot check for another open wave there. It can work on public branches and coordinate agents on its own machine. It cannot launch rows on separate cloud machines.
+
+Checked from `origin/main` at `8f043c6cc`. **Works** means this session has a usable route. **Tested** means the operation or its blocking prerequisite was exercised here. A Yes with Tested No identifies an available interface whose delivery or write permission still needs confirmation. Repository admin access alone does not prove a write will pass.
+
+| Capability | Works | How | Tested | Gap and proposal |
+| --- | --- | --- | --- | --- |
+| Launch parallel rows as separate cloud tasks | No | The app lists a runnable Studio environment. `codex cloud list` with the configured binding returned HTTP 401 during environment discovery. | Yes, blocked before launch | No callable `create_remote_task`. The CLI's `--branch` selects a source branch. Keep separate machines with an already qualified launcher. Do not retry an uncertain launch without checking the task ID. |
+| Parallel rows on this machine | Yes | Give each `spawn_agent` its own brief, branch, pinned SHA and absolute `git worktree` path. | No | They share CPU, memory and the browser queue. Follow the local wave limits and run only one browser job at a time. |
+| Send a follow-up to a separate cloud task | No | No `start_task_turn` or CLI follow-up command here. | No | Use the original owning chat for remote steering. For same-machine agents use `send_input` by ID and confirm the reply. |
+| Get a completion message from a separate task | No | `read_thread` returned this chat's state. `wait_threads` offers a bounded wait for another known thread and refuses self-wait. | No | No automatic notification exposed for remote tasks. Read the result after a bounded wait. |
+| Steer agents on this machine and receive results | Yes | Send `send_input` to an agent ID. A final status notification includes the result. Use `wait_agent` with all active IDs to wait for the first completion. | No | Keep the original ID and confirm the reply before counting a repair as started. |
+| Wake on CI, reviews or merges without polling | No | No PR subscription tool. Automation help mentions webhooks, but trigger discovery and a triggers input are absent here. | No | A scheduled condition check polls. Use one bounded check for all owned PRs, including base conflicts, or a coordinator with proven PR events. |
+| Check back in N minutes | Yes | Hosted `automations.create` accepts `exact_schedule`, an empty schedule and `dtstart_offset_json` such as `{"minutes":10}`. | No | Prior [Codex evidence](docs/work-specs/cloud-landing-recovery/evidence/runtime.md) records same-chat delivery. Verify actual delivery and workspace access before relying on it here. Stop at the window end or terminal result. Keep one active repair owner through merge and post-land checks if wake delivery is unproven. |
+| Read GitHub and Actions | Yes | Both network preflight reads passed. REST read merged PR #2792, comments and a completed Actions job. GraphQL read repository permissions and PR state. | Yes | GraphQL works for reads here. Select the route per operation. Check the reviewed head, queue entry and exact merge commit separately. |
+| Comment on a PR | Yes | GitHub connector `add_comment_to_issue` or REST POST to `issues/{number}/comments`. | No | Only read comments. If refused, have the coordinator update the single repair-owner comment. |
+| Turn auto-merge on or off | Yes | GraphQL lists both mutations and the repo allows auto-merge. Use `gh pr merge N --auto --match-head-commit SHA` through the queue procedure, or `gh pr merge N --disable-auto` to withdraw. | No | Connector exposes enable only. Check the SHA before and after. On drift disable, review again and confirm queue entry after re-enabling. If denied, leave it to the authorized owner. |
+| Re-run one failed job | Yes | `rerun_workflow_job` or `gh run rerun RUN --job JOB_ID` using the Actions job database ID. | No | Job reads passed. Actions write remains unproved. Ask the coordinator to retry only that job if refused. GitHub may also run dependent jobs. |
+| Dispatch `cloud-queue-merge.yml` | Yes | Workflow is active. Use `node scripts/verification-dispatch.mjs -- workflow run cloud-queue-merge.yml --ref main -f branch=BRANCH -f sha=SHA -f review="VERDICT"` after a real pass. | No | Use when status writes fail. If dispatch is refused, transfer the reviewed SHA and verdict to the authorized coordinator. Check the PR's own Reviewed job and queue entry. |
+| Push private docs | No | Git returned 403. Both the API and connector returned 404 for repository metadata. | Yes, blocked at read | No private content read or push attempted. Keep the wave lock and archive with the owner-side coordinator until private Git access is verified. |
+| Push a public branch | Yes | `git push --dry-run` passed. The findings branch itself is the live push check. | Yes | Verify the remote tip matches the local commit. No PR or queue action for this hand-off. |
+| Ask the owner and wait | Yes | `request_user_input_async` delivers a reply as a later user message. Pause the dependent decision and continue independent work. | No | The blocking question tool is Plan-only. Never treat silence as approval. Leave reserved decisions pending when unattended. |
+| See usage per cloud task | No | This thread exposed model, effort and timing, with no token or credit totals. Local Codex rollout directories were absent. | Yes | Use `npm run harness:usage` where rollout logs exist. Otherwise report elapsed time, retries and CI runs separately from billed usage. |
+
+I launched no workers, set no timers, opened no PRs and dispatched no workflows. No live wave was used. The PR and Actions write routes above have no safe end-to-end dry run. The [earlier cloud measurements](docs/work-specs/cloud-landing-recovery/evidence/runtime.md) cover dispatch, reruns and guarded auto-merge under earlier credentials.
+
+## Five ways to land more work for less usage
+
+1. Check the highest-ranked eligible issues against current main once. Close verified duplicates and already-fixed issues with evidence before assigning builders.
+2. Combine issues in the same file or user flow. Give independent rows only their goal, acceptance checks, file ownership and source SHA.
+3. Refill a free slot only when Actions has capacity and the remaining window covers the median row plus landing time.
+4. Wake on agent completion and keep one fallback check for the wave. Fetch full logs only for newly failed jobs and send them to the original agent.
+5. Collect all failures on one head, repair them together and push once. Reuse passing evidence only for the same SHA.
