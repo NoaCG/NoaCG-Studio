@@ -328,3 +328,36 @@ test('obs-overlay-default AC-4, D8: a scene left with only a cue that is also in
     assert.deepEqual(obsScenesOf(read()).find((s) => s.id === 'game').graphics, []);
   });
 });
+
+test('obs-overlay-default AC-6, D7: Ready names a scene whose link still carries the graphic, though "Also in" was unticked and not published yet', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const show = production();
+  show.cues.find((c) => c.id === 'd1').alsoIn = ['score'];
+  const published = obsScenesOf(show);
+  // Unticked here, not published: Score's link still draws the lower third.
+  delete show.cues.find((c) => c.id === 'd1').alsoIn;
+  const saved = obsScenesOf(show);
+  const view = sceneReadyViews({ scenes: saved, published, productionPublished: true, positions: new Map([['desk', 'preview'], ['score', 'program']]), air: { liveCue: { Pictures: 'dp' }, tookAt: {} } }).get('desk');
+  assert.deepEqual(view.steps, [{ action: 'take', graphic: 'Lower third' }]);
+  assert.deepEqual(view.others, ['Score']);
+  assert.equal(view.confirm, true, 'Score is on Program and its link would show the Take');
+});
+
+test('obs-overlay-default AC-4: a team merge in which each side removes one of a scene\'s own cues keeps the scene while another scene\'s cue is also in it', () => {
+  const base = {
+    ...production(),
+    graphics: [pool('lt', 'Lower third'), pool('clock', 'Clock')],
+    folders: [
+      { id: 'desk', name: 'Desk', mode: 'manual', obsScene: true },
+      { id: 'game', name: 'Game', mode: 'manual', obsScene: true },
+    ],
+    cues: [{ ...cue('d1', 'lt', 'desk'), alsoIn: ['game'] }, cue('g1', 'clock', 'game'), cue('g2', 'clock', 'game')],
+  };
+  const mine = structuredClone(base);
+  mine.cues = mine.cues.filter((c) => c.id !== 'g1');
+  const theirs = structuredClone(base);
+  theirs.cues = theirs.cues.filter((c) => c.id !== 'g2');
+  const merged = mergeTeamShow(base, mine, theirs, '2026-12-15T00:00:00.000Z').doc;
+  assert.ok(merged.folders.some((f) => f.id === 'game'), 'the scene stays');
+  assert.deepEqual(obsScenesOf(merged).map((s) => [s.id, s.graphics]), [['desk', ['Lower third']], ['game', ['Lower third']]]);
+});

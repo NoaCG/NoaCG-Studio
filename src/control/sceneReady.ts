@@ -178,8 +178,11 @@ export function sceneReadyViews(input: {
       const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake);
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.
+      // Read from what each link carries now (published) and what it will carry (saved), so a
+      // membership unticked here but not published yet still counts.
       const stepped = new Set(view.steps.map((s) => s.graphic));
-      const others = input.scenes.filter((o) => o.id !== scene.id && (carried.get(o.id) ?? []).some((g) => stepped.has(g)));
+      const shows = (o: { id: string; graphics: readonly string[] }) => [...o.graphics, ...(input.published?.find((p) => p.id === o.id)?.graphics ?? [])].some((g) => stepped.has(g));
+      const others = input.scenes.filter((o) => o.id !== scene.id && shows(o));
       if (others.length === 0) return [[scene.id, view] as const];
       const at = others.map((o) => input.positions.get(o.id) ?? null);
       return [
