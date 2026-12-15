@@ -577,6 +577,11 @@ test('a rating is asked on one row of numbers, and its result airs with its aver
   await page.locator('.pd-cue', { hasText: 'Vote — How was the show?' }).click();
   await page.getByTestId('verb-take').click();
   await expect(program.locator('body')).toContainText('0 votes');
+  // The rating board walks the vote's machine: the operator's Close voting, Show result and Call
+  // the winner are there for its cue (types/ratingBoard.ts).
+  await expect(page.getByTestId('cue-action-close')).toBeEnabled();
+  await expect(page.getByTestId('cue-action-result')).toBeVisible();
+  await expect(page.getByTestId('cue-action-call')).toBeVisible();
   await goLive(audience, 'How was the show?');
   await audience.getByTestId('audience-preview-details').locator('summary').click();
   const phone = audience.getByTestId('audience-preview').getByTestId('nj-scale');
