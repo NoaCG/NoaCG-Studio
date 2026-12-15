@@ -10,11 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { loadJudge } from '../benchmarks/harness/lib/judge.mjs';
 import { EARLIER_BRIEF_FILES, ladderJudge } from '../benchmarks/harness/lib/ladder.mjs';
 import { appendEntry, emptyLedger } from '../benchmarks/harness/lib/ledger.mjs';
 import { assertNoKeys, SESSION_PROXY, sessionProxyEnv, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 import { refuseBuild } from './harness-bench.mjs';
-import { funding, ranIn, SHORT_BRIEFS, shortBriefs, shortPhase, tallyShort } from './short-bench.mjs';
+import { compareStages, funding, ranIn, resumeRefusal, setBriefs, SHORT_BRIEFS, shortPhase, tallyShort } from './short-bench.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'short-bench-'));
@@ -45,8 +46,8 @@ test('the short set is sixteen one-line, typeless briefs with ids of their own',
   }
   // The tuning and sealed exam briefs are 221 characters and up: the set must be well under them.
   assert.ok(Math.max(...briefs.map((b) => b.prompt.length)) < 120);
-  assert.deepEqual(shortBriefs(['short-up-next']).map((b) => b.id), ['short-up-next']);
-  assert.throws(() => shortBriefs(['nope']), /no short brief nope/);
+  assert.deepEqual(setBriefs('short', ['short-up-next']).map((b) => b.id), ['short-up-next']);
+  assert.throws(() => setBriefs('short', ['nope']), /no short brief nope/);
 });
 
 test('S phases: the ledger takes them, the harness bench does not build them', () => {
@@ -115,4 +116,53 @@ test('two stages in one run directory: each tallies alone, over the whole set, a
   assert.equal(ranIn(runDir, 'short-up-next.baseline'), true);
   assert.equal(ranIn(runDir, 'short-guest-quote.polished'), false, 'a paused cell runs again');
   assert.equal(ranIn(runDir, 'short-quick-poll.baseline'), false);
+});
+
+test('the tuning set is the harness\'s 15 long library briefs, and a stage resumes only as it started', () => {
+  const tuning = setBriefs('tuning');
+  assert.equal(tuning.length, 15, 'the OGraf brief stays out, as in the harness');
+  assert.ok(tuning.every((b) => b.kind === 'noacg'));
+  assert.throws(() => setBriefs('exam'), /--set exam/);
+  const summary = { phase: 'S2', set: 'short', stages: { polished: { model: 'm', effort: 'high', plugin: 'cli/plugin' }, baseline: { model: 'm', effort: 'high' } } };
+  const asked = { phase: 'S2', set: 'short', stage: 'polished', model: 'm', effort: 'high', plugin: 'cli/plugin' };
+  assert.equal(resumeRefusal(summary, asked), null);
+  assert.equal(resumeRefusal({}, asked), null, 'a new directory');
+  assert.equal(resumeRefusal(summary, { ...asked, stage: 'other', effort: 'max' }), null, 'a new stage');
+  assert.match(resumeRefusal(summary, { ...asked, effort: 'max' }), /another effort/);
+  assert.match(resumeRefusal(summary, { ...asked, model: 'x', plugin: 'old/plugin' }), /another model and plugin/);
+  assert.equal(resumeRefusal(summary, { ...asked, stage: 'baseline' }), null, 'a stage recorded before plugins were is the default plugin');
+  assert.match(resumeRefusal(summary, { ...asked, phase: 'S3' }), /S2 run, not S3/);
+  assert.match(resumeRefusal(summary, { ...asked, set: 'tuning' }), /short set, not tuning/);
+});
+
+test('the comparison counts the exam judge\'s combined pair answers, a tie as no win, and lists what was not paired', () => {
+  const runDir = tmp();
+  const cell = (brief, arm, extra = {}) => {
+    const dir = path.join(runDir, 'cells', `${brief}.${arm}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, outcome: 'delivered', validation: { ok: true, errors: [] }, operator: { missing: [] }, ...extra }));
+  };
+  for (const b of ['short-up-next', 'short-guest-quote', 'short-quick-poll']) cell(b, 'baseline');
+  cell('short-up-next', 'polished');
+  cell('short-guest-quote', 'polished', { operator: { missing: ['pause'] } });
+  cell('short-quick-poll', 'polished');
+  cell('short-news-ticker', 'polished');
+  {
+    const fp = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
+    const pair = (n, o, combined, airableNew = true) => JSON.stringify({ judge: fp, task: 'pairwise', id: `${o}|${n}`, combined, orders: [{ a: n, b: o, answer: { airable: { A: airableNew, B: true } } }, { a: o, b: n, answer: { airable: { A: true, B: true } } }] });
+    writeFileSync(path.join(runDir, 'judgements.jsonl'), [
+      pair('short-up-next.polished', 'short-up-next.baseline', 'short-up-next.polished'),
+      pair('short-guest-quote.polished', 'short-guest-quote.baseline', 'tie', false),
+      JSON.stringify({ judge: 'another-judge', task: 'pairwise', id: 'short-quick-poll.baseline|short-quick-poll.polished', combined: 'short-quick-poll.polished', orders: [] }),
+    ].join('\n') + '\n');
+    writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify({ phase: 'S2', set: 'short' }));
+    const c = compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' });
+    assert.equal(c.briefs, 16);
+    assert.equal(c.judged, 2, "another judge's answer does not count");
+    assert.deepEqual(c.won, { polished: 1, baseline: 0, tie: 1 });
+    assert.ok(c.notPaired.includes('short-quick-poll') && c.notPaired.includes('short-news-ticker'));
+    assert.deepEqual(c.validatorOrMissing.polished, ['short-guest-quote']);
+    assert.deepEqual(c.pairNotAirable.polished, ['short-guest-quote']);
+    assert.deepEqual(c.pairNotAirable.baseline, []);
+  }
 });
