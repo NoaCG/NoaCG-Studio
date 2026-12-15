@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <rect id="Backplate" x="0" y="0" width="1920" height="1080" fill="#0D1017"/>
+  <text id="Question" x="160" y="140" font-size="56" fill="#fff">Which one?</text>
+  <text id="Option_x20_1" data-name="Option 1" x="160" y="300" font-size="40" fill="#fff">Option 1</text>
+  <rect id="Bar_x20_1" data-name="Bar 1" x="160" y="320" width="480" height="24" fill="#e63946"/>
+  <text id="Option_x20_2" data-name="Option 2" x="160" y="440" font-size="40" fill="#fff">Option 2</text>
+  <rect id="Bar_x20_2" data-name="Bar 2" x="160" y="460" width="480" height="24" fill="#2a9d8f"/>
+  <text id="Option_x20_3" data-name="Option 3" x="160" y="580" font-size="40" fill="#fff">Option 3</text>
+  <rect id="Bar_x20_3" data-name="Bar 3" x="160" y="600" width="480" height="24" fill="#f4a261"/>
+  <circle id="Ring" cx="1300" cy="540" r="300" fill="none" stroke="#2b3442" stroke-width="90"/>
+</svg>

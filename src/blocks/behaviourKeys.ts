@@ -125,6 +125,9 @@ export function recipeClaims(table: BehaviourData, drawn: (token: string) => boo
       }
     } else if ('gauge' in rule) {
       for (const key of keysOf(table, rule)) claims.push({ selector: stamped(roleToken(rule.gauge, key)), kind: 'geometry' });
+    } else if ('ring' in rule) {
+      // A ring is measured at rest (its centre, radius and thickness) and painted over in place.
+      claims.push({ selector: stamped(roleToken(rule.ring, null)), kind: 'geometry' });
     } else if ('place' in rule) {
       for (const key of keysOf(table, rule)) {
         for (const selector of [...roleLayers(table, rule.place, key), ...roleLayers(table, rule.anchor, key)]) claims.push({ selector, kind: 'geometry' });

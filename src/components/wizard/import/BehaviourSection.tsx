@@ -1253,6 +1253,25 @@ export default function BehaviourSection({
                   </select>
                   {hintFor('badge', undefined, poll.badge, 'map-svg-poll-badge')}
                 </label>
+                {/* A drawn RING (#2344): the shares become its arcs, in the bars' colours. Offered
+                    in the same row, so the step gains no row. */}
+                <label className="save-field grow">
+                  <span>Ring</span>
+                  <select
+                    value={poll.ring ?? ''}
+                    onChange={(e) => patchPoll({ ring: e.target.value || undefined })}
+                    onFocus={() => setHoverId(poll.ring || null)}
+                    data-testid="map-svg-poll-ring"
+                  >
+                    <option value="">{NOT_DRAWN}</option>
+                    {[...(draft.designSvg?.rounds ?? []), ...(draft.designSvg?.groups ?? [])].map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                  {hintFor('ring', undefined, poll.ring ?? '', 'map-svg-poll-ring')}
+                </label>
               </div>
             </>
           )}

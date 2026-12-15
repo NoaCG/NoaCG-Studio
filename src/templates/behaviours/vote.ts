@@ -84,6 +84,9 @@ export const voteRecipe: BehaviourRecipe = {
     { write: 'total', from: 'voteCount:text' },
     { write: 'option', rows: 'option', from: 'options:label' },
     { gauge: 'bar', rows: 'option', from: 'options:share' },
+    // A drawn RING (#2344): every option's share is one arc of it, in its bar's colour. Emitted
+    // only where a ring is drawn, so a board without one keeps the table, and the runtime, it had.
+    ...(ctx.bound('ring') ? [{ ring: 'ring', rows: 'option', from: 'options:share', ink: 'bar' }] : []),
     { write: 'percent', rows: 'option', from: 'options:percent' },
     // Two rules for one look: the figures show with the result, OR while the vote runs when the
     // production asked for them live.

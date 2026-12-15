@@ -2098,6 +2098,16 @@
       "height": 34
      }
     ],
+    "rounds": [
+     {
+      "id": "r0",
+      "label": "On air dot",
+      "x": 1590,
+      "y": 106,
+      "width": 20,
+      "height": 20
+     }
+    ],
     "fonts": [
      {
       "family": "Archivo",
@@ -2113,7 +2123,7 @@
     "notices": [
      "SVG-native (SMIL) animation was removed — motion is added in the Animation step, where the timeline and playout can drive it."
     ],
-    "markupSha256": "20cc96fc0b017e996f7ebbf1226691720f98be6ee95c4ad3247aff91ab78ac59"
+    "markupSha256": "54b40bc05f06bedd3da175d336be41e6a5b2bca9defeaf4d538d5c387f6bfd58"
    },
    "proposal": {
     "behaviour": null,
@@ -9433,6 +9443,16 @@
       "height": 92
      }
     ],
+    "rounds": [
+     {
+      "id": "r0",
+      "label": "Live dot",
+      "x": 1262,
+      "y": 898,
+      "width": 36,
+      "height": 36
+     }
+    ],
     "fonts": [
      {
       "family": "Inter-SemiBold",
@@ -9441,7 +9461,7 @@
      }
     ],
     "notices": [],
-    "markupSha256": "49391ce3176c85e7188bc176617d5e9cd6ddb37acbcf229f1900c49875058334"
+    "markupSha256": "0745db25be149acd411c9546e1fc1bc85466a19519bcc66a7a18832b70dbb62c"
    },
    "proposal": {
     "behaviour": null,
