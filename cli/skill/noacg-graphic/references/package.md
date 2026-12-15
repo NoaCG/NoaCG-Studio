@@ -39,6 +39,6 @@ the workspace you edit:
 generated half after checking the sources; `noacg save <dirs…>` delivers several graphics to the
 library in one go (`--production N` makes their production too, ready to open); `noacg pack
 <dirs…> --name N --save` sends several graphics as ONE package (layers + an optional `--rundown`
-of cues) to the user's Home → Productions, where it waits until Install makes it a production;
+of cues, with folders and pins when it is the `{ cues, folders, pins }` form) to the user's Home → Productions, where it waits until Install makes it a production;
 `--out <file.noacgpack.json>` writes the same package as a file for the studio's Import a
 package card.

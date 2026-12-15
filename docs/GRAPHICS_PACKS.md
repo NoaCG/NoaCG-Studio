@@ -69,6 +69,26 @@ through `model/shows.ts setShowCues` (one write); a pool graphic the rundown nev
 keeps a seeded default cue at the end, so nothing becomes unreachable in the rundown. A file
 carrying BOTH forms is refused. A pack without the list behaves exactly as before.
 
+**Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
+rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:
+
+```jsonc
+"folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
+"pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }]
+```
+
+A label names a cue of the production as installed: the rundown's rows by label, then the default
+row (labelled with the graphic's name) of each graphic the rundown never names. A label or folder
+name that matches nothing, or more than one, refuses the pack naming it and every match; so does a
+cue in two folders, a folder name used twice, `mode: "through"` (Play through takes clips and
+audio) and folders or pins without the top-level rundown. `mode` is `manual` (One by one, the
+default) or `together` (All together). Install makes each folder with New folder from selection
+(its cues gather where the first of them stands), then pins in the order given, after the rundown
+and the production data. A folder is never written collapsed: that is per browser. A pack with
+folders or pins installs only as a new production. The one rule is `src/model/productionHandover.ts`;
+the CLI's copy (`cli/src/handover.ts`) is held to it by `scripts/production-handover.test.mjs`.
+A production export does not write them yet.
+
 **The export half.** Any production round-trips: `buildPack(show)` serializes the live
 records back into this shape (rundown as the top-level list), downloadable from the
 production export dialog ("Graphics pack (.noacgpack.json)") — so the format is how whole

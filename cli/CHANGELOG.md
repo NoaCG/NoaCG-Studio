@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- An agent can now hand over a show's folders and pins with its rundown, so the operator who runs
+  it no longer rebuilds them by hand. Write the `--rundown` file (or the MCP `rundown`) as
+  `{ "cues": [...], "folders": [{ "name", "cues": [cue labels], "mode": "manual" | "together" }],
+  "pins": [{ "cue": label } | { "folder": name }] }` for `noacg save --production` or `noacg pack`.
+  A label or folder name that matches no cue, or more than one, is refused before anything is
+  sent, naming it and every match. `noacg validate --rundown <file>` checks a rundown on its own,
+  and `noacg inspect --rundown <file>` prints its cues, folders and pins. A plain list of cues
+  works as before.
 - `noacg coverage --json`, and the `coverage.json` it writes, now say where each `--stress` value
   went, under `placement`: the field id and the rule that put it there (`id`, `position` for an
   `f0`, `f1`... key, counting hidden fields; `picture` for a `bright:` or `dark:` picture moved to

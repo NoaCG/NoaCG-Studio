@@ -378,6 +378,53 @@ test('a production request it cannot build is refused before any write', async (
   assert.equal(madeProductions(w), 0);
 });
 
+// ── Folders and pins handed over (show-control-surfaces AC-6) ─────────────────────────────────
+
+const HANDED_OVER = {
+  ...RUNDOWN,
+  folders: [{ name: 'Scores', cues: ['Kick-off', 'Half time'], mode: 'together' }],
+  pins: [{ cue: 'Anna Andersson' }, { folder: 'Scores' }],
+};
+
+test('a production delivered with folders and pins opens with them: the folder gathered, the pins by id, nothing collapsed', async () => {
+  const w = await world();
+  const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production: HANDED_OVER });
+  assert.equal(res.status, 201, await res.clone().text());
+  const made = w.store.productions[0].body as unknown as {
+    cues: Array<{ id: string; label: string; folderId?: string }>;
+    folders: Array<Record<string, unknown>>;
+    profile: { pinnedItems: Array<{ kind: string; id: string }> };
+  };
+  const [folder] = made.folders;
+  assert.deepEqual(made.folders, [{ id: folder.id, name: 'Scores', mode: 'together' }]);
+  assert.deepEqual(made.cues.map((c) => [c.label, c.folderId === folder.id]), [['Kick-off', true], ['Half time', true], ['Anna Andersson', false], ['Clock', false]]);
+  const anna = made.cues.find((c) => c.label === 'Anna Andersson')!;
+  assert.deepEqual(made.profile, { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: anna.id }, { kind: 'folder', id: folder.id }] });
+});
+
+test('a pin or folder naming a missing or shared label is refused by name, and nothing is written', async () => {
+  const w = await world();
+  const refused = async (production: unknown) => {
+    const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production });
+    assert.equal(res.status, 400, JSON.stringify(production));
+    return ((await res.json()) as { error: { message: string } }).error.message;
+  };
+  assert.match(await refused({ ...RUNDOWN, pins: [{ cue: 'Weather' }] }), /A pin names the cue "Weather", and no cue is labelled that\./);
+  const shared = { name: 'x', cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Score', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] };
+  assert.match(await refused(shared), /which 2 cues share: row 1 \(Strap\) and row 2 \(Score\)/);
+  assert.match(await refused({ ...RUNDOWN, pins: [{ folder: 'Scores' }] }), /no folder is named that/);
+  assert.match(await refused({ name: 'x', pins: [{ cue: 'Clock' }] }), /need `production\.cues` rundown/);
+  assert.match(await refused({ ...RUNDOWN, folders: [{ name: 'A', cues: ['Kick-off'], mode: 'through' }] }), /Play through/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal(madeProductions(w), 0);
+});
+
+test('folders and pins join the hash only when given, so every request journaled before them hashes as it did', () => {
+  const a = threeRecords();
+  assert.equal(payloadHash(a, { name: 'News' }), payloadHash(a, { name: 'News', folders: undefined, pins: undefined } as never));
+  assert.notEqual(payloadHash(a, RUNDOWN), payloadHash(a, HANDED_OVER as never));
+});
+
 // ── Added to an existing production (#3429, migration 0144) ──────────────────────────────────
 
 const LIVE_ID = '7d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5';
@@ -566,6 +613,15 @@ test('a stamp that is not a string still guards the add: it matches only itself'
   const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show' } });
   assert.equal(res.status, 201, await res.clone().text());
   assert.equal(w.stored().cues.length, 2);
+});
+
+test('folders and pins on an existing production are refused, and its record is untouched', async () => {
+  const w = await withLive();
+  const before = JSON.parse(JSON.stringify(w.stored()));
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show', cues: [{ graphic: 'Lower third', label: 'Guest' }], pins: [{ cue: 'Guest' }] } });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), /folders and pins come with a new production/);
+  assert.deepEqual(w.stored(), before);
 });
 
 test('first joins the hash only when true, so every request journaled before it hashes as it did', () => {

@@ -158,7 +158,11 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
   it is saved under: `[{ "graphic": "Name strap", "label": "Anna - host", "values": { "f0": "Anna Virtanen" } }]`.
   Write one when the brief describes a running order; the values are sample content the
-  operator edits on air.
+  operator edits on air. To hand the operator folders and pins too, write it as
+  `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
+  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
+  share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
+  show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
