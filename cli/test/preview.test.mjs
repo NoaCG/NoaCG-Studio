@@ -23,7 +23,7 @@ import { after, test } from 'node:test';
 
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { editedSinceCheck, findRunningPreview, previewPagesOpen, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
-import { controlFor, controlOf, parseColor, readRootVars, readSpeed, replaceable, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
+import { controlFor, controlOf, parseColor, readPlacement, readRootSelector, readRootVars, readSpeed, replaceable, writePlacement, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -495,6 +495,83 @@ test('motion speed is the top-level speed of the animation data, read and writte
   for (const bad of [0, -1, 11, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(writeSpeed(JS, bad), null, String(bad));
 });
 
+// The root rule as a scaffold writes it (src/ai/creative/scaffold.ts scaffoldCss), with the anchor
+// declarations src/templates/shared/base.ts zoneDecls writes for each zone at 1920x1080.
+const ZONE = {
+  left: '  left: 120px;                     /* inset from the left edge (safe area) */',
+  right: '  right: 120px;                    /* inset from the right edge (safe area) */',
+  center: '  left: calc(50% + 0px);           /* anchored to the horizontal center */',
+  top: '  top: 86px;                       /* inset from the top edge */',
+  bottom: '  bottom: 119px;                   /* inset from the bottom — wrapped text grows upward */',
+  mid: '  top: calc(50% + 0px);            /* anchored to the vertical center */',
+};
+const HD = { width: 1920, height: 1080 };
+const scaffoldCss = (h, v, extra = '') => `:root {\n  --accent: #f6a623;\n}\n\n/* ── Root position ── */\n.lt {\n  position: absolute;\n${ZONE[h]}\n${ZONE[v]}\n  transform: ${h === 'center' && v === 'mid' ? 'translateX(-50%) translateY(-50%)' : h === 'center' ? 'translateX(-50%)' : v === 'mid' ? 'translateY(-50%)' : 'none'};\n  opacity: 0;                      /* hidden until play() runs the entrance */\n}\n\n.lt-box { left: 4px; padding: 12px; }\n${extra}`;
+const ANIM = 'var NOACG_ANIM = {\n  "version": 2,\n  "root": ".lt",\n  "speed": 1,\n  "steps": []\n};\n';
+
+test('position: the root rule\'s anchor numbers are read for every anchor kind, and a write changes only that number', () => {
+  assert.equal(readRootSelector(ANIM), '.lt');
+  assert.equal(readRootSelector(JS), '.graphic');
+  assert.equal(readRootSelector('var NOACG_ANIM = { "steps": [{ "root": ".x" }] };'), null, 'a step\'s key is not the data\'s');
+  assert.equal(readRootSelector('var NOACG_ANIM = { "root": ".a .b" };'), null, 'one plain class or id only');
+  assert.equal(readRootSelector('function play() {}'), null);
+
+  for (const [h, v, want] of [
+    ['left', 'top', [['x', 'left', 'edge', 120], ['y', 'top', 'edge', 86]]],
+    ['right', 'bottom', [['x', 'right', 'edge', 120], ['y', 'bottom', 'edge', 119]]],
+    ['center', 'mid', [['x', 'left', 'centre', 0], ['y', 'top', 'centre', 0]]],
+  ]) {
+    const css = scaffoldCss(h, v);
+    const places = readPlacement(css, '.lt', HD);
+    assert.deepEqual(places.map((p) => [p.axis, p.prop, p.from, p.value]), want, `${h} ${v}`);
+    for (const p of places) {
+      assert.equal(css.slice(p.start, p.end), String(p.value), 'the span is the number itself');
+      assert.equal(`${p.prefix}${p.value}${p.suffix}`, css.slice(p.start - p.prefix.length, p.end + p.suffix.length));
+      const moved = writePlacement(css, '.lt', HD, p.axis, p.value - 40);
+      assert.deepEqual([moved.from.value, moved.to.value], [p.value, p.value - 40]);
+      // Only the number's text differs; the declaration, its comment and every other rule stay.
+      assert.equal(moved.css.replace(String(p.value - 40), '§'), css.slice(0, p.start) + '§' + css.slice(p.end), `${h} ${v} ${p.axis}`);
+      assert.equal(readPlacement(moved.css, '.lt', HD).find((q) => q.axis === p.axis).value, p.value - 40);
+    }
+  }
+  // A centre offset below zero keeps zoneDecls' own form, `calc(50% + -40px)`, and reads back.
+  const off = writePlacement(scaffoldCss('center', 'bottom'), '.lt', HD, 'x', -40).css;
+  assert.ok(off.includes('left: calc(50% + -40px);'));
+  assert.equal(readPlacement(off, '.lt', HD)[0].value, -40);
+  // A nudge past the edge is a negative inset, as zoneDecls writes it, and still a control.
+  assert.equal(readPlacement(scaffoldCss('left', 'top').replace('left: 120px', 'left: -12px'), '.lt', HD)[0].value, -12);
+  // Decimals are kept to a tenth; nothing that is not a finite number is written.
+  assert.ok(writePlacement(scaffoldCss('left', 'top'), '.lt', HD, 'x', 33.333).css.includes('left: 33.3px;'));
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1e9, '40', null]) assert.equal(writePlacement(scaffoldCss('left', 'top'), '.lt', HD, 'x', bad), null, String(bad));
+  assert.equal(writePlacement(scaffoldCss('left', 'top'), '.lt', HD, 'z', 1), null, 'no third axis');
+});
+
+test('position: no pair for a full-frame root, another rule that places the root, or an anchor written another way', () => {
+  const none = (css, why) => assert.deepEqual(readPlacement(css, '.lt', HD), [], why);
+  // A full-frame scaffold (src/ai/creative/scaffold.ts) and a full-frame chassis (frames, transitions).
+  none(':root { --a: 1px; }\n.lt {\n  position: absolute;\n  inset: 0;                        /* a full-frame graphic owns the canvas */\n  display: flex;\n}\n', 'inset');
+  none(scaffoldCss('center', 'mid').replace('  opacity: 0;', '  width: 1920px;\n  height: 1080px;\n  opacity: 0;'), 'the frame\'s own size');
+  // Which declaration wins is the cascade's to say once another rule places the root.
+  none(scaffoldCss('left', 'top', '@media (max-width: 1000px) { .lt { left: 20px; } }\n'), 'a media query');
+  none(scaffoldCss('left', 'top', '.lt.is-wide { left: 20px; }\n'), 'a compound selector');
+  none(scaffoldCss('left', 'top', 'body[data-state] .lt { top: 0; }\n'), 'a descendant selector');
+  none(scaffoldCss('left', 'top').replace('.lt {', '.stage .lt {'), 'no rule for the root itself');
+  none(scaffoldCss('left', 'top').replace('  opacity: 0;', '  &.is-wide { left: 40px; }\n  opacity: 0;'), 'a nested rule');
+  none(scaffoldCss('left', 'top', '.lt[data-mode="a b"] { top: 0; }\n'), 'an attribute with a space');
+  none(':root { --a: 1px; }\n.lt { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }\n', 'full frame in percent');
+  // These are fine: a rule for another element, or one that names the root but does not place it.
+  assert.equal(readPlacement(scaffoldCss('left', 'top', '.lt-text { left: 2px; }\nbody[data-state="on"] .lt { opacity: 1; }\n.lt::before { position: absolute; left: 0; top: 0; }\n.lt .tag, .lt > .bar { top: -20px; }\n.lt:after { left: 0; }\n'), '.lt', HD).length, 2, 'its parts and its pseudo-elements are not the root');
+  // An axis written another way has no control; the other axis keeps its own.
+  const only = (css) => readPlacement(css, '.lt', HD).map((p) => p.prop);
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('left: 120px', 'left: 6%')), ['top'], 'a percentage');
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('left: 120px', 'left: calc(50% - 10px)')), ['top'], 'not zoneDecls\' form');
+  assert.deepEqual(only(scaffoldCss('right', 'top').replace('right: 120px', 'right: calc(50% + 10px)')), ['top'], 'the centre form is written on left only');
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('  position: absolute;', '  right: 40px;')), ['top'], 'both sides in use');
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('  position: absolute;', '  left: 40px;')), ['top'], 'one side twice');
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('  position: absolute;', '  right: auto;')), ['left', 'top'], 'a reset side is not in use');
+  assert.deepEqual(only(scaffoldCss('left', 'top').replace('.lt {', '/* .lt { left: 1px; } */\n.lt {')), ['left', 'top'], 'a comment is not a rule');
+});
+
 test('a name the stylesheet declares more than once gets no control and no write', () => {
   // Which declaration the graphic uses is the cascade's to say. A control on the first would show
   // a value while it is held that the saved graphic does not have.
@@ -716,6 +793,58 @@ test('a write is refused without the page\'s secret, from another origin, and fo
   assert.deepEqual((await (await fetch(`${running.url}tune`)).json()).vars, []);
   assert.equal((await post('tune', good)).status, 400);
   assert.equal(await fs.readFile(outside, 'utf8'), ':root { --gap: 1px; }\n');
+});
+
+test('position over the wire: the pair is offered, a move writes one number, undo steps back, and a forged write is refused', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  const before = await listing(dir);
+
+  // The mini graphic's root is `.graphic` at left 80px, bottom 80px on a 1280x720 frame.
+  const state = await (await fetch(`${running.url}tune`)).json();
+  assert.deepEqual(state.place, [
+    { axis: 'x', prop: 'left', from: 'edge', selector: '.graphic', value: 80, prefix: '', suffix: 'px', min: 0, max: 1280, step: 1 },
+    { axis: 'y', prop: 'bottom', from: 'edge', selector: '.graphic', value: 80, prefix: '', suffix: 'px', min: 0, max: 720, step: 1 },
+  ]);
+  const done = await post('tune', { axis: 'y', value: 140 });
+  assert.deepEqual([done.status, await done.json()], [200, { ok: true, name: 'bottom', from: '80px', to: '140px' }]);
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('bottom: 80px;', 'bottom: 140px;'));
+
+  for (const [body, why] of [
+    [{ name: 'left', value: '10px' }, 'a declaration is not a :root variable'],
+    [{ name: 'opacity', value: '1' }, 'nor is any other'],
+    [{ axis: 'z', value: 10 }, 'no third axis'],
+    [{ axis: 'x', value: '10px' }, 'a number, not text'],
+    [{ axis: 'x', value: 1e9 }, 'too far'],
+    [{ axis: 'x' }, 'no value'],
+    [{ axis: 'x', value: 10, name: 'gap' }, 'two kinds at once'],
+    [{ axis: 'x', value: 10, speed: 2 }, 'two kinds at once, with a speed'],
+  ]) {
+    assert.equal((await post('tune', body)).status, 400, why);
+  }
+  // Where the number sits is read from the file: a selector or a property sent along is ignored.
+  assert.equal((await post('tune', { axis: 'x', value: 10, selector: 'body', prop: 'top' })).status, 200);
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('bottom: 80px;', 'bottom: 140px;').replace('left: 80px;', 'left: 10px;'));
+  // Undo steps back through both, the last first.
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'left', from: '10px', to: '80px' });
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'bottom', from: '140px', to: '80px' });
+  assert.equal(await fs.readFile(cssFile, 'utf8'), CSS);
+  // Status tells the agent what was moved, by the declaration's own name.
+  await post('tune', { axis: 'x', value: 96 });
+  const status = await previewStatus(running.record);
+  assert.deepEqual(status.tuned, [{ name: 'left', file: 'css/template.css', from: '80px', to: '96px' }]);
+  // Re-anchored since to the other side at the same number: the agent's, and undo leaves it alone.
+  await fs.writeFile(cssFile, (await fs.readFile(cssFile, 'utf8')).replace('left: 96px;', 'right: 96px;'));
+  const refused = await post('tune/undo', {});
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /position was changed since/);
+  assert.ok((await fs.readFile(cssFile, 'utf8')).includes('right: 96px;'), 'the agent\'s side is kept');
+  // A centre offset is told as written, so it never reads as an inset.
+  await fs.writeFile(cssFile, CSS.replace('left: 80px;', 'left: calc(50% + 0px);'));
+  assert.deepEqual(await (await post('tune', { axis: 'x', value: 40 })).json(), { ok: true, name: 'left', from: 'calc(50% + 0px)', to: 'calc(50% + 40px)' });
+  assert.deepEqual(await listing(dir), before, 'no file was created');
 });
 
 test('the graphic is served with the preview\'s own lines, and the file on disk is not touched', async () => {
@@ -951,9 +1080,9 @@ test('in a browser: a control changes the playing graphic at once, the file when
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
 
     // Every value of the contract has a row; the one that is neither a colour nor a number has no control.
-    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['--accent', '--panel-bg', '--font-heading', '--scale']);
-    assert.equal(await page.locator('#tune-rows .row').count(), 6, 'five values and the motion speed');
-    assert.equal(await page.locator('#tune-rows .row').nth(2).locator('input').count(), 0);
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['left', 'bottom', '--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.equal(await page.locator('#tune-rows .row').count(), 8, 'five values, the position pair and the motion speed');
+    assert.equal(await page.locator('#tune-rows .row').nth(4).locator('input').count(), 0);
     assert.equal(await page.locator('#undo').isDisabled(), true);
 
     // Held: the graphic shows it, the file does not have it yet.
@@ -997,7 +1126,7 @@ test('in a browser: a control changes the playing graphic at once, the file when
     // The agent lifts a new value into the contract: its control is there after the reload, no restart.
     await fs.writeFile(cssFile, (await css()).replace('--gap: 40px;', '--gap: 40px;\n  --radius: 8px;  /* corner radius */'));
     await page.locator('[data-key="radius:range"]').waitFor();
-    assert.equal(await page.locator('#tune-rows .row').nth(5).locator('.what span').textContent(), 'Corner radius');
+    assert.equal(await page.locator('#tune-rows .row').nth(7).locator('.what span').textContent(), 'Corner radius');
     await until(async () => !(await sameDocument()), 'an edit from outside reloads the graphic');
     assert.equal(await inGraphic('--gap'), '40px', 'and the reloaded graphic reads the tuned file');
 
@@ -1232,6 +1361,7 @@ test('in a browser: a slider dragged with the mouse shows each position at once 
     const gap = page.locator('[data-key="gap:range"]');
     await gap.waitFor();
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+    await gap.scrollIntoViewIfNeeded();
     const box = await gap.boundingBox();
     const y = box.y + box.height / 2;
     /** Where along the slider a share of its length is, as the pointer sees it. */
@@ -1264,6 +1394,72 @@ test('in a browser: a slider dragged with the mouse shows each position at once 
     await page.locator('#undo:not(:disabled)').click();
     await until(async () => (await css()) === CSS, 'undo did not put the value back');
     await page.locator('#undo:disabled').waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('in a browser: the position pair moves the graphic the way its anchor says, outlasts a Take, and writes only its number', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const css = () => fs.readFile(cssFile, 'utf8');
+  // Anchored right and to the vertical middle, as zoneDecls writes those zones.
+  const placed = CSS.replace('left: 80px; bottom: 80px;', 'right: 80px; top: calc(50% + 0px); transform: translateY(-50%);');
+  await fs.writeFile(cssFile, placed);
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  try {
+    await page.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const where = () => graphic.locator('.graphic').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y) };
+    });
+    await page.locator('[data-tab="tune"]').click();
+    const across = page.locator('[data-key="@x:range"]');
+    await across.waitFor();
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['right', 'top', '--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.deepEqual(await page.locator('#tune-rows .row .what span').nth(0).textContent(), 'From the right edge');
+    await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+    const start = await where();
+
+    // Dragged up from the right edge: the graphic moves left at once, and the file waits.
+    await across.scrollIntoViewIfNeeded();
+    const box = await across.boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * (80 / 1280), y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * (240 / 1280), y, { steps: 6 });
+    const held = Number(await across.inputValue());
+    assert.ok(held > 150, `the slider moved (${held})`);
+    await until(async () => (await where()).x === start.x - (held - 80), 'the graphic did not move left by what the slider says');
+    assert.equal(await css(), placed, 'nothing is written while the button is down');
+    await page.mouse.up();
+    await until(async () => (await css()) === placed.replace('right: 80px;', `right: ${held}px;`), 'only the number was written');
+    assert.equal(await graphic.locator('html').evaluate(() => window.noacgTestMark === true), true, 'the graphic was not reloaded');
+
+    // Down from the middle, typed: the graphic moves down, and only the number inside calc() changes.
+    await page.locator('[data-key="@y:box"]').fill('60');
+    await page.locator('[data-key="@y:box"]').press('Enter');
+    await until(async () => (await where()).y === start.y + 60, 'the graphic did not move down');
+    await until(async () => (await css()) === placed.replace('right: 80px;', `right: ${held}px;`).replace('calc(50% + 0px)', 'calc(50% + 60px)'), 'the centre offset was not written in place');
+
+    // A Take resets the root's inline styles (the runtime's clearProps): the position holds.
+    await graphic.locator('.graphic').evaluate((el) => el.removeAttribute('style'));
+    assert.deepEqual(await where(), { x: start.x - (held - 80), y: start.y + 60 });
+
+    // Undo steps back through both and the graphic follows.
+    await page.locator('#undo:not(:disabled)').click();
+    await until(async () => (await where()).y === start.y, 'undo did not move it back up');
+    await page.locator('#undo:not(:disabled)').click();
+    await until(async () => (await css()) === placed, 'undo did not put both numbers back');
+    await until(async () => (await where()).x === start.x, 'undo did not move it back right');
   } finally {
     await page.close();
   }
