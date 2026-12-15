@@ -36,7 +36,6 @@
     "trial:editor-projects-rollback-note": "node scripts/configured-trial.mjs --spec e2e/editor-projects.spec.ts --grep \"interrupted rollback (target|confirmation)-refused\" --repeat 170",
     "trial:import-svg-credits-out-poll": "node scripts/configured-trial.mjs --spec e2e/import-svg-credits.spec.ts --grep \"preserve the complete design\" --repeat 300",
     "trial:short-height-phone-layout": "node scripts/configured-trial.mjs --spec e2e/editor-canvas-short-height.spec.ts --grep \"short desktop layout recovers canvas\" --repeat 360",
-    "tmp:cold-reload-loop": "bash scripts/tmp-cold-reload-loop.sh",
     "trial:reload-keeps-typed-edit": "node scripts/configured-trial.mjs --spec e2e/configured/command-sequence.spec.ts --grep \"the send still unanswered, then the page reloads\" --repeat 75",
     "trial:key-tick-resume-after-reload": "node scripts/configured-trial.mjs --spec e2e/configured/production-data-key-tick.spec.ts --grep \"a Sheet connected after publishing\" --repeat 75",
     "dev:bench": "node scripts/dev-bench.mjs",
