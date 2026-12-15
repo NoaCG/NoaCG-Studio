@@ -1,6 +1,7 @@
 // covers: src/audience/**, src/components/home/{ProductionAudienceWorkspace.tsx,useAudienceInbox.ts}
 // covers: src/components/home/InteractionQuestions.tsx, src/model/questions.ts
 // covers: supabase/migrations/0111_audience_questions.sql
+// covers: supabase/migrations/0150_host_page.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
 // covers: src/join/**, join.html, scripts/app-clean-url.mjs, src/control/joinLogo.ts
 // covers: supabase/migrations/0112_join_logos.sql
 // covers: supabase/migrations/0113_audience_chat_votes.sql
@@ -750,14 +751,15 @@ test.describe(() => {
     const row = messages.locator('.pd-aud-row', { hasText: 'Sent from a phone on the walk' });
     await expect(row).toBeVisible({ timeout: 20_000 });
 
-    // The presenter view: pointing at the message changes it and airs nothing.
+    // The host page (docs/work-specs/host-page/spec.md, phase 1) on the presenter link: before the
+    // Host tab has set it up it says so, and a wrong link says only the generic sentence (AC-6).
     const presenter = await page.context().newPage();
     await presenter.goto(presenterUrl);
-    await expect(presenter.locator('#join')).toContainText('Nothing queued yet.', { timeout: 20_000 });
-    await row.getByTestId('audience-more').click();
-    await messages.getByTestId('audience-presenter-now').click();
-    await expect(presenter.locator('#join .nj-prompt')).toHaveText('Sent from a phone on the walk', { timeout: 20_000 });
-    await nothingOnAir();
+    await expect(presenter.locator('#join')).toContainText('The operator has not set up this page yet.', { timeout: 20_000 });
+    const wrong = await page.context().newPage();
+    await wrong.goto(presenterUrl.replace(/pv=[^&]*/, 'pv=notAPresenterSlug1'));
+    await expect(wrong.locator('#join')).toHaveText('This link is not open right now.', { timeout: 20_000 });
+    await wrong.close();
 
     // The answer goes to the rundown on a message card and airs through Take.
     await row.getByTestId('audience-prepare').click();
@@ -765,12 +767,28 @@ test.describe(() => {
     await expect(messages.getByTestId('audience-note')).toContainText('✓');
     await settleDurableWrites(messages);
     await nothingOnAir();
+
+    // The Host tab lists the message graphic and sends the list; a note reaches the host page
+    // within its poll (AC-5). Nothing here airs anything.
+    const host = await openWorkspace(page, 'host');
+    await expect(host.getByTestId('host-graphics')).toContainText('House Q&A', { timeout: 20_000 });
+    await expect(presenter.locator('#join')).toContainText('Nothing on air for you yet.', { timeout: 20_000 });
+    await host.getByTestId('host-note-input').fill('Wrap up in two minutes');
+    await host.getByTestId('host-note-send').click();
+    await expect(host.getByTestId('host-note-sent')).toContainText('Wrap up in two minutes', { timeout: 20_000 });
+    await expect(presenter.getByTestId('host-note')).toContainText('Wrap up in two minutes', { timeout: 5_000 });
+    await nothingOnAir();
     const answerCue = page.locator('.pd-cue', { hasText: 'Sent from a phone on the walk' });
     await expect(answerCue).toHaveCount(1, { timeout: 20_000 });
     await answerCue.click();
     await nothingOnAir();
     await page.getByTestId('verb-take').click();
     await expect(program('House Q&A').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
+    // Taken, the message reaches the host page by itself (AC-2); Clear takes the note away (AC-5).
+    await expect(presenter.getByTestId('host-item')).toContainText('Sent from a phone on the walk', { timeout: 5_000 });
+    await testInfo.attach('host-page', { body: await presenter.screenshot(), contentType: 'image/png' });
+    await host.getByTestId('host-note-clear').click();
+    await expect(presenter.getByTestId('host-note')).toHaveCount(0, { timeout: 5_000 });
 
     // Question 2, a vote: going live closes question 1; the phone votes; the result airs via Take.
     await addQuestion(messages, 'choice', 'Who wins the walk?', ['Home', 'Away']);
@@ -819,6 +837,10 @@ test.describe(() => {
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
     await testInfo.attach('program-result-donut', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
+    // Out takes the message off the host page too (AC-2); the vote board was never listed for it.
+    await answerCue.click();
+    await page.getByTestId('verb-out').first().click();
+    await expect(presenter.getByTestId('host-item')).toHaveCount(0, { timeout: 5_000 });
 
     // Question 3, a Word question (AC-14, walked from phase 6): the phone sends one word, the
     // operator hides one, the word cloud goes to the rundown and airs through Take with the shown
@@ -866,6 +888,7 @@ test.describe(() => {
     await phoneContext.close();
     await secondContext.close();
     await presenter.close();
+    await host.close();
     await messages.close();
     await unpublishForCleanup(page);
     await wipeMyGraphics(page);
