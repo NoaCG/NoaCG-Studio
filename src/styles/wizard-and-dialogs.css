@@ -428,6 +428,7 @@
 .settings-content { overflow-y: auto; padding: 22px 26px 32px; min-height: 0; }
 .settings-content > section + section { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--hairline); }
 .settings-content .dlg-caption { margin-bottom: 14px; }
+.settings-content .dlg-hint + .dlg-check { margin-top: 14px; }
 .settings-content .hint { margin: 0 0 10px; }
 /* PLAYOUT SETTINGS (components/PlayoutSettingsDialog.tsx): the Settings sheet's Playout form,
    opened from a production page. Same frame, no section nav - there is one subject - so the
