@@ -139,7 +139,22 @@ export interface PlaceRule {
   anchor: string;
 }
 
-export type PaintRule = LookRule | GaugeRule | WriteRule | PlaceRule | CrawlRule;
+/**
+ * Paint every row's share into ONE drawn circle (issue #2344): a filled circle is a pie, a
+ * stroked one with no fill a donut. Each row's value is one arc, in row order, clockwise from the
+ * top, on the circle's own centre, radius and thickness; `ink` names the per-row role whose drawn
+ * colour each arc takes (the vote's bars). ADDITIVE OPTIONAL: `ring` and `ink` are words a runtime
+ * must read (behaviourReads.ts).
+ */
+export interface RingRule {
+  ring: string;
+  rows: string;
+  /** `field:derivation` - each row's 0..1 share (`f7:share`). */
+  from: string;
+  ink?: string;
+}
+
+export type PaintRule = LookRule | GaugeRule | WriteRule | PlaceRule | CrawlRule | RingRule;
 
 /** What KIND a field is, to the runtime - the thing that owns every comparison. `kind` names one
  *  of the runtime's field kinds; the other keys are that kind's parameters (`rows` for a row
@@ -259,6 +274,10 @@ function isRule(v: unknown): v is PaintRule {
     if (!ROLE_RE.test(v.place) || typeof v.rows !== 'string') return false;
     if (typeof v.anchor !== 'string' || !ROLE_RE.test(v.anchor)) return false;
     return typeof v.from === 'string' && TOKEN_RE.test(v.from);
+  }
+  if (typeof v.ring === 'string') {
+    if (!ROLE_RE.test(v.ring) || typeof v.rows !== 'string' || typeof v.from !== 'string' || !TOKEN_RE.test(v.from)) return false;
+    return v.ink === undefined || (typeof v.ink === 'string' && ROLE_RE.test(v.ink));
   }
   if (typeof v.crawl === 'string') {
     if (!ROLE_RE.test(v.crawl) || typeof v.from !== 'string' || !TOKEN_RE.test(v.from)) return false;

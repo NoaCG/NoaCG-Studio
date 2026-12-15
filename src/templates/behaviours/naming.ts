@@ -123,6 +123,7 @@ function inventory(svg: SvgImportResult): Layer[] {
     ...svg.candidates.map((c) => ({ id: c.id, label: c.label, pool: 'text' as const, numeric: c.numeric, clock: c.clock })),
     ...svg.groups.map((g) => ({ id: g.id, label: g.label, pool: 'drawn' as const, numeric: false, clock: false })),
     ...svg.shapes.map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false })),
+    ...(svg.rounds ?? []).map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false })),
   ];
 }
 
