@@ -36,6 +36,13 @@
 // the caller's productions share are refused with nothing written: an add never guesses. The add
 // writes the saved record only; nothing is taken, published or put on air by it.
 //
+// A BRIEF (#3436, migration 0158). A body may carry `brief`: what the user asked the agent for,
+// shortened. It is not part of the payload, so it never changes what a resent request means. It is
+// kept, as one review item for the operation, only when this call made the delivery (never on a
+// replay, so a delivery made while the setting was off never gains one) and only when the
+// account's "Allow NoaCG to use my data to improve NoaCG" is on; the database drops it otherwise.
+// Keeping it is best effort after the delivery committed: a failure there never fails the save.
+//
 // A TEAM PRODUCTION (#3451, migration 0146) is added to by the same rules, by a member of its team
 // (as in the studio; to anyone else its id is no production of theirs), through the team record's own compare-and-swap with
 // the caller as its author, over the row's token as read: a teammate who saved in between moves the
@@ -46,7 +53,7 @@
 
 import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
+import { agentAccessConfigured, MAX_BRIEF_CHARS, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
 import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
@@ -71,6 +78,15 @@ export interface SetResponse {
   /** The production the delivery made, when it named one (§11) - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
   receipt: DeliveryReceipt;
+  /** Only when a brief was sent: whether it was kept for review (the account allowed it). */
+  brief?: 'kept' | 'not kept';
+}
+
+/** The brief as kept: one line of text, at most MAX_BRIEF_CHARS; null for nothing worth keeping. */
+export function shortenedBrief(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, MAX_BRIEF_CHARS).trim() : null;
 }
 
 /** JSON with every object's keys sorted, so equal content hashes equal whatever the key order. */
@@ -272,6 +288,15 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             || productionName;
         }
         const replayed = delivered.outcome === 'replayed';
+        const brief = shortenedBrief((body as { brief?: unknown }).brief);
+        let briefKept = false;
+        if (brief && delivered.outcome === 'created') {
+          try {
+            briefKept = await store.recordReviewItem({ userId: principal.userId, operationId, documentIds: delivered.ids, brief });
+          } catch (e) {
+            console.error('[agent-set] brief', e instanceof Error ? e.message : e);
+          }
+        }
         const origin = new URL(req.url).origin;
         // A replay answers what is there NOW: a graphic deleted since says so.
         const present = await Promise.all(
@@ -293,6 +318,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           graphics: delivered.ids.map((id, i) => ({ id, name: docs[i]?.name ?? '', url: graphicLink(origin, id) })),
           ...(productionId && request ? { production: { id: productionId, name: productionName, url: productionLink(origin, productionId), ...(delivered.added ? { added: true as const } : {}) } } : {}),
           receipt,
+          ...(brief ? { brief: briefKept ? ('kept' as const) : ('not kept' as const) } : {}),
         };
         return json(response, replayed ? 200 : 201);
       } catch (e) {
