@@ -116,6 +116,13 @@ export interface AgentAccessStore {
    *  `agent_deliver_production`) the production record joins the same transaction, and every
    *  graphic's receipt names it. */
   deliverGraphicSet(set: NewGraphicSet): Promise<GraphicSetOutcome>;
+  /** Whether the account allows NoaCG to use its data to improve NoaCG (migration 0157): its newest
+   *  change, off with none, and off where the database cannot answer. */
+  improvementConsentOn(userId: string): Promise<boolean>;
+  /** Keep the brief of a delivery that just committed as one review item (migration 0158). The
+   *  database drops it unless the account's setting is on, and keeps one per operation; true only
+   *  when an item was kept. */
+  recordReviewItem(row: NewReviewItem): Promise<boolean>;
   /** The caller's productions a delivery's `--production` may name: their own live personal
    *  productions whose id is `nameOrId` or whose name is it (trimmed, ignoring case), with each
    *  record, and the team productions that match the same way (any team's by id, their own teams'
@@ -252,6 +259,17 @@ export interface AccountIdentity {
 export type DeliveryKind = 'graphic' | 'package';
 /** What the server RECORDED; the readback derives the current state from it (deliveryReceipt.ts). */
 export type RecordedDeliveryState = 'saved' | 'pending_install' | 'installed' | 'dismissed';
+
+export interface NewReviewItem {
+  userId: string;
+  operationId: string;
+  documentIds: string[];
+  /** 1 to MAX_BRIEF_CHARS characters, already shortened by the caller. */
+  brief: string;
+}
+
+/** The longest brief kept (0158's check). */
+export const MAX_BRIEF_CHARS = 2000;
 
 export interface NewDelivery {
   operationId: string;
@@ -609,6 +627,25 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       if (error) throw new Error(error.message);
       return data === true;
     },
+    async improvementConsentOn(userId) {
+      const { data, error } = await (await serviceRoleDb()).rpc('improvement_consent_on', { p_user: userId });
+      // Before 0157 there is no setting, so nobody has it on.
+      if (error) return false;
+      return data === true;
+    },
+    async recordReviewItem(row) {
+      const { data, error } = await (await serviceRoleDb())
+        .from('agent_review_items')
+        .insert({ user_id: row.userId, operation_id: row.operationId, document_ids: row.documentIds, brief: row.brief })
+        .select('id');
+      // A second item for the operation is the first one already kept; anything else (0158 not yet
+      // applied included) keeps nothing.
+      if (error) {
+        if (error.code === '23505') return false;
+        throw new Error(error.message);
+      }
+      return (data ?? []).length > 0;
+    },
     async deliverGraphicSet(set) {
       // One RPC is one transaction: the claim, the records, the production and the receipts commit
       // together. A library-only set keeps the function it always had (0093).
@@ -781,6 +818,10 @@ export interface MemoryAgentAccessStore extends AgentAccessStore {
   noSetFunction: boolean;
   /** Productions a set delivered (0094), as their `show` documents. */
   productions: Array<{ userId: string; id: string; name: string; body: DeliveredShow }>;
+  /** Each account's improve-NoaCG setting (0157); an unlisted account has it off. */
+  consent: Map<string, boolean>;
+  /** The review items kept (0158), dropped as the database drops them. */
+  reviewItems: NewReviewItem[];
   /** When set, the database has no production function yet (0094 not applied). */
   noProductionFunction: boolean;
   /** Team productions, with the accounts that are members of their team. `body` and `token` are
@@ -829,6 +870,17 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     noSetFunction: false,
     productions: [],
     noProductionFunction: false,
+    consent: new Map(),
+    reviewItems: [],
+    async improvementConsentOn(userId) {
+      return store.consent.get(userId) === true;
+    },
+    async recordReviewItem(row) {
+      if (store.consent.get(row.userId) !== true) return false;
+      if (store.reviewItems.some((i) => i.userId === row.userId && i.operationId === row.operationId)) return false;
+      store.reviewItems.push({ ...row, documentIds: [...row.documentIds] });
+      return true;
+    },
     teamProductions: [],
     suspended: new Set(),
     noTeamAddFunction: false,

@@ -163,7 +163,7 @@ export function framesContent(shot: ValidateFrames, limits = MCP_LIMITS): Conten
 }
 
 /** The save arguments as this tool names them, for a refusal about one. */
-const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"' };
+const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)' };
 
 const refuse = (s: string): Result => ({ content: text(s), isError: true });
 

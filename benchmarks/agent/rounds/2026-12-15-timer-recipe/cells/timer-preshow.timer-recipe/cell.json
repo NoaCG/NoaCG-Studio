@@ -1,0 +1,165 @@
+{
+  "costUnread": false,
+  "brief": "timer-preshow",
+  "arm": "timer-recipe",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "56b566f9-0dea-4c56-8276-7d4f35d29a4c",
+  "costCents": 0,
+  "notionalUsd": 2.4103415999999998,
+  "wallSeconds": 357,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs recipe timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design neutral --out ./graphic",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt05 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:dca5b8b908b7cf341f4354fca769cb0a5c7ddf74e7ee7dafd91baba852338103"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data {\"f2\":\"12:07\"} --out ./shots/endsat.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=12:07 --background video --out ./shots/endsat.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --event wait:3s --event addMinute --at 1s --background video --out ./shots/run-plus.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=12:07 --event start --at 2s --background video --out ./shots/endsat-run.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=0.05 --event start --at 5s --background video --out ./shots/zero.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=90 --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --event wait:2s --event pause --event wait:3s --event resume --at 2s --out ./shots/resume.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<scratch>/S3-timer-recipe/cells/timer-preshow.timer-recipe/frames",
+    "frames": 81,
+    "crops": 2,
+    "findings": [
+      "event-resume: resume did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer resume from there. It did not move it after any other event either.",
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "start",
+      "pause",
+      "resume",
+      "reset",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c",
+    "benchValidated": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c",
+    "reviewed": "sha256:25fad70d70f7fca1c495ba977046f66952a883f7c4a019328b88b1e78405564c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 31,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
