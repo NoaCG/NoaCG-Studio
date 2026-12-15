@@ -1,0 +1,195 @@
+{
+  "costUnread": false,
+  "brief": "basketball-club-scorebug",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "98d3d77a-153a-4ab1-a1e9-8a43412a5b9a",
+  "costCents": 0,
+  "notionalUsd": 3.084051199999999,
+  "wallSeconds": 588,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scorebug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font oswald --out /tmp/fo",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font saira --out /tmp/fs",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:62d2b2bc7d9620bc3443b461eaa5a65f7c909fcf42c1dc1963e99ff62987df9e"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2fa07112aa3acf539adb453f0de47106922e26588ad66513b41c4255d5da0070"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Saint-Hilaire-du-Harcouët Basket --data f2=Hérouville-Saint-Clair --data f1=102 --data f3=98 --data f4=4 --data f6=#f2d000 --data f7=#ffffff --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Bretteville-sur-Laize --data f2=Pont-l'Évêque --data f1=41 --data f3=37 --event interval --at 1s --background video --out ./shots/ht.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:4211cd99565014eb376f73a4f8fde33aa731a5d67c8b3089aa17a289fac4313f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Bretteville-sur-Laize --data f2=Pont-l'Évêque --data f1=41 --data f3=37 --event interval --at 1s --background video --out ./shots/ht.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Bretteville-sur-Laize --data f2=Pont-l'Évêque --data f1=78 --data f3=71 --data f4=4 --event clockStart --event wait:3s --event final --at 1s --background video --out ./shots/ft.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:4211cd99565014eb376f73a4f8fde33aa731a5d67c8b3089aa17a289fac4313f"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "/home/user/noacg-short-runs/S2-tuning/cells/basketball-club-scorebug.control/frames",
+    "frames": 119,
+    "crops": 3,
+    "findings": [
+      "event-clockreset: clockReset did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer clockReset from there. It did not move it after any other event either.",
+      "event-resumeplay: resumePlay did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer resumePlay from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 8,
+    "buttons": [
+      "goalA",
+      "twoA",
+      "threeA",
+      "goalB",
+      "twoB",
+      "threeB",
+      "clockStart",
+      "clockStop",
+      "clockReset",
+      "interval",
+      "resumePlay",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091",
+    "benchValidated": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091",
+    "reviewed": "sha256:ea84845f72bc02595f8be31a96eec77e9c36ee6c635939fa4552bccc657d5091",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 47,
+    "opened": 47,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

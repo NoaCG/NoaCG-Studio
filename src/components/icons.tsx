@@ -67,6 +67,15 @@ export function IconPin(props: IconProps) {
   );
 }
 
+/** A favourite graphic, the one the user's agent may start from (model/accountProfile.ts). */
+export function IconStar({ filled, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />
+    </Svg>
+  );
+}
+
 /** The graphics library. */
 export function IconGrid(props: IconProps) {
   return (

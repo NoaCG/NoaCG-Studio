@@ -119,3 +119,65 @@ Three ways on, for the owner to choose:
 $0 credit. Notional, on the subscription: builds 15 control sessions $26.25 and 32 new-skill
 sessions $52.11 (the smoke cell $1.09 included); judge 28 pairs $373.68 (Fable 5.1, both orders)
 and 48 new short singles $58.74.
+
+# Round 2 (2026-12-15): the brief sets the scale. Missed again; the default look stays as it is
+
+The decision on #3433 after round 1 (the wave coordinator, under the owner's standing decisions,
+with the owner's gallery free to override it): keep the first-build look and the sample-value rule,
+drop "restrained" as a default, measure once more with the same judge and sets, and if AC-2 still
+misses, leave the default look as it is and stop.
+
+## What changed
+
+- "Restrained" became **"Scaled and toned by the brief"**: size, weight and character follow what
+  the brief asks (a corner bug stays small, a full-frame slate fills its frame, a celebration may
+  celebrate). Where the brief says nothing, choose what that kind of show would air.
+- The first-build look is named as one pass inside the time the session has, never a reason not
+  to hand in. In round 1, two long-brief sessions ended their own turn after about four of their
+  twenty minutes, saying time was up.
+- Pairs were made against the same graphics as round 1: the S1 baseline cells for the short set,
+  and the S2 control cells for the long set, copied into the S3 run directories. Records:
+  `benchmarks/harness/short/S3/`; sessions under S3 in the ledger.
+
+## Result
+
+| | short (16) | long (15) |
+|---|---|---|
+| preferred by the judge: new / old | 7 / 4 | 2 / 3 (judging stopped at 7 of 11 pairs) |
+| ties | 4 | 2 |
+| lost by default (new not handed in) | 1 (league table) | 3 (choir vote, futsal card, race clock) |
+| bar | new wins at least 11: **misses (7)** | not finished: the short miss already decides |
+| delivered, new / old | 15 / 16 | 11 / 14 |
+| usable by the singles, new / old | 15 / 12 | not run |
+| new basic mistakes (singles) | none | |
+| notional build cost, new / old | $26.38 / $24.10 | $26.41 / $26.25 |
+| median wall, new / old | 199 s / 177 s | 299 s / 283 s |
+
+- Short-set wins for the new skill: breaking strap, hockey scorebug, starting soon, quick poll,
+  sponsor strip, news ticker, episode title. Old: guest quote, darts score, Finnish name strap,
+  Swedish countdown, and the league table by default. Ties: winner lower third, corner timer,
+  Instagram bug, up next.
+- The new skill's graphics were better by the singles (15 of 16 usable against 12, no new basic
+  mistake), but the pair judge still split the rest of the near-identical designs both ways.
+- On long briefs the new skill handed in 11 of 15 against 14: three more sessions ended early
+  with a NOT READY or no record, the same early stop as in round 1, despite the added line.
+- The long-set pair judging was stopped after 7 of its 11 pairs, when the judge model's usage
+  limit paused it with no reset time, since the short-set miss already decides the round.
+
+## Outcome
+
+AC-2 is not met after the two rounds the decision allowed. The skill on main stays as it is: no
+default bar and no first-build look. Both rounds stay in the branch history (round 1:
+`58c66500e`, `b412169ba`, `51d305801`; round 2: `552ad5065`) for a later reapply. The owner can still
+override this from the gallery.
+
+Two findings outlast the miss and are worth a later spec of their own:
+
+- The sample-value rule alone fixed every graphic the baseline left unfinished, in both rounds.
+  It is the one change that won every pair it touched.
+- The first-build look made sessions stop early on long briefs: not handed in, 1 of 15 for the
+  old skill, 2 for round 1's new skill and 4 for round 2's (live vote failed in all three). A look
+  pass that costs a hand-in costs more than it gains.
+
+Round 2 spend: $0 credit. Notional: 31 builds $52.78; 22 pairs $280.12 (15 short, 7
+long, each in both orders); 45 new short singles $56.27.

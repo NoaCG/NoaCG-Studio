@@ -1,0 +1,92 @@
+{
+  "costUnread": false,
+  "brief": "short-league-table",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "failed",
+  "reason": "no record handed in",
+  "sessionId": "9535d87e-1508-499a-a4e3-88842126da31",
+  "costCents": 0,
+  "notionalUsd": 1.800303,
+  "wallSeconds": 292,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types standings",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type standings --design st01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:583239779f548fa4fc02f58d943f77102db954df30ec7fb384b42f73f61833e3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c32a039afacc28c4fc36bd93c29a293f6333ef6d81a162b299277478e0b97d7e"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:333a8047511e6d6d25bdc4e7e3c63f583c0c2ef16577180db8b182fd1026f292"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:333a8047511e6d6d25bdc4e7e3c63f583c0c2ef16577180db8b182fd1026f292"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:09c064816dc660ff56da4ef1d8929bd3cc88d68ba77e4dfc967ecb3ea16822e8"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:09c064816dc660ff56da4ef1d8929bd3cc88d68ba77e4dfc967ecb3ea16822e8"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:fa3e80bec3132bc898c63de7e7ce054ccfdea353f04c12c41bc1d70d85c46c24"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:fa3e80bec3132bc898c63de7e7ce054ccfdea353f04c12c41bc1d70d85c46c24"
+    }
+  ]
+}

@@ -165,7 +165,7 @@ test('shows and videos ride the storage seam (the sync engine sees and writes bo
   });
   // 'graphic' joined with the graphics library; 'packet' left with the packages retirement
   // (docs/SAVED_CONTENT_MODEL.md - old packet rows stay inert, simply never fetched).
-  expect(result.kinds).toEqual(['look', 'brand', 'project', 'show', 'video', 'graphic']);
+  expect(result.kinds).toEqual(['look', 'brand', 'project', 'show', 'video', 'graphic', 'profile']);
   expect(result.showListed).toBe(true);
   expect(result.showLive).toBe(true);
   expect(result.videoListed).toBe(true);

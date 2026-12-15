@@ -161,6 +161,8 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
   cell('short-quick-poll', 'polished');
   cell('short-news-ticker', 'polished');
   cell('short-darts-score', 'polished', { outcome: 'not-ready' });
+  cell('short-episode-title', 'baseline');
+  cell('short-episode-title', 'polished', { outcome: 'paused', capture: undefined });
   {
     const fp = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
     const pair = (n, o, combined, airableNew = true) => JSON.stringify({ judge: fp, task: 'pairwise', id: `${o}|${n}`, combined, orders: [{ a: n, b: o, answer: { airable: { A: airableNew, B: true } } }, { a: o, b: n, answer: { airable: { A: true, B: true } } }] });
@@ -177,6 +179,7 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
     assert.deepEqual(c.preferredByJudge, { polished: 1, baseline: 0 }, 'a default is not the judge preferring');
     assert.deepEqual(c.wonByDefault, ['short-darts-score (baseline)'], 'a stage that did not hand in loses its brief');
     assert.ok(c.notPaired.includes('short-news-ticker'), 'a brief one stage has not run yet decides nothing');
+    assert.ok(c.notPaired.includes('short-episode-title'), 'a paused cell may still run: it decides nothing');
     assert.equal(c.complete, false);
     assert.ok(c.notPaired.includes('short-quick-poll'), 'both captured and not answered: undecided, never a default');
     assert.equal(c.newBasicMistakes, null, 'no singles here');
@@ -184,4 +187,29 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
     assert.deepEqual(c.pairNotAirable.polished, ['short-guest-quote']);
     assert.deepEqual(c.pairNotAirable.baseline, []);
   }
+});
+
+test('the basic-mistake count stays open while any delivered graphic lacks its singles', () => {
+  const runDir = tmp();
+  const ids = setBriefs('short').map((b) => b.id);
+  for (const b of ids) for (const a of ['baseline', 'polished']) {
+    const dir = path.join(runDir, 'cells', `${b}.${a}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief: b, arm: a, outcome: 'delivered', capture: { frames: 20 }, shape: { ok: true }, validation: { ok: true, errors: [] }, operator: { missing: [] } }));
+  }
+  const fp = ladderJudge(ROOT).fingerprint;
+  const exam = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
+  const single = (id) => JSON.stringify({ judge: fp, task: 'single', id, brief: id.split('.')[0], answer: { airable: true, basicMistakes: [] } });
+  const pair = (b) => JSON.stringify({ judge: exam, task: 'pairwise', id: `${b}.baseline|${b}.polished`, combined: 'tie', orders: [] });
+  // Every pair answered; every graphic has its singles but the new guest quote.
+  const lines = [...ids.map(pair), ...[1, 2, 3].flatMap(() => ids.flatMap((b) => [single(`${b}.baseline`), ...(b === 'short-guest-quote' ? [] : [single(`${b}.polished`)])]))];
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), `${lines.join('\n')}\n`);
+  writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify({ phase: 'S3', set: 'short' }));
+  const c = compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' });
+  assert.equal(c.notPaired.length, 0, 'every pair is decided');
+  assert.deepEqual(c.singlesMissing, ['short-guest-quote.polished'], 'named by cell, so the stage to judge is plain');
+  assert.equal(c.complete, false, 'only the missing singles keep the count open');
+  const done = [...lines, ...[1, 2, 3].map(() => single('short-guest-quote.polished'))];
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), `${done.join('\n')}\n`);
+  assert.equal(compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' }).complete, true);
 });
