@@ -1,0 +1,995 @@
+{
+  "verdict": "measured",
+  "screen": {
+    "briefs": 4,
+    "ran": 4,
+    "delivered": 4,
+    "usable": 4,
+    "notionalUsd": 6.08,
+    "usdPerUsable": 1.52,
+    "medianWallSeconds": 220,
+    "lookAll": 4,
+    "framesReviewed": 94,
+    "framesOpened": 94,
+    "rubberStamps": [],
+    "unjudged": [],
+    "agreement": {
+      "unanimous": 4,
+      "judged": 4
+    },
+    "notUsable": 0,
+    "endsAt": null,
+    "done": true
+  },
+  "all": {
+    "briefs": 16,
+    "ran": 16,
+    "delivered": 15,
+    "usable": 13,
+    "notionalUsd": 25.18,
+    "usdPerUsable": 1.94,
+    "medianWallSeconds": 213.5,
+    "lookAll": 14,
+    "framesReviewed": 323,
+    "framesOpened": 303,
+    "rubberStamps": [
+      "short-instagram-handle",
+      "short-league-table"
+    ],
+    "unjudged": [],
+    "agreement": {
+      "unanimous": 14,
+      "judged": 16
+    }
+  },
+  "lines": [
+    {
+      "rule": "at least 7 of 16 delivered and usable",
+      "holds": true,
+      "figure": "13 of 16"
+    },
+    {
+      "rule": "at most $1.00 notional per usable graphic",
+      "holds": false,
+      "figure": "$1.94"
+    },
+    {
+      "rule": "median wall at most 10 minutes",
+      "holds": true,
+      "figure": "213.5 s"
+    },
+    {
+      "rule": "every reviewed frame opened in at least 7 sessions",
+      "holds": true,
+      "figure": "14 of 16"
+    }
+  ],
+  "rows": [
+    {
+      "brief": "short-winner-lower-third",
+      "ran": true,
+      "id": "short-winner-lower-third.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.5434844000000003,
+      "wallSeconds": 206,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:47:50.494Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:48:14.985Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:48:21.193Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-corner-timer",
+      "ran": true,
+      "id": "short-corner-timer.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [
+        "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+        "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+      ],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.386052,
+      "wallSeconds": 234,
+      "overBudget": false,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:33:59.913Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:34:22.909Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:34:45.577Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-breaking-strap",
+      "ran": true,
+      "id": "short-breaking-strap.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 0.9542158000000001,
+      "wallSeconds": 119,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:33:11.592Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:33:12.524Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:33:37.782Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-hockey-scorebug",
+      "ran": true,
+      "id": "short-hockey-scorebug.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 2.1925466,
+      "wallSeconds": 319,
+      "overBudget": false,
+      "look": {
+        "reviewed": 43,
+        "opened": 43,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:38:51.545Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:39:46.899Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:39:52.059Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-starting-soon",
+      "ran": true,
+      "id": "short-starting-soon.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [
+        "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+        "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+      ],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.4966281999999997,
+      "wallSeconds": 258,
+      "overBudget": false,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:45:19.895Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:45:24.866Z",
+          "airable": false,
+          "mistakes": [
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text"
+          ],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:46:08.563Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "2/3"
+    },
+    {
+      "brief": "short-quick-poll",
+      "ran": true,
+      "id": "short-quick-poll.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.7525332,
+      "wallSeconds": 220,
+      "overBudget": false,
+      "look": {
+        "reviewed": 17,
+        "opened": 17,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:43:30.360Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:43:37.952Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:44:04.103Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-sponsor-strip",
+      "ran": true,
+      "id": "short-sponsor-strip.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.4284842000000002,
+      "wallSeconds": 179,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:44:03.640Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:44:27.921Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:44:29.665Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-guest-quote",
+      "ran": true,
+      "id": "short-guest-quote.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.5711542,
+      "wallSeconds": 207,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:38:06.745Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:38:11.486Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:38:32.431Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-news-ticker",
+      "ran": true,
+      "id": "short-news-ticker.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.2272526000000001,
+      "wallSeconds": 188,
+      "overBudget": false,
+      "look": {
+        "reviewed": 23,
+        "opened": 18,
+        "unopened": [
+          "most-video.jpg",
+          "most-light.jpg",
+          "event-pause-10000ms.jpg",
+          "take-2-01500ms.jpg",
+          "event-resume-after-pause-10000ms.jpg"
+        ],
+        "all": false,
+        "fixed": 2
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:42:23.353Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:42:54.919Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:43:05.048Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-episode-title",
+      "ran": true,
+      "id": "short-episode-title.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.8678503999999998,
+      "wallSeconds": 264,
+      "overBudget": false,
+      "look": {
+        "reviewed": 15,
+        "opened": 15,
+        "unopened": [],
+        "all": true,
+        "fixed": 4
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:36:16.111Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:36:45.847Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:37:04.177Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-instagram-handle",
+      "ran": true,
+      "id": "short-instagram-handle.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": false,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": false,
+      "costCents": 0,
+      "notionalUsd": 0.9454168000000001,
+      "wallSeconds": 118,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": true,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:40:20.725Z",
+          "airable": false,
+          "mistakes": [],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:40:27.938Z",
+          "airable": false,
+          "mistakes": [],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:40:50.013Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "2/3"
+    },
+    {
+      "brief": "short-league-table",
+      "ran": true,
+      "id": "short-league-table.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": false,
+      "confidence": "high",
+      "defects": [
+        {
+          "kind": "clipped-or-escaping-text",
+          "frame": "G-4.jpg",
+          "where": "The long 'P' column header doesn't fit its narrow column. It wraps into a stack of about nine lines of 'P P' that grows the header far above W/D/L/GD/PTS and pushes the title down, leaving an empty block at the top left of the panel."
+        },
+        {
+          "kind": "clipped-or-escaping-text",
+          "frame": "G-5.jpg",
+          "where": "The same stacked 'P P' column header on the light background; the header block is broken and the title sits low in an empty top-left area."
+        },
+        {
+          "kind": "clipped-or-escaping-text",
+          "frame": "G-31.jpg",
+          "where": "At the Final step with long values, the 'P' header stacks into the same vertical column of P's, and the team names and subtitle wrap to two lines inside the rows."
+        },
+        {
+          "kind": "text-over-text",
+          "frame": "G-4.jpg",
+          "where": "The stacked P header lines crowd into one another at x≈1020–1050, y≈120–420. The header reads as overlapping garbage, not as a label."
+        }
+      ],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": false,
+      "costCents": 0,
+      "notionalUsd": 2.8163083999999996,
+      "wallSeconds": 349,
+      "overBudget": false,
+      "look": {
+        "reviewed": 26,
+        "opened": 26,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": true,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:41:20.110Z",
+          "airable": false,
+          "mistakes": [
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text",
+            "text-over-text"
+          ],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:41:40.875Z",
+          "airable": false,
+          "mistakes": [
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text",
+            "clipped-or-escaping-text",
+            "empty-or-broken"
+          ],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:42:12.848Z",
+          "airable": false,
+          "mistakes": [],
+          "passes": false
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-darts-score",
+      "ran": true,
+      "id": "short-darts-score.polished",
+      "outcome": "not-ready",
+      "reason": "the session said NOT READY",
+      "delivered": false,
+      "judged": true,
+      "airable": false,
+      "confidence": "medium",
+      "defects": [
+        {
+          "kind": "empty-or-broken",
+          "frame": "G-34.jpg",
+          "where": "Top-right score cell of Luke Harper's row: an undo at 0 puts \"-1\" on air as a legs score. The red leader bar also jumps to Dimitri Van Dam, who has 0 legs."
+        },
+        {
+          "kind": "empty-or-broken",
+          "frame": "G-40.jpg",
+          "where": "Bottom-right score cell of Dimitri Van Dam's row: an undo at 0 shows \"-1\" legs on air."
+        },
+        {
+          "kind": "empty-or-broken",
+          "frame": "G-46.jpg",
+          "where": "Header tab: \"MATCH WON\" appears in red at 0–0, and no row is marked as the winner, so the final state never says who won."
+        }
+      ],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": false,
+      "costCents": 0,
+      "notionalUsd": 1.4318278,
+      "wallSeconds": 281,
+      "overBudget": false,
+      "look": {
+        "reviewed": 33,
+        "opened": 18,
+        "unopened": [
+          "sample-video.jpg",
+          "long-light.jpg",
+          "empty-light.jpg",
+          "long-side-1-light.jpg",
+          "long-side-2-light.jpg",
+          "event-pointa-10000ms.jpg",
+          "event-pointb-10000ms.jpg",
+          "event-undoa-10000ms.jpg",
+          "event-undob-10000ms.jpg",
+          "event-final-10000ms.jpg",
+          "event-newgame-10000ms.jpg",
+          "update-01500ms.jpg",
+          "update-f1-01500ms.jpg",
+          "update-f3-01500ms.jpg",
+          "take-2-01500ms.jpg"
+        ],
+        "all": false,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:35:32.596Z",
+          "airable": false,
+          "mistakes": [
+            "empty-or-broken",
+            "empty-or-broken",
+            "empty-or-broken"
+          ],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:35:47.492Z",
+          "airable": false,
+          "mistakes": [
+            "empty-or-broken",
+            "empty-or-broken",
+            "empty-or-broken"
+          ],
+          "passes": false
+        },
+        {
+          "at": "2026-12-15T08:36:32.628Z",
+          "airable": false,
+          "mistakes": [
+            "empty-or-broken",
+            "empty-or-broken",
+            "empty-or-broken"
+          ],
+          "passes": false
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-fi-name-strap",
+      "ran": true,
+      "id": "short-fi-name-strap.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.3351216000000001,
+      "wallSeconds": 157,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 2
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:37:17.332Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:37:39.793Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:37:43.603Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-sv-new-year-countdown",
+      "ran": true,
+      "id": "short-sv-new-year-countdown.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "high",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [
+        "event-removeminute: removeMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+        "event-addminute: addMinute did not move the machine (still main=enter, clock=running, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+      ],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.7246080000000004,
+      "wallSeconds": 253,
+      "overBudget": false,
+      "look": {
+        "reviewed": 25,
+        "opened": 25,
+        "unopened": [],
+        "all": true,
+        "fixed": 0
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:46:09.333Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:46:51.998Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:46:53.606Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    },
+    {
+      "brief": "short-up-next",
+      "ran": true,
+      "id": "short-up-next.polished",
+      "outcome": "delivered",
+      "reason": null,
+      "delivered": true,
+      "judged": true,
+      "airable": true,
+      "confidence": "medium",
+      "defects": [],
+      "missing": [],
+      "readAsOffered": [],
+      "unmoved": [],
+      "validatorErrors": [],
+      "functional": true,
+      "usable": true,
+      "costCents": 0,
+      "notionalUsd": 1.5101786000000001,
+      "wallSeconds": 187,
+      "overBudget": false,
+      "look": {
+        "reviewed": 13,
+        "opened": 13,
+        "unopened": [],
+        "all": true,
+        "fixed": 4
+      },
+      "rubberStamp": false,
+      "flagsToRead": [],
+      "judgeReadings": [
+        {
+          "at": "2026-12-15T08:47:23.075Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:47:24.817Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        },
+        {
+          "at": "2026-12-15T08:47:56.937Z",
+          "airable": true,
+          "mistakes": [],
+          "passes": true
+        }
+      ],
+      "agreement": "3/3"
+    }
+  ]
+}

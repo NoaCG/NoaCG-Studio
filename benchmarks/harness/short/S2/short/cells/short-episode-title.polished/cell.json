@@ -1,0 +1,169 @@
+{
+  "costUnread": false,
+  "brief": "short-episode-title",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "90558c6c-f6d1-49eb-8e2a-592913d15dfa",
+  "costCents": 0,
+  "notionalUsd": 1.8678503999999998,
+  "wallSeconds": 264,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Show:text=The Long Way North,Episode word:hidden=Episode,Episode:number=4,Title:text=Ice Road to Tromsø,Subtitle:text=Three days on the E6 in the first snow of winter --name Episode title card --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts --json",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields A:text --font source-serif-4 --out /tmp/ssf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:c4dd77941be70404435ca1286b0abf27691c60b4205c425288f212a90ffde447"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots --background video",
+      "code": 0,
+      "digest": "sha256:0449609de537b9354993193e388cd570b0b3ad21b84956042454dcd2d14a2e79"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data {\"f0\":\"Alexandra Konstantopoulos-Vandermeulen Travels\",\"f2\":\"Three days on the E6 in the first snow of winter, and one night stuck at the Kvænangsfjellet pass waiting for the plough\"} --background video --out ./shots/long.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Alexandra Konstantopoulos-Vandermeulen Travels --data f2=Three days on the E6 in the first snow of winter, and one night stuck at the Kvænangsfjellet pass waiting for the plough --data f1=Borussia Mönchengladbach and the Long Night at Kvænangsfjellet --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots --background video",
+      "code": 0,
+      "digest": "sha256:0f4cf25a9d7c42701c76b88d419765eb5f90e3f75bbb5a76b05e6e877d810cfb"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Alexandra Konstantopoulos-Vandermeulen Travels --data f2=Three days on the E6 in the first snow of winter, and one night stuck at the Kvænangsfjellet pass waiting for the plough --data f1=Borussia Mönchengladbach and the Long Night at Kvænangsfjellet --background video --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2= --background video --out ./shots/nosub.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:0f4cf25a9d7c42701c76b88d419765eb5f90e3f75bbb5a76b05e6e877d810cfb"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:c1b41a27f1e5684c76f425eee9aad697193a09cca0ec96440475fd94053e328d"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c1b41a27f1e5684c76f425eee9aad697193a09cca0ec96440475fd94053e328d"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-episode-title.polished/frames",
+    "frames": 33,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac",
+    "benchValidated": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac",
+    "reviewed": "sha256:4b2d0a650c28d677db44211f4cabd272c1a0deeacdd00a0b95417a97f0449dac",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 15,
+    "unopened": [],
+    "all": true,
+    "fixed": 4
+  }
+}
