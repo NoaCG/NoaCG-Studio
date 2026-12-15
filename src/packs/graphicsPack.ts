@@ -63,7 +63,7 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
-import { handoverRows, hasHandover, readHandover, resolveHandover, type Handover } from '../model/productionHandover';
+import { handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover } from '../model/productionHandover';
 import { withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
@@ -410,13 +410,9 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
 
   // Folders and pins name the rundown's cues: they need the top-level one, and each name must find
   // exactly one cue or folder of the production as it will be built.
-  const handover = readHandover({ folders: raw.folders, pins: raw.pins });
-  if (typeof handover === 'string') return { pack: null, error: handover };
-  if (hasHandover(handover)) {
-    if (!rundown.length) return { pack: null, error: 'The pack’s folders and pins name its rundown’s cues, and it carries no top-level rundown (`cues`).' };
-    const resolved = resolveHandover(handoverRows(rundown, graphics.map((g) => g.template.name)), handover);
-    if (typeof resolved === 'string') return { pack: null, error: resolved };
-  }
+  const problem = handoverProblem(raw, rundown, graphics.map((g) => g.template.name));
+  if (problem) return { pack: null, error: problem };
+  const handover = readHandover(raw) as Handover;
 
   let brand: PackBrand | undefined;
   if (raw.brand !== undefined) {

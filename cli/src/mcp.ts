@@ -71,8 +71,8 @@ const ARGUMENTS = {
   topic: arg(z.string(), 'skill, or a topic it names'),
   folder: arg(z.string(), 'library folder'),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
-  // AC-6): checked by `rundownInput`, so the schema spends nothing on the shape.
-  rundown: arg(z.unknown(), '[{graphic,label,values}] or {cues,folders?,pins?}'),
+  // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
+  rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
   production: arg(z.string(), 'production name or id'),
   replace: arg(z.string(), 'graphic id: save as its new version'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema

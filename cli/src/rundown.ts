@@ -18,7 +18,7 @@ export interface RundownCue {
 
 /** Check a rundown: a list of { graphic, label, values?, note? }. `source` names where it came
  *  from in the refusal (`--rundown cues.json`, or the MCP argument). */
-export function rundownFrom(raw: unknown, source: string): RundownCue[] {
+function rundownFrom(raw: unknown, source: string): RundownCue[] {
   if (!Array.isArray(raw)) throw new UsageError(`${source}: expected a JSON array of cues.`);
   return raw.map((c, i) => {
     const cue = (c ?? {}) as Record<string, unknown>;
@@ -39,7 +39,7 @@ export function rundownFrom(raw: unknown, source: string): RundownCue[] {
 /** Check the folders and pins given beside a rundown: their shape only (whether every name finds
  *  one cue is answered once the graphics are read, `handoverProblem`). `source` names where they
  *  came from in the refusal. */
-export function handoverFrom(raw: { folders?: unknown; pins?: unknown }, source: string): Handover {
+function handoverFrom(raw: { folders?: unknown; pins?: unknown }, source: string): Handover {
   const read = readHandover(raw);
   if (typeof read === 'string') throw new UsageError(`${source}: ${read}`);
   return read;
@@ -71,12 +71,12 @@ export async function readRundown(file: string): Promise<RundownInput> {
   return rundownInput(raw, '--rundown');
 }
 
-
-/** What `noacg validate --rundown` says of a rundown on its own: its folders and pins against its
- *  own rows. Graphics it never names add a default row each when it is saved or packed, which only
- *  save and pack can see. Null when it is sound. */
-export function rundownProblem(rundown: RundownInput): string | null {
-  return handoverProblem(rundown, rundown.cues, [...new Set(rundown.cues.map((c) => c.graphic))]);
+/** What `noacg validate --rundown` says of a rundown: its folders and pins against its own rows,
+ *  plus the default row (labelled with its name) of each graphic in `alongside` the rundown never
+ *  names - the package validated with it. Graphics saved or packed with it that are not given here
+ *  add such rows too, which only save and pack see. Null when it is sound. */
+export function rundownProblem(rundown: RundownInput, alongside: readonly string[] = []): string | null {
+  return handoverProblem(rundown, rundown.cues, alongside);
 }
 
 /** The rundown as `noacg inspect --rundown` prints it: its rows, then its folders and pins. */

@@ -154,7 +154,8 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
 }
 
 /** Why a handover beside this rundown cannot be made, or null: its shape, that it has the rundown
- *  it names, then every label and folder name against the cues the production is built with. */
+ *  it names, then every label and folder name against the cues the production is built with. The
+ *  one check every door runs (the CLI's copy included) before it writes anything. */
 export function handoverProblem(
   raw: { folders?: unknown; pins?: unknown },
   rundown: ReadonlyArray<{ graphic: string; label?: string }> | undefined,
@@ -166,4 +167,21 @@ export function handoverProblem(
   if (!rundown?.length) return 'Folders and pins name the rundown\'s cues, so they need the rundown (`cues`).';
   const resolved = resolveHandover(handoverRows(rundown, graphics), read);
   return typeof resolved === 'string' ? resolved : null;
+}
+
+/**
+ * The built rows' order once every folder stands together: each folder, in turn, gathers its rows
+ * where the first of them stands, keeping their rundown order - the studio's New folder from
+ * selection (./showFolders.ts `foldSelection`), so a delivered production and an installed pack put
+ * the same cues in the same places. Returns the row indexes in their new order.
+ */
+export function gatheredOrder(count: number, resolved: ResolvedHandover): number[] {
+  let order = Array.from({ length: count }, (_, i) => i);
+  for (const f of resolved.folders) {
+    const chosen = new Set(f.rows);
+    const at = order.findIndex((r) => chosen.has(r));
+    const rest = order.filter((r) => !chosen.has(r));
+    order = [...rest.slice(0, at), ...order.filter((r) => chosen.has(r)), ...rest.slice(at)];
+  }
+  return order;
 }
