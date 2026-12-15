@@ -24,8 +24,9 @@ enough to air as it is, not a starting point:
 - **Finished.** With its own sample values the first Take reads as a real graphic for this show.
   It looks made for this brief: with only its colours changed, the same frame would not fit
   another show.
-- **Restrained.** One thing reads first, then the rest. Type, colour and motion carry the show's
-  tone and leave the picture room.
+- **Scaled and toned by the brief.** Size, weight and character follow what the brief asks: a
+  corner bug stays small, a full-frame slate fills its frame, a celebration may celebrate. One thing reads first, then the rest. Where the brief says nothing, choose what this
+  kind of show would air.
 - **Not loud, not AI-looking.** No decoration that serves nothing, no gradient, glow or glass by
   habit, and not every element shouting at once.
 
@@ -113,7 +114,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    until clean and until you would air it. **On a first build, look once and fix**: when a graphic
    you made new from a brief validates clean, open `references/critique.md` and run its steps 1
    to 3 once, as its "First build" note says: answer its questions on the frames you have, make
-   at most three changes, validate again, and name them in one line of your report. Not when you are fixing a graphic you made earlier, not on a drawing the
+   at most three changes, validate again, and name them in one line of your report. It is one
+   pass inside the time you have, never a reason not to hand in. Not when you are fixing a graphic you made earlier, not on a drawing the
    user gave you as SVG, and not when another design skill owns the look.
    **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
