@@ -20,6 +20,7 @@ import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describeShotFailure, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
 import { markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo } from '../workspace.js';
+import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
 
@@ -113,10 +114,28 @@ export async function regenerateInPlace(
   return changes;
 }
 
+/** What `validate --rundown` says of the rundown, and its part of the --json result. */
+function rundownVerdict(rundown: RundownInput): { line: string; result: Record<string, unknown> } {
+  const problem = rundownProblem(rundown);
+  const counts = { cues: rundown.cues.length, folders: rundown.folders?.length ?? 0, pins: rundown.pins?.length ?? 0 };
+  return problem
+    ? { line: `Rundown: FAIL - ${problem}`, result: { ok: false, ...counts, error: problem } }
+    : { line: `Rundown: OK - ${counts.cues} cue(s), ${counts.folders} folder(s), ${counts.pins} pin(s); every folder and pin names one cue or folder.`, result: { ok: true, ...counts } };
+}
+
 export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
-  if (!input) throw new UsageError('validate needs a package directory or .zip.');
+  const rundownFile = flagString(args, 'rundown');
+  refuseBareFlags(args, ['rundown']);
   refuseStrayArgs(args, 1, 'noacg validate "./My graphic" --screenshots "./My shots"');
+  // The rundown first: it needs no browser, and a rundown that cannot be handed over stops here.
+  const rundown = rundownFile ? rundownVerdict(await readRundown(rundownFile)) : undefined;
+  if (rundown && (!input || !rundown.result.ok)) {
+    out.result({ ok: rundown.result.ok, rundown: rundown.result });
+    out.say(rundown.line);
+    return rundown.result.ok ? EXIT_OK : EXIT_FINDINGS;
+  }
+  if (!input) throw new UsageError('validate needs a package directory or .zip, or --rundown <cues.json>.');
   const bench = flagBool(args, 'bench', true);
   const houseContract = flagBool(args, 'house-contract', true);
   const shotsDir = flagString(args, 'screenshots');
@@ -132,7 +151,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const bridge = await BridgeClient.connect();
   try {
     const pkg = await bridge.readPackage(bytes, fileName);
-    const report: Record<string, unknown> = { kind: pkg.kind };
+    const report: Record<string, unknown> = { kind: pkg.kind, ...(rundown ? { rundown: rundown.result } : {}) };
+    if (rundown) out.say(rundown.line);
 
     // ── A third-party OGraf Graphic ───────────────────────────────────────────
     if (!pkg.imported) {

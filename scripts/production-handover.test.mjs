@@ -1,0 +1,194 @@
+// guards: src/model/productionHandover.ts, src/model/productionDelivery.ts, src/packs/graphicsPack.ts, cli/src/handover.ts
+// Folders and pins handed over with a rundown (docs/work-specs/show-control-surfaces/spec.md AC-6):
+// the shape, the label and folder-name resolution with its refusals, where folders put their cues,
+// the production a delivery builds with them, and the CLI's copy giving the same answers.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
+import './lib/tsResolve.mjs';
+
+// Dynamic, after the resolver: these modules name their siblings by `.js`, as the server's emit needs.
+const { gatheredOrder, handoverRows, readHandover, resolveHandover } = await import('../src/model/productionHandover.ts');
+const { addedToProduction, deliveredProduction } = await import('../src/model/productionDelivery.ts');
+const cli = await import('../cli/src/handover.ts');
+
+const RUNDOWN = [
+  { graphic: 'Strap', label: 'Host' },
+  { graphic: 'Bug', label: 'Sponsor' },
+  { graphic: 'Strap', label: 'Guest' },
+  { graphic: 'Score', label: 'Halftime' },
+  { graphic: 'Strap', label: 'Reporter' },
+];
+const GRAPHICS = ['Strap', 'Bug', 'Score', 'Clock'];
+const rows = handoverRows(RUNDOWN, GRAPHICS);
+
+test('the built rows are the rundown by stored label, then a row per graphic it never names', () => {
+  assert.deepEqual(rows.map((r) => r.label), ['Host', 'Sponsor', 'Guest', 'Halftime', 'Reporter', 'Clock']);
+  // A blank label is stored as its graphic's name, so it is named that way too.
+  assert.deepEqual(handoverRows([{ graphic: 'Bug', label: '  ' }], ['Bug']).map((r) => r.label), ['Bug']);
+});
+
+test('the shape is checked and normalized: trimmed, a repeated label or pin kept once, nothing empty kept', () => {
+  assert.deepEqual(readHandover({}), {});
+  assert.deepEqual(readHandover({ folders: [], pins: [] }), {});
+  assert.deepEqual(
+    readHandover({ folders: [{ name: ' Straps ', cues: ['Host', ' Host', 'Guest'], mode: 'together' }], pins: [{ cue: 'Sponsor' }, { cue: ' Sponsor ' }, { folder: 'Straps' }] }),
+    { folders: [{ name: 'Straps', cues: ['Host', 'Guest'], mode: 'together' }], pins: [{ cue: 'Sponsor' }, { folder: 'Straps' }] },
+  );
+  // One by one is the default and is not written.
+  assert.deepEqual(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'manual' }] }), { folders: [{ name: 'A', cues: ['Host'] }] });
+  assert.match(readHandover({ folders: 'x' }), /`folders` must be a list/);
+  assert.match(readHandover({ folders: [{ name: '', cues: ['Host'] }] }), /Folder 1 needs a name/);
+  assert.match(readHandover({ folders: [{ name: 'A', cues: [] }] }), /Folder "A" names no cues/);
+  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] }), /Play through \("through"\) takes clips and audio/);
+  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'loud' }] }), /`mode` is "manual" \(One by one\) or "together"/);
+  assert.match(readHandover({ pins: [{ cue: 'Host', folder: 'A' }] }), /`pins` must be a list/);
+  assert.match(readHandover({ pins: [{ cue: '' }] }), /`pins` must be a list/);
+});
+
+test('every label and folder name resolves to exactly one, in pin order', () => {
+  const h = readHandover({
+    folders: [{ name: 'Straps', cues: ['Reporter', 'Host'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
+    pins: [{ cue: 'Halftime' }, { folder: 'Straps' }, { cue: 'Clock' }],
+  });
+  assert.deepEqual(resolveHandover(rows, h), {
+    folders: [{ name: 'Straps', mode: 'manual', rows: [0, 4] }, { name: 'Breaks', mode: 'together', rows: [1, 3] }],
+    pins: [{ kind: 'cue', row: 3 }, { kind: 'folder', folder: 0 }, { kind: 'cue', row: 5 }],
+  });
+});
+
+test('a name that matches nothing, or more than one, is refused naming it and every match', () => {
+  const resolve = (h) => resolveHandover(rows, readHandover(h));
+  assert.equal(resolve({ pins: [{ cue: 'Weather' }] }), 'A pin names the cue "Weather", and no cue is labelled that.');
+  assert.equal(resolve({ folders: [{ name: 'A', cues: ['Weather'] }] }), 'Folder "A" names the cue "Weather", and no cue is labelled that.');
+  assert.equal(resolve({ pins: [{ folder: 'Breaks' }] }), 'A pin names the folder "Breaks", and no folder is named that.');
+  assert.equal(resolve({ pins: [{ cue: 'host' }] }), 'A pin names the cue "host", and no cue is labelled that.', 'matching is exact, case and all');
+  const shared = handoverRows([{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], ['Strap', 'Bug']);
+  assert.equal(
+    resolveHandover(shared, readHandover({ pins: [{ cue: 'Sponsor' }] })),
+    'A pin names the cue "Sponsor", which 2 cues share: row 1 (Strap) and row 2 (Bug). Give each its own label.',
+  );
+  // A default row shares its graphic's name with a rundown row labelled the same.
+  assert.match(resolveHandover(handoverRows([{ graphic: 'Strap', label: 'Clock' }], ['Strap', 'Clock']), readHandover({ pins: [{ cue: 'Clock' }] })), /row 1 \(Strap\) and row 2 \(Clock\)/);
+  assert.equal(resolve({ folders: [{ name: 'A', cues: ['Host'] }, { name: 'A', cues: ['Guest'] }] }), 'Two folders are both named "A". Give each its own name.');
+  assert.equal(resolve({ folders: [{ name: 'A', cues: ['Host'] }, { name: 'B', cues: ['Host'] }] }), 'The cue "Host" is in two folders: "A" and "B". A cue is in one folder.');
+});
+
+test('each folder gathers its cues where the first of them stands, in rundown order', () => {
+  const h = resolveHandover(rows, readHandover({ folders: [{ name: 'Straps', cues: ['Reporter', 'Host', 'Guest'] }, { name: 'Breaks', cues: ['Halftime', 'Clock'] }] }));
+  // Host Sponsor Guest Halftime Reporter Clock -> [Host Guest Reporter] Sponsor [Halftime Clock]
+  assert.deepEqual(gatheredOrder(rows.length, h), [0, 2, 4, 1, 3, 5]);
+  assert.deepEqual(gatheredOrder(3, { folders: [], pins: [] }), [0, 1, 2]);
+});
+
+const template = (name) => ({ name, type: 'lower-third', resolution: { width: 1920, height: 1080, label: '' }, fps: 50, html: '', css: '', js: '', fields: [], settings: {}, assets: [], layers: [] });
+const delivering = GRAPHICS.map((name, i) => ({ id: `lib-${i}`, name, template: template(name) }));
+const minted = () => {
+  let n = 0;
+  return () => `id-${++n}`;
+};
+
+test('a delivered production opens with its folders and pins, and no folder is collapsed', () => {
+  const request = {
+    name: 'Match night',
+    cues: RUNDOWN,
+    folders: [{ name: 'Straps', cues: ['Host', 'Guest', 'Reporter'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
+    pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { cue: 'Clock' }],
+  };
+  const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request, graphics: delivering, mintId: minted() });
+  assert.deepEqual(show.cues.map((c) => c.label), ['Host', 'Guest', 'Reporter', 'Sponsor', 'Halftime', 'Clock']);
+  const [straps, breaks] = show.folders;
+  assert.deepEqual(show.folders, [{ id: straps.id, name: 'Straps', mode: 'manual' }, { id: breaks.id, name: 'Breaks', mode: 'together' }]);
+  assert.ok(show.folders.every((f) => !('collapsed' in f)));
+  assert.deepEqual(show.cues.map((c) => c.folderId ?? null), [straps.id, straps.id, straps.id, breaks.id, breaks.id, null]);
+  const byLabel = (label) => show.cues.find((c) => c.label === label).id;
+  assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
+});
+
+test('a delivery without folders or pins builds exactly the record it always did', () => {
+  const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request: { name: 'Plain', cues: RUNDOWN }, graphics: delivering, mintId: minted() });
+  assert.equal('folders' in show, false);
+  assert.equal('profile' in show, false);
+  assert.ok(show.cues.every((c) => !('folderId' in c)));
+  // Folders alone write no profile: an empty profile is no profile.
+  const foldersOnly = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request: { name: 'F', cues: RUNDOWN, folders: [{ name: 'A', cues: ['Host'] }] }, graphics: delivering, mintId: minted() });
+  assert.equal('profile' in foldersOnly, false);
+});
+
+test('folders and pins on an add to an existing production are refused, with nothing to write', () => {
+  const added = addedToProduction({ show: { name: 'Running show', graphics: [], cues: [] }, at: '2026-12-15T10:00:00.000Z', request: { name: 'Running show', cues: RUNDOWN.slice(0, 1), pins: [{ cue: 'Host' }] }, graphics: delivering.slice(0, 1), mintId: minted() });
+  assert.equal(added.ok, false);
+  assert.match(added.reason, /folders and pins come with a new production/);
+});
+
+test('the CLI copy gives the same answers as the studio and the server', () => {
+  const cases = [
+    {},
+    { folders: [{ name: 'Straps', cues: ['Host', 'Guest'] }], pins: [{ cue: 'Sponsor' }, { folder: 'Straps' }] },
+    { pins: [{ cue: 'Weather' }] },
+    { pins: [{ folder: 'Nope' }] },
+    { folders: [{ name: 'A', cues: ['Host'] }, { name: 'A', cues: ['Guest'] }] },
+    { folders: [{ name: 'A', cues: ['Host'] }, { name: 'B', cues: ['Host'] }] },
+    { folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] },
+    { folders: [{ name: 'A', cues: [] }] },
+    { pins: 'x' },
+  ];
+  const shared = [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }];
+  for (const [rundown, graphics] of [[RUNDOWN, GRAPHICS], [shared, ['Strap', 'Bug']]]) {
+    for (const raw of [...cases, { pins: [{ cue: 'Sponsor' }] }]) {
+      const read = readHandover(raw);
+      const studio = typeof read === 'string' ? read : resolveHandover(handoverRows(rundown, graphics), read);
+      const answer = typeof studio === 'string' ? studio : null;
+      assert.equal(cli.handoverProblem(raw, rundown, graphics), answer, JSON.stringify(raw));
+    }
+  }
+  assert.deepEqual(cli.readHandover(cases[1]), readHandover(cases[1]));
+});
+
+// ── The studio's pack reader (packs/graphicsPack.ts parsePack) ──────────────────────────────────
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dir = mkdtempSync(path.join(tmpdir(), 'production-handover-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+/** parsePack, bundled for Node over an in-memory localStorage (as scripts/cue-colour.test.mjs). */
+async function packReader() {
+  const entry = path.join(dir, 'entry.ts');
+  writeFileSync(entry, `export { parsePack } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`);
+  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  const file = path.join(dir, 'reader.mjs');
+  writeFileSync(file, output[0].code);
+  const stored = new Map();
+  globalThis.localStorage ??= { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k), key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; } };
+  return (await import(pathToFileURL(file).href)).parsePack;
+}
+
+const packGraphic = (name) => ({
+  name, type: 'lower-third', layer: 20,
+  html: '<p id="f0"></p><script>window.SPXGCTemplateDefinition={"DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":""}]}</script>', css: '', js: 'window.play=()=>{}',
+});
+const packFile = (extra) => JSON.stringify({ format: 'noacg-pack', version: 1, name: 'Match night', graphics: GRAPHICS.map(packGraphic), cues: RUNDOWN, ...extra });
+
+test('a pack file with folders and pins reads with them; one naming a missing or shared label is refused by name', async () => {
+  const parsePack = await packReader();
+  const folders = [{ name: 'Straps', cues: ['Host', 'Guest'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }];
+  const pins = [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { cue: 'Clock' }];
+  const read = parsePack(packFile({ folders, pins }));
+  assert.equal(read.error, null);
+  assert.deepEqual([read.pack.folders, read.pack.pins], [folders, pins]);
+  // A pack without them reads exactly as before.
+  const plain = parsePack(packFile({})).pack;
+  assert.ok(!('folders' in plain) && !('pins' in plain));
+
+  assert.equal(parsePack(packFile({ pins: [{ cue: 'Weather' }] })).error, 'A pin names the cue "Weather", and no cue is labelled that.');
+  assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] })).error, /which 2 cues share: row 1 \(Strap\) and row 2 \(Bug\)/);
+  assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /carries no top-level rundown/);
+  assert.match(parsePack(packFile({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] })).error, /Play through/);
+});

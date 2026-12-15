@@ -21,6 +21,7 @@ import {
 import { commitDurableWrites } from '../model/durableStore';
 import { parseDefinition } from '../model/spxDefinition';
 import {
+  addFolderFromSelection,
   addShowCue,
   graphicLayer,
   loadShows,
@@ -34,6 +35,8 @@ import {
   updateShowCue,
   setGraphicSounds,
   setShowBrand,
+  setFolderMode,
+  setShowProfile,
   type Show,
 } from '../model/shows';
 import { loadGraphics, templateForSavedGraphic, packStampFor, type GraphicDoc } from '../model/library';
@@ -60,6 +63,8 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
+import { handoverRows, hasHandover, readHandover, resolveHandover, type Handover } from '../model/productionHandover';
+import { withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -172,6 +177,14 @@ export interface GraphicsPack {
    * an ordering only one list can carry. Mutually exclusive with per-graphic `cues`.
    */
   rundown?: RundownCue[];
+  /**
+   * Folders and pins over the rundown, by cue label and folder name (additive, format v1:
+   * model/productionHandover.ts, show-control-surfaces AC-6). Every name resolved to exactly one
+   * cue or folder when the file was read. Installed as the studio's own New folder from selection
+   * and Pin, never with `collapsed`.
+   */
+  folders?: Handover['folders'];
+  pins?: Handover['pins'];
   brand?: PackBrand;
   /**
    * The production's DATA (format v3, docs/work-specs/playout-election-package/spec.md E7.2a):
@@ -395,6 +408,16 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     }
   }
 
+  // Folders and pins name the rundown's cues: they need the top-level one, and each name must find
+  // exactly one cue or folder of the production as it will be built.
+  const handover = readHandover({ folders: raw.folders, pins: raw.pins });
+  if (typeof handover === 'string') return { pack: null, error: handover };
+  if (hasHandover(handover)) {
+    if (!rundown.length) return { pack: null, error: 'The pack’s folders and pins name its rundown’s cues, and it carries no top-level rundown (`cues`).' };
+    const resolved = resolveHandover(handoverRows(rundown, graphics.map((g) => g.template.name)), handover);
+    if (typeof resolved === 'string') return { pack: null, error: resolved };
+  }
+
   let brand: PackBrand | undefined;
   if (raw.brand !== undefined) {
     brand = parseBrand(raw.brand) ?? undefined;
@@ -412,6 +435,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       graphics,
       ...(soundAssets.length ? {soundAssets} : {}),
       ...(rundown.length ? { rundown } : {}),
+      ...handover,
       ...(brand ? { brand } : {}),
     },
     error: null,
@@ -620,6 +644,8 @@ export async function installPack(
   // A pack's production data is a whole production's: its seed, live tree and candidates go into
   // a production of their own, never over one that has its own.
   if ((pack.data || pack.bindings || pack.collections) && dest?.kind === 'existing') throw new Error('This pack carries its production’s data, so it installs as a new production.');
+  // Its folders and pins are a new production's set-up; one someone already runs keeps its own.
+  if (hasHandover(pack) && dest?.kind === 'existing') throw new Error('This pack carries folders and pins, so it installs as a new production.');
   pack = await realizePack(pack);
   const failure = validatePack(pack);
   if (failure) throw new Error(failure);
@@ -673,6 +699,7 @@ export async function installPack(
   // fails takes the production back out: never one whose candidate cues landed as plain cues.
   try {
     installData(pack, show.id);
+    installHandover(pack, show.id);
   } catch (error) {
     deleteShow(show.id);
     clearLiveData(show.id);
@@ -742,6 +769,35 @@ function installData(pack: GraphicsPack, showId: string): void {
     const { error } = setShowSelections(showId, pack.collections, selections, selectionCheck);
     if (error) throw new Error(error);
   }
+}
+
+/** A pack's folders and pins onto its new production, after the rundown and data are written (the
+ *  data step addresses cues by position, which folders may change): each folder through the
+ *  studio's own New folder from selection, then its mode, then one profile write with the pins in
+ *  order. Throws a sentence on the first refusal. */
+function installHandover(pack: GraphicsPack, showId: string): void {
+  if (!hasHandover(pack)) return;
+  const show = loadShows().find((s) => s.id === showId);
+  const cues = show?.cues ?? [];
+  // `setShowCues` wrote the rundown, then a row per graphic it never names, in pool order.
+  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], (show?.graphics ?? []).map((g) => g.name)), pack);
+  if (typeof resolved === 'string') throw new Error(resolved);
+  const folderIds: string[] = [];
+  for (const f of resolved.folders) {
+    const made = addFolderFromSelection(showId, f.rows.map((r) => cues[r].id), f.name);
+    if (made.error || !made.folderId) throw new Error(made.error ?? `The folder “${f.name}” could not be made.`);
+    if (f.mode !== 'manual') {
+      const moded = setFolderMode(showId, made.folderId, f.mode);
+      if (moded.error) throw new Error(moded.error);
+    }
+    folderIds.push(made.folderId);
+  }
+  if (!resolved.pins.length) return;
+  const profile = resolved.pins.reduce<ShowProfile | undefined>(
+    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
+    show?.profile,
+  );
+  if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins could not be saved.');
 }
 
 /** An asset stored as a Blob has no JSON form — embed it, the way every export does. */

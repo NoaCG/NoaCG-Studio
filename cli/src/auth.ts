@@ -249,6 +249,10 @@ export interface ProductionRequest {
   name: string;
   layers?: number[];
   cues?: Array<{ graphic: string; label: string; values?: Record<string, string>; note?: string }>;
+  /** Folders and pins over those cues by label (cli/src/handover.ts), only for a new production and
+   *  only when given, so every request journaled before them keeps its fingerprint. */
+  folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
+  pins?: Array<{ cue: string } | { folder: string }>;
   /** Added to an existing production: the new cues go at the top. Present only when true, so the
    *  fingerprint of every request journaled before it existed stays the same. */
   first?: true;

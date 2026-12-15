@@ -15,6 +15,7 @@ import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/goog
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
+import { handoverRows, readHandover, resolveHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
  *  read at most 4 MB (packages.ts), so the per-graphic caps still bound the total. */
@@ -90,6 +91,9 @@ export interface ShapedPackage {
   description: string;
   graphics: Array<ShapedGraphic | ShapedRecipe>;
   cues?: ShapedCue[];
+  /** Folders and pins over the rundown by cue label (src/model/productionHandover.ts, AC-6). */
+  folders?: Handover['folders'];
+  pins?: Handover['pins'];
   brand?: ShapedBrand;
 }
 
@@ -221,6 +225,9 @@ export function packageSaveShape(body: unknown): PackageShapeResult {
   }
   if (perGraphicCues + (rundown?.length ?? 0) > PACKAGE_LIMITS.cues) return { ok: false, reason: `A package carries at most ${PACKAGE_LIMITS.cues} cues.` };
 
+  const handover = shapeHandover(body, rundown, [...names], 'package');
+  if (typeof handover === 'string') return { ok: false, reason: handover };
+
   let brand: ShapedBrand | undefined;
   if (body.brand !== undefined) {
     const shaped = shapeBrand(body.brand);
@@ -237,6 +244,7 @@ export function packageSaveShape(body: unknown): PackageShapeResult {
       description,
       graphics,
       ...(rundown?.length ? { cues: rundown } : {}),
+      ...handover,
       ...(brand ? { brand } : {}),
     },
   };
@@ -374,6 +382,25 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
     }
   }
   if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
-  // Only when true: a request without it hashes exactly as every request before it existed.
-  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}) } };
+  const handover = shapeHandover(raw, cues, names, 'production');
+  if (typeof handover === 'string') return { ok: false, reason: handover };
+  // Only when true, and the handover only when given: a request without them hashes exactly as
+  // every request before they existed.
+  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}), ...handover } };
+}
+
+/**
+ * The folders and pins beside a rundown (src/model/productionHandover.ts, show-control-surfaces
+ * AC-6): their shape, and every label and folder name resolved against the cues the production is
+ * built with, refused naming what matches nothing or more than one - before anything is written.
+ * They need the rundown they name. Only the fields given come back.
+ */
+function shapeHandover(raw: Record<string, unknown>, rundown: ReadonlyArray<{ graphic?: string; label: string }> | undefined, names: string[], what: 'package' | 'production'): Handover | string {
+  const read = readHandover({ folders: raw.folders, pins: raw.pins });
+  if (typeof read === 'string') return what === 'production' ? `\`production\`: ${read}` : read;
+  if (!read.folders && !read.pins) return {};
+  const field = what === 'production' ? '`production.cues`' : 'a top-level `cues`';
+  if (!rundown?.length) return `Folders and pins name the rundown's cues, so they need ${field} rundown.`;
+  const resolved = resolveHandover(handoverRows(rundown.map((c) => ({ graphic: c.graphic!, label: c.label })), names), read);
+  return typeof resolved === 'string' ? resolved : read;
 }
