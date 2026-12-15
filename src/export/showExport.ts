@@ -56,6 +56,7 @@ import { EXPORT_TARGETS } from './registry';
 import { emitGraphic, renderShowControlPanelHtml } from '../control/controlPanelHtml';
 import { arrangeFor } from '../control/controlModel';
 import { pinnedGraphicsOf } from '../model/profile';
+import { controllerPins } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
 import type { ExportAppearances } from '../control/exportAppearance';
 import { withAppearanceFaces } from '../control/cueStyle';
@@ -456,6 +457,9 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
         // past the profile's version gate, by the pool name, each named by its template's name as
         // the controller knows it; a pin naming no graphic in the pool is dropped (D7).
         ...pinnedFor(show, panelGraphics.map(({ template }) => template.name)),
+        // THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-7): the pinned cues this
+        // controller airs, in pin order, and the pins it cannot honour, named once under the strip.
+        ...controllerPins(show.profile, show.cues ?? [], show.folders ?? [], new Set(cues.map((c) => c.id))),
         width: first?.resolution.width ?? 1920,
         height: first?.resolution.height ?? 1080,
       }),

@@ -307,6 +307,10 @@ dashboard stays on paper.
   sports show takes 8 presses, not 13, with no slips (was 2), by chip and pinned block Out; 16
   election chips sit above the fold with Take and Out at 1366x768. Finding and the candidate tasks
   are unchanged (AC-4 and the follow-up).
+- evidence/walkthrough-ac7-2026-12-15.md and .json: after AC-7, all runs green. Run before and after
+  on the same machine, every count (presses, moves, scrolls, estimate, way, slips) is unchanged; only
+  the scripted wall-clock milliseconds differ. The walkthroughs drive the studio page, and AC-7
+  changes only the exported controller.
 
 ## Phase notes
 
@@ -329,3 +333,9 @@ dashboard stays on paper.
   `src/model/folderCollapse.ts` (`spx-gfx-folder-collapse:<production id>`, per device like the
   rundown width, not per account); AC-2's folder chip and AC-6's pack folders must not write
   `collapsed`.
+- **AC-7.** The exported controller's pins are `pinCues` (emitted cue ids, pin order) and
+  `pinsLeftOut` (name and reason) on its payload, worked out by src/export/controllerPins.ts. Its
+  chips use the studio's names (`pin-strip`, `pin-chip`, `pin-play`, `pin-out`, `data-live`) and
+  the left-out line is `pin-left-out`. A chip's Play is the controller's Take to program of that
+  cue with the values it holds there (the controller has no separate saved copy: its live presses
+  live in the same values), and Out is greyed while the cue is not up.
