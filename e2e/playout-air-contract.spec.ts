@@ -467,8 +467,10 @@ test('typing into the on-air cue redraws the editor and not the page, and everyt
 test('with a second graphic on air behind the typed cue, typing renders the page no more often than without PREVIEW drawing it (#3626 AC-3)', async ({ page }) => {
   // PREVIEW draws Strap behind Hairline and the overlap line has measured both (its own measurer and
   // part, read by the monitor): neither may make a keystroke render the page. The first keystroke
-  // renders it twice here, as it did before #3626 with two graphics up (issue #3660); the nine after
-  // it render it not at all, which is the guarantee that matters.
+  // renders it once, for "not sent yet", as with one graphic up; the nine after it not at all.
+  // It once moved the count by two renders (#3660): a monitor's report that changed nothing still
+  // made React call the page and discard it, which the next commit's count showed. Mutation-tested:
+  // PREVIEW's overflow report back on a plain functional `useState` updater fails the first count.
   await page.clock.install();
   await production(page, 'Render counts behind');
   await cue(page, 'Strap').getByTestId('select-cue').click();
@@ -496,7 +498,7 @@ test('with a second graphic on air behind the typed cue, typing renders the page
   await field.pressSequentially('123456789');
   await expect(field).toHaveValue(typed);
   const p10 = await pageRenders();
-  expect(p1 - p0, 'the first keystroke renders the page no more than before #3626').toBeLessThanOrEqual(2 * RENDER);
+  expect(p1 - p0, 'the first keystroke renders the page at most once: "not sent yet" turns on').toBeLessThanOrEqual(RENDER);
   expect(p10 - p1, 'the nine keystrokes after it do not render the page').toBe(0);
   await expect(page.getByTestId('preview-overlap')).toHaveText('Overlaps Strap');
   await page.clock.resume();
