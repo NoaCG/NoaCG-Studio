@@ -45,7 +45,8 @@ import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
-import { readRundown } from './pack.js';
+import { readRundown } from '../rundown.js';
+import { handoverProblem } from '../handover.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
@@ -139,6 +140,8 @@ export function saveArgsProblem(
     if ((production.layers?.length ?? 0) > inputs.length || production.layers?.some((l) => !Number.isInteger(l) || l < 1 || l > 100)) {
       return `${names.layer} gives each graphic's layer, a whole number from 1 to 100, in the order the packages are given.`;
     }
+    // `first` places cues in an existing production, and an existing one keeps its own set-up.
+    if (production.first && (production.folders?.length || production.pins?.length)) return 'Folders and pins come with a new production, and --first adds to an existing one.';
   }
   return null;
 }
@@ -187,6 +190,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     if (twice) return { ok: false, reason: 'invalid', error: `Not saved - two graphics are both named "${twice}"; a production tells its graphics apart by name. Rename one (its definition's name).`, ...reports };
     const stray = opts.production.cues?.find((c) => !names.includes(c.graphic));
     if (stray) return { ok: false, reason: 'invalid', error: `Not saved - the rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.`, ...reports };
+    const handover = handoverProblem(opts.production, opts.production.cues, names);
+    if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
   const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}) }));
   if (bytes > MAX_SET_BYTES) {
@@ -458,7 +463,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     ...(replace !== undefined ? { replace } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
-      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}), ...(first ? { first: true as const } : {}) } }
+      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? await readRundown(rundownFile) : {}), ...(first ? { first: true as const } : {}) } }
       : {}),
   };
   // Every input must exist BEFORE the browser starts. `save` takes several packages, so a stray

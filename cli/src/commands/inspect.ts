@@ -3,7 +3,8 @@
 // machine; for any OGraf manifest from `schema` + `customActions` + `stepCount`. No category.
 
 import { BridgeClient, type BridgeInspection } from '../bridgeClient.js';
-import { EXIT_OK, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { EXIT_OK, flagString, refuseBareFlags, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { describeRundown, readRundown } from '../rundown.js';
 import { readPackageInput } from '../workspace.js';
 
 const labelOf = (descriptors: BridgeInspection['descriptors']) => (key: string) => descriptors.find((d) => d.key === key)?.label || key;
@@ -81,8 +82,17 @@ function describePanel(descriptors: BridgeInspection['descriptors'], panel: NonN
 
 export async function runInspect(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
-  if (!input) throw new UsageError('inspect needs a package directory or .zip.');
+  const rundownFile = flagString(args, 'rundown');
+  refuseBareFlags(args, ['rundown']);
   refuseStrayArgs(args, 1, 'noacg inspect "./My graphic"');
+  // The rundown as the operator will meet it: its rows, folders and pins. It needs no browser.
+  const rundown = rundownFile ? await readRundown(rundownFile) : undefined;
+  if (!input && rundown) {
+    out.result({ ok: true, rundown });
+    out.say(describeRundown(rundown));
+    return EXIT_OK;
+  }
+  if (!input) throw new UsageError('inspect needs a package directory or .zip, or --rundown <cues.json>.');
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {
@@ -90,10 +100,11 @@ export async function runInspect(args: ParsedArgs, out: Out): Promise<number> {
     const inspection = pkg.imported
       ? await bridge.inspect({ template: pkg.imported.template })
       : await bridge.inspect({ manifest: pkg.ograf?.manifest });
-    out.result({ ok: true, kind: pkg.kind, inspection });
+    out.result({ ok: true, kind: pkg.kind, inspection, ...(rundown ? { rundown } : {}) });
     out.say(`${input}: ${pkg.kind === 'ograf' ? 'a third-party OGraf Graphic' : pkg.kind === 'noacg' ? 'a NoaCG graphic package' : 'an SPX package'}`);
     out.say('');
     out.say(describeInspection(inspection));
+    if (rundown) out.say(`\n${describeRundown(rundown)}`);
     return EXIT_OK;
   } finally {
     await bridge.close();

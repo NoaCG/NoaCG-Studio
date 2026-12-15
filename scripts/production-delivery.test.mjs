@@ -3,7 +3,10 @@
 // delivery's package again would repeat (spec AC-8, AC-9). Pure: no storage, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addedToProduction, deliveredCopy, deliveredProduction, deliveryOverlap, nextUpdatedAt } from '../src/model/productionDelivery.ts';
+import './lib/tsResolve.mjs';
+
+// Dynamic, after the resolver: the module names its sibling by `.js`, as the server's emit needs.
+const { addedToProduction, deliveredCopy, deliveredProduction, deliveryOverlap, nextUpdatedAt } = await import('../src/model/productionDelivery.ts');
 
 const template = (name, fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: `${name} default` }]) => ({
   name, type: 'lower-third', resolution: { width: 1920, height: 1080, label: '1920×1080' }, fps: 50,

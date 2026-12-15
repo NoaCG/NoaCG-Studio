@@ -21,6 +21,10 @@
 // one.
 
 import type { SpxTemplate, TemplateType } from './types';
+// Pure and import-free (./productionHandover.ts), so the server still typechecks this file alone.
+import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
+// Imports nothing at runtime either: the pins go into the profile's own canonical form.
+import { withPinnedItem, type ShowProfile } from './profile.js';
 
 // The record's shapes, written out: model/shows.ts `Show`, `ShowCue` and packets.ts `SavedGraphic`,
 // narrowed to what this record holds. They are not imported because the server typechecks this
@@ -48,6 +52,15 @@ export interface DeliveredCueRow {
   label: string;
   values: Record<string, string>;
   note?: string;
+  /** The folder it is in (`ShowCue.folderId`), when the delivery handed folders over. */
+  folderId?: string;
+}
+
+/** A folder the delivery handed over (`ShowFolder`): never `collapsed`, which is per browser. */
+export interface DeliveredFolder {
+  id: string;
+  name: string;
+  mode: HandoverMode;
 }
 
 /** The production record (`Show`, version 2), as a new unpublished production has it. */
@@ -57,6 +70,11 @@ export interface DeliveredShow {
   version: 2;
   graphics: DeliveredPoolEntry[];
   cues: DeliveredCueRow[];
+  /** The handed-over folders (show-control-surfaces AC-6), only when there are any. */
+  folders?: DeliveredFolder[];
+  /** The control profile holding the handed-over pins (model/profile.ts canonical form), only
+   *  when there are any: an empty profile is no profile. */
+  profile?: ShowProfile;
   outputSetup: { v: 1; destinations: never[] };
   updatedAt: string;
 }
@@ -79,6 +97,10 @@ export interface ProductionRequest {
   layers?: number[];
   cues?: DeliveredCue[];
   first?: true;
+  /** Folders and pins over the rundown's cues by label (./productionHandover.ts), only on a new
+   *  production and only when given, so every request made before them hashes the same. */
+  folders?: HandoverFolder[];
+  pins?: HandoverPin[];
 }
 
 /** A library record the same delivery saves: its id, name and template. */
@@ -166,8 +188,9 @@ export function deliveredProduction(input: {
     };
   });
 
-  const cues = rundownCues(pool, graphics, request, mintId);
-  if (typeof cues === 'string') throw new Error(cues);
+  const rows = rundownCues(pool, graphics, request, mintId);
+  if (typeof rows === 'string') throw new Error(rows);
+  const { cues, folders, profile } = handedOver(rows, graphics, request, mintId);
 
   return {
     id: input.id,
@@ -175,9 +198,31 @@ export function deliveredProduction(input: {
     version: 2,
     graphics: pool,
     cues,
+    ...(folders ? { folders } : {}),
+    ...(profile ? { profile } : {}),
     outputSetup: { v: 1, destinations: [] },
     updatedAt: at,
   };
+}
+
+/**
+ * The delivery's folders and pins over its built cues: each folder's cues gathered where the first
+ * of them stands, the folders minted, the pins naming the cue and folder ids, as the studio's own
+ * install makes them (packs/graphicsPack.ts). `request` was shape-checked, so a handover that does
+ * not resolve here is a bug, thrown.
+ */
+function handedOver(rows: DeliveredCueRow[], graphics: DeliveredGraphic[], request: ProductionRequest, mintId: () => string): Pick<DeliveredShow, 'cues' | 'folders' | 'profile'> {
+  if (!hasHandover(request)) return { cues: rows };
+  const resolved = resolveHandover(handoverRows(request.cues ?? [], graphics.map((g) => g.name)), request);
+  if (typeof resolved === 'string') throw new Error(resolved);
+  const folders: DeliveredFolder[] = resolved.folders.map((f) => ({ id: mintId(), name: f.name, mode: f.mode }));
+  const folderOf = new Map(resolved.folders.flatMap((f, j) => f.rows.map((r) => [r, folders[j].id] as const)));
+  const cues = gatheredOrder(rows.length, resolved).map((r) => (folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r)! } : rows[r]));
+  const profile = resolved.pins.reduce<ShowProfile | undefined>(
+    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
+    undefined,
+  );
+  return { cues, ...(folders.length ? { folders } : {}), ...(profile ? { profile } : {}) };
 }
 
 // ── Added to an existing production (#3429) ────────────────────────────────────────────────
@@ -238,6 +283,11 @@ export function addedToProduction(input: {
   mintId: () => string;
 }): ProductionAddition {
   const { show, request, graphics, mintId } = input;
+  // The add's database function writes only the pool, the cues and the stamp: a folder or pin over
+  // a production someone already runs is theirs to make, in the studio.
+  if (hasHandover(request)) {
+    return { ok: false, reason: `"${request.name.trim()}" is an existing production, and folders and pins come with a new production. Name a new production, or make the folders and pins in the studio.` };
+  }
   const pool = Array.isArray(show.graphics) ? show.graphics : [];
   const rows = Array.isArray(show.cues) ? show.cues : [];
   // Every pool entry holds the layer the studio airs it on (model/shows.ts `graphicLayer`): its
