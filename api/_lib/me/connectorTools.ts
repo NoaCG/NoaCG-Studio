@@ -4,7 +4,8 @@
 //   noacg_catalog   public data: the catalog's types, designs, fields, palettes and fonts, from
 //                   the build-time index the deployment serves (src/templates/catalogIndex.ts)
 //   noacg_library   `graphics:read`: the user's graphics, brands and productions, and their
-//                   teams' productions; one production's graphics and cues on request
+//                   teams' productions; one production's graphics and cues on request; and, with
+//                   `profile:read`, the account profile on a plain call (api/_lib/me/profile.ts)
 //
 // Every schema here is in the model's context in EVERY chat where the connector is added, NoaCG
 // or not, so descriptions say what a tool returns and nothing about how to design; the total is
@@ -20,6 +21,7 @@
 import { serviceRoleDb } from '../agentAccessStore.js';
 import type { McpTool, McpToolResult } from './mcp.js';
 import { CATALOG_INDEX_PATH, type CatalogIndex, type CatalogType } from '../../../src/templates/catalogIndex.js';
+import { permits } from '../../../src/entitlements/permissions.js';
 
 // ── results ─────────────────────────────────────────────────────────────────────────────
 
@@ -479,7 +481,13 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: f
 export interface ReadToolsDeps {
   library?: LibraryStore;
   fetch?: typeof fetch;
+  /** The account profile as `noacg profile` answers it (api/_lib/me/profile.ts `readProfile`). Passed
+   *  in by mcp.ts, because profile.ts reads through the send tool's store, which imports this file. */
+  profile?: (userId: string) => Promise<unknown>;
 }
+
+/** What a plain library call says to a grant made before `profile:read` existed. */
+export const PROFILE_RECONNECT = 'Reconnect NoaCG to share the profile: agent mode, brand notes and favourite graphics.';
 
 export function createReadTools(deps: ReadToolsDeps = {}): McpTool[] {
   const store = deps.library ?? supabaseLibraryStore();
@@ -508,7 +516,7 @@ export function createReadTools(deps: ReadToolsDeps = {}): McpTool[] {
       name: 'noacg_library',
       title: "Read the user's library",
       description:
-        "The user's graphics, brands and productions, their own and their teams': names and ids, newest first. Fields come with a few graphics: search by name or pass a graphic id. Pass a production id for its graphics and cues. Never returns graphic code.",
+        "The user's graphics, brands and productions, their own and their teams': names and ids, newest first; without arguments also their profile (agent mode, default brand, favourites). Fields come with a few graphics: search by name or pass a graphic id. Pass a production id for its graphics and cues. Never returns graphic code.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -529,7 +537,12 @@ export function createReadTools(deps: ReadToolsDeps = {}): McpTool[] {
         }
         // Fields are read for a few answered graphics only: a stored field can hold an inlined file,
         // and a wide list with every field would cost the user thousands of tokens.
-        const view = libraryView(await store.library(userId), text(args.query));
+        const query = text(args.query);
+        const library = libraryView(await store.library(userId), query);
+        // The account profile rides on the plain call, the one a session starts with (spec D3).
+        const view = query.trim() || !deps.profile ? library
+          : permits(principal, 'profile:read') ? { ...library, profile: await deps.profile(userId) }
+            : { ...library, profile: PROFILE_RECONNECT };
         if (view.graphics.length > LIBRARY_FIELDS_UP_TO) return result(view);
         const fields = await store.graphicFields(userId, view.graphics.map((g) => g.id));
         return result({ ...view, graphics: view.graphics.map((g) => ({ ...g, fields: fieldsView(fields.get(g.id)) })) });

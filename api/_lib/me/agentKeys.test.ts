@@ -84,7 +84,7 @@ async function plantCode(store: ReturnType<typeof memoryAgentAccessStore>, at: s
 
 test('the permission vocabulary is labelled, enforced honestly, and never hands playout to a key', () => {
   for (const key of PERMISSION_KEYS) assert.ok(PERMISSION_LABELS[key].length > 0, `${key} unlabelled`);
-  assert.deepEqual([...ENFORCED_PERMISSION_KEYS], ['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit']);
+  assert.deepEqual([...ENFORCED_PERMISSION_KEYS], ['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit', 'profile:read']);
   assert.deepEqual([...AGENT_KEY_PERMISSIONS], ['graphics:create']);
   for (const key of [...AGENT_KEY_PERMISSIONS, ...AGENT_KEY_OPTIONAL_PERMISSIONS]) assert.ok(!NEVER_ON_AGENT_KEYS.has(key), `${key} is both minted and forbidden`);
   assert.ok(NEVER_ON_AGENT_KEYS.has('playout:operate'));

@@ -272,6 +272,12 @@ export function checkAgentDeliveriesRateLimit(req: Request): RateLimitDecision |
   return decision.allowed ? null : decision;
 }
 
+/** `noacg profile`, read at the start of an agent session: as many as the deliveries read-back. */
+export function checkAgentProfileRateLimit(req: Request): RateLimitDecision | null {
+  const decision = hitRateLimit(`agent-profile:${ipHash(req)}`, agentDeliveriesRateLimitCaps(), Date.now());
+  return decision.allowed ? null : decision;
+}
+
 export function agentRedeemRateLimitCaps(): RateLimitCaps {
   return {
     windowMs: Math.max(1, envInt('AGENT_REDEEM_RATE_WINDOW_SEC', 60)) * 1000,

@@ -309,3 +309,43 @@ test('preview: a real scaffold plays from its own generated panel and keeps its 
   await until(async () => (await graphic.locator('body').innerText()) === after, 'the graphic lost its place after validate');
   assert.deepEqual(failures, [], 'nothing failed in the console');
 });
+
+test('profile favourite copies a library graphic into a new folder that validates', { skip }, async () => {
+  // docs/work-specs/account-style-profile/spec.md AC-2. The deployment's profile door needs an
+  // account, so a local stand-in answers it with a real stored template (the bridge's own read of a
+  // scaffold) and passes every other request to the bridge under test, which does the export.
+  const { BridgeClient } = await import('../dist/bridgeClient.js');
+  const { zipDirectory } = await import('../dist/workspace.js');
+  const http = await import('node:http');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const source = path.join(dir, 'winner');
+  assert.equal((await run(['scaffold', '--type', 'lower-third', '--name', 'Winner card', '--out', source])).code, 0);
+  const bridge = await BridgeClient.connect();
+  const read = await bridge.readPackage(await zipDirectory(source), 'winner.zip').finally(() => bridge.close());
+  const template = read.imported?.template;
+  assert.ok(template, 'the bridge read the scaffold back as a template');
+  const graphic = { id: '11111111-2222-4333-8444-555555555555', name: 'Winner card', type: 'lower-third', note: 'keep the gold edge' };
+  const server = http.createServer(async (req, res) => {
+    if (req.url.startsWith('/api/me/profile')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ graphic, template }));
+    }
+    const upstream = await fetch(`${url}${req.url}`, { headers: { accept: req.headers.accept ?? '*/*' } });
+    res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream' });
+    res.end(Buffer.from(await upstream.arrayBuffer()));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const env = { NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: `noacg_ak_${'ab'.repeat(32)}` };
+    const out = path.join(dir, 'second-place');
+    const copied = await run(['profile', 'favourite', 'Winner card', '--out', out, '--json'], env);
+    assert.equal(copied.code, 0, copied.stdout + copied.stderr);
+    assert.equal(JSON.parse(copied.stdout).favourite.note, 'keep the gold edge');
+    const v = await run(['validate', out, '--json', '--no-bench']);
+    assert.equal(v.code, 0, `the copy validates: ${v.stdout}`);
+    // A second copy into the same folder is refused rather than written over.
+    assert.notEqual((await run(['profile', 'favourite', 'Winner card', '--out', out], env)).code, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

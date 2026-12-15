@@ -122,7 +122,7 @@ export function supabaseSendStore(): SendStore {
 const refusal = (text: string): McpToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 
 /** A refusal raised while reading the arguments: the sentence the model gets back. */
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -260,7 +260,7 @@ function readCues(raw: unknown, entries: readonly Entry[]): ReadCue[] {
 
 /** A deep copy of `body` with every asset the studio's sync moved to Storage read back as a data
  *  URL - only from the user's own folder, which is the only place their own records point. */
-async function withAssetData<T>(body: T, userId: string, store: SendStore, what: string): Promise<T> {
+export async function withAssetData<T>(body: T, userId: string, store: Pick<SendStore, 'asset'>, what: string): Promise<T> {
   const clone = JSON.parse(JSON.stringify(body)) as T;
   const nodes: Array<{ data: string }> = [];
   const walk = (v: unknown) => {
