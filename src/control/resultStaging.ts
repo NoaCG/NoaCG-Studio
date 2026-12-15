@@ -169,13 +169,18 @@ export function fitsResult(fields: readonly Field[], kind: VoteKind, options = 0
 }
 
 /** Which remembered graphic a vote's results go on: a rating's own, a quiz's own, or the vote's. */
-export const voteTarget = (kind: VoteKind): 'resultTarget' | 'ratingTarget' | 'quizTarget' => (kind === 'rating' ? 'ratingTarget' : kind === 'quiz' ? 'quizTarget' : 'resultTarget');
+const TARGETS = { choice: 'resultTarget', rating: 'ratingTarget', quiz: 'quizTarget' } as const satisfies Record<VoteKind, ResultTargetKey>;
+export const voteTarget = (kind: VoteKind): (typeof TARGETS)[VoteKind] => TARGETS[kind];
 
-/** What a question's results are, from its type (which never changes, R8) and, for a vote, the
- *  options it goes live with. */
+/** What a vote's results are, from its question's type (which never changes, R8) and the options it
+ *  goes live with: THE one rule the picker, the button and the write share. */
+export function voteKind(type: string | undefined, options: readonly string[]): VoteKind {
+  return type === 'quiz' ? 'quiz' : isRatingRound({ options }) ? 'rating' : 'choice';
+}
+
+/** A question's vote kind, its type read from the production's list. */
 export function voteKindOf(show: Pick<Show, 'questions'> | null | undefined, questionId: string, round: { options: readonly string[] }): VoteKind {
-  if (readQuestions(show?.questions).find((q) => q.id === questionId)?.type === 'quiz') return 'quiz';
-  return isRatingRound(round) ? 'rating' : 'choice';
+  return voteKind(readQuestions(show?.questions).find((q) => q.id === questionId)?.type, round.options);
 }
 
 export interface ResultRound {
@@ -214,10 +219,12 @@ export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFie
   return values;
 }
 
+/** An option's whole-number share of the votes, 0 with none. */
+const sharePercent = (tally: ResultTally, i: number): number => (tally.total > 0 ? Math.round(((tally.counts[i] ?? 0) / tally.total) * 100) : 0);
+
 /** The share of right answers, "62% right", or '' before the reveal or with no votes. */
 export function rightLine(tally: ResultTally, correct: number | null): string {
-  if (correct === null || tally.total <= 0) return '';
-  return `${Math.round(((tally.counts[correct] ?? 0) / tally.total) * 100)}% right`;
+  return correct === null || tally.total <= 0 ? '' : `${sharePercent(tally, correct)}% right`;
 }
 
 /** A quiz's result on a catalog quiz answer board (AC-4): the question, one option per row (the
@@ -228,7 +235,7 @@ export function quizBoardValues(round: ResultRound, tally: ResultTally, map: Qui
   map.answers.forEach((field, i) => (values[field] = round.options[i] ?? ''));
   if (map.shown) values[map.shown] = String(round.options.length);
   if (map.audience) {
-    values[map.audience] = round.options.map((_, i) => (tally.total > 0 ? Math.round(((tally.counts[i] ?? 0) / tally.total) * 100) : 0)).join(' | ');
+    values[map.audience] = round.options.map((_, i) => sharePercent(tally, i)).join(' | ');
   }
   return values;
 }

@@ -21,6 +21,7 @@ import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { definePollVariant } from './shared';
 import { DATA_SOURCE_CLASS } from '../shared/base';
+import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
 import { RATING_LABEL_JOIN, ratingAverage } from '../../model/questions';
 import { BAR_GROW, BAR_STAGGER } from './pollMotion';
 
@@ -774,8 +775,8 @@ ${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
           ? {
               // The answer (D3, D5): staging fills both by title, and only after the Reveal.
               extraFields: [
-                { field: 'f5', ftype: 'textfield' as const, title: 'Correct answer', value: '' },
-                { field: 'f6', ftype: 'textfield' as const, title: 'Correct', value: '' },
+                { field: 'f5', ftype: 'textfield' as const, title: QUIZ_CORRECT_TITLE, value: '' },
+                { field: 'f6', ftype: 'textfield' as const, title: QUIZ_RIGHT_TITLE, value: '' },
               ],
             }
           : {}),

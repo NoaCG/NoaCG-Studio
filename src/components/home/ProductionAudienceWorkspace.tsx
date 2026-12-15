@@ -67,7 +67,6 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
-  isRatingRound,
   isVoteType,
   makeQuestion,
   moveQuestion,
@@ -108,6 +107,7 @@ import {
   resultDestinationOf,
   roundsToFinalise,
   stageResults,
+  voteKind,
   type ResultOutcome,
 } from '../../control/resultStaging';
 import LibMenu from './LibMenu';
@@ -208,7 +208,7 @@ const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
  *  options a board needs rows for. */
 const voteFitOf = (q: ShowQuestion): VoteFit => {
   const options = voteOptions(q);
-  return { kind: q.type === 'quiz' ? 'quiz' : isVoteType(q.type) && isRatingRound({ options }) ? 'rating' : 'choice', options: options.length };
+  return { kind: voteKind(q.type, options), options: options.length };
 };
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
