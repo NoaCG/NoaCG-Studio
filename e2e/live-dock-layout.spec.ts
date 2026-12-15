@@ -516,3 +516,50 @@ test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one
   await expect(cue.getByTestId('dock-take')).toBeEnabled();
   await expect(overlay).not.toContainText('1 on');
 });
+
+test('obs-overlay-default AC-6: a cue in two scenes is in both blocks, marked with where it lives; one Take shows it on in both, and Ready names the other scene and confirms while it is on Program', async ({ page }) => {
+  await page.setViewportSize({ width: WIDTH, height: 800 });
+  await page.goto('/app#/home');
+  await page.waitForFunction(() => !!document.querySelector('#root')?.children.length);
+  await page.evaluate(async () => {
+    const { mountLiveDock } = await __noacgImport('/src/components/home/liveDockHarness.tsx');
+    const scenes = [
+      { id: 'desk', name: 'Desk' },
+      { id: 'game', name: 'Game' },
+    ];
+    const g = (id: string, name: string) => ({ id, name, template: { js: '' } });
+    const show = {
+      id: 'p3',
+      name: 'Shared cue',
+      obsScenes: true,
+      folders: scenes.map((s) => ({ ...s, mode: 'manual', obsScene: true })),
+      graphics: [g('g-score', 'Score'), g('g-bug', 'Bug')],
+      cues: [
+        { id: 'c-score', sourceId: 'g-score', label: 'Score', values: {}, folderId: 'desk', alsoIn: ['game'] },
+        { id: 'c-bug', sourceId: 'g-bug', label: 'Bug', values: {}, folderId: 'game' },
+      ],
+      bindings: {},
+      sources: [],
+    };
+    document.getElementById('root')!.style.display = 'none';
+    const el = document.body.appendChild(document.createElement('div'));
+    (window as unknown as { __dock: unknown }).__dock = mountLiveDock(el, show as never, scenes);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  const dock = page.getByTestId('live-dock');
+  const block = (id: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${id}"]`);
+  await cut(page, { desk: 'program', game: 'preview' });
+  await expect(block('desk').locator('[data-cue="c-score"]')).toHaveCount(1);
+  await expect(block('game').locator('[data-cue="c-score"]')).toHaveCount(1);
+  await expect(block('game').locator('[data-cue="c-score"]').getByTestId('dock-cue-home')).toHaveText('▤ Desk');
+  await expect(block('desk').getByTestId('dock-cue-home')).toHaveCount(0);
+  // Game's Ready would take Score, which Desk shows too: it says so, and Desk on Program asks for the confirm.
+  await expect(block('game').getByTestId('dock-ready-others')).toHaveText('also Desk');
+  await expect(block('game').getByTestId('dock-ready')).toHaveAttribute('data-confirm', 'true');
+  // One Take from either block puts the one cue on in both.
+  await block('game').locator('[data-cue="c-score"]').getByTestId('dock-take').click();
+  await expect(block('desk').locator('[data-cue="c-score"]')).toHaveAttribute('data-on', 'true');
+  await expect(block('game').locator('[data-cue="c-score"]')).toHaveAttribute('data-on', 'true');
+  await block('desk').locator('[data-cue="c-score"]').getByTestId('dock-out').click();
+  await expect(block('game').locator('[data-cue="c-score"]')).toHaveAttribute('data-on', 'false');
+});

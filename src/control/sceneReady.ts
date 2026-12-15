@@ -93,6 +93,9 @@ export interface ReadyView {
   key: string;
   /** A second press confirms the list (`readyNeedsConfirm`). */
   confirm: boolean;
+  /** The other scenes its list would change, by name (obs-overlay-default AC-6, D7): a graphic of
+   *  one cue in several scenes is one air state. Absent when it changes this scene only. */
+  others?: string[];
 }
 
 /** One scene's Ready as the dock shows it. `marks` are the `airMark` of each of `graphics`. */
@@ -158,21 +161,41 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
  * `held`: the joins a scene on Program held, each taken again while its graphic's air is as it was.
  */
 export function sceneReadyViews(input: {
-  scenes: readonly { id: string; graphics: readonly string[]; onDemand?: readonly string[] }[];
+  scenes: readonly { id: string; name?: string; graphics: readonly string[]; onDemand?: readonly string[] }[];
   published: readonly { id: string; graphics: readonly string[] }[] | null;
   productionPublished: boolean;
   positions: ReadonlyMap<string, ObsPosition | null>;
   air: Pick<AirPart, 'liveCue' | 'tookAt'>;
   held?: readonly HeldJoin[];
 }): Map<string, ReadyView> {
+  const carried = new Map(input.scenes.map((scene) => [scene.id, readyGraphics(scene, input.published, input.productionPublished)] as const));
   return new Map(
     input.scenes.flatMap((scene) => {
-      const graphics = readyGraphics(scene, input.published, input.productionPublished);
+      const graphics = carried.get(scene.id);
       if (!graphics) return [];
       const marks = graphics.map((g) => airMark(input.air, g));
       const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark).map((h) => h.graphic));
       const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake);
-      return [[scene.id, view] as const];
+      // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
+      // it. The list names them, and any of them on Program, or unknown, asks for the confirm.
+      // Read from what each link carries now (published) and what it will carry (saved), so a
+      // membership unticked here but not published yet still counts.
+      const stepped = new Set(view.steps.map((s) => s.graphic));
+      const shows = (o: { id: string; graphics: readonly string[] }) => [...o.graphics, ...(input.published?.find((p) => p.id === o.id)?.graphics ?? [])].some((g) => stepped.has(g));
+      const others = input.scenes.filter((o) => o.id !== scene.id && shows(o));
+      if (others.length === 0) return [[scene.id, view] as const];
+      const at = others.map((o) => input.positions.get(o.id) ?? null);
+      return [
+        [
+          scene.id,
+          {
+            ...view,
+            others: others.map((o) => o.name || o.id),
+            confirm: view.confirm || at.some((p) => readyNeedsConfirm(p, input.productionPublished)),
+            key: JSON.stringify([view.key, others.map((o) => o.id), at.map((p) => p ?? 'none')]),
+          },
+        ] as const,
+      ];
     }),
   );
 }

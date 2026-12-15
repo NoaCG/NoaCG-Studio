@@ -30,6 +30,7 @@ import {
   setFolderObsScene,
   setFolderObsShared,
   setGraphicSceneRole,
+  setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
   setCueDelay,
@@ -126,7 +127,7 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
-import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
+import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -649,6 +650,24 @@ function usePacedPart<T, S>(part: StorePart<T>, select: (value: T) => S): S {
     return part.subscribe(read);
   }, [part, select]);
   return value;
+}
+/**
+ * State whose writers often answer "unchanged" - a monitor's once-a-second report. An updater that
+ * returns its previous value still makes React call the page before bailing out whenever the fiber
+ * holds a finished update's lane, so a report that changed nothing rendered the whole page (#3660).
+ * This judges each update against the last value set and enqueues only a real change: by identity,
+ * so an updater still answers `prev` for "unchanged". For data values only, never a function.
+ */
+function useQuietState<T>(initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [value, setValue] = useState(initial);
+  const latest = useRef(value);
+  const set = useCallback((next: T | ((prev: T) => T)) => {
+    const resolved = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
+    if (Object.is(resolved, latest.current)) return;
+    latest.current = resolved;
+    setValue(resolved);
+  }, []);
+  return [value, set];
 }
 /**
  * WHAT THE PAGE DRAWS OF THE DRAFT, AND NOTHING MORE (production-page refactor D12). The answer
@@ -1219,13 +1238,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  the same answer: the local PROGRAM monitor's own state replies (fresh — the stage posts
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
-  const [machineStates, setMachineStates] = useState<Record<string, { groups?: Record<string, string> } | null>>({});
+  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
    *  not about the cue sitting on preview. Only the monitor can answer it - the fit ladder is a
    *  measurement of the rendered graphic, and no source check can stand in for it. */
-  const [programOverflow, setProgramOverflow] = useState<Record<string, string[]>>({});
+  const [programOverflow, setProgramOverflow] = useQuietState<Record<string, string[]>>({});
   /** Per graphic, whether the PROGRAM monitor's graphic holds a list on air with a newer one
    *  waiting for the next Take (the styled credits' own `noacgCreditsWaiting`, carried on the
    *  same reply as the overflow). What the source line and the cue editor say it from. */
@@ -1235,7 +1254,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   }, []);
   /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
    *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
-  const [outputOgraf, setOutputOgraf] = useState<Record<string, OgrafOutcome>>({});
+  const [outputOgraf, setOutputOgraf] = useQuietState<Record<string, OgrafOutcome>>({});
   /** Per package, the instances an output has said it replaced: their late reports are refused. */
   const replacedOgraf = useRef(new Map<string, string[]>());
   const noteOutputOgraf = useCallback((graphic: string, state: unknown) => {
@@ -1245,7 +1264,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     replacedOgraf.current.set(graphic, replaced);
     if (!accept) return;
     setOutputOgraf((m) => (JSON.stringify(m[graphic] ?? null) === JSON.stringify(o) ? m : { ...m, [graphic]: o }));
-  }, []);
+  }, [setOutputOgraf]);
   /** When each graphic's pose was reported and when a command last reached it, so a multiview card
    *  rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
@@ -1266,7 +1285,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         return { ...m, [graphic]: overflow };
       });
     },
-    [markWaits, poses],
+    [markWaits, poses, setMachineStates, setProgramOverflow],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1277,7 +1296,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
-  }, [hostedSlug]);
+  }, [hostedSlug, setOutputOgraf]);
   /** The graphics whose PUBLISHED payload still reads a Sheet in its own code, as this page last saw
    *  it (its resolve, its own successful Publish): what the output runs, not what the copy says, so
    *  a Publish that failed after refreshing the copy unlocks nothing (C6). */
@@ -1402,9 +1421,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
-  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+  /** Every scene of each scene graphic, in rundown order (one cue can be in several,
+   *  obs-overlay-default AC-6): a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
-  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
+  const scenesOfGraphic = useMemo(() => scenesOfGraphics(obsSceneList), [obsSceneList]);
   /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
    *  came to, per cue, for this production. The air part still says what is on air. */
   const dockPresses = useMemo(
@@ -3086,10 +3106,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** Which of the values being typed PREVIEW says do not fit - measured by the monitor
    *  (PlayoutMonitors), read here by the editor's field marks. */
-  const [previewOverflow, setPreviewOverflow] = useState<string[]>([]);
+  const [previewOverflow, setPreviewOverflow] = useQuietState<string[]>([]);
   const notePreviewOverflow = useCallback((next: string[]) => {
     setPreviewOverflow((prev) => (prev.join(',') === next.join(',') ? prev : next));
-  }, []);
+  }, [setPreviewOverflow]);
   /**
    * THE STAGE THE PRODUCTION DRAWS ON - both monitors' shape, and never the selected cue's.
    *
@@ -3968,7 +3988,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
       : null,
     graphicOf: previewGraphicName,
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
+    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),
@@ -4438,7 +4459,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     layerPeers: layerPeersOf,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
     layerOf: (graphic) => {
       const g = show.graphics.find((x) => x.name === graphic);
       return g ? graphicLayer(g) : null;
@@ -6452,7 +6473,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
-        sceneClash={sceneOfGraphic.size > 0 ? (graphic) => (sceneOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null) : []) : undefined}
+        sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
@@ -6478,6 +6499,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 setScene: (folderId, on) => void writeRundown(() => setFolderObsScene(show.id, folderId, on), on ? 'Make OBS scene' : 'Not an OBS scene', 'The folder was not saved'),
                 setShared: (folderId, on) => void writeRundown(() => setFolderObsShared(show.id, folderId, on), on ? 'Make shared collection' : 'Not a shared collection', 'The folder was not saved'),
                 setRole: (graphicId, role) => void writeRundown(() => setGraphicSceneRole(show.id, graphicId, role), role === 'on-demand' ? 'On demand' : 'Base graphic', 'The role was not saved'),
+                setAlsoIn: (cueId, sceneId, on) => void writeRundown(() => setCueAlsoInScene(show.id, cueId, sceneId, on), on ? 'Also in scene' : 'Out of scene', 'The scene was not saved'),
                 copyLink: copySceneLink,
                 copied: copied?.startsWith('scene:') ? copied.slice(6) : null,
               }

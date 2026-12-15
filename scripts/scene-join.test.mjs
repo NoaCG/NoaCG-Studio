@@ -267,3 +267,28 @@ test('the held joins: one per scene and graphic, the newest kept, and those whos
   held = holdJoin(held, { scene: 'scB', graphic: 'A1', mark: 'c1@3' }, airOf);
   assert.deepEqual(held.map((h) => `${h.scene}/${h.graphic}`), ['scA/A1', 'scB/A1'], 'A2 was taken again by someone: nothing left to hold');
 });
+
+test('obs-overlay-default AC-6, D7: a cue in two scenes joins once, and is held while any of its scenes is on Program', async () => {
+  // A1's cue lives in Gameplay and is also in Desk: put in Desk, the publish joins Desk only.
+  const also = production({ cues: [cue('a1', 'p-A1', 'scA'), cue('b1', 'p-B1', 'scB')].map((c) => (c.id === 'a1' ? { ...c, alsoIn: ['scB'] } : c)) });
+  assert.deepEqual(joinedScenes(obsScenesOf(production({ cues: [cue('a1', 'p-A1', 'scA'), cue('b1', 'p-B1', 'scB')] })), obsScenesOf(also)), [{ scene: 'scB', graphic: 'A1' }]);
+  assert.equal(sceneCuesOf(also, [{ scene: 'scB', graphic: 'A1' }])[0].id, 'a1', 'the same cue in both scenes');
+  // Gameplay, its home, is on Program: the Take would show there too, so it is held for Desk's Ready.
+  const held = clockIo(() => [at('scA', 'program'), at('scB', 'preview')], also);
+  await takeJoined(held.io, [{ scene: 'scB', graphic: 'A1' }], 7);
+  assert.deepEqual(held.taken, []);
+  assert.deepEqual(held.held, [{ scene: 'scB', graphic: 'A1', mark: '' }]);
+  // Neither on Program: one Take, even when the publish joined it to two scenes at once.
+  const three = production({
+    folders: [...production().folders, { id: 'scC', name: 'Wide', mode: 'manual', obsScene: true }],
+    cues: [{ ...cue('a1', 'p-A1', 'scA'), alsoIn: ['scB', 'scC'] }, cue('b1', 'p-B1', 'scB'), cue('c1', 'p-B1', 'scC')],
+  });
+  const once = clockIo(() => [at('scB', 'preview'), at('scC', 'hidden')], three);
+  once.io.take = async (c) => {
+    once.taken.push({ cue: c.id });
+    once.io.setAir('A1', `${c.id}@1`);
+    return null;
+  };
+  await takeJoined(once.io, [{ scene: 'scB', graphic: 'A1' }, { scene: 'scC', graphic: 'A1' }], 7);
+  assert.deepEqual(once.taken, [{ cue: 'a1' }]);
+});
