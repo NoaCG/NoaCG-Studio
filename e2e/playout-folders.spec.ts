@@ -632,7 +632,7 @@ test('OBS scenes: "Also in" puts one cue in a second scene with no copy; it publ
   await expect(row('Hairline').getByTestId('cue-also-in')).toHaveAttribute('title', 'Also in Desk');
   await expect.poll(() => drawn(page)).toEqual(['[Gameplay]', '  Hairline', '[Desk]', '  Score']);
   await settleDurableWrites(page);
-  expect(await shipped()).toEqual({ pool: ['Hairline', 'Score'], alsoIn: [await page.evaluate(async (showId) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === showId)!.folders!.find((f) => f.name === 'Desk')!.id, id)], scenes: ['Gameplay: Hairline', 'Desk: Score, Hairline'], exported: false });
+  expect(await shipped()).toEqual({ pool: ['Hairline', 'Score'], alsoIn: [await page.evaluate(async (showId) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === showId)!.folders!.find((f) => f.name === 'Desk')!.id, id)], scenes: ['Gameplay: Hairline', 'Desk: Hairline, Score'], exported: false });
   await page.reload();
   await expect(row('Hairline').getByTestId('cue-also-in')).toBeVisible();
   await row('Hairline').getByTestId('cue-menu').click();
