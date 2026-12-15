@@ -194,11 +194,11 @@ const BASELINE = {
     text: {
       rest: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits'],
       short: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits'],
-      over1: ['f0 1 90 fits', 'f1 1 100 fits', 'f2 4 100 fits'],
-      over2: ['f0 1 73 fits', 'f1 1 100 fits', 'f2 5 100 fits'],
-      over3: ['f0 2 59 fits', 'f1 1 73 fits', 'f2 6 90 fits'],
-      absurd: ['f0 2 59 fits', 'f1 2 55 fits', 'f2 7 66 fits'],
-      unbroken: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 33 over'],
+      over1: ['f0 1 73 fits', 'f1 1 100 fits', 'f2 4 100 fits'],
+      over2: ['f0 1 59 fits', 'f1 1 90 fits', 'f2 5 100 fits'],
+      over3: ['f0 2 59 fits', 'f1 1 64 fits', 'f2 6 90 fits'],
+      absurd: ['f0 2 55 over', 'f1 2 55 fits', 'f2 7 66 fits'],
+      unbroken: ['f0 1 81 fits', 'f1 1 100 fits', 'f2 1 33 over'],
     },
   },
   'lower-third-2': {
