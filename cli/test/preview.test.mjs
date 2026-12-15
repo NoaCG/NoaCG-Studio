@@ -556,8 +556,11 @@ test('position: no pair for a full-frame root, another rule that places the root
   none(scaffoldCss('left', 'top', '.lt.is-wide { left: 20px; }\n'), 'a compound selector');
   none(scaffoldCss('left', 'top', 'body[data-state] .lt { top: 0; }\n'), 'a descendant selector');
   none(scaffoldCss('left', 'top').replace('.lt {', '.stage .lt {'), 'no rule for the root itself');
+  none(scaffoldCss('left', 'top').replace('  opacity: 0;', '  &.is-wide { left: 40px; }\n  opacity: 0;'), 'a nested rule');
+  none(scaffoldCss('left', 'top', '.lt[data-mode="a b"] { top: 0; }\n'), 'an attribute with a space');
+  none(':root { --a: 1px; }\n#stage { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }\n'.replace(/#stage/g, '.lt'), 'full frame in percent');
   // These are fine: a rule for another element, or one that names the root but does not place it.
-  assert.equal(readPlacement(scaffoldCss('left', 'top', '.lt-text { left: 2px; }\nbody[data-state="on"] .lt { opacity: 1; }\n'), '.lt', HD).length, 2);
+  assert.equal(readPlacement(scaffoldCss('left', 'top', '.lt-text { left: 2px; }\nbody[data-state="on"] .lt { opacity: 1; }\n.lt::before { position: absolute; left: 0; top: 0; }\n.lt .tag, .lt > .bar { top: -20px; }\n.lt:after { left: 0; }\n'), '.lt', HD).length, 2, 'its parts and its pseudo-elements are not the root');
   // An axis written another way has no control; the other axis keeps its own.
   const only = (css) => readPlacement(css, '.lt', HD).map((p) => p.prop);
   assert.deepEqual(only(scaffoldCss('left', 'top').replace('left: 120px', 'left: 6%')), ['top'], 'a percentage');
@@ -806,7 +809,7 @@ test('position over the wire: the pair is offered, a move writes one number, und
     { axis: 'y', prop: 'bottom', from: 'edge', selector: '.graphic', value: 80, prefix: '', suffix: 'px', min: 0, max: 720, step: 1 },
   ]);
   const done = await post('tune', { axis: 'y', value: 140 });
-  assert.deepEqual([done.status, await done.json()], [200, { ok: true, name: 'bottom', from: '80', to: '140' }]);
+  assert.deepEqual([done.status, await done.json()], [200, { ok: true, name: 'bottom', from: '80px', to: '140px' }]);
   assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('bottom: 80px;', 'bottom: 140px;'));
 
   for (const [body, why] of [
@@ -828,18 +831,22 @@ test('position over the wire: the pair is offered, a move writes one number, und
     } else assert.equal(res.status, 400, why);
   }
   // Undo steps back through both, the last first.
-  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'left', from: '10', to: '80' });
-  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'bottom', from: '140', to: '80' });
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'left', from: '10px', to: '80px' });
+  assert.deepEqual(await (await post('tune/undo', {})).json(), { ok: true, name: 'bottom', from: '140px', to: '80px' });
   assert.equal(await fs.readFile(cssFile, 'utf8'), CSS);
   // Status tells the agent what was moved, by the declaration's own name.
   await post('tune', { axis: 'x', value: 96 });
   const status = await previewStatus(running.record);
-  assert.deepEqual(status.tuned, [{ name: 'left', file: 'css/template.css', from: '80', to: '96' }]);
-  // An edit since is the agent's: undo leaves it alone.
-  await fs.writeFile(cssFile, (await fs.readFile(cssFile, 'utf8')).replace('left: 96px;', 'left: 50px;'));
+  assert.deepEqual(status.tuned, [{ name: 'left', file: 'css/template.css', from: '80px', to: '96px' }]);
+  // Re-anchored since to the other side at the same number: the agent's, and undo leaves it alone.
+  await fs.writeFile(cssFile, (await fs.readFile(cssFile, 'utf8')).replace('left: 96px;', 'right: 96px;'));
   const refused = await post('tune/undo', {});
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).error, /position was changed since/);
+  assert.ok((await fs.readFile(cssFile, 'utf8')).includes('right: 96px;'), 'the agent\'s side is kept');
+  // A centre offset is told as written, so it never reads as an inset.
+  await fs.writeFile(cssFile, CSS.replace('left: 80px;', 'left: calc(50% + 0px);'));
+  assert.deepEqual(await (await post('tune', { axis: 'x', value: 40 })).json(), { ok: true, name: 'left', from: 'calc(50% + 0px)', to: 'calc(50% + 40px)' });
   assert.deepEqual(await listing(dir), before, 'no file was created');
 });
 

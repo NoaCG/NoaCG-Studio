@@ -65,7 +65,7 @@ noacg preview status ./my-graphic --json
   bigger"), say which of the two you took it to mean.
 - `tuned`: the values the user changed on the Tune tab since your last status read, each with
   `name`, `file`, `from` and `to`. A moved graphic is named by its declaration (`left`, `bottom`,
-  ...) and its number of pixels. They are already in the files. Read the file again before you
+  ...) with its value as written (`120px`, `calc(50% + 40px)`). They are already in the files. Read the file again before you
   edit it, and do not put the old value back. Every read empties this list, so keep what a read
   told you.
 - `fields`: the text each field's element shows right now. What the user typed into the panel
