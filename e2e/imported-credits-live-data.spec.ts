@@ -250,7 +250,7 @@ test('cards on air keep the cards they took: a refresh waits for the next Take, 
   await expect(page.getByTestId('source-waiting')).toHaveText('Newer data shows on the next Take');
   await expect(page.getByTestId('cue-unsent')).toHaveText('New list shows on the next ⟳ Re-take');
   // The prepared cue follows the refresh: PREVIEW shows the newer first card meanwhile.
-  await expect(page.frameLocator('[data-testid="production-preview"] iframe').locator('.imported-design-credits-row')).toHaveText(['Camera', 'Jonas Berg']);
+  await expect(page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').locator('.imported-design-credits-row')).toHaveText(['Camera', 'Jonas Berg']);
   // Next card turns to the second card of the list taken, not of the newer one.
   await page.getByTestId('cue-actions').getByRole('button', { name: /Next card$/ }).click();
   await expect(rows).toHaveText(['Sound', 'Ari Moss']);

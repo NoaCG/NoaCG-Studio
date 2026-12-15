@@ -181,7 +181,7 @@ async function production(page: Page, context: BrowserContext, cues: string[]): 
 }
 
 const select = (page: Page, label: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: label }).first().locator('.pd-cue-label').click();
-const preview = (page: Page) => page.frameLocator('[data-testid="production-preview"] iframe').locator('#f0');
+const preview = (page: Page) => page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').locator('#f0');
 const onAir = (w: Walk) => w.output.frameLocator('iframe[title="Hairline"]').locator('#f0');
 const onAirLine = (w: Walk) => w.output.frameLocator('iframe[title="Hairline"]').locator('#f1');
 
@@ -262,7 +262,7 @@ test.describe('live candidates', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const after = await updates(w.showId);
     expect(after.filter((d) => d?.f1 === '1500'), 'the older revision never airs').toEqual([]);
-    const previewLine = page.frameLocator('[data-testid="production-preview"] iframe').locator('#f1');
+    const previewLine = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').locator('#f1');
     await expect(previewLine).toHaveText('1400');
     // One coherent update: every mapped field of one person, from one revision.
     expect(after.at(-1)).toEqual({ f0: AINO, f1: '1400' });
