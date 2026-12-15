@@ -1,5 +1,6 @@
 // covers: src/backend/auth.ts, src/components/auth/{AuthStatus,SignInDialog,accountCopy,useAuthState}.{ts,tsx}, src/components/SettingsDialog.tsx
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
+// covers: supabase/migrations/0157_improvement_consent.sql, src/backend/improvementConsent.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -254,5 +255,103 @@ test.describe('username', () => {
     await page.reload();
     await expect(page.getByTestId('home-page')).toBeVisible();
     await expect(page.getByTestId('auth-state')).toHaveText(`Second_${run}`);
+  });
+});
+
+// "Allow NoaCG to use my data to improve NoaCG" (#3436, AC-1 of
+// docs/work-specs/consent-and-review/spec.md): an account setting under Settings, Privacy, off until
+// turned on, the same in every browser the account signs in to, with each change recorded by the
+// server with its time. The database half proves a client can neither forge nor rewrite that record.
+test.describe('improve-NoaCG setting', () => {
+  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+
+  const domain = E2E_EMAIL.split('@')[1] || 'noacg.local';
+  const password = 'noacg-e2e-improve-pw';
+  const emails = { a: `e2e-improve-a@${domain}`, b: `e2e-improve-b@${domain}` };
+  const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
+  let admin: SupabaseClient;
+  const ids: Record<'a' | 'b', string> = { a: '', b: '' };
+
+  test.beforeAll(async () => {
+    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    for (const who of ['a', 'b'] as const) ids[who] = await mintAccount(admin, emails[who], password);
+  });
+
+  test.afterAll(async () => {
+    // The record leaves with the account (on delete cascade).
+    for (const id of Object.values(ids)) if (id) await admin.auth.admin.deleteUser(id);
+  });
+
+  async function openPrivacy(page: Page) {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('account-button').click();
+    await page.getByTestId('account-menu').getByRole('menuitem', { name: /Settings/ }).click();
+    await page.getByTestId('settings-nav-privacy').click();
+  }
+
+  test('the database keeps a record the account cannot forge or rewrite', async () => {
+    const b = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    expect((await b.auth.signInWithPassword({ email: emails.b, password })).error).toBeNull();
+
+    const on = await b.from('improvement_consent').insert({ allowed: true }).select('user_id, allowed, changed_at').single();
+    expect(on.error).toBeNull();
+    expect(on.data?.user_id).toBe(ids.b);
+    // Only `allowed` may be sent: naming another account or dating a change is refused.
+    expect((await b.from('improvement_consent').insert({ allowed: true, user_id: ids.a })).error?.code).toBe('42501');
+    expect((await b.from('improvement_consent').insert({ allowed: true, changed_at: '2020-01-01T00:00:00Z' })).error?.code).toBe('42501');
+    // No change can be rewritten or removed by a client.
+    expect((await b.from('improvement_consent').update({ allowed: false }).eq('user_id', ids.b)).error?.code).toBe('42501');
+    expect((await b.from('improvement_consent').delete().eq('user_id', ids.b)).error?.code).toBe('42501');
+    // A stranger and anon see nothing of it; the value is for the service key only.
+    const a = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    expect((await a.auth.signInWithPassword({ email: emails.a, password })).error).toBeNull();
+    expect((await a.from('improvement_consent').select('allowed').eq('user_id', ids.b)).data).toEqual([]);
+    expect((await a.rpc('improvement_consent_on', { p_user: ids.b })).error).not.toBeNull();
+    const anon = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    expect((await anon.from('improvement_consent').select('allowed')).error?.code).toBe('42501');
+    expect((await admin.rpc('improvement_consent_on', { p_user: ids.b })).data).toBe(true);
+    expect((await admin.rpc('improvement_consent_on', { p_user: ids.a })).data).toBe(false);
+  });
+
+  test('off by default, follows the account across browsers, each change recorded', async ({ page, browser }) => {
+    // Signed out the Privacy section shows analytics only.
+    await page.goto('/app');
+    await dismissWizard(page);
+    await page.getByTestId('home-settings').click();
+    await expect(page.getByTestId('analytics-toggle')).toBeVisible();
+    await expect(page.getByTestId('improve-toggle')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await signInAs(page, emails.a, password);
+    await dismissWizard(page);
+    await openPrivacy(page);
+    const toggle = page.getByTestId('improve-toggle');
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByTestId('improve-state')).toHaveText('Off. Nothing is kept.');
+
+    await toggle.check();
+    await expect(page.getByTestId('improve-state')).toContainText('On since');
+    await page.reload();
+    await openPrivacy(page);
+    await expect(page.getByTestId('improve-toggle')).toBeChecked();
+
+    // Another browser, the same account: the setting is the account's.
+    const other = await browser.newContext();
+    try {
+      const second = await other.newPage();
+      await signInAs(second, emails.a, password);
+      await dismissWizard(second);
+      await openPrivacy(second);
+      await expect(second.getByTestId('improve-toggle')).toBeChecked();
+      await second.getByTestId('improve-toggle').uncheck();
+      await expect(second.getByTestId('improve-state')).toHaveText('Off. Nothing is kept.');
+    } finally {
+      await other.close();
+    }
+
+    const record = await admin.from('improvement_consent').select('allowed, changed_at').eq('user_id', ids.a).order('seq');
+    expect(record.error).toBeNull();
+    expect(record.data?.map((row) => row.allowed)).toEqual([true, false]);
+    for (const row of record.data ?? []) expect(Number.isNaN(Date.parse(row.changed_at))).toBe(false);
   });
 });
