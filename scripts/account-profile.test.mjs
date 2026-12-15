@@ -230,3 +230,26 @@ test("a newer build's profile in the cloud is never pushed over by this build", 
   assert.deepEqual(plain(account.rows.get('profile').body), newer);
   assert.throws(() => b.profile.applyPulledProfile(newer), /newer NoaCG/);
 });
+
+test('while the cloud does not hold the profile kind yet, the profile stays here with no error, and goes up once it does', async () => {
+  const account = cloud();
+  let holdsKind = false;
+  const put = account.put;
+  account.put = async (record) => {
+    if (record.kind === 'profile' && !holdsKind) {
+      throw Object.assign(new Error('violates check constraint "documents_kind_check"'), { putDeferred: true });
+    }
+    return put(record);
+  };
+  const b = browser();
+  b.profile.setFavourite('winner', 'keep the gold edge');
+  for (let i = 0; i < 2; i++) {
+    const pass = await b.sync(account);
+    assert.deepEqual(plain(pass.failures), [], 'nothing is reported while the migration waits');
+  }
+  assert.equal(account.rows.has('profile'), false);
+  assert.deepEqual(starred(b), ['winner:keep the gold edge'], 'kept on this device');
+  holdsKind = true; // migration 0155 applied
+  await b.sync(account);
+  assert.deepEqual(plain(account.rows.get('profile').body.favourites.map((f) => f.graphicId)), ['winner']);
+});
