@@ -65,12 +65,14 @@ grant execute on function public.improvement_consent_on(uuid) to service_role;
 revoke all on table public.improvement_consent from public, anon, authenticated;
 grant select on table public.improvement_consent to authenticated;
 grant insert (allowed) on table public.improvement_consent to authenticated;
--- The server reads and records; it never rewrites a change either.
+-- The server reads and records; it never rewrites a change either. A hosted project's default
+-- privileges hand service_role everything on a new table, so that is taken back here.
+revoke all on table public.improvement_consent from service_role;
 grant select, insert on table public.improvement_consent to service_role;
 
 -- SELF-CHECK. Shape, then behaviour against a real account that has no record: the setting reads
 -- off by default, follows the newest change even within one instant, and keeps every change with its
--- time. The throwaway rows are deleted again.
+-- time. The probe's rows are rolled back.
 do $$
 declare
   v_user uuid;
@@ -91,6 +93,11 @@ begin
      or has_column_privilege('authenticated', 'public.improvement_consent', 'user_id', 'insert') then
     raise exception '0157 self-check failed: a client can date a change or name the account';
   end if;
+  if has_table_privilege('service_role', 'public.improvement_consent', 'update')
+     or has_table_privilege('service_role', 'public.improvement_consent', 'delete')
+     or has_table_privilege('service_role', 'public.improvement_consent', 'truncate') then
+    raise exception '0157 self-check failed: the server can rewrite the record';
+  end if;
   if has_function_privilege('authenticated', 'public.improvement_consent_on(uuid)', 'execute')
      or has_function_privilege('anon', 'public.improvement_consent_on(uuid)', 'execute') then
     raise exception '0157 self-check failed: a client can ask about another account';
@@ -104,23 +111,29 @@ begin
     return;
   end if;
 
-  if public.improvement_consent_on(v_user) then
-    raise exception '0157 self-check failed: the setting is on for an account that never turned it on';
-  end if;
-  insert into public.improvement_consent (user_id, allowed) values (v_user, true);
-  if not public.improvement_consent_on(v_user) then
-    raise exception '0157 self-check failed: turning it on did not take';
-  end if;
-  insert into public.improvement_consent (user_id, allowed) values (v_user, false);
-  if public.improvement_consent_on(v_user) then
-    raise exception '0157 self-check failed: turning it off did not take';
-  end if;
-  select count(*) into v_rows from public.improvement_consent c
-  where c.user_id = v_user and c.changed_at is not null;
-  if v_rows <> 2 then
-    raise exception '0157 self-check failed: % changes recorded, expected 2', v_rows;
-  end if;
-  delete from public.improvement_consent where user_id = v_user;
+  -- The probe runs in a sub-block that always ends by raising, so its rows are rolled back and
+  -- the account never holds a change it did not make, even for an instant past this block.
+  begin
+    if public.improvement_consent_on(v_user) then
+      raise exception '0157 self-check failed: the setting is on for an account that never turned it on';
+    end if;
+    insert into public.improvement_consent (user_id, allowed) values (v_user, true);
+    if not public.improvement_consent_on(v_user) then
+      raise exception '0157 self-check failed: turning it on did not take';
+    end if;
+    insert into public.improvement_consent (user_id, allowed) values (v_user, false);
+    if public.improvement_consent_on(v_user) then
+      raise exception '0157 self-check failed: turning it off did not take';
+    end if;
+    select count(*) into v_rows from public.improvement_consent c
+    where c.user_id = v_user and c.changed_at is not null;
+    if v_rows <> 2 then
+      raise exception '0157 self-check failed: % changes recorded, expected 2', v_rows;
+    end if;
+    raise exception using errcode = 'P0001', message = '0157 probe done';
+  exception when raise_exception then
+    if sqlerrm <> '0157 probe done' then raise; end if;
+  end;
 end $$;
 
 -- Ordinary timeouts last, so the CLI's ledger insert and, on a local stack, the seed step that
