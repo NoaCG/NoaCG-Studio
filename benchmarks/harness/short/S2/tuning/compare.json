@@ -9,6 +9,10 @@
     "control": 8,
     "tie": 4
   },
+  "preferredByJudge": {
+    "polished": 2,
+    "control": 7
+  },
   "complete": false,
   "notPaired": [
     "live-vote"

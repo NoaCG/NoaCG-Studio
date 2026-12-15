@@ -9,6 +9,10 @@
     "baseline": 7,
     "tie": 2
   },
+  "preferredByJudge": {
+    "polished": 7,
+    "baseline": 6
+  },
   "complete": true,
   "notPaired": [],
   "wonByDefault": [
@@ -18,6 +22,7 @@
     {
       "brief": "short-darts-score",
       "mistakes": [
+        "not delivered",
         "empty-or-broken",
         "empty-or-broken",
         "empty-or-broken"

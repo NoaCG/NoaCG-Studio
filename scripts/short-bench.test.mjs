@@ -15,7 +15,7 @@ import { EARLIER_BRIEF_FILES, ladderJudge } from '../benchmarks/harness/lib/ladd
 import { appendEntry, emptyLedger } from '../benchmarks/harness/lib/ledger.mjs';
 import { assertNoKeys, SESSION_PROXY, sessionProxyEnv, subscriptionEnv } from '../benchmarks/harness/lib/subscription.mjs';
 import { refuseBuild } from './harness-bench.mjs';
-import { compareStages, funding, ranIn, resumeRefusal, setBriefs, SHORT_BRIEFS, shortPhase, tallyShort } from './short-bench.mjs';
+import { compareStages, funding, ranIn, resumeRefusal, setBriefs, SHORT_BRIEFS, shortPhase, skillHash, tallyShort } from './short-bench.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'short-bench-'));
@@ -133,6 +133,19 @@ test('the tuning set is the harness\'s 15 long library briefs, and a stage resum
   assert.equal(resumeRefusal(summary, { ...asked, stage: 'baseline' }), null, 'a stage recorded before plugins were is the default plugin');
   assert.match(resumeRefusal(summary, { ...asked, phase: 'S3' }), /S2 run, not S3/);
   assert.match(resumeRefusal(summary, { ...asked, set: 'tuning' }), /short set, not tuning/);
+  const hashed = { ...summary, stages: { polished: { ...summary.stages.polished, skill: 'aaa' } } };
+  assert.equal(resumeRefusal(hashed, { ...asked, skill: 'aaa' }), null);
+  assert.match(resumeRefusal(hashed, { ...asked, skill: 'bbb' }), /another skill/, 'a skill edited in place is another skill');
+  const plugin = tmp();
+  mkdirSync(path.join(plugin, 'skills', 'g'), { recursive: true });
+  writeFileSync(path.join(plugin, 'skills', 'g', 'SKILL.md'), 'one');
+  const docs = tmp();
+  const first = skillHash(plugin, docs);
+  writeFileSync(path.join(plugin, 'skills', 'g', 'SKILL.md'), 'two');
+  assert.notEqual(skillHash(plugin, docs), first);
+  writeFileSync(path.join(plugin, 'skills', 'g', 'SKILL.md'), 'one');
+  writeFileSync(path.join(docs, 'SKILL.md'), 'docs');
+  assert.notEqual(skillHash(plugin, docs), first, 'the skill noacg docs prints counts too');
 });
 
 test('the comparison counts the exam judge\'s combined pair answers, a tie as no win, and lists what was not paired', () => {
@@ -159,9 +172,11 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
     writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify({ phase: 'S2', set: 'short' }));
     const c = compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' });
     assert.equal(c.briefs, 16);
-    assert.equal(c.judged, 4, "two pairs, and one each way by default; another judge's answer does not count");
-    assert.deepEqual(c.won, { polished: 2, baseline: 1, tie: 1 });
-    assert.deepEqual([...c.wonByDefault].sort(), ['short-darts-score (baseline)', 'short-news-ticker (polished)'], 'a stage with no captured graphic loses its brief');
+    assert.equal(c.judged, 3, "two pairs and one default; another judge's answer does not count");
+    assert.deepEqual(c.won, { polished: 1, baseline: 1, tie: 1 });
+    assert.deepEqual(c.preferredByJudge, { polished: 1, baseline: 0 }, 'a default is not the judge preferring');
+    assert.deepEqual(c.wonByDefault, ['short-darts-score (baseline)'], 'a stage that did not hand in loses its brief');
+    assert.ok(c.notPaired.includes('short-news-ticker'), 'a brief one stage has not run yet decides nothing');
     assert.equal(c.complete, false);
     assert.ok(c.notPaired.includes('short-quick-poll'), 'both captured and not answered: undecided, never a default');
     assert.equal(c.newBasicMistakes, null, 'no singles here');

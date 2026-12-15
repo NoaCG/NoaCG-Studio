@@ -1,4 +1,4 @@
-# AC-2: the default bar, measured (missed by the judge; the owner's gallery decides)
+# AC-2: the default bar, measured (missed on short prompts; the owner's gallery decides)
 
 Spec: `docs/work-specs/agent-polished-default/spec.md`, AC-2, D1 and D3. Measured 2026-12-15 on
 branch `claude/q-agent-polished-default`. The bar: the frozen judge prefers the new graphics in at
@@ -6,13 +6,17 @@ least 11 of 16 short pairs (a tie is not a win), with no new basic mistakes or m
 and the old skill is preferred in no more than 7 of the 15 long tuning briefs. The owner's
 gallery verdict overrides the judge.
 
-**Result: the judge misses the bar on both sets.** Short prompts: the new skill won 7 of 16 (needs
-11). Long briefs: the old skill won 8 of 15 (at most 7 allowed). The skill change is therefore not
-landed; it stays in the branch's history, one revert away, until the owner's gallery verdict.
+**Result: the short set misses the bar; the long set is on the line.** Short prompts: the new
+skill won 7 of 16 (needs 11), and lost one graphic it did not hand in. Long briefs: the judge
+preferred the old skill in 7 of 15 pairs, exactly the most allowed; with the choir vote, which the
+new skill did not hand in and so lost by default, the old skill takes 8. Either way the short-set
+bar fails, so the skill change is not landed: it stays in the branch's history, one revert away,
+until the owner's gallery verdict.
 
 ## What was measured
 
-The new skill (commits `58c66500e` and `b412169ba`, with the skill test change `51d305801`, all reverted before landing) added:
+The new skill (commits `58c66500e` and `b412169ba`, with the skill test change `51d305801`, all
+reverted before landing) added:
 
 - **D1, a default bar** in `SKILL.md`: finished at its own sample values and made for this brief;
   restrained (one thing reads first, the picture keeps room); not loud or AI-looking. No colours,
@@ -30,9 +34,11 @@ cell was discarded from the pairs (it stays in the ledger as stage `polished`, S
 
 - Builds: `scripts/short-bench.mjs`, Opus 5.5 at high on the subscription, this checkout's CLI and
   skill against https://noacg.studio, as in AC-1. $0 credit.
-  - Short set: stage `polished` paired against the AC-1 baseline cells, copied into the same run
-    directory. The capture code and CLI version (0.13.0) did not change between the two runs, so
-    both sides were captured by the same rule.
+  - Short set: stage `polished` paired against the AC-1 baseline cells (main `b6c4b71`, ledger
+    phase S1), copied into the same run directory. Between that commit and `6560da8` the capture
+    code did not change and the CLI stayed at 0.13.0, so both sides were captured by the same
+    rule; other CLI commands and the skill's rundown text (folders and pins in a production) did
+    change, which no short brief uses.
   - Long set (the 15 library tuning briefs): stage `control` ran first, on the unchanged skill at
     main `6560da8`, before any skill file changed, so its sessions read the old skill through both
     the plugin and `noacg docs`. Then stage `polished` on the new skill.
@@ -43,13 +49,15 @@ cell was discarded from the pairs (it stays in the ledger as stage `polished`, S
   the validator and the operator buttons; the pair judge gives no typed mistakes and no singles
   were run there.
 - Records: `benchmarks/harness/short/S2/short/` and `.../S2/tuning/` (summaries, cells, readings,
-  `compare.json`, tallies); sessions in `benchmarks/harness/ledger.json` under S2.
+  `compare.json`, tallies); the new sessions in `benchmarks/harness/ledger.json` under S2, the
+  baseline's under S1.
 
 ## Short prompts (16)
 
 | | new skill | today's skill |
 |---|---|---|
-| pairs won (frozen judge, both orders) | 7 | 7 (1 by default) |
+| pairs preferred by the judge (both orders) | 7 | 6 |
+| lost by default (not handed in) | 1 | |
 | ties | 2 | |
 | delivered | 15 of 16 | 16 of 16 |
 | usable by the singles (2 of 3 readings) | 13 of 16 | 12 of 16 |
@@ -70,7 +78,8 @@ cell was discarded from the pairs (it stays in the ledger as stage `polished`, S
 
 | | new skill | today's skill |
 |---|---|---|
-| pairs won | 2 | 8 (1 by default) |
+| pairs preferred by the judge | 2 | 7 |
+| lost by default (not handed in) | 1 | |
 | ties | 4 | |
 | undecided (both failed to deliver) | live vote | |
 | delivered | 13 of 15 | 14 of 15 |
