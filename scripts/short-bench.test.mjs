@@ -213,3 +213,18 @@ test('the basic-mistake count stays open while any delivered graphic lacks its s
   writeFileSync(path.join(runDir, 'judgements.jsonl'), `${done.join('\n')}\n`);
   assert.equal(compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' }).complete, true);
 });
+
+test('the timer recipe round: five briefs that never name an end time, scored from the operator surface (agent-graphic-recipes AC-3)', async () => {
+  const briefs = setBriefs('recipe-timer');
+  assert.ok(briefs.length >= 5, 'AC-3 needs at least five briefs');
+  for (const b of briefs) assert.doesNotMatch(b.prompt, /\d{1,2}[:.]\d{2}|\b(ends?|until|reset)\b/i, `${b.id} would hand the agent the extra`);
+  const { CHECKLISTS, scoreCell } = await import('../benchmarks/agent/recipes/checklist.mjs');
+  const withRecipe = { descriptors: [{ label: 'Length (minutes)', kind: 'number' }, { label: 'Ends at (HH:MM)', kind: 'text' }], buttons: [{ event: 'start', label: 'Start' }, { event: 'pause', label: 'Pause' }, { event: 'reset', label: 'Reset' }] };
+  assert.equal(scoreCell(CHECKLISTS.timer, withRecipe).all, true);
+  // Today's countdown type: a length in minutes, Pause and Resume, the clock starting at the Take.
+  const countdown = { descriptors: [{ label: 'Timer (minutes)', kind: 'number' }], buttons: [{ event: 'pause', label: 'Pause clock' }, { event: 'resume', label: 'Resume clock' }] };
+  assert.deepEqual(scoreCell(CHECKLISTS.timer, countdown).items, { 'target time input': false, 'start button': false, 'pause button': true, 'reset button': false });
+  // A number labelled "End" is a length, not a clock time; a graphic not handed in fails every item.
+  assert.equal(scoreCell(CHECKLISTS.timer, { descriptors: [{ label: 'Minutes to end', kind: 'number' }], buttons: [] }).items['target time input'], false);
+  assert.equal(scoreCell(CHECKLISTS.timer, null).all, false);
+});

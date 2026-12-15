@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "The timer recipe's bench round (docs/work-specs/agent-graphic-recipes/spec.md, D6 and AC-3): five short timer prompts typed the way they arrive during a show. None names an end time, a clock time or a reset, so a target-time input and start, pause and reset buttons come only from what the agent knows about timers. Each runs with and without the recipe (scripts/short-bench.mjs --set recipe-timer), and the checklist is read from `noacg inspect` (scripts/recipe-bench.mjs). Ids are stable.",
+  "briefs": [
+    { "id": "timer-break", "kind": "noacg", "type": null, "chassis": null, "prompt": "timer for the break", "stress": {}, "expect": { "actions": [] }, "judge": "a break timer that reads at a glance and an operator can run without arithmetic" },
+    { "id": "timer-panel-10", "kind": "noacg", "type": null, "chassis": null, "prompt": "countdown for the panel, 10 minutes", "stress": {}, "expect": { "actions": [] }, "judge": "a panel countdown an operator can start, hold and redo" },
+    { "id": "timer-speaker", "kind": "noacg", "type": null, "chassis": null, "prompt": "speaker timer, 3 min each", "stress": {}, "expect": { "actions": [] }, "judge": "a per-speaker timer that is quick to rerun for the next speaker" },
+    { "id": "timer-preshow", "kind": "noacg", "type": null, "chassis": null, "prompt": "pre-show countdown", "stress": {}, "expect": { "actions": [] }, "judge": "a pre-show countdown that lands on the show's start" },
+    { "id": "timer-qa", "kind": "noacg", "type": null, "chassis": null, "prompt": "Q&A timer, 15 min", "stress": {}, "expect": { "actions": [] }, "judge": "a Q&A timer that stays out of the way and an operator can adjust live" }
+  ]
+}

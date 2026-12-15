@@ -1,0 +1,211 @@
+{
+  "costUnread": false,
+  "brief": "timer-qa",
+  "arm": "timer-recipe",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "02b12808-49a0-487c-8d3c-bbadba0aaf1c",
+  "costCents": 0,
+  "notionalUsd": 1.3157695999999999,
+  "wallSeconds": 337,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs recipe timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design neutral --out ./graphic",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt05 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs control",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d0d88c313bcee7667bf30aa844db51ac8d17767468527e8c46b975fa3fd80e68"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data {\"f2\":\"12:03\"} --out ./shots/endsat.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=12:03 --out ./shots/endsat.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=12:03 --event start --at 3s --out ./shots/endsat-run.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --event addMinute --at 2s --out ./shots/run-add.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --event reset --at 1s --out ./shots/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=00:01 --event start --at 2s --out ./shots/passed.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:3d48ddf9985514734aa4fda2333feefd0a24afe05e96cecae2830d0b813a9ca1"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:3d48ddf9985514734aa4fda2333feefd0a24afe05e96cecae2830d0b813a9ca1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event addMinute --event addMinute --event start --at 2s --out ./shots/pre-add.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<scratch>/S3-timer-recipe/cells/timer-qa.timer-recipe/frames",
+    "frames": 81,
+    "crops": 1,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "start",
+      "pause",
+      "resume",
+      "reset",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c",
+    "benchValidated": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c",
+    "reviewed": "sha256:3c91d123ffa1fd727ee8f20f4c62179e8ebd1279a1719ae920a7419b3307ac0c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 0,
+    "unopened": [
+      "off.jpg",
+      "sample-video.jpg",
+      "sample-light.jpg",
+      "long-video.jpg",
+      "long-light.jpg",
+      "empty-video.jpg",
+      "empty-light.jpg",
+      "take-strip.jpg",
+      "event-start-strip.jpg",
+      "event-start-10000ms.jpg",
+      "event-pause-strip.jpg",
+      "event-pause-10000ms.jpg",
+      "event-resume-strip.jpg",
+      "event-resume-10000ms.jpg",
+      "event-reset-strip.jpg",
+      "event-reset-10000ms.jpg",
+      "event-removeminute-strip.jpg",
+      "event-removeminute-10000ms.jpg",
+      "event-addminute-strip.jpg",
+      "event-addminute-10000ms.jpg",
+      "update-strip.jpg",
+      "update-01500ms.jpg",
+      "update-f1-strip.jpg",
+      "update-f1-01500ms.jpg",
+      "out-strip.jpg",
+      "take-2-strip.jpg",
+      "take-2-01500ms.jpg",
+      "event-pause-after-start-strip.jpg",
+      "event-pause-after-start-10000ms.jpg",
+      "event-reset-after-start-strip.jpg",
+      "event-reset-after-start-10000ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}
