@@ -191,19 +191,25 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
 
 test('the basic-mistake count stays open while any delivered graphic lacks its singles', () => {
   const runDir = tmp();
-  const cell = (brief, arm) => {
-    const dir = path.join(runDir, 'cells', `${brief}.${arm}`);
+  const ids = setBriefs('short').map((b) => b.id);
+  for (const b of ids) for (const a of ['baseline', 'polished']) {
+    const dir = path.join(runDir, 'cells', `${b}.${a}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, outcome: 'delivered', capture: { frames: 20 }, shape: { ok: true }, validation: { ok: true, errors: [] }, operator: { missing: [] } }));
-  };
-  for (const b of ['short-up-next', 'short-guest-quote']) for (const a of ['baseline', 'polished']) cell(b, a);
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief: b, arm: a, outcome: 'delivered', capture: { frames: 20 }, shape: { ok: true }, validation: { ok: true, errors: [] }, operator: { missing: [] } }));
+  }
   const fp = ladderJudge(ROOT).fingerprint;
+  const exam = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
   const single = (id) => JSON.stringify({ judge: fp, task: 'single', id, brief: id.split('.')[0], answer: { airable: true, basicMistakes: [] } });
-  // Both stages judged on up-next; guest-quote has no singles yet.
-  writeFileSync(path.join(runDir, 'judgements.jsonl'), [1, 2, 3].flatMap(() => [single('short-up-next.baseline'), single('short-up-next.polished')]).join('\n') + '\n');
+  const pair = (b) => JSON.stringify({ judge: exam, task: 'pairwise', id: `${b}.baseline|${b}.polished`, combined: 'tie', orders: [] });
+  // Every pair answered; every graphic has its singles but the new guest quote.
+  const lines = [...ids.map(pair), ...[1, 2, 3].flatMap(() => ids.flatMap((b) => [single(`${b}.baseline`), ...(b === 'short-guest-quote' ? [] : [single(`${b}.polished`)])]))];
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), `${lines.join('\n')}\n`);
   writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify({ phase: 'S3', set: 'short' }));
   const c = compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' });
-  assert.deepEqual(c.singlesMissing, ['short-guest-quote']);
-  assert.equal(c.complete, false, 'missing singles keep the count open');
-  assert.deepEqual(c.newBasicMistakes, []);
+  assert.equal(c.notPaired.length, 0, 'every pair is decided');
+  assert.deepEqual(c.singlesMissing, ['short-guest-quote.polished'], 'named by cell, so the stage to judge is plain');
+  assert.equal(c.complete, false, 'only the missing singles keep the count open');
+  const done = [...lines, ...[1, 2, 3].map(() => single('short-guest-quote.polished'))];
+  writeFileSync(path.join(runDir, 'judgements.jsonl'), `${done.join('\n')}\n`);
+  assert.equal(compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' }).complete, true);
 });
