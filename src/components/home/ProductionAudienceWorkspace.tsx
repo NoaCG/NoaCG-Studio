@@ -32,7 +32,6 @@ import {
   type AudienceRound,
   type AudienceSubmission,
   type AudienceTally,
-  type PresenterPointers,
   type ObservableAudience,
   openRoundOf,
   type RoundTarget,
@@ -993,17 +992,6 @@ export default function ProductionAudienceWorkspace({
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewHost = useRef<HTMLDivElement | null>(null);
   const preview = useRef<JoinSurfaceHandle | null>(null);
-  /** What the presenter's own page is showing (`/join?pv=<slug>`), by submission id. */
-  const [presenter, setPresenter] = useState<PresenterPointers>({ current: null, next: null });
-  /** The same pointers, readable SYNCHRONOUSLY. Two presses in one tick - queue a question as
-   *  Next, then immediately move Now onto another - both composed off the rendered value and
-   *  the second overwrote the first, blanking a slot a presenter was already reading. Same
-   *  hazard, same answer, as GraphicControlPage's read-fresh `patch`. */
-  const presenterRef = useRef<PresenterPointers>({ current: null, next: null });
-  const applyPresenter = (next: PresenterPointers) => {
-    presenterRef.current = next;
-    setPresenter(next);
-  };
 
   // ── QUESTIONS (interaction spec, "Question lifecycle") ─────────────────────────────────────
   // The list is the production's (Show.questions); each question's one result is a round with the
@@ -1201,15 +1189,6 @@ export default function ProductionAudienceWorkspace({
       preview.current?.refresh();
     };
     refresh();
-    // The pointers belong to the PRODUCTION, so an operator who queued a question, went to
-    // Playout and came back must not find both slots empty while a presenter's tablet is still
-    // showing them.
-    void backend.getState().then(
-      (state) => {
-        if (alive) applyPresenter(state.presenter);
-      },
-      () => {},
-    );
     const off = backend.onChange(refresh);
     return () => {
       alive = false;
@@ -1863,28 +1842,6 @@ export default function ProductionAudienceWorkspace({
     } finally {
       endTurn();
     }
-  };
-
-  /**
-   * Point the presenter at a submission, or clear that slot by pressing the same one again.
-   *
-   * The pointers are IDS, so what the presenter reads follows every later edit to the broadcast
-   * version - a copy taken now would go stale in their hand while the operator was still tidying
-   * the wording. Both slots always travel together because 0035 replaces the whole `presenter`
-   * object on write; sending one key would silently blank the other.
-   *
-   * This reaches no rundown and no command log. A presenter holding a question is not the same
-   * event as that question going on air, and the two must stay separable - a producer routinely
-   * queues three questions the show never gets to.
-   */
-  const pointPresenter = (slot: 'current' | 'next', id: string) => {
-    const prev = presenterRef.current;
-    const next: PresenterPointers = { ...prev, [slot]: prev[slot] === id ? null : id };
-    applyPresenter(next);
-    backend.setState({ presenter: next }).catch((err: Error) => {
-      applyPresenter(prev); // springs back rather than lying about what a live tablet shows
-      setNote(`Could not update the presenter view: ${err.message}`);
-    });
   };
 
   /** The operator's Add results press puts the production's join link into a result cue whose
@@ -3056,8 +3013,8 @@ export default function ProductionAudienceWorkspace({
                   <button onClick={() => void answerChanged(row.id, { status: 'rejected' })} data-testid="audience-reject">
                     ✕ Reject
                   </button>
-                  {/* The rest, one press away, each saying what it does. Pointing the presenter at a
-                      message airs nothing; each pointer is a toggle, so the same press clears it. */}
+                  {/* The rest, one press away, each saying what it does. A message reaches the host
+                      page by being taken, so there is no second way to send it there. */}
                   <span className="lib-menu-host">
                     <button
                       aria-haspopup="menu"
@@ -3079,22 +3036,6 @@ export default function ProductionAudienceWorkspace({
                         data-testid="audience-shortlist"
                       >
                         {row.shortlisted ? '★ Off the shortlist' : '★ Shortlist, keep back for later'}
-                      </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.current === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('current', row.id); }}
-                        data-testid="audience-presenter-now"
-                      >
-                        {presenter.current === row.id ? '🎤 Clear Now, for the presenter view' : '🎤 Now, for the presenter view'}
-                      </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.next === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('next', row.id); }}
-                        data-testid="audience-presenter-next"
-                      >
-                        {presenter.next === row.id ? '⇢ Clear Next, for the presenter view' : '⇢ Next, for the presenter view'}
                       </button>
                       {row.usedAt && target && (
                         <button

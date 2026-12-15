@@ -116,6 +116,16 @@
 .pd-live-add .hint { margin: 0; }
 /* Every path or literal quoted in this panel's prose is mono, in one rule. */
 .pd-live-add code, .pd-live-path, .pd-bind-rule code, .pd-explain-body code { font-family: var(--mono); }
+/* THE HOST TAB (home/ProductionHostWorkspace.tsx): the note box, what reaches the host, and the
+   host page in a frame at a tablet's proportions, so the operator sees what the host sees. */
+.pd-host-note { display: grid; gap: 6px; max-width: 620px; margin: 12px 0 18px; }
+.pd-host-note textarea { width: 100%; resize: vertical; }
+.pd-host-note-row { display: flex; align-items: center; gap: 8px; }
+.pd-host-note-row > :first-child { margin-right: auto; }
+.pd-host-graphics ul { margin: 6px 0 18px; padding-left: 18px; }
+.pd-host-graphics h3, .pd-host-preview h3 { font-size: 13px; margin: 0 0 6px; }
+.pd-host-preview a { font-weight: 400; margin-left: 8px; }
+.pd-host-preview iframe { display: block; width: 100%; max-width: 620px; aspect-ratio: 4 / 3; border: 1px solid var(--border); border-radius: 8px; background: #0b0b0d; }
 /* THE DATA KEY block: a credential on a screen other people can see, so it reads as its own
    boxed aside rather than as one more row of the tree. */
 .pd-datakey {
