@@ -314,7 +314,9 @@ export default function LiveDock({
                   {!block.folded &&
                     cues.map((cue) => {
                       const onAir = airs.get(cue.id) ?? false;
-                      return <DockCue key={cue.id} cue={cue} onAir={onAir} takeRefusal={takeRefusal(cue)} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
+                      // A cue that lives in another scene (obs-overlay-default D4) says where.
+                      const home = cue.folderId && cue.folderId !== scene.id ? scenes.find((s) => s.id === cue.folderId)?.name : undefined;
+                      return <DockCue key={cue.id} cue={cue} home={home} onAir={onAir} takeRefusal={takeRefusal(cue)} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
                     })}
                 </div>
               );
@@ -456,6 +458,11 @@ function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: 
       <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
+      {view.others && (
+        <span className="live-dock-dim" data-testid="dock-ready-others">
+          also {view.others.join(', ')}
+        </span>
+      )}
     </div>
   );
 }
@@ -509,7 +516,7 @@ const STATE_WORDS = { sending: 'Sending', refused: 'Refused', unconfirmed: 'Not 
  * action under the pointer whatever the cue does meanwhile; the row's state beside the name. A
  * refusal's whole sentence is in the tooltip and, from the page, in the note line at the foot.
  */
-function DockCue({ cue, onAir, takeRefusal, row, onPress }: { cue: ShowCue; onAir: boolean; takeRefusal: string | null; row: ReturnType<typeof dockRow>; onPress: (cueId: string, action: DockAction) => void }) {
+function DockCue({ cue, home, onAir, takeRefusal, row, onPress }: { cue: ShowCue; home?: string; onAir: boolean; takeRefusal: string | null; row: ReturnType<typeof dockRow>; onPress: (cueId: string, action: DockAction) => void }) {
   const state = row.state === 'idle' ? null : row.state;
   return (
     <div
@@ -520,7 +527,15 @@ function DockCue({ cue, onAir, takeRefusal, row, onPress }: { cue: ShowCue; onAi
       data-state={row.state}
       title={row.note ?? undefined}
     >
-      <span className="live-dock-cue-name" title={takeRefusal ?? cue.label}>{cue.label}</span>
+      <span className="live-dock-cue-name" title={takeRefusal ?? (home ? `${cue.label}, from ${home}` : cue.label)}>
+        {cue.label}
+        {home && (
+          <span className="live-dock-dim" data-testid="dock-cue-home">
+            {' '}
+            ▤ {home}
+          </span>
+        )}
+      </span>
       <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
         {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
       </span>

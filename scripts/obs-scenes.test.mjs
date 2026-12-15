@@ -302,3 +302,26 @@ test('R8: a Presence entry carries the scene report, read back like any other in
   assert.equal(readLiveEntry({ kind: 'output', id: 'o1', scene: { id: 3 } }).scene, undefined);
   assert.equal('scene' in readLiveEntry({ kind: 'output', id: 'o1' }), false);
 });
+
+test('obs-overlay-default AC-5: a cue in two scenes is published in both, each scene link builds it, and leaving one drops it there only', () => {
+  const show = production();
+  const a1 = show.cues.find((c) => c.id === 'a1');
+  a1.alsoIn = ['scB', 'scC', 'nope', 'scA'];
+  const scenes = obsScenesOf(show);
+  for (const id of ['scA', 'scB', 'scC']) assert.ok(scenes.find((s) => s.id === id).graphics.includes('A1'), `${id} names A1`);
+  // One graphic, one key: every link's Take, Out and update of A1 is the one command for it.
+  for (const id of ['scA', 'scB', 'scC']) {
+    const scope = scopePayload(payload(scenes), id);
+    assert.ok(scope.keys.has('A1'));
+    assert.deepEqual(scope.payload.cues.filter((c) => c.graphic === 'A1').map((c) => c.id), ['a1']);
+  }
+  a1.alsoIn = ['scC'];
+  const after = obsScenesOf(show);
+  assert.equal(scopePayload(payload(after), 'scB').keys.has('A1'), false, 'out of Desk: its link drops it');
+  assert.equal(scopePayload(payload(after), 'scC').keys.has('A1'), true);
+  assert.equal(scopePayload(payload(after), 'scA').keys.has('A1'), true, 'its home keeps it');
+  // D8: a home that is no longer a scene ends its further memberships; the switch off ends all.
+  show.folders.find((f) => f.id === a1.folderId).obsScene = false;
+  assert.ok(!obsScenesOf(show).some((s) => s.graphics.includes('A1')));
+  assert.deepEqual(obsScenesOf({ ...production(), obsScenes: false }), []);
+});
