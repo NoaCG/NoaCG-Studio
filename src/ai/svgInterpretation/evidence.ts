@@ -137,7 +137,10 @@ const KIND_OF: Readonly<Record<string, SvgEvidenceLayerKind>> = { t: 'text', i: 
  */
 export function readSvgLayers(root: SVGSVGElement, attr = 'data-noacg-candidate'): SvgLayerReading[] {
   const top: Element = root;
-  const marked = [...root.querySelectorAll(`[${attr}]`)];
+  // A named circle offered only as a vote's ring (`rounds`, marker "r0": SVG_ROUND_PREFIX in
+  // assets/svgImport.ts, not imported here, which takes nothing from the reader at run time) is
+  // not a layer the interpretation offers or validates, so it stays out of the evidence.
+  const marked = [...root.querySelectorAll(`[${attr}]:not([${attr}^="r"])`)];
   const wanted = new Set<Element>(marked);
   for (const el of marked) {
     for (let up = el.parentElement; up && up !== top; up = up.parentElement) {
