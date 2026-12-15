@@ -10,8 +10,8 @@
 //   6. the digests: the record's, the bench's validate of the delivered zip, and the last one the
 //      arm's agent reviewed must be one version
 //   7. the look line (docs/work-specs/harness-ladder/spec.md D1, D6): the frames the record's
-//      review gave a verdict for, against the frames the agent's trace opened; where the run asks
-//      for the forced look, a hand-in without a review is not delivered
+//      review gave a verdict for, against the frames the agent's trace opened; required reviews
+//      need a recorded read for every frame before delivery
 //   8. the ledger entry
 //
 // Nothing here trusts what an arm says about its own graphic; every verdict is measured again.
@@ -180,11 +180,17 @@ export async function runCell({ arm, brief, cellDir, cli, ledger, entry, shape, 
     cell.functional = cell.validation.ok && cell.operator.missing.length === 0 && cell.shape.ok;
     cell.look = framesOpened(record.review ?? null, result.reads ?? readsOf(result.metrics?.steps), result.readsBack ?? readsOf(result.metrics?.steps, { back: true }));
   }
-  // The forced look gates the hand-in (D1): where the run asks for it, a record without a review is
-  // a graphic nobody was made to look at, and it is not delivered.
-  if (entry.requireReview && cell.outcome === 'delivered' && !cell.look?.reviewed) {
-    cell.outcome = 'not-ready';
-    cell.reason = 'handed in without a review (record --review)';
+  // Only the harness sees both the record and the session's frame reads.
+  if (entry.requireReview) {
+    const look = cell.look;
+    const coverage = look?.reviewed ? `Opened ${look.opened} of ${look.reviewed} required frames.` : 'Frame count unavailable.';
+    if (cell.outcome === 'delivered' && !look?.all) {
+      cell.outcome = 'not-ready';
+      cell.reason = look?.reviewed ? coverage : 'handed in without a review (record --review)';
+    }
+    const verdict = cell.outcome === 'not-ready' ? 'NOT READY' : cell.outcome.toUpperCase();
+    const reason = cell.reason === coverage ? ': incomplete frame review' : cell.reason ? `: ${cell.reason}` : '';
+    writeFileSync(path.join(cellDir, 'hand-in.md'), `${coverage}\n\n${verdict}${reason}\n`);
   }
 
   appendEntry(ledger, {
