@@ -268,9 +268,11 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
     const o = cells.find((c) => c.brief === b.id && c.arm === oldStage);
     // Only a graphic handed in as ready is weighed, as the exam weighed them (phase-8.md).
     const captured = (c) => c?.outcome === 'delivered' && Boolean(c?.capture?.frames);
+    // Paused or refused is not finished (`ranIn`): it may still run, so it decides nothing.
+    const finished = (c) => Boolean(c) && !c.refused && !['paused', 'refused'].includes(c.outcome);
     const pair = n && o ? pairs.find((j) => j.id.split('|').sort().join('|') === [n.id, o.id].sort().join('|')) : null;
     // A default needs both stages to have run the brief: a cell not run yet decides nothing.
-    const byDefault = !n || !o || captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
+    const byDefault = !finished(n) || !finished(o) || captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
     const winner = pair ? (pair.combined === n.id ? newStage : pair.combined === o.id ? oldStage : 'tie') : byDefault;
     const notAirable = (cell) => (pair?.orders ?? []).filter((ord) => ord.answer?.airable?.[ord.a === cell?.id ? 'A' : 'B'] === false).length;
     const side = (c) => (c ? { outcome: c.outcome, validatorErrors: c.validation?.errors?.length ?? null, missing: c.operator?.missing ?? [], notAirableReadings: notAirable(c) } : null);
@@ -283,6 +285,8 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
   // A graphic the old stage made clean and the new one did not hand in counts too: a lost graphic.
   const cleanOld = (brief) => os_.find((x) => x.brief === brief && x.judged && !x.defects.length);
   const newBasicMistakes = judgedBoth ? ns.filter((r) => cleanOld(r.brief) && ((r.judged && r.defects.length) || !r.delivered)).map((r) => ({ brief: r.brief, mistakes: r.delivered ? r.defects.map((m) => m.kind) : ['not delivered', ...r.defects.map((m) => m.kind)] })) : null;
+  // Singles not yet given for a delivered graphic of either stage: the mistake count is not final.
+  const singlesMissing = judgedBoth ? [...ns, ...os_].filter((r) => r.delivered && !r.judged).map((r) => r.brief) : [];
   const judged = rows.filter((r) => r.winner);
   const count = (w) => judged.filter((r) => r.winner === w).length;
   const errors = (st) => rows.filter((r) => r[st] && (r[st].validatorErrors || r[st].missing.length)).map((r) => r.brief);
@@ -296,7 +300,8 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
     won: { [newStage]: count(newStage), [oldStage]: count(oldStage), tie: count('tie') },
     // The judge's own preferences, without the briefs decided by default.
     preferredByJudge: { [newStage]: rows.filter((r) => !r.byDefault && r.winner === newStage).length, [oldStage]: rows.filter((r) => !r.byDefault && r.winner === oldStage).length },
-    complete: rows.every((r) => r.winner),
+    complete: rows.every((r) => r.winner) && !singlesMissing.length,
+    singlesMissing: [...new Set(singlesMissing)],
     notPaired: rows.filter((r) => !r.winner).map((r) => r.brief),
     wonByDefault: rows.filter((r) => r.byDefault).map((r) => `${r.brief} (${r.winner})`),
     newBasicMistakes,
@@ -323,6 +328,7 @@ if (isMain) {
     writeFileSync(path.join(runDir, 'compare.json'), `${JSON.stringify(c, null, 2)}\n`);
     console.log(`${c.set}: the judge preferred ${c.newStage} ${c.preferredByJudge[c.newStage]}, ${c.oldStage} ${c.preferredByJudge[c.oldStage]}; with defaults:`);
     console.log(`${c.set}: ${c.complete ? 'complete' : 'INCOMPLETE'}, ${c.judged} of ${c.briefs} decided${c.wonByDefault.length ? ` (by default: ${c.wonByDefault.join(', ')})` : ''}; ${c.newStage} won ${c.won[c.newStage]}, ${c.oldStage} won ${c.won[c.oldStage]}, ties ${c.won.tie}${c.notPaired.length ? `; not decided yet: ${c.notPaired.join(', ')}` : ''}`);
+    if (c.singlesMissing.length) console.log(`  singles not complete for: ${c.singlesMissing.join(', ')}; the mistake count is not final`);
     console.log(`  new basic mistakes (singles, majority reading): ${c.newBasicMistakes === null ? 'no singles for both stages' : c.newBasicMistakes.map((m) => `${m.brief} (${m.mistakes.join(', ')})`).join('; ') || 'none'}`);
     for (const st of [c.newStage, c.oldStage]) console.log(`  ${st}: validator errors or missing actions on ${c.validatorOrMissing[st].join(', ') || 'none'}; a pair reading not airable on ${c.pairNotAirable[st].join(', ') || 'none'}`);
     console.log(path.join(runDir, 'compare.json'));
