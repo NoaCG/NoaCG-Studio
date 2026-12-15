@@ -38,15 +38,25 @@ export default function ProductionHostWorkspace({
     if (!show.hostPage) setShows(setShowHostPage(show.id));
   }, [show.id, show.hostPage, setShows]);
 
+  // What the host page holds now: read once on opening (an empty patch is the read), so Clear works
+  // on a note sent from an earlier visit.
+  useEffect(() => {
+    if (!live || !slug) return;
+    let alive = true;
+    hostSet(slug, {}).then(
+      (state) => alive && setSent((now) => now ?? state.note),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [live, slug]);
+
   useEffect(() => {
     if (!live || !slug) return;
     let alive = true;
     hostSet(slug, { graphics: JSON.parse(listKey) }).then(
-      (state) => {
-        if (!alive) return;
-        setSent(state.note);
-        setError(null);
-      },
+      () => alive && setError(null),
       (err: Error) => alive && setError(`The host page was not updated: ${err.message}`),
     );
     return () => {
@@ -54,7 +64,8 @@ export default function ProductionHostWorkspace({
     };
   }, [live, slug, listKey]);
 
-  const over = draft.length > HOST_NOTE_MAX;
+  // Counted as the server counts it: the text sent, in characters.
+  const over = [...draft.trim()].length > HOST_NOTE_MAX;
   const send = async (note: string) => {
     if (!slug) return;
     setBusy(true);

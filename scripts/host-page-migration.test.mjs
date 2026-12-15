@@ -71,13 +71,11 @@ test('nothing a running client calls changes: the old presenter read and the sta
   assert.equal(/function public\.(audience_presenter_by_slug|audience_set_join|audience_join_by_slug)\(/i.test(code), false);
 });
 
-test('it is additive, and applied before the derived live surface reached host_set', () => {
+test('it is a live-path add: new names only, which db:push applies unattended', () => {
+  // The Host tab, part of the production page, calls host_set, so the derived live surface
+  // (scripts/live-surface.mjs) counts the file, and its header declares the kind.
   const classified = classifyMigration('0150', 'host_page', sql);
-  // When it landed, nothing a live client called changed, so it applied with the landing. The
-  // Host tab, part of the production page, calls host_set from the change after it, so the
-  // derived surface (scripts/live-surface.mjs) now counts the file; its only finding is the
-  // header kind that record postdates. Any other finding is a real one.
-  const other = classified.findings.flatMap((f) => f.reasons).filter((r) => r.id !== 'live-path-kind');
-  assert.deepEqual(other, [], JSON.stringify(classified.findings));
-  assert.deepEqual([...new Set(classified.livePath.statements.flatMap((x) => x.names))], ['host_set']);
+  assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
+  assert.equal(classified.livePath.kind, 'add');
+  assert.equal(classified.liveTail, null);
 });

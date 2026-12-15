@@ -80,6 +80,7 @@ test('a published quiz runs the sealed sequence on the real output renderer, and
     return { presenter: s?.presenterSlug ?? null, join: s?.joinSlug ?? null };
   }, showName);
   expect(slugs.presenter).toBeTruthy();
+  expect(slugs.join).toBeTruthy();
   const hostPage = await context.newPage();
   await hostPage.goto(`/join?pv=${encodeURIComponent(slugs.presenter!)}`);
   await expect(hostPage.locator('#join')).toContainText('Nothing on air for you yet.', { timeout: 20_000 });
@@ -122,12 +123,14 @@ test('a published quiz runs the sealed sequence on the real output renderer, and
     const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
     const sb = await getSupabase();
     const { data, error } = await sb!.rpc('audience_join_by_slug', { p_join_slug: join, p_device: 'host-page-check' });
-    return JSON.stringify({ data, error });
+    return { error: error?.message ?? null, rows: Array.isArray(data) ? data.length : -1, text: JSON.stringify(data) };
   }, slugs.join);
-  expect(joinRead).toContain('"data"');
-  expect(joinRead).not.toContain('"host"');
-  expect(joinRead).not.toContain(option);
-  expect(joinRead).not.toContain('Red Planet');
+  expect(joinRead.error).toBeNull();
+  expect(joinRead.rows).toBe(1);
+  const joinText = joinRead.text;
+  expect(joinText).not.toContain('"host"');
+  expect(joinText).not.toContain(option);
+  expect(joinText).not.toContain('Red Planet');
 
   // The hidden pick: B as data (segmented under the editor's Advanced + live Update), sealed
   // without showing it.
