@@ -20,6 +20,7 @@ import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { definePollVariant } from './shared';
+import { ratingAverage } from '../../model/questions';
 import { BAR_GROW, BAR_STAGGER } from './pollMotion';
 
 export type ResultLayout = 'across' | 'up' | 'donut';
@@ -52,7 +53,6 @@ const RATING_SAMPLE = {
   options: '1 · Poor | 120\n2 | 340\n3 | 1210\n4 | 2480\n5 · Great | 1930',
   footnote: '6,080 votes · voting closed',
   cue: 'RATE NOW',
-  average: '3.9',
   averageLabel: 'Average',
 };
 
@@ -231,13 +231,23 @@ if (document.readyState === 'loading') {
 
 // ── Markup ──────────────────────────────────────────────────────────────────────────────────
 
+/** A rating board's sample average, from its sample Options lines ("1 · Poor | 120"), so an
+ *  edited sample never shows an average its counts do not make. */
+function sampleAverage(options: string): string {
+  const rows = options.split('\n').map((line) => {
+    const at = line.lastIndexOf('|');
+    return at < 0 ? { label: line.trim(), count: 0 } : { label: line.slice(0, at).trim(), count: Number(line.slice(at + 1).trim()) || 0 };
+  });
+  return ratingAverage(rows.map((r) => r.label), rows.map((r) => r.count));
+}
+
 function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample: string }[], rating = false): string {
   const sample = rating ? RATING_SAMPLE : SAMPLE;
   // The average comes first in the markup so an empty one (no votes yet) also hides its word:
   // \`.poll-avg-value:empty ~ .poll-avg-label\`. The row order puts the word first on screen.
   const average = rating ? `
         <!-- The average: a rating's one figure, filled by result staging (field Average). -->
-        <div class="poll-avg"><span id="f5" class="poll-avg-value">${RATING_SAMPLE.average}</span><span id="f6" class="poll-avg-label">${RATING_SAMPLE.averageLabel}</span></div>` : '';
+        <div class="poll-avg"><span id="f5" class="poll-avg-value">${sampleAverage(lines[1]?.sample || RATING_SAMPLE.options)}</span><span id="f6" class="poll-avg-label">${RATING_SAMPLE.averageLabel}</span></div>` : '';
   const donut = layout === 'donut' ? `
         <!-- The ring: painted from the options' shares by pollDonutPaint(). -->
         <div class="poll-donut" aria-hidden="true"></div>` : '';
@@ -601,8 +611,10 @@ function ratingCss(placement: ResultPlacement): string {
   const value = placement === 'full' ? 64 : 40;
   const word = placement === 'full' ? 22 : 20;
   const end = placement === 'full' ? 24 : 20;
-  return `/* The average: the scale's one figure, its word before it. Empty (no votes yet), both go. */
+  return `/* The average: the scale's one figure, its word before it. Hidden while voting is open, like the
+   figures, and faded in by the Result step. Empty (no votes yet), both go. */
 .poll-avg {
+  opacity: 0;
   display: flex;
   align-items: baseline;
   gap: calc(14px * var(--scale));
@@ -685,8 +697,9 @@ ${rating ? RATING_ROW_JS : ROW_JS[layout]}`,
       // The average and its word (D2, D5): staging fills Average by title.
       ...(rating
         ? {
+            revealOnResult: ['.poll-avg'],
             extraFields: [
-              { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: RATING_SAMPLE.average },
+              { field: 'f5', ftype: 'textfield' as const, title: 'Average', value: sampleAverage(o.lines[1]?.sample || RATING_SAMPLE.options) },
               { field: 'f6', ftype: 'textfield' as const, title: 'Average label', value: RATING_SAMPLE.averageLabel },
             ],
           }

@@ -60,7 +60,8 @@ const LABEL_JOIN = ' · ';
 export function ratingOptions(scale: number, low = '', high = ''): string[] {
   const n = clampScale(scale);
   return Array.from({ length: n }, (_, i) => {
-    const label = i === 0 ? low.trim() : i === n - 1 ? high.trim() : '';
+    // Cleaned as stored, so a preview of the draft shows what phones will get.
+    const label = i === 0 ? cleanLabel(low) : i === n - 1 ? cleanLabel(high) : '';
     return label ? `${i + 1}${LABEL_JOIN}${label}` : String(i + 1);
   });
 }
