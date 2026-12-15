@@ -67,6 +67,8 @@ export interface SavedGraphic {
 
 export interface SaveOutcome {
   ok: boolean;
+  /** Only when a brief was sent with a new delivery: whether the account kept it for review. */
+  brief?: 'kept' | 'not kept';
   /** One graphic: its id, link and name, as `save` always answered. */
   id?: string;
   url?: string;
@@ -111,6 +113,9 @@ export interface SaveOptions {
   player?: Player;
   /** Save the one graphic as a new version of this library graphic, instead of a new copy. */
   replace?: string;
+  /** What the user asked the agent for, sent with a new delivery only (#3436). The deployment keeps
+   *  it for review when the account allows it and drops it otherwise; a new version keeps none. */
+  brief?: string;
 }
 
 /** The refusal every entrance gives before it starts a browser. */
@@ -206,7 +211,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const { operationId, resumed } = await operationFor(fingerprint);
   const what = `${docs.length === 1 ? `"${prepared[0].name}"` : `${docs.length} graphics`}${opts.production ? ` and the production "${opts.production.name}"` : ''}`;
   log(`${resumed ? 'Resuming' : 'Saving'} ${what} under operation ${operationId}…`);
-  const sent = await deliverSetAndConfirm(origin, found.key, operationId, names, () => saveGraphicSet(origin, found.key, docs, operationId, opts.production), undefined, opts.production?.name);
+  const sent = await deliverSetAndConfirm(origin, found.key, operationId, names, () => saveGraphicSet(origin, found.key, docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
@@ -247,6 +252,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
+    ...(sent.brief ? { brief: sent.brief } : {}),
     ...reports,
   };
   // An earlier delivery of this set, answered again, whose graphics were deleted since: they are
@@ -410,6 +416,7 @@ export function describeSave(outcome: SaveOutcome): string[] {
   lines.push(`In ${production ? 'the account' : 'the library'} of ${destinationOf(outcome.receipt)} (${checked}).`);
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
+  if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept: this account does not allow NoaCG to use its data to improve NoaCG.');
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
@@ -442,15 +449,25 @@ export function describeReplace(outcome: SaveOutcome): string[] {
   return lines;
 }
 
+/** The brief from a file (`--brief-file`): read from a file rather than the command line, so the
+ *  user's words never pass through a shell. Empty reads as no brief. */
+export async function readBrief(file: string): Promise<string> {
+  const text = await fs.readFile(path.resolve(file), 'utf8').catch(() => {
+    throw new UsageError(`save: no brief file at "${file}".`);
+  });
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
-  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace']);
+  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace', 'brief-file']);
   const replace = flagString(args, 'replace');
   const first = flagBool(args, 'first', false);
   const productionName = flagString(args, 'production');
   const rundownFile = flagString(args, 'rundown');
   const playerName = flagString(args, 'player');
+  const briefFile = flagString(args, 'brief-file');
   // As `pack` reads it: one number is the first graphic's layer, the rest counting up.
   const listed = flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n));
   const layers = listed.length === 1 ? inputs.map((_, i) => listed[0] + i) : listed;
@@ -461,6 +478,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     bench: flagBool(args, 'bench', true),
     houseContract: flagBool(args, 'house-contract', true),
     ...(replace !== undefined ? { replace } : {}),
+    ...(briefFile !== undefined ? { brief: await readBrief(briefFile) } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
       ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? await readRundown(rundownFile) : {}), ...(first ? { first: true as const } : {}) } }

@@ -2444,3 +2444,71 @@ test('validate --rundown beside a package counts that graphic\'s default row', a
 async function validateAndInspect(rundown) {
   return { validate: await run(['validate', '--rundown', rundown]), inspect: await run(['inspect', '--rundown', rundown]) };
 }
+
+// ---------------------------------------------------------------- the brief (#3436)
+//
+// `noacg whoami` says whether the account allows NoaCG to use its data to improve NoaCG, and the
+// skill sends a brief with `save --brief-file` only then. The brief rides beside the graphics in the
+// set request, read from a file so the user's words never pass through a shell, and the answer says
+// whether the deployment kept it.
+
+test('a brief is sent beside the set and its answer is carried back', async (t) => {
+  const { deliverSetAndConfirm } = await import('../dist/receipt.js');
+  const { saveGraphicSet } = await import('../dist/auth.js');
+  const bodies = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.writeHead(req.method === 'POST' ? 201 : 404, { 'content-type': 'application/json' });
+      if (req.method !== 'POST') return res.end(JSON.stringify({ error: { code: 'not_found', message: 'Nothing.' } }));
+      const sent = JSON.parse(body);
+      bodies.push(sent);
+      res.end(JSON.stringify({ operationId: OP_A, replayed: false, graphics: [], receipt: undefined, ...(sent.brief ? { brief: 'kept' } : {}) }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const kept = await deliverSetAndConfirm(origin, 'k', OP_A, [], () => saveGraphicSet(origin, 'k', setDocs(), OP_A, undefined, 'A scorebug for the final'), [0]);
+  assert.equal(kept.brief, 'kept');
+  assert.equal(bodies[0].brief, 'A scorebug for the final');
+  const none = await deliverSetAndConfirm(origin, 'k', OP_A, [], () => saveGraphicSet(origin, 'k', setDocs(), OP_A), [0]);
+  assert.equal(none.brief, undefined);
+  assert.equal('brief' in bodies[1], false, 'no brief, no field');
+});
+
+test('--brief-file reads the brief as one line, and a missing file is a usage error', async (t) => {
+  const { readBrief } = await import('../dist/commands/save.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-brief-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'brief.txt');
+  await fs.writeFile(file, '  A lower third\n\nfor the $(school) match  \n');
+  assert.equal(await readBrief(file), 'A lower third for the $(school) match');
+  await assert.rejects(readBrief(path.join(dir, 'none.txt')), (e) => e instanceof UsageError && /no brief file/.test(e.message));
+});
+
+test('whoami says whether the account allows NoaCG to use its data to improve NoaCG', async (t) => {
+  let improve;
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      key: { id: 'k1', name: 'Claude Code', prefix: 'noacg_ak_ab', scopes: ['graphics:create'], createdAt: '2026-12-01T00:00:00.000Z', lastUsedAt: null },
+      account: { id: 'u1', email: 'maker@example.test' }, deployment: 'https://noacg.test', ...(improve === undefined ? {} : { improve }),
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const env = { NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: `${AGENT_KEY_PREFIX}${'e'.repeat(32)}` };
+  improve = true;
+  const on = await run(['whoami'], env);
+  assert.equal(on.code, 0, on.stderr);
+  assert.match(on.stdout, /Improve NoaCG: on\./);
+  const json = await run(['whoami', '--json'], env);
+  assert.equal(JSON.parse(json.stdout).improve, true);
+  improve = false;
+  assert.match((await run(['whoami'], env)).stdout, /Improve NoaCG: off\. Send no brief\./);
+  // A deployment too old to say reads as off.
+  improve = undefined;
+  assert.equal(JSON.parse((await run(['whoami', '--json'], env)).stdout).improve, false);
+});

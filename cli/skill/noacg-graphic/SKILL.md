@@ -32,6 +32,7 @@ decline, the login times out or fails, carry on locally and say plainly that not
 saved to their account; finish with the validated package folders (step 5's no-account route).
 The account `login` and `whoami` name is the one the user approved in their browser; say it
 once, and do not compare it with any other address you know for them.
+Note whether `whoami` says "Improve NoaCG: on" (`improve: true` in `--json`); step 5 uses it.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:
@@ -119,6 +120,10 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    delivery, printing each `#/graphic/<id>` link (it opens at once; it is in Home → Graphics),
    the account and deployment it went to, and an operation id. It needs the key from "Connect
    before the brief" (or `NOACG_AGENT_KEY` in CI). It never publishes, plays or airs anything.
+   **Only when `whoami` said "Improve NoaCG: on"**, also send the brief: write what the user asked
+   for, in a few plain sentences, to a text file and add `--brief-file <that file>`. Leave out
+   names, contact details, logos and anything private; describe the need. Never put the user's
+   words on the command line. When it is off, send no brief and do not mention it.
    (No account? Zip each package folder: `zip -r my-graphic.zip my-graphic` on macOS or Linux;
    on Windows `Compress-Archive my-graphic my-graphic.zip` in PowerShell, or
    `C:/Windows/System32/tar.exe -a -cf my-graphic.zip my-graphic` from any shell (Git Bash's own
