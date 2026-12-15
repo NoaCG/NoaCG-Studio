@@ -1,169 +1,145 @@
-# orchestrator - run a wave of autonomous work
+# orchestrator - land work within the owner's window
 
-Shared procedure: `/orchestrator` (alias `/o`) in Claude Code, `$orchestrator` (alias `$o`) in
-Codex; translate `/check` and `/queue-merge` the same way. Input: the owner's prompt and window.
-**A wave runs in Claude Code cloud**: the coordinator and every row are cloud sessions, each row
-on a whole machine of its own (`docs/work-specs/cloud-orchestrator/spec.md`). The owner starts it
-from the Claude app, or a scheduled cloud task overnight; Codex and laptop: "Local waves" (step 3).
+Claude Code uses `/orchestrator` or `/o`, Codex `$orchestrator` or `$o` (also translate `/check`
+and `/queue-merge`). Coordinate, unblock and report. Only rows edit product code, build and land.
 
 ## Boundaries
 
-- **One orchestrator at a time.** Opening a wave (step 1) refuses while another wave has no report.
-- **Only the merge queue writes `main`.** Rows land themselves with `/queue-merge`. You never merge
-  or push, and the command guard refuses a push to `main`.
-- **A gate lands alone.** A row that adds or tightens a build gate runs with no other row beside
-  it, so no sibling meets a gate its prompt never saw.
-- **24 hours is the ceiling** of any unattended wave; opening a wave refuses a longer window.
-- **GitHub's runners are the shared limit, not memory.** At most four rows are in flight
-  (launched, neither landed nor given up), and none launches while Actions runs wait for a runner
-  (`gh api 'repos/NoaCG/NoaCG-Studio/actions/runs?status=queued'`), unless the oldest waited 15 minutes.
-- **Never touch another session's worktree.** Plan around open pull requests and, locally,
-  `node scripts/worktree-activity.mjs`: never open, change, clean or adopt another session's work.
-- **One browser-driving job per machine.** Rows run e2e and screenshots through the job queue
-  (`npm run queue`), never a shared browser pane.
-- **`docs/private/` stays private.** Plan with it and archive the wave file there; never copy it
-  or cite a date from it in a prompt, PR, commit, issue or report.
-- **In the cloud `gh` refuses GraphQL.** Read GitHub through `gh api` REST, as the commands here do.
-
-You plan, launch, read results and report; you never edit product code, build or merge.
+- **One orchestrator at a time.** Check the private archive and local store before launch.
+- **Only the merge queue writes `main`.** Rows land themselves through `/queue-merge`.
+- **A gate lands alone.** Drain all rows before adding or tightening a build gate.
+- **24 hours is the ceiling** for unattended work. Never extend the window on restart.
+- **At most three rows in flight.** Count from launch through merge or explicit abandonment,
+  including idle workers with open PRs, repairs and uncertain launches. Recount before each start.
+  Wait for free runners (`gh api 'repos/NoaCG/NoaCG-Studio/actions/runs?status=queued'`)
+  unless the oldest run has waited 15 minutes.
+- **Never touch another session's worktree.** Check open PRs and locally
+  `node scripts/worktree-activity.mjs`. Leave active work alone.
+- **One browser-driving job per machine.** Use `npm run queue` for e2e and screenshots.
+- **`docs/private/` stays private.** Keep its contents and dates out of briefs, public work and reports.
+- **Ask first** for any bench or test round running agent sessions and any Fable use, judges
+  included. Get explicit approval for the model and fixed run count including retries. Allocate
+  each row's share in the log before launch. Default to the cheaper suitable model (Claude Opus,
+  high effort for hard calls). Skip unapproved work even unattended. Normal targeted checks run.
 
 ## 1. Start
 
-- **The window** is what the prompt names, in Helsinki time with its offset
-  (`2026-10-09T06:00:00+03:00`). Unstated: ask if the owner is here, else run to the next 06:00.
-- **Open the wave.** Get `docs/private` current (cloud: `cloud-delegate.md`, Private context);
-  a `runs/waves/` file of another date or kind with no `## Report` and an open
-  window is another wave: stop and tell the owner. `node scripts/wave-plan-store.mjs --open <date> <day|night> --until <iso>`
-  refuses a window over 24 hours and prints the wave file (prompt, work list, a line per launch and
-  result, report). Copy it to `docs/private/runs/waves/<date>-<kind>-wave-plan.md`, commit and
-  push, again with the report. After a restart, open the same date and kind again.
-- **Read once**: the prompt; `docs/GOALS.md` headings and the `## Outcomes` rank line; the newest
-  report in `docs/private/runs/waves/`; open pull requests (`gh api --paginate 'repos/NoaCG/NoaCG-Studio/pulls?per_page=100'`).
-  Read code only to settle a planning question; each row does its own research.
-- **Asking**: while the owner is here, ask him straight away, one question at a time with your
-  recommendation, and only for a choice that changes behaviour. Otherwise decide, record it in the
-  pull request and the wave file, and go on. An unattended wave asks nothing. Only a reserved
-  decision a row stopped on (`verify.md` step 5) goes to him at once, with a phone notification.
+- Use Helsinki time with offset. If no end was given, ask when present, else use next 06:00.
+- Sync `docs/private` separately (`cloud-delegate.md`, Private context). Stop if unavailable or
+  another wave is open (no `## Report` and an unexpired or unknown end). Run
+  `node scripts/wave-plan-store.mjs --open <date> <day|night> --until <iso>`.
+  Use the printed file for the prompt, work list and progress. Copy it to
+  `docs/private/runs/waves/<date>-<kind>-wave-plan.md`. Commit and push only that path from the
+  private repo before launching, after each batch of changes and at report. If the push races,
+  sync and recheck ownership first. Resume only your own wave. Restore its log before reopening
+  with the same date, kind and end. Reconcile worker IDs, branches and PRs before resuming.
+- Read once: prompt, `docs/GOALS.md` headings and Outcomes rank, last report and retro, and
+  `gh api --paginate 'repos/NoaCG/NoaCG-Studio/pulls?per_page=100'`. Leave code research to rows.
+- **The owner's intent binds, his wording does not**. Preserve explicit choices, explain departures.
+  Ask one plain question with a recommendation only for a choice that changes the outcome.
+  An unattended wave asks nothing. Decide reversible defaults and record them in the PR and log.
+  Track unresolved steps in the wave file. For reserved decisions stop only that part and notify
+  the owner at once per `verify.md` step 5.
 
 ## 2. The work list
 
-Most important first, written in the wave file before the first launch:
+1. Record weekly answers where they belong, then follow the prompt in order.
+2. Take P1, P2, P3 in turn, by GOALS rank with `requested` first. Count distinct open P1 to P3
+   issues at start and end (`gh api --paginate 'repos/NoaCG/NoaCG-Studio/issues?per_page=100'`,
+   filter labels and exclude PRs). Skip speculative, later, owner-blocked and claimed work.
 
-1. Everything the prompt asks for, in its order. Answers it carries from the owner's weekly session
-   are recorded where they belong first.
-2. Then the backlog, GitHub Issues: `P1`, then `P2`, then `P3`, within a priority by GOALS rank with
-   `requested` first (`gh api --paginate 'repos/NoaCG/NoaCG-Studio/issues?labels=P1&per_page=100'`, minus PRs).
-   Skip an issue that waits on the owner (`needs decision`, a decision, money, an account, his own
-   check), one labelled `later` or speculative, and one whose files an open pull request holds.
-
-**Solve at least as many problems as the wave creates**, so the open list does not grow. A few
-issues fixed well make a good wave; there is no target and no rush. Count the open `P1`-`P3` issues
-at the wave's start and end; before building, one row checks them against current `main`. An issue
-verified fixed (its covering check passed; a visible change seen in a screenshot, described in the
-PR, never committed), or found already fixed, obsolete or a duplicate, is closed by the agent with
-a short note of what it checked, without the owner's review; he reopens it if the problem returns.
-Never close one that is not really solved, nor rush a fix to shorten the list.
-
-An item too big for one session, or a new major outcome, is planned first: a planning subagent
-(Opus, effort `high`) writes a compact spec (`docs/work-specs/README.md`) with
-acceptance criteria and steps that each land on their own, and Opus rows build them, commenting on
-the issue with what is done and what is left; it closes when every criterion is verified. Two items
-on the same file or user flow are one row, or run in turn; so are two rows that each need a new
-migration number, e2e spec or `package.json` change, unless the prompt assigns the numbers. **The
-owner's intent binds, his wording does not**: serve what he wanted, keep the detail where he made it
-the point (a taste ruling, a figure he gave), and report a difference rather than asking about it.
+Have one row check candidates against current main first. Close duplicates, obsolete or already
+fixed issues with evidence. Aim to solve at least as many as you open. Never rush a closure.
+Recheck claims before launch. Give an abandoned PR a row only after confirming no live owner.
+For major work, plan first with a strong reasoning subagent (Claude Opus high) per
+`docs/work-specs/README.md`. Land independent steps, comment progress and close only after all
+criteria pass. Pick the highest ready work that fits, reserving files, flows and dependencies.
+Batch small fixes sharing one cause and verification in one PR. Otherwise serialize overlaps,
+including shared spec notes, new e2e specs, `package.json` and migration numbers.
 
 ## 3. Launch
 
-Each row is a cloud session: find `create_session` by bare name with ToolSearch (its prefix varies), with
-`source_url=https://github.com/NoaCG/NoaCG-Studio`, `source_revision=<full origin/main SHA>`,
-`environment_id=env_017nuiDZBW9smUNLdWVQK8cf`, `outcome_branch=<BRANCH>` and the row prompt.
-Branches are `claude/<letter>-<name>`, letters A, B, C never repeating in a wave. Log each launch in
-the wave file: letter, branch, session ID, goal, time.
-**Local waves** (Codex, or the laptop): rows are background subagents in their own worktrees on
-`<tool>/<letter>-<name>` (Claude Code's Agent tool with the row's agent; Codex through
-`cloud-delegate.md`), sized by `npm run jobs`'s `Schedule:` line and `node scripts/worktree-activity.mjs`.
+Follow `cloud-delegate.md` for placement, receipts and recovery. Prefer qualified separate cloud
+machines for heavy checks. Keep device and private-local work local. Arm the check-in in step 4
+before unattended launch. Log letter (never reuse), nonce, goal, time, branch and full source SHA
+before submission, then worker ID on receipt. Reconcile unknown delivery before any retry.
 
-The prompt, about fifteen lines:
+**Claude Code** defaults to cloud (app or scheduled task). ToolSearch for `create_session` by bare name.
+Use `source_url=https://github.com/NoaCG/NoaCG-Studio`, `source_revision=<full origin/main SHA>`,
+`environment_id=env_017nuiDZBW9smUNLdWVQK8cf`, `outcome_branch=<BRANCH>` and the prompt below.
+**Local waves** use background agents in separate worktrees, within `npm run jobs`'s Schedule.
+Claude uses Agent with `wave-row`, `wave-row-deciding` for one hard call or `wave-row-mechanical`
+for a recipe. Codex follows `.agents/skills/orchestrator/SKILL.md`.
 
-```
-ROW <L> - <three-word name>      BRANCH claude/<l>-<name>
-ROLE    act as .claude/agents/<wave-row | -deciding (one costly call) | -mechanical (a recipe)>.md
-GOAL    <what is true when it is done, observable>
-WHY     <the owner's words or the GOALS outcome it serves; the issue, if any>
-ACCEPT  <the checks or the before and after that show it>
-READ    <pointers; line ranges for big files>
-TOUCHES <forecast; mark a file the row creates (new)>; <row X> owns <Y> in this wave
-<the row brief below, as it stands>
-```
-
-The row brief:
+Send only the relevant precautions with this self-contained brief:
 
 ```
-You own this row like a session of your own: research or reproduce first, decide the design, build,
-verify, land. Decide design defaults yourself and say what and why in the PR. Ask nobody; if a real
-owner decision blocks part of it, finish the rest and say so.
-Work on <BRANCH>: if your checkout is on another branch, run `git fetch origin main &&
-git checkout -B <BRANCH> origin/main` before your first commit.
-Unless the row is Ordinary, plan first and have the plan reviewed once, as your agent file says.
-Verify here before the first push (verify.md): changed gates, lint, types, affected browser specs
-through the job queue, the build when at risk, so the PR's first CI run passes. CI stays
-authoritative. Look at before and after screenshots yourself; never commit them.
-A row that fixes an issue puts `Closes #<n>` on its own line in a commit message and says in the PR
-what it checked. Left over: fix a follow-up yourself only when it is small and in the area you are
-already changing; anything else becomes a GitHub issue (`gh api repos/NoaCG/NoaCG-Studio/issues
--f title=.. -f body=.. -f 'labels[]=P2'`: a priority, an area label, why it matters). Nothing speculative. No handoff file, no new doc unless it is the goal.
-Then /check and /queue-merge. The coordinator owns the landing's repairs and a step your permission
-check refuses (name it: a status, auto-merge, an issue close). Once the PR is queued, end with what
-is left, each with its issue. Never merge or push main, never touch another worktree; leave nothing running.
+ROW <letter> BRANCH <claude|codex>/<letter>-<name> BASE <SHA> END <time with offset>
+ROLE <follow .claude/agents/<role>.md or Codex worker> WORKTREE <owned path> ID <unique nonce>
+GOAL <observable result> WHY <issue and outcome> ACCEPT <checks per issue>
+READ <pointers> TOUCHES <files including new ones, sibling reservations and prerequisites>
+In your clean worktree fetch and switch to your new branch at BASE if needed. Verify path,
+branch and SHA before editing. Never reset existing work. Reproduce or research first.
+Unless Ordinary, plan and get one fresh review before building. Challenge Risky rules first.
+Decide defaults and explain in PR. Return reserved decisions to me. No bench, agent test round
+or Fable without explicit model and run allowance. Stay within this assignment.
+Verify before pushing per verify.md. Inspect visible changes before and after, describe in PR,
+never commit screenshots. Put Closes #<n> on its own commit line per fully solved issue only.
+Fix small related leftovers. File other concrete gaps as issues with why, priority and area.
+No handoff file or extra docs. Then /check and /queue-merge. Send me PR, head, evidence and
+any refused step immediately. Wait for my repair acknowledgement before ending. Return remaining
+issues. Never merge or push main, touch another worktree or leave jobs running.
 ```
+
+- Database change: separate PRs, migration and tests first. Just before opening, fetch main and
+  check numbers against it and open PRs. Renumber only your unapplied file and recheck. Fix new advisor
+  findings or explain intentional ones in `supabase/advisor-baseline.json`. Base the client PR on
+  the landed change and keep it safe if production apply is held.
+- Shared per-IP limits: give independent e2e clients distinct test addresses. Keep limits intact.
 
 ## 4. While rows run
 
-As a row's PR opens: acknowledge repair ownership (`queue-merge.md`), `subscribe_pr_activity`, finish any step the row was refused.
-Keep one `send_later` wake armed: 10 minutes after a launch, then 30 ahead, never past the window.
-Act when a pull request event arrives or the wake fires, and at no other time:
+- Claude cloud uses `subscribe_pr_activity`, `get_session` and one `send_later` wake at 10 minutes
+  after launch, then every 30 minutes within the window. React to events and use the timer for
+  missed results and base conflicts. Without a proven wake stay active through post-land results.
+- As each PR opens, acknowledge repair ownership in the single hidden comment per `queue-merge.md`.
+  Confirm to the row that you alone own repairs. Finish refused steps on the reviewed head only.
+  If a status write is refused, follow the `cloud-queue-merge.yml` fallback on main. Use `gh api` REST
+  (Claude cloud refuses GraphQL). Check changed rows on events, all outstanding rows on timer.
+  Read PR by branch (`pulls?head=NoaCG:<branch>&state=all`), checks, reviews and queue progress.
+  Append one line per change with time, ID, PR, head, result and remaining issues.
+- On red or review feedback, confirm findings and read each new failed log in full. Group failures
+  on the same head for one repair push. Send the head, findings and logs to the original worker
+  (Claude cloud `send_message`) and confirm reply.
+  If unavailable, send the brief and findings to a replacement on that branch only after the
+  original has stopped. Follow queue-merge for retries, one failed-jobs rerun where allowed,
+  and quarantine. Report after two failed repairs. Leave other sessions' PRs alone.
+- At twice the median row time (default 60 minutes), request a checkpoint. Report missing PRs
+  and stalls. Unblock progress or park blocked work with evidence. Never kill a slow worker.
+  At each free slot launch the next ready row only if median plus 30 minutes to land fits.
+- At start, midpoint and end log available usage and approved runs used by model. At midpoint
+  tell the owner what landed, spend or unknown, and remaining allowance. At a cap or stop order,
+  halt new work, relay the limit to every row, confirm receipt and preserve repair ownership.
 
-- Read each row: `get_session`, and its pull request with checks and mergeability
-  (`gh api 'repos/NoaCG/NoaCG-Studio/pulls?head=NoaCG:<branch>&state=all'`). Log one line per
-  result: the PR, what it did, what it left as issues.
-- If the window still fits another row (the median row time so far, or 60 minutes before there is
-  one, plus 30 minutes to land) and the limits above allow, launch the next item. Never rush or cut
-  a row short to fit one more: one finished, well-verified row beats two hurried ones.
-- A red PR or failed landing: read the whole failed job log and `send_message` it to the idle row
-  where you have that tool; otherwise launch a repair session on the row's branch with the log and
-  its prompt. After two failed repairs, report it. Another session's failed PR is its own; if no
-  live session holds it, give it a row.
-- Report, never stop, a row past twice the median; report a row that ended without a PR.
-
-End each turn with one line on what runs, never a promise to wait.
+End each turn with one line on what runs.
 
 ## 5. End
 
-Stop launching when the next row would not land inside the window. When no row is running, wait
-for the wave's pull requests to merge or fail, confirm `main`'s CI is green after the last landing,
-and look at the changed public surfaces on production. Then write the report into the wave file
-under `## Report`, archive it (step 1), and send it to the owner as your final message. A row still
-running at the window's end keeps running; the report says so. Delete the wake.
+Stop launching in time. Confirm each merge SHA's CI and post-land results per `queue-merge.md`
+and check changed public surfaces on production. At expiry report still-running rows and their
+repair owners and start nothing else. At finish or expiry cancel only this wave's wake.
+Archive `## Report` (step 1) and send it in plain words, at most 25 lines plus the prompt:
 
-**The report**, at most 25 lines and its prompt, in plain words for a non-technical reader:
-
-1. **Needs you**, first, each with the exact step, or "nothing".
-2. **Issues**: opened and closed in the wave, and open at its start and end; why each new one waits.
-3. **Shipped**: one line per pull request, what changed for a user and how it was verified.
-4. **Not done or not checked**: one line each, with its issue.
-5. **Retro**: at most three findings and what was done about each.
-6. **The prompt**, last: one code block a fresh session uses to walk him through 1 and 4, linked.
+1. **Needs you** with exact steps or "nothing".
+2. **Issues** opened, closed, open before and after, and why new ones wait.
+3. **Shipped** with linked PRs, user effect and verification. Group related landings to fit.
+4. **Unfinished or unchecked** with issue links.
+5. **Retro** with at most three findings and actions.
+6. **Prompt** in one code block for a fresh session to walk through 1 and 4 with links.
 
 ## 6. The retro: improve without growing
 
-Look at what cost time or attention in this wave: waits, refusals, reruns, a row that went wrong,
-anything you or a row read that changed nothing. Close each finding in exactly one way:
-
-- **Fix the cause**: a script, test, hook or default, as a row now or an issue.
-- **Edit this file or the row brief**, by replacing or deleting text. Add a line only when nothing
-  can go, and say so in the report.
-- **Drop it** as a one-off.
-
-Never write a new doc, record or note for a lesson. At the start of the next wave, check the last
-retro's fixes took effect; one that did not gets a second look, not a second rule.
+Review waits, retries, wasted reading, usage and owner interruptions. Fix the cause via a row
+within the window or an issue, replace or cut text here or in the brief, or drop a one-off.
+Explain any unavoidable growth in the report. Never write a new doc, record or note for a lesson.
+Check the last retro's fixes next wave. Revisit a failed fix instead of adding another rule.
