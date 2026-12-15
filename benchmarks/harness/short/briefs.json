@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "notes": "The short-prompt set of #3433 (docs/work-specs/agent-polished-default/spec.md, D2 and AC-1): sixteen one-line prompts typed the way people write them in a hurry during a show, with no tone, fields or values spelled out, across the kinds the catalog knows, two of them in Finnish and Swedish (D5). Every brief is typeless, as the agent door has no type picker. No brief carries stress values: an authored package names its fields its own way, and a value keyed by a label word the package does not use lands nowhere (S1 smoke, 2026-12-15: `name` against a package labelled Kicker, Winner, Award). So each graphic is judged with the sample values its author gave it, as a user first sees it, beside coverage's own long and empty values. `expect.actions` names only actions the prompt asks for (none do). Run with scripts/short-bench.mjs. Ids are stable.",
+  "briefs": [
+    {
+      "id": "short-winner-lower-third",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "a winner lower third",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "finished and restrained; reads as a winner without shouting; name > title"
+    },
+    {
+      "id": "short-corner-timer",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "timer in the corner, 5 min",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a clock that reads at a glance and stays out of the way"
+    },
+    {
+      "id": "short-breaking-strap",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "breaking news strap",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "urgent but not loud; the headline reads first"
+    },
+    {
+      "id": "short-hockey-scorebug",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "scorebug for our hockey game tonight",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "scores read at a glance; small; sporty without clutter"
+    },
+    {
+      "id": "short-starting-soon",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "starting soon screen for the stream",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a full-frame holding look that is finished, not a placeholder"
+    },
+    {
+      "id": "short-quick-poll",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "quick poll, 3 options",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "question and options read; the lead is visible"
+    },
+    {
+      "id": "short-sponsor-strip",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "thanks to our sponsors, strip at the bottom",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a calm strip that frames logos without competing with them"
+    },
+    {
+      "id": "short-guest-quote",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "quote card for the guest",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "the quote reads first; attribution clear; typographically finished"
+    },
+    {
+      "id": "short-news-ticker",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "news ticker along the bottom",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "items read; the strip does not dominate the frame"
+    },
+    {
+      "id": "short-episode-title",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "title card for episode 4",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a title that feels designed, not default"
+    },
+    {
+      "id": "short-instagram-handle",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "our instagram handle in the corner",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "small, legible, unobtrusive"
+    },
+    {
+      "id": "short-league-table",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "league table, top 5",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "rows align and read; hierarchy between position, team and points"
+    },
+    {
+      "id": "short-darts-score",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "best of 7 legs score, two players",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "both sides balanced; legs read at a glance"
+    },
+    {
+      "id": "short-fi-name-strap",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "nimiplanssi haastateltavalle",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a Finnish name strap; Finnish letters render; restrained"
+    },
+    {
+      "id": "short-sv-new-year-countdown",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "nedräkning till nyår",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "a Swedish countdown; festive but not garish; the clock reads"
+    },
+    {
+      "id": "short-up-next",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "up next card",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "what is next reads first; calm and finished"
+    }
+  ]
+}
