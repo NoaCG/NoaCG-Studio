@@ -67,7 +67,7 @@ const PROXY_PASSTHROUGH = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_pro
  * `checkSubscriptionAuth` still has to read `oauth_token`. Returns null outside a cloud session.
  */
 export function sessionProxyEnv(from = process.env) {
-  if (from.CLAUDE_CODE_REMOTE !== 'true' || !from.ANTHROPIC_BASE_URL) return null;
+  if (from.CLAUDE_CODE_REMOTE !== 'true' || !from.CLAUDE_CODE_REMOTE_SESSION_ID || !from.ANTHROPIC_BASE_URL) return null;
   const out = { ANTHROPIC_BASE_URL: from.ANTHROPIC_BASE_URL, [SESSION_PROXY]: '1' };
   for (const name of PROXY_PASSTHROUGH) if (from[name] !== undefined) out[name] = from[name];
   return out;
