@@ -1,4 +1,4 @@
-// guards: src/model/accountProfile.ts, src/model/accountProfileShape.ts, src/backend/sync.ts
+// guards: src/model/accountProfile.ts, src/model/accountProfileShape.ts, src/backend/sync.ts, src/backend/storage.ts
 // The account profile (docs/work-specs/account-style-profile/spec.md AC-1, #3435): its shape, its
 // field-by-field merge, and that two browsers syncing it through the real sync engine end with
 // the same profile and lose nothing, including a new browser that writes before its first pull.
@@ -41,19 +41,16 @@ function browser() {
     '../model/accountScope': accountScope,
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   });
-  // The 'profile' half of LocalStorageProvider (backend/storage.ts), over this browser's storage.
+  // The 'profile' half of LocalStorageProvider (backend/storage.ts), over this browser's storage:
+  // list reads loadProfile, put is applyPulledProfile.
   const side = {
     async list(kind) {
       const p = kind === 'profile' ? profile.loadProfile() : null;
       return p ? [{ kind: 'profile', id: p.id, updatedAt: p.updatedAt, deleted: false, body: p }] : [];
     },
     async get(kind) { return (await this.list(kind))[0] ?? null; },
-    async put(record) {
-      const theirs = profile.normalizeProfile(record.body);
-      if (!theirs) return;
-      const ours = profile.loadProfile();
-      profile.saveProfileRecord(ours ? profile.mergeProfiles(ours, theirs) : theirs);
-    },
+    // LocalStorageProvider.put's profile branch is exactly this call.
+    async put(record) { profile.applyPulledProfile(record.body); },
     async remove() { profile.clearProfile(); },
   };
   return { store, profile, side, sync: (cloud) => engine.runSync(side, cloud) };
@@ -187,4 +184,49 @@ test('an edit on each browser between passes survives on both', async () => {
     assert.deepEqual(starred(x), ['g2:from a']);
     assert.equal(x.profile.loadProfile().mode, 'interview');
   }
+});
+
+test('two browsers that each kept a different old default agree on one, and stop syncing', async () => {
+  const account = cloud();
+  const a = browser();
+  const b = browser();
+  a.store.set('spx-gfx-default-brand@owner', 'look-x');
+  b.store.set('spx-gfx-default-brand@owner', 'look-y');
+  a.profile.setWorkingMode('interview');
+  await tick();
+  b.profile.setFavourite('g1');
+  for (let i = 0; i < 4; i++) {
+    await a.sync(account);
+    await b.sync(account);
+  }
+  assert.equal(a.profile.loadProfile().defaultBrandId, b.profile.loadProfile().defaultBrandId, 'a tie goes the same way on both sides');
+  const quiet = [await a.sync(account), await b.sync(account)].map((r) => r.pushed + r.pulled);
+  assert.deepEqual(quiet, [0, 0], 'converged: no browser keeps pushing its own value');
+});
+
+test('a browser with no profile yet merges its own old default into the first one it pulls', async () => {
+  const account = cloud();
+  const a = browser();
+  a.profile.setWorkingMode('interview');
+  await a.sync(account);
+  const b = browser();
+  b.store.set('spx-gfx-default-brand@owner', 'look-b');
+  for (let i = 0; i < 2; i++) await b.sync(account);
+  await a.sync(account);
+  for (const x of [a, b]) {
+    assert.equal(x.profile.loadProfile().defaultBrandId, 'look-b');
+    assert.equal(x.profile.loadProfile().mode, 'interview');
+  }
+});
+
+test("a newer build's profile in the cloud is never pushed over by this build", async () => {
+  const account = cloud();
+  const b = browser();
+  b.profile.setWorkingMode('interview');
+  await tick();
+  const newer = { version: 2, id: 'future', updatedAt: new Date(Date.now() + 1000).toISOString(), future: true };
+  account.rows.set('profile', { kind: 'profile', id: 'cloud-row', updatedAt: newer.updatedAt, deleted: false, body: newer });
+  for (let i = 0; i < 3; i++) await b.sync(account);
+  assert.deepEqual(plain(account.rows.get('profile').body), newer);
+  assert.throws(() => b.profile.applyPulledProfile(newer), /newer NoaCG/);
 });

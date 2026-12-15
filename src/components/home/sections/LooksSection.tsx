@@ -118,8 +118,9 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
           </button>
           <button
             onClick={() => {
-              setDefaultBrand(look.id);
-              setNote(`✓ "${look.name}" is now the brand for new graphics.`);
+              setNote(setDefaultBrand(look.id)
+                ? `✓ "${look.name}" is now the brand for new graphics.`
+                : 'The default brand could not be saved in this browser. Nothing changed.');
             }}
             title="Preselect this brand where something has to choose one: a production's new graphics, and the star on Home"
             disabled={look.id === defaultId}

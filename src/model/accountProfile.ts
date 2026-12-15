@@ -20,7 +20,7 @@
 // an older value of the same field.
 
 import { accountKey } from './accountScope';
-import { EPOCH, FAVOURITE_NOTE_MAX, favouritesOf, isRecord, newId, normalizeProfile, type AccountProfile, type Favourite, type WorkingMode } from './accountProfileShape';
+import { EPOCH, FAVOURITE_NOTE_MAX, favouritesOf, isRecord, mergeProfiles, newId, normalizeProfile, type AccountProfile, type Favourite, type WorkingMode } from './accountProfileShape';
 
 export * from './accountProfileShape';
 
@@ -54,14 +54,32 @@ function storedIsNewer(): boolean {
   return isRecord(raw) && raw.version !== 1;
 }
 
-/** Write the whole record as it is (the sync seam's put: the version it carries is kept). */
-export function saveProfileRecord(profile: AccountProfile): void {
-  if (storedIsNewer()) return;
+/** Write the whole record as it is. False when it was not written: the stored record is a newer
+ *  build's, or storage refused (full or unavailable). */
+function saveProfileRecord(profile: AccountProfile): boolean {
+  if (storedIsNewer()) return false;
   try {
     localStorage.setItem(accountKey(PROFILE_KEY), JSON.stringify(profile));
-    notifyDataChanged();
   } catch {
-    // Storage full or unavailable: the change just will not persist. Non-fatal, as for the brand.
+    return false;
+  }
+  notifyDataChanged();
+  return true;
+}
+
+/**
+ * THE SYNC SEAM'S PUT (backend/storage.ts): a version pulled from the cloud is MERGED with this
+ * browser's, never written over it (header). A browser that has no profile yet but kept a default
+ * brand of its own merges that in too, as `firstProfile` would. Throws when nothing was written -
+ * a version this build cannot read, a stored one from a newer build, or a refused write - so the
+ * sync engine keeps the pull owed and never pushes this browser's older version over the cloud's.
+ */
+export function applyPulledProfile(body: unknown): void {
+  const theirs = normalizeProfile(body);
+  if (!theirs) throw new Error('This profile was saved by a newer NoaCG. Reload the page to update.');
+  const ours = loadProfile() ?? (legacyDefaultBrand() ? firstProfile() : null);
+  if (!saveProfileRecord(ours ? mergeProfiles(ours, theirs) : theirs)) {
+    throw new Error(storedIsNewer() ? 'This profile was saved by a newer NoaCG. Reload the page to update.' : 'The profile could not be stored in this browser.');
   }
 }
 
@@ -80,37 +98,39 @@ export function clearProfile(): void {
  *  choice made since, anywhere, still wins the merge. */
 function firstProfile(): AccountProfile {
   const profile: AccountProfile = { version: 1, id: newId(), favourites: [], updatedAt: EPOCH };
-  try {
-    const legacy = localStorage.getItem(accountKey(LEGACY_DEFAULT_BRAND_KEY));
-    if (legacy) {
-      profile.defaultBrandId = legacy;
-      profile.defaultBrandAt = EPOCH;
-    }
-  } catch {
-    // Unavailable storage: start empty.
+  const legacy = legacyDefaultBrand();
+  if (legacy) {
+    profile.defaultBrandId = legacy;
+    profile.defaultBrandAt = EPOCH;
   }
   return profile;
 }
 
+function legacyDefaultBrand(): string | null {
+  try {
+    return localStorage.getItem(accountKey(LEGACY_DEFAULT_BRAND_KEY));
+  } catch {
+    return null;
+  }
+}
+
 /** Change the profile: `change` gets a copy of the current one (or a first one) and stamps what it
- *  sets with `now`; the record is written whole. Returns what was written, or null when the
- *  stored record is from a newer build and so is not written over. */
-function updateProfile(change: (profile: AccountProfile, now: string) => AccountProfile): AccountProfile | null {
-  if (storedIsNewer()) return null;
+ *  sets with `now`; the record is written whole. False when it was not written (a newer build's
+ *  record is stored, or storage refused). */
+function updateProfile(change: (profile: AccountProfile, now: string) => AccountProfile): boolean {
+  if (storedIsNewer()) return false;
   const current = loadProfile() ?? firstProfile();
   const now = new Date().toISOString();
-  const next = { ...change({ ...current, favourites: [...current.favourites] }, now), updatedAt: now };
-  saveProfileRecord(next);
-  return next;
+  return saveProfileRecord({ ...change({ ...current, favourites: [...current.favourites] }, now), updatedAt: now });
 }
 
 export function setWorkingMode(mode: WorkingMode): void {
   updateProfile((p, now) => ({ ...p, mode, modeAt: now }));
 }
 
-/** The default brand, written to the profile. False when the stored profile is a newer build's. */
+/** The default brand, written to the profile. False when it was not written. */
 export function setProfileDefaultBrand(lookId: string | null): boolean {
-  return updateProfile((p, now) => ({ ...p, defaultBrandId: lookId, defaultBrandAt: now })) !== null;
+  return updateProfile((p, now) => ({ ...p, defaultBrandId: lookId, defaultBrandAt: now }));
 }
 
 export function favouriteOf(profile: AccountProfile | null, graphicId: string): Favourite | null {

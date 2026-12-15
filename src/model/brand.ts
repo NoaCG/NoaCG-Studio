@@ -147,15 +147,17 @@ export function getDefaultBrandId(): string | null {
 }
 
 /** Point "new graphics" at a saved look (or at nothing, with null). Written to the account
- *  profile; the old per-browser pointer is retired as soon as the profile holds the answer. */
-export function setDefaultBrand(lookId: string | null): void {
-  if (!setProfileDefaultBrand(lookId)) return;
+ *  profile; the old per-browser pointer is retired as soon as the profile holds the answer. False
+ *  when the profile could not be written, and then nothing changed. */
+export function setDefaultBrand(lookId: string | null): boolean {
+  if (!setProfileDefaultBrand(lookId)) return false;
   try {
     localStorage.removeItem(accountKey(DEFAULT_BRAND_KEY));
   } catch {
     // Unavailable storage: the profile already answers first.
   }
   notifyDataChanged();
+  return true;
 }
 
 /** Forget which brand is the default (the star goes out; no brand is deleted). */

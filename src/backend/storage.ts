@@ -19,7 +19,7 @@ import {
   deleteLook,
   type SavedLook,
 } from '../model/packets';
-import { clearProfile, loadProfile, mergeProfiles, normalizeProfile, saveProfileRecord } from '../model/accountProfile';
+import { applyPulledProfile, clearProfile, loadProfile } from '../model/accountProfile';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
 import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
@@ -215,11 +215,8 @@ export class LocalStorageProvider implements StorageProvider {
     else if (record.kind === 'profile') {
       // MERGED, never replaced (model/accountProfile.ts): this side's newer fields and favourites
       // survive a pull, and a merge that differs from the pulled version is dated after both, so
-      // the sync engine sends it up on its next pass.
-      const theirs = normalizeProfile(record.body);
-      if (!theirs) return;
-      const ours = loadProfile();
-      saveProfileRecord(ours ? mergeProfiles(ours, theirs) : theirs);
+      // the sync engine sends it up on its next pass. Throws when nothing was written.
+      applyPulledProfile(record.body);
     } else if (record.kind === 'brand') saveLegacyBrand(record.body as ProjectBrand);
   }
 
