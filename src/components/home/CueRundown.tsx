@@ -66,7 +66,7 @@ import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { commitDurableWrites } from '../../model/durableStore';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
-import { sceneFolderIds, sceneRoleOf } from '../../model/obsScenes';
+import { sceneCueMap, sceneFolderIds, sceneRoleOf } from '../../model/obsScenes';
 import { httpControlOf } from '../../control/httpSend';
 import { controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
@@ -349,6 +349,8 @@ export default function CueRundown({
     setShared: (folderId: string, on: boolean) => void;
     /** A scene graphic's role (AC-8): base or on demand. */
     setRole: (graphicId: string, role: 'base' | 'on-demand') => void;
+    /** Put a cue in a further scene, or take it out (obs-overlay-default AC-4): no copy. */
+    setAlsoIn: (cueId: string, sceneId: string, on: boolean) => void;
     copyLink: ((folderId: string) => void) | null;
     copied: string | null;
   } | null;
@@ -377,6 +379,12 @@ export default function CueRundown({
   const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneIds = useMemo(() => sceneFolderIds(show), [show]);
+  /** Each cue's further scenes (obs-overlay-default AC-4, D4), by cue id: where else it shows. */
+  const alsoScenes = useMemo(() => {
+    const of = new Map<string, string[]>();
+    for (const [id, members] of sceneCueMap(show)) for (const c of members) if (c.folderId !== id) of.set(c.id, [...(of.get(c.id) ?? []), id]);
+    return of;
+  }, [show]);
   const serverPick = useRef<HTMLButtonElement>(null);
   const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
@@ -1132,6 +1140,14 @@ export default function CueRundown({
                 {/* What the clip does at its end, after its name: a loop is stopped by Out alone, a
                     clip that plays the next one hands over by itself, and a clear leaves the layer
                     empty. */}
+                {alsoScenes.has(cue.id) && (() => {
+                  const says = `Also in ${alsoScenes.get(cue.id)!.map((id) => { const f = show.folders?.find((x) => x.id === id); return f ? folderName(f) : id; }).join(', ')}`;
+                  return (
+                    <span className="pd-cue-mark" role="img" aria-label={says} title={says} data-testid="cue-also-in">
+                      +▤{alsoScenes.get(cue.id)!.length}
+                    </span>
+                  );
+                })()}
                 {endMark && (
                   <span className="pd-cue-mark" role="img" aria-label={endMark.says} title={endMark.says} data-testid={endMark.testid}>
                     {endMark.glyph}
@@ -1396,6 +1412,29 @@ export default function CueRundown({
                         {onDemand ? '✓ ' : ''}On demand in its scene
                       </button>
                     );
+                  })()}
+                  {(() => {
+                    // ONE CUE IN SEVERAL SCENES (obs-overlay-default AC-4, D4, D6): the same cue in
+                    // a further scene, one air state and no copy. Untick to take it out of that one.
+                    const inScene = !!obsScenes && isGraphicCue(cue) && !!cue.folderId && sceneIds.has(cue.folderId) && !takesRange;
+                    if (!inScene || menuRowId !== rowMenuId) return null;
+                    const also = new Set(alsoScenes.get(cue.id) ?? []);
+                    return (show.folders ?? []).filter((f) => sceneIds.has(f.id) && f.id !== cue.folderId).map((f) => (
+                      <button
+                        key={`also-${f.id}`}
+                        role="menuitemcheckbox"
+                        aria-checked={also.has(f.id)}
+                        title="The same cue in that OBS scene too: one Take, one set of values. A different look there is a copy instead."
+                        data-testid="cue-also-in-scene"
+                        data-scene={f.id}
+                        onClick={() => {
+                          setMenuRowId(null);
+                          obsScenes!.setAlsoIn(cue.id, f.id, !also.has(f.id));
+                        }}
+                      >
+                        {also.has(f.id) ? '✓ ' : ''}Also in ▤ {folderName(f)}
+                      </button>
+                    ));
                   })()}
                   <button role="menuitem" data-testid="cue-shortcut" onClick={() => { setMenuRowId(null); setShortcutCue(cue.id); }}>Keyboard shortcut…</button>
                   <button
