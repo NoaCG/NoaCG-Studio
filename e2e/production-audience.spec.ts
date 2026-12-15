@@ -688,9 +688,10 @@ test('a quiz keeps its answer off phones and cues until Reveal, then marks it on
   noAnswer((await phoneSees()).room);
   await expect(program.locator('.poll-row-correct')).toHaveCount(0);
   await expect(program.locator('#f6')).toHaveText('');
+  // Continue alone carries the answer to the board already on air, with its result step.
   await settleDurableWrites(audience);
   await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
-  await page.getByTestId('verb-update').click();
+  await page.getByTestId('verb-next').click();
   await expect(program.locator('.poll-row-correct')).toContainText('Jupiter');
   await expect(program.locator('.poll-row-dim')).toHaveCount(2);
   await expect(program.locator('#f6')).toHaveText('25% right');
@@ -846,17 +847,26 @@ test('a catalog quiz board takes a quiz by the same press, and its Continue call
   await page.waitForTimeout(800);
   await expect(program.locator('.quiz-correct')).toHaveCount(0);
 
-  // Revealed, then taken again and continued: Jupiter is the answer on air.
+  // Revealed, then sent with Update to the board already on its reveal step: Jupiter is the answer.
   await audience.getByTestId('audience-quiz-reveal').click();
   await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
   await settleDurableWrites(audience);
-  await page.getByTestId('verb-out').click();
   await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
-  await expect(page.getByTestId('verb-take')).toBeEnabled();
-  await page.getByTestId('verb-take').click();
-  await expect(page.getByTestId('verb-next')).toBeEnabled();
-  await page.getByTestId('verb-next').click();
+  await page.getByTestId('verb-update').click();
   await expect(program.locator('.quiz-correct')).toContainText('Jupiter');
+
+  // Its results cleared, the answer leaves the cue, and Update takes the old verdict off air.
+  const quizRow = questionRow(audience, 'Largest planet?');
+  await quizRow.getByTestId('question-more').click();
+  await audience.getByTestId('question-clear').click();
+  await audience.getByTestId('question-clear').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('Cleared');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+  await expect(program.locator('.quiz-dim')).toHaveCount(0);
 });
 
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {

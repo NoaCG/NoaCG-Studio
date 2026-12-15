@@ -19,6 +19,7 @@ import {
   deleteLook,
   type SavedLook,
 } from '../model/packets';
+import { applyPulledProfile, clearProfile, loadProfile } from '../model/accountProfile';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
 import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
@@ -35,7 +36,7 @@ import {
 /** The kinds of records that sync. 'packet' is RETIRED (packages removed - docs/GOALS_ARCHIVE.md
  *  "Student release" step 3): pull is per-kind, so dropping the kind simply stops fetching
  *  those rows; existing cloud/local packet rows stay inert and are never destroyed. */
-export type SyncKind = 'look' | 'brand' | 'project' | 'show' | 'video' | 'graphic';
+export type SyncKind = 'look' | 'brand' | 'project' | 'show' | 'video' | 'graphic' | 'profile';
 
 // ── denied puts ──────────────────────────────────────────────────────────────
 // A put() the backend rejected for OWNERSHIP (Supabase RLS: the row id belongs to another
@@ -65,9 +66,18 @@ export function isPutStale(e: unknown): boolean {
   return e instanceof Error && (e as Error & { putStale?: boolean }).putStale === true;
 }
 
+// A put of a kind this backend does not hold yet: the account profile on a database where
+// migration 0155 is not applied (production holds a live-path migration while shows are on air).
+// The record stays on this device and the sync engine tries again on a later pass, reporting
+// nothing (sync.ts reads the same property).
+export function markPutDeferred<E extends Error>(e: E): E {
+  (e as E & { putDeferred?: boolean }).putDeferred = true;
+  return e;
+}
+
 /** Per-user singleton kinds: at most one per user, so the sync engine reconciles them by KIND
  *  (not id) and never makes a "(conflicted copy)". The cloud row uses a per-user deterministic id. */
-export const SINGLETON_KINDS: SyncKind[] = ['brand', 'project'];
+export const SINGLETON_KINDS: SyncKind[] = ['brand', 'project', 'profile'];
 export function isSingleton(kind: SyncKind): boolean {
   return SINGLETON_KINDS.includes(kind);
 }
@@ -179,10 +189,15 @@ export class LocalStorageProvider implements StorageProvider {
     if (kind === 'show') return loadAllShows().map((s) => toStoredRecord('show', s.id, s));
     if (kind === 'graphic') return loadAllGraphics().map((g) => toStoredRecord('graphic', g.id, g));
     if (kind === 'video') return loadAllSavedVideoRecords().map((v) => toStoredRecord('video', v.id, v));
+    if (kind === 'profile') {
+      const profile = loadProfile();
+      return profile ? [toStoredRecord('profile', profile.id, profile)] : [];
+    }
     if (kind === 'project') {
       const project = loadProject();
       return project ? [toStoredRecord('project', project.id, project)] : [];
     }
+    if (kind !== 'brand') return [];
     // The 'brand' kind still carries the RETIRED anonymous record (model/brand.ts header): the
     // app never writes it any more, but a device that has one and a device that does not must
     // still converge, and the creator's "previous project look" offer reads it. A NAMED brand
@@ -206,7 +221,12 @@ export class LocalStorageProvider implements StorageProvider {
     else if (record.kind === 'graphic') await kept('spx-gfx-graphics', () => upsertGraphics([record.body as GraphicDoc]));
     else if (record.kind === 'video') await kept('spx-gfx-video-saved', () => upsertSavedVideoRecord(record.body as SavedVideoRecord));
     else if (record.kind === 'project') await kept('spx-gfx-project', () => upsertProject(record.body as SavedProject));
-    else saveLegacyBrand(record.body as ProjectBrand);
+    else if (record.kind === 'profile') {
+      // MERGED, never replaced (model/accountProfile.ts): this side's newer fields and favourites
+      // survive a pull, and a merge that differs from the pulled version is dated after both, so
+      // the sync engine sends it up on its next pass. Throws when nothing was written.
+      applyPulledProfile(record.body);
+    } else if (record.kind === 'brand') saveLegacyBrand(record.body as ProjectBrand);
   }
 
   /**
@@ -278,6 +298,7 @@ export class LocalStorageProvider implements StorageProvider {
     else if (kind === 'graphic') deleteGraphic(id);
     else if (kind === 'video') deleteSavedVideoProject(id);
     else if (kind === 'project') clearProject();
-    else clearLegacyBrand();
+    else if (kind === 'profile') clearProfile();
+    else if (kind === 'brand') clearLegacyBrand();
   }
 }

@@ -1,0 +1,144 @@
+{
+  "costUnread": false,
+  "brief": "youth-summit-event-bug",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "73508627-d49c-4f49-9780-6ae14a31b80b",
+  "costCents": 0,
+  "notionalUsd": 1.5014314000000002,
+  "wallSeconds": 211,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types event-bug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type event-bug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0cc0da5e9f0ccad204466bf55a191afbac030319003168302bfd1460d94665b3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:50eab1404904d200c854ba8557f4b5b1fa471b81a8a23d04ab152e2804adbddd"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot /tmp/gtest --state onair --data f2=images/leaf.svg --data f3=Hörsal Södra Ängen --data f1=3 --data f4=Dag --background #0b0f0c --out ./shots/leaf-dark.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --state onair --background video --out ./shots/video.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:50eab1404904d200c854ba8557f4b5b1fa471b81a8a23d04ab152e2804adbddd"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:a107e310558c925e3efa933a5a2db2d60fe00e5337491ec10bd8a6b3bbf91f80"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:a107e310558c925e3efa933a5a2db2d60fe00e5337491ec10bd8a6b3bbf91f80"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:6ec551141ed1a139fa31520dd5428e5e07d19e760f6597a014ce28fdfeaecfde"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:6ec551141ed1a139fa31520dd5428e5e07d19e760f6597a014ce28fdfeaecfde"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/home/user/noacg-short-runs/S2-tuning/cells/youth-summit-event-bug.control/frames",
+    "frames": 33,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1",
+    "benchValidated": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1",
+    "reviewed": "sha256:d0fe882b6b026038c1cb11d75f0dc08f5473030ff079a80c47bb4098dba607d1",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 15,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

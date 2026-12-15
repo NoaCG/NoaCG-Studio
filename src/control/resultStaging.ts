@@ -156,6 +156,20 @@ export function quizBoardMap(fields: readonly Field[]): QuizBoardMap | null {
   return { question, answers, correct, audience: lastTitled(fields, ['audience results']), shown: lastTitled(fields, ['answers shown']) };
 }
 
+/**
+ * The fields a result board's own presses carry (Continue, Close voting, Show result, an answer
+ * board's events): the on-air cue's figures go out as an update ahead of the press
+ * (control/graphicVerbs.ts `figuresFor`). A vote board's counts, status and average, and a quiz's
+ * answer once revealed, so a Reveal reaches air on Continue as on Update (AC-4). A catalog answer
+ * board's answer key and audience shares likewise; its words stay the cue's, aired by Take.
+ */
+export function resultFigureFields(fields: readonly Field[]): string[] {
+  const map = pollFieldMap(fields);
+  if (map) return [map.options, map.count, map.status, map.average, map.correct, map.right].filter((f): f is string => !!f);
+  const board = quizBoardMap(fields);
+  return board ? [board.correct, board.audience].filter((f): f is string => !!f) : [];
+}
+
 /** Whether a quiz answer board has rows for `options` answers (0: not known yet, any). */
 export function fitsQuizBoard(map: QuizBoardMap | null, options: number): map is QuizBoardMap {
   if (!map) return false;

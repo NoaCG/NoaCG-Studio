@@ -121,6 +121,17 @@ test('a rating\u2019s Average follows with its counts (audience-question-types A
   assert.deepEqual(followValues(scale, { counts: [1, 0, 3], total: 4 }, fields), { f1: '1 · Poor | 1\n2 | 0\n3 · Great | 3', f2: '4 votes · voting open', f5: '2.5' });
 });
 
+test('a quiz on a catalog answer board follows with its audience shares, and nothing else of it moves (audience-question-types AC-4)', () => {
+  const quiz = { question: 'Largest planet?', options: ['Mars', 'Jupiter', 'Saturn'] };
+  const answerBoard = [f('f0', 'Question'), f('f1', 'Answer A'), f('f2', 'Answer B'), f('f3', 'Answer C'), f('f4', 'Correct answer'), f('f5', 'Selected answer'), f('f6', 'Audience results')];
+  assert.deepEqual(followValues(quiz, { counts: [1, 6, 3], total: 10 }, answerBoard), { f6: '10 | 60 | 30' });
+  // An answer board without the audience line has nothing that follows.
+  assert.equal(followValues(quiz, { counts: [1, 6, 3], total: 10 }, answerBoard.slice(0, 6)), null);
+  const s = show();
+  s.graphics[0].template.fields = answerBoard;
+  assert.equal(followTarget(s, [open({ question: quiz.question, options: quiz.options })]).cueId, 'c1');
+});
+
 test('only an open vote with a result cue on a result graphic follows', () => {
   assert.equal(followTarget(show(), [open()]).cueId, 'c1');
   assert.equal(followTarget(show(), [open({ closedAt: '2026-01-01T00:00:00Z' })]), null);
