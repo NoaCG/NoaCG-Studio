@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isBackendConfigured } from '../../backend/config';
-import { HOST_NOTE_MAX, hostSet } from '../../audience/hostSetup';
+import { HOST_NOTE_MAX, hostSet, type HostGraphic } from '../../audience/hostSetup';
+import { draftAfterSend, latestWrites } from '../../audience/hostWrites';
 import { hostGraphics } from '../../control/hostGraphics';
 import { presenterPageUrl } from '../../control/hostedControl';
 import { setShowHostPage, type Show } from '../../model/shows';
@@ -52,17 +53,28 @@ export default function ProductionHostWorkspace({
     };
   }, [live, slug]);
 
+  // The list goes one write at a time, the newest waiting behind the one in flight, so an older
+  // request answering last can never put an older list back (audience/hostWrites.ts).
+  const alive = useRef(true);
   useEffect(() => {
-    if (!live || !slug) return;
-    let alive = true;
-    hostSet(slug, { graphics: JSON.parse(listKey) }).then(
-      () => alive && setError(null),
-      (err: Error) => alive && setError(`The host page was not updated: ${err.message}`),
-    );
+    alive.current = true;
     return () => {
-      alive = false;
+      alive.current = false;
     };
-  }, [live, slug, listKey]);
+  }, []);
+  const sendList = useMemo(
+    () =>
+      slug
+        ? latestWrites<HostGraphic[]>(
+            (list) => hostSet(slug, { graphics: list }),
+            (err) => alive.current && setError(err ? `The host page was not updated: ${err.message}` : null),
+          )
+        : null,
+    [slug],
+  );
+  useEffect(() => {
+    if (live && sendList) sendList(JSON.parse(listKey));
+  }, [live, sendList, listKey]);
 
   // Counted as the server counts it: the text sent, in characters.
   const length = [...draft.trim()].length;
@@ -73,7 +85,8 @@ export default function ProductionHostWorkspace({
     try {
       const state = await hostSet(slug, { note });
       setSent(state.note);
-      setDraft('');
+      // Words typed after Send stay, and Clear never touches the box.
+      setDraft((current) => draftAfterSend(current, note));
       setError(null);
     } catch (err) {
       setError(`The note was not sent: ${(err as Error).message}`);
