@@ -3903,6 +3903,22 @@
       "notionalUsd": 2.0217516,
       "wallSeconds": 304,
       "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-15T06:27:04.057Z",
+      "listCostCents": 0,
+      "phase": "S2",
+      "stage": "control",
+      "arm": "control",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "news-lower-third",
+      "kind": "session",
+      "sessionId": "021da888-d605-43ad-b6a9-ad9097231b88",
+      "notionalUsd": 0.9289090000000001,
+      "wallSeconds": 127,
+      "outcome": "delivered"
     }
   ]
 }
