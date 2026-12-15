@@ -36,7 +36,16 @@ import type {
 } from '../../../model/wizard';
 import { paletteById } from '../../../model/wizard';
 import type { EasingId } from '../../../model/easings';
-import { ensureFontFace, fontByStack, type CustomFont } from '../../../model/fonts';
+import {
+  customFontFaceCss,
+  ensureFontFace,
+  fontByStack,
+  fontNameKey,
+  numericFaceFor,
+  numericFontStack,
+  stackNamesFamily,
+  type CustomFont,
+} from '../../../model/fonts';
 import type { ProjectLegibility } from '../../../model/designRules';
 import { draftFormatSelection } from './format';
 import { brandMarkFor, withUniversalMotion } from './template';
@@ -178,9 +187,25 @@ export function mergeDraft(draft: WizardDraft, patch: DraftPatch): WizardDraft {
   return {
     ...draft,
     ...patch,
+    cssVarOverrides: patch.cssVarOverrides ?? withoutReplacedFont(draft, patch),
     animation: patch.animation ? { ...draft.animation, ...patch.animation } : draft.animation,
     nudge: patch.nudge ? { ...draft.nudge, ...patch.nudge } : draft.nudge,
   };
+}
+
+/**
+ * A typeface role that pointed at the imported font follows it out when a patch replaces or
+ * clears that font (a brand switch, None): the draft holds one imported file, and a role left
+ * naming the old one would point at a face nothing ships (#3599). The role then follows the
+ * graphic's typeface again.
+ */
+function withoutReplacedFont(draft: WizardDraft, patch: DraftPatch): WizardDraft['cssVarOverrides'] {
+  const old = draft.customFont;
+  if (!old || !('customFont' in patch) || (patch.customFont && fontNameKey(patch.customFont.family) === fontNameKey(old.family))) {
+    return draft.cssVarOverrides;
+  }
+  const kept = Object.entries(draft.cssVarOverrides).filter(([, value]) => !stackNamesFamily(value, old.family));
+  return kept.length === Object.keys(draft.cssVarOverrides).length ? draft.cssVarOverrides : Object.fromEntries(kept);
 }
 
 export function initialDraft(): WizardDraft {
@@ -333,7 +358,27 @@ export function buildDraftTemplate(
       // Setting the variable is only half of that: the face's bytes have to ship too, or the
       // export references a font file nothing wrote and `font-display: swap` hides it until
       // playout (model/fonts.ts ensureFontFace).
-      css = ensureFontFace(css, fontByStack(value), `--${name} points at this face.`);
+      css = ensureFontFace(css, fontByStack(value), `--${name} points at this face.`, 'end');
+    }
+    // AN IMPORTED FACE ON ONE ROLE (#3599). create() embeds the imported font only when it is
+    // the main typeface, so a role that points at it needs the same face and file added here,
+    // or the export plays that role in a fallback face. Appended like the bundled role faces
+    // above: a look saved from this graphic reads its main typeface from the FIRST font-family
+    // in the CSS (packets.ts captureLookFromTemplate), and that has to stay the design's own.
+    const font = draft.customFont;
+    if (font && overridden.some(([name, value]) => getCssVariable(css, name) !== null && stackNamesFamily(value, font.family))) {
+      if (!css.includes(`url("${font.asset.path}")`)) css = `${css}\n\n${customFontFaceCss(font)}`;
+      if (!template.assets.some((a) => a.path === font.asset.path)) template = { ...template, assets: [...template.assets, font.asset] };
+    }
+    // NUMBERS THAT FOLLOW THE HEADING follow it to a face that can hold their width, or to the
+    // face's numeric sibling (model/fonts.ts numericFontStack), as when the whole graphic's
+    // typeface changes. A heading-only pick used to leave them on a face nobody measured.
+    const heading = draft.cssVarOverrides['font-heading'];
+    const numericSource = heading && (font && stackNamesFamily(heading, font.family) ? font : fontByStack(heading));
+    if (numericSource && !('font-numeric' in draft.cssVarOverrides) && getCssVariable(css, 'font-numeric') === 'var(--font-heading)') {
+      css = setCssVariable(css, 'font-numeric', numericFontStack(numericSource));
+      // Appended for the reason the imported face is: the design's own face stays first.
+      css = ensureFontFace(css, numericFaceFor(numericSource), '--font-numeric points at this face.', 'end');
     }
     template = { ...template, css };
   }
