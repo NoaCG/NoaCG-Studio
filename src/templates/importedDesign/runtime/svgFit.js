@@ -1160,19 +1160,10 @@ function svgTurnedLocal(o, el) {
 function svgTurnedRect(r, el) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
   if (!m) return null;
-  var inv = m.inverse();
-  var xs = [];
-  var ys = [];
-  var corners = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
-  for (var i = 0; i < corners.length; i++) {
-    xs.push(inv.a * corners[i][0] + inv.c * corners[i][1] + inv.e);
-    ys.push(inv.b * corners[i][0] + inv.d * corners[i][1] + inv.f);
-  }
-  var left = Math.min.apply(null, xs);
-  var right = Math.max.apply(null, xs);
-  var top = Math.min.apply(null, ys);
-  var bottom = Math.max.apply(null, ys);
-  return { left: left, right: right, top: top, bottom: bottom, width: right - left, height: bottom - top };
+  var out = svgMapRect(m.inverse(), r.left, r.top, r.right - r.left, r.bottom - r.top, null);
+  out.width = out.right - out.left;
+  out.height = out.bottom - out.top;
+  return out;
 }
 
 /** How tall a TURNED line's block may run, in the line's own units - svgFitCeiling and
@@ -1212,9 +1203,10 @@ function svgTurnedRoomHeight(el, panel, nodes) {
  *  mirrored margin and the frame cut asked along the line's own length. On the screen a strip
  *  label's length runs down the strip, so the screen search read the room ACROSS the strip and
  *  floored it at the drawn width, and a value the strip plainly held was wrapped and shrunk.
- *  `gap` is half the drawn type in screen px, as the screen search keeps it. Null where a matrix
+ *  `gap` is half the drawn type in screen px, as the screen search keeps it; the frame is cut from
+ *  `anchor`, the line's own x it grows from where the snap moves it. Null where a matrix
  *  is unavailable, and the caller keeps the screen answer. */
-function svgTurnedReach(el, panelEl, gap) {
+function svgTurnedReach(el, panelEl, gap, anchor) {
   var panel = svgLocalBox(panelEl, el);
   var own = el.getBBox ? el.getBBox() : null;
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
@@ -1225,7 +1217,6 @@ function svgTurnedReach(el, panelEl, gap) {
   var art = document.querySelector('.__PREFIX__-art');
   var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
   var edge = panel.right;
-  var near = null;
   var cap = false;
   for (var i = 0; i < others.length; i++) {
     var o = others[i];
@@ -1235,14 +1226,14 @@ function svgTurnedReach(el, panelEl, gap) {
     if (!svgInsidePanel(r, panel, svgFitLoose[el.id] ? o : null)) continue;
     if (r.bottom < own.y + 1 || r.top > own.y + own.height - 1) continue;    // not on its rows
     if (r.left < own.x + own.width - 1) continue;                            // not ahead of it
-    if (r.left < edge) { edge = r.left; near = o; cap = svgIsEndCap(o, r, panel, 'x', 1); }
+    if (r.left < edge) { edge = r.left; cap = svgIsEndCap(o, r, panel, 'x', 1); }
   }
   var penned = edge < panel.right - 0.5 && !cap;
   var inset = own.x - panel.left;
   var reach = edge - (penned || inset < 0 ? gap : inset) - own.x;
   var frame = svgTurnedRect(svgFrameOf(el), el);
-  var most = frame ? frame.right - own.x : Infinity;
-  return { width: Math.min(reach, most), most: most, penned: penned, near: penned ? near : null };
+  var most = frame ? frame.right - (anchor != null ? anchor : own.x) : Infinity;
+  return { width: Math.min(reach, most), most: most, penned: penned };
 }
 
 /** A CAP: panel FURNITURE rather than a neighbour - a narrow shape drawn hugging the panel's
@@ -1391,7 +1382,7 @@ function measureSvgRoom() {
       room.width = Math.max(svgFitWidths[el.id], (edge - pad - box.left) * scale);
       // A START-anchored TURNED line runs along its own length, which the screen reads across
       // (svgTurnedReach). A centred or end-anchored one reads its room off the box below.
-      turnedReach = align.h === 'start' && svgTurned(el) ? svgTurnedReach(el, panelEl, gap) : null;
+      turnedReach = align.h === 'start' && svgTurned(el) ? svgTurnedReach(el, panelEl, gap, align.anchor) : null;
       if (turnedReach) {
         room.width = Math.max(svgFitWidths[el.id], turnedReach.width);
         room.penned = turnedReach.penned;

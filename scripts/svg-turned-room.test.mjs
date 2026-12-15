@@ -57,7 +57,7 @@ async function roomOf(defs, extra, strip) {
     const el = document.getElementById('f1');
     window.svgRestAndMeasure();
     const room = window.svgFitRoom.f1;
-    return { turned: window.svgTurned(el), height: room.height, width: room.width, penned: room.penned, own: el.getBBox().height, y: el.getBBox().y, drawn: el.getBBox().width };
+    return { turned: window.svgTurned(el), height: room.height, width: room.width, penned: room.penned, own: el.getBBox().height, drawn: el.getBBox().width };
   });
   await p.close();
   return out;
