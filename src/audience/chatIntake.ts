@@ -34,6 +34,7 @@
 
 import { uuid } from '../model/id';
 import { AUDIENCE_LIMITS, OPERATOR_ADD_MAX, type AudienceRound, type AudienceSubmission, type CandidateInput, type RoundTarget, type SubmitResult } from './audienceTypes';
+import { ratingScale } from '../model/questions.ts';
 import { CHAT_VOTES_MAX, chatVoter, firstPerVoter, inVoteWindow, latestPerVoter, voteOption, type ChatVote, type ChatVoteOutcome } from './chatVotes.ts';
 import { twitchChatDriver } from './twitchChat';
 import { recordSpend, rememberKey, rememberedKey, youtubeChatDriver, type YouTubeIo } from './youtubeChat';
@@ -493,7 +494,7 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
         const votes: Array<{ runtime: SourceRuntime; vote: ChatVote }> = [];
         for (const { runtime, message, text } of batch) {
           if (runtime.state.status === 'stopped') continue;
-          const option = round?.kind === 'poll' ? voteOption(text, round.options.length) : null;
+          const option = round?.kind === 'poll' ? voteOption(text, round.options.length, ratingScale(round.options) !== null) : null;
           if (round && option !== null) {
             // C1, C6: a vote counts once, from a known voter, said inside the window. The window
             // alone judges the earlier page, a paused backlog and a replay. A vote-shaped line that

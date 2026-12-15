@@ -95,6 +95,9 @@ export interface PollDesign {
    * (`pollFiguresMode()`). Absent, the board emits exactly the four fields it always did.
    */
   figures?: boolean;
+  /** Fields a design adds after the board's own (a rating board's Average, `f5` on): each is
+   *  written by `update()` into the design's own `id` element. */
+  extraFields?: SpxField[];
   /** Design-owned runtime appended after the row builder (a layout's own painter). */
   extraJs?: string;
   /**
@@ -305,7 +308,7 @@ export function assemblePoll(
   const scale = computeScale(o);
   // A question over labelled bars needs measure: wider than a strap, narrower than a full card.
   const maxTextWidth = Math.round(o.resolution.width * 0.46);
-  const fields = pollFields(o, !!design.figures);
+  const fields = [...pollFields(o, !!design.figures), ...(design.extraFields ?? [])];
   const optionsText = fields[1].value;
 
   // steps '2': phase 1 = the board with voting open, phase 2 (Continue) = the result.

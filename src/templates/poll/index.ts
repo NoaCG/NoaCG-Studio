@@ -22,7 +22,8 @@ export const POLLS: TemplateVariant[] = [
   // house KIT keeps pl01 and this one is reached through Browse.
   pl05, // Floor Vote — noacg wide bottom band, horizontal rows (sibling lt11)
   // The result boards (pl06..pl14): bars across, bars up and a donut, each full screen, as a
-  // lower third and at the side, with the Figures choice (results.ts).
+  // lower third and at the side, with the Figures choice; then the rating boards (pl15, pl16):
+  // columns for a scale, with its average, lower third and full screen (results.ts).
   ...RESULT_BOARDS_CATALOG,
 ];
 

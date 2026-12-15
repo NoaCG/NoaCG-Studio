@@ -19,6 +19,7 @@ const { CHAT_ADD_RETRY_MS, CHAT_READ_LIMIT_MS, CHAT_SEND_LIMIT_MS, createChatInt
 const { CHAT_VOTE_ALLOWANCE_MS, voteOption, inVoteWindow, latestPerVoter } = await import('../src/audience/chatVotes.ts');
 const { createLocalAudience } = await import('../src/audience/localAudience.ts');
 const { openRoundOf } = await import('../src/audience/audienceTypes.ts');
+const { makeQuestion, toLive } = await import('../src/model/questions.ts');
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const yt = read('./fixtures/youtube/chat-vote-pages.json');
@@ -134,6 +135,11 @@ test('a vote is only a number or a letter naming an option (C1)', () => {
   assert.equal(voteOption('2!', 3), null);
   assert.equal(voteOption('B wins', 3), null);
   assert.equal(voteOption('h', 8), 7);
+  // A rating takes only the number: "4" is a 4, a lone "a" is chat (audience-question-types AC-1).
+  assert.equal(voteOption('4', 5, true), 3);
+  assert.equal(voteOption(' 5 ', 5, true), 4);
+  assert.equal(voteOption('a', 5, true), null);
+  assert.equal(voteOption('6', 5, true), null);
 });
 
 test('the clock allowance is the coarsest platform time in the recorded fixtures (C6)', () => {
@@ -491,6 +497,27 @@ test('with changes off, a chat voter counts once, by the first vote said: in one
   ]);
   assert.equal(counted.counted, 1);
   assert.deepEqual(await chat(q), [1, 1, 0]);
+});
+
+test('a rating counts a chat number once per voter, and a letter is a message (audience-question-types AC-1)', async (t) => {
+  clock(t, yt.goLiveAt);
+  const { backend, wire, chat, inbox } = room(t);
+  const rating = makeQuestion('rate', 'rating', 'How was it?', [], true, { scale: 5, low: 'Poor', high: 'Great' }).question;
+  const q = await backend.goLive(toLive(rating));
+  assert.deepEqual(q.options, ['1 · Poor', '2', '3', '4', '5 · Great']);
+  const intake = wire(createChatIntake());
+  t.after(() => intake.stopAll());
+  const source = intake.addTest('T');
+  mock.timers.setTime(at(yt.goLiveAt, 5));
+  source.push('Viewer', '4', 'r1', { at: at(yt.goLiveAt, 1), voter: 'yt:UCone' });
+  source.push('Viewer', '4', 'r2', { at: at(yt.goLiveAt, 2), voter: 'yt:UCone' });
+  source.push('Other', ' 2 ', 'r3', { at: at(yt.goLiveAt, 2), voter: 'yt:UCtwo' });
+  source.push('Third', 'a', 'r4', { at: at(yt.goLiveAt, 3), voter: 'yt:UCthree' });
+  source.push('Fourth', '9', 'r5', { at: at(yt.goLiveAt, 3), voter: 'yt:UCfour' });
+  await drain();
+  assert.deepEqual(await chat(q), [0, 1, 0, 1, 0]);
+  const lines = await inbox();
+  assert.ok(lines.includes('a') && lines.includes('9'), 'what is not a rating stays a message');
 });
 
 // ── One stalled or failed call never holds what comes after it (issue #2342) ───────────────────

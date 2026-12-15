@@ -18,7 +18,8 @@
 // Pure and Node-importable: the stores it writes through are handed in by the caller.
 
 import type { Show } from '../model/shows';
-import { planResultCue, type ResultPlan } from '../model/resultCues';
+import { planResultCue, type ResultPlan, type ResultTargetKey } from '../model/resultCues';
+import { ratingAverage, ratingScale } from '../model/questions';
 import { lastTitled, voteBoardFields } from './messageStaging';
 import { countSays, graphicLanguage, voteCountLine } from './voteCountWords';
 import { POLL_LIVE_ON, POLL_LIVE_TITLE, POLL_STATUS_CLOSED, POLL_STATUS_OPEN, POLL_STATUS_TITLE } from '../model/voteFields';
@@ -42,7 +43,15 @@ export const RESULT_BOARDS: readonly { id: string; name: string }[] = [
   { id: 'pl12', name: 'Result Donut Full' },
   { id: 'pl13', name: 'Result Donut Lower' },
   { id: 'pl14', name: 'Result Donut Side' },
+  { id: 'pl15', name: 'Rating Lower' },
+  { id: 'pl16', name: 'Rating Full' },
 ];
+
+/** The built-in rating boards (pl15, pl16): offered for a rating only (D6). */
+export const RATING_BOARD_IDS: ReadonlySet<string> = new Set(['pl15', 'pl16']);
+
+/** The title of the field a rating's average goes in (D2): "3.8", one decimal, empty with no votes. */
+export const AVERAGE_TITLE = 'Average';
 
 /** The titles the optional count field goes by. */
 export const VOTE_COUNT_TITLES = ['vote count', 'votes', 'count', 'total'] as const;
@@ -53,6 +62,8 @@ export interface PollFieldMap {
   count: string | null;
   status: string | null;
   live: string | null;
+  /** A rating's average (D2). A graphic with one is a rating board and takes only ratings (D6). */
+  average: string | null;
 }
 
 /**
@@ -74,8 +85,27 @@ export function pollFieldMap(fields: readonly Field[]): PollFieldMap | null {
     // titles come from the module that emits the fields (templates/behaviours/vote.ts).
     status: lastTitled(fields, [POLL_STATUS_TITLE.toLowerCase()]),
     live: lastTitled(fields, [POLL_LIVE_TITLE.toLowerCase()]),
+    average: lastTitled(fields, [AVERAGE_TITLE.toLowerCase()]),
   };
 }
+
+/**
+ * Whether a vote's options are a rating's: the one test every part of the results uses, the phones
+ * and chat votes too (questions.ts `ratingScale`), so the picker, the button, the write and the
+ * follow can never disagree about it.
+ */
+export function isRatingRound(round: { options: readonly string[] }): boolean {
+  return ratingScale(round.options) !== null;
+}
+
+/** Whether a graphic's vote fields fit a vote (D6): a rating board, one with an Average, takes
+ *  only a rating; every other vote board takes both. */
+export function fitsVote(map: PollFieldMap | null, rating: boolean): map is PollFieldMap {
+  return map !== null && (rating || !map.average);
+}
+
+/** Which remembered graphic a vote's results go on: a rating's own, or the vote's. */
+export const voteTarget = (rating: boolean): ResultTargetKey => (rating ? 'ratingTarget' : 'resultTarget');
 
 export interface ResultRound {
   question: string;
@@ -103,6 +133,7 @@ export function tallyValues(round: ResultRound, tally: ResultTally, map: PollFie
   if (map.count) values[map.count] = voteCountLine(tally.total, lang, notYet ? null : closed ? 'closed' : 'open');
   if (map.status) values[map.status] = notYet ? '' : closed ? POLL_STATUS_CLOSED : POLL_STATUS_OPEN;
   if (map.live) values[map.live] = liveFigures ? POLL_LIVE_ON : '';
+  if (map.average) values[map.average] = ratingAverage(round.options, tally.counts);
   return values;
 }
 
@@ -128,23 +159,24 @@ export interface ResultDestination {
   name: string;
 }
 
-/** The production's result graphics, in pool order. */
-export function resultDestinations(show: Pick<Show, 'graphics'>): ResultDestination[] {
-  return show.graphics.filter((g) => pollFieldMap(g.template.fields ?? [])).map((g) => ({ graphicId: g.id, name: g.name }));
+/** The production's result graphics that fit a vote (`rating`: a rating's, D6), in pool order. */
+export function resultDestinations(show: Pick<Show, 'graphics'>, rating = false): ResultDestination[] {
+  return show.graphics.filter((g) => fitsVote(pollFieldMap(g.template.fields ?? []), rating)).map((g) => ({ graphicId: g.id, name: g.name }));
 }
 
-/** The remembered result graphic while it can still take results. Never a guess. */
-export function rememberedResultTarget(show: Pick<Show, 'graphics' | 'resultTarget'>): ResultDestination | null {
-  if (!show.resultTarget) return null;
-  return resultDestinations(show).find((d) => d.graphicId === show.resultTarget) ?? null;
+/** The remembered result graphic of a vote or a rating while it can still take results. Never a guess. */
+export function rememberedResultTarget(show: Pick<Show, 'graphics' | 'resultTarget' | 'ratingTarget'>, rating = false): ResultDestination | null {
+  const id = rating ? show.ratingTarget : show.resultTarget;
+  if (!id) return null;
+  return resultDestinations(show, rating).find((d) => d.graphicId === id) ?? null;
 }
 
 /** Where a press of "Add results to rundown" would write for this question, as the button names it:
  *  its result cue's graphic while that cue can take results, else the remembered graphic, else
  *  null (the press asks). The same planner the write uses, so the button never names one graphic
  *  and write another. */
-export function resultDestinationOf(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget'>, questionId: string): ResultDestination | null {
-  const plan = planResultCue(show, questionId, (fields) => pollFieldMap(fields) !== null);
+export function resultDestinationOf(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'ratingTarget'>, questionId: string, rating = false): ResultDestination | null {
+  const plan = planResultCue(show, questionId, (fields) => fitsVote(pollFieldMap(fields), rating), null, voteTarget(rating));
   if (plan.kind === 'choose') return null;
   const g = show.graphics.find((x) => x.id === plan.graphicId);
   return g ? { graphicId: g.id, name: g.name } : null;
@@ -225,6 +257,8 @@ export interface ResultStagingDeps {
       adopt?: string | null;
       closeOnly?: boolean;
       joinLink?: (joinSlug: string) => string;
+      /** Where an explicit pick is remembered: a vote's or a rating's (D6). */
+      target?: ResultTargetKey;
     },
   ) => { shows: Show[]; error: string | null; outcome: () => { plan: ResultPlan | null; cueId: string | null } };
   commit: () => Promise<string | null>;
@@ -267,11 +301,12 @@ export async function stageResults(
   },
   deps: ResultStagingDeps,
 ): Promise<ResultOutcome> {
+  const rating = isRatingRound(input.round);
   const valuesFor = (fields: readonly Field[], html?: string) => {
     const map = pollFieldMap(fields);
-    return map ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed, graphicLanguage(html)) : null;
+    return fitsVote(map, rating) ? tallyValues(input.round, input.tally, map, input.closed, input.liveFigures, input.notYet === true && !input.closed, graphicLanguage(html)) : null;
   };
-  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink });
+  const made = deps.stage(show.id, input.questionId, { valuesFor, label: input.label, chosen: input.chosen, adopt: input.adopt, closeOnly: input.closeOnly, joinLink: input.joinLink, target: voteTarget(rating) });
   deps.setShows(made.shows);
   if (made.error) return { ok: false, choose: false, message: `No result was written: ${made.error}` };
   // This tab's run: when it found nowhere to write, nothing was written and the operator chooses.

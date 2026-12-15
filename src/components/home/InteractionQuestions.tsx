@@ -3,14 +3,18 @@ import {
   addOptionRow,
   cleanOptions,
   isKnownType,
+  isVoteType,
   moveItem,
   optionLetter,
   pasteOptionRows,
   questionProblem,
   QUESTION_LIMITS,
+  RATING,
+  ratingOptions,
   removeOptionRow,
   startOptionRows,
   type QuestionType,
+  type RatingSpec,
   type ShowQuestion,
 } from '../../model/questions';
 import { mountJoinSurface, type JoinSurfaceHandle } from '../../audience/joinSurface';
@@ -42,7 +46,11 @@ const RESULTS: Record<QuestionType, string> = {
   choice: 'Results: counts and shares per option, for a vote board.',
   open: 'Results: answers arrive as messages, for a message card.',
   word: 'Results: each word counted, for a word cloud.',
+  rating: 'Results: counts per number and the average, for a rating or vote board.',
 };
+
+/** The scales a rating offers: 1 to 3 up to 1 to 8. */
+const SCALES = Array.from({ length: RATING.max - RATING.min + 1 }, (_, i) => RATING.min + i);
 
 /** Where the phone preview's look comes from: the production's own page. */
 export interface ComposerPhone {
@@ -51,22 +59,23 @@ export interface ComposerPhone {
 }
 
 /** What phones would show if this draft went live now, as the join resolve would hand it over. */
-function draftView(type: QuestionType, text: string, rows: readonly string[], allowChange: boolean, phone: ComposerPhone): JoinView {
+function draftView(type: QuestionType, text: string, rows: readonly string[], allowChange: boolean, rating: RatingSpec, phone: ComposerPhone): JoinView {
   const words = text.trim();
+  const vote = isVoteType(type);
   return {
     productionName: phone.productionName,
     brand: phone.brand,
     state: {
       open: true,
-      mode: type === 'choice' ? 'poll' : type === 'open' ? 'question' : 'word',
+      mode: vote ? 'poll' : type === 'open' ? 'question' : 'word',
       prompt: words,
       round: {
         id: 'draft',
-        kind: type === 'choice' ? 'poll' : type,
+        kind: vote ? 'poll' : type === 'open' ? 'open' : 'word',
         questionId: null,
         revision: 0,
         question: words,
-        options: type === 'choice' ? cleanOptions(rows) : [],
+        options: type === 'choice' ? cleanOptions(rows) : type === 'rating' ? ratingOptions(rating.scale, rating.low, rating.high) : [],
         correctOption: null,
         openedAt: '',
         closedAt: null,
@@ -297,14 +306,18 @@ export function QuestionComposer({
   editing: ShowQuestion | null;
   locked?: boolean;
   phone: ComposerPhone;
-  onSave: (type: QuestionType, text: string, options: string[], allowChange: boolean) => void;
+  onSave: (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec) => void;
   onCancel: () => void;
 }) {
   const [type, setType] = useState<QuestionType | null>(editing && isKnownType(editing.type) ? editing.type : null);
   const [text, setText] = useState(editing?.text ?? '');
   const [rows, setRows] = useState(() => startOptionRows(editing?.options));
   const [allowChange, setAllowChange] = useState(editing?.allowChange !== false);
-  const view = useMemo(() => (type ? draftView(type, text, rows, allowChange, phone) : null), [type, text, rows, allowChange, phone]);
+  const [scale, setScale] = useState(editing?.scale ?? RATING.default);
+  const [low, setLow] = useState(editing?.low ?? '');
+  const [high, setHigh] = useState(editing?.high ?? '');
+  const rating = useMemo(() => ({ scale, low, high }), [scale, low, high]);
+  const view = useMemo(() => (type ? draftView(type, text, rows, allowChange, rating, phone) : null), [type, text, rows, allowChange, rating, phone]);
   const problem = type ? questionProblem(type, text, rows) : null;
   if (!type || !view) {
     return (
@@ -318,6 +331,9 @@ export function QuestionComposer({
         </button>
         <button onClick={() => setType('word')} data-testid="question-type-word">
           Word
+        </button>
+        <button onClick={() => setType('rating')} data-testid="question-type-rating">
+          Rating
         </button>
         <button onClick={onCancel} data-testid="question-cancel">
           Cancel
@@ -333,13 +349,46 @@ export function QuestionComposer({
           value={text}
           readOnly={locked}
           maxLength={QUESTION_LIMITS.text}
-          placeholder={type === 'choice' ? 'Who wins tonight?' : type === 'word' ? 'Sum up tonight in one word' : 'What should we ask the guest?'}
+          placeholder={
+            type === 'choice' ? 'Who wins tonight?' : type === 'word' ? 'Sum up tonight in one word' : type === 'rating' ? 'How was the show?' : 'What should we ask the guest?'
+          }
           aria-label="Question"
           onChange={(e) => setText(e.target.value)}
           data-testid="question-text"
         />
         {type === 'choice' && <OptionRows rows={rows} locked={locked} onChange={setRows} />}
-        {type === 'choice' && (
+        {type === 'rating' && (
+          <div className="pd-aud-scale" data-testid="question-scale">
+            <select value={scale} disabled={locked} aria-label="Scale" onChange={(e) => setScale(Number(e.currentTarget.value))} data-testid="question-scale-size">
+              {SCALES.map((n) => (
+                <option key={n} value={n}>
+                  1 to {n}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={low}
+              readOnly={locked}
+              maxLength={RATING.label}
+              placeholder="Label for 1 (optional)"
+              aria-label="Label for the lowest"
+              onChange={(e) => setLow(e.target.value)}
+              data-testid="question-scale-low"
+            />
+            <input
+              type="text"
+              value={high}
+              readOnly={locked}
+              maxLength={RATING.label}
+              placeholder={`Label for ${scale} (optional)`}
+              aria-label="Label for the highest"
+              onChange={(e) => setHigh(e.target.value)}
+              data-testid="question-scale-high"
+            />
+          </div>
+        )}
+        {isVoteType(type) && (
           <label className="pd-aud-check" data-testid="question-allow-change-row">
             <input
               type="checkbox"
@@ -355,7 +404,7 @@ export function QuestionComposer({
           <button
             className="primary"
             disabled={locked || problem !== null}
-            onClick={() => onSave(type, text, cleanOptions(rows), allowChange)}
+            onClick={() => onSave(type, text, cleanOptions(rows), allowChange, rating)}
             data-testid="question-save"
           >
             {editing ? 'Save' : 'Add question'}
@@ -466,7 +515,7 @@ export function QuestionList({
             data-testid={`question-${q.id}`}
           >
             <span className="pd-aud-q-type" data-testid="question-type">
-              {q.type === 'choice' ? 'Vote' : q.type === 'open' ? 'Open' : q.type === 'word' ? 'Word' : 'Newer'}
+              {q.type === 'choice' ? 'Vote' : q.type === 'rating' ? 'Rating' : q.type === 'open' ? 'Open' : q.type === 'word' ? 'Word' : 'Newer'}
             </span>
             <span className="pd-aud-q-text" data-testid="question-row-text">
               {q.text}

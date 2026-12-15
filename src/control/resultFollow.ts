@@ -85,7 +85,8 @@ export interface ResultFollow {
   dispose: () => void;
 }
 
-/** The figures a reading puts on a result cue: its Options lines and its Vote count line, from the
+/** The figures a reading puts on a result cue: its Options lines, its Vote count line and a
+ *  rating's Average, from the
  *  same `tallyValues` the saved cue is written with, in the graphic's language (`lang`), so the two
  *  can never be worded differently. */
 export function followValues(
@@ -100,6 +101,8 @@ export function followValues(
   const all = tallyValues(round, tally, map, closed, false, false, lang);
   const out: Record<string, string> = { [map.options]: all[map.options] };
   if (map.count) out[map.count] = all[map.count];
+  // A rating's average moves with its counts (audience-question-types AC-2).
+  if (map.average) out[map.average] = all[map.average];
   return out;
 }
 
