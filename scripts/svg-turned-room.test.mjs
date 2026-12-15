@@ -141,6 +141,16 @@ test('a centred turned line on a strip is cut by the frame along its length', as
   assert.ok(Math.abs(r.width - 1000) < 2, `room ${r.width} is the frame's 1000 along the line`);
 });
 
+// Turned 45 degrees on nothing, from (100, 800): only its own glyphs are drawn, and their screen box
+// mapped back into the line's frame is wider than the line. It must not read as artwork past it:
+// along itself the line runs about 1,100 units before the frame's top cuts it.
+test('a line turned off the quarter on nothing is not bounded by its own screen box', async () => {
+  const r = await roomOf(false, '', false, 'matrix(0.7071068 -0.7071068 0.7071068 0.7071068 100 800)');
+  assert.equal(r.turned, true);
+  assert.ok(r.width > 1000 && r.width < 1132, `room ${r.width} runs along the line to the frame`);
+  assert.ok(Math.abs(r.height - r.own) < 1, `room ${r.height} below it is its own height (${r.own}), nothing being drawn there`);
+});
+
 // Turned 60 degrees rather than a quarter turn, drawn from (800, 800) at the start of a plate turned
 // with it that runs far past the frame: read along its own length, the line leaves the frame's right
 // edge about 400 units on, which is all the room it has however far the frame's corners reach in its
