@@ -4144,6 +4144,22 @@
       "notionalUsd": 1.673754,
       "wallSeconds": 254,
       "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-15T07:22:42.399Z",
+      "listCostCents": 0,
+      "phase": "S2",
+      "stage": "polished",
+      "arm": "polished",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-breaking-strap",
+      "kind": "session",
+      "sessionId": "b41b970b-1385-483b-8e37-0edfad893243",
+      "notionalUsd": 1.0862161999999997,
+      "wallSeconds": 133,
+      "outcome": "delivered"
     }
   ]
 }
