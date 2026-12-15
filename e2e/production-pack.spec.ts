@@ -310,7 +310,7 @@ test('a broken or too-new pack is refused with a readable message', async ({ pag
 // exports and imports again with its fonts, its picture, its labels and its data.
 const ELECTION = fileURLToPath(new URL('../public/packs/election-rehearsal.noacgpack.json', import.meta.url));
 const program = (page: import('@playwright/test').Page, title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
-const previewFrame = (page: import('@playwright/test').Page) => page.frameLocator('[data-testid="production-preview"] iframe');
+const previewFrame = (page: import('@playwright/test').Page) => page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]');
 const cueRow = (page: import('@playwright/test').Page, label: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: label }).first();
 async function takeCue(page: import('@playwright/test').Page, label: string) {
   await cueRow(page, label).locator('.pd-cue-label').click();

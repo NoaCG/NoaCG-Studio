@@ -132,7 +132,7 @@ test('an imported quiz and scoreboard run from one dashboard through every press
   await page.getByTestId('verb-update').click();
   await expect(score(page).locator('#f0')).toHaveText('Ilves');
   // PREVIEW shows the selected cue as a Take would air it, so it follows every figure too.
-  const preview = page.frameLocator('[data-testid="production-preview"] iframe');
+  const preview = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]');
   await expect(preview.locator('#f0')).toHaveText('Ilves');
   await expect(preview.locator('#f1')).toHaveText('4');
   await shot(page, '1-both-on-air');

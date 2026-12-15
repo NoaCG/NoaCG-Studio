@@ -2875,7 +2875,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   }, showId);
   await page.locator('.pd-cue').first().click();
   const look = (where: 'preview' | 'program') =>
-    page.locator(where === 'preview' ? '[data-testid="production-preview"] iframe' : '[data-testid="program-stage"] iframe').first().getAttribute('data-appearance');
+    page.locator(where === 'preview' ? '[data-testid="production-preview"] iframe[title="Cue preview"]' : '[data-testid="program-stage"] iframe').first().getAttribute('data-appearance');
   const frameOf = async (where: 'preview' | 'program') => JSON.parse((await look(where)) ?? '{"frame":null}').frame as { dx: number; s: number } | null;
   const summary = page.getByTestId('cue-adjust-summary');
 
@@ -3190,7 +3190,7 @@ test('Adjust retypes and recolours a lower third: a cue colour overrides the gra
   }, showId);
   const rootVar = (where: 'preview' | 'program', name: string) =>
     page
-      .frameLocator(where === 'preview' ? '[data-testid="production-preview"] iframe' : '[data-testid="program-stage"] iframe')
+      .frameLocator(where === 'preview' ? '[data-testid="production-preview"] iframe[title="Cue preview"]' : '[data-testid="program-stage"] iframe')
       .locator('html')
       .evaluate((el, n) => el.style.getPropertyValue(n), name)
       .catch(() => null);
@@ -3424,7 +3424,7 @@ test('Setup ▾ Look turns a production look on and off, counts its reach, keeps
   // PROGRAM holds a frame per pool graphic; the strap's is the first, in pool order.
   const strapFrame = () => page.frameLocator('[data-testid="program-stage"] iframe').first();
   const rootVar = (where: 'preview' | 'program', name: string) =>
-    (where === 'preview' ? page.frameLocator('[data-testid="production-preview"] iframe') : strapFrame())
+    (where === 'preview' ? page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]') : strapFrame())
       .locator('html')
       .evaluate((el, n) => el.style.getPropertyValue(n), name)
       .catch(() => null);
