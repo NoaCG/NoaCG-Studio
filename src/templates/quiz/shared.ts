@@ -595,8 +595,10 @@ ${variable ? `  applyAnswerCount();              // the rows this question uses,
 function revealAnswer() {
   var letter = document.getElementById('${id.correct}').textContent.trim().toUpperCase();
   // An empty key is no letter (see quizRow): a quiz staged from the Interaction page carries none
-  // until the operator's Reveal, and indexOf('') would call row A correct.
-  var index = letter ? '${letters}'.indexOf(letter) : -1;  // A -> row 0, B -> row 1, …
+  // until the operator's Reveal, and indexOf('') would call row A correct. A verdict already shown
+  // goes with it: a quiz whose results were cleared takes its old answer off air on Update.
+  if (!letter) { clearReveal(); return; }
+  var index = '${letters}'.indexOf(letter);       // A -> row 0, B -> row 1, …
   var options = document.querySelectorAll('.quiz-option');
   if (index === -1 || !options[index]) return;  // unknown letter — do nothing
 ${variable ? `  if (options[index].classList.contains('quiz-option-off')) return;  // a row this question does not use
