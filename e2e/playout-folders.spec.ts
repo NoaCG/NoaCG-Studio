@@ -2850,13 +2850,20 @@ test('a winner graphic and a lighting cue go together on one folder Take, with n
   await expect(cue(page, 'Lights').getByTestId('cue-osc-owed')).toHaveText('OUT WAITING');
   await selectCue(page, 'Lights');
   await expect(page.getByTestId('verb-out')).toBeDisabled();
+  // The winner taken off on its own leaves nothing of the folder on air, yet the folder still owes
+  // the lights' return, so its Out stays ready (issue #3628).
+  await selectCue(page, 'Winner');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
+  expect(fake.osc, 'the winner alone sends no On Out').toHaveLength(1);
   await holdFolder(page, 'Result');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
 
-  // Out takes the winner off and sends the lights' On Out message, once.
+  // Out sends the lights' On Out message, once, and then has nothing left to send.
   await page.getByTestId('verb-out').click();
   await expect.poll(() => fake.osc.length).toBe(2);
   expect(fake.osc[1]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/release' });
-  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(2);
 });

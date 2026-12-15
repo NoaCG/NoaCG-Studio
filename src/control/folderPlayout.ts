@@ -146,6 +146,10 @@ export interface FolderPlayout {
   /** The OSC cues whose On Out message is owed: true for one that owes it itself (Out on the cue
    *  sends it), false for one a folder owes. */
   owedOuts: StorePart<ReadonlyMap<string, boolean>>;
+  /** The folder still owes On Out messages, so its Out has something to send even with nothing of
+   *  it on air (an OSC-only folder whose Take has ended). Asked by the folder's own debt, never by
+   *  its members, since a debt stays with the folder that sent it. Read it on an `owedOuts` change. */
+  owesOut: (folderId: string) => boolean;
   /** After a reload, put back the One-by-one steps this tab kept for folders holding an OSC cue (`io.oscSteps`). */
   restoreOscSteps: () => void;
   /** A failed send landed after all: each member's failure it settled is no miss any more.
@@ -518,6 +522,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     allOuts: () => stops,
     outCue,
     owedOuts,
+    owesOut: (folderId) => (owed[folderId]?.length ?? 0) > 0,
     restoreOscSteps,
     settleMisses: (settle) =>
       misses((m) => {
