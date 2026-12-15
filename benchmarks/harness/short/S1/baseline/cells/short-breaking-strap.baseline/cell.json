@@ -1,0 +1,154 @@
+{
+  "costUnread": false,
+  "brief": "short-breaking-strap",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "452818b3-4574-482d-8d6f-ee59c8aa380c",
+  "costCents": 0,
+  "notionalUsd": 1.2104521999999998,
+  "wallSeconds": 175,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Label:text,Headline:text,Detail:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:a3e4c1206b7778a2a2b9e3811ae162023f8915ad2475a60da3352a32c3b6a91d"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:07215a106dfa690560cf02c04dce05f912847d8f71ba4c4d741c73b4a55ba1ba"
+    },
+    {
+      "command": "noacg coverage --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 150ms --background video --out shots2/t150ms.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 400ms --background video --out shots2/t400ms.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 700ms --background video --out shots2/t700ms.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f1=Parliament votes to dissolve ahead of early election in spring --data f2=Prime minister to address the nation at 20:00 --at 1.5s --background video --out shots2/t1.5s.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-breaking-strap.baseline/frames",
+    "frames": 28,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+    "benchValidated": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+    "reviewed": "sha256:cd55c24a5836ee742a4b81163e9a50bb2732ebeea051c4b7b0745ba619720165",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
