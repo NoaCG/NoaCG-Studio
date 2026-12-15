@@ -333,6 +333,8 @@ import { isImageAsset } from '../../assets/assetUtils';
 import BrandLogo from '../BrandLogo';
 import { publishActions, publishFacts, publishedFacts, useProductionPublish } from './useProductionPublish';
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
+import { useFolderCollapse } from './useFolderCollapse';
+import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
@@ -1830,7 +1832,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   );
 
   const cues = useMemo(() => show?.cues ?? [], [show]);
-  const folders = useMemo(() => show?.folders ?? NO_FOLDERS, [show]);
+  /** Which folders THIS browser has closed (show-control-surfaces AC-5): drawn from here, never
+   *  written to the production. */
+  const folderCollapse = useFolderCollapse(show);
+  const storedFolders = show?.folders;
+  const folders = useMemo(() => withCollapse(storedFolders ?? NO_FOLDERS, folderCollapse.collapsed), [storedFolders, folderCollapse.collapsed]);
   /** The rundown as it is drawn: a header for each run of a folder, its cues under it unless it is
    *  collapsed (model/rundownRows.ts). It only reads: nothing reorders here. */
   const rundown = useMemo(() => rundownView({ cues, folders }), [cues, folders]);
@@ -4668,6 +4674,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
+    toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
 
@@ -4850,6 +4857,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    * not yet on PREVIEW goes there first, airing nothing.
    */
   const onVerb = (key: PlayoutVerb, press?: VerbPress) => {
+    // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
+    if (key === 'find') {
+      const box = document.getElementById('rundown-find');
+      if (box instanceof HTMLInputElement) { box.focus(); box.select(); }
+      return;
+    }
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
     if (editVerb(key)) return;
     const decision = decideVerb(key, press, {

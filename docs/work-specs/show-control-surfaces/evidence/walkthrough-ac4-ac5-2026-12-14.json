@@ -1,0 +1,1646 @@
+{
+  "revision": "6855d8d560c585598b736190a8ac0b02b3000d64",
+  "date": "2026-12-14",
+  "browser": "Chromium 158.0.8127.88",
+  "script": "e2e/walkthroughs/control-walkthroughs.ts",
+  "runs": [
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 4913,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 2028,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 17,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 950,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 749,
+          "estimateS": 9.5,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 344,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 193,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 861,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 724,
+          "estimateS": 7.7,
+          "slips": [
+            "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 3,
+          "travel": 1008,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 524,
+          "estimateS": 8.6,
+          "slips": [
+            "the planned cue still named Emma Salo · 05 109 and was set back by hand",
+            "the planned cue is now called Leo Virta · 02 102, not Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 1144,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 638,
+          "estimateS": 6.6,
+          "slips": [
+            "the selection left the planned cue Leo Virta · 02 102"
+          ],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 60"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 518,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 794,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 19,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 241,
+          "estimateS": 6.7,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 148,
+          "estimateS": 4.4,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 4,
+          "keys": 1,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 355,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 3,
+          "decisions": 3,
+          "wallMs": 664,
+          "estimateS": 10.1,
+          "slips": [
+            "Space took nothing: focus was still in the candidate menu",
+            "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 3,
+          "travel": 1008,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 372,
+          "estimateS": 8.6,
+          "slips": [
+            "the planned cue still named Emma Salo · 05 109 and was set back by hand",
+            "the planned cue is now called Leo Virta · 02 102, not Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 3,
+          "keys": 1,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 848,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 701,
+          "estimateS": 6.4,
+          "slips": [
+            "the selection left the planned cue Leo Virta · 02 102"
+          ],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 60"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 5259,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1895,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 17,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1265,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 748,
+          "estimateS": 9.5,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 368,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 201,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1835,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 431,
+          "estimateS": 7.7,
+          "slips": [
+            "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 3,
+          "travel": 1514,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 583,
+          "estimateS": 8.6,
+          "slips": [
+            "the planned cue still named Emma Salo · 05 109 and was set back by hand",
+            "the planned cue is now called Leo Virta · 02 102, not Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 1685,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 847,
+          "estimateS": 6.6,
+          "slips": [
+            "the selection left the planned cue Leo Virta · 02 102"
+          ],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "22 of 60"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 803,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 773,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 19,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 628,
+          "estimateS": 6.7,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 121,
+          "estimateS": 4.4,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 4,
+          "keys": 1,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 986,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 3,
+          "decisions": 3,
+          "wallMs": 671,
+          "estimateS": 10.1,
+          "slips": [
+            "Space took nothing: focus was still in the candidate menu",
+            "the planned cue Leo Virta, Uusimaa was rewritten to Emma Salo · 05 109 to air them"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 3,
+          "travel": 1514,
+          "scrolls": 0,
+          "modelledScrolls": 9,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 387,
+          "estimateS": 8.6,
+          "slips": [
+            "the planned cue still named Emma Salo · 05 109 and was set back by hand",
+            "the planned cue is now called Leo Virta · 02 102, not Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 3,
+          "keys": 1,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1387,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 689,
+          "estimateS": 6.4,
+          "slips": [
+            "the selection left the planned cue Leo Virta · 02 102"
+          ],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "22 of 60"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 0,
+          "clicks": 16,
+          "moves": 16,
+          "travel": 5973,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 2782,
+          "estimateS": 22.2,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1135,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 504,
+          "estimateS": 4,
+          "slips": [
+            "the selection left the planned cue Strap: Jari Laine, doctor"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 456,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 291,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 15,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 542,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 1236,
+          "estimateS": 7.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 2,
+          "keys": 1,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 535,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 342,
+          "estimateS": 3.7,
+          "slips": [
+            "the selection left the planned cue Strap: Jari Laine, doctor"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 2,
+          "keys": 1,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 185,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 352,
+          "estimateS": 4.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 0,
+          "clicks": 16,
+          "moves": 16,
+          "travel": 6432,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 2846,
+          "estimateS": 22.2,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1333,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 554,
+          "estimateS": 4,
+          "slips": [
+            "the selection left the planned cue Strap: Jari Laine, doctor"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 502,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 205,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "18 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 15,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 833,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 1220,
+          "estimateS": 7.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 2,
+          "keys": 1,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 740,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 404,
+          "estimateS": 3.7,
+          "slips": [
+            "the selection left the planned cue Strap: Jari Laine, doctor"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 2,
+          "keys": 1,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 185,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 241,
+          "estimateS": 4.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "18 of 18"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 557,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 234,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1500,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 441,
+          "estimateS": 4,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 371,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 302,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 4,
+          "travel": 1161,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 850,
+          "estimateS": 7.9,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 4,
+          "travel": 1236,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 653,
+          "estimateS": 9.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 557,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 117,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 1,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 30,
+          "estimateS": 2,
+          "slips": [],
+          "ways": [
+            "shortcut"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 3,
+          "keys": 1,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1217,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 558,
+          "estimateS": 6.8,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 3,
+          "keys": 2,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 76,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 422,
+          "estimateS": 5,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "shortcut"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 5,
+          "keys": 2,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 963,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 5,
+          "decisions": 3,
+          "wallMs": 829,
+          "estimateS": 10.5,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 834,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 286,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 2029,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 490,
+          "estimateS": 4,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 489,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 330,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 4,
+          "travel": 1182,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 873,
+          "estimateS": 7.9,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 4,
+          "keys": 0,
+          "clicks": 4,
+          "moves": 4,
+          "travel": 1390,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 747,
+          "estimateS": 9.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "16 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 834,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 248,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 1,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 188,
+          "estimateS": 2,
+          "slips": [],
+          "ways": [
+            "shortcut"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 3,
+          "keys": 1,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1745,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 495,
+          "estimateS": 6.8,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 3,
+          "keys": 2,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 76,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 2,
+          "wallMs": 514,
+          "estimateS": 5,
+          "slips": [
+            "the selection left the planned cue Player: Jari Koski (9)"
+          ],
+          "ways": [
+            "shortcut"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 5,
+          "keys": 2,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 963,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 5,
+          "decisions": 3,
+          "wallMs": 634,
+          "estimateS": 10.5,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "16 of 16"
+    }
+  ],
+  "capacity": [
+    {
+      "size": "1366x768",
+      "asked": 16,
+      "pinned": 0,
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        }
+      ]
+    },
+    {
+      "size": "1920x1080",
+      "asked": 16,
+      "pinned": 0,
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        }
+      ]
+    }
+  ]
+}

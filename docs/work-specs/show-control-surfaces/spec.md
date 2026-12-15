@@ -296,7 +296,21 @@ dashboard stays on paper.
 - evidence/walkthrough-baseline-2026-12-14.md and .json: the BEFORE receipt, product code as on main
   at 8b2836363 (the receipt's revision differs only in this spec, the script and its config), all
   runs green.
+- evidence/walkthrough-ac4-ac5-2026-12-14.md and .json: after AC-4 and AC-5, all 14 runs green. The
+  election's two find tasks now take the find in every run, and the wheel scrolls go to 0 (14 and 11
+  at 1366x768 before). At 1366x768 the election total moves from 46.5 to 42.3 estimated seconds
+  for the operator who set it up, and from 55.1 to 55.3 for the second operator, who types the
+  query instead of scrolling and clicking. The other shows are unchanged.
 
 ## Phase notes
 
 (Each phase A pull request adds what the next step must allow for here.)
+
+- **AC-4 and AC-5.** While the find holds words, the list draws only the matching cue rows, each with
+  test id `rundown-find-match` in place of its `cue-<id>`, and folder headers are not drawn. The keymap
+  has a `find` verb; `/` (by character, so Shift+7 on a Nordic keyboard) and Ctrl+K reach it only
+  when no cue shortcut holds that press, and the shortcut dialog now refuses a new `/` or Ctrl+K. The exported
+  controller keeps its own keymap and has no find. Folder collapse is read through
+  `src/model/folderCollapse.ts` (`spx-gfx-folder-collapse:<production id>`, per device like the
+  rundown width, not per account); AC-2's folder chip and AC-6's pack folders must not write
+  `collapsed`.
