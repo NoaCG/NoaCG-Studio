@@ -40,8 +40,10 @@
 // shortened. It is not part of the payload, so it never changes what a resent request means. It is
 // kept, as one review item for the operation, only when this call made the delivery (never on a
 // replay, so a delivery made while the setting was off never gains one) and only when the
-// account's "Allow NoaCG to use my data to improve NoaCG" is on; the database drops it otherwise.
-// Keeping it is best effort after the delivery committed: a failure there never fails the save.
+// account's "Allow NoaCG to use my data to improve NoaCG" was on before the delivery and still is
+// when the item is written; the database drops it otherwise. A replay's answer says nothing about
+// the brief: the first call's answer did. Keeping it is best effort after the delivery committed: a
+// failure there never fails the save.
 //
 // A TEAM PRODUCTION (#3451, migration 0146) is added to by the same rules, by a member of its team
 // (as in the studio; to anyone else its id is no production of theirs), through the team record's own compare-and-swap with
@@ -82,11 +84,12 @@ export interface SetResponse {
   brief?: 'kept' | 'not kept';
 }
 
-/** The brief as kept: one line of text, at most MAX_BRIEF_CHARS; null for nothing worth keeping. */
+/** The brief as kept: one line of text, at most MAX_BRIEF_CHARS whole characters (never half an
+ *  emoji); null for nothing worth keeping. */
 export function shortenedBrief(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const text = value.replace(/\s+/g, ' ').trim();
-  return text ? text.slice(0, MAX_BRIEF_CHARS).trim() : null;
+  const text = Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, MAX_BRIEF_CHARS).join('').trim();
+  return text || null;
 }
 
 /** JSON with every object's keys sorted, so equal content hashes equal whatever the key order. */
@@ -232,6 +235,10 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         if (request && !adding && !permits(principal, 'productions:create')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
 
         const accountLookup = accountFor(store, principal.userId);
+        // The setting as it stood BEFORE the delivery: a brief sent while it was off is never kept,
+        // even if it is turned on before the item is written (the database checks it again then).
+        const brief = shortenedBrief((body as { brief?: unknown }).brief);
+        const consentedBefore = brief ? await store.improvementConsentOn(principal.userId).catch(() => false) : false;
         let delivered: Awaited<ReturnType<AgentAccessStore['deliverGraphicSet']>>;
         let productionName = request?.name ?? '';
         if (request && adding) {
@@ -288,9 +295,8 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             || productionName;
         }
         const replayed = delivered.outcome === 'replayed';
-        const brief = shortenedBrief((body as { brief?: unknown }).brief);
         let briefKept = false;
-        if (brief && delivered.outcome === 'created') {
+        if (brief && consentedBefore && delivered.outcome === 'created') {
           try {
             briefKept = await store.recordReviewItem({ userId: principal.userId, operationId, documentIds: delivered.ids, brief });
           } catch (e) {
@@ -318,7 +324,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           graphics: delivered.ids.map((id, i) => ({ id, name: docs[i]?.name ?? '', url: graphicLink(origin, id) })),
           ...(productionId && request ? { production: { id: productionId, name: productionName, url: productionLink(origin, productionId), ...(delivered.added ? { added: true as const } : {}) } } : {}),
           receipt,
-          ...(brief ? { brief: briefKept ? ('kept' as const) : ('not kept' as const) } : {}),
+          ...(brief && !replayed ? { brief: briefKept ? ('kept' as const) : ('not kept' as const) } : {}),
         };
         return json(response, replayed ? 200 : 201);
       } catch (e) {

@@ -11,8 +11,9 @@ set statement_timeout = '30s';
 --
 -- public.agent_review_items   one per agent delivery that carried a brief while the setting was on
 --   user_id                   the account (on delete cascade)
---   operation_id              the delivery's operation (its receipts in agent_deliveries), unique:
---                             a resent request never makes a second item
+--   operation_id              the delivery's operation (its receipts in agent_deliveries), unique per
+--                             account as operations are claimed (0093): a resent request never
+--                             makes a second item
 --   document_ids              the library records the delivery saved, in order. No foreign key:
 --                             documents is a live-path table, and the item outlives nothing anyway
 --                             (a deleted graphic is what AC-4 reads as "not kept")
@@ -25,6 +26,9 @@ set statement_timeout = '30s';
 -- and reads "nothing came back" as "not kept".
 -- TURNING IT OFF REMOVES THE ITEMS AT ONCE. A trigger on 0157's record deletes the account's items
 -- when it records an "off" (D4 asks for within a day; at once is within it). Their graphics stay.
+-- Both triggers take the same per-account transaction lock first, so an item written while the
+-- account turns the setting off either sees the "off" and is dropped, or commits before the delete
+-- runs and is deleted by it; it can never slip between the two.
 --
 -- WHO READS AND WRITES. The service key only: the save door writes, the review (a command in a
 -- trusted operator session, O6) reads. No client role holds anything, and RLS is on with no policy.
@@ -36,10 +40,11 @@ set statement_timeout = '30s';
 create table if not exists public.agent_review_items (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references auth.users (id) on delete cascade,
-  operation_id uuid not null unique,
+  operation_id uuid not null,
   document_ids uuid[] not null,
   brief        text not null constraint agent_review_items_brief_length check (char_length(brief) between 1 and 2000),
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  constraint agent_review_items_operation unique (user_id, operation_id)
 );
 
 create index if not exists agent_review_items_user on public.agent_review_items (user_id, created_at desc);
@@ -50,6 +55,7 @@ alter table public.agent_review_items enable row level security;
 create or replace function public.agent_review_items_consented()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  perform pg_advisory_xact_lock(hashtextextended('agent_review_items:' || new.user_id::text, 0));
   if not public.improvement_consent_on(new.user_id) then
     return null;
   end if;
@@ -66,6 +72,7 @@ create or replace function public.improvement_consent_withdrawn()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not new.allowed then
+    perform pg_advisory_xact_lock(hashtextextended('agent_review_items:' || new.user_id::text, 0));
     delete from public.agent_review_items i where i.user_id = new.user_id;
   end if;
   return null;

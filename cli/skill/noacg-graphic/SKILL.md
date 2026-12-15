@@ -123,7 +123,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    **Only when `whoami` said "Improve NoaCG: on"**, also send the brief: write what the user asked
    for, in a few plain sentences, to a text file and add `--brief-file <that file>`. Leave out
    names, contact details, logos and anything private; describe the need. Never put the user's
-   words on the command line. When it is off, send no brief and do not mention it.
+   words on the command line. The brief goes only with this terminal `noacg save`; the MCP tool
+   takes none. When it is off, send no brief and do not mention it.
    (No account? Zip each package folder: `zip -r my-graphic.zip my-graphic` on macOS or Linux;
    on Windows `Compress-Archive my-graphic my-graphic.zip` in PowerShell, or
    `C:/Windows/System32/tar.exe -a -cf my-graphic.zip my-graphic` from any shell (Git Bash's own

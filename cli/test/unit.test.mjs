@@ -2486,6 +2486,13 @@ test('--brief-file reads the brief as one line, and a missing file is a usage er
   await fs.writeFile(file, '  A lower third\n\nfor the $(school) match  \n');
   assert.equal(await readBrief(file), 'A lower third for the $(school) match');
   await assert.rejects(readBrief(path.join(dir, 'none.txt')), (e) => e instanceof UsageError && /no brief file/.test(e.message));
+  await assert.rejects(readBrief(dir), (e) => e instanceof UsageError && /cannot read the brief file/.test(e.message));
+  // A long file is cut to what a deployment keeps, so it can never make the save too large.
+  await fs.writeFile(file, 'z'.repeat(50_000));
+  assert.equal((await readBrief(file)).length, 2000);
+  // A new version keeps no brief, and says so rather than dropping it unseen.
+  const { saveArgsProblem } = await import('../dist/commands/save.js');
+  assert.match(saveArgsProblem(['./g'], { replace: '0b7c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8', brief: 'x' }), /keeps no brief; leave out --brief-file/);
 });
 
 test('whoami says whether the account allows NoaCG to use its data to improve NoaCG', async (t) => {
