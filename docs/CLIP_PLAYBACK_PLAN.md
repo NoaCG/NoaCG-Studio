@@ -989,7 +989,8 @@ differences and decisions worth knowing:
   ends with a strip to drop it at the end. A drop that cannot land (a graphic, still, template or
   missing file into a Play-through folder) says why under the list while it hovers and after, and
   writes nothing.
-- **Collapse is stored on the record**, so it follows the production to a teammate; the list never
+- **Collapse belongs to the browser** since 2026-12-14 (show-control-surfaces AC-5): stored per
+  production in this browser, never on the record, whose old `collapsed` is only the starting state; the list never
   opens a folder by itself. A collapsed header carries the tally, the clash badge and "replaced on
   the server" of the cues it hides, and a dashed ring when the selected cue is one of them.
 - **The keys walk the rows as drawn**: a header is a stop, a collapsed folder is one step, and a
