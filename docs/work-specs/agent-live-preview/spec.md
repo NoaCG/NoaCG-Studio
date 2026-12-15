@@ -3,8 +3,8 @@
 Issue #3437. Baseline: main `db9f6a9`, 2026-12-14; line numbers are of that revision. Parent:
 [graphic creator in Claude Code](../graphic-creator-in-claude-code/spec.md) (agreed 2026-12-11,
 phases 1 to 3 shipped in CLI 0.13.0). This spec inherits the parent's AC-1 to AC-6 as built,
-finishes its AC-7 (AC-5 here), and covers only what the issue asks beyond them. Authority: none
-yet; the owner approves this spec before anything is built (`work.json`, status draft).
+finishes its AC-7 (AC-5 here), and covers only what the issue asks beyond them. Authority: agreed
+by the owner on #3437, 2026-12-14 (`work.json`, status agreed); see Owner decisions, item 4.
 
 ## Why
 
@@ -48,8 +48,8 @@ fix. A user who just wants the result sees nothing extra beyond one line offerin
 ## Non-goals
 
 - Rebuilding what the parent shipped: the page, the panel, Tune, selection, `preview status`.
-- An editor: no layers, timeline, drag to move or property inspector (parent non-goal, kept;
-  open question 2 asks whether to relax it for the whole graphic).
+- An editor: no layers, timeline, drag to move or property inspector (parent non-goal, kept,
+  as open question 2 confirmed).
 - A host-specific panel, an MCP verb or a hosted preview (parent non-goals, kept).
 - A second position source. The wizard's zone and nudge (applied when a graphic is built) and
   the production's per-cue place and offset (`src/control/cueAdjust.ts`) stay; the preview
@@ -66,6 +66,10 @@ fix. A user who just wants the result sees nothing extra beyond one line offerin
    with its buttons.
 2. **Adjust by hand** (text, position, colour) **or point and ask** the agent to fix it.
 3. **Optional, never in the way** of a user who just wants the result.
+4. **Spec approved with its own recommendations** (#3437, 2026-12-14): the preview is offered in
+   one line and starts only when asked (D1); sliders only, no dragging on the page (D2); the
+   preview may write the root rule's placement (D2). Build phase by phase, each phase landed and
+   verified.
 
 ### Derived decisions (mine; each can be reverted on its own)
 
@@ -142,15 +146,9 @@ on the owner's machine, `evidence/ac-5-walk.md`; the frame match uses the parent
 
 ## Open questions for the owner
 
-1. **Offer or start by default?** Recommendation: offer in one line and start only when asked
-   (D1), which reads "when the user wants" literally and keeps the fast path clean. If you
-   prefer it started for everyone at the session, AC-1 changes to "starts unasked, adds at most
-   two sentences", and D1 is dropped.
-2. **Sliders only, or also drag the whole graphic on the page?** Recommendation: sliders only
-   (D2) for now; they keep the parent's "no drag to move" and need no new page behaviour. If you
-   want dragging, it writes the same two values, a criterion and a browser check come with it,
-   and the parent's non-goal changes for the whole graphic (single elements stay out).
-3. **May the preview write the root rule's placement (D2)?** Recommendation: yes; it is the one
-   way to move a graphic by hand without a second position source beside the studio's nudge. If
-   no, position stays with the agent ("move it up 40 pixels") and AC-2 is dropped; the parent's
-   write boundary is unchanged.
+All three were answered on #3437 (2026-12-14) with the recommendation; Owner decisions, item 4.
+
+1. **Offer or start by default?** Answered: offer in one line and start only when asked (D1).
+2. **Sliders only, or also drag the whole graphic on the page?** Answered: sliders only (D2);
+   the parent's "no drag to move" stays.
+3. **May the preview write the root rule's placement (D2)?** Answered: yes.
