@@ -185,6 +185,8 @@ async function ladderRunBriefs({ cli, ledger, phase, ids }) {
  *  closes, nothing but the exam, since the bench is frozen for it. */
 export function refuseBuild(ledger, phase, arms = []) {
   if (!PHASE.test(phase ?? '')) return `--build needs a phase like H3, got "${phase}"`;
+  // The short-prompt set's phases run through their own runner, with no credit (scripts/short-bench.mjs).
+  if (/^S/.test(phase)) return `${phase} is a short-prompt phase: run it with scripts/short-bench.mjs`;
   // The harness-ladder plan's phases have their own order and money (lib/ladder.mjs).
   if (isLadder(phase)) return refuseLadderBuild(ledger, phase, arms);
   if (ZERO_CREDIT_PHASES.includes(phase)) return `${phase} spends nothing (5.1): it creates no session`;

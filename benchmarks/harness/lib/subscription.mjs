@@ -28,8 +28,9 @@ const WINDOWS_PASSTHROUGH = ['SystemRoot', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC
  * The child's whole environment. `home` is a fresh directory the caller owns; `pathDirs` are the
  * only directories on PATH (the claude install, node, a CLI shim, the system's own).
  */
-export function subscriptionEnv({ token, home, noacgUrl, pathDirs, platform = process.platform, from = process.env }) {
-  if (!token) throw new Error('no CLAUDE_CODE_OAUTH_TOKEN: the subscription stages need the main checkout .env to carry it');
+export function subscriptionEnv({ token, home, noacgUrl, pathDirs, platform = process.platform, from = process.env, sessionProxy = false }) {
+  const proxy = sessionProxy ? sessionProxyEnv(from) : null;
+  if (!token && !proxy) throw new Error('no CLAUDE_CODE_OAUTH_TOKEN: the subscription stages need the main checkout .env to carry it');
   if (!home) throw new Error('a subscription child needs a fresh home directory');
   const profile = {
     HOME: home,
@@ -44,7 +45,7 @@ export function subscriptionEnv({ token, home, noacgUrl, pathDirs, platform = pr
   const env = {
     PATH: pathDirs.filter(Boolean).join(path.delimiter),
     ...profile,
-    CLAUDE_CODE_OAUTH_TOKEN: token,
+    ...(token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : proxy),
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     ...(noacgUrl ? { NOACG_URL: noacgUrl } : {}),
@@ -54,9 +55,29 @@ export function subscriptionEnv({ token, home, noacgUrl, pathDirs, platform = pr
   return env;
 }
 
-/** Refuse an environment carrying anything named like a key. The token we put there is the one exception. */
+/** The marker a session-proxy environment carries, so the key check knows its base URL is the session's. */
+export const SESSION_PROXY = 'NOACG_SESSION_PROXY';
+const PROXY_PASSTHROUGH = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'];
+
+/**
+ * A Claude Code cloud session (CLAUDE_CODE_REMOTE=true) holds no OAuth token we can pass on: its
+ * Claude Code is logged in to the owner's subscription through the session's own proxy, which
+ * ANTHROPIC_BASE_URL and the HTTPS proxy name (#3433 AC-1). Asked for explicitly by the caller and
+ * only there, the child gets those and the proxy's CA, nothing else of ours, and
+ * `checkSubscriptionAuth` still has to read `oauth_token`. Returns null outside a cloud session.
+ */
+export function sessionProxyEnv(from = process.env) {
+  if (from.CLAUDE_CODE_REMOTE !== 'true' || !from.ANTHROPIC_BASE_URL) return null;
+  const out = { ANTHROPIC_BASE_URL: from.ANTHROPIC_BASE_URL, [SESSION_PROXY]: '1' };
+  for (const name of PROXY_PASSTHROUGH) if (from[name] !== undefined) out[name] = from[name];
+  return out;
+}
+
+/** Refuse an environment carrying anything named like a key. The token we put there is the one
+ *  exception, and a session-proxy environment's own base URL (`sessionProxyEnv`) the other. */
 export function assertNoKeys(env) {
-  const bad = Object.keys(env).filter((name) => FORBIDDEN.test(name));
+  const proxied = env[SESSION_PROXY] === '1' && !env.CLAUDE_CODE_OAUTH_TOKEN;
+  const bad = Object.keys(env).filter((name) => FORBIDDEN.test(name) && !(proxied && name === 'ANTHROPIC_BASE_URL'));
   if (bad.length) throw new Error(`refusing to start a subscription child with ${bad.join(', ')} in its environment`);
 }
 

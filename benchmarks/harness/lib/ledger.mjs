@@ -39,8 +39,9 @@ export const ZERO_CREDIT_PHASES = ['H0', 'H1', 'H2', 'H4'];
 /** 5.2: the phase that reserves the exam; every phase after it up to the exam is tuning. */
 export const RESERVING_PHASE = 'H4';
 /** A phase id in its one spelling: `H4`, never `H04`, so no alias slips past a refusal. `H` is the
- *  noacg-harness plan's, `L` the harness-ladder plan's (docs/work-specs/harness-ladder/spec.md). */
-export const PHASE = /^[HL](?:0|[1-9]\d*)$/;
+ *  noacg-harness plan's, `L` the harness-ladder plan's (docs/work-specs/harness-ladder/spec.md), `S`
+ *  the short-prompt set's (docs/work-specs/agent-polished-default/spec.md, scripts/short-bench.mjs). */
+export const PHASE = /^[HLS](?:0|[1-9]\d*)$/;
 export const phaseNumber = (phase) => Number(phase.slice(1));
 /** A phase of the harness-ladder plan. */
 export const isLadder = (phase) => /^L/.test(phase ?? '');
