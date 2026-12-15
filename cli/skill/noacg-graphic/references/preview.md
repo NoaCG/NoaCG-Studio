@@ -81,7 +81,8 @@ noacg preview status ./my-graphic --json
   uses these values. It stays preview data: when the user asks to keep it ("keep this text"),
   write it as that field's default `value` in the definition in `<slug>.html`, then validate.
   Only for a `textfield`: for any other kind, the text an element shows is not the value it
-  stores, so ask the user for the value instead.
+  stores, so ask the user for the value instead. Each entry holds at most 300 characters; for a
+  value that long, ask the user for the whole text.
 - `onAir` and `state`: whether the graphic is on air and which state each group is in.
 - `open`: how many pages are showing the preview. With `0`, nobody is looking: open it again.
 - `edited`: a source changed since the last validate.
