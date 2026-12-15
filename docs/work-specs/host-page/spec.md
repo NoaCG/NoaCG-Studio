@@ -1,9 +1,9 @@
 # Host page: what the presenter needs, on the presenter link
 
-Draft for the owner's approval. Answers issue #2300. Baseline: main `b6c4b71`, 2026-12-15; line
-numbers are of that revision. Authority: the owner decision of 2026-12-14 on #2300 (the shape
-below); the decisions marked **derived** are this spec's and open to the owner's overrule. Nothing
-is built until the owner agrees (`work.json`, status draft).
+Approved by the owner on 2026-12-15 (#2300, the three answers under "Owner decisions"). Answers
+issue #2300. Baseline: main `b6c4b71`, 2026-12-15; line numbers are of that revision. Authority:
+the owner decision of 2026-12-14 on #2300 (the shape below) and the owner's answers of 2026-12-15;
+the decisions marked **derived** are this spec's, agreed with it. Built in two phases (below).
 
 ## Why
 
@@ -62,73 +62,87 @@ The operator sets this up on a new **Host** tab. The playout page does not chang
   browser tab like them, route sub `host`. Setup always lists it; the workspace switcher lists it
   only once the production has a host setup, the same rule as Data and Interaction. Setup ▸ Links ▸
   Presenter keeps the link as it is. The tab holds three things:
-  - **Graphics for the host**: a checklist of the production's graphics. The production's message
-    graphic (`Show.messageTarget`) and every quiz board start ticked; the operator ticks others
-    (a lower third the host does not need stays off).
+  - **Graphics for the host**: the production's message graphic (`Show.messageTarget`) and every
+    quiz board. Phase 1 lists them read-only and sends them by itself; phase 2 makes the list a
+    checklist where the operator ticks others (a lower third the host does not need stays off).
+    The tab sends the list when it opens and again whenever it changes while open, so a quiz
+    board added later reaches the host once the Host tab has been open since.
   - **Note to the host**: one text box, at most 200 characters, **Send** and **Clear**.
   - **Preview**: the host page as the host sees it, in a frame.
-- **D3 One server state, one server read** (derived). A migration adds `host` to the allowlist of
-  `audience_state` (beside `presenter` in 0035 at `:521`): `{ graphics: [{ id, kind }], note,
-  noteAt }`, where `kind` is `message`, `quiz` or `chosen`, worked out by the Host tab from the
-  production record. `audience_presenter_by_slug` is replaced by `host_view_by_slug(p_presenter_slug)`,
-  which returns the note, the latest take of each listed graphic that is still on air (from
-  `control_events`, out and clear remove it), and the open or last round with its question,
-  options, tallies and correct option, plus Now and Next while they stay (question 2). Same security definer, same slug check, same generic
-  "This link is not open right now." for every refusal.
+- **D3 One server state, one server read** (derived). A migration adds `host` to
+  `audience_state`, beside `presenter` (0035 at `:521`): `{ graphics: [{ g, kind, fields:
+  [{ f, label }], answer }], note, noteAt }`. `g` is the graphic's control key (its name), `kind`
+  is `message` or `quiz` (phase 2 adds `chosen`), `fields` the field ids the host reads with their
+  labels, `answer` the quiz's Correct answer field; the Host tab works them out from the
+  production record. Its writer is its own function, `host_set(control slug, patch)`, rather than
+  a new key in `audience_set_join`: that function is on the live surface, so changing it would make
+  the migration wait for a quiet window, and the client could land before its server; a new
+  function applies with the landing. It moves no audience `rev` (no phone re-renders for a note)
+  and does not ask the audience feature switch (a note to the host is not audience
+  participation). The host page reads `host_view_by_slug(p_presenter_slug)` instead of
+  `audience_presenter_by_slug`. It returns the note and, for each listed graphic that is on air
+  (`control_heads`), the listed field values of its Take (the update sent just before its newest
+  play, with later partial updates over it; out and All out remove it). Phase 2 adds the open or
+  last round with its question, options, tallies and correct option. Same security definer, same
+  slug check, same generic "This link is not open right now." for every refusal.
+  `audience_presenter_by_slug` stays until no open page calls it; a cleanup migration drops it.
 - **D4 Quiz answers stay private** (derived). The answer reaches the host page only through
   `host_view_by_slug`, keyed by the presenter slug, which is private and never shown on the
   public join page. `audience_join_by_slug` keeps its capability discipline (0035 `:287`: never
   correct_option, tallies or presenter state) and does not read `host`. The answer on the host
-  page comes from the taken cue's Correct answer field, or the round's correct option; no new copy
-  of the quiz table goes to the server.
+  page comes from the taken cue's Correct answer field (a letter, shown with that option's text),
+  or in phase 2 the round's correct option; no new copy of the quiz table goes to the server.
 - **D5 The host page layout** (derived). Top: the note, large, until cleared. Then a card per item,
   newest first: label (Message, Quiz, the graphic's name, or Question), the text fields, and for
-  a quiz the correct answer marked "Answer". Interaction results show as counts, marked "Not on
+  a quiz the correct answer marked "Answer". Until the Host tab has set the page up (sent its
+  list once), the page says so rather than looking like a quiet show. Interaction results show as counts, marked "Not on
   air" until the result cue is taken. Read-only, readable at arm's length, dark background.
 - **D6 Update speed** (derived). The host page polls every 2 seconds while visible (today 5), and
   stops while the tablet sleeps, as today. A note reaches the host within 3 seconds.
 
+## Phases
+
+The owner's answer to question 3. **Phase 1**: the Host tab, the note, and taken messages and quiz
+items with their answers: AC-1, AC-2 for messages and quiz items, AC-3, AC-5, AC-6. It retires
+Now and Next in the same change. **Phase 2**: chosen graphics as text (the checklist in D2, the
+rest of AC-2) and interaction questions and results (AC-4), filed as #3659.
+
 ## Acceptance criteria
 
-### AC-1: An operator who never opens the host page sees no change
+### AC-1: An operator who never opens the host page sees no change (phase 1)
 The playout page, Take, the output and exports behave as on the baseline; the only addition is
 the Host entry in Setup, beside Data and Interaction; the switcher lists no Host tab. Check: the configured suite's playout specs
 pass unchanged, and a blank-page browser spec asserts no `tab-host` on a new production.
 
 ### AC-2: A taken message, quiz item or chosen graphic reaches the host page
-With a host setup, taking a cue on a listed graphic shows its text on the host page within 3
-seconds; taking it out removes it. A graphic not ticked never appears. Check: a journey in
-`e2e/production-audience.spec.ts` (take, read the host page, take out).
+Phase 1 for messages and quiz items; phase 2 for chosen graphics. With a host setup, taking a cue
+on a listed graphic shows its text on the host page within 3 seconds; taking it out removes it. A
+graphic not listed (phase 2: not ticked) never appears. Check: a journey against the real backend
+(take, read the host page, take out), in `e2e/configured/audience-live.spec.ts` since the host page
+reads the server; the offline `e2e/production-audience.spec.ts` covers the Host tab itself.
 
-### AC-3: The quiz answer is on the host page and nowhere public
+### AC-3: The quiz answer is on the host page and nowhere public (phase 1)
 A taken quiz cue shows its correct answer on the host page. The join page's read returns no
 `host` key, no correct option and no tally. Check: a Node migration test in the style of
 `scripts/audience-operator-migration.test.mjs` on the join and host functions, plus the AC-2
 journey asserting the answer text.
 
-### AC-4: Interaction question and results reach the host before air
+### AC-4: Interaction question and results reach the host before air (phase 2)
 An open round's question and live counts show on the host page marked "Not on air", before the
 result cue is taken. Check: the AC-2 journey opens a vote and reads the host page.
 
-### AC-5: The note reaches the host and clears
+### AC-5: The note reaches the host and clears (phase 1)
 A note sent from the Host tab shows at the top of the host page within 3 seconds and goes on
 Clear; more than 200 characters is refused on the tab. Check: the AC-2 journey.
 
-### AC-6: The host page still says nothing for a wrong link
+### AC-6: The host page still says nothing for a wrong link (phase 1)
 A wrong, revoked or unpublished presenter slug shows "This link is not open right now." Check: a
 blank-page browser spec on `/join?pv=<bad>`.
 
-## Open questions for the owner
+## Owner decisions (2026-12-15, on #2300)
 
-1. **Chosen graphics: text or the real graphic?** The host page can show a chosen graphic's text
-   fields, or render the graphic itself, which needs the output on the tablet.
-   Recommendation: text. It is readable on a tablet, works as a prompter, and keeps the output
-   link off the host's device.
-2. **Keep Now and Next?** Taken messages now reach the host by themselves, so the Now and Next
-   pointers on each message overlap with them.
-   Recommendation: retire Now and Next in the same change, so the operator has one way to send a
-   message to the host, not two.
-3. **Phases.** Recommendation: phase 1 is the Host tab, the note, and taken messages and quiz
-   items with answers (AC-1, AC-2 for those two kinds, AC-3, AC-5, AC-6); phase 2 adds chosen
-   graphics and interaction results (the rest of AC-2, AC-4). Phase 1 alone fixes the broken-earpiece case and the quiz answer, which the owner
-   called very important.
+1. **Chosen graphics reach the host page as text**, not the rendered graphic. It reads well on a
+   tablet, works as a light prompter, and keeps the output link off the host's device.
+2. **Now and Next are retired** in the same change, so the operator has one way to send the host
+   a message: taking it.
+3. **Two phases**, as under "Phases" above.

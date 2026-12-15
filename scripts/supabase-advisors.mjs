@@ -146,6 +146,13 @@ const ACCEPTED_CLASSES = {
     'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
     'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
+    'host_view_by_slug (0150, the host page, #2300) is audience_presenter_by_slug\'s door again: ' +
+    'keyed by the private presenter slug, it answers the note to the host and the listed field values ' +
+    'of the listed graphics on air (a quiz\'s answer among them), or null for an unknown slug. It ' +
+    'writes nothing and returns no show id, other slug or device. ' +
+    'host_set (0150) is its write, by the CONTROL slug, as audience_set_join is: it merges a checked ' +
+    'note (200 characters at most) and a checked list of graphics into that production\'s own host ' +
+    'state, reaches no page, topic or log, and answers only that host state. ' +
     'control_log_read (0136, #1698) is control_tail\'s read again: one production\'s rows by its ' +
     'slug, answered with that production\'s newest id, or null when no production has the slug. It ' +
     'writes nothing and answers nothing control_tail did not already answer to the same slug. ' +
@@ -195,6 +202,8 @@ const ACCEPTED_CLASSES = {
     'auth.uid() or is_moderator() inside. ' +
     'The panel_* RPCs (0073, 0081, 0128) are the anon slug and panel-key doors reached by a signed-in caller. ' +
     'control_log_read (0136) is the anon slug read of the same name, reached by a signed-in caller. ' +
+    'host_view_by_slug (0150) is the anon presenter-slug read of the same name, reached by a signed-in caller. ' +
+    'host_set (0150) is the anon control-slug write of the same name, reached by a signed-in operator. ' +
     'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +
