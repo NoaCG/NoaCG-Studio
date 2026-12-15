@@ -126,8 +126,8 @@ export function notLoggedIn(origin: string): string {
 /** The usage problem with these arguments, or null - checked before any browser starts. */
 export function saveArgsProblem(
   inputs: string[],
-  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder'>,
-  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder' },
+  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder' | 'brief'>,
+  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder', brief: '--brief-file' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
   if (opts.replace !== undefined) {
@@ -136,6 +136,7 @@ export function saveArgsProblem(
     if (inputs.length > 1) return `${replace} saves one graphic as a new version; give one package.`;
     if (opts.production) return `${replace} updates the productions that already use the graphic; it does not take ${names.production}.`;
     if (opts.name || opts.folder) return `${replace} keeps the graphic's name and folder in the library; leave out ${names.name} and ${names.folder}.`;
+    if (opts.brief) return `${replace} saves a new version, which keeps no brief; leave out ${names.brief}.`;
   }
   if (inputs.length > MAX_SET_GRAPHICS) return `save takes at most ${MAX_SET_GRAPHICS} graphics in one delivery; save the rest in another.`;
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;
@@ -198,7 +199,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const handover = handoverProblem(opts.production, opts.production.cues, names);
     if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
-  const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}) }));
+  const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}), ...(opts.brief ? { brief: opts.brief } : {}) }));
   if (bytes > MAX_SET_BYTES) {
     return {
       ok: false,
@@ -416,7 +417,7 @@ export function describeSave(outcome: SaveOutcome): string[] {
   lines.push(`In ${production ? 'the account' : 'the library'} of ${destinationOf(outcome.receipt)} (${checked}).`);
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
-  if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept: this account does not allow NoaCG to use its data to improve NoaCG.');
+  if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
@@ -449,13 +450,23 @@ export function describeReplace(outcome: SaveOutcome): string[] {
   return lines;
 }
 
+/** The longest brief a deployment keeps (its MAX_BRIEF_CHARS): a longer one is cut here, so a long
+ *  file can never make the save itself too large. */
+export const MAX_BRIEF_CHARS = 2000;
+
+/** A brief as it is sent: one line, at most MAX_BRIEF_CHARS characters (whole characters, never half
+ *  an emoji). Empty is no brief. */
+export function briefText(value: string): string {
+  return Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, MAX_BRIEF_CHARS).join('').trim();
+}
+
 /** The brief from a file (`--brief-file`): read from a file rather than the command line, so the
- *  user's words never pass through a shell. Empty reads as no brief. */
+ *  user's words never pass through a shell. */
 export async function readBrief(file: string): Promise<string> {
-  const text = await fs.readFile(path.resolve(file), 'utf8').catch(() => {
-    throw new UsageError(`save: no brief file at "${file}".`);
+  const text = await fs.readFile(path.resolve(file), 'utf8').catch((e: NodeJS.ErrnoException) => {
+    throw new UsageError(e.code === 'ENOENT' ? `save: no brief file at "${file}".` : `save: cannot read the brief file "${file}": ${e.message}`);
   });
-  return text.replace(/\s+/g, ' ').trim();
+  return briefText(text);
 }
 
 export async function runSave(args: ParsedArgs, out: Out): Promise<number> {

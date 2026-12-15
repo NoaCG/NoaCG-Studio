@@ -877,7 +877,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     },
     async recordReviewItem(row) {
       if (store.consent.get(row.userId) !== true) return false;
-      if (store.reviewItems.some((i) => i.operationId === row.operationId)) return false;
+      if (store.reviewItems.some((i) => i.userId === row.userId && i.operationId === row.operationId)) return false;
       store.reviewItems.push({ ...row, documentIds: [...row.documentIds] });
       return true;
     },

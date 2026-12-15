@@ -846,7 +846,7 @@ test('a brief is kept only with the setting on, never on a replay, and never cha
   assert.equal(replay.status, 200);
   const replayed = (await replay.json()) as SetResponse;
   assert.equal(replayed.replayed, true, 'a different brief is not a different payload');
-  assert.equal(replayed.brief, 'not kept');
+  assert.equal(replayed.brief, undefined, 'a replay says nothing about the brief: the first answer did');
   assert.equal(w.store.reviewItems.length, 0, 'a graphic saved before the switch never appears');
 
   // On: a new delivery keeps one item, shortened to one line, naming its graphics.
@@ -861,9 +861,15 @@ test('a brief is kept only with the setting on, never on a replay, and never cha
   assert.deepEqual(item.documentIds, kept.graphics.map((g) => g.id));
   assert.ok(item.brief.startsWith('A scorebug for the final, x'));
   assert.equal(item.brief.length, 2000);
+  // Cut on whole characters: an emoji at the edge is kept whole or left out, never halved.
+  const emoji = await send('6bd293a4-b5c6-4ad7-8bf8-091a2b3c4d5e', `${'y'.repeat(1999)}😀😀`);
+  assert.equal(((await emoji.json()) as SetResponse).brief, 'kept');
+  assert.equal(w.store.reviewItems[1].brief, `${'y'.repeat(1999)}😀`);
+  w.store.reviewItems.pop();
   // Resent with another brief: the first answer again, and still one item.
   const again = await send(ops[1], 'something else');
   assert.equal(again.status, 200);
+  assert.equal(((await again.json()) as SetResponse).brief, undefined, 'a lost answer resent never reads as "not kept"');
   assert.equal(w.store.reviewItems.length, 1);
 
   // No brief, or an empty one: nothing is said and nothing is kept.
@@ -876,6 +882,21 @@ test('a brief is kept only with the setting on, never on a replay, and never cha
   const dropped = (await (await send('5ac18293-a4b5-4fc6-9ae7-f8091a2b3c4d', 'a ticker')).json()) as SetResponse;
   assert.equal(dropped.brief, 'not kept');
   assert.equal(w.store.reviewItems.length, 1);
+});
+
+test('a brief sent while the setting was off is not kept, even if it is turned on before the item is written', async () => {
+  const w = await world();
+  const deliver = w.store.deliverGraphicSet.bind(w.store);
+  w.store.deliverGraphicSet = async (set) => {
+    const done = await deliver(set);
+    w.store.consent.set(USER, true); // turned on while the delivery commits
+    return done;
+  };
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const res = await sets.fetch(req('/api/me/graphic-sets', { body: { graphics: threeRecords(), brief: 'a lower third' } }));
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.reviewItems.length, 0);
 });
 
 test('a failure keeping the brief never fails the save', async () => {
