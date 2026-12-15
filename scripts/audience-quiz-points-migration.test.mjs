@@ -51,6 +51,9 @@ test('only the nickname door labels a row a nickname, with its own burst cap', (
   assert.match(nick, /char_length\(v_name\) > 24/);
   assert.match(nick, /set_config\('noacg\.audience_nickname', 'on', true\)[\s\S]*set_config\('noacg\.audience_nickname', 'off', true\)/);
   assert.match(code, /grant execute on function public\.audience_nickname\(text, text, text\) to anon, authenticated;/);
+  // Each nickname is stamped with the clock when it is sent, not the transaction's start, so two
+  // sends in one transaction (the self-check's) still have a newest one; ids are random.
+  assert.match(nick, /insert into public\.audience_submissions \(show_id, author, body, device_token, round_id, created_at\)\s*values \(v_show, '', v_name, p_device, null, clock_timestamp\(\)\)/);
   assert.match(code, /grant execute on function public\.audience_quiz_points\(text, jsonb\) to anon, authenticated;/);
 });
 
