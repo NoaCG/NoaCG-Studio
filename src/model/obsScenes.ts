@@ -77,6 +77,21 @@ export function sceneCueMap(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 
   return new Map(sceneMembers(show));
 }
 
+/** Whether a cue is one a scene, or the overlay, draws: a graphic cue over a graphic the pool holds. */
+function drawnCue(pool: ReadonlySet<string>) {
+  return (c: NonNullable<Show['cues']>[number]) => isGraphicCue(c) && pool.has(c.sourceId);
+}
+
+/**
+ * THE OVERLAY'S CUES (docs/work-specs/obs-overlay-default/spec.md AC-8): without a scene, the whole
+ * production's link is the one source, so the Live dock shows every graphic cue of the rundown in
+ * rundown order as one block, whatever folder it is in. Server and control cues are not drawn by
+ * that link and stay on the production page.
+ */
+export function overlayCues(show: Pick<Show, 'cues' | 'graphics'>): NonNullable<Show['cues']> {
+  return (show.cues ?? []).filter(drawnCue(new Set(show.graphics.map((g) => g.id))));
+}
+
 /** A payload's scenes off the wire, or null when it carries none: each kept only when it is one. */
 export function readObsScenes(value: unknown): ObsScene[] | null {
   if (!Array.isArray(value)) return null;
@@ -111,12 +126,12 @@ type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'b
  *  not hold, is not one. None while the switch is off. */
 function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>): [string, NonNullable<Show['cues']>][] {
   if (!show.obsScenes) return [];
-  const pool = new Set(show.graphics.map((g) => g.id));
+  const drawn = drawnCue(new Set(show.graphics.map((g) => g.id)));
   const flagged = new Set((show.folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id)).map((f) => f.id));
   const out: [string, NonNullable<Show['cues']>][] = [];
   for (const [id, cues] of membersByFolder(show.cues ?? [], show.folders)) {
     if (!flagged.has(id)) continue;
-    out.push([id, cues.filter((c) => isGraphicCue(c) && pool.has(c.sourceId))]);
+    out.push([id, cues.filter(drawn)]);
   }
   // A scene made empty (#3382) is a scene with nothing in it yet, after every other, so its OBS
   // source can be set up before its graphics exist.

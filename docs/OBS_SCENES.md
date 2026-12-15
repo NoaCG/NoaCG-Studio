@@ -1,10 +1,42 @@
-# OBS scenes
+# OBS
 
-How to run a NoaCG production in OBS with one link per OBS scene, so the graphics follow your cuts
-by themselves. The design and its decisions are in `docs/work-specs/obs-scenes/spec.md`; what OBS
-does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
+How to run a NoaCG production in OBS. Most productions want one graphics layer above every scene:
+the **overlay**, one link added to every scene. **OBS scenes** mode is the option for graphics that
+must follow your cuts by themselves, with one link per OBS scene. The overlay design is in
+`docs/work-specs/obs-overlay-default/spec.md`, scenes mode in `docs/work-specs/obs-scenes/spec.md`;
+what OBS does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 
-## How it works
+## The overlay (the default)
+
+With **OBS scenes** off, the Playout panel's **Browser source** row is the overlay: its link is the
+whole production, every graphic in one source, and **Copy** copies it. The link exists from the
+first publish. Its steps, under "OBS overlay" in that row:
+
+1. In OBS, make a scene "NoaCG overlay" and add a **Browser** source with the link:
+   - Width and height: the production's resolution (1920 × 1080 for most).
+   - FPS: your OBS frame rate (60 for a 60 fps stream).
+   - **Shutdown source when not visible**: off.
+   - **Refresh browser when scene becomes active**: off.
+2. In every other scene, use **Add Existing** and pick that source, or add the "NoaCG overlay"
+   scene as a **Scene** source.
+3. Keep it at the top of each scene's source list, so the graphics are above everything else.
+
+Because it is one source in every scene, it never goes off air: a cut or a fade between scenes
+shows no old frame and reloads nothing, and Take and Out work as usual in every scene at once.
+
+For Take and Out inside OBS, add the **Live dock** (below) with the address the row's **Live dock**
+line copies. Without scenes the dock shows the rundown's graphic cues as one **Overlay** block, each
+with its own Take and Out. The full production page also works as an OBS dock.
+
+The row's **Template file** is the same output as an HTML file, for a playout system that loads
+files instead of links.
+
+**Choose OBS scenes instead** when a graphic must appear and disappear with the OBS scene it belongs
+to, without anyone pressing Take or Out on a cut. The rest of this guide is that mode.
+
+## OBS scenes
+
+### How it works
 
 - Turn on **OBS scenes** in the production's Playout panel. Nothing about scenes shows until you do.
 - A rundown folder marked **OBS scene** (in the folder's ⋯ menu) is a scene. Its cues are its
@@ -24,7 +56,7 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
   refused, and the note names that graphic and the layer. The rundown's layer badge warns about such
   a pair before air. Give one of them its own layer. Inside one scene, replacement works as usual.
 
-## Set up the browser sources
+### Set up the browser sources
 
 1. Publish the production. The links exist from the first publish.
 2. Open the Playout panel: each scene row has **Copy link**, the **Live dock** row copies the
@@ -52,7 +84,7 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 A link opened before the production is published stays transparent and checks again by itself, so
 you can build the OBS scenes first and publish afterwards.
 
-## The Live dock
+### The Live dock
 
 The Live dock is the production in a narrow column for OBS: **Docks**, **Custom Browser Docks**,
 with the address from the panel's Live dock row. That address ends in `#/dock` and is the same for
@@ -116,7 +148,7 @@ every production, so OBS needs one dock, set up once.
   "Seen on Program in: …" for the OBS scenes its link has been on Program in (history, not where it
   is now), and how many browser sources report when more than one does.
 
-## The multiview
+### The multiview
 
 With OBS scenes on and at least one scene, the production page shows the multiview where PROGRAM
 was: one card per scene, in rundown order, and a **Program** card for graphics no scene holds (and
@@ -137,7 +169,7 @@ and a line under it says to mark a folder.
   playout key and does not count as an output or an operator. It needs a published production and
   an account that can open it.
 
-## The walk-through
+### The walk-through
 
 The Playout panel shows one row per scene under the OBS scenes switch. Once every source is loaded:
 
@@ -149,7 +181,7 @@ The Playout panel shows one row per scene under the OBS scenes switch. Once ever
 
 The ticks last while the production page and the links stay open.
 
-## What a row says, and what to do
+### What a row says, and what to do
 
 | Row | Meaning | What to do |
 | --- | --- | --- |
@@ -172,7 +204,7 @@ an output you no longer use.
 Switching **OBS scenes** off while scene links are loaded asks first: at the next publish every
 scene link goes empty.
 
-## The fallback, for when the network is gone
+### The fallback, for when the network is gone
 
 Every scene link needs the network to load. For a show that must go on without it, keep an offline
 copy of each scene's graphics in OBS, hidden, ready to show.
@@ -194,7 +226,7 @@ On the day, if the network goes: show the scene's fallback group, and hide the b
 the scene link so the two do not stack when the network comes back. The fallback shows the values
 exported into it; change them with the package's control panel (see its GETTING-ON-AIR.md).
 
-## What each failure needs
+### What each failure needs
 
 | Failure | What happens | Recovery |
 | --- | --- | --- |

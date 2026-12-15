@@ -9,11 +9,14 @@
 // the pointer and the focus have left; a control focused by a click and then used from the keyboard
 // holds them too (#3369). The owner judges the look.
 //
-// AC-9's switch row, the last test: refused with its reason and nothing asked; the list, one question
+// docs/work-specs/obs-overlay-default/spec.md AC-8, its own test: without scenes the dock is one
+// Overlay block of the rundown's graphic cues, folder or not, each with its own Take and Out.
+//
+// AC-9's switch row: refused with its reason and nothing asked; the list, one question
 // naming both productions and what stays on, and a confirm that reads the conditions again; every
 // control of it inside the column. The rules are scripts/dock-pick.test.mjs; the real switch over a
 // backend is e2e/configured/panel-lease.spec.ts.
-// covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
+// covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/model/obsScenes.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
 
 import { test, expect, type Page } from '@playwright/test';
 const WIDTH = 300;
@@ -462,4 +465,54 @@ test('AC-9: Switch production is refused with its reason, or lists, asks once na
   await expect(dock.getByTestId('dock-no-links')).toHaveText('No links reporting for this production');
   await expect(dock.getByTestId('dock-obs-unknown')).toHaveCount(0);
   await expect(dock.getByTestId('dock-health')).toHaveCount(0);
+});
+
+test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one Overlay block, each graphic cue with its own Take and Out, inside 300 px', async ({ page }) => {
+  await page.setViewportSize({ width: WIDTH, height: 800 });
+  await page.goto('/app#/home');
+  await page.waitForFunction(() => !!document.querySelector('#root')?.children.length);
+  await page.evaluate(async (label) => {
+    const { mountLiveDock } = await __noacgImport('/src/components/home/liveDockHarness.tsx');
+    const graphics = Array.from({ length: 14 }, (_, i) => ({ id: `g${i}`, name: `Graphic ${i}`, template: { js: '' } }));
+    const show = {
+      id: 'p1',
+      name: 'Evening News',
+      // Scenes off, and a plain folder: its cue is in the overlay as any other.
+      folders: [{ id: 'f1', name: 'Interview' }],
+      cues: [
+        ...graphics.map((g, i) => ({ id: `c${i}`, sourceId: g.id, label: `${label} ${i}`, values: {}, ...(i === 3 ? { folderId: 'f1' } : {}) })),
+        // A server cue is not drawn by the overlay link, so it has no row here.
+        { id: 'srv', source: 'playout', sourceId: 'clip', label: 'Server clip', values: {} },
+      ],
+      graphics,
+      bindings: {},
+      sources: [],
+    };
+    document.getElementById('root')!.style.display = 'none';
+    const el = document.body.appendChild(document.createElement('div'));
+    (window as unknown as { __dock: unknown }).__dock = mountLiveDock(el, show as never, []);
+    await new Promise((resolve) => setTimeout(resolve));
+  }, name40('Lower third for the guest'));
+  const dock = page.getByTestId('live-dock');
+  const overlay = dock.getByTestId('dock-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toContainText('Overlay');
+  await expect(dock.getByTestId('dock-scenes')).toHaveCount(0);
+  await expect(overlay.getByTestId('dock-cue')).toHaveCount(14);
+  await expect(overlay.locator('[data-cue="srv"]')).toHaveCount(0);
+  expect(await overlay.getByTestId('dock-cue').evaluateAll((els) => els.map((el) => el.getAttribute('data-cue')))).toEqual(Array.from({ length: 14 }, (_, i) => `c${i}`));
+  expect(await misplaced(page)).toEqual([]);
+
+  // Take and Out are separate buttons: off air only Take is live, on air only Out.
+  const cue = overlay.locator('[data-cue="c3"]');
+  await expect(cue.getByTestId('dock-out')).toBeDisabled();
+  await cue.getByTestId('dock-take').click();
+  await expect(cue).toHaveAttribute('data-on', 'true');
+  await expect(cue.getByTestId('dock-take')).toBeDisabled();
+  await expect(overlay).toContainText('1 on');
+  expect(await misplaced(page)).toEqual([]);
+  await cue.getByTestId('dock-out').click();
+  await expect(cue).toHaveAttribute('data-on', 'false');
+  await expect(cue.getByTestId('dock-take')).toBeEnabled();
+  await expect(overlay).not.toContainText('1 on');
 });
