@@ -13,8 +13,8 @@ You are building a real broadcast graphic: HTML + CSS + JS that a playout system
 operator drives from a control panel, and NoaCG saves, edits and plays out. Design it the way you
 normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
-library. It does not tell you how it should look: the look is yours, unless the user switches on
-one of the two opt-in tools at the end of this file. If you were not told what the graphic is,
+library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
+unless the user switches on one of the opt-in tools at the end of this file. If you were not told what the graphic is,
 ask before starting.
 
 ## The loop
@@ -124,7 +124,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A value that changes on air gets a declared control (`references/contract.md` §5b). If the operator cannot change what they will need to change, add the field;
    if an action is missing, it belongs in the machine - a type's, or one you author
    (`references/contract.md` §5). Read the printed BUTTONS against what the brief's operator must
-   do live - a clean validate does not prove the actions exist - and read the INPUTS against
+   do live - a clean validate does not prove the actions exist - then press each one it names
+   (goal, final, pause, resume, switch speaker, close voting, skip) with `noacg screenshot --event`
+   and look at the state it airs. Read the INPUTS against
    "Fields and behaviour" below: a word set once per show is not a live input, and a counter the
    operator steps through is a number. **With an authored machine this is the remaining gate,
    and it is the one with a human in it**: SHOW the user the buttons - "these
@@ -333,8 +335,10 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   that has to be retyped for the next question.
 - **A default is a safe sample or empty.** A default airs whenever nobody types over it. Use a
   value that is right on air for most shows (`0` for a score, `20:00` for a period clock, `LIVE`),
-  or leave it empty and let the design close up around it. Never a placeholder that reads as a
-  mistake on air: "Host Name", "Lorem ipsum", or a city that is not this show's.
+  or leave it empty and let the design close up around it. What the graphic exists to show (the
+  headline, the winner, the quote, the sponsor's logo) gets a realistic sample, so its frames show
+  it filled. Never a placeholder that reads as a mistake on air: "Host Name", "Lorem ipsum", grey
+  bars for a logo, or a city that is not this show's.
 - **The common behaviours have worked patterns** in `references/contract.md` §5e: an optional
   line that collapses when its field is empty, a state's word painted from a hidden source, a
   second state group beside the lifecycle (a timer), a graphic that ends its own timed state, and
@@ -345,6 +349,28 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   name in one line of your report.
   - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
 <!-- end of recipe index -->
+
+## Made for the viewer
+
+NoaCG sets no look, but every graphic gets these basics right before you hand it in:
+
+- **Complete, or not ready.** Every required field holds a realistic value, each live action the
+  brief names is pressed and its on-air state seen (step 4), and the user's real logo or asset is
+  in place. When an action, a field or an asset does not work, report the graphic as not ready
+  (`NOT READY: <why>` on a hand-in), never as done.
+- **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
+  picture it may cover and how far away it is read (a phone, a hall screen, a corner bug). Size the
+  primary type for that distance, not for the validator's floor, and back text with a surface
+  opaque enough to hold over bright, busy footage.
+- **Shape by job.** A quote, a poll, a scoreboard, a ticker and a holding screen each get the layout
+  their job needs. Do not reuse one compact dark box with a small spaced label for every kind.
+- **Fixed slots.** Scores, clocks, times and percentages sit in fixed-width slots with tabular
+  figures, so no name length can move or duplicate them.
+- **Long values, field by field.** Names and titles get two lines where there is room, teams a
+  short form where space is tight, a ticker a track that gives every word time. Shoot a very long
+  and an accented value with `--data` before hand-in.
+- **A label appears once.** Fixed labels (WINNER, BREAKING NEWS, UP NEXT, table headers) never
+  repeat or stack when the values grow.
 
 ## What is fixed and what is yours
 
