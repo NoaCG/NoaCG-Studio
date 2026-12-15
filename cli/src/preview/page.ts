@@ -265,7 +265,12 @@ function previewClient(config: ClientConfig): void {
   const PLACE_LABEL: Record<string, string> = { left: 'From the left edge', right: 'From the right edge', top: 'From the top edge', bottom: 'From the bottom edge', x: 'Right of centre', y: 'Below the middle' };
   const render = (state: TuneState) => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    const made: Node[] = state.vars.map((v) => {
+    // Where the graphic sits comes first: the change a person reaches for most.
+    const made: Node[] = state.place.map((p) => {
+      const at = (n: number) => [{ selector: p.selector, prop: p.prop, value: `${p.prefix}${trim(n)}${p.suffix}` }];
+      return row(PLACE_LABEL[p.from === 'centre' ? p.axis : p.prop] ?? p.prop, p.prop, numberControl(`@${p.axis}`, p, 'px', (n) => toGraphic({ place: at(n) }), (n) => void send('/tune', { axis: p.axis, value: trim(n) })));
+    });
+    made.push(...state.vars.map((v) => {
       const name = `--${v.name}`;
       const label = v.label ? v.label[0].toUpperCase() + v.label.slice(1) : '';
       if (v.control.kind === 'color') return row(label, name, colorControl(v.name, v.control));
@@ -276,11 +281,7 @@ function previewClient(config: ClientConfig): void {
       }
       // Anything else is the agent's to change: shown, so the person can name it.
       return row(label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]));
-    });
-    for (const p of state.place) {
-      const at = (n: number) => [{ selector: p.selector, prop: p.prop, value: `${p.prefix}${trim(n)}${p.suffix}` }];
-      made.push(row(PLACE_LABEL[p.from === 'centre' ? p.axis : p.prop] ?? p.prop, p.prop, numberControl(`@${p.axis}`, p, 'px', (n) => toGraphic({ place: at(n) }), (n) => void send('/tune', { axis: p.axis, value: trim(n) }))));
-    }
+    }));
     if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic({ speed: n }), (n) => void send('/tune', { speed: n }))));
     if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
     rows.replaceChildren(...made);

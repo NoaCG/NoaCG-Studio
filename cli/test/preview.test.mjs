@@ -1080,9 +1080,9 @@ test('in a browser: a control changes the playing graphic at once, the file when
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
 
     // Every value of the contract has a row; the one that is neither a colour nor a number has no control.
-    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['--accent', '--panel-bg', '--font-heading', '--scale', 'left', 'bottom']);
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['left', 'bottom', '--accent', '--panel-bg', '--font-heading', '--scale']);
     assert.equal(await page.locator('#tune-rows .row').count(), 8, 'five values, the position pair and the motion speed');
-    assert.equal(await page.locator('#tune-rows .row').nth(2).locator('input').count(), 0);
+    assert.equal(await page.locator('#tune-rows .row').nth(4).locator('input').count(), 0);
     assert.equal(await page.locator('#undo').isDisabled(), true);
 
     // Held: the graphic shows it, the file does not have it yet.
@@ -1126,7 +1126,7 @@ test('in a browser: a control changes the playing graphic at once, the file when
     // The agent lifts a new value into the contract: its control is there after the reload, no restart.
     await fs.writeFile(cssFile, (await css()).replace('--gap: 40px;', '--gap: 40px;\n  --radius: 8px;  /* corner radius */'));
     await page.locator('[data-key="radius:range"]').waitFor();
-    assert.equal(await page.locator('#tune-rows .row').nth(5).locator('.what span').textContent(), 'Corner radius');
+    assert.equal(await page.locator('#tune-rows .row').nth(7).locator('.what span').textContent(), 'Corner radius');
     await until(async () => !(await sameDocument()), 'an edit from outside reloads the graphic');
     assert.equal(await inGraphic('--gap'), '40px', 'and the reloaded graphic reads the tuned file');
 
@@ -1361,6 +1361,7 @@ test('in a browser: a slider dragged with the mouse shows each position at once 
     const gap = page.locator('[data-key="gap:range"]');
     await gap.waitFor();
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
+    await gap.scrollIntoViewIfNeeded();
     const box = await gap.boundingBox();
     const y = box.y + box.height / 2;
     /** Where along the slider a share of its length is, as the pointer sees it. */
@@ -1423,8 +1424,8 @@ test('in a browser: the position pair moves the graphic the way its anchor says,
     await page.locator('[data-tab="tune"]').click();
     const across = page.locator('[data-key="@x:range"]');
     await across.waitFor();
-    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['--accent', '--panel-bg', '--font-heading', '--scale', 'right', 'top']);
-    assert.deepEqual(await page.locator('#tune-rows .row .what span').nth(5).textContent(), 'From the right edge');
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['right', 'top', '--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.deepEqual(await page.locator('#tune-rows .row .what span').nth(0).textContent(), 'From the right edge');
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
     const start = await where();
 
