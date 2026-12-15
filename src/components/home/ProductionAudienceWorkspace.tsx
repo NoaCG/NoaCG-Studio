@@ -16,6 +16,7 @@ import {
   showQuestions,
   stageShowResult,
   setShowWordHidden,
+  setShowQuizRevealed,
   updateShowCueChecked,
   type SheetShowSource,
   type Show,
@@ -66,7 +67,6 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
-  isRatingRound,
   isVoteType,
   makeQuestion,
   moveQuestion,
@@ -80,7 +80,7 @@ import {
 } from '../../model/questions';
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
-import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
+import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign, type VoteFit } from '../../control/audiencePickers';
 import { joinCardOf, joinCuesWithName, joinQuestionField } from '../../model/joinCues';
 import {
   chatIntakeFor,
@@ -107,6 +107,7 @@ import {
   resultDestinationOf,
   roundsToFinalise,
   stageResults,
+  voteKind,
   type ResultOutcome,
 } from '../../control/resultStaging';
 import LibMenu from './LibMenu';
@@ -202,9 +203,13 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
 /** A result cue's name in the rundown (tests and older cues know it by its prefix). */
 const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
 
-/** Whether a question's results are a rating's (D6): decided from the options it goes live with,
- *  the same test the write, the follow, phones and chat make on the round. */
-const ratingQuestion = (q: ShowQuestion): boolean => isVoteType(q.type) && isRatingRound({ options: voteOptions(q) });
+/** What a question's results are (D6): a quiz's by its type, a rating's from the options it goes
+ *  live with (the same test the write, the follow, phones and chat make on the round), and how many
+ *  options a board needs rows for. */
+const voteFitOf = (q: ShowQuestion): VoteFit => {
+  const options = voteOptions(q);
+  return { kind: voteKind(q.type, options), options: options.length };
+};
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
 /** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
@@ -1242,10 +1247,10 @@ export default function ProductionAudienceWorkspace({
   }, [questions, roundOf, rows, tallies, wordTallies]);
   const liveQuestion = liveRound?.questionId ? questions.find((q) => q.id === liveRound.questionId) ?? null : null;
   const selected = questions.find((q) => q.id === selectedId) ?? null;
-  /** Whether the selected question's results are a rating's (D6), and where they go once chosen
-   *  (Show.resultTarget or Show.ratingTarget, S5). */
-  const selectedRating = selected ? ratingQuestion(selected) : false;
-  const resultTarget = rememberedResultTarget(show, selectedRating);
+  /** What the selected question's results are (D6), and where they go once chosen
+   *  (Show.resultTarget, ratingTarget or quizTarget, S5). */
+  const selectedFit = useMemo<VoteFit>(() => (selected ? voteFitOf(selected) : { kind: 'choice' }), [selected]);
+  const resultTarget = rememberedResultTarget(show, selectedFit.kind, selectedFit.options);
   const selectedRound = selected ? roundOf.get(selected.id) : undefined;
   /** The selected vote's earlier counts, newest first (0127). */
   const earlierCounts = useMemo(
@@ -1263,17 +1268,17 @@ export default function ProductionAudienceWorkspace({
     return !failure;
   };
 
-  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec) => {
+  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec, correct?: number) => {
     const editing = composer?.editing ?? null;
     if (editing) {
       const state = rowStates[editing.id];
       void editList((list) => {
-        const done = editQuestion(list, editing.id, { text, options, allowChange, rating }, state?.locked ?? false);
+        const done = editQuestion(list, editing.id, { text, options, allowChange, rating, correct }, state?.locked ?? false);
         return 'error' in done ? done.error : done.list;
       }, 'The question was not saved').then((ok) => ok && setComposer(null));
       return;
     }
-    const made = makeQuestion(uuid(), type, text, options, allowChange, rating);
+    const made = makeQuestion(uuid(), type, text, options, allowChange, rating, correct);
     if ('error' in made) {
       setNote(made.error);
       return;
@@ -1368,7 +1373,17 @@ export default function ProductionAudienceWorkspace({
         setRunChoice({ id: q.id, votes: counted });
         return;
       }
+      // A quiz's reveal is of a closed count: taken back, on every cue too, BEFORE phones vote again,
+      // so no cue taken during the new run can carry the answer (AC-3). Refused, it does not go live.
+      const unrevealed = await takeBackReveal(q);
+      if (unrevealed) {
+        setNote(`The question did not go live: ${unrevealed}`);
+        return;
+      }
       const opened = await backend.goLive(toLive({ ...q, type: q.type }), { newCount: run === 'new' });
+      // A Reveal another tab finished after the take-back above reopens with this count: taken back
+      // again now it is open, so no reveal outlives a Go live.
+      await takeBackReveal(q);
       chatIntakeFor(show.id).liveChanged(); // chat sorts its next line against this question
       setSelectedId(q.id);
       const swept = await finaliseClosed(before, await backend.rounds().catch(() => null), opened.id);
@@ -1417,6 +1432,54 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
+  /** Take a quiz's reveal back on the record as stored, which empties its answer from every cue
+   *  carrying it in the same write (model/quizCues.ts). Null when done or nothing to do. */
+  const takeBackReveal = async (q: ShowQuestion): Promise<string | null> => {
+    if (q.type !== 'quiz') return null;
+    const stored = showQuestions(loadShows().find((x) => x.id === show.id) ?? show).find((x) => x.id === q.id);
+    if (!stored?.revealed) return null;
+    const { shows, error } = setShowQuizRevealed(show.id, q.id, null);
+    setShows(shows);
+    return error ?? (await commitDurableWrites());
+  };
+
+  /**
+   * REVEAL (audience-question-types AC-3): the quiz's closed count is marked revealed, then its
+   * result is staged as "Add results to rundown" stages it, now with the correct option and its
+   * "% right". Only the cue changes: air changes on the operator's Update or Continue. The count is
+   * read again after the write; opened meanwhile (another tab's Go live), the reveal is taken back.
+   */
+  const reveal = async (q: ShowQuestion) => {
+    if (q.type !== 'quiz' || !takeTurn()) return;
+    let revealed: boolean;
+    try {
+      const latest = await latestRoundOf(q);
+      const round = latest?.round;
+      if (!round?.closedAt) {
+        setNote(latest ? 'Stop the question first: the answer is revealed on a closed count.' : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      const { shows, error } = setShowQuizRevealed(show.id, q.id, round.id);
+      setShows(shows);
+      const failure = error ?? (await commitDurableWrites());
+      if (failure) {
+        setNote(`The answer was not revealed: ${failure}`);
+        return;
+      }
+      const again = await latestRoundOf(q);
+      // The same count, still closed and not cleared meanwhile (a Clear moves its revision).
+      if (!again || again.round?.id !== round.id || !again.round.closedAt || again.round.revision !== round.revision) {
+        await takeBackReveal(q);
+        setNote(again ? `“${q.text}” went live meanwhile, so the answer was not revealed.` : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      revealed = true;
+    } finally {
+      endTurn();
+    }
+    if (revealed) await addResults(q);
+  };
+
   const duplicate = (q: ShowQuestion) => {
     const id = uuid();
     void editList((list) => duplicateQuestion(list, q.id, id), 'The copy was not added').then((ok) => {
@@ -1439,11 +1502,13 @@ export default function ProductionAudienceWorkspace({
       clearing.current.add(q.id);
       const cleared = await backend.clearResults(q.id).finally(() => clearing.current.delete(q.id));
       if (cleared) clearFollowed.current.set(cleared.id, cleared.revision);
+      // Its votes are gone, so a quiz's reveal of them is too (AC-3).
+      const unrevealed = await takeBackReveal(q);
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
       const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
-      setNote(emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
+      setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
     } finally {
@@ -1914,7 +1979,10 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id, ratingQuestion(q))?.graphicId);
+      } else {
+        const fit = voteFitOf(q);
+        adopt = storedSeededCue(show, resultDestinationOf(show, q.id, fit.kind, fit.options)?.graphicId);
+      }
       const round = asked.round;
       // A question this page has seen asked that the provider now reports never asked is a read
       // that came back empty, not a question to prepare at zero.
@@ -2265,9 +2333,9 @@ export default function ProductionAudienceWorkspace({
    *  to choose), or Change. */
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
-  const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedRating), [show, library, selectedRating]);
+  const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedFit), [show, library, selectedFit]);
   /** Where the selected question's Add results press would write, as the button names it. */
-  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedRating) : null;
+  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedFit.kind, selectedFit.options) : null;
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2455,7 +2523,7 @@ export default function ProductionAudienceWorkspace({
               <div className="pd-aud-round-head">
                 <h3 data-testid="question-selected-text">{selected.text}</h3>
                 <span className="hint">
-                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
+                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'quiz' ? 'Quiz' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
                   {rowStates[selected.id]?.live ? ' · live on phones' : ''}
                 </span>
               </div>
@@ -2486,6 +2554,12 @@ export default function ProductionAudienceWorkspace({
                               column, and an operator still has to be able to tell which is which. */}
                           <span className="pd-aud-tally-label" title={option}>
                             {option}
+                            {/* A quiz's answer, for the operator only: it never goes live (AC-3). */}
+                            {selected.type === 'quiz' && selected.correct === i && (
+                              <span className="pd-aud-correct" data-testid="audience-tally-correct" aria-label="correct">
+                                {'\u00a0✓'}
+                              </span>
+                            )}
                           </span>
                           {/* The bar is a picture of the same number beside it, never instead of it. */}
                           <span className="pd-aud-tally-bar" aria-hidden="true">
@@ -2526,6 +2600,16 @@ export default function ProductionAudienceWorkspace({
                     {(resultTarget || selectedDestination) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
                         Change
+                      </button>
+                    )}
+                    {/* A quiz's answer goes to its result cue only by this press, on a closed count. */}
+                    {selected.type === 'quiz' && selectedRound?.closedAt && (
+                      <button
+                        disabled={busy || selected.revealed === selectedRound.id}
+                        onClick={() => void reveal(selected)}
+                        data-testid="audience-quiz-reveal"
+                      >
+                        {selected.revealed === selectedRound.id ? 'Answer revealed' : 'Reveal answer'}
                       </button>
                     )}
                     {/* Rehearsal votes, only where simulating means anything. */}
