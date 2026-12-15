@@ -599,7 +599,8 @@ ${placement === 'side' ? `/* Six or more options on a side card: a smaller ring 
  *  numbers. Sizes per placement, in px at 1080p. */
 function ratingCss(placement: ResultPlacement): string {
   const value = placement === 'full' ? 64 : 40;
-  const word = placement === 'full' ? 22 : 18;
+  const word = placement === 'full' ? 22 : 20;
+  const end = placement === 'full' ? 24 : 20;
   return `/* The average: the scale's one figure, its word before it. Empty (no votes yet), both go. */
 .poll-avg {
   display: flex;
@@ -632,7 +633,7 @@ function ratingCss(placement: ResultPlacement): string {
 }
 .poll-row-end {
   display: block;
-  font-size: 0.72em;
+  font-size: calc(${end}px * var(--scale) * var(--type-scale));
   color: var(--text-dim);
 }`;
 }
