@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { checkoutSourceGraph, configuredByImports, configuredFullFor, configuredManifest, configuredToolchain, planFor, sourceGraph } from './e2e-affected.mjs';
+import { checkoutSourceGraph, configuredByImports, configuredFullFor, configuredManifest, REASON_FILES_CAP, configuredToolchain, planFor, sourceGraph } from './e2e-affected.mjs';
 import { CONFIGURED_HEADERS, CONFIGURED_SPECS } from './e2e-lists.mjs';
 import { manifestProblems, verdict } from './configured-verdict.mjs';
 import { CONFIGURED_SHARDS, selectedShardCount } from './configured-shards.mjs';
@@ -420,4 +420,17 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(readFileSync(new URL('../.github/workflows/endurance.yml', import.meta.url), 'utf8'), teardown);
   // ...after the tree-clean guard, so a cleanup failure cannot skip it.
   assert.ok(shards.indexOf('name: Take the local stack down') > shards.indexOf('name: Tests left the tree clean'));
+});
+
+// A wide change (#3655, 181 files) made reasons.files 157 KB, past the 128 KiB a single argv or env
+// string may hold, so the plan step died. The reasons are summary text: capped, counted, and the
+// selection itself is untouched.
+test('ci06: a wide change caps reasons.files and counts the rest, keeping the selection', () => {
+  const files = Object.fromEntries(Array.from({ length: REASON_FILES_CAP + 7 }, (_, i) => [`src/f${i}.ts`, ['a.spec.ts']]));
+  const m = configuredManifest({ configuredSpecs: ['a.spec.ts'], configuredReasons: { whole: [], files } }, []);
+  assert.deepEqual(m.specs, ['a.spec.ts']);
+  assert.equal(Object.keys(m.reasons.files).length, REASON_FILES_CAP);
+  assert.equal(m.reasons.omitted, 7);
+  const small = configuredManifest({ configuredSpecs: ['a.spec.ts'], configuredReasons: { whole: [], files: { 'src/x.ts': ['a.spec.ts'] } } }, []);
+  assert.equal(small.reasons.omitted, undefined);
 });

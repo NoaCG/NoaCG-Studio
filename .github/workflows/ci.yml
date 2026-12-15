@@ -592,6 +592,7 @@ jobs:
             jq -r '"Mode: \(.mode), \(.specs | length) spec(s).",
               (if .reasons.whole | length > 0 then "Whole set, for: \(.reasons.whole | join(", "))." else empty end),
               (.reasons.files | to_entries[] | "- `\(.key)` selects \(.value | join(", "))"),
+              (if (.reasons.omitted // 0) > 0 then "- and \(.reasons.omitted) more file(s), not listed" else empty end),
               (if .quarantined | length > 0 then "Quarantined (run per landing): \(.quarantined | join(", "))." else empty end),
               "", (.specs[] | "- e2e/configured/\(.)")' <<<"$MANIFEST"
           } >> "$GITHUB_STEP_SUMMARY"
