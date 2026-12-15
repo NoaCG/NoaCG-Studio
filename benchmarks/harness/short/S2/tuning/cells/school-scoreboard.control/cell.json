@@ -1,0 +1,109 @@
+{
+  "costUnread": false,
+  "brief": "school-scoreboard",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "f21a7148-5083-4c22-9227-abd5dcd036b0",
+  "costCents": 0,
+  "notionalUsd": 2.1192793999999995,
+  "wallSeconds": 294,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scoreboard",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scoreboard --design sb01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:27f73173f0c55e81dc4eeb3988df931daa63385497b583513f7a096fb24f9923"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:361784eac4de117281616f373e8d7364b2c3b273e868b7eafb4136dc599da632"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:361784eac4de117281616f373e8d7364b2c3b273e868b7eafb4136dc599da632"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/school-scoreboard.control/frames",
+    "frames": 72,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "goalA",
+      "goalB",
+      "clearFlag",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf",
+    "benchValidated": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf",
+    "reviewed": "sha256:e7869bdc8f1dee4dee985dabc20bbf76036c68c429a5a92a31bfab227f92acaf",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 31,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

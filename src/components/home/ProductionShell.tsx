@@ -93,7 +93,7 @@ export default function ProductionShell({
   /** Setup › Look (home/ProductionLook.tsx). */
   onLook?: () => void;
   /** Which views the production uses, and how many audience submissions are waiting. */
-  views: { data: boolean; audience: boolean; waiting: number };
+  views: { data: boolean; audience: boolean; host: boolean; waiting: number };
   onExport: () => void;
   /** Rename the production. The page saves it; the header only edits the text. `closing` is a
    *  save made while the page goes away, which cannot wait for anything. */
@@ -141,7 +141,7 @@ export default function ProductionShell({
   const body = useRef<HTMLElement>(null);
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
-  const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
+  const tabs = (['data', 'audience', 'host'] as const).filter((tab) => sub === tab || views[tab]);
   // The name box is one edit, saved when it is left, on Enter, or when the page goes away
   // (./useDeferredEdits). Escape puts the stored name back first, so the save finds nothing to do.
   const [renaming, setRenaming] = useState(false);
@@ -208,7 +208,7 @@ export default function ProductionShell({
               Playout
             </button>
             {tabs.map((tab) => {
-              const label = tab === 'data' ? 'Data' : 'Interaction';
+              const label = tab === 'data' ? 'Data' : tab === 'host' ? 'Host' : 'Interaction';
               const count =
                 tab === 'audience' && views.waiting > 0 ? (
                   <span className="pd-tab-count" title={`${views.waiting} waiting in the inbox`} data-testid="tab-audience-count">

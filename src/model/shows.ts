@@ -607,6 +607,11 @@ export interface Show {
    * ADDITIVE OPTIONAL, and ABSENT MEANS OFF — which is what every existing production did.
    */
   pollLiveFigures?: boolean;
+  /** The production has a host page set up: the Host tab has been opened on it
+   *  (docs/work-specs/host-page/spec.md D2), so the workspace switcher lists Host. Set once, never
+   *  by the playout page. ADDITIVE OPTIONAL; absent = the switcher leaves Host to Setup. Not
+   *  published (model/publishedRecord.ts): the host page reads its own server state. */
+  hostPage?: true;
   /** Where messages go: the pool graphic id the operator chose in Messages, remembered so the
    *  next "Prepare cue on <graphic>" names it. Never guessed (control/messageStaging.ts).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
@@ -3375,6 +3380,15 @@ export function relinkShowJoinCues(
     return moved > 0 || (local && !show.teamId && !teamShowIds().has(showId));
   }, true);
   return { shows, error, outcome: () => (error ? 0 : moved) };
+}
+
+/** Mark the production as having a host page (`Show.hostPage`). One write, the first time. */
+export function setShowHostPage(showId: string): Show[] {
+  return patchShow(showId, (show) => {
+    if (show.hostPage) return false;
+    show.hostPage = true;
+    return true;
+  });
 }
 
 /** Remember where messages go (Show.messageTarget), or forget it with `null`. Part of a prepare,

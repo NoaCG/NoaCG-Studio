@@ -1,0 +1,183 @@
+{
+  "costUnread": false,
+  "brief": "cross-country-race-clock",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "12505483-6576-46a2-a807-45f28bef37d5",
+  "costCents": 0,
+  "notionalUsd": 1.9831774000000002,
+  "wallSeconds": 329,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Race:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:b7f3af2e1f029b7dd6cc3896a5f1a0af8e55911ebd0a55295e3df66bd13dbce5"
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 1,
+      "digest": "sha256:b7f3af2e1f029b7dd6cc3896a5f1a0af8e55911ebd0a55295e3df66bd13dbce5"
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 1,
+      "digest": "sha256:b7f3af2e1f029b7dd6cc3896a5f1a0af8e55911ebd0a55295e3df66bd13dbce5"
+    },
+    {
+      "command": "noacg types scorebug --json",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./sb",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:b7f3af2e1f029b7dd6cc3896a5f1a0af8e55911ebd0a55295e3df66bd13dbce5"
+    },
+    {
+      "command": "noacg validate /tmp/bis --no-bench",
+      "code": 1,
+      "digest": "sha256:2166e7aebb14263b81016aca7c83d66561a1001bff616bc56d5dbf3b7f307045"
+    },
+    {
+      "command": "noacg validate /tmp/bis --no-bench",
+      "code": 1,
+      "digest": "sha256:47504b7b0661bbfecd272e5f36d516841201cea78a3141bc217d9b13b19ef578"
+    },
+    {
+      "command": "noacg validate /tmp/bis --no-bench",
+      "code": 0,
+      "digest": "sha256:fdcc3cd43fe5ebd0409a24fa60b81e1067e6fb2867e67b0ab44888495dad20b0"
+    },
+    {
+      "command": "noacg validate /tmp/bis --no-bench",
+      "code": 1,
+      "digest": "sha256:812583be183106bf39c0bac389008b491650eec04325d7ed0d46ed9a90a60086"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:bc5ed2a67b089bcaff153250b9f8ed97c0a50484ab566e56acd33773789e768e"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e22164bb9832de165fc1bd89ac6d60e0651d687e39feefe0533037f14dfa41ba"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:108b01736faa618db3d5f320d7cd99197ec35d99f4ae0ad0ef0556cd5c4b7ed5"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:108b01736faa618db3d5f320d7cd99197ec35d99f4ae0ad0ef0556cd5c4b7ed5"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/cross-country-race-clock.polished/frames",
+    "frames": 58,
+    "crops": 1,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 1,
+    "buttons": [
+      "clockStart",
+      "clockStop",
+      "clockReset"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc",
+    "benchValidated": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc",
+    "reviewed": "sha256:d00b30034860def3918dec87f0ca61407302039ba33e8548b0b942d00703bffc",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 23,
+    "opened": 23,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

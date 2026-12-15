@@ -1,0 +1,171 @@
+{
+  "costUnread": false,
+  "brief": "basketball-club-scorebug",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "849cf7fc-9cc1-4dc8-bdbc-f524a42bb4b2",
+  "costCents": 0,
+  "notionalUsd": 1.7928826000000002,
+  "wallSeconds": 401,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scorebug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font saira --out /tmp/fsc",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f0332ecd7ea9115b4f03da882183c4b139288930fe4c91d2a017cf1459d80ed9"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=Les Authieux-sur-le-Port-Saint-Ouen --data f2=Saint-Pierre-sur-Dives --data f1=87 --data f3=102 --data f6=#ffffff --data f7=#7a0f1c --background video --out /tmp/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:dd2eca9676c3547c4c041b4508abbe33ce1edabbbf8937212ae921c1449567c6"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event take --event clockStart --at 4s --event clockStop --background video --out outputs/extra/stop.png --json",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event take --event clockStart --event clockStop --event clockReset --background video --out outputs/extra/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event take --event interval --event resumePlay --background video --out outputs/extra/resume.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/basketball-club-scorebug.polished/frames",
+    "frames": 119,
+    "crops": 3,
+    "findings": [
+      "event-clockstop: clockStop did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer clockStop from there. It did not move it after any other event either.",
+      "event-clockreset: clockReset did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer clockReset from there. It did not move it after any other event either.",
+      "event-resumeplay: resumePlay did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer resumePlay from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 8,
+    "buttons": [
+      "goalA",
+      "twoA",
+      "threeA",
+      "goalB",
+      "twoB",
+      "threeB",
+      "clockStart",
+      "clockStop",
+      "clockReset",
+      "interval",
+      "resumePlay",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a",
+    "benchValidated": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a",
+    "reviewed": "sha256:0281df19406a1388403320d485ef5db9e8c6e02b7c919252ff5eb5da8d795d9a",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 47,
+    "opened": 47,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
