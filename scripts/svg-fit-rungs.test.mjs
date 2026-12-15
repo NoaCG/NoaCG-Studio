@@ -90,10 +90,7 @@ const MIRROR_FINDINGS = [
 ];
 const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors', 'overlap'];
 /** The corpus files on which the runtime breaks a rung today (D10), by rung. */
-const RUNG_FINDINGS = {
-  // A panel growing sideways fills under a line drawn beside it (#3666).
-  overlap: ['ticker-strip-3840'],
-};
+const RUNG_FINDINGS = {};
 
 const SPECS = [
   ['assets/svgImport.ts', 'NOACG_SVG'],
@@ -119,9 +116,8 @@ const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
   .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
 /** The jev designs on which a rung asked of them breaks today, by rung. */
 const JEV_RUNG_FINDINGS = {
-  // lower-third-1: a panel growing sideways fills under a label drawn beside it (#3666).
   // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
-  overlap: ['jev/lower-third-1', 'jev/credits-3'],
+  overlap: ['jev/credits-3'],
 };
 /** The rungs asked of the jev designs. */
 const JEV_RULES = ['overlap'];
@@ -795,6 +791,36 @@ const UNTICKED_RUNS = [
   { file: 'effects-symbol-library-ticker', untick: [1] },
   { file: 'ticker-strip-3840', untick: [2] },
 ];
+/** A BOUND LINE SCALED BY ITS OWN TRANSFORM, beside a panel that grows (#3698 review). The width
+ *  the fit measures is in the line's own units, so the drawn extent the growth reads for it
+ *  (`svgDrawnRect`) has to scale by the line's own transform as well as its parent's, or a
+ *  follower drawn at scale(2) counts as half its width and the cap lets the panel push it past
+ *  the margin. Asked on a blank page: the runtime alone, one plate, one line holding the value it
+ *  was drawn with, where the drawn reading and the painted one are the same width. */
+const SCALED = async ({ prefix }) => {
+  const code = window.__RUNG_CODE;
+  document.getElementById('scaled')?.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'scaled';
+  frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;';
+  await new Promise((resolve) => {
+    frame.onload = resolve;
+    frame.srcdoc = `<!doctype html><html><body style="margin:0"><svg class="${prefix}-art" width="1920" height="1080" viewBox="0 0 1920 1080">
+<rect x="100" y="800" width="600" height="120" fill="#234" data-noacg-el="g0"/>
+<text id="f0" x="400" y="870" font-family="sans-serif" font-size="30" text-anchor="middle" transform="translate(500 0) scale(2) translate(-250 -435)">LIVE</text>
+</svg></body></html>`;
+    document.body.appendChild(frame);
+  });
+  const w = frame.contentWindow;
+  w.eval(code.fit);
+  w.eval('var NOACG_LAYOUT = { version: 1, rules: [{ el: "g0", axis: "x", safe: 0.04 }] };');
+  w.eval(code.shapes);
+  w.eval(code.growth);
+  w.svgRestAndMeasure();
+  const el = w.document.getElementById('f0');
+  return { painted: el.getBoundingClientRect().width, drawn: w.svgDrawnRect(el, false).width, measured: !!w.svgFitAlign.f0 };
+};
+let scaled = null;
 const declaredRaws = {};
 const jevRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
@@ -825,6 +851,7 @@ const raws = await withBundledPage(SPECS, async (page) => {
         .catch((e) => { throw new Error(`${file.name} declared: ${e.message}`); });
     }
   }
+  scaled = await page.evaluate(SCALED, { prefix: TOKENS.PREFIX });
   for (const { file: name, untick } of UNTICKED_RUNS) {
     const file = corpus.find((f) => f.name === name);
     declaredRaws[`${name} untick ${untick.join(',')}`] = await page
@@ -909,6 +936,11 @@ console.log(`[svg-fit-rungs] ${notCompared.length} bound lines not compared:\n  
 console.log(`[svg-fit-rungs] ${mirror.length} mirror findings:\n  ${mirror.join('\n  ')}`);
 console.log(`[svg-fit-rungs] the numbers behind the law findings, step -> runtime:\n  ${mirrorDetail.join('\n  ')}`);
 if (process.env.SVG_FIT_RUNGS_SHOW === '1') console.log(`const MIRROR_FINDINGS = ${JSON.stringify(mirror, null, 2)};`);
+
+test('a bound line scaled by its own transform is read at the width it paints', () => {
+  assert.ok(scaled.measured, 'the scaled line was not measured');
+  assert.ok(Math.abs(scaled.drawn - scaled.painted) <= 1, `drawn ${scaled.drawn} px, painted ${scaled.painted} px`);
+});
 
 test('the corpus is every file with a sidecar, and each built file runs the runtime it ships', () => {
   assert.ok(corpus.length >= 49, `only ${corpus.length} corpus files`);
