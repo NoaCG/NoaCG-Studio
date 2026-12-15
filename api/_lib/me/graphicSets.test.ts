@@ -413,7 +413,7 @@ test('a pin or folder naming a missing or shared label is refused by name, and n
   const shared = { name: 'x', cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Score', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] };
   assert.match(await refused(shared), /which 2 cues share: row 1 \(Strap\) and row 2 \(Score\)/);
   assert.match(await refused({ ...RUNDOWN, pins: [{ folder: 'Scores' }] }), /no folder is named that/);
-  assert.match(await refused({ name: 'x', pins: [{ cue: 'Clock' }] }), /need `production\.cues` rundown/);
+  assert.match(await refused({ name: 'x', pins: [{ cue: 'Clock' }] }), /need the rundown \(`cues`\)/);
   assert.match(await refused({ ...RUNDOWN, folders: [{ name: 'A', cues: ['Kick-off'], mode: 'through' }] }), /Play through/);
   assert.deepEqual(footprint(w), NOTHING);
   assert.equal(madeProductions(w), 0);

@@ -10,7 +10,7 @@
 // A label names a cue of the production as it is BUILT (`handoverRows`): the rundown's rows, each by
 // the label it is stored under, then the default row of each graphic the rundown never names. A
 // label or folder name that matches nothing, or more than one, is refused naming it (and every
-// match), so a handover never lands half right. Every door reads through this one file: the studio's
+// match), so a handover never lands half right (`handoverProblem`). Every door reads through this one file: the studio's
 // pack install (packs/graphicsPack.ts), the server's delivered production (./productionDelivery.ts,
 // api/_lib/me/packageShape.ts) - and the CLI's copy (cli/src/handover.ts), which
 // scripts/production-handover.test.mjs holds to the same answers.
@@ -162,6 +162,22 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
     }
   }
   return { folders, pins };
+}
+
+/** Why a handover beside this rundown cannot be made, or null: its shape, that it has the rundown
+ *  it names, then every label and folder name against the cues the production is built with. The
+ *  one check every door runs (the CLI's copy included) before it writes anything. */
+export function handoverProblem(
+  raw: { folders?: unknown; pins?: unknown },
+  rundown: ReadonlyArray<{ graphic: string; label?: string }> | undefined,
+  graphics: readonly string[],
+): string | null {
+  const read = readHandover(raw);
+  if (typeof read === 'string') return read;
+  if (!hasHandover(read)) return null;
+  if (!rundown?.length) return 'Folders and pins name the rundown\'s cues, so they need the rundown (`cues`).';
+  const resolved = resolveHandover(handoverRows(rundown, graphics), read);
+  return typeof resolved === 'string' ? resolved : null;
 }
 
 /**

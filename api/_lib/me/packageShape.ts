@@ -15,7 +15,7 @@ import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/goog
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
-import { handoverRows, readHandover, resolveHandover, type Handover } from '../../../src/model/productionHandover.js';
+import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
  *  read at most 4 MB (packages.ts), so the per-graphic caps still bound the total. */
@@ -396,11 +396,7 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
  * They need the rundown they name. Only the fields given come back.
  */
 function shapeHandover(raw: Record<string, unknown>, rundown: ReadonlyArray<{ graphic?: string; label: string }> | undefined, names: string[], what: 'package' | 'production'): Handover | string {
-  const read = readHandover({ folders: raw.folders, pins: raw.pins });
-  if (typeof read === 'string') return what === 'production' ? `\`production\`: ${read}` : read;
-  if (!read.folders && !read.pins) return {};
-  const field = what === 'production' ? '`production.cues`' : 'a top-level `cues`';
-  if (!rundown?.length) return `Folders and pins name the rundown's cues, so they need ${field} rundown.`;
-  const resolved = resolveHandover(handoverRows(rundown.map((c) => ({ graphic: c.graphic!, label: c.label })), names), read);
-  return typeof resolved === 'string' ? resolved : read;
+  const problem = handoverProblem(raw, rundown?.map((c) => ({ graphic: c.graphic!, label: c.label })), names);
+  if (problem) return what === 'production' ? `\`production\`: ${problem}` : problem;
+  return readHandover(raw) as Handover;
 }

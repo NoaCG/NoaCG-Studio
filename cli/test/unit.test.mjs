@@ -2406,6 +2406,15 @@ test('validate --rundown says whether every folder and pin finds one cue, and in
   assert.equal((await run(['validate', '--rundown', await file('list.json', HANDOVER.cues)])).code, 0);
 });
 
+test('validate --rundown beside a package counts that graphic\'s default row', async () => {
+  const { rundownProblem } = await import('../dist/rundown.js');
+  // A pin on a graphic the rundown never names is its default row, labelled with its name.
+  assert.equal(rundownProblem({ ...withPin({ cue: 'Clock' }) }, ['Clock']), null);
+  assert.equal(rundownProblem({ ...withPin({ cue: 'Clock' }) }), 'A pin names the cue "Clock", and no cue is labelled that.');
+  // A graphic the rundown names has no default row, so its name is no label.
+  assert.match(rundownProblem({ ...withPin({ cue: 'N2' }) }, ['N2']), /no cue is labelled that/);
+});
+
 async function validateAndInspect(rundown) {
   return { validate: await run(['validate', '--rundown', rundown]), inspect: await run(['inspect', '--rundown', rundown]) };
 }

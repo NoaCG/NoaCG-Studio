@@ -13,7 +13,8 @@ import { rawSuffix } from './rolldown-raw.mjs';
 import './lib/tsResolve.mjs';
 
 // Dynamic, after the resolver: these modules name their siblings by `.js`, as the server's emit needs.
-const { gatheredOrder, handoverRows, readHandover, resolveHandover } = await import('../src/model/productionHandover.ts');
+const { gatheredOrder, handoverProblem, handoverRows, readHandover, resolveHandover } = await import('../src/model/productionHandover.ts');
+const { foldSelection } = await import('../src/model/showFolders.ts');
 const { addedToProduction, deliveredProduction } = await import('../src/model/productionDelivery.ts');
 const cli = await import('../cli/src/handover.ts');
 
@@ -84,6 +85,10 @@ test('each folder gathers its cues where the first of them stands, in rundown or
   // Host Sponsor Guest Halftime Reporter Clock -> [Host Guest Reporter] Sponsor [Halftime Clock]
   assert.deepEqual(gatheredOrder(rows.length, h), [0, 2, 4, 1, 3, 5]);
   assert.deepEqual(gatheredOrder(3, { folders: [], pins: [] }), [0, 1, 2]);
+  // The studio's New folder from selection, folder by folder, puts every cue in the same place.
+  let cues = rows.map((_, i) => ({ id: `c${i}` }));
+  for (const [j, f] of h.folders.entries()) cues = foldSelection(cues, new Set(f.rows.map((r) => `c${r}`)), `f${j}`);
+  assert.deepEqual(cues.map((c) => Number(c.id.slice(1))), gatheredOrder(rows.length, h));
 });
 
 const template = (name) => ({ name, type: 'lower-third', resolution: { width: 1920, height: 1080, label: '' }, fps: 50, html: '', css: '', js: '', fields: [], settings: {}, assets: [], layers: [] });
@@ -144,10 +149,12 @@ test('the CLI copy gives the same answers as the studio and the server', () => {
       const read = readHandover(raw);
       const studio = typeof read === 'string' ? read : resolveHandover(handoverRows(rundown, graphics), read);
       const answer = typeof studio === 'string' ? studio : null;
+      assert.equal(handoverProblem(raw, rundown, graphics), answer, JSON.stringify(raw));
       assert.equal(cli.handoverProblem(raw, rundown, graphics), answer, JSON.stringify(raw));
     }
   }
   assert.deepEqual(cli.readHandover(cases[1]), readHandover(cases[1]));
+  assert.equal(cli.handoverProblem({ pins: [{ cue: 'Host' }] }, [], GRAPHICS), handoverProblem({ pins: [{ cue: 'Host' }] }, [], GRAPHICS));
 });
 
 // ── The studio's pack reader (packs/graphicsPack.ts parsePack) ──────────────────────────────────
@@ -189,6 +196,6 @@ test('a pack file with folders and pins reads with them; one naming a missing or
 
   assert.equal(parsePack(packFile({ pins: [{ cue: 'Weather' }] })).error, 'A pin names the cue "Weather", and no cue is labelled that.');
   assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] })).error, /which 2 cues share: row 1 \(Strap\) and row 2 \(Bug\)/);
-  assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /carries no top-level rundown/);
+  assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /need the rundown \(`cues`\)/);
   assert.match(parsePack(packFile({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] })).error, /Play through/);
 });

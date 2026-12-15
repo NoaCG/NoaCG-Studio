@@ -76,7 +76,7 @@ test('the shape guard keeps folders and pins beside the rundown, and refuses one
   };
   assert.equal(reason({ pins: [{ cue: 'Weather' }] }), 'A pin names the cue "Weather", and no cue is labelled that.');
   assert.match(reason({ cues: [{ graphic: 'Round card', label: 'Anna' }, { graphic: 'Name strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] })!, /which 2 cues share: row 1 \(Round card\) and row 2 \(Name strap\)/);
-  assert.match(reason({ cues: [], pins: [{ cue: 'Anna' }] })!, /need a top-level `cues` rundown/);
+  assert.match(reason({ cues: [], pins: [{ cue: 'Anna' }] })!, /need the rundown \(`cues`\)/);
 });
 
 let clientCounter = 0;
