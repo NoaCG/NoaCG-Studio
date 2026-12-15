@@ -83,6 +83,17 @@ export function applyPulledProfile(body: unknown): void {
   }
 }
 
+/** Calls back when ANOTHER TAB of this browser changes the profile (the `storage` event, which a
+ *  tab never hears for its own writes; those dispatch `spx-data-changed`). The old default-brand
+ *  pointer counts too, since it answers until the profile does. Answers the unsubscribe. */
+export function subscribeProfile(onChange: () => void): () => void {
+  const listener = (e: StorageEvent) => {
+    if (e.key === null || e.key === accountKey(PROFILE_KEY) || e.key === accountKey(LEGACY_DEFAULT_BRAND_KEY)) onChange();
+  };
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
+
 /** The sync seam's remove. */
 export function clearProfile(): void {
   try {
@@ -137,13 +148,15 @@ export function favouriteOf(profile: AccountProfile | null, graphicId: string): 
   return favouritesOf(profile).find((f) => f.graphicId === graphicId) ?? null;
 }
 
-/** Star a graphic, or change its note when it is already starred. */
-export function setFavourite(graphicId: string, note = ''): void {
-  const clean = note.replace(/\s+/g, ' ').trim().slice(0, FAVOURITE_NOTE_MAX);
-  updateProfile((p, now) => ({
-    ...p,
-    favourites: [...p.favourites.filter((f) => f.graphicId !== graphicId), { graphicId, note: clean, at: now }],
-  }));
+/** Star a graphic, or change its note when it is already starred. With no note given, a graphic
+ *  already starred keeps the note it has: another tab, or another browser, may have written it
+ *  since this one last looked. */
+export function setFavourite(graphicId: string, note?: string): void {
+  updateProfile((p, now) => {
+    const kept = favouriteOf(p, graphicId)?.note ?? '';
+    const clean = note === undefined ? kept : note.replace(/\s+/g, ' ').trim().slice(0, FAVOURITE_NOTE_MAX);
+    return { ...p, favourites: [...p.favourites.filter((f) => f.graphicId !== graphicId), { graphicId, note: clean, at: now }] };
+  });
 }
 
 export function removeFavourite(graphicId: string): void {

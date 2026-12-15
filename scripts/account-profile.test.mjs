@@ -253,3 +253,13 @@ test('while the cloud does not hold the profile kind yet, the profile stays here
   await b.sync(account);
   assert.deepEqual(plain(account.rows.get('profile').body.favourites.map((f) => f.graphicId)), ['winner']);
 });
+
+test('starring a graphic that is already starred keeps its note', async () => {
+  const b = browser();
+  b.profile.setFavourite('g1', 'keep the gold edge');
+  await tick();
+  b.profile.setFavourite('g1');
+  assert.deepEqual(starred(b), ['g1:keep the gold edge']);
+  b.profile.setFavourite('g1', '');
+  assert.deepEqual(starred(b), ['g1:'], 'an empty note given on purpose clears it');
+});
