@@ -733,12 +733,15 @@ test('a catalog quiz board takes a quiz by the same press, and its Continue call
   await page.waitForTimeout(800);
   await expect(program.locator('.quiz-correct')).toHaveCount(0);
 
-  // Revealed, then sent and continued again: Jupiter is the answer on air.
+  // Revealed, then taken again and continued: Jupiter is the answer on air.
   await audience.getByTestId('audience-quiz-reveal').click();
   await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
   await settleDurableWrites(audience);
+  await page.getByTestId('verb-out').click();
   await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
   await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-next')).toBeEnabled();
   await page.getByTestId('verb-next').click();
   await expect(program.locator('.quiz-correct')).toContainText('Jupiter');
 });
