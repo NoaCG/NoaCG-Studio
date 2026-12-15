@@ -112,9 +112,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A long default is doubled instead, so if your design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **On a first build, look once and fix**: when a graphic
-   you made new from a brief validates clean, open `references/critique.md` and run its steps 1
-   to 3 once, as its "First build" note says: answer its questions on the frames you have, make
-   at most three changes, validate again, and name them in one line of your report. Not when you are fixing a graphic you made earlier, not on a drawing the
+   you made new from a brief validates clean, run steps 1 to 3 of `references/critique.md` once,
+   as its "First build" note says: at most three changes, validate again, and name them in one
+   line of your report. Not when you are fixing a graphic you made earlier, not on a drawing the
    user gave you as SVG, and not when another design skill owns the look.
    **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the

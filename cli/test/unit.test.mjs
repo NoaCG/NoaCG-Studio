@@ -1771,7 +1771,7 @@ test('the default skill names no house look: no palette, face, size or timing ru
   assert.doesNotMatch(loop, /design-notes|design intent|guidelines/i, 'the default loop runs a design step nobody asked for');
   const critiqueMentions = loop.match(/critique/gi) ?? [];
   assert.ok(critiqueMentions.length <= 1, 'the loop names the critique more than once: only the first-build look belongs there');
-  if (critiqueMentions.length) assert.match(loop, /`references\/critique\.md`[\s\S]{0,40}steps 1\s+to 3 once[\s\S]{0,160}at most three changes/, 'the loop runs more of the critique than the one first-build look');
+  if (critiqueMentions.length) assert.match(loop, /steps 1 to 3 of `references\/critique\.md` once[\s\S]{0,120}at most three changes/, 'the loop runs more of the critique than the one first-build look');
 
   // The contract's frame section once carried "entrances 0.5-1.4 s", which made a gala agent cut
   // the slower build it wanted (docs/research/plugin-graphics-quality-2026-10-02). It keeps the
