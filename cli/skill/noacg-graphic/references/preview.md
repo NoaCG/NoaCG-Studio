@@ -31,8 +31,8 @@ Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser
   pane, the Codex app's in-app browser, an editor's built-in browser): open the printed address
-  there, and say it is open. A comment the user leaves on the page in the Codex app points at a
-  part the same way a click in the page does.
+  there, and say it is open. In the Codex app, treat a comment the user leaves on the page as
+  pointing at that part, as you would a click in the page.
 - **Otherwise** (a plain terminal, a host with no page view): run `noacg preview ./my-graphic
   --open`, which opens the user's own browser, and give them the address too. Once is enough:
   while a page is showing the preview, `--open` opens no second one.
