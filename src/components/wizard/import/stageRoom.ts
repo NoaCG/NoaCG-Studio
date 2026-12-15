@@ -212,16 +212,26 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
   return Math.max(own.height, floor - own.y);
 }
 
-/** `svgTurnedExit`: how far the line runs along its own length from (x, y) before it leaves `r`. */
-function turnedExit(r: Omit<Rect, 'width' | 'height'>, x: number, y: number, m: DOMMatrix): number {
-  const px = m.a * x + m.c * y + m.e;
-  const py = m.b * x + m.d * y + m.f;
-  let t = Infinity;
-  if (m.a > 0) t = Math.min(t, (r.right - px) / m.a);
-  if (m.a < 0) t = Math.min(t, (r.left - px) / m.a);
-  if (m.b > 0) t = Math.min(t, (r.bottom - py) / m.b);
-  if (m.b < 0) t = Math.min(t, (r.top - py) / m.b);
-  return Math.max(0, t);
+/** `svgTurnedExit`: how far the line runs along its own length from x before it leaves `r`, the
+ *  nearer exit of its top and bottom rows that start inside, else its middle row's. */
+function turnedExit(r: Omit<Rect, 'width' | 'height'>, x: number, top: number, bottom: number, m: DOMMatrix): number {
+  const eps = 1e-6 * (Math.abs(m.a) + Math.abs(m.b));
+  const exit = (y: number) => {
+    const px = m.a * x + m.c * y + m.e;
+    const py = m.b * x + m.d * y + m.f;
+    let t = Infinity;
+    if (m.a > eps) t = Math.min(t, (r.right - px) / m.a);
+    if (m.a < -eps) t = Math.min(t, (r.left - px) / m.a);
+    if (m.b > eps) t = Math.min(t, (r.bottom - py) / m.b);
+    if (m.b < -eps) t = Math.min(t, (r.top - py) / m.b);
+    const inside = px >= r.left - 1 && px <= r.right + 1 && py >= r.top - 1 && py <= r.bottom + 1;
+    return { t: Math.max(0, t), inside };
+  };
+  const a = exit(top);
+  const b = exit(bottom);
+  if (a.inside && b.inside) return Math.min(a.t, b.t);
+  if (a.inside || b.inside) return a.inside ? a.t : b.t;
+  return exit((top + bottom) / 2).t;
 }
 
 /** `svgTurnedReach`: a start-anchored turned line's neighbour, mirrored margin and frame cut,
@@ -248,8 +258,7 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   const penned = edge < panel.right - 0.5 && !cap;
   const inset = own.x - panel.left;
   const reach = edge - (penned || inset < 0 ? localGap : inset) - own.x;
-  // Both the line's top and its bottom must stay inside, so the nearer exit of the two bounds it.
-  const most = Math.min(turnedExit(frame, anchor ?? own.x, own.y, toText), turnedExit(frame, anchor ?? own.x, own.y + own.height, toText));
+  const most = turnedExit(frame, anchor ?? own.x, own.y, own.y + own.height, toText);
   return { width: Math.min(reach, most), most, penned };
 }
 
