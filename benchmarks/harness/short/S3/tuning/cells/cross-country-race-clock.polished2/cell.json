@@ -1,0 +1,212 @@
+{
+  "costUnread": false,
+  "brief": "cross-country-race-clock",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "failed",
+  "reason": "no record handed in",
+  "sessionId": "6b873168-2cc0-4421-8979-91a2b583f6e4",
+  "costCents": 0,
+  "notionalUsd": 1.6257826000000002,
+  "wallSeconds": 417,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Race:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Race:text --font saira --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:208a46214cb2cb9503f0d77152657baf8025d294ff79bf798234ffe23eaf72b1"
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 1,
+      "digest": "sha256:208a46214cb2cb9503f0d77152657baf8025d294ff79bf798234ffe23eaf72b1"
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --json",
+      "code": 1,
+      "digest": "sha256:208a46214cb2cb9503f0d77152657baf8025d294ff79bf798234ffe23eaf72b1"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:a91b298b3cbe2ad3aa29e467826b29d31258316358e1381393c0cbf2d0b9b3e8"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:a72950546a6a05843f621d846eec7e52d9ee592f12cb38a589815be1b6e9c013"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:f442039bfff560068db7f88332c7594bd4967cff331b7a79ee2da4e15aa005d7"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 0,
+      "digest": "sha256:a4c83118cfb4943101fd4525bb737e4e84b9285a9840b98553f31c607d79da2c"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:66d80779022b87824f24e4ce16203a7cdc1b44c91d5a627255b306971ec9b9d3"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:61a8db61ac8babdcd571849894454178e37fe812203da1fb94c3fc54b44fbfa3"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:cee5505dc69e987e8660a0454348dca0309a41a76c9af1a706503eee6e5b550c"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:9062c21f6a1ef297b3d7853d89423a3313d43776f20ce0c8b4e1179c1d20159a"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 0,
+      "digest": "sha256:b28a9cfc385a18d91895867945ba288fa4a681644b962d059aba7ad2f159f24b"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:bce3418eb7acaa2a22a4873e6117682f6a0f4de56f302cefbe58abc33b852914"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 0,
+      "digest": "sha256:c3f3d6244240c31824480121e6488f2d2c949cc4d2f46ccb4ac506399bb78230"
+    },
+    {
+      "command": "noacg validate . --no-bench",
+      "code": 1,
+      "digest": "sha256:810e30535247eda7243bf0f34081d685e3dd919ce05f79e853ab1197655e544d"
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c7a8bc0bd891f9fc522e26380e9c593c75f1a0a4070084b25508495ecb5b40f2"
+    },
+    {
+      "command": "noacg screenshot /tmp/bis --out /tmp/s48.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot /tmp/bis2 --event clockStart --event clockStop --at 2 --out /tmp/s104.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot /tmp/bis2 --event clockStart --event clockStop --at 3s --out /tmp/s104.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c3bfc5bcbe61f2ba0de84bcc66450bb4bc48e30297d777152aa8a4d419499900"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --event clockStop --event clockReset --at 1s --out ./shots/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:c3bfc5bcbe61f2ba0de84bcc66450bb4bc48e30297d777152aa8a4d419499900"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c3bfc5bcbe61f2ba0de84bcc66450bb4bc48e30297d777152aa8a4d419499900"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:c3bfc5bcbe61f2ba0de84bcc66450bb4bc48e30297d777152aa8a4d419499900"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2f15f1b65d6763707b92685fd96bbb93b3cad3a5dd939b4608c08d60973bf359"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:2f15f1b65d6763707b92685fd96bbb93b3cad3a5dd939b4608c08d60973bf359"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 1,
+      "digest": null
+    }
+  ]
+}
