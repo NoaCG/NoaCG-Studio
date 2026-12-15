@@ -169,7 +169,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
    *  server tree that arrives meanwhile keeps its own paths and only the operator's go out. Edits
    *  fold into one patch unless folding would change their meaning (`foldsInto`). Each keeps when
    *  it was first held, for HELD_EDIT_MAX_AGE_MS. */
-  let heldEdits: { patch: JsonObject; at: number }[] = [];
+  // `before`: the tree the first of the edits was made on, so the list leaves they change can go
+  // addressed by path when they are sent (#885).
+  let heldEdits: { patch: JsonObject; at: number; before: JsonObject }[] = [];
   const withHeld = (tree: JsonObject) => heldEdits.reduce((t, edit) => applyPatch(t, edit.patch), tree);
   /** Why the key read could not tell, once it has failed this mode; and whether that was said. */
   let keyTrouble: string | null = null;
@@ -290,7 +292,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       const shown = withHeld(part.get().liveData);
       const [edit, ...rest] = heldEdits;
       heldEdits = rest;
-      const sent = ownerPatch(from, key, edit.patch, shown);
+      const sent = ownerPatch(from, key, edit.patch, shown, addressedPatch(edit.before, applyPatch(edit.before, edit.patch)));
       if (reread) void refresh();
       const outcome = await sent;
       if (outcome !== 'unanswered') {
@@ -325,7 +327,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     heldEdits = heldEdits.reduce<typeof heldEdits>((out, edit, i) => {
       const last = out[out.length - 1];
       return i >= kept && last && out.length > kept && foldsInto(last.patch, edit.patch)
-        ? [...out.slice(0, -1), { patch: composePatch(last.patch, edit.patch), at: last.at }]
+        ? [...out.slice(0, -1), { patch: composePatch(last.patch, edit.patch), at: last.at, before: last.before }]
         : [...out, edit];
     }, []);
     if (dropped.length === 0) return false;
@@ -694,8 +696,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         const at = now();
         if (Object.keys(patch).length > 0) {
           heldEdits = last && at - last.at < HELD_FOLD_MS && foldsInto(last.patch, patch)
-            ? [...heldEdits.slice(0, -1), { patch: composePatch(last.patch, patch), at: last.at }]
-            : [...heldEdits, { patch, at }];
+            ? [...heldEdits.slice(0, -1), { patch: composePatch(last.patch, patch), at: last.at, before: last.before }]
+            : [...heldEdits, { patch, at, before }];
         }
         write(from, heldEdits.length > 0 ? { liveData: next, optimistic: true, treeRead: false } : { liveData: next });
         noteHeld();
@@ -712,7 +714,6 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // cannot silently overwrite the feed's. Optimistic either way, so typing stays immediate.
       // A leaf changed inside a list goes addressed by its path (#885): the whole list would carry
       // this page's copy of every other element, and could put back a figure a feed has moved.
-      // Held edits (above) still compose whole patches: they wait for a key, then go in order.
       const patch = replacementPatch(before, next);
       if (Object.keys(patch).length === 0) {
         write(from, { liveData: next });
