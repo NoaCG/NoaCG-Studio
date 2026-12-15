@@ -664,6 +664,7 @@ export default function MapSvgFieldsStep({
             insetX: fit.insetX,
             insetY: fit.insetY,
             room: fit.room,
+            held: fit.held,
             align: alignOf(hoveredAlign, fit),
           }
         : null,
