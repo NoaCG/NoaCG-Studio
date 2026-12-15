@@ -3944,11 +3944,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  it, by its layer and, on one layer, in pool order (output/stage.ts). One up already is drawn
    *  with what it aired and the state its machine reports; one the folder's Take puts up, with the
    *  values that Take carries. */
-  // Up already, then what the Take puts up: the output stage puts a graphic joining later in front of
-  // any already on its layer (output/stage.ts `adopt`), and among those it takes at once, pool order.
-  const previewZ = (graphic: string, joins = true) => {
+  // On one layer, pool order whatever was taken last: the output mounts every native graphic at
+  // boot in pool order, and a Take of one moves nothing (output/stage.ts).
+  const previewZ = (graphic: string) => {
     const at = show.graphics.findIndex((g) => g.name === graphic);
-    return at < 0 ? 0 : graphicLayer(show.graphics[at]) * 10000 + (joins ? 5000 : 0) + at;
+    return at < 0 ? 0 : graphicLayer(show.graphics[at]) * 1000 + at;
   };
   const previewGraphicName = (cue: ShowCue) => {
     const g = isGraphicCue(cue) ? graphicByPoolId.get(cue.sourceId) : undefined;
@@ -3987,7 +3987,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
       settle,
       snap: groups && Object.keys(groups).length ? groups : null,
-      z: previewZ(graphic, !live),
+      z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),
       style,
     };

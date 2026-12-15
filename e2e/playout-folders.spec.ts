@@ -2961,6 +2961,17 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.getByTestId('verb-take').click();
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  // On one layer the output paints its mounted graphics in pool order, whatever was taken last
+  // (output/stage.ts boot): Bug, later in the pool, stays in front of Score, so PREVIEW of Score
+  // draws Bug over it.
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Score');
+  expect(await previewStack(page)).toEqual(['cue', 'Bug', 'Strap']);
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
 
   // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
   // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by

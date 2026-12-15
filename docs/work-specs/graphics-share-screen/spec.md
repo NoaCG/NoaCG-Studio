@@ -69,9 +69,9 @@ the one there or replaces it.
   a Take of it changes that graphic, it does not add one. The OBS scene rule stays as it is: one
   picture is one output.
 - **D2. Removed** (owner, 2026-12-15). Two native graphics on one layer both stay up after a Take,
-  so a graphic on the previewed cue's layer is drawn behind it, as PROGRAM will show it. The
-  previewed cue paints in front of graphics already up on its layer, as the output stage paints a
-  graphic that joins later (src/output/stage.ts `adopt`).
+  so a graphic on the previewed cue's layer is drawn with it, as PROGRAM will show it. On one layer
+  they paint in pool order, whichever was taken last: the output mounts every native graphic at
+  boot in pool order, and a Take moves none of them (src/output/stage.ts).
 - **D3. Graphics behind are drawn as aired, at full strength, in layer order.** The same `live: true`
   companion path the OBS scene case uses: air's look and machine state, never unsent edits. Not
   dimmed, because PREVIEW should match what PROGRAM will show.
