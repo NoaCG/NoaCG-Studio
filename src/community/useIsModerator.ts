@@ -1,6 +1,5 @@
-// True when the signed-in user is a community moderator, who reviews community packs. The app has
-// no auth store, so this fetches on demand via the is_moderator() RPC and re-checks whenever auth
-// changes.
+// True when the signed-in user is a community moderator, who reviews community packs. This fetches
+// on demand via the is_moderator() RPC and re-checks whenever the shared auth state changes.
 // Returns false offline / logged out / for a non-moderator, so it can gate a UI affordance without
 // ever showing it in the offline app.
 
