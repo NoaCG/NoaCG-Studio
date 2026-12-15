@@ -1513,7 +1513,7 @@ test('a Google font picked in the studio ships with its copyright line and licen
 // at an imported file without making it the graphic's typeface; that face and its file must
 // still reach every package, or the role plays in a fallback face.
 test('an imported font applied to the heading only ships its face and file in every export target', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(120_000);
   await createHairline(page);
   const data = `data:font/woff2;base64,${readFileSync('public/fonts/inter.woff2').toString('base64')}`;
   await page.evaluate(async (fontData) => {
