@@ -113,3 +113,18 @@ test('a line turned off the quarter stops where its own length leaves the frame'
   assert.equal(r.turned, true);
   assert.ok(r.width <= 401 && r.width > 300, `room ${r.width} stops at the frame, about 400 along the line`);
 });
+
+// Upside down with nothing under it: its room below runs up the screen, and with nothing drawn
+// round it but itself it is the line's own height, never what the screen has below it.
+test('an upside-down line on nothing wraps only into what is drawn round it', async () => {
+  const r = await roomOf(false, '', false, 'matrix(-1 0 0 -1 500 500)');
+  assert.equal(r.turned, true);
+  assert.ok(Math.abs(r.height - r.own) < 1, `room ${r.height} is the line's own height (${r.own})`);
+});
+
+// rotate(-90) leaves a rounding residue where the matrix has zeros; it must read as the same turn.
+test('a quarter turn written as rotate() measures as the matrix does', async () => {
+  const exact = await roomOf(false);
+  const rotated = await roomOf(false, '', true, 'translate(30 800) rotate(-90)');
+  assert.ok(Math.abs(rotated.width - exact.width) < 0.5, `room ${rotated.width} against ${exact.width}`);
+});
