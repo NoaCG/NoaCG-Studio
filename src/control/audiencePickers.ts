@@ -21,7 +21,7 @@ import { joinCards, joinLinkField } from '../model/joinCues';
 import { wordCloudFields } from '../model/wordCloud';
 import { freeName } from '../model/poolIdentity';
 import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStaging';
-import { drawsScores, fitsVote, pollFieldMap, resultDestinations, RESULT_BOARDS } from './resultStaging';
+import { drawsScores, fitsResult, QUIZ_BOARDS, resultDestinations, RESULT_BOARDS, type VoteKind } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
 
@@ -61,11 +61,19 @@ export interface PickerItem {
   noScores?: true;
 }
 
-/** Whether a design's fields fit the feature: the matcher staging itself uses. `rating`: the results
- *  are a rating's, which a rating board takes and a Multiple choice question's never do (D6). */
-export function fitsPicker(kind: PickerKind, fields: readonly Field[], rating = false): boolean {
+/** Results only: what kind of vote's results, and how many options (0: any). A rating board takes
+ *  only a rating, a quiz board only a quiz (D6). */
+export interface VoteFit {
+  kind: VoteKind;
+  options?: number;
+}
+
+const ANY_VOTE: VoteFit = { kind: 'choice' };
+
+/** Whether a design's fields fit the feature: the matcher staging itself uses. */
+export function fitsPicker(kind: PickerKind, fields: readonly Field[], vote: VoteFit = ANY_VOTE): boolean {
   if (kind === 'join') return joinLinkField(fields) !== null;
-  if (kind === 'results') return fitsVote(pollFieldMap(fields), rating);
+  if (kind === 'results') return fitsResult(fields, vote.kind, vote.options ?? 0);
   if (kind === 'message') return takesMessages(fields);
   if (kind === 'wall') return wallFields(fields) !== null;
   return wordCloudFields(fields) !== null;
@@ -75,12 +83,12 @@ const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Resul
 const FROM: Record<PickerGroup, string> = { production: 'in this production', saved: 'saved design', 'built-in': 'built-in' };
 
 /** The production's own graphics the feature can use, as staging names them. */
-function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>, kind: PickerKind, rating: boolean): { id: string; name: string }[] {
+function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>, kind: PickerKind, vote: VoteFit): { id: string; name: string }[] {
   const pool =
     kind === 'join'
       ? joinCards(show)
       : kind === 'results'
-        ? resultDestinations(show, rating)
+        ? resultDestinations(show, vote.kind, vote.options ?? 0)
         : kind === 'message'
           ? messageDestinations(show)
           : kind === 'wall'
@@ -89,13 +97,17 @@ function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTa
   return pool.map((d) => ({ id: d.graphicId, name: d.name }));
 }
 
-function builtIns(kind: PickerKind, rating: boolean): { id: string; name: string }[] {
+function builtIns(kind: PickerKind, vote: VoteFit): { id: string; name: string }[] {
   if (kind === 'join') return [...JOIN_CARDS];
   if (kind === 'results') {
-    const boards = RESULT_BOARDS.map(({ id, name }) => ({ id, name }));
-    const votes = boards.filter((_, i) => !RESULT_BOARDS[i].rating);
-    // A rating's own boards first, as they are the ones that show its average.
-    return rating ? [...boards.filter((_, i) => RESULT_BOARDS[i].rating), ...votes] : votes;
+    const board = ({ id, name }: { id: string; name: string }) => ({ id, name });
+    const votes = RESULT_BOARDS.filter((b) => !b.kind).map(board);
+    // A rating's or a quiz's own boards first, as they are the ones that show its average or its
+    // answer; for a quiz, then the catalog quiz boards with rows for its options.
+    const own = vote.kind === 'choice' ? [] : RESULT_BOARDS.filter((b) => b.kind === vote.kind).map(board);
+    const n = vote.options ?? 0;
+    const answers = vote.kind === 'quiz' ? QUIZ_BOARDS.filter((b) => n === 0 || b.answers === n || (b.shown && n >= 2 && n <= b.answers)).map(board) : [];
+    return [...own, ...answers, ...votes];
   }
   if (kind === 'message') return MESSAGE_CARDS.map((name) => ({ id: name, name }));
   if (kind === 'wall') return [...ANSWER_WALLS];
@@ -126,17 +138,17 @@ export function pickerItems(
   show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>,
   library: readonly SavedDesign[],
   kind: PickerKind,
-  /** Results only: the question is a rating (D6). */
-  rating = false,
+  /** Results only: what the question's results are (D6). */
+  vote: VoteFit = ANY_VOTE,
 ): PickerItem[] {
   // Built-in boards all draw their counts; a production or saved design is asked (#3426).
   const scoreless = (html: string | undefined) => kind === 'results' && drawsScores(html) === false;
   const raw: { group: PickerGroup; id: string; name: string; noScores: boolean }[] = [
-    ...productionDesigns(show, kind, rating).map((d) => ({ group: 'production' as const, ...d, noScores: scoreless(show.graphics.find((g) => g.id === d.id)?.template.html) })),
+    ...productionDesigns(show, kind, vote).map((d) => ({ group: 'production' as const, ...d, noScores: scoreless(show.graphics.find((g) => g.id === d.id)?.template.html) })),
     ...library
-      .filter((doc) => !doc.deleted && fitsPicker(kind, doc.template.fields ?? [], rating) && !linkedCopy(show, doc.id))
+      .filter((doc) => !doc.deleted && fitsPicker(kind, doc.template.fields ?? [], vote) && !linkedCopy(show, doc.id))
       .map((doc) => ({ group: 'saved' as const, id: doc.id, name: doc.name, noScores: scoreless(doc.template.html) })),
-    ...builtIns(kind, rating).map((d) => ({ group: 'built-in' as const, ...d, noScores: false })),
+    ...builtIns(kind, vote).map((d) => ({ group: 'built-in' as const, ...d, noScores: false })),
   ];
   const used = new Set<string>();
   return raw.map(({ noScores, ...item }) => {
