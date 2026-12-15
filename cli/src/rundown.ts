@@ -73,10 +73,16 @@ export async function readRundown(file: string): Promise<RundownInput> {
 
 /** What `noacg validate --rundown` says of a rundown: its folders and pins against its own rows,
  *  plus the default row (labelled with its name) of each graphic in `alongside` the rundown never
- *  names - the package validated with it. Graphics saved or packed with it that are not given here
- *  add such rows too, which only save and pack see. Null when it is sound. */
-export function rundownProblem(rundown: RundownInput, alongside: readonly string[] = []): string | null {
-  return handoverProblem(rundown, rundown.cues, alongside);
+ *  names - the package validated with it. A graphic saved or packed with it that is not given here
+ *  adds such a row too, which only save and pack see: so a cue label no row has and no graphic of
+ *  the rundown is named comes back in `unresolved` (save and pack settle it, by name) rather than
+ *  as a problem. `problem` is what fails whatever is saved with it; null when nothing does. */
+export function rundownProblem(rundown: RundownInput, alongside: readonly string[] = []): { problem: string | null; unresolved: string[] } {
+  const named = new Set([...rundown.cues.map((c) => c.graphic), ...alongside]);
+  const labels = new Set(rundown.cues.map((c) => c.label.trim() || c.graphic));
+  const asked = [...(rundown.folders ?? []).flatMap((f) => f.cues), ...(rundown.pins ?? []).flatMap((p) => ('cue' in p ? [p.cue] : []))];
+  const unresolved = [...new Set(asked.filter((l) => !labels.has(l) && !named.has(l)))];
+  return { problem: handoverProblem(rundown, rundown.cues, [...alongside, ...unresolved]), unresolved };
 }
 
 /** The rundown as `noacg inspect --rundown` prints it: its rows, then its folders and pins. */
