@@ -127,7 +127,7 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
-import { crossSceneLayerMates, sceneOfGraphics, scenesOfGraphics } from '../../control/sceneLayers';
+import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -1400,10 +1400,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
-  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+  /** Every scene of each scene graphic, in rundown order (one cue can be in several,
+   *  obs-overlay-default AC-6): a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
-  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
-  /** Every scene of each scene graphic: one cue can be in several (obs-overlay-default AC-6). */
   const scenesOfGraphic = useMemo(() => scenesOfGraphics(obsSceneList), [obsSceneList]);
   /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
    *  came to, per cue, for this production. The air part still says what is on air. */
@@ -3951,7 +3950,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       : null,
     graphicOf: previewGraphicName,
     // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
-    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (sceneOfGraphic.get(graphic) ?? null)),
+    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),

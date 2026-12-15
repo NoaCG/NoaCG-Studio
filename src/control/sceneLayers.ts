@@ -20,7 +20,13 @@ export function sceneOfGraphics(scenes: readonly { id: string; graphics: readonl
  *  (obs-overlay-default AC-6, D7). */
 export function scenesOfGraphics(scenes: readonly { id: string; graphics: readonly string[] }[]): Map<string, string[]> {
   const of = new Map<string, string[]>();
-  for (const s of scenes) for (const g of s.graphics) of.set(g, [...(of.get(g) ?? []).filter((id) => id !== s.id), s.id]);
+  for (const s of scenes) {
+    for (const g of new Set(s.graphics)) {
+      const list = of.get(g);
+      if (list) list.push(s.id);
+      else of.set(g, [s.id]);
+    }
+  }
   return of;
 }
 
