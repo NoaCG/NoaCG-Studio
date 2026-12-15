@@ -28,7 +28,8 @@ import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
-import { describePack, makePack, rundownFrom, shareProblem } from './commands/pack.js';
+import { describePack, makePack, shareProblem } from './commands/pack.js';
+import { rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
@@ -69,7 +70,9 @@ const ARGUMENTS = {
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
   topic: arg(z.string(), 'skill, or a topic it names'),
   folder: arg(z.string(), 'library folder'),
-  rundown: arg(z.array(z.record(z.string(), z.unknown())), '[{graphic,label,values}]'),
+  // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
+  // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
+  rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
   production: arg(z.string(), 'production name or id'),
   replace: arg(z.string(), 'graphic id: save as its new version'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
@@ -295,9 +298,9 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
-  if (input.rundown && input.production === undefined) throw new UsageError('"rundown" describes a production: add "production" (its name or id).');
+  if (input.rundown !== undefined && input.production === undefined) throw new UsageError('"rundown" describes a production: add "production" (its name or id).');
   const production = input.production !== undefined
-    ? { name: input.production, ...(input.rundown ? { cues: rundownFrom(input.rundown, 'rundown') } : {}) }
+    ? { name: input.production, ...(input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : {}) }
     : undefined;
   const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace }, MCP_SAVE_ARGS);
   if (problem) throw new UsageError(problem);
@@ -311,15 +314,16 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
 }
 
 /** A whole package: sent to the user's Home when this machine holds a key, and/or written to
- *  `out`. With neither a key nor `out` there is nowhere for it to go, which is the refusal. */
-async function pack(input: Input): Promise<Result> {
+ *  `out`. With neither a key nor `out` there is nowhere for it to go, which is the refusal.
+ *  `connect` is there for a test to hand in a bridge, as for `save`. */
+export async function pack(input: Input, connect: () => Promise<BridgeClient> = bridge): Promise<Result> {
   const paths = input.paths ?? [];
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
   const origin = noacgUrl();
   const save = Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
-  const rundown = input.rundown ? rundownFrom(input.rundown, 'rundown') : undefined;
+  const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
   const problem = input.share
     ? shareProblem(input.share, save, input.name, {
         save: 'this machine logged in to NoaCG (`noacg login`)',
@@ -330,12 +334,13 @@ async function pack(input: Input): Promise<Result> {
       })
     : null;
   if (problem) return refuse(problem);
-  const b = await bridge();
+  const b = await connect();
   const outcome = await makePack(
     paths,
     {
       name: input.name.trim(),
       rundown,
+      ...handover,
       save,
       outFile: input.out,
       bench: input.bench ?? true,

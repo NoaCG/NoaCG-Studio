@@ -312,6 +312,11 @@ dashboard stays on paper.
   the scripted wall-clock milliseconds differ. The walkthroughs drive the studio page, and AC-7
   changes only the exported controller.
 
+- evidence/walkthrough-ac6-2026-12-15.md and .json: after AC-6, all runs green. AC-6 changes no
+  operator page, and nothing moved: against a run of main at 2add2a6 the same day, every task's
+  presses, moves, scrolls, decisions, estimated seconds, way and slips are equal; only the scripted
+  wall-clock milliseconds differ.
+
 ## Phase notes
 
 (Each phase A pull request adds what the next step must allow for here.)
@@ -333,6 +338,15 @@ dashboard stays on paper.
   `src/model/folderCollapse.ts` (`spx-gfx-folder-collapse:<production id>`, per device like the
   rundown width, not per account); AC-2's folder chip and AC-6's pack folders must not write
   `collapsed`.
+- **AC-6 (handover).** One rule, src/model/productionHandover.ts (`handoverProblem`, `resolveHandover`,
+  `gatheredOrder`), serves the pack reader and install, the server's delivered production
+  (src/model/productionDelivery.ts) and the Home package door; cli/src/handover.ts is a copy held to
+  it by scripts/production-handover.test.mjs. A label names a cue as built: the rundown's rows by
+  stored label, then each unnamed graphic's default row. The CLI and MCP take the handover inside the
+  rundown, `{ cues, folders, pins }` (the MCP tool schema had no room for two more arguments).
+  Folders and pins come with a new production only; an add to an existing one refuses them. A
+  production exported as a pack does not carry them yet (#3635).
+  An installed pack's pins are ordinary `pinnedItems`, so AC-7's export carries them.
 - **AC-7.** The exported controller's pins are `pinCues` (emitted cue ids, pin order) and
   `pinsLeftOut` (name and reason) on its payload, worked out by src/export/controllerPins.ts. Its
   chips use the studio's names (`pin-strip`, `pin-chip`, `pin-play`, `pin-out`, `data-live`) and

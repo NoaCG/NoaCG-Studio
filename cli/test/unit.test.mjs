@@ -2283,3 +2283,146 @@ test('the skill says the stress frame widens number fields, and what it does to 
   assert.match(skill, /widens every number field/);
   assert.match(skill, /doubles a list line's last cell \(a number there gets a digit more/);
 });
+
+// ── Folders and pins handed over with the rundown (show-control-surfaces AC-6) ─────────────────
+
+/** A rundown over N0..N2 with two folders and three pins, as the --rundown file and the MCP take it. */
+const HANDOVER = {
+  cues: [{ graphic: 'N0', label: 'Host' }, { graphic: 'N1', label: 'Sponsor' }, { graphic: 'N0', label: 'Guest' }, { graphic: 'N2', label: 'Halftime' }],
+  folders: [{ name: 'Straps', cues: ['Host', 'Guest'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
+  pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { cue: 'Halftime' }],
+};
+const withPin = (pin) => ({ ...HANDOVER, pins: [pin] });
+const SAVE_BRIDGE = fakeBridge;
+const SHARED = { cues: [{ graphic: 'N0', label: 'Sponsor' }, { graphic: 'N1', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] };
+
+test('save hands folders and pins over with a new production, and refuses one naming a missing or shared label before sending', async (t) => {
+  const { savePackages, saveArgsProblem } = await import('../dist/commands/save.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...HANDOVER } }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Match night', ...HANDOVER });
+
+  const missing = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...withPin({ cue: 'Weather' }) } }, fakeBridge, () => undefined);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'Not saved - A pin names the cue "Weather", and no cue is labelled that.');
+  const shared = await savePackages(inputs, { bench: false, production: { name: 'Match night', ...SHARED } }, fakeBridge, () => undefined);
+  assert.equal(shared.ok, false);
+  assert.match(shared.error, /names the cue "Sponsor", which 2 cues share: row 1 \(N0\) and row 2 \(N1\)/);
+  assert.equal(d.seen.bodies.length, 1, 'neither refusal sent anything');
+
+  // A production saved without them is sent exactly as before.
+  await savePackages(inputs, { bench: false, production: NEWS }, fakeBridge, () => undefined);
+  assert.deepEqual(d.seen.bodies[1].production, NEWS);
+  // --first adds to an existing production, which keeps its own folders and pins.
+  assert.match(saveArgsProblem(['a'], { production: { name: 'News', first: true, ...HANDOVER } }), /Folders and pins come with a new production/);
+});
+
+/** `makePack` over N0..N2 with the save bridge, writing to `out` only. */
+async function packWith(t, extra) {
+  const { makePack } = await import('../dist/commands/pack.js');
+  const dir = await tmpdir();
+  const inputs = [];
+  for (const n of ['N0', 'N1', 'N2']) {
+    await fs.mkdir(path.join(dir, n), { recursive: true });
+    await fs.writeFile(path.join(dir, n, 'graphic.html'), `<p>${n}</p>`);
+    inputs.push(path.join(dir, n));
+  }
+  const bridge = { ...fakeBridge, packEntry: async (template) => ({ name: template.name }) };
+  const outFile = path.join(dir, 'show.noacgpack.json');
+  const outcome = await makePack(inputs, { name: 'Match night', outFile, ...extra }, bridge, () => undefined);
+  const written = await fs.readFile(outFile, 'utf8').then(JSON.parse, () => null);
+  return { outcome, written };
+}
+
+test('pack writes folders and pins beside the rundown, and refuses a missing or shared label before writing anything', async (t) => {
+  const { outcome, written } = await packWith(t, { rundown: HANDOVER.cues, folders: HANDOVER.folders, pins: HANDOVER.pins });
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual(written.cues, HANDOVER.cues);
+  assert.deepEqual(written.folders, HANDOVER.folders);
+  assert.deepEqual(written.pins, HANDOVER.pins);
+
+  const missing = await packWith(t, { rundown: HANDOVER.cues, folders: [{ name: 'Straps', cues: ['Host', 'Nobody'] }] });
+  assert.equal(missing.outcome.reason, 'bad-rundown');
+  assert.equal(missing.outcome.error, 'Folder "Straps" names the cue "Nobody", and no cue is labelled that.');
+  assert.equal(missing.written, null, 'no file was written');
+  const shared = await packWith(t, { rundown: SHARED.cues, pins: SHARED.pins });
+  assert.match(shared.outcome.error, /which 2 cues share: row 1 \(N0\) and row 2 \(N1\)/);
+  assert.equal(shared.written, null);
+  // A pin on a folder the pack does not have, and folders without a rundown.
+  assert.match((await packWith(t, { rundown: HANDOVER.cues, pins: [{ folder: 'Breaks' }] })).outcome.error, /no folder is named that/);
+  assert.match((await packWith(t, { pins: [{ cue: 'N0' }] })).outcome.error, /need the rundown/);
+
+  // Without them the file is exactly as before: no folders or pins keys.
+  const plain = await packWith(t, { rundown: HANDOVER.cues });
+  assert.equal('folders' in plain.written, false);
+  assert.equal('pins' in plain.written, false);
+});
+
+test('the MCP save and pack take folders and pins in the rundown, and refuse by name before anything is sent', async (t) => {
+  const mcp = await import('../dist/mcp.js');
+  // The MCP reports every validation in full, so its bridge answers one.
+  const fakeBridge = { ...SAVE_BRIDGE, validate: async () => ({ ok: true, gate: { errors: [], warnings: [] }, bench: null, benchSkipped: null, merged: { errors: [], warnings: [] }, unclaimed: [], text: '', readiness: [], engineHeadline: 'all', engines: [] }) };
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const saved = await mcp.save({ command: 'save', paths: inputs, production: 'Match night', rundown: HANDOVER, bench: false }, async () => fakeBridge);
+  assert.equal(saved.isError, false, JSON.stringify(saved.content));
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Match night', ...HANDOVER });
+  const refused = await mcp.save({ command: 'save', paths: inputs, production: 'Match night', rundown: withPin({ folder: 'Weather' }), bench: false }, async () => fakeBridge);
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /A pin names the folder "Weather", and no folder is named that\./);
+  assert.equal(d.seen.bodies.length, 1);
+  await assert.rejects(mcp.save({ command: 'save', paths: inputs, production: 'X', rundown: { cues: HANDOVER.cues, pins: [{ cue: 'Host', folder: 'Straps' }] } }, async () => fakeBridge), /rundown: `pins` must be a list/);
+
+  const dir = await tmpdir();
+  const out = path.join(dir, 'show.noacgpack.json');
+  const bridge = { ...fakeBridge, packEntry: async (template) => ({ name: template.name }) };
+  const packed = await withEnv({ NOACG_AGENT_KEY: '' }, () => mcp.pack({ command: 'pack', paths: inputs, name: 'Match night', rundown: HANDOVER, out, bench: false }, async () => bridge));
+  assert.equal(packed.isError, false, JSON.stringify(packed.content));
+  const file = JSON.parse(await fs.readFile(out, 'utf8'));
+  assert.deepEqual([file.folders, file.pins], [HANDOVER.folders, HANDOVER.pins]);
+});
+
+test('validate --rundown says whether every folder and pin finds one cue, and inspect --rundown prints them', async () => {
+  const dir = await tmpdir();
+  const file = async (name, body) => { const p = path.join(dir, name); await fs.writeFile(p, JSON.stringify(body)); return p; };
+  const good = await validateAndInspect(await file('good.json', HANDOVER));
+  assert.equal(good.validate.code, 0);
+  assert.match(good.validate.stdout, /Rundown: OK - 4 cue\(s\), 2 folder\(s\), 3 pin\(s\)/);
+  assert.equal(good.inspect.code, 0);
+  assert.match(good.inspect.stdout, /Breaks - All together: Sponsor, Halftime/);
+  assert.match(good.inspect.stdout, /Pins \(3\)\n {2}1\. cue "Sponsor"\n {2}2\. folder "Breaks"\n {2}3\. cue "Halftime"/);
+
+  // A name no row has is settled only by the graphics saved with it (a default row), so validate
+  // alone calls it unresolved, naming it, and save and pack refuse it if no such graphic comes.
+  const missing = await run(['validate', '--rundown', await file('missing.json', withPin({ cue: 'Weather' })), '--json']);
+  assert.equal(missing.code, 0);
+  assert.deepEqual(JSON.parse(missing.stdout).rundown.unresolved, ['Weather']);
+  assert.match((await run(['validate', '--rundown', await file('missing2.json', withPin({ cue: 'Weather' }))])).stdout, /Rundown: UNRESOLVED - .*No cue is labelled "Weather"/);
+  // A pin on a folder that is not there, or on a graphic the rundown names (it has no default row), fails.
+  const noFolder = await run(['validate', '--rundown', await file('nofolder.json', withPin({ folder: 'Weather' })), '--json']);
+  assert.equal(noFolder.code, 1);
+  assert.equal(JSON.parse(noFolder.stdout).rundown.error, 'A pin names the folder "Weather", and no folder is named that.');
+  assert.equal((await run(['validate', '--rundown', await file('n2.json', withPin({ cue: 'N2' }))])).code, 1);
+  const shared = await run(['validate', '--rundown', await file('shared.json', SHARED)]);
+  assert.equal(shared.code, 1);
+  assert.match(shared.stdout, /row 1 \(N0\) and row 2 \(N1\)/);
+  // A plain list of cues is a rundown with nothing to hand over.
+  assert.equal((await run(['validate', '--rundown', await file('list.json', HANDOVER.cues)])).code, 0);
+});
+
+test('validate --rundown beside a package counts that graphic\'s default row', async () => {
+  const { rundownProblem } = await import('../dist/rundown.js');
+  // A pin on a graphic the rundown never names is its default row, labelled with its name.
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' }), ['Clock']), { problem: null, unresolved: [] });
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' })), { problem: null, unresolved: ['Clock'] });
+  // A graphic the rundown names has no default row, so its name is no label.
+  assert.match(rundownProblem(withPin({ cue: 'N2' }), ['N2']).problem, /no cue is labelled that/);
+});
+
+async function validateAndInspect(rundown) {
+  return { validate: await run(['validate', '--rundown', rundown]), inspect: await run(['inspect', '--rundown', rundown]) };
+}
