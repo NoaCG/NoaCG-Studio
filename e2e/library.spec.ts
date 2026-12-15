@@ -7,12 +7,13 @@
 // named after the wizard stayed green.
 // covers: src/components/wizard/**, !src/components/wizard/import/**
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
+// covers: src/model/accountProfile.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, finishIntoNewEditor, openWorkingGraphicInEditor } from './_create';
 import { pickDesign } from './_browse';
 import { editorPreview } from './_frame';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 
 // docs/SAVED_CONTENT_MODEL.md — the graphics LIBRARY, the Save flow, routed Home, brand
 // looks, and the per-graphic control panel with its ENTRIES. These are the core-product
@@ -142,6 +143,36 @@ test('Home lists the library; Back walks the history; an old package link lands 
   await page.getByTestId('control-open-editor').click();
   await expect(page.getByTestId('editor-foundation')).toBeVisible();
   await expect(page.locator('.ef-document-name')).toHaveText('Presenter lower third');
+});
+
+// A favourite's note (docs/work-specs/account-style-profile/spec.md AC-1) is a persisted text box,
+// so it is DEFERRED (home/useDeferredEdits): what was typed is kept by leaving the page, with no
+// blur and no Enter, and Escape takes it back.
+test('a favourite note typed and left without Enter survives a reload; Escape takes an edit back', async ({ page }) => {
+  await page.goto('/app#/home/graphics');
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic({ ...variantsFor('lower-third')[0].create({}), name: 'Winner card' }, { name: 'Winner card' });
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  const row = page.locator('.lib-row', { hasText: 'Winner card' });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('favourite-graphic').click();
+  await row.getByTestId('favourite-note').pressSequentially('keep the gold edge');
+  await page.reload();
+  const star = page.locator('.lib-row', { hasText: 'Winner card' }).getByTestId('favourite-star');
+  await expect(star).toHaveAttribute('title', 'Favourite: keep the gold edge');
+
+  await star.click();
+  const note = page.locator('.lib-row', { hasText: 'Winner card' }).getByTestId('favourite-note');
+  await note.fill('second thoughts');
+  await note.press('Escape');
+  await expect(star).toHaveAttribute('title', 'Favourite: keep the gold edge');
+  await page.reload();
+  await expect(star).toHaveAttribute('title', 'Favourite: keep the gold edge');
 });
 
 test('a first-ever visit is offered creation, not a door to an empty Home', async ({ page }) => {

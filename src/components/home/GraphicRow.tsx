@@ -16,6 +16,7 @@ import RowMenu, { type RowMenuItem } from './RowMenu';
 import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv } from '../icons';
 import { FAVOURITE_NOTE_MAX, favouriteOf, loadProfile, removeFavourite, setFavourite } from '../../model/accountProfile';
 import { useAccountProfile } from '../profile/useAccountProfile';
+import { useDeferredEdits } from './useDeferredEdits';
 
 /** A saved graphic's thumbnail shows the data an operator last selected, when there is one.
  *  Exported because the dashboard's shelf renders the same graphic and must show it the same
@@ -118,15 +119,15 @@ export default function GraphicRow({
   // with an optional one-line note the user's agent reads beside it. Starring opens the note.
   const favourite = favouriteOf(useAccountProfile().profile, g.id);
   const [noting, setNoting] = useState(false);
-  const [note, setNote] = useState('');
-  const openNote = (from = favourite?.note ?? '') => { setNote(from); setNoting(true); };
-  // Saved only when it changed and the star is still there: a blur after Escape, or an unstar
-  // from another browser meanwhile, must not write the note or bring the star back.
-  const commitNote = () => {
-    setNoting(false);
-    const now = favouriteOf(loadProfile(), g.id);
-    if (now && now.note !== note.replace(/\s+/g, ' ').trim()) setFavourite(g.id, note);
-  };
+  // The note is a persisted text box, so it is DEFERRED (home/useDeferredEdits): one write per
+  // edit, and what was typed lands on settle, blur, Enter, hiding or leaving the page. It is saved
+  // only when it changed and the star is still there, so an unstar from another browser meanwhile
+  // is never undone by the note.
+  const noteEdits = useDeferredEdits((graphicId, text) => {
+    const now = favouriteOf(loadProfile(), graphicId);
+    if (now && now.note !== text.replace(/\s+/g, ' ').trim()) setFavourite(graphicId, text);
+  });
+  const closeNote = () => { noteEdits.flush(); setNoting(false); };
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (deleteTimer.current) clearTimeout(deleteTimer.current); }, []);
 
@@ -206,7 +207,7 @@ export default function GraphicRow({
     },
     favourite
       ? { label: 'Remove from favourites', icon: <IconStar />, onClick: () => removeFavourite(g.id), testid: 'unfavourite-graphic' }
-      : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); openNote(''); }, testid: 'favourite-graphic' },
+      : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); setNoting(true); }, testid: 'favourite-graphic' },
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
     {
@@ -306,7 +307,7 @@ export default function GraphicRow({
         {favourite && !noting && (
           <button
             className="lib-fav"
-            onClick={() => openNote()}
+            onClick={() => setNoting(true)}
             title={favourite.note ? `Favourite: ${favourite.note}` : 'Favourite. Add a note for your agent'}
             aria-label={`Favourite note for ${g.name}`}
             data-testid="favourite-star"
@@ -318,15 +319,17 @@ export default function GraphicRow({
           <input
             autoFocus
             className="lib-fav-note"
-            value={note}
+            value={noteEdits.text(g.id, favourite?.note ?? '')}
             maxLength={FAVOURITE_NOTE_MAX}
             placeholder="Note for your agent"
             aria-label={`Favourite note for ${g.name}`}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={commitNote}
+            data-dirty={noteEdits.dirty(g.id) || undefined}
+            onChange={(e) => noteEdits.type(g.id, e.target.value)}
+            onBlur={closeNote}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitNote();
-              if (e.key === 'Escape') { setNote(favourite?.note ?? ''); setNoting(false); }
+              if (e.key === 'Enter') closeNote();
+              // Escape takes the edit back: the stored note is what lands, which writes nothing.
+              if (e.key === 'Escape') { noteEdits.type(g.id, favourite?.note ?? ''); closeNote(); }
             }}
             data-testid="favourite-note"
           />
