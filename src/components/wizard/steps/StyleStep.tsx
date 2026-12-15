@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FONTS, registerAppFont } from '../../../model/fonts';
+import { FONTS, customFontStack, registerAppFont, stackNamesFamily, type CustomFont } from '../../../model/fonts';
 import {
   PALETTES,
   paletteById,
@@ -238,7 +238,42 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
   const renameCustomFont = (family: string) => {
     if (!draft.customFont) return;
     if (typeof draft.customFont.asset.data === 'string') registerAppFont(family, draft.customFont.asset.data);
-    onDraft({ customFont: { ...draft.customFont, family } });
+    const renamed = { ...draft.customFont, family };
+    // A role pointed at the old name follows the rename, or it would point at no face at all.
+    const cssVarOverrides = Object.fromEntries(
+      Object.entries(draft.cssVarOverrides).map(([name, value]) => [
+        name,
+        stackNamesFamily(value, draft.customFont!.family) ? customFontStack(renamed) : value,
+      ]),
+    );
+    onDraft({ customFont: renamed, cssVarOverrides });
+  };
+
+  /** The roles other than `except` whose override points at the imported face. */
+  const rolesOnImported = (except?: string) =>
+    draft.customFont
+      ? Object.entries(draft.cssVarOverrides).filter(([name, value]) => name !== except && stackNamesFamily(value, draft.customFont!.family))
+      : [];
+  // ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file. A role may
+  // import its own only while nothing else uses that slot - all text (a brand's own font
+  // arrives that way) or another role - since a new file would replace it there too.
+  const importTakenBy =
+    fontRole !== 'all' && draft.customFont && (draft.fontId === 'custom' || rolesOnImported(fontRole).length > 0)
+      ? draft.customFont.family
+      : null;
+
+  /** A new imported face: for ALL text as before, or for the chosen role only (#3599). */
+  const handleCustomFont = (customFont: CustomFont) => {
+    if (fontRole === 'all') {
+      // Roles that pointed at the face being replaced would point at a file that no longer
+      // ships; they fall back to following the graphic's typeface.
+      const cssVarOverrides = Object.fromEntries(
+        Object.entries(draft.cssVarOverrides).filter(([name]) => !rolesOnImported().some(([n]) => n === name)),
+      );
+      onDraft({ customFont, fontId: 'custom', cssVarOverrides });
+    } else {
+      onDraft({ customFont, cssVarOverrides: { ...draft.cssVarOverrides, [fontRole]: customFontStack(customFont) } });
+    }
   };
 
   const getFontValue = () => {
@@ -256,11 +291,9 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
       if (fontId === null) {
         clearOverride(fontRole);
       } else {
-        const stack = fontId === 'custom' && draft.customFont 
-          ? `"${draft.customFont.family}"`
-          : (fontId ? FONTS.find(f => f.id === fontId)?.fallback || 'sans-serif' : '');
-        const fullStack = fontId === 'custom' && draft.customFont 
-          ? `"${draft.customFont.family}"`
+        const stack = fontId ? FONTS.find(f => f.id === fontId)?.fallback || 'sans-serif' : '';
+        const fullStack = fontId === 'custom' && draft.customFont
+          ? customFontStack(draft.customFont)
           : (fontId ? `"${FONTS.find(f => f.id === fontId)?.family}", ${stack}` : '');
         overrideVar(fontRole, fullStack);
       }
@@ -473,6 +506,7 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
               className="grow"
               value={fontRole}
               onChange={(e) => setFontTarget(e.target.value as 'all' | FontRole)}
+              data-testid="font-role"
             >
               <option value="all">All Text</option>
               {fontRoles.map(({ cssVar, label }) => (
@@ -487,10 +521,13 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
               value={getFontValue()}
               customFont={draft.customFont}
               onPick={handleFontPick}
-              onCustomFont={(customFont) => onDraft({ customFont, fontId: 'custom' })}
+              onCustomFont={importTakenBy ? undefined : handleCustomFont}
               defaultLabel={fontRole === 'all' ? `Design typeface (${FONTS.find((f) => f.id === variant.defaultFontId)?.family ?? 'default'})` : 'Follows the graphic\'s typeface'}
             />
           </div>
+          {importTakenBy && (
+            <p className="muted" data-testid="font-import-taken">One imported typeface per graphic: this role can use {importTakenBy}.</p>
+          )}
           {draft.customFont && getFontValue() === 'custom' && (
             <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}>
               <input
