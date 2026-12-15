@@ -652,6 +652,24 @@ function usePacedPart<T, S>(part: StorePart<T>, select: (value: T) => S): S {
   return value;
 }
 /**
+ * State whose writers often answer "unchanged" - a monitor's once-a-second report. An updater that
+ * returns its previous value still makes React call the page before bailing out whenever the fiber
+ * holds a finished update's lane, so a report that changed nothing rendered the whole page (#3660).
+ * This judges each update against the last value set and enqueues only a real change: by identity,
+ * so an updater still answers `prev` for "unchanged". For data values only, never a function.
+ */
+function useQuietState<T>(initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [value, setValue] = useState(initial);
+  const latest = useRef(value);
+  const set = useCallback((next: T | ((prev: T) => T)) => {
+    const resolved = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
+    if (Object.is(resolved, latest.current)) return;
+    latest.current = resolved;
+    setValue(resolved);
+  }, []);
+  return [value, set];
+}
+/**
  * WHAT THE PAGE DRAWS OF THE DRAFT, AND NOTHING MORE (production-page refactor D12). The answer
  * is `draw`, called in the render from the render's own inputs, and remembered; a draft write
  * renders the page only when `draw`, with the newest inputs, answers something else, compared by
@@ -1220,13 +1238,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  the same answer: the local PROGRAM monitor's own state replies (fresh — the stage posts
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
-  const [machineStates, setMachineStates] = useState<Record<string, { groups?: Record<string, string> } | null>>({});
+  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
    *  not about the cue sitting on preview. Only the monitor can answer it - the fit ladder is a
    *  measurement of the rendered graphic, and no source check can stand in for it. */
-  const [programOverflow, setProgramOverflow] = useState<Record<string, string[]>>({});
+  const [programOverflow, setProgramOverflow] = useQuietState<Record<string, string[]>>({});
   /** Per graphic, whether the PROGRAM monitor's graphic holds a list on air with a newer one
    *  waiting for the next Take (the styled credits' own `noacgCreditsWaiting`, carried on the
    *  same reply as the overflow). What the source line and the cue editor say it from. */
@@ -1236,7 +1254,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   }, []);
   /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
    *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
-  const [outputOgraf, setOutputOgraf] = useState<Record<string, OgrafOutcome>>({});
+  const [outputOgraf, setOutputOgraf] = useQuietState<Record<string, OgrafOutcome>>({});
   /** Per package, the instances an output has said it replaced: their late reports are refused. */
   const replacedOgraf = useRef(new Map<string, string[]>());
   const noteOutputOgraf = useCallback((graphic: string, state: unknown) => {
@@ -1246,7 +1264,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     replacedOgraf.current.set(graphic, replaced);
     if (!accept) return;
     setOutputOgraf((m) => (JSON.stringify(m[graphic] ?? null) === JSON.stringify(o) ? m : { ...m, [graphic]: o }));
-  }, []);
+  }, [setOutputOgraf]);
   /** When each graphic's pose was reported and when a command last reached it, so a multiview card
    *  rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
@@ -1267,7 +1285,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         return { ...m, [graphic]: overflow };
       });
     },
-    [markWaits, poses],
+    [markWaits, poses, setMachineStates, setProgramOverflow],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1278,7 +1296,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
-  }, [hostedSlug]);
+  }, [hostedSlug, setOutputOgraf]);
   /** The graphics whose PUBLISHED payload still reads a Sheet in its own code, as this page last saw
    *  it (its resolve, its own successful Publish): what the output runs, not what the copy says, so
    *  a Publish that failed after refreshing the copy unlocks nothing (C6). */
@@ -3088,10 +3106,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** Which of the values being typed PREVIEW says do not fit - measured by the monitor
    *  (PlayoutMonitors), read here by the editor's field marks. */
-  const [previewOverflow, setPreviewOverflow] = useState<string[]>([]);
+  const [previewOverflow, setPreviewOverflow] = useQuietState<string[]>([]);
   const notePreviewOverflow = useCallback((next: string[]) => {
     setPreviewOverflow((prev) => (prev.join(',') === next.join(',') ? prev : next));
-  }, []);
+  }, [setPreviewOverflow]);
   /**
    * THE STAGE THE PRODUCTION DRAWS ON - both monitors' shape, and never the selected cue's.
    *
