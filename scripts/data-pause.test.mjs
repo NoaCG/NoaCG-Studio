@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0100_data_api_pause.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
+// guards: supabase/migrations/0100_data_api_pause.sql, supabase/migrations/0150_paused_list_writes.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
 //
 // ANOTHER SYSTEM AND ITS PAUSE (docs/work-specs/data-sources/spec.md, phase C5; AC-3, AC-7, AC-8).
 //
@@ -34,14 +34,18 @@ const FIXTURES = 'scripts/fixtures/data-sample';
 
 // ── The conformance table and the migration ──────────────────────────────────────────────────
 
-test("0100's self-check runs exactly the conformance table, case for case", () => {
-  const text = readFileSync('supabase/migrations/0100_data_api_pause.sql', 'utf8');
-  const block = /\$pause\$([\s\S]*?)\$pause\$/.exec(text);
-  assert.ok(block, '0100 must carry its cases in a $pause$ dollar-quoted literal');
+test("0100's self-check runs the table's first cases, and 0150's the whole table, case for case", () => {
+  const embedded = (file) => {
+    const block = /\$pause\$([\s\S]*?)\$pause\$/.exec(readFileSync(file, 'utf8'));
+    assert.ok(block, `${file} must carry its cases in a $pause$ dollar-quoted literal`);
+    return JSON.parse(block[1]);
+  };
+  const first = embedded('supabase/migrations/0100_data_api_pause.sql');
+  assert.deepEqual(first, PAUSE_CONFORMANCE.slice(0, first.length), "0100's cases are the table's first cases");
   assert.deepEqual(
-    JSON.parse(block[1]),
+    embedded('supabase/migrations/0150_paused_list_writes.sql'),
     PAUSE_CONFORMANCE,
-    'the plpgsql Pause no longer answers the table - answer an added case in a new migration that calls the bodies',
+    'the plpgsql Pause no longer answers the table - answer an added case in a new migration that runs the whole table on the bodies',
   );
 });
 

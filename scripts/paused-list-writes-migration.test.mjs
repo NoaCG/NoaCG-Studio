@@ -28,14 +28,14 @@ test('outside the paused branch for a write that airs, control_data_apply is 010
   const was = body(before, 'control_data_apply');
   assert.match(now, PAUSED);
   assert.match(was, PAUSED);
-  const rest = (text) => text.replace(PAUSED, '\n  if v_paused then <paused>\n  elsif ').replace('\n  v_list record;', '');
+  const rest = (text) => text.replace(PAUSED, '\n  if v_paused then <paused>\n  elsif ').replace('\n  v_list record;\n  v_bound text[];', '');
   assert.equal(rest(now), rest(was));
 });
 
 test('the paused branch lays a list on the held tree by the leaves the write moved, where the tree still holds them', () => {
   const branch = body(sql, 'control_data_apply').match(PAUSED)[0];
   assert.match(branch, /jsonb_merge_patch\(v_pending_tree, public\.production_data_without_lists\(p_patch\)\)/);
-  assert.match(branch, /production_data_list_writes\(v_before, p_patch\)/);
+  assert.match(branch, /production_data_list_writes\(v_before, p_patch, v_bound\)/);
   assert.match(branch, /elsif public\.production_data_holds\(v_next_pending, v_list\.w_at\) then\s+v_next_pending := public\.production_data_set_path\(/);
   assert.doesNotMatch(branch, /production_data_addressed\(p_patch,/, 'a held /update is no longer superseded by the whole list');
 });
@@ -48,7 +48,7 @@ test('production_data_holds is 0149\'s walk', () => {
 });
 
 test('the helpers are no client\'s, the apply keeps its grants, and the file is a change that drops nothing', () => {
-  for (const fn of ['production_data_leaf_writes(jsonb, jsonb, text[])', 'production_data_list_writes(jsonb, jsonb, text[])',
+  for (const fn of ['production_data_leaf_writes(jsonb, jsonb, text[], text[])', 'production_data_list_writes(jsonb, jsonb, text[], text[])',
     'production_data_holds(jsonb, text[])', 'production_data_without_lists(jsonb)']) {
     assert.ok(sql.includes(`revoke execute on function public.${fn} from public, anon, authenticated;`), fn);
     assert.ok(!sql.includes(`grant execute on function public.${fn}`), fn);
