@@ -1735,6 +1735,7 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
       options: {},
     };
   }
+  const ring = one(best.layers, 'ring');
   return {
     kind: 'poll',
     question: one(best.layers, 'question'),
@@ -1749,7 +1750,7 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
     total: one(best.layers, 'total'),
     badge: one(best.layers, 'badge'),
     // Only where a ring is drawn, so a board without one proposes exactly what it did.
-    ...(one(best.layers, 'ring') ? { ring: one(best.layers, 'ring') } : {}),
+    ...(ring ? { ring } : {}),
   };
 }
 

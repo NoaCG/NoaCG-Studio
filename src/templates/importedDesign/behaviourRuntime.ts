@@ -1259,17 +1259,18 @@ function noacgRingDrawn(el) {
 
 // noacgRingInk(el): the colour a row's drawn layer is painted in: its fill, else its stroke. For a
 // group, the LAST drawing inside it that shows one: what is drawn on top, so a bar drawn over its
-// own track gives the bar's colour, not the track's. Null for a gradient or nothing painted.
+// own track gives the bar's colour, not the track's. Null for a gradient or nothing painted. Read
+// once and kept on the layer, like the ring's own drawing: a drawn colour does not change on air.
 function noacgRingInk(el) {
-  var shapes = /^(rect|path|circle|ellipse|polygon|polyline|line)$/i.test(el.tagName || '')
-    ? [el]
-    : el.querySelectorAll ? el.querySelectorAll('rect, path, circle, ellipse, polygon, polyline, line') : [];
-  for (var a = shapes.length - 1; a >= 0; a--) {
+  if (el.noacgRingInk !== undefined) return el.noacgRingInk;
+  var shapes = el.matches && el.matches(NOACG_SHAPES) ? [el] : el.querySelectorAll ? el.querySelectorAll(NOACG_SHAPES) : [];
+  el.noacgRingInk = null;
+  for (var a = shapes.length - 1; a >= 0 && el.noacgRingInk === null; a--) {
     var style = window.getComputedStyle(shapes[a]);
-    if (noacgRingPainted(style.fill, style.fillOpacity)) return style.fill;
-    if (noacgRingPainted(style.stroke, style.strokeOpacity)) return style.stroke;
+    if (noacgRingPainted(style.fill, style.fillOpacity)) el.noacgRingInk = style.fill;
+    else if (noacgRingPainted(style.stroke, style.strokeOpacity)) el.noacgRingInk = style.stroke;
   }
-  return null;
+  return el.noacgRingInk;
 }
 
 // noacgRingStep(ink, at, of): a colour for a row that drew no bar, from the ring's own: stepped
@@ -1278,7 +1279,7 @@ function noacgRingInk(el) {
 function noacgRingStep(ink, at, of) {
   var m = /rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/.exec(ink || '');
   var c = m ? [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])] : [128, 128, 128];
-  var to = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 < 0.5 ? 255 : 0;
+  var to = (noacgLuminance(ink) || 0) < 0.18 ? 255 : 0;
   var t = ((at + 1) / (of + 1)) * 0.8;
   return 'rgb(' + Math.round(c[0] + (to - c[0]) * t) + ', ' + Math.round(c[1] + (to - c[1]) * t) + ', ' + Math.round(c[2] + (to - c[2]) * t) + ')';
 }
@@ -1292,7 +1293,6 @@ function noacgRingDraw(ring) {
   var start = 0;
   for (var i = 0; i < ring.arcs.length; i++) {
     var share = ring.state['s' + i] || 0;
-    if (share < 0) share = 0;
     if (start + share > 1) share = Math.max(0, 1 - start);
     ring.arcs[i].setAttribute('stroke-dasharray', (around * share).toFixed(3) + ' ' + around.toFixed(3));
     ring.arcs[i].setAttribute('stroke-dashoffset', (-around * start).toFixed(3));
@@ -1322,12 +1322,21 @@ function noacgRing(el, shares, inks, motion) {
       ring.arcs.push(arc);
       ring.state['s' + n] = 0;
     }
+    // Built empty: every arc dashed to nothing until a share arrives.
+    noacgRingDraw(ring);
   }
-  for (var i = 0; i < ring.arcs.length; i++) ring.arcs[i].setAttribute('stroke', inks[i] || noacgRingStep(ring.ink, i, shares.length));
-  gsap.killTweensOf(ring.state);
   var to = {};
-  for (var s = 0; s < shares.length; s++) to['s' + s] = shares[s];
-  if (!motion) { for (var k in to) if (Object.prototype.hasOwnProperty.call(to, k)) ring.state[k] = to[k]; return noacgRingDraw(ring); }
+  var moved = false;
+  for (var i = 0; i < ring.arcs.length; i++) {
+    var ink = inks[i] || noacgRingStep(ring.ink, i, shares.length);
+    if (ring.arcs[i].getAttribute('stroke') !== ink) ring.arcs[i].setAttribute('stroke', ink);
+    to['s' + i] = shares[i];
+    if (ring.state['s' + i] !== shares[i]) moved = true;
+  }
+  // The same shares again (a state entry, a tick, a repeated round): nothing to move or draw.
+  if (!moved && !gsap.isTweening(ring.state)) return;
+  gsap.killTweensOf(ring.state);
+  if (!motion) { for (var s = 0; s < shares.length; s++) ring.state['s' + s] = shares[s]; return noacgRingDraw(ring); }
   // ONE tween for the whole ring, never staggered by row: the arcs always add up, so no gap or
   // overlap opens while they move.
   to.duration = motion.duration; to.ease = motion.ease;
@@ -1563,7 +1572,9 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
   // Gauges and readouts: from the data, every time.
   for (r = 0; r < rules.length; r++) {
     rule = rules[r];
-    if (!rule.gauge && !rule.write) continue;
+${withRing ? `    // A ring: every row's share as one arc of the drawn circle (noacgRingPaint).
+    if (rule.ring) { noacgRingPaint(rule, reason); continue; }
+` : ''}    if (!rule.gauge && !rule.write) continue;
     keys = rule.row ? [rule.row] : rule.rows ? noacgRowsOf(rule.rows) : [null];
     for (k = 0; k < keys.length; k++) {
       var targets = noacgRoleEls(rule.gauge || rule.write, keys[k]);
@@ -1582,12 +1593,7 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
       }
     }
   }
-${withRing ? `  // Rings: every row's share as one arc of the drawn circle (noacgRingPaint).
-  for (r = 0; r < rules.length; r++) {
-    rule = rules[r];
-    if (rule.ring) noacgRingPaint(rule, reason);
-  }
-` : ''}  // Places last: the readouts above are already written, and a row moves as a whole.
+  // Places last: the readouts above are already written, and a row moves as a whole.
   noacgPlaceAll(rules, reason);
   noacgCrawlAll(rules);
 }
