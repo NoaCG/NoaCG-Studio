@@ -63,10 +63,16 @@ function board({ ring, options, bars }) {
     grouped: `<g id="Ring"><circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#2b3442" stroke-width="${STROKE}"/></g>`,
     // A donut whose fill an exporter wrote at zero opacity, placed in percentages of the frame.
     clear: `<circle id="Ring" cx="${(CX / 1920) * 100}%" cy="50%" r="${R}" fill="#ffffff" fill-opacity="0" stroke="#2b3442" stroke-width="${STROKE}"/>`,
+    // A donut inside a group that rounds its line ends: the arcs must still end on their shares.
+    capped: `<g stroke-linecap="round"><circle id="Ring" cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#2b3442" stroke-width="${STROKE}"/></g>`,
+    // A donut moved and scaled by a CSS transform in its class (where the importer puts inline
+    // styles), about its own centre.
+    moved: `<circle id="Ring" class="mv" cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#2b3442" stroke-width="${STROKE}"/>`,
     none: '',
   }[ring];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">`
-    + `<style>.st9{fill:none;stroke:#1d6fd8;stroke-width:${STROKE}px;}</style>`
+    + `<style>.st9{fill:none;stroke:#1d6fd8;stroke-width:${STROKE}px;}`
+    + `.mv{transform-box:fill-box;transform-origin:center;transform:translate(-160px,60px) scale(0.75);}</style>`
     + `<rect id="Backplate" x="0" y="0" width="1920" height="1080" fill="#0D1017"/>`
     + `<text id="Question" x="160" y="140" font-size="56" fill="#fff">Which one?</text>`
     + rows.join('')
@@ -171,6 +177,8 @@ const CASES = {
   donut: { markup: board({ ring: 'donut', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
   grouped: { markup: board({ ring: 'grouped', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
   clear: { markup: board({ ring: 'clear', options: 3, bars: 'grouped' }), rounds: ROUNDS3, bars: true },
+  capped: { markup: board({ ring: 'capped', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
+  moved: { markup: board({ ring: 'moved', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
   classed: { markup: board({ ring: 'classed', options: 4, bars: false }), rounds: ROUNDS4, bars: false },
 };
 

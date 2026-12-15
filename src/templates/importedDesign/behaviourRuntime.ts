@@ -1310,12 +1310,21 @@ function noacgRing(el, shares, inks, motion) {
     for (var o = 0; o < ring.arcs.length; o++) if (ring.arcs[o].parentNode) ring.arcs[o].parentNode.removeChild(ring.arcs[o]);
     ring.arcs = [];
     ring.state = {};
+    // The circle's own placement as it RESOLVES - its transform attribute or a CSS transform in its
+    // class, with that transform's origin - read as the matrix from its parent to it, so the
+    // arcs (its siblings) sit exactly on it; then the quarter turn that starts them at the top.
     var own = ring.shape.getAttribute('transform');
+    try {
+      var m = ring.shape.parentNode.getScreenCTM().inverse().multiply(ring.shape.getScreenCTM());
+      own = 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].join(' ') + ')';
+    } catch (e) { /* unlaid-out: the attribute alone */ }
     var turn = 'rotate(-90 ' + ring.cx + ' ' + ring.cy + ')';
     var after = ring.shape.nextSibling;
     for (var n = 0; n < shares.length; n++) {
       var arc = noacgSvgEl('circle', {
-        cx: ring.cx, cy: ring.cy, r: ring.r, fill: 'none', 'stroke-width': ring.width,
+        // Butt ends always: a round or square end inherited from the drawing's group would carry
+        // each arc past its share and paint a dot for an option with none.
+        cx: ring.cx, cy: ring.cy, r: ring.r, fill: 'none', 'stroke-width': ring.width, 'stroke-linecap': 'butt',
         transform: (own ? own + ' ' : '') + turn, 'data-noacg-ring': n + 1, 'aria-hidden': 'true',
       });
       ring.shape.parentNode.insertBefore(arc, after);
