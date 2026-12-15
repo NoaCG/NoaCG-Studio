@@ -1,0 +1,176 @@
+{
+  "costUnread": false,
+  "brief": "short-darts-score",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "cab5dfc2-3679-472f-94ac-ef59e0667f99",
+  "costCents": 0,
+  "notionalUsd": 2.5777008000000006,
+  "wallSeconds": 368,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types duel-score",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:95ad11a094197d6af4475ddc9c3f1a631a828d254eeae069960b1f12f6efdbc8"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:39c95aa83377eaca325ad585ac0b71ff07910f630bd4f686104733e24e4732e7"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot . --data f1=3 --data f3=2 --background video --at 2s --out ../shots/mid.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot . --data f1=4 --data f3=2 --event final --background video --at 2s --out ../shots/fin.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c457ac60510631f2db46bba0323c3b565f786640ae8313099dd7d16fae292f2c"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c457ac60510631f2db46bba0323c3b565f786640ae8313099dd7d16fae292f2c"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:06f862e84992b8bba1b8d56a46cef54cc151c1109832deb05e545db77e4f8fa8"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:06f862e84992b8bba1b8d56a46cef54cc151c1109832deb05e545db77e4f8fa8"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event undoA --at 2s --background video --out ./shots/undo.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --state stress --out ./shots/stress2.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-darts-score.polished2/frames",
+    "frames": 78,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "pointA",
+      "pointB",
+      "undoA",
+      "undoB",
+      "final",
+      "newGame"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+    "benchValidated": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+    "reviewed": "sha256:2bc0207599f8e22548c7f9249300d81aa6e8da8eb66b54a13873296d8adb4ec7",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 33,
+    "opened": 33,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

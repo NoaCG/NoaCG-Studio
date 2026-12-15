@@ -6,11 +6,17 @@ Stop and every custom button), and a Tune tab.
 It needs no account and no network, answers in about a second and follows every edit you make.
 Use it so the user sees the graphic while you build it, not only after the save.
 
-## Start it once
+## Start it when the user asks
 
-Run it as soon as the package folder exists. A scaffold comes with its control panel; a folder
-you authored from scratch gets one from its first `noacg validate`, and until then the page
-shows the graphic alone:
+The preview is for a user who wants to watch. Start it when they ask to see the graphic, in the
+request or at any later turn ("show me as you build", "let me see it", a yes to your offer), as
+soon as the package folder exists. If they have not asked, do not start it: finish as usual and
+end your report with one line offering it, such as "Want to see it playing, with sliders to
+adjust it? Say so and I'll open a preview." Once started, keep it for the session: a later
+change shows in the same page.
+
+A scaffold comes with its control panel; a folder you authored from scratch gets one from its
+first `noacg validate`, and until then the page shows the graphic alone:
 
 ```
 noacg preview ./my-graphic
@@ -24,7 +30,9 @@ address. One preview per package folder.
 Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser
-  pane, an editor's built-in browser): open the printed address there, and say it is open.
+  pane, the Codex app's in-app browser, an editor's built-in browser): open the printed address
+  there, and say it is open. In the Codex app, treat a comment the user leaves on the page as
+  pointing at that part, as you would a click in the page.
 - **Otherwise** (a plain terminal, a host with no page view): run `noacg preview ./my-graphic
   --open`, which opens the user's own browser, and give them the address too. Once is enough:
   while a page is showing the preview, `--open` opens no second one.

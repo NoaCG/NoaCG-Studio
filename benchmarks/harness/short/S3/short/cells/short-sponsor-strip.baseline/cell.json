@@ -1,0 +1,109 @@
+{
+  "costUnread": false,
+  "brief": "short-sponsor-strip",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "cdf04662-8ddc-406c-b31b-22376c2ae265",
+  "costCents": 0,
+  "notionalUsd": 0.9787694,
+  "wallSeconds": 111,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types sponsor-strip",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type sponsor-strip --design bug17 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d461af447e76133f3e7238c17cb3cc5af7774b233fd03e1a4e08b4fa0a377e96"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:61c8def67409d198fbed27957a5b61c4e6c9219ebc99fb066f84cec417479a38"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-sponsor-strip.baseline/frames",
+    "frames": 28,
+    "crops": 4,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+    "benchValidated": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+    "reviewed": "sha256:8fc555c4e6476ef873ebd42f6dc40b41e8863c9642e632c5045d32d510e2b153",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

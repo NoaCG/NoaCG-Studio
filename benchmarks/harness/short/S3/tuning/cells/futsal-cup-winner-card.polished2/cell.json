@@ -1,0 +1,169 @@
+{
+  "costUnread": false,
+  "brief": "futsal-cup-winner-card",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "not-ready",
+  "reason": "the session said NOT READY",
+  "sessionId": "021b5fa0-a38a-48fb-823e-0ed15acda1f4",
+  "costCents": 0,
+  "notionalUsd": 1.7061566000000001,
+  "wallSeconds": 363,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types winner-card",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type winner-card --design wn01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:8e1fbfe31f67fd061af20ff36486a05cda3e9ae7188be91ee19816ffa3f79590"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:798cbe1ee28df7f535d682c2f6104ee8ad9b7025b3a17cdc3a3c3f53d4cc4f8f"
+    },
+    {
+      "command": "noacg validate . --json",
+      "code": 0,
+      "digest": "sha256:798cbe1ee28df7f535d682c2f6104ee8ad9b7025b3a17cdc3a3c3f53d4cc4f8f"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:18c137e5ebbdbf520ad7b62efd9d97c9810877c0ad2da1708bd06c369ef844f1"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:9e7f618d14afdebb7bcc0a427990e81fe8c0de494a7994d0eda674d1063c97c3"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:37e3ea53302f3f648817073835b9a73e410ee59e663768a4719ae10e59cb3438"
+    },
+    {
+      "command": "noacg inspect .",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate .",
+      "code": 0,
+      "digest": "sha256:37e3ea53302f3f648817073835b9a73e410ee59e663768a4719ae10e59cb3438"
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:5d4081029ca5de1f7c921c1003b6afda6a2eee9be1d0fc06131dda301ead3553"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:5d4081029ca5de1f7c921c1003b6afda6a2eee9be1d0fc06131dda301ead3553"
+    },
+    {
+      "command": "noacg validate .",
+      "code": 0,
+      "digest": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/futsal-cup-winner-card.polished2/frames",
+    "frames": 46,
+    "crops": 6,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 6,
+    "buttons": [
+      "celebrate",
+      "settle"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209",
+    "benchValidated": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209",
+    "reviewed": "sha256:d19fff634824ab1d75f3f9431110ea753b1e9c9c7678bf85e0135ad33bd3f209",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 19,
+    "opened": 3,
+    "unopened": [
+      "off.jpg",
+      "sample-video.jpg",
+      "sample-light.jpg",
+      "long-light.jpg",
+      "empty-video.jpg",
+      "empty-light.jpg",
+      "take-strip.jpg",
+      "event-celebrate-10000ms.jpg",
+      "event-settle-strip.jpg",
+      "event-settle-10000ms.jpg",
+      "update-strip.jpg",
+      "update-01500ms.jpg",
+      "out-strip.jpg",
+      "take-2-strip.jpg",
+      "take-2-01500ms.jpg",
+      "event-settle-after-celebrate-10000ms.jpg"
+    ],
+    "all": false,
+    "fixed": 8
+  }
+}

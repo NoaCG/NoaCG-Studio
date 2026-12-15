@@ -1,0 +1,194 @@
+{
+  "costUnread": false,
+  "brief": "pub-darts-duel",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "0ce43d5e-d0f6-46ea-ae79-33183110c050",
+  "costCents": 0,
+  "notionalUsd": 2.3607228,
+  "wallSeconds": 387,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types duel-score",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type duel-score --design neutral --font source-serif-4 --out /tmp/ssf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:c980f4c69c858219b3ce2ab8c2ba51c70faefe529175098d47c6f386467d0708"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:3ac0a1e550bcfb4ec3335cb1084825c26de6c7db903bbde2d4133503f2af0a0c"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f7ad87a8391369f7df5acd83ebe19a6921be767aa95fa03a686586cb7e8ade44"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event pointA --event pointB --event pointA --event pointA --event final --at 1s --background video --out /tmp/win.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c6101c6b5568de6da08a8b0c0315af7e468d146f065063e8f2b3391ea4f43bb2"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event pointB --event pointB --event pointA --event final --at 1s --background video --out /tmp/win.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c0bcdc96238b1fc143e20913570f4b27959ac01a7bf59a7c8bdcf7dac46a2a44"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event pointB --event pointB --event pointA --event final --at 1s --background video --out /tmp/win.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c0bcdc96238b1fc143e20913570f4b27959ac01a7bf59a7c8bdcf7dac46a2a44"
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs control",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs validator",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/pub-darts-duel.polished2/frames",
+    "frames": 78,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "pointA",
+      "pointB",
+      "undoA",
+      "undoB",
+      "final",
+      "newGame"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f",
+    "benchValidated": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f",
+    "reviewed": "sha256:76e5fa5ad5340c478fda28390439f27ecddd26cb8fdba69e1d514ca074448c1f",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 33,
+    "opened": 31,
+    "unopened": [
+      "take-strip.jpg",
+      "event-pointb-strip.jpg"
+    ],
+    "all": false,
+    "fixed": 4
+  }
+}
