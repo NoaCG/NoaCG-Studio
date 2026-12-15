@@ -214,21 +214,17 @@ test('a pack with two folders and three pins installs and opens with them, and o
   await settleDurableWrites(page);
   await page.getByTestId('production-home').click();
   await page.getByTestId('home-nav-productions').click();
-  const exportPack = async () => {
-    await page.getByTestId('export-production-row').click();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
-    const text = readFileSync(await download.path(), 'utf8');
-    const note = await page.getByTestId('prod-export-note').textContent();
-    await page.getByRole('button', { name: 'Close' }).click();
-    return { text, file: JSON.parse(text), note };
-  };
-  const exported = await exportPack();
-  expect([exported.file.folders, exported.file.pins, exported.note]).toEqual([
+  await page.getByTestId('export-production-row').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
+  const exportedText = readFileSync(await download.path(), 'utf8');
+  const exported = JSON.parse(exportedText);
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack.');
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect([exported.folders, exported.pins]).toEqual([
     [{ name: 'Show', cues: ['Open', 'Card'], mode: 'together' }, { name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }],
     [{ cue: 'Card' }, { folder: 'Bouts' }, { cue: 'Open' }],
-    '✓ Saved the graphics pack.',
   ]);
-  await door.setInputFiles({ name: 'handed-over.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(exported.text) });
+  await door.setInputFiles({ name: 'handed-over.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(exportedText) });
   await expect(page.getByTestId('production-page')).toContainText('Handed over');
   await expect(list.locator('.pd-folder')).toHaveCount(2);
   await expect(chips).toHaveCount(3);
