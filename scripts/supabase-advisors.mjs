@@ -202,6 +202,8 @@ const ACCEPTED_CLASSES = {
     'authenticated only: it applies the control_shows row policy\'s own test (owner, or a current team ' +
     'member) and the suspension check before the apply, labelled as an operator write, so it opens ' +
     'nothing the owner\'s row policy and the control slug do not already allow. ' +
+    'control_data_owner_set (0149, the same edit with its list leaves addressed by path, #885) makes ' +
+    'control_data_owner_patch\'s own check, word for word, and ends in the same apply. ' +
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +
     'doors above, reached by a signed-in operator; audience_submit and audience_vote (0111) are the ' +
     'join-slug phone doors, reached by a viewer who happens to be signed in. ' +

@@ -169,3 +169,30 @@ test('a refresh that fails after 6 s sends no read either', async () => {
   assert.equal((await teams.listMyTeams()).error, NO_SESSION);
   assert.deepEqual(asked, []);
 });
+
+// #885: the owner's edit inside a list goes with its leaves addressed (migration 0149); a database
+// without that door answers PGRST202 once, and from then on the whole patch goes the old way.
+test('an owner edit with addressed leaves uses the 0149 door, and falls back to the whole patch once without it', async () => {
+  const { sb, supabase } = client();
+  const api = load('control/productionDataApi.ts', { '../backend/supabase': supabase, './failedSends': {} });
+  const calls = [];
+  // The module runs in its own realm: what it hands back is compared as JSON.
+  const seen = (x) => JSON.parse(JSON.stringify(x));
+  let door = true;
+  sb.rpc = async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'control_data_owner_set' && !door) return { data: null, error: { code: 'PGRST202', message: 'no function' }, status: 404 };
+    return { data: { data: { from: name } }, error: null };
+  };
+  const whole = { drivers: [{ gap: '+0.2' }, { gap: '+1.0' }] };
+  const addressed = { patch: {}, writes: [{ path: 'drivers.0.gap', value: '+0.2' }] };
+  assert.equal((await api.patchProductionData('key-1', whole, 'show-1', addressed)).from, 'control_data_owner_set');
+  assert.deepEqual(seen(calls), [['control_data_owner_set', { p_show: 'show-1', p_patch: {}, p_writes: addressed.writes }]]);
+  door = false;
+  calls.length = 0;
+  assert.equal((await api.patchProductionData('key-1', whole, 'show-1', addressed)).from, 'control_data_owner_patch');
+  assert.deepEqual(seen(calls.map(([name, args]) => [name, args.p_patch])), [['control_data_owner_set', {}], ['control_data_owner_patch', whole]]);
+  calls.length = 0;
+  await api.patchProductionData('key-1', whole, 'show-1', addressed);
+  assert.deepEqual(seen(calls.map(([name]) => name)), ['control_data_owner_patch'], 'asked once per page');
+});
