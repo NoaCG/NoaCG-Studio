@@ -3,7 +3,7 @@ import { EXPORT_TARGETS } from '../../export/registry';
 import { CONTROLLER_TARGET, downloadShowZipFor } from '../../export/showExport';
 import { loadGraphics } from '../../model/library';
 import { loadPrefs, savePrefs } from '../../model/prefs';
-import { buildPack, packFileName } from '../../packs/graphicsPack';
+import { buildPack, packFileName, packLeftOutNote } from '../../packs/graphicsPack';
 import { productionGateFailures } from '../../validation/productionGate';
 import { loadShows, type Show } from '../../model/shows';
 import { settleProductionForSend } from '../../backend/syncController';
@@ -92,7 +92,8 @@ export default function ProductionExportDialog({ show, onClose }: { show: Show; 
     setBusy(true);
     setNote(null);
     try {
-      const pack = await buildPack(await settledForExport());
+      let leftOut: string[] = [];
+      const pack = await buildPack(await settledForExport(), (lines) => { leftOut = lines; });
       const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -100,7 +101,7 @@ export default function ProductionExportDialog({ show, onClose }: { show: Show; 
       a.download = packFileName(show.name);
       a.click();
       URL.revokeObjectURL(url);
-      setNote('✓ Saved the graphics pack.');
+      setNote(['✓ Saved the graphics pack.', packLeftOutNote(leftOut)].filter(Boolean).join(' '));
     } catch (e) {
       setNote(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
