@@ -6,6 +6,7 @@
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
+// covers: src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts, src/audience/hostSetup.ts
 //
 // THE PRODUCTION HEADER, DECLUTTERED (docs/PLAYOUT_DASHBOARD.md §2, owner 2026-10-03: "the
 // playout page is getting crowded"). What is pressed live stays in the header; the doors opened
@@ -46,6 +47,7 @@ test('a plain production shows Playout alone, and Setup holds every other door o
     /Export…/,
     'Data…',
     'Interaction…',
+    'Host…',
   ]);
 
   // Each door works from there, and choosing one closes the menu.
@@ -84,6 +86,38 @@ test('Data… opens Data in its own tab, and once the production has a table Dat
   await page.getByTestId('production-setup').click();
   await expect(page.getByTestId('setup-data')).toHaveText('Data…');
   await expect(page.getByTestId('setup-audience')).toHaveText('Interaction…');
+});
+
+test('Host… opens the Host tab; once opened Host joins the switcher, and a note past 200 characters is refused (host-page AC-1, AC-5)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await openProductionWithCurrent(page, 'Host Show');
+  // AC-1: a production nobody opened the Host tab on lists no Host tab.
+  await expect(page.getByTestId('tab-host')).toHaveCount(0);
+
+  await page.getByTestId('production-setup').click();
+  const [host] = await Promise.all([page.context().waitForEvent('page'), page.getByTestId('setup-host').click()]);
+  await expect(host.getByTestId('production-host')).toBeVisible();
+  await expect(host.getByTestId('tab-host')).toHaveAttribute('aria-current', 'page');
+  await expectPlayoutStillOpen(page);
+  // Offline there is no host page to reach: it says so, and nothing can be sent.
+  await expect(host.getByTestId('host-local')).toBeVisible();
+  await expect(host.getByTestId('host-preview')).toHaveCount(0);
+  // A lower third is no message graphic and no quiz board, so nothing reaches the host yet.
+  await expect(host.getByTestId('host-graphics')).toContainText('No message graphic or quiz board');
+
+  // The note: up to 200 characters counts, one more is refused, and Send stays off for it.
+  const input = host.getByTestId('host-note-input');
+  await input.fill('Wrap up');
+  await expect(host.getByTestId('host-note-send')).toBeDisabled();
+  await input.fill('x'.repeat(200));
+  await expect(host.getByTestId('host-note-count')).toHaveText('200 / 200');
+  await input.fill('x'.repeat(201));
+  await expect(host.getByTestId('host-note-count')).toHaveText('200 characters at most');
+  await expect(host.getByTestId('host-note-send')).toBeDisabled();
+
+  // Opening it set the production up for a host page: Playout's switcher lists Host now.
+  await settleDurableWrites(host);
+  await expect(page.getByTestId('tab-host')).toBeVisible();
 });
 
 test('a production with an audience graphic lists Interaction, which counts the messages waiting', async ({ page }) => {
