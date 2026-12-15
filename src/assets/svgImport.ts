@@ -169,9 +169,9 @@ export interface SvgImportResult {
   groups: SvgGroupCandidate[];
   /** Rectangles offered as the PANEL that grows with its text, widest first. */
   shapes: SvgShapeCandidate[];
-  /** NAMED circles and ellipses, offered only as behaviour layers (a vote's `Ring`), in document
-   *  order. Never a panel, so nothing that reads `shapes` sees them. Absent when the file names
-   *  none, so every file without one reads exactly as before. */
+  /** NAMED circles, offered only as a vote's `Ring` (marker "r0", "r1", ...), in document order.
+   *  Never a panel, so nothing that reads `shapes` sees them. Absent when the file names none, so
+   *  every file without one reads exactly as before. */
   rounds?: SvgShapeCandidate[];
   /** Every font family the markup references, in first-seen order. */
   fonts: SvgFontRef[];
@@ -1959,21 +1959,20 @@ export function importSvgMarkup(source: string): SvgImportResult {
     if (named) shape.label = named;
   }
 
-  // NAMED ROUNDS: a circle or an ellipse is never a panel, so the shapes above never held one, and
-  // a vote drawn as a ring had no layer to pick. Only a NAMED one is offered - a design app's own
-  // "Ellipse 3" is not a part - and its marker is minted after every shape's, so no shape of any
-  // file is renumbered and no saved pick moves.
-  const rounds: SvgShapeCandidate[] = Array.from(svg.querySelectorAll('circle, ellipse'))
-    .filter((el) => el.getAttribute(SVG_CANDIDATE_ATTR) === null && isOffered(el, svg) && layerName(el))
+  // NAMED ROUNDS: a circle is never a panel, so the shapes above never held one, and a vote drawn
+  // as a ring had no layer to pick. Only a NAMED one is offered - a design app's own "Ellipse 3"
+  // is not a part - under a marker of its own ("r0"), so no shape of any file is renumbered, no
+  // saved pick moves, and the label walk (svgBind.ts candidateLabel) can tell it from a layer.
+  let round = 0;
+  const rounds: SvgShapeCandidate[] = Array.from(svg.querySelectorAll('circle'))
+    .filter((el) => el.getAttribute(SVG_CANDIDATE_ATTR) === null && isOffered(el, svg) && layerName(el) && (numAttr(el, 'r') ?? 0) > 0)
     .map((el) => {
-      const rx = numAttr(el, el.tagName.toLowerCase() === 'circle' ? 'r' : 'rx') ?? 0;
-      const ry = numAttr(el, el.tagName.toLowerCase() === 'circle' ? 'r' : 'ry') ?? 0;
-      const id = `s${minted++}`;
+      const r = numAttr(el, 'r') ?? 0;
+      const id = `r${round++}`;
       el.setAttribute(SVG_CANDIDATE_ATTR, id);
       const { label } = stripFieldPrefix(candidateName(el, svg).name);
-      return { id, label: label || layerName(el), x: (numAttr(el, 'cx') ?? 0) - rx, y: (numAttr(el, 'cy') ?? 0) - ry, width: 2 * rx, height: 2 * ry };
-    })
-    .filter((round) => round.width > 0 && round.height > 0);
+      return { id, label: label || layerName(el), x: (numAttr(el, 'cx') ?? 0) - r, y: (numAttr(el, 'cy') ?? 0) - r, width: 2 * r, height: 2 * r };
+    });
 
   // Text inside a SYMBOL is drawn (a <use> paints a copy of it) but cannot be bound, so it is
   // not in the rows above. Said out loud only when a <use> actually paints one: an unused symbol

@@ -40,7 +40,8 @@ export function candidateLabel(svg: DesignSvg, candidateId: string): string | nu
   const own = el?.getAttribute('data-name') ?? el?.getAttribute('id');
   if (own?.trim()) return own.trim();
   el = el?.parentElement ?? null;
-  while (el && el !== root && el.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]`).length <= 1) {
+  // A named circle offered only as a vote's ring ("r0") is not a layer of its own here.
+  while (el && el !== root && el.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]:not([${SVG_CANDIDATE_ATTR}^="r"])`).length <= 1) {
     const name = el.getAttribute('data-name') ?? el.getAttribute('id');
     if (name?.trim()) return name.trim();
     el = el.parentElement;

@@ -120,7 +120,7 @@ function merged(): BehaviourReads {
  *  kind (`clockPainted` is not emitted), so the clock is not a word that runtime reads.
  *  `withRing` false: the ring painter is not emitted (only a table with a ring rule asks for it,
  *  so every graphic without one keeps its bytes), so `ring` and `ink` are not words it reads. */
-export function runtimeReads(withClock: boolean, withRing = true): BehaviourReads {
+export function runtimeReads(withClock: boolean, withRing = false): BehaviourReads {
   const reads = merged();
   if (!withClock) delete reads.kinds.clock;
   if (!withRing) reads.rule = reads.rule.filter((w) => !RING_WORDS.includes(w));
@@ -295,7 +295,7 @@ export function behaviourReadsVerdict(js: string): ReadsVerdict {
   const runtime = readsOfRuntime(js);
   if (runtime.status === 'none') return { status: 'no-runtime' };
   if (runtime.status === 'unknown') return { status: 'unknown', v: runtime.v };
-  const now = readsWords(runtimeReads(true));
+  const now = readsWords(runtimeReads(true, true));
   // The keys of a kind the runtime does not read at all are said by that kind's own word.
   const unread = unreadWords(raw, runtime.reads).filter((w, _, all) => {
     const kind = /^kind:([^.]+)\./.exec(w);

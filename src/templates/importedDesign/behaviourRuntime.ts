@@ -1214,57 +1214,60 @@ ${withRing ? `
 // rest; the drawn ring stays underneath as the track, so an empty round shows it exactly as drawn.
 // The arcs are circles of our own beside it, styled by ATTRIBUTE: a snap clears inline styles.
 
-// noacgRingShape(el): the circle or ellipse that IS the ring - the stamped layer itself, or the one
-// inside the group it names. Anything else (a donut drawn as a filled path with a hole) is left as
-// drawn: its thickness cannot be read off it, and a pie painted over it would fill the hole.
+// noacgRingShape(el): the CIRCLE that is the ring - the stamped layer itself, or the one inside
+// the group it names. Anything else is left as drawn: a donut drawn as a filled path with a hole
+// has no thickness to read (a pie painted over it would fill the hole), and an ellipse's arcs
+// would have to be squashed, which squashes their stroke off the drawn track.
 function noacgRingShape(el) {
-  var tag = (el.tagName || '').toLowerCase();
-  if (tag === 'circle' || tag === 'ellipse') return el;
-  var inside = el.querySelectorAll ? el.querySelectorAll('circle, ellipse') : [];
+  if ((el.tagName || '').toLowerCase() === 'circle') return el;
+  var inside = el.querySelectorAll ? el.querySelectorAll('circle') : [];
   return inside.length === 1 ? inside[0] : null;
 }
 
-// noacgRingDrawn(el): the ring as drawn, kept on the element: its centre and radii, whether it is
-// a donut, the radius and width the arcs are painted at, and its own colour. Null until it can be
-// measured (unlaid-out), and for a drawing that is neither filled nor stroked.
+// noacgRingPainted(colour, opacity): whether a fill or stroke shows at all.
+function noacgRingPainted(v, opacity) {
+  return !!v && v !== 'none' && v.indexOf('url(') === -1 && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)' && parseFloat(opacity) !== 0;
+}
+
+// noacgRingDrawn(el): the ring as drawn, kept on the element: its centre and radius, whether it
+// is a donut, the radius and width the arcs are painted at, and its own colour. The geometry is
+// the RENDERED one (a percentage resolves against the viewport, a CSS-set radius counts). Null
+// until it can be measured (unlaid-out), and for a drawing that is neither filled nor stroked.
 function noacgRingDrawn(el) {
   if (el.noacgRing) return el.noacgRing;
   var shape = noacgRingShape(el);
   if (!shape || !shape.parentNode) return null;
-  var num = function (name) { var v = parseFloat(shape.getAttribute(name)); return isNaN(v) ? 0 : v; };
-  var circle = shape.tagName.toLowerCase() === 'circle';
-  var rx = circle ? num('r') : num('rx');
-  var ry = circle ? num('r') : num('ry');
+  var num = function (name) {
+    try { return shape[name].baseVal.value; } catch (e) { var v = parseFloat(shape.getAttribute(name)); return isNaN(v) ? 0 : v; }
+  };
+  var radius = num('r');
   var style = window.getComputedStyle ? window.getComputedStyle(shape) : null;
-  if (!(rx > 0) || !(ry > 0) || !style || !style.fill) return null;
-  var painted = function (v) { return v && v !== 'none' && v.indexOf('url(') === -1 && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)'; };
+  if (!(radius > 0) || !style || !style.fill) return null;
   var width = parseFloat(style.strokeWidth);
-  var donut = !painted(style.fill);
-  if (donut && !(painted(style.stroke) && width > 0)) return null;
+  // A fill that does not show (none, or at zero opacity, as some exporters write one) is a donut.
+  var donut = !noacgRingPainted(style.fill, style.fillOpacity);
+  if (donut && !(noacgRingPainted(style.stroke, style.strokeOpacity) && width > 0)) return null;
   el.noacgRing = {
-    shape: shape, cx: num('cx'), cy: num('cy'), rx: rx, ry: ry,
+    shape: shape, cx: num('cx'), cy: num('cy'),
     // A pie is one stroke as wide as the radius, centred on half of it.
-    r: donut ? rx : rx / 2, width: donut ? width : rx,
+    r: donut ? radius : radius / 2, width: donut ? width : radius,
     ink: donut ? style.stroke : style.fill,
     arcs: [], state: {},
   };
   return el.noacgRing;
 }
 
-// noacgRingInk(el): the colour a row's drawn layer is painted in: its fill, else its stroke; for a
-// group, the first drawing inside it that has one. Null for a gradient or nothing painted.
+// noacgRingInk(el): the colour a row's drawn layer is painted in: its fill, else its stroke. For a
+// group, the LAST drawing inside it that shows one: what is drawn on top, so a bar drawn over its
+// own track gives the bar's colour, not the track's. Null for a gradient or nothing painted.
 function noacgRingInk(el) {
-  var all = [el];
-  var inside = el.querySelectorAll ? el.querySelectorAll('rect, path, circle, ellipse, polygon, polyline, line') : [];
-  for (var i = 0; i < inside.length; i++) all.push(inside[i]);
-  for (var a = 0; a < all.length; a++) {
-    if (!/^(rect|path|circle|ellipse|polygon|polyline|line)$/i.test(all[a].tagName || '')) continue;
-    var style = window.getComputedStyle(all[a]);
-    var picks = [style.fill, style.stroke];
-    for (var p = 0; p < picks.length; p++) {
-      var v = picks[p];
-      if (v && v !== 'none' && v.indexOf('url(') === -1 && v !== 'rgba(0, 0, 0, 0)') return v;
-    }
+  var shapes = /^(rect|path|circle|ellipse|polygon|polyline|line)$/i.test(el.tagName || '')
+    ? [el]
+    : el.querySelectorAll ? el.querySelectorAll('rect, path, circle, ellipse, polygon, polyline, line') : [];
+  for (var a = shapes.length - 1; a >= 0; a--) {
+    var style = window.getComputedStyle(shapes[a]);
+    if (noacgRingPainted(style.fill, style.fillOpacity)) return style.fill;
+    if (noacgRingPainted(style.stroke, style.strokeOpacity)) return style.stroke;
   }
   return null;
 }
@@ -1282,6 +1285,8 @@ function noacgRingStep(ink, at, of) {
 
 // noacgRingDraw(ring): every arc at the shares in ring.state. One dash per arc, as long as its
 // share of the circumference, starting where the rows before it end; a share of zero paints nothing.
+// Measured on the exact circumference, which is what a circle's dashes are laid along (its
+// flattened getTotalLength() is shorter, and dashes measured on it stop short of where they meet).
 function noacgRingDraw(ring) {
   var around = 2 * Math.PI * ring.r;
   var start = 0;
@@ -1306,7 +1311,7 @@ function noacgRing(el, shares, inks, motion) {
     ring.arcs = [];
     ring.state = {};
     var own = ring.shape.getAttribute('transform');
-    var turn = 'translate(' + ring.cx + ' ' + ring.cy + ') scale(1 ' + ring.ry / ring.rx + ') rotate(-90) translate(' + -ring.cx + ' ' + -ring.cy + ')';
+    var turn = 'rotate(-90 ' + ring.cx + ' ' + ring.cy + ')';
     var after = ring.shape.nextSibling;
     for (var n = 0; n < shares.length; n++) {
       var arc = noacgSvgEl('circle', {

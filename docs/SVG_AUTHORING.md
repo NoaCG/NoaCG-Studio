@@ -418,8 +418,8 @@ rule. Everything else in the table is either written into or switched on and off
 a pie; with no fill and a stroke, a donut. NoaCG paints each option's share into it as one arc, in
 option order, clockwise from the top, in the colour of that option's `Bar`; an option with no bar
 gets a shade of the ring's own colour. The size, place and thickness are the ones you drew, and
-with no votes yet the ring shows exactly as drawn. Draw it as a circle or an ellipse, not as a
-filled shape with a hole: a donut has to be a stroke for its thickness to be read.
+with no votes yet the ring shows exactly as drawn. Draw it as a circle, not as an ellipse or a
+filled shape with a hole: a donut has to be a stroked circle for its thickness to be read.
 
 **A layer the vote writes stops being a field the operator types into**, and the Fields step says
 which. Two writers on one layer is a graphic whose operator watches their own typing be

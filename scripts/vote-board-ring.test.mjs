@@ -14,7 +14,9 @@
 // Boards: a pie and a donut, three options with drawn bars; a donut whose LAYER is named Ring
 // (a group holding the circle); a donut styled through a class (how
 // Illustrator writes one) inside a scaled group, four options, no bars at all, so its colours come
-// from the ring's own; and a board without a Ring, which must emit no ring painter at all.
+// from the ring's own; a donut whose invisible fill an exporter wrote at zero opacity, placed in
+// percentages, beside bars drawn over their own tracks; and a board without a Ring, which must emit
+// no ring painter at all.
 //
 // All on the real import, the real proposal and the real composer, in Chromium, on a clock this
 // file drives (scripts/driven-clock.mjs).
@@ -47,7 +49,10 @@ function board({ ring, options, bars }) {
     const y = 300 + i * 140;
     return `<text id="Option_x20_${n}" data-name="Option ${n}" x="160" y="${y}" font-size="40" fill="#fff">Option ${n}</text>`
       + `<text id="Figure_x20_${n}" data-name="Percent ${n}" x="560" y="${y}" font-size="40" fill="#fff">0%</text>`
-      + (bars ? `<rect id="Bar_x20_${n}" data-name="Bar ${n}" x="160" y="${y + 20}" width="480" height="24" fill="${BAR_INKS[i]}"/>` : '');
+      + (bars === 'grouped'
+        // A bar drawn over its own track, in one group: its colour is the one on top.
+        ? `<g id="Bar_x20_${n}" data-name="Bar ${n}"><rect x="160" y="${y + 20}" width="480" height="24" fill="#333a44"/><rect x="160" y="${y + 20}" width="300" height="24" fill="${BAR_INKS[i]}"/></g>`
+        : bars ? `<rect id="Bar_x20_${n}" data-name="Bar ${n}" x="160" y="${y + 20}" width="480" height="24" fill="${BAR_INKS[i]}"/>` : '');
   });
   const drawn = {
     pie: `<circle id="Ring" cx="${CX}" cy="${CY}" r="${R}" fill="#2b3442"/>`,
@@ -56,6 +61,8 @@ function board({ ring, options, bars }) {
     classed: `<g transform="translate(${CX} ${CY}) scale(0.8) translate(${-CX} ${-CY})"><circle id="Ring" class="st9" cx="${CX}" cy="${CY}" r="${R}"/></g>`,
     // A layer named Ring holding its circle: how a layer, rather than the object, exports.
     grouped: `<g id="Ring"><circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#2b3442" stroke-width="${STROKE}"/></g>`,
+    // A donut whose fill an exporter wrote at zero opacity, placed in percentages of the frame.
+    clear: `<circle id="Ring" cx="${(CX / 1920) * 100}%" cy="50%" r="${R}" fill="#ffffff" fill-opacity="0" stroke="#2b3442" stroke-width="${STROKE}"/>`,
     none: '',
   }[ring];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">`
@@ -82,18 +89,19 @@ const RING = async ({ markup, rounds }) => {
   const ring = named.matches('circle, ellipse') ? named : named.querySelector('circle, ellipse');
   // Where the ring is on screen, and how thick, read off the drawing through every transform.
   const ctm = ring.getScreenCTM();
-  const cx = parseFloat(ring.getAttribute('cx'));
-  const cy = parseFloat(ring.getAttribute('cy'));
-  const r = parseFloat(ring.getAttribute('r'));
+  const cx = ring.cx.baseVal.value;
+  const cy = ring.cy.baseVal.value;
+  const r = ring.r.baseVal.value;
   const centre = { x: ctm.a * cx + ctm.c * cy + ctm.e, y: ctm.b * cx + ctm.d * cy + ctm.f };
   const scale = Math.hypot(ctm.a, ctm.b);
   const style = w.getComputedStyle(ring);
-  const donut = style.fill === 'none';
+  const donut = style.fill === 'none' || style.fillOpacity === '0';
   const mid = donut ? r * scale : (r * scale) / 2;   // the middle of what is painted
   const ringInk = donut ? style.stroke : style.fill;
   // Read now: the style is live, and empties once the frame is taken down below.
   const stroke = parseFloat(style.strokeWidth);
-  const barInks = [...w.document.querySelectorAll('[data-name^="Bar "], [id^="Bar_x20_"]')].filter((b, i, all) => all.indexOf(b) === i).map((b) => w.getComputedStyle(b).fill);
+  const barInks = [...w.document.querySelectorAll('[data-name^="Bar "], [id^="Bar_x20_"]')].filter((b, i, all) => all.indexOf(b) === i)
+    .map((b) => w.getComputedStyle(b.matches('g') ? b.lastElementChild : b).fill);
   /** What colour the screen shows at `turn` (0..1 clockwise from the top), on the painted band. */
   const at = (turn) => {
     const a = turn * 2 * Math.PI;
@@ -150,6 +158,8 @@ const PLAIN = async ({ markup }) => {
     vote: !!template.fields.find((f) => f.title === 'Options'),
     ringPainter: /noacgRing/.test(template.js),
     ringRule: /"ring":/.test(template.js),
+    // A named circle is offered to the ring alone, never to another role's picker.
+    winner: draft.svgBehaviour?.rows?.[0]?.winner ?? '',
   };
 };
 
@@ -159,6 +169,7 @@ const CASES = {
   pie: { markup: board({ ring: 'pie', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
   donut: { markup: board({ ring: 'donut', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
   grouped: { markup: board({ ring: 'grouped', options: 3, bars: true }), rounds: ROUNDS3, bars: true },
+  clear: { markup: board({ ring: 'clear', options: 3, bars: 'grouped' }), rounds: ROUNDS3, bars: true },
   classed: { markup: board({ ring: 'classed', options: 4, bars: false }), rounds: ROUNDS4, bars: false },
 };
 
@@ -166,7 +177,8 @@ const { runs, plain } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
   for (const [name, c] of Object.entries(CASES)) out[name] = await page.evaluate(RING, c);
-  const without = await page.evaluate(PLAIN, { markup: board({ ring: 'none', options: 3, bars: true }) });
+  const dot = '<circle id="Winner_x20_1" data-name="Winner 1" cx="700" cy="320" r="12" fill="#ffd400"/></svg>';
+  const without = await page.evaluate(PLAIN, { markup: board({ ring: 'none', options: 3, bars: true }).replace('</svg>', dot) });
   return { runs: out, plain: without };
 });
 
@@ -207,4 +219,5 @@ test('a vote board without a Ring builds no ring painter and no ring rule', () =
   assert.ok(plain.vote, 'the board is a vote');
   assert.equal(plain.ringPainter, false);
   assert.equal(plain.ringRule, false);
+  assert.equal(plain.winner, '', 'a circle named Winner 1 is not proposed as a winner look');
 });
