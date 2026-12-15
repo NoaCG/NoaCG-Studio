@@ -464,6 +464,46 @@ test('typing into the on-air cue redraws the editor and not the page, and everyt
   await expect(list(page).locator('.pd-cue', { hasText: 'Renamed while live' })).toHaveCount(1);
 });
 
+test('with a second graphic on air behind the typed cue, typing renders the page no more often than without PREVIEW drawing it (#3626 AC-3)', async ({ page }) => {
+  // PREVIEW draws Strap behind Hairline and the overlap line has measured both (its own measurer and
+  // part, read by the monitor): neither may make a keystroke render the page. The first keystroke
+  // renders it twice here, as it did before #3626 with two graphics up (issue #3660); the nine after
+  // it render it not at all, which is the guarantee that matters.
+  await page.clock.install();
+  await production(page, 'Render counts behind');
+  await cue(page, 'Strap').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await cue(page, 'Hairline').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Hairline');
+  await expect(page.locator('[data-testid="preview-companion"][data-live="true"][data-graphic="Strap"]')).toHaveCount(1);
+  await expect(page.getByTestId('preview-overlap')).toHaveText('Overlaps Strap');
+  const field = page.getByTestId('cue-field-f0');
+  await field.click();
+  await field.press('End');
+  const typed = `${await field.inputValue()}0123456789`;
+  const pageRenders = () => page.getByTestId('production-page').evaluate((el) => Number(el.getAttribute('data-renders')));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await expect.poll(async () => {
+    const before = await pageRenders();
+    await page.waitForTimeout(300);
+    return (await pageRenders()) - before;
+  }).toBe(0);
+  const RENDER = 2;
+  const p0 = await pageRenders();
+  await field.press('0');
+  const p1 = await pageRenders();
+  await field.pressSequentially('123456789');
+  await expect(field).toHaveValue(typed);
+  const p10 = await pageRenders();
+  expect(p1 - p0, 'the first keystroke renders the page no more than before #3626').toBeLessThanOrEqual(2 * RENDER);
+  expect(p10 - p1, 'the nine keystrokes after it do not render the page').toBe(0);
+  await expect(page.getByTestId('preview-overlap')).toHaveText('Overlaps Strap');
+  await page.clock.resume();
+  await page.getByTestId('verb-update').click();
+  await onProgram(page, '#f0', typed);
+});
+
 test('typing in PREP does not render the LIVE stack of pinned graphics: it follows air, never the draft', async ({ page }) => {
   // Pinned live controls (docs/work-specs/pinned-live-controls/spec.md, "Maintainability plan"): the
   // stack reads the `air` and `aired` parts, never the draft, so with a quiz pinned and the cue on
