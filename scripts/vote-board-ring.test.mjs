@@ -159,6 +159,8 @@ const PLAIN = async ({ markup }) => {
     ringRule: /"ring":/.test(template.js),
     // A named circle is offered to the ring alone, never to another role's picker.
     winner: draft.svgBehaviour?.rows?.[0]?.winner ?? '',
+    // ...and a ring is a circle: a shape named Pie is not proposed as one.
+    ring: draft.svgBehaviour?.ring ?? '',
   };
 };
 
@@ -176,7 +178,8 @@ const { runs, plain } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
   for (const [name, c] of Object.entries(CASES)) out[name] = await page.evaluate(RING, c);
-  const dot = '<circle id="Winner_x20_1" data-name="Winner 1" cx="700" cy="320" r="12" fill="#ffd400"/></svg>';
+  const dot = '<circle id="Winner_x20_1" data-name="Winner 1" cx="700" cy="320" r="12" fill="#ffd400"/>'
+    + '<path id="Pie" d="M1100,300H1500V700H1100Z" fill="#2b3442"/></svg>';
   const without = await page.evaluate(PLAIN, { markup: board({ ring: 'none', options: 3, bars: true }).replace('</svg>', dot) });
   return { runs: out, plain: without };
 });
@@ -219,4 +222,5 @@ test('a vote board without a Ring builds no ring painter and no ring rule', () =
   assert.equal(plain.ringPainter, false);
   assert.equal(plain.ringRule, false);
   assert.equal(plain.winner, '', 'a circle named Winner 1 is not proposed as a winner look');
+  assert.equal(plain.ring, '', 'a shape named Pie is not proposed as the ring');
 });
