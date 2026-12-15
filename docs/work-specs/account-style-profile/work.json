@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "f9375c5afd3e9a3563be5ab8efdd77dd6ad29fa5f96804e510a2040d5fe74830",
+  "specSha256": "c21aea1a7566bc80b1c2dcc35e468d1e047220308e618a6c0ae4855d94300e03",
   "authority": {
     "status": "agreed",
     "source": "Owner on issue #3435, 2026-12-14: spec approved with its own recommendations. The agent changes the profile only on the user's explicit words, with its own consent line. Team favourites are shared as files. Keep \"brand\" in the studio and accept both words in prompts. Build phase by phase, each phase landed and verified."

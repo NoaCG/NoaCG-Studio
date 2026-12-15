@@ -74,7 +74,9 @@ and switches it off for a session with one sentence.
 - **D2. One small profile record per account** for what belongs to the person, not a brand: the
   working mode (#3433's three), the default style (moving today's browser-only pointer into the
   account) and the list of favourites. A favourite is a star on a graphic in the library, with an
-  optional one-line note. Nothing else goes in the profile.
+  optional one-line note. Nothing else goes in the profile. Two browsers' versions merge field by
+  field and favourite by favourite, the newer value winning, so one browser's write never erases
+  another's (a removed favourite is kept as a dated removal for that reason).
 - **D3. One read door, one command.** `noacg profile` prints the profile, the styles with their
   notes and the favourites (name, type, note), short enough to read at the start of every session
   (at most 4 KB of text). `noacg profile favourite <name>` copies a favourite's files into a new
