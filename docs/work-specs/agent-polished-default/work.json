@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "c50bd4b8766bf6895cc90f52515d1e9a726871f49f83c883a0360cdba0a93f23",
+  "specSha256": "76275a808b4e72b2c0a6a34e2980463aaf6d71afa8a7da0bb62e5e7c7fa9cd99",
   "authority": {
-    "status": "draft",
-    "source": "Issue #3433: the owner's Direction binds this spec; the owner approves it before anything is built. Not yet agreed."
+    "status": "agreed",
+    "source": "Owner on issue #3433, 2026-12-14: spec approved with its own recommendations. One look-and-fix pass on the first build, at most three changes. Keep the AC-2 bar (11 of 16 short pairs won, no more than 7 of 15 long pairs lost, the owner gallery verdict overriding the judge). Assume the prompt on-air language and say so, asking only when the prompt points two ways. Build in GOALS order, phase by phase, each phase landed and verified."
   },
   "review": null
 }
