@@ -65,7 +65,7 @@ import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../co
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
 import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
-import { withPinnedItem, type ShowProfile } from '../model/profile';
+import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -848,11 +848,12 @@ export async function packGraphicEntry(
  * The production's folders and pins as the pack names them (#3635), and what had to be left out.
  * The rule: the file never carries a name its own import refuses. A cue is named by the label it
  * is built under (`handoverRows`, so a cue-less graphic's default row counts), and only a label no
- * other row shares can name it. A folder travels whole or not at all: it is left out when one of
- * its cues has a shared label, when it plays through (a pack's folders play graphics), when its
- * cues do not stand together (an import would move them), or when its name is blank, too long or
- * already taken. A pin travels when its cue or folder does; one on a deleted cue or a gone folder
- * is a greyed chip and goes quietly, and an empty folder (no cue to name) goes quietly too.
+ * other row shares can name it. A folder travels with the cues a pack carries (a clip or control
+ * cue is no pack cue), all of them or none: it is left out when one of them has a shared label,
+ * when it plays through (a pack's folders play graphics), when they do not stand together (an
+ * import would move them), or when its name is blank, too long or already taken. A pin travels
+ * when its cue or folder does; one on a cue the pack does not carry or a gone folder goes quietly,
+ * and so does a folder with no cue the pack carries (nothing to name).
  */
 export function packHandover(
   show: Show,
@@ -877,7 +878,9 @@ export function packHandover(
       f.mode === 'through' ? 'Play through'
       : labels.includes(null) ? 'shared cue label'
       : at[at.length - 1] - at[0] !== at.length - 1 ? 'cues apart'
-      : !name || name.length > HANDOVER_LIMITS.name || seen.has(name) ? 'name'
+      : !name ? 'no name'
+      : name.length > HANDOVER_LIMITS.name ? 'name too long'
+      : seen.has(name) ? 'shared folder name'
       : folders.length >= HANDOVER_LIMITS.folders ? 'too many folders'
       : null;
     if (why) {
@@ -890,7 +893,7 @@ export function packHandover(
   }
   const pins: HandoverPin[] = [];
   const pinned = new Set<string>();
-  for (const p of show.profile?.pinnedItems ?? []) {
+  for (const p of pinnedItemsOf(show.profile)) {
     let pin: HandoverPin | null = null;
     if (p.kind === 'folder') {
       // A folder left out is already named; its pin goes with it.
