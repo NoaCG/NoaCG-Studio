@@ -175,9 +175,9 @@ Two findings outlast the miss and are worth a later spec of their own:
 
 - The sample-value rule alone fixed every graphic the baseline left unfinished, in both rounds.
   It is the one change that won every pair it touched.
-- The first-build look made sessions stop early on long briefs: 1 not handed in for the old skill
-  on the long set, 4 for round 1's new skill counting live vote, 4 for round 2's. A look pass that
-  costs a hand-in costs more than it gains.
+- The first-build look made sessions stop early on long briefs: not handed in, 1 of 15 for the
+  old skill, 2 for round 1's new skill and 4 for round 2's (live vote failed in all three). A look
+  pass that costs a hand-in costs more than it gains.
 
 Round 2 spend: $0 credit. Notional: 31 builds $52.78; 22 pair readings $280.12 (15 short, 7
 long); 45 new short singles $56.27.
