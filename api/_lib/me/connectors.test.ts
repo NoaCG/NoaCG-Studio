@@ -85,6 +85,16 @@ test('Allow records the connector permissions for the client Auth names, then ap
   assert.equal(h.store.grants.filter((g) => !g.revokedAt).length, 1);
 });
 
+test('a grant from before profile:read gains it when the user allows the connector again, and loses nothing', async () => {
+  const h = setup();
+  await h.store.createGrant({ userId: USER, clientId: CLIENT, clientName: 'Claude', permissions: ['graphics:read', 'graphics:create'] });
+  assert.equal((await allow(h)).status, 200);
+  const live = h.store.grants.filter((g) => !g.revokedAt);
+  assert.equal(live.length, 1);
+  assert.deepEqual(live[0].permissions, ['graphics:read', 'graphics:create', 'profile:read']);
+  assert.deepEqual(await h.store.resolveGrant(USER, CLIENT).then((g) => g?.permissions), ['graphics:read', 'graphics:create', 'profile:read']);
+});
+
 test('an unknown request or a refused approval leaves no grant', async () => {
   const h = setup();
   assert.equal((await allow(h, 'authz-unknown-000')).status, 404);

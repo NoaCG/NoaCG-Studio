@@ -217,8 +217,8 @@ test('a connector token is verified locally against the issuer\'s JWKS, never by
   assert.ok(asked.every((url) => url.includes('/.well-known/')), asked.join(', '));
 });
 
-test('the connector permissions are exactly read and create, never a playout verb', () => {
-  assert.deepEqual([...CONNECTOR_PERMISSIONS], ['graphics:read', 'graphics:create']);
+test('the connector permissions are exactly read, create and profile read, never a playout verb', () => {
+  assert.deepEqual([...CONNECTOR_PERMISSIONS], ['graphics:read', 'graphics:create', 'profile:read']);
   for (const key of CONNECTOR_PERMISSIONS) assert.ok(!NEVER_ON_AGENT_KEYS.has(key));
 });
 

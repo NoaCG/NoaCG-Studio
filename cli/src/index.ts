@@ -29,6 +29,7 @@ import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
+import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
@@ -105,6 +106,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   logout [--local]               Revoke and forget this machine's key.
   whoami                         Which key this machine holds, whether it is still valid, and
                                  whether the account allows NoaCG to use its data to improve NoaCG.
+  profile [favourite <name> [--out dir]]
+                                 What the account knows about how the user works: agent mode, brands
+                                 (styles) with their notes, the default brand, favourite graphics.
+                                 favourite copies one into a new folder to adapt and save as new.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--player obs|vmix|browser|casparcg]]
@@ -163,6 +168,7 @@ const COMMANDS: Record<string, Command> = {
   login: runLogin,
   logout: runLogout,
   whoami: runWhoami,
+  profile: runProfile,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,

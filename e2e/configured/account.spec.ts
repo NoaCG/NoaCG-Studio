@@ -386,7 +386,17 @@ test.describe('account style profile', () => {
   }
 
   test('mode, default brand and a favourite with its note follow the account to another browser', async ({ browser }) => {
-    const first = await (await browser.newContext()).newPage();
+    // Each browser profile is its own machine: its own client address, so the Settings visits here
+    // (each lists agent keys and connectors) count against this walk's own rate-limit bucket
+    // (api/_lib/http.ts ipHash), not the one the connector specs later in the shard share.
+    // Only the app's own /api calls carry it: a header on the cross-origin backend calls would ask
+    // that origin's CORS to allow it.
+    const machine = async (n: number) => {
+      const context = await browser.newContext();
+      await context.route('**/api/me/**', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `10.88.0.${n}` } }));
+      return context;
+    };
+    const first = await (await machine(1)).newPage();
     await signInOnHome(first, email, password);
     // A brand saved the way every brand was before the profile, and a graphic to star.
     const brand = {
@@ -429,7 +439,7 @@ test.describe('account style profile', () => {
     expect(row0.data![0].body).toMatchObject({ mode: 'interview', defaultBrandId: lookId, favourites: [{ note: 'keep the gold edge' }] });
 
     // A second browser profile, signed in to the same account, shows the same values.
-    const second = await (await browser.newContext()).newPage();
+    const second = await (await machine(2)).newPage();
     await signInOnHome(second, email, password);
     await openBrandSettings(second);
     await expect(second.getByTestId('profile-mode')).toHaveValue('interview');
