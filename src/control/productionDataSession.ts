@@ -15,7 +15,7 @@
 // operator's door, localStorage and the other tabs' `storage` event. Only pure `.ts` modules are
 // imported, so `scripts/production-data-session.test.mjs` drives it with fakes.
 
-import { applyPatch, diffResolved, formatValue, getPath, replacementPatch, withTreeWrites, type JsonObject, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
+import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 import type { ControlSendItem } from './hostedControl';
@@ -235,11 +235,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
 
   /** The owner's edit on the key road: optimistic, the answer held, a failure said and re-read.
    *  Answers 'landed', 'refused' (the server's answer) or 'unanswered' (it may take it later). */
-  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject): Promise<'landed' | 'refused' | 'unanswered'> => {
+  const ownerPatch = (
+    from: number,
+    key: string,
+    patch: JsonObject,
+    shown: JsonObject,
+    addressed?: { patch: JsonObject; writes: PathWrite[] },
+  ): Promise<'landed' | 'refused' | 'unanswered'> => {
     const n = ++asked;
     hold(from, n, { liveData: shown, optimistic: true });
     return io
-      .patchProductionData(key, patch, session.key)
+      .patchProductionData(key, patch, session.key, addressed?.writes.length ? addressed : undefined)
       .then((server) => {
         answered(from, n, server as JsonObject);
         return 'landed' as const;
@@ -704,12 +710,15 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // only express by naming them (replacementPatch). The ANSWER is what we then hold: a feed
       // tick that landed in the same moment is already merged into it, so the operator's edit
       // cannot silently overwrite the feed's. Optimistic either way, so typing stays immediate.
+      // A leaf changed inside a list goes addressed by its path (#885): the whole list would carry
+      // this page's copy of every other element, and could put back a figure a feed has moved.
+      // Held edits (above) still compose whole patches: they wait for a key, then go in order.
       const patch = replacementPatch(before, next);
       if (Object.keys(patch).length === 0) {
         write(from, { liveData: next });
         return;
       }
-      ownerPatch(from, dataKey, patch, next);
+      ownerPatch(from, dataKey, patch, next, addressedPatch(before, next));
     },
 
     /**

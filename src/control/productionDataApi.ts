@@ -26,6 +26,7 @@
 
 import { getSupabase, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
+import type { PathWrite } from '../model/productionData';
 
 export type { BoundPressFailure };
 
@@ -68,6 +69,9 @@ async function readError(response: Response): Promise<string> {
   }
 }
 
+/** False once the database said it has no control_data_owner_set (a database before 0149). */
+let ownerSetDoor = true;
+
 /** GET the production's current tree and bindings. Null = the key was refused. */
 export async function fetchProductionData(key: string): Promise<ProductionDataState | null> {
   const response = await fetch('/api/data/state', { headers: { authorization: `Bearer ${key}` } });
@@ -91,9 +95,23 @@ export async function fetchProductionData(key: string): Promise<ProductionDataSt
  * A failure carries the answer's HTTP `status` where there was one (`unanswered` where the server
  * gave none), so a caller can tell a refusal from a server that may take the same write later.
  */
-export async function patchProductionData(key: string, patch: Record<string, unknown>, ownerShowId?: string): Promise<Record<string, unknown>> {
+export async function patchProductionData(
+  key: string,
+  patch: Record<string, unknown>,
+  ownerShowId?: string,
+  addressed?: { patch: Record<string, unknown>; writes: PathWrite[] },
+): Promise<Record<string, unknown>> {
   if (ownerShowId) {
     const sb = await getSupabase();
+    // The same edit with the leaves it changed inside a list addressed by path (migration 0149,
+    // #885), so a stale copy of the rest of the list cannot overwrite a feed's figures. A database
+    // without 0149 answers PGRST202 once, and the whole patch goes the old way from then on.
+    if (sb && addressed && addressed.writes.length > 0 && ownerSetDoor) {
+      const { data, error, status } = await sb.rpc('control_data_owner_set', { p_show: ownerShowId, p_patch: addressed.patch, p_writes: addressed.writes });
+      if (!error) return ((data as { data?: Record<string, unknown> } | null)?.data ?? {});
+      if (error.code !== 'PGRST202') throw Object.assign(rpcFailure('control_data_owner_set', error, status), { status });
+      ownerSetDoor = false;
+    }
     if (sb) {
       const { data, error, status } = await sb.rpc('control_data_owner_patch', { p_show: ownerShowId, p_patch: patch });
       if (!error) return ((data as { data?: Record<string, unknown> } | null)?.data ?? {});
