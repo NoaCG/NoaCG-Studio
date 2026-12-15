@@ -248,13 +248,13 @@ export function addressedPatch(before: JsonValue | undefined, after: JsonObject)
       writes.push({ path: at, value: next });
     }
   };
-  const walk = (patch: JsonObject, old: JsonValue | undefined, at: string): JsonObject => {
+  const walk = (patch: JsonObject, old: JsonValue | undefined, at: string[]): JsonObject => {
     const out: JsonObject = {};
     for (const [key, value] of Object.entries(patch)) {
       const was = isPlainObject(old) ? old[key] : undefined;
-      const path = at ? `${at}.${key}` : key;
-      if (Array.isArray(value) && Array.isArray(was) && value.length === was.length && !isLeafValue(value) && !isLeafValue(was) && path.split('.').every(spells)) {
-        inside(was, value, path);
+      const path = [...at, key];
+      if (Array.isArray(value) && Array.isArray(was) && value.length === was.length && !isLeafValue(value) && !isLeafValue(was) && path.every(spells)) {
+        inside(was, value, path.join('.'));
       } else if (isPlainObject(value) && isPlainObject(was)) {
         const nested = walk(value, was, path);
         if (Object.keys(nested).length > 0) out[key] = nested;
@@ -264,7 +264,7 @@ export function addressedPatch(before: JsonValue | undefined, after: JsonObject)
     }
     return out;
   };
-  const patch = walk(replacementPatch(before, after), before, '');
+  const patch = walk(replacementPatch(before, after), before, []);
   // A sweeping edit (a reordered table) is a structural one: it goes whole, as it always did.
   if (writes.length > MAX_PATH_WRITES) {
     return { patch: replacementPatch(before, after), writes: [] };

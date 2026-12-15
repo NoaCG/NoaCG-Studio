@@ -241,8 +241,9 @@ test('replacementPatch turns before into after EXACTLY, removals included', () =
   }
 });
 
-/** What the server does with an addressed edit (migration 0149): the merge patch, then each write
- *  set on the STORED tree, skipped where the stored list no longer holds the element. */
+/** The heart of what the server does with an addressed edit: the merge patch, then each write set
+ *  on the STORED tree, skipped where the stored list no longer holds the element. The rest of its
+ *  rules (index 1000, malformed writes) are migration 0149's self-check. */
 function applyAddressed(stored, { patch, writes }) {
   let tree = applyPatch(stored, patch);
   for (const w of writes) {
@@ -291,6 +292,12 @@ test('addressedPatch: a list that changes length, a list of plain values and a r
   // A key that a path cannot spell (a dot in it) writes its row whole; an edit too sweeping to
   // address goes whole, as before.
   assert.deepEqual(addressedPatch({ d: [{ 'a.b': 1 }] }, { d: [{ 'a.b': 2 }] }), { patch: {}, writes: [{ path: 'd.0', value: { 'a.b': 2 } }] });
+  // A list under a key a path cannot spell goes whole: its leaves have no path to be sent at.
+  for (const key of ['team.home', '']) {
+    const was = { [key]: { players: [{ g: 1 }] } };
+    const now = { [key]: { players: [{ g: 2 }] } };
+    assert.deepEqual(addressedPatch(was, now), { patch: replacementPatch(was, now), writes: [] }, JSON.stringify(key));
+  }
   const rows = Array.from({ length: 120 }, (_, i) => ({ g: i }));
   assert.deepEqual(addressedPatch({ rows }, { rows: rows.map((r) => ({ g: r.g + 1 })) }).writes, []);
 });

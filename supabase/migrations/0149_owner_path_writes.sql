@@ -19,11 +19,13 @@
 --     the pause rules are unchanged.
 --
 -- The list a write sits in is read under the lock, so every other element is the stored one: a
--- feed's figure stays. A write must sit inside a list (anything else the merge patch already
--- addresses), at most 200 per call; a malformed one refuses the whole call (22023), so a page sees
--- it. A write whose element the stored list no longer holds (a feed shrank the list, or changed an
--- element's type) is skipped: the page's view of that element is gone, and padding or forcing it
--- would undo the feed. `value: null` sets JSON null; it deletes nothing.
+-- feed's figure stays. At most 200 writes per call; a malformed one refuses the whole call (22023),
+-- so a page sees it. A write whose element the stored list no longer holds (a feed shrank or removed
+-- the list, or changed an element's type), or with no list above it (the merge patch says those), is
+-- skipped and the rest of the edit lands: the page's view of that element is gone, and padding or
+-- forcing it would undo the feed. `value: null` sets JSON null; it deletes nothing. A write goes by
+-- index, as a binding reads (`drivers.0.gap` is whoever is first), so a feed that re-sorts a list
+-- of the same length moves which row an index names for both alike.
 --
 -- Known limit, unchanged by this file: while Another system is paused, control_data_apply merges an
 -- operator write into the held API tree too, and a whole list from `data` there replaces the list
@@ -75,35 +77,28 @@ begin
   for v_write in select value from jsonb_array_elements(p_writes) loop
     v_path := v_write->>'path';
     if jsonb_typeof(v_write) <> 'object' or not (v_write ? 'value')
-       or jsonb_typeof(v_write->'path') <> 'string' or v_path !~ '^[^.]+(\.[^.]+)*$' then
+       or jsonb_typeof(v_write->'path') is distinct from 'string' or v_path !~ '^[^.]+(\.[^.]+)*$' then
       raise exception 'not a path write' using errcode = '22023';
     end if;
     v_at := string_to_array(v_path, '.');
-    v_unit := public.production_data_patch_unit(v_tree, v_at);
-    -- Only inside a list: the merge patch says everything else.
-    if cardinality(v_unit) >= cardinality(v_at) then
-      raise exception 'not a list leaf: %', v_path using errcode = '22023';
-    end if;
-    -- The stored tree must still hold every step above the leaf as the page saw it: a list where a
-    -- segment indexes, with that element, and an object where it names a key. A feed that shrank
-    -- the list or changed what an element is has moved on, so the write is skipped, never padded
-    -- or forced over it (0088's "ignored, not refused").
+    -- The stored tree must still hold the path as the page saw it: a list where a segment indexes,
+    -- holding that element (and no further than index 1000, where production_data_set_path stops),
+    -- and an object where it names a key, which only the leaf's own key may still lack. A feed that
+    -- shrank the list, removed it or changed what an element is has moved on, so the write is
+    -- skipped, never padded or forced over it (0088's "ignored, not refused"), and so is a write
+    -- the stored tree has no list above (the merge patch says those).
     v_held := true;
-    for i in 1 .. cardinality(v_at) - 1 loop
+    for i in 1 .. cardinality(v_at) loop
       v_node := v_tree #> v_at[1:i - 1];
       if jsonb_typeof(v_node) = 'array' then
-        v_held := v_at[i] ~ '^[0-9]+$' and length(v_at[i]) <= 4 and v_at[i]::int < jsonb_array_length(v_node);
+        v_held := v_at[i] ~ '^[0-9]{1,4}$' and v_at[i]::int < least(jsonb_array_length(v_node), 1001);
       else
-        v_held := jsonb_typeof(v_node) = 'object' and v_node ? v_at[i];
+        v_held := jsonb_typeof(v_node) = 'object' and (i = cardinality(v_at) or v_node ? v_at[i]);
       end if;
       exit when not v_held;
     end loop;
-    v_node := v_tree #> v_at[1:cardinality(v_at) - 1];
-    if not v_held or jsonb_typeof(v_node) not in ('object', 'array')
-       or (jsonb_typeof(v_node) = 'array' and not (v_at[cardinality(v_at)] ~ '^[0-9]+$'
-           and length(v_at[cardinality(v_at)]) <= 4 and v_at[cardinality(v_at)]::int < jsonb_array_length(v_node))) then
-      continue;
-    end if;
+    v_unit := public.production_data_patch_unit(v_tree, v_at);
+    continue when not v_held or cardinality(v_unit) >= cardinality(v_at);
     v_tree := public.production_data_set_path(v_tree, v_at, v_write->'value');
     v_unit_text := array_to_string(v_unit, '.');
     if not v_unit_text = any (v_units) then v_units := v_units || v_unit_text; end if;
@@ -169,14 +164,19 @@ begin
       raise exception '0149 self-check failed: the edit''s update row is not the moved fields alone';
     end if;
     set local role authenticated;
-    -- A write that is not inside a list, or has no place, refuses the call.
+    -- A write with no list above it is skipped, the rest of the edit lands; a malformed one
+    -- refuses the call.
+    v_ans := public.control_data_owner_set(v_show, '{"title":"C"}'::jsonb, '[{"path":"title","value":"X"}]'::jsonb);
+    if v_ans #>> '{data,title}' is distinct from 'C' then
+      raise exception '0149 self-check failed: a write outside a list was taken (%)', v_ans->'data';
+    end if;
     v_refused := null;
     begin
-      perform public.control_data_owner_set(v_show, '{}'::jsonb, '[{"path":"title","value":"C"}]'::jsonb);
+      perform public.control_data_owner_set(v_show, '{}'::jsonb, '[{"value":1}]'::jsonb);
     exception when sqlstate '22023' then v_refused := sqlerrm;
     end;
-    if v_refused is distinct from 'not a list leaf: title' then
-      raise exception '0149 self-check failed: a write outside a list was taken (%)', coalesce(v_refused, 'accepted');
+    if v_refused is distinct from 'not a path write' then
+      raise exception '0149 self-check failed: a write with no path was taken (%)', coalesce(v_refused, 'accepted');
     end if;
     -- A write past the stored end (a feed shrank the list) is skipped: nothing padded.
     v_ans := public.control_data_owner_set(v_show, '{}'::jsonb, '[{"path":"drivers.7.gap","value":"x"}]'::jsonb);

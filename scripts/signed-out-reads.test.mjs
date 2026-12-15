@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function load(file, stubs, window = undefined, timers = { setTimeout, clearTimeout }) {
+function load(file, stubs, window = undefined, timers = { setTimeout, clearTimeout }, date = Date) {
   const exports = {};
   const compiled = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date, Map, Promise, JSON, ...timers, URL, window, globalThis: { crypto: { subtle: {} } } });
+  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date: date, Map, Promise, JSON, ...timers, URL, window, globalThis: { crypto: { subtle: {} } } });
   return exports;
 }
 
@@ -171,10 +171,11 @@ test('a refresh that fails after 6 s sends no read either', async () => {
 });
 
 // #885: the owner's edit inside a list goes with its leaves addressed (migration 0149); a database
-// without that door answers PGRST202 once, and from then on the whole patch goes the old way.
-test('an owner edit with addressed leaves uses the 0149 door, and falls back to the whole patch once without it', async () => {
+// without that door answers PGRST202, and the whole patch goes the old way for five minutes.
+test('an owner edit with addressed leaves uses the 0149 door, and falls back to the whole patch without it', async () => {
   const { sb, supabase } = client();
-  const api = load('control/productionDataApi.ts', { '../backend/supabase': supabase, './failedSends': {} });
+  const clock = { now: 1_000_000 };
+  const api = load('control/productionDataApi.ts', { '../backend/supabase': supabase, './failedSends': {} }, undefined, undefined, { now: () => clock.now });
   const calls = [];
   // The module runs in its own realm: what it hands back is compared as JSON.
   const seen = (x) => JSON.parse(JSON.stringify(x));
@@ -194,5 +195,9 @@ test('an owner edit with addressed leaves uses the 0149 door, and falls back to 
   assert.deepEqual(seen(calls.map(([name, args]) => [name, args.p_patch])), [['control_data_owner_set', {}], ['control_data_owner_patch', whole]]);
   calls.length = 0;
   await api.patchProductionData('key-1', whole, 'show-1', addressed);
-  assert.deepEqual(seen(calls.map(([name]) => name)), ['control_data_owner_patch'], 'asked once per page');
+  assert.deepEqual(seen(calls.map(([name]) => name)), ['control_data_owner_patch'], 'not asked again at once');
+  door = true;
+  clock.now += 5 * 60_000 + 1;
+  calls.length = 0;
+  assert.equal((await api.patchProductionData('key-1', whole, 'show-1', addressed)).from, 'control_data_owner_set', 'asked again after five minutes');
 });

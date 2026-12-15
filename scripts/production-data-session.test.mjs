@@ -216,6 +216,23 @@ test('an edit made before the key answers reaches the server tree once it does, 
   assert.deepEqual(t.calls.notes, [], 'a key that answers in time says nothing');
 });
 
+test('held edits inside a list go with their leaves by path once the key reads (#885)', async () => {
+  const stale = { drivers: [{ gap: '+0.1' }, { gap: '+1.0' }] };
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', stale);
+  t.data.setLiveData({ drivers: [{ gap: '+0.2' }, { gap: '+1.0' }] });
+  t.data.setLiveData({ drivers: [{ gap: '+0.3' }, { gap: '+1.0' }], title: 'B' });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [[
+    'key-1',
+    { drivers: [{ gap: '+0.3' }, { gap: '+1.0' }], title: 'B' },
+    'prod-1',
+    { patch: { title: 'B' }, writes: [{ path: 'drivers.0.gap', value: '+0.3' }] },
+  ]], 'the two edits fold, and only the leaf they moved is addressed');
+});
+
 test('a key read that cannot tell is read again, the key stays unknown meanwhile, and the held edit goes once it reads (#3186)', async () => {
   const t = setup();
   t.data.published('slug-1');
