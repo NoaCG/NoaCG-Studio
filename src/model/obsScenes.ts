@@ -128,7 +128,7 @@ function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graph
   if (!show.obsScenes) return [];
   const cues = show.cues ?? [];
   const drawn = drawnCue(new Set(show.graphics.map((g) => g.id)));
-  const flagged = new Set((show.folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id)).map((f) => f.id));
+  const flagged = sceneFlaggedIds(show.folders);
   const out = new Map<string, NonNullable<Show['cues']>>();
   for (const [id] of membersByFolder(cues, show.folders)) if (flagged.has(id)) out.set(id, []);
   // A scene made empty (#3382) is a scene with nothing in it yet, after every other, so its OBS
@@ -149,6 +149,11 @@ function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graph
   return [...out];
 }
 
+/** The folders marked as OBS scenes, whatever the switch says. */
+function sceneFlaggedIds(folders: Show['folders']): Set<string> {
+  return new Set((folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id)).map((f) => f.id));
+}
+
 /** A cue's further OBS scenes as stored (AC-4): the well-formed ids only; none when absent. */
 export function alsoInOf(cue: { alsoIn?: unknown }): string[] {
   return Array.isArray(cue.alsoIn) ? cue.alsoIn.filter((id): id is string => typeof id === 'string' && SCENE_ID.test(id)) : [];
@@ -161,7 +166,7 @@ export function alsoInOf(cue: { alsoIn?: unknown }): string[] {
 export function pruneAlsoIn(show: Pick<Show, 'folders' | 'cues'>): void {
   if (!show.cues?.some((c) => c.alsoIn !== undefined)) return;
   const live = liveFolderIds(show.cues, show.folders);
-  const scenes = new Set((show.folders ?? []).filter((f) => f.obsScene && SCENE_ID.test(f.id) && live.has(f.id)).map((f) => f.id));
+  const scenes = new Set([...sceneFlaggedIds(show.folders)].filter((id) => live.has(id)));
   let changed = false;
   const cues = show.cues.map((c) => {
     if (c.alsoIn === undefined) return c;
@@ -184,12 +189,6 @@ export function keepAlsoInScenes(show: Pick<Show, 'folders' | 'cues'>): void {
   const named = new Set(show.cues.filter((c) => c.folderId && homes.has(c.folderId)).flatMap((c) => alsoInOf(c)));
   if (!show.folders.some((f) => f.obsScene && !homes.has(f.id) && f.empty !== true && named.has(f.id))) return;
   show.folders = show.folders.map((f) => (f.obsScene && !homes.has(f.id) && f.empty !== true && named.has(f.id) ? { ...f, empty: true } : f));
-}
-
-/** The OBS scenes a cue is in, home first then its further ones, by id; none outside a scene or
- *  with the switch off. What the cue menu ticks and the rundown marks. */
-export function scenesOfCue(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>, cueId: string): string[] {
-  return sceneMembers(show).flatMap(([id, cues]) => (cues.some((c) => c.id === cueId) ? [id] : []));
 }
 
 /** What a write's separation reads of the record as it was before the write: which scene held

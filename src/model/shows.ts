@@ -38,7 +38,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, alsoInOf, keepAlsoInScenes, obsScenesOf, pruneAlsoIn, scenesOfCue, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
@@ -3799,8 +3799,8 @@ export function setFolderObsScene(showId: string, folderId: string, on: boolean)
 export function alsoInRefusal(show: Show, cueId: string, sceneId: string): string | null {
   const cue = show.cues?.find((c) => c.id === cueId);
   if (!cue) return 'That cue is no longer in the rundown.';
-  const scenes = new Set(obsScenesOf(show).map((s) => s.id));
-  if (!cue.folderId || !scenes.has(cue.folderId) || !scenesOfCue(show, cueId).includes(cue.folderId)) return `${cue.label} is not in an OBS scene.`;
+  const scenes = sceneCueMap(show);
+  if (!cue.folderId || !scenes.get(cue.folderId)?.some((c) => c.id === cueId)) return `${cue.label} is not in an OBS scene.`;
   if (!scenes.has(sceneId)) return 'That folder is not an OBS scene.';
   if (sceneId === cue.folderId) return `${cue.label} lives in that scene.`;
   return null;
