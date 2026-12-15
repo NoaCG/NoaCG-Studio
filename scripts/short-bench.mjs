@@ -31,6 +31,7 @@
 // children use it (lib/subscription.mjs sessionProxyEnv). Either way `claude auth status` must
 // read `oauth_token` before anything starts.
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -72,15 +73,30 @@ export function readSummary(runDir) {
 }
 
 /** Why a stage cannot run into this directory with these settings, or null: one phase and one set
- *  a directory, and a stage keeps the model, effort and plugin it started with, so a resume never
- *  turns one stage into a mixed experiment. */
-export function resumeRefusal(summary, { phase, set, stage, model, effort, plugin }) {
+ *  a directory, and a stage keeps the model, effort, plugin and skill it started with, so a resume
+ *  never turns one stage into a mixed experiment. A record from before skills were hashed has no
+ *  `skill` to compare. */
+export function resumeRefusal(summary, { phase, set, stage, model, effort, plugin, skill }) {
   if (summary.phase && summary.phase !== phase) return `the directory holds a ${summary.phase} run, not ${phase}`;
   if (summary.set && summary.set !== set) return `the directory holds the ${summary.set} set, not ${set}`;
   const was = summary.stages?.[stage];
   if (!was) return null;
-  const changed = [['model', model], ['effort', effort], ['plugin', plugin]].filter(([k, v]) => (was[k] ?? (k === 'plugin' ? DEFAULT_PLUGIN : undefined)) !== v).map(([k]) => k);
-  return changed.length ? `stage ${stage} ran with another ${changed.join(' and ')} (${changed.map((k) => was[k]).join(', ')}): name a new stage or directory` : null;
+  const recorded = { ...was, plugin: was.plugin ?? DEFAULT_PLUGIN };
+  const changed = [['model', model], ['effort', effort], ['plugin', plugin], ['skill', skill]].filter(([k, v]) => recorded[k] !== undefined && recorded[k] !== v).map(([k]) => k);
+  return changed.length ? `stage ${stage} ran with another ${changed.join(' and ')}: name a new stage or directory` : null;
+}
+
+/** What a session reads as the skill: the plugin's skills and the skill `noacg docs` prints from
+ *  beside the CLI, hashed together, so a skill edited in place is another skill. */
+export function skillHash(pluginDir, docsSkillDir = path.join(ROOT, 'cli', 'skill')) {
+  const h = createHash('sha256');
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) return walk(f);
+    h.update(path.relative(dir, f)).update(readFileSync(f));
+  });
+  for (const dir of [path.join(pluginDir, 'skills'), docsSkillDir]) if (existsSync(dir)) walk(dir);
+  return h.digest('hex').slice(0, 16);
 }
 
 /** A short-prompt phase: `S1`, `S2`..., the harness ledger's spelling for this set. */
@@ -138,8 +154,14 @@ async function run() {
   const runDir = path.resolve(value('out', path.join(os.tmpdir(), 'noacg-short', `${phase}-${stage}-${stamp()}`)));
   if (runDir.startsWith(ROOT + path.sep)) fail(`--out must be outside the repository (${ROOT}): a session there would load this repo's instructions`);
   mkdirSync(runDir, { recursive: true });
-  const refusal = resumeRefusal(readSummary(runDir), { phase, set, stage, model, effort, plugin });
+  const skill = skillHash(pluginDir);
+  const refusal = resumeRefusal(readSummary(runDir), { phase, set, stage, model, effort, plugin, skill });
   if (refusal) fail(`${runDir}: ${refusal}`);
+  // The stage's settings are recorded before any cell runs, so a run stopped part way is still
+  // held to them when it resumes.
+  const stageRecord = { model, effort, url, plugin, skill };
+  const head = readSummary(runDir);
+  writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ ...head, phase, set, stages: { ...(head.stages ?? {}), [stage]: stageRecord }, runDir }, null, 2)}\n`);
   const funds = orFail(() => funding());
   const arm = { ...orFail(() => subscriptionArm({ claude: claudeExecutable(), ...funds, model, effort, url, pluginDir })), id: stage };
   const auth = orFail(() => arm.preflight(path.join(runDir, 'preflight')));
@@ -166,8 +188,7 @@ async function run() {
     const done = runCellsIn(runDir);
     const gallery = buildGallery({ runDir, cells: done, briefs: setBriefs(set) });
     const before = readSummary(runDir);
-    const stages = { ...(before.stages ?? {}), [stage]: { model, effort, url, plugin } };
-    writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ phase, set, stages, runDir, cells: done.map((d) => ({ id: d.id, ...d.cell })), gallery }, null, 2)}\n`);
+    writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ phase, set, stages: { ...(before.stages ?? {}), [stage]: stageRecord }, runDir, cells: done.map((d) => ({ id: d.id, ...d.cell })), gallery }, null, 2)}\n`);
     console.log(`Gallery: ${gallery.review}`);
   } finally {
     await api.cleanup();
@@ -204,7 +225,10 @@ async function judge() {
   // Pairs: the exam's frozen judge, as D2 names it; singles: the ladder's, which keeps the exam
   // judge's weekly cap for the pairs (harness-ladder D8).
   const pairs = argv.includes('--pairs');
-  const how = pairs ? { judge: loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')), pairsOnly: true, deliveredOnly: true } : { judge: orFail(() => ladderJudge(ROOT)), singlesOnly: true, readings: SINGLE_READINGS.count };
+  // Each pair reading is a costly one, and the judge pairs every two stages it finds: two, no more.
+  const stagesHere = [...new Set(runCellsIn(runDir).map((d) => d.arm))];
+  if (pairs && stagesHere.length !== 2) fail(`--pairs needs exactly two stages in ${runDir}, found ${stagesHere.join(', ') || 'none'}: move the others out`);
+  const how = pairs ? { judge: orFail(() => loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge'))), pairsOnly: true, deliveredOnly: true } : { judge: orFail(() => ladderJudge(ROOT)), singlesOnly: true, readings: SINGLE_READINGS.count };
   if (!how.judge.frozen) fail(`the judge is not frozen: ${how.judge.reason}`);
   const r = await judgeRun({ runDir, phase: summary.phase, ...how, claude, env, concurrency }).catch((e) => fail(e instanceof Error ? e.message : String(e)));
   console.log(`Judged with ${r.judge.model} (${r.judge.fingerprint.slice(0, 12)}): ${r.file}`);
@@ -245,22 +269,20 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
     // Only a graphic handed in as ready is weighed, as the exam weighed them (phase-8.md).
     const captured = (c) => c?.outcome === 'delivered' && Boolean(c?.capture?.frames);
     const pair = n && o ? pairs.find((j) => j.id.split('|').sort().join('|') === [n.id, o.id].sort().join('|')) : null;
-    const byDefault = captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
+    // A default needs both stages to have run the brief: a cell not run yet decides nothing.
+    const byDefault = !n || !o || captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
     const winner = pair ? (pair.combined === n.id ? newStage : pair.combined === o.id ? oldStage : 'tie') : byDefault;
     const notAirable = (cell) => (pair?.orders ?? []).filter((ord) => ord.answer?.airable?.[ord.a === cell?.id ? 'A' : 'B'] === false).length;
     const side = (c) => (c ? { outcome: c.outcome, validatorErrors: c.validation?.errors?.length ?? null, missing: c.operator?.missing ?? [], notAirableReadings: notAirable(c) } : null);
     return { brief: b.id, winner, ...(byDefault && !pair ? { byDefault: true } : {}), [newStage]: side(n), [oldStage]: side(o) };
   });
-  const singles = (stage) => {
-    try {
-      return tallyShort({ runDir, stage, set }).rows;
-    } catch {
-      return null;
-    }
-  };
+  const stagesHere = new Set(cells.map((c) => c.arm));
+  const singles = (stage) => (stagesHere.has(stage) ? tallyShort({ runDir, stage, set }).rows : null);
   const [ns, os_] = [singles(newStage), singles(oldStage)];
   const judgedBoth = ns && os_ && ns.some((r) => r.judged) && os_.some((r) => r.judged);
-  const newBasicMistakes = judgedBoth ? ns.filter((r) => r.judged && r.defects.length && os_.find((x) => x.brief === r.brief && x.judged && !x.defects.length)).map((r) => ({ brief: r.brief, mistakes: r.defects.map((m) => m.kind) })) : null;
+  // A graphic the old stage made clean and the new one did not hand in counts too: a lost graphic.
+  const cleanOld = (brief) => os_.find((x) => x.brief === brief && x.judged && !x.defects.length);
+  const newBasicMistakes = judgedBoth ? ns.filter((r) => cleanOld(r.brief) && ((r.judged && r.defects.length) || !r.delivered)).map((r) => ({ brief: r.brief, mistakes: r.delivered ? r.defects.map((m) => m.kind) : ['not delivered', ...r.defects.map((m) => m.kind)] })) : null;
   const judged = rows.filter((r) => r.winner);
   const count = (w) => judged.filter((r) => r.winner === w).length;
   const errors = (st) => rows.filter((r) => r[st] && (r[st].validatorErrors || r[st].missing.length)).map((r) => r.brief);
@@ -272,6 +294,8 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
     briefs: rows.length,
     judged: judged.length,
     won: { [newStage]: count(newStage), [oldStage]: count(oldStage), tie: count('tie') },
+    // The judge's own preferences, without the briefs decided by default.
+    preferredByJudge: { [newStage]: rows.filter((r) => !r.byDefault && r.winner === newStage).length, [oldStage]: rows.filter((r) => !r.byDefault && r.winner === oldStage).length },
     complete: rows.every((r) => r.winner),
     notPaired: rows.filter((r) => !r.winner).map((r) => r.brief),
     wonByDefault: rows.filter((r) => r.byDefault).map((r) => `${r.brief} (${r.winner})`),
@@ -297,6 +321,7 @@ if (isMain) {
     const runDir = path.resolve(value('compare', ''));
     const c = orFail(() => compareStages({ runDir, newStage: value('new') ?? fail('--new <stage>'), oldStage: value('old') ?? fail('--old <stage>') }));
     writeFileSync(path.join(runDir, 'compare.json'), `${JSON.stringify(c, null, 2)}\n`);
+    console.log(`${c.set}: the judge preferred ${c.newStage} ${c.preferredByJudge[c.newStage]}, ${c.oldStage} ${c.preferredByJudge[c.oldStage]}; with defaults:`);
     console.log(`${c.set}: ${c.complete ? 'complete' : 'INCOMPLETE'}, ${c.judged} of ${c.briefs} decided${c.wonByDefault.length ? ` (by default: ${c.wonByDefault.join(', ')})` : ''}; ${c.newStage} won ${c.won[c.newStage]}, ${c.oldStage} won ${c.won[c.oldStage]}, ties ${c.won.tie}${c.notPaired.length ? `; not decided yet: ${c.notPaired.join(', ')}` : ''}`);
     console.log(`  new basic mistakes (singles, majority reading): ${c.newBasicMistakes === null ? 'no singles for both stages' : c.newBasicMistakes.map((m) => `${m.brief} (${m.mistakes.join(', ')})`).join('; ') || 'none'}`);
     for (const st of [c.newStage, c.oldStage]) console.log(`  ${st}: validator errors or missing actions on ${c.validatorOrMissing[st].join(', ') || 'none'}; a pair reading not airable on ${c.pairNotAirable[st].join(', ') || 'none'}`);
