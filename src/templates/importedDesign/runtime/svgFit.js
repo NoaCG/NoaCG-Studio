@@ -850,7 +850,8 @@ function svgOwnBand(el, panelEl, box, own, centred) {
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
   // A TEXT nearest over or under the line's own run, inside this band, is another line of its
   // stack: it trims nothing, but the block may not grow into it (measureSvgRoom, #3641). A label
-  // off to one side is not, as svgFitCeiling does not count it.
+  // off to one side of the drawn line is not; once the room is known, whatever stands over or
+  // under the run the block fills trims its room instead (svgRunBand, #3652).
   band.textAbove = !!(aboveOwn && aboveOwn.text && aboveOwn.edge >= band.top - 1);
   band.textBelow = !!(belowOwn && belowOwn.text && belowOwn.edge <= band.bottom + 1);
   band.cy = (band.top + band.bottom) / 2;
@@ -1490,10 +1491,7 @@ function svgRoomHeight(p, spans, nodes) {
   // A line under another line of its stack (svgOwnBand) is HELD: it may not rise into that
   // line, so its block is painted downward from where it stands, as a top line's is (svgRise,
   // svgRecentre, svgGrowShare), and a held middle line's snap is where it stands too.
-  // Over or under the RUN ITS BLOCK FILLS (#3652), not only its drawn width: a score drawn under
-  // a team name and beside it rose into the name once a long value filled the plate.
-  var stack = align.band ? svgStackNear(el, panelEl, align.band, p.run) : { above: false, below: false };
-  room.held = !!(align.band && (align.band.textAbove || stack.above) && align.v !== 'top' && !svgFitPlaced(el));
+  room.held = !!(align.band && align.band.textAbove && align.v !== 'top' && !svgFitPlaced(el));
   var stand = (align.v !== 'middle' || room.held) && align.snapY ? align.snapY : 0;
   room.height = Math.max(ownHeight, room.height - stand);
   // Where the line STANDS, in the artwork's own units - the datum the painted block's height
@@ -1544,7 +1542,15 @@ function svgRoomHeight(p, spans, nodes) {
     // other. A line under another one may not rise into it: it keeps the downward answer above
     // (room.held). A line over another one grows about its middle no further down than its own
     // drawn bottom.
-    if (drawnBox && (band.textBelow || stack.below)) inside.bottom = Math.min(inside.bottom, drawnBox.y + drawnBox.height);
+    if (drawnBox && band.textBelow) inside.bottom = Math.min(inside.bottom, drawnBox.y + drawnBox.height);
+    // AND WHAT IS DRAWN OVER OR UNDER THE RUN THE BLOCK FILLS (#3652), beside its drawn width, is
+    // where the room stops, half a line short, as the edge of a plate is: a long value fills the
+    // run, so a score centred at the bottom of its plate rose about its bottom into the team name
+    // drawn above it and to its left. It trims the room rather than holding the line, so a centred
+    // question keeps the room between a corner label and its plate's edge.
+    var near = svgRunBand(el, panelEl, band, p.run);
+    if (near.top != null) inside.top = Math.max(inside.top, near.top + half);
+    if (near.bottom != null) inside.bottom = Math.min(inside.bottom, near.bottom - half);
     // Symmetric about where the block will actually STAND, which for a centred one is the
     // box's middle rather than the height it happened to be drawn at (svgSnapY moves it
     // there). Measured about the drawn centre instead, a block drawn a few units off the
@@ -1586,25 +1592,31 @@ function svgFillSpans(pending) {
   return out;
 }
 
-/** IS ANOTHER LINE OF THE STACK OVER OR UNDER THE RUN THIS BLOCK FILLS (#3652)? svgOwnBand asks
- *  it under the line's drawn width; this asks it across `run`, in the line's own units, once the
- *  room is known: a text drawn inside the line's band, inside its box, above or below the line. */
-function svgStackNear(el, panelEl, band, run) {
-  var out = { above: false, below: false };
+/** WHAT IS DRAWN NEAREST OVER AND UNDER THE RUN A BLOCK FILLS, inside its band (#3652): the
+ *  bottom edge of the nearest thing above the line and the top edge of the nearest thing below it,
+ *  in the line's own units, or null. svgOwnBand reads the band under the line's drawn width; this
+ *  reads it across `run`, once the room is known. Only what is inside the box counts, and never
+ *  the box itself. */
+function svgRunBand(el, panelEl, band, run) {
+  var out = { top: null, bottom: null };
   var art = document.querySelector('.__PREFIX__-art');
   var own = el.getBBox ? el.getBBox() : null;
   if (!art || !panelEl || !run || !own) return out;
   var panel = panelEl.getBoundingClientRect();
-  var texts = art.querySelectorAll('text, tspan');
-  for (var i = 0; i < texts.length; i++) {
-    var o = texts[i];
-    if (o === el || o.contains(el) || el.contains(o)) continue;
+  var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
+  for (var i = 0; i < others.length; i++) {
+    var o = others[i];
+    if (o === el || o === panelEl || o.contains(el) || el.contains(o)) continue;
     var r = o.getBoundingClientRect();
-    if (!(r.width > 0) || !(r.height > 0) || !svgInsidePanel(r, panel)) continue;
+    if (!(r.width > 0) || !(r.height > 0)) continue;
+    if (r.width * r.height >= panel.width * panel.height || !svgInsidePanel(r, panel)) continue;
     var at = svgLocalBox(o, el);
     if (!at || at.right < run.left + 1 || at.left > run.right - 1) continue;
-    if (at.top >= own.y + own.height - 1 && at.top <= band.bottom + 1) out.below = true;
-    else if (at.bottom <= own.y + 1 && at.bottom >= band.top - 1) out.above = true;
+    if (at.top >= own.y + own.height - 1 && at.top <= band.bottom + 1) {
+      if (out.bottom === null || at.top < out.bottom) out.bottom = at.top;
+    } else if (at.bottom <= own.y + 1 && at.bottom >= band.top - 1) {
+      if (out.top === null || at.bottom > out.top) out.top = at.bottom;
+    }
   }
   return out;
 }
@@ -1827,41 +1839,33 @@ function measureSvgRoom() {
       room.width = Math.max(svgFitWidths[el.id], extReach * unit);
       pending.push({ el: el, box: box, scale: scale, drawnRoom: under ? ext : drawnExt, room: room });
     }
+    // Where the line grows FROM: the anchor the snap puts it on, where there is one, else its
+    // drawn edge or middle - in its own units for a TURNED line (lx), on the screen otherwise (ax).
+    // The frame cut below reads it, and so does the room below the line (svgFillSpans).
+    var aw = room.anchorWord || (align && align.h) || 'start';
+    var lx = null;
+    var ax = null;
+    if (box.width > 0 && el.getBBox) {
+      var ob = el.getBBox();
+      var said = !room.anchorWord && align && align.anchor != null;
+      if (svgTurned(el)) lx = said ? align.anchor : (aw === 'middle' ? ob.x + ob.width / 2 : (aw === 'end' ? ob.x + ob.width : ob.x));
+      else ax = said ? box.left + (align.anchor - ob.x) / scale : (aw === 'middle' ? (box.left + box.right) / 2 : (aw === 'end' ? box.right : box.left));
+    }
+    var entry = pending.length && pending[pending.length - 1].el === el ? pending[pending.length - 1] : null;
+    if (entry) { entry.aw = aw; entry.lx = lx; entry.ax = ax; }
     // NEVER PAST THE FRAME, whatever the box says (review of 2026-11-20): a bar that bleeds off the
     // artboard, or a clip, cuts off text the room would otherwise grant. Only ever narrows.
     // A turned start line was cut to the frame along its own length above (svgTurnedReach); any
     // other TURNED line is cut along its own length here (svgTurnedMost), never across it.
     if (box.width > 0 && !turnedReach) {
       var fr = svgFrameOf(el);
-      var aw = room.anchorWord || (align && align.h) || 'start';
       var most;
-      if (svgTurned(el) && el.getBBox) {
-        var ob = el.getBBox();
-        var lx = aw === 'middle' ? ob.x + ob.width / 2 : (aw === 'end' ? ob.x + ob.width : ob.x);
-        if (!room.anchorWord && align && align.anchor != null) lx = align.anchor;
+      if (lx != null) {
         most = svgTurnedMost(el, fr, lx, aw);
         if (most != null && most < room.width) room.width = Math.max(svgFitWidths[el.id], most);
-      } else {
-        // Where the line grows FROM: the anchor the snap puts it on, where there is one, else its
-        // drawn edge or middle.
-        var ax = aw === 'middle' ? (box.left + box.right) / 2 : (aw === 'end' ? box.right : box.left);
-        if (!room.anchorWord && align && align.anchor != null && el.getBBox) ax = box.left + (align.anchor - el.getBBox().x) / scale;
+      } else if (ax != null) {
         most = aw === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : (aw === 'end' ? ax - fr.left : fr.right - ax);
         if (most * scale < room.width) room.width = Math.max(svgFitWidths[el.id], most * scale);
-      }
-    }
-    // WHERE THE BLOCK GROWS FROM, for the room below it (svgFillSpans): the anchor the frame cut
-    // above reads, in the line's own units for a TURNED line.
-    var entry = pending.length && pending[pending.length - 1].el === el ? pending[pending.length - 1] : null;
-    if (entry) {
-      entry.aw = room.anchorWord || (align && align.h) || 'start';
-      var fb = el.getBBox();
-      if (svgTurned(el)) {
-        entry.lx = entry.aw === 'middle' ? fb.x + fb.width / 2 : (entry.aw === 'end' ? fb.x + fb.width : fb.x);
-        if (!room.anchorWord && align && align.anchor != null) entry.lx = align.anchor;
-      } else {
-        entry.ax = entry.aw === 'middle' ? (box.left + box.right) / 2 : (entry.aw === 'end' ? box.right : box.left);
-        if (!room.anchorWord && align && align.anchor != null) entry.ax = box.left + (align.anchor - fb.x) / scale;
       }
     }
     svgFitRoom[el.id] = room;

@@ -43,8 +43,6 @@ export interface RoomAlign {
   loose: boolean;
   /** How far a line the author sent to its box's top or bottom stands from where it was drawn. */
   stand: number;
-  /** How far the snap moves the line's block vertically (`svgSnapY`), which a held line stands. */
-  snapY: number;
 }
 
 /** What one line is measured as. `el` and `boxEl` are on the step's stage. */
@@ -189,19 +187,22 @@ function ceiling(drawn: Drawn, el: Element, panel: Rect, pad: number, loose: boo
   return top;
 }
 
-/** `svgStackNear`: is a text of the stack over or under the run the block fills, inside its band? */
-function stackNear(drawn: Drawn, el: SVGGraphicsElement, panel: Rect, band: RoomAlign['band'], run: Span): { above: boolean; below: boolean } {
-  const out = { above: false, below: false };
+/** `svgRunBand`: what is drawn nearest over and under the run a block fills, inside its band. */
+function runBand(drawn: Drawn, el: SVGGraphicsElement, boxEl: Element, panel: Rect, band: RoomAlign['band'], run: Span): { top: number | null; bottom: number | null } {
+  const out: { top: number | null; bottom: number | null } = { top: null, bottom: null };
   const toText = el.getScreenCTM?.();
   if (!toText) return out;
   const own = el.getBBox();
   for (const { o, r } of drawn) {
-    if (!isText(o) || o === el || o.contains(el) || el.contains(o)) continue;
-    if (!insidePanel(r, panel, null)) continue;
+    if (o === el || o === boxEl || o.contains(el) || el.contains(o)) continue;
+    if (r.width * r.height >= panel.width * panel.height || !insidePanel(r, panel, null)) continue;
     const at = turnedLocal(o, toText);
     if (!at || at.right < run.left + 1 || at.left > run.right - 1) continue;
-    if (at.top >= own.y + own.height - 1 && at.top <= band.bottom + 1) out.below = true;
-    else if (at.bottom <= own.y + 1 && at.bottom >= band.top - 1) out.above = true;
+    if (at.top >= own.y + own.height - 1 && at.top <= band.bottom + 1) {
+      if (out.bottom === null || at.top < out.bottom) out.bottom = at.top;
+    } else if (at.bottom <= own.y + 1 && at.bottom >= band.top - 1) {
+      if (out.top === null || at.bottom > out.top) out.top = at.bottom;
+    }
   }
   return out;
 }
@@ -494,20 +495,19 @@ export function roomsOf(
       p.run = spanFrom(p.h, p.own.x + (p.ax - p.box.left) * p.scale, w, p.own.x, p.own.x + p.own.width);
     }
   }
+  // A bound line the step finds no box for has no run here, where the runtime gives it one: such a
+  // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
   for (const { el, boxEl, align, box, scale, panel, own, size, room, run, lx } of pending) {
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
     // A TURNED line is measured in its own frame (`svgTurned`).
     const turnedHeight = turned(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, lx != null ? run ?? null : null) : null;
     const ownHeight = turnedHeight != null ? own.height : box.height * scale;
     room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose, spans, bound) - box.top) * scale);
-    // Under another line of its stack, over the run its block fills, the block is held: painted
-    // downward from where it stands.
-    const stack = run ? stackNear(drawn, el, panel, align.band, run) : { above: false, below: false };
-    room.held = (align.band.textAbove || stack.above) && align.v !== 'top';
-    // A line the author sent to an edge stands the snap away from where it was drawn, a held one too.
-    const stand = align.v !== 'middle' || room.held ? align.snapY : 0;
-    room.height = Math.max(ownHeight, room.height - stand);
-    room.top = own.y + stand;
+    // Under another line of its stack the block is held: painted downward from where it stands.
+    room.held = align.band.textAbove && align.v !== 'top';
+    // A line the author sent to an edge stands the snap away from where it was drawn.
+    room.height = Math.max(ownHeight, room.height - align.stand);
+    room.top = own.y + align.stand;
     const band = align.band;
     if (align.v !== 'top') {
       const half = (drawnStep(el) || size * SVG_LINE_HEIGHT) / 2;
@@ -515,7 +515,11 @@ export function roomsOf(
       const farPad = align.v === 'bottom' && band.trimmed ? Math.min(half, Math.max(0, drawnGap)) : half;
       const inside = { top: band.top + farPad, bottom: band.bottom - half };
       // Another line of the stack in the band keeps the whole drawn gap (#3641).
-      if (band.textBelow || stack.below) inside.bottom = Math.min(inside.bottom, own.y + own.height);
+      if (band.textBelow) inside.bottom = Math.min(inside.bottom, own.y + own.height);
+      // What is drawn over or under the run the block fills trims its room (`svgRunBand`, #3652).
+      const near = run ? runBand(drawn, el, boxEl, panel, band, run) : { top: null, bottom: null };
+      if (near.top != null) inside.top = Math.max(inside.top, near.top + half);
+      if (near.bottom != null) inside.bottom = Math.min(inside.bottom, near.bottom - half);
       const mid = align.v === 'middle' ? align.boxCy : room.top + own.height / 2;
       const symmetric = align.v === 'middle'
         ? 2 * Math.min(mid - inside.top, inside.bottom - mid)
@@ -625,6 +629,5 @@ export function roomAlignOf(p: {
     loose: p.loose,
     // A held line (under another line of its stack) stands its snap away, a middle one too.
     stand: v !== 'middle' || band.textAbove ? snapY : 0,
-    snapY,
   };
 }
