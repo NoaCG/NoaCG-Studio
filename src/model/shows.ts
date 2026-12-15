@@ -766,6 +766,22 @@ export function loadAllShows(): Show[] {
   }
 }
 
+/** The ids of every personal production, tombstones included, or null when there is no stored
+ *  list or it does not read: `loadAllShows` answers an empty list then, which must never read as
+ *  "none" (a library evicted from IndexedDB has no list until sync pulls it back). */
+export function readablePersonalShowIds(): string[] | null {
+  try {
+    const raw = durable.getItem(SHOWS_KEY);
+    if (raw === null) return null;
+    const list: unknown = JSON.parse(raw);
+    if (!Array.isArray(list)) return null;
+    const ids = list.map((s: { id?: unknown } | null) => s?.id);
+    return ids.every((id): id is string => typeof id === 'string') ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What the UI and every mutator below edit: this browser's own productions, then the team
  * productions this tab holds. ONE HOME PER PRODUCTION (TEAMS_PLAN §4): a production moved into a
