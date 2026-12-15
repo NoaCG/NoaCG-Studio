@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "ba9f1e6bee8e1c7c8cfd7b7ef13f8918ea02da05d4320e1c6f7efd007f291669",
+  "authority": {
+    "status": "draft",
+    "source": "Issue #2300: the owner decision of 2026-12-14 sets the shape; D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+  },
+  "review": null
+}
