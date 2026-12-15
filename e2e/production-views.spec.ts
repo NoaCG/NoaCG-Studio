@@ -107,6 +107,8 @@ test('Host… opens the Host tab; once opened Host joins the switcher, and a not
 
   // The note: up to 200 characters counts, one more is refused, and Send stays off for it.
   const input = host.getByTestId('host-note-input');
+  await input.fill('Wrap up');
+  await expect(host.getByTestId('host-note-send')).toBeDisabled();
   await input.fill('x'.repeat(200));
   await expect(host.getByTestId('host-note-count')).toHaveText('200 / 200');
   await input.fill('x'.repeat(201));

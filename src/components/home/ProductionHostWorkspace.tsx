@@ -71,7 +71,9 @@ export default function ProductionHostWorkspace({
   };
 
   return (
-    <section className="pd-live pd-host" data-testid="production-host">
+    // `pd-data`: the sub-page frame Data has (the whole width, its own scroll and padding).
+    <section className="pd-data pd-host" data-testid="production-host">
+      <div className="pd-live">
       <div className="pd-live-head">
         <h2>Host</h2>
         <p className="hint">The presenter link shows your note and each message and quiz item while it is on air, with the quiz answer.</p>
@@ -156,6 +158,7 @@ export default function ProductionHostWorkspace({
           <iframe title="Host page preview" src={presenterPageUrl(show.presenterSlug)} data-testid="host-preview" />
         </div>
       )}
+      </div>
     </section>
   );
 }
