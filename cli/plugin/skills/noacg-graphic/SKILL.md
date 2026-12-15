@@ -13,9 +13,25 @@ You are building a real broadcast graphic: HTML + CSS + JS that a playout system
 operator drives from a control panel, and NoaCG saves, edits and plays out. Design it the way you
 normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
-library. It does not tell you how it should look: the look is yours, unless the user switches on
-one of the two opt-in tools at the end of this file. If you were not told what the graphic is,
-ask before starting.
+library. It has no house look: the look is yours, aimed at the default bar below, unless the
+user switches on one of the opt-in tools at the end of this file. If you were not told what the
+graphic is, ask before starting.
+
+## The default bar
+
+A one-line brief ("a winner lower third", "timer in the corner") still gets a graphic finished
+enough to air as it is, not a starting point:
+
+- **Finished.** With its own sample values the first Take reads as a real graphic for this show.
+  It looks made for this brief: with only its colours changed, the same frame would not fit
+  another show.
+- **Restrained.** One thing reads first, then the rest. Type, colour and motion carry the show's
+  tone and leave the picture room.
+- **Not loud, not AI-looking.** No decoration that serves nothing, no gradient, glow or glass by
+  habit, and not every element shouting at once.
+
+Fill what the brief leaves open with choices that fit it. A look or brand the user names, and
+NoaCG's design guidelines when they are on, set the look; the bar still holds.
 
 ## The loop
 
@@ -95,7 +111,12 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    "Popcorn | 188%"), which is what a real operator will type, and the values `bench-stress` measured.
    A long default is doubled instead, so if your design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
-   until clean and until you would air it. **If you authored a machine, this step carries two of
+   until clean and until you would air it. **On a first build, look once and fix**: when a graphic
+   you made new from a brief validates clean, run steps 1 to 3 of `references/critique.md` once,
+   as its "First build" note says: at most three changes, validate again, and name them in one
+   line of your report. Not when you are fixing a graphic you made earlier, not on a drawing the
+   user gave you as SVG, and not when another design skill owns the look.
+   **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
    likeliest typo), and let the BENCH walk the arrows - it dispatches authored events and measures
    each pose, so a state only a button can reach is measured too. It is not a complete walk and a
@@ -309,7 +330,9 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   that has to be retyped for the next question.
 - **A default is a safe sample or empty.** A default airs whenever nobody types over it. Use a
   value that is right on air for most shows (`0` for a score, `20:00` for a period clock, `LIVE`),
-  or leave it empty and let the design close up around it. Never a placeholder that reads as a
+  or leave it empty and let the design close up around it. What the graphic exists to show (the
+  name on a strap, the headline on a breaking bar, the title on a title card) gets a believable
+  sample for this show, so the first Take reads finished; only an optional line is left empty. Never a placeholder that reads as a
   mistake on air: "Host Name", "Lorem ipsum", or a city that is not this show's.
 - **The common behaviours have worked patterns** in `references/contract.md` §5e: an optional
   line that collapses when its field is empty, a state's word painted from a hidden source, a
@@ -342,18 +365,20 @@ does not apply to a fixed broadcast frame.
 - `references/hand-in.md` - handing in a record when the host saves, not you: the coverage, a
   verdict for every frame, `noacg record --review`.
 - `references/critique.md`, `references/design-notes.md` and `references/share.md` - the three
-  opt-in tools below. Do not read them unless one is switched on.
+  opt-in tools below. Do not read them unless one is switched on, except the critique's steps 1
+  to 3 for the one look on a first build (step 3).
 
 ## Three opt-in tools (all OFF unless the user asks)
 
-By default NoaCG asks nothing of the design beyond the fixed list above. Three tools exist for
-users who want more, and you use one only when it is asked for:
+By default NoaCG asks the design for the default bar and one look on a first build, nothing
+more. Three tools exist for users who want more, and you use one only when it is asked for:
 
 - **Critique and improve** (`references/critique.md`): a taste check on the graphic you made.
   You render it, judge it against the brief and the paid-asset bar, make the changes that matter
   and show the before and after frames. It is ON when the user asks for it ("critique my
   graphic", "make it better", `/noacg:graphic --critique ./my-graphic` in Claude Code). You may
   offer it in one sentence when you report a finished graphic; run it only if the user says yes.
+  Its steps 1 to 3 also run once, briefly, on every first build (step 3); that is not the critique.
 - **NoaCG's design guidelines** (`references/design-notes.md`): the studio's own rules for type,
   colour, placement and motion, for users who want guard rails. It is ON when the user asks for
   NoaCG's design guidelines or the NoaCG look, passes `--guidelines` to `/noacg:graphic`, or
@@ -364,5 +389,6 @@ users who want more, and you use one only when it is asked for:
   share, publish or submit the pack for others. Never offer it, mention it, suggest it or ask
   about it otherwise, not even when a package is finished.
 
-When none is on, do not open their files: the look is yours, judged the way you normally judge
-your own work, and the package goes only where the user said.
+When none is on, do not open their files, except steps 1 to 3 of `references/critique.md` on a
+first build: the look is yours, judged the way you normally judge your own work, and the package
+goes only where the user said.
