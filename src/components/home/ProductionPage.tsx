@@ -653,16 +653,17 @@ function usePacedPart<T, S>(part: StorePart<T>, select: (value: T) => S): S {
  * State whose writers often answer "unchanged" - a monitor's once-a-second report. An updater that
  * returns its previous value still makes React call the page before bailing out whenever the fiber
  * holds a finished update's lane, so a report that changed nothing rendered the whole page (#3660).
- * This judges each update against the last value set and enqueues only a real change.
+ * This judges each update against the last value set and enqueues only a real change: by identity,
+ * so an updater still answers `prev` for "unchanged". For data values only, never a function.
  */
 function useQuietState<T>(initial: T): [T, (next: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState(initial);
   const latest = useRef(value);
   const set = useCallback((next: T | ((prev: T) => T)) => {
-    const value = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
-    if (Object.is(value, latest.current)) return;
-    latest.current = value;
-    setValue(value);
+    const resolved = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
+    if (Object.is(resolved, latest.current)) return;
+    latest.current = resolved;
+    setValue(resolved);
   }, []);
   return [value, set];
 }
