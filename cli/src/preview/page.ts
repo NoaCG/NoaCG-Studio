@@ -65,6 +65,9 @@ export interface TuneState {
   /** `note` says why a value has no control, when the reason is not its kind. */
   vars: Array<{ name: string; value: string; label: string; control: TuneControl; note?: string }>;
   speed: { value: number; min: number; max: number; step: number } | null;
+  /** Where the graphic sits: one entry per axis its root rule places it on (./tune.ts readPlacement).
+   *  The declaration is `${prop}: ${prefix}${value}${suffix}` in the rule for `selector`. */
+  place: Array<{ axis: 'x' | 'y'; prop: string; from: 'edge' | 'centre'; selector: string; value: number; prefix: string; suffix: string; min: number; max: number; step: number }>;
   /** How many changes Undo can still step back through. */
   undo: number;
 }
@@ -93,7 +96,7 @@ function previewClient(config: ClientConfig): void {
 
   /** To the graphic's frame (./frame.ts): a value ahead of the file while a control is held, the
    *  size the frame is shown at, the selection to draw. */
-  const toGraphic = (message: { vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null; acted?: boolean }) => {
+  const toGraphic = (message: { vars?: Record<string, string>; place?: Array<{ selector: string; prop: string; value: string }>; speed?: number; scale?: number; select?: string | null; acted?: boolean }) => {
     // Not before the frame has said it is there: until then it holds an empty document of this
     // page's own origin, and the browser logs a refusal for every message meant for the graphic.
     if (framed) graphic.contentWindow?.postMessage({ noacgPreview: 1, ...message }, config.contentOrigin);
@@ -258,9 +261,16 @@ function previewClient(config: ClientConfig): void {
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
 
+  /** A position row says which way its number moves the graphic. */
+  const PLACE_LABEL: Record<string, string> = { left: 'From the left edge', right: 'From the right edge', top: 'From the top edge', bottom: 'From the bottom edge', x: 'Right of centre', y: 'Below the middle' };
   const render = (state: TuneState) => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    const made: Node[] = state.vars.map((v) => {
+    // Where the graphic sits comes first: the change a person reaches for most.
+    const made: Node[] = state.place.map((p) => {
+      const at = (n: number) => [{ selector: p.selector, prop: p.prop, value: `${p.prefix}${trim(n)}${p.suffix}` }];
+      return row(PLACE_LABEL[p.from === 'centre' ? p.axis : p.prop] ?? p.prop, p.prop, numberControl(`@${p.axis}`, p, 'px', (n) => toGraphic({ place: at(n) }), (n) => void send('/tune', { axis: p.axis, value: trim(n) })));
+    });
+    made.push(...state.vars.map((v) => {
       const name = `--${v.name}`;
       const label = v.label ? v.label[0].toUpperCase() + v.label.slice(1) : '';
       if (v.control.kind === 'color') return row(label, name, colorControl(v.name, v.control));
@@ -271,7 +281,7 @@ function previewClient(config: ClientConfig): void {
       }
       // Anything else is the agent's to change: shown, so the person can name it.
       return row(label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]));
-    });
+    }));
     if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic({ speed: n }), (n) => void send('/tune', { speed: n }))));
     if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
     rows.replaceChildren(...made);
@@ -288,7 +298,7 @@ function previewClient(config: ClientConfig): void {
     const state = (await res.json()) as TuneState;
     if (busy()) return void (behind = true);
     render(state);
-    if (push) toGraphic({ vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), ...(state.speed ? { speed: state.speed.value } : {}) });
+    if (push) toGraphic({ vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), place: state.place.map((p) => ({ selector: p.selector, prop: p.prop, value: `${p.prefix}${p.value}${p.suffix}` })), ...(state.speed ? { speed: state.speed.value } : {}) });
   };
   undo.addEventListener('click', () => void send('/tune/undo', {}));
   void refresh(false);
