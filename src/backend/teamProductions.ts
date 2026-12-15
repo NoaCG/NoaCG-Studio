@@ -20,7 +20,7 @@
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
 import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
-import { deleteShow, separateMergedScenes, type Show } from '../model/shows';
+import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
   applyServerTeamShows,
@@ -32,7 +32,7 @@ import {
 } from '../model/teamShows';
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
-import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
+import { canAuthorAccount, commitDurableWrites, isDurableStoreActive, libraryInUse } from '../model/durableStore';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
@@ -1087,10 +1087,36 @@ async function refreshOnce(): Promise<void> {
     members: membersAnswer.members,
     heads: shown,
   });
+  announcePresent(owner.userId, heads);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
 }
+
+/** PostgREST answers at most this many rows by default, so a read this long may be cut short. */
+const HEADS_READ_CAP = 1000;
+
+/**
+ * A complete read of the account's team productions, with its personal ones, is the one moment
+ * this browser knows EVERY production the account has. The audience plane sweeps what this
+ * account kept for productions it no longer has (audience/localAudience.ts, `followProductionsGone`).
+ * It announces nothing when it could be wrong: a read that may have been cut short, another
+ * library loaded, or the degraded storage fallback, whose copy of the library may be missing the
+ * productions IndexedDB holds.
+ */
+function announcePresent(account: string, heads: readonly TeamProductionHead[]): void {
+  if (typeof window === 'undefined' || heads.length >= HEADS_READ_CAP) return;
+  if (!isDurableStoreActive() || libraryInUse() !== account) return;
+  // Once an hour is plenty for a cleanup, and it parses the whole personal library.
+  const now = Date.now();
+  if (now - lastAnnounced < ANNOUNCE_EVERY_MS) return;
+  const personal = readablePersonalShowIds();
+  if (!personal) return;
+  lastAnnounced = now;
+  window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { present: { account, personal, team: heads.map((h) => h.id) } } }));
+}
+const ANNOUNCE_EVERY_MS = 60 * 60 * 1000;
+let lastAnnounced = -Infinity;
 
 function setSaving(id: string, value: 'pending' | 'failed' | null): void {
   const saving = { ...state.saving };
