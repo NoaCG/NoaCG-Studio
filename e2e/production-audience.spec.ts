@@ -747,6 +747,18 @@ test('a catalog quiz board takes a quiz by the same press, and its Continue call
   await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
   await page.getByTestId('verb-update').click();
   await expect(program.locator('.quiz-correct')).toContainText('Jupiter');
+
+  // Its results cleared, the answer leaves the cue, and Update takes the old verdict off air.
+  const quizRow = questionRow(audience, 'Largest planet?');
+  await quizRow.getByTestId('question-more').click();
+  await audience.getByTestId('question-clear').click();
+  await audience.getByTestId('question-clear').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('Cleared');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+  await expect(program.locator('.quiz-dim')).toHaveCount(0);
 });
 
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
