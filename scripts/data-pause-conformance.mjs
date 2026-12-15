@@ -6,8 +6,9 @@
 // server tick still air, and Resume sends exactly the final values once. So the cases are answered by
 // the real plpgsql bodies: 0100's self-check runs every case below on a throwaway production, from a
 // literal embedded in the migration, and scripts/data-pause.test.mjs fails the build unless that
-// literal still equals this table. A case added later is answered by a later migration that calls
-// the same bodies, as 0096 does for the merge-patch table.
+// literal still equals this table's first cases. A case added later is answered by a later
+// migration that runs the whole table on the bodies it replaces: 0152 (lists while paused, #3648),
+// whose literal must equal the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
 // (an operator press), `sheet` (the server tick), `owner` (the owner's Data view), `pause`, `resume`,
@@ -1173,6 +1174,349 @@ export const PAUSE_CONFORMANCE = [
     "rows": [],
     "data_after": {
       "api": {}
+    }
+  },
+  {
+    "name": "a press on one list row while paused keeps the API's value in another row",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 1
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 9
+            }
+          ]
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "operator",
+        "data": {
+          "f0": "5"
+        }
+      },
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f2": "9"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 5
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "the owner's edit of one list row while paused keeps a held /update for another row",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f2": "x"
+        }
+      },
+      {
+        "op": "owner",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "operator",
+        "data": {
+          "f0": "5"
+        }
+      },
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f2": "x"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 5
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "a list the API removed while paused stays removed after a press on one of its rows",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": null
+        }
+      },
+      {
+        "op": "sheet",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "sheet",
+        "data": {
+          "f0": "5"
+        }
+      }
+    ],
+    "data_after": {}
+  },
+  {
+    "name": "a list bound as one field is written whole while paused, never mixed with the API's",
+    "bindings": {
+      "Tick": {
+        "f0": "lines"
+      }
+    },
+    "data": {
+      "lines": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "lines": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "lines": [
+            "a",
+            "B",
+            "c"
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Tick",
+        "src": "operator",
+        "data": {
+          "f0": "a\nB\nc"
+        }
+      }
+    ],
+    "data_after": {
+      "lines": [
+        "a",
+        "B",
+        "c"
+      ]
+    }
+  },
+  {
+    "name": "a press that takes a key out of a list row supersedes a held /update for it",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.pit"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1,
+          "pit": "OUT"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f0": "IN"
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 1
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 1
+        }
+      ]
     }
   }
 ];
