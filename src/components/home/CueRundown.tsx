@@ -14,6 +14,7 @@ import {
 } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
+import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
@@ -141,6 +142,9 @@ interface Aim {
  */
 export default function CueRundown({
   pinnedGraphics,
+  liveGraphics,
+  pinnedItems,
+  onPinItem,
   onPin,
   candidateValues,
   typedSummaryOf,
@@ -307,6 +311,11 @@ export default function CueRundown({
   /** The graphics whose live controls stay on screen (pinned live controls), and the one write
    *  that pins or unpins a graphic, shared with the block head's pin. */
   pinnedGraphics: readonly string[];
+  /** The pool graphics that have live controls (⚡ actions or ± numbers): only these offer "Pin live controls". */
+  liveGraphics: ReadonlySet<string>;
+  /** The pin strip's cues and folders (show-control-surfaces AC-1, AC-2), and the press that pins or unpins one. */
+  pinnedItems: readonly PinnedItem[];
+  onPinItem: (item: PinnedItem, pinned: boolean) => void;
   onPin: (graphic: string, pinned: boolean) => void;
   playoutItemFor: (cue: ShowCue) => PlayoutItem | null;
   /** Where a Play-through folder plays, `2-10`. */
@@ -944,6 +953,16 @@ export default function CueRundown({
                   setMenuRowId(null);
                   void removeFolder(folder.id);
                 }}
+                pin={(() => {
+                  const pinned = pinnedItems.some((p) => p.kind === 'folder' && p.id === folder.id);
+                  return {
+                    pinned,
+                    toggle: () => {
+                      setMenuRowId(null);
+                      onPinItem({ kind: 'folder', id: folder.id }, !pinned);
+                    },
+                  };
+                })()}
                 scene={
                   obsScenes
                     ? {
@@ -1331,10 +1350,21 @@ export default function CueRundown({
                   testid="cue-actions-menu"
                 >
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
+                  {/* The PIN STRIP (show-control-surfaces AC-1): this cue as a chip with its own Play and Out. */}
+                  {(() => {
+                    const cuePinned = pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
+                    return (
+                      <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPinItem({ kind: 'cue', id: cue.id }, !cuePinned); }}>
+                        {cuePinned ? 'Unpin cue' : 'Pin cue'}
+                      </button>
+                    );
+                  })()}
                   {(() => {
                     // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
+                    // Offered only for a graphic that has live controls: a pin of one with none draws
+                    // nothing. An already pinned one can still be unpinned.
                     const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-                    if (!graphic) return null;
+                    if (!graphic || (!liveGraphics.has(graphic) && !pinnedGraphics.includes(graphic))) return null;
                     const isPinned = pinnedGraphics.includes(graphic);
                     return (
                       <button role="menuitem" data-testid="cue-pin-live" onClick={() => { setMenuRowId(null); onPin(graphic, !isPinned); }}>

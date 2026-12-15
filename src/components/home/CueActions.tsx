@@ -164,8 +164,9 @@ export default function CueActions({
   editingIsLive: boolean;
   bumpLive: (fieldKey: string, delta: number) => Promise<unknown>;
   pin?: BlockPin;
-  /** In the LIVE stack: the graphic's name and the cue live on its layer. */
-  heading?: { graphic: string; cue: string | null };
+  /** In the LIVE stack: the graphic's name and the cue live on its layer, and for a pinned block its
+   *  own Out (show-control-surfaces AC-3): enabled while the graphic is live, taking that graphic off. */
+  heading?: { graphic: string; cue: string | null; out?: { live: boolean; press: () => void } };
 }) {
   const pinToggle = pin && (
     <button
@@ -181,11 +182,27 @@ export default function CueActions({
       <IconPin size={14} />
     </button>
   );
+  const blockOut = heading?.out && (
+    <button
+      type="button"
+      className="pd-live-out"
+      disabled={!heading.out.live}
+      title={heading.out.live ? `Take ${heading.graphic} off air` : `${heading.graphic} is not on air`}
+      onClick={heading.out.press}
+      data-testid="live-block-out"
+      data-sends-first
+    >
+      Out
+    </button>
+  );
   const named = heading && (
-    <span className="pd-live-name" data-testid="live-block-name">
-      {heading.graphic}
-      {heading.cue && heading.cue !== heading.graphic && <span className="pd-live-cue"> · {heading.cue}</span>}
-    </span>
+    <>
+      <span className="pd-live-name" data-testid="live-block-name">
+        {heading.graphic}
+        {heading.cue && heading.cue !== heading.graphic && <span className="pd-live-cue"> · {heading.cue}</span>}
+      </span>
+      {blockOut}
+    </>
   );
   return (
     <>
