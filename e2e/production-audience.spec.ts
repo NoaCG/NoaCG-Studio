@@ -697,6 +697,50 @@ test('a quiz keeps its answer off phones and cues until Reveal, then marks it on
   await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': '', Correct: '' });
 });
 
+test('a catalog quiz board takes a quiz by the same press, and its Continue calls no answer before Reveal (audience-question-types AC-4)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Sport Triple"]');
+  await audience.getByTestId('question-add').click();
+  await audience.getByTestId('question-type-quiz').click();
+  await audience.getByTestId('question-text').fill('Largest planet?');
+  await fillOptions(audience, ['Mars', 'Jupiter', 'Saturn']);
+  await audience.getByTestId('question-correct').selectOption('1');
+  // The answer follows its words: a row removed above it never moves it.
+  await audience.getByTestId('question-save').click();
+  await goLive(audience, 'Largest planet?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await stopLive(audience, 'Largest planet?');
+
+  // Three options: the three-answer boards are offered, and a four-answer one is not.
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.filter({ hasText: 'Sport Triple' })).toHaveCount(1);
+  await expect(boards.filter({ hasText: 'Arena Quiz' })).toHaveCount(0);
+  await boards.filter({ hasText: 'Sport Triple' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+
+  // Taken and continued to its reveal step before the operator's Reveal: no row is called correct.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('Jupiter');
+  await page.getByTestId('verb-next').click();
+  await page.waitForTimeout(800);
+  await expect(program.locator('.quiz-correct')).toHaveCount(0);
+
+  // Revealed, then sent and continued again: Jupiter is the answer on air.
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-take').click();
+  await page.getByTestId('verb-next').click();
+  await expect(program.locator('.quiz-correct')).toContainText('Jupiter');
+});
+
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
   // The graphic's Language choice writes its document's <html lang> and nothing else, and the
   // staged count line reads that (control/voteCountWords.ts). Left alone, a graphic says English.

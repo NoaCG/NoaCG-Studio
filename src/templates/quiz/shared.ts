@@ -594,7 +594,9 @@ ${variable ? `  applyAnswerCount();              // the rows this question uses,
 // winner a small spring pop.
 function revealAnswer() {
   var letter = document.getElementById('${id.correct}').textContent.trim().toUpperCase();
-  var index = '${letters}'.indexOf(letter);        // A -> row 0, B -> row 1, …
+  // An empty key is no letter (see quizRow): a quiz staged from the Interaction page carries none
+  // until the operator's Reveal, and indexOf('') would call row A correct.
+  var index = letter ? '${letters}'.indexOf(letter) : -1;  // A -> row 0, B -> row 1, …
   var options = document.querySelectorAll('.quiz-option');
   if (index === -1 || !options[index]) return;  // unknown letter — do nothing
 ${variable ? `  if (options[index].classList.contains('quiz-option-off')) return;  // a row this question does not use
