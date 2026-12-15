@@ -356,10 +356,12 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       else if (align.h === 'end') insetX = (align.anchor != null ? align.anchor : own.x + own.width) - b.left - W;
       else insetX = b.right - (align.anchor != null ? align.anchor : own.x) - W;
       const band = align.band || { top: b.top, bottom: b.bottom, cy: b.cy };
-      if (align.v === 'middle') {
+      // A block held under another line of its stack grows downward, as a top one does (#3641).
+      const v = room.held ? 'top' : align.v;
+      if (v === 'middle') {
         const mid = align.boxCy != null ? align.boxCy : band.cy;
         insetY = Math.min(mid - band.top, band.bottom - mid) - room.height / 2;
-      } else if (align.v === 'bottom') insetY = room.top + own.height - room.height - band.top;
+      } else if (v === 'bottom') insetY = room.top + own.height - room.height - band.top;
       else insetY = band.bottom - (room.top + room.height);
       insetX = Math.max(0, insetX);
       insetY = Math.max(0, insetY);
