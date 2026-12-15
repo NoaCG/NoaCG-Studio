@@ -414,6 +414,13 @@ along its own length from the end that shows on the left, or at the bottom; mirr
 end, it still grows from its own start. The timer bar, the goal meter's bar and its segments follow the same
 rule. Everything else in the table is either written into or switched on and off.
 
+**A ring is the other way to show the shares.** Draw one circle and name it `Ring`: filled, it is
+a pie; with no fill and a stroke, a donut. NoaCG paints each option's share into it as one arc, in
+option order, clockwise from the top, in the colour of that option's `Bar`; an option with no bar
+gets a shade of the ring's own colour. The size, place and thickness are the ones you drew, and
+with no votes yet the ring shows exactly as drawn. Draw it as a circle or an ellipse, not as a
+filled shape with a hole: a donut has to be a stroke for its thickness to be read.
+
 **A layer the vote writes stops being a field the operator types into**, and the Fields step says
 which. Two writers on one layer is a graphic whose operator watches their own typing be
 overwritten.

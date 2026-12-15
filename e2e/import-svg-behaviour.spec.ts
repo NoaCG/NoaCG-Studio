@@ -1137,6 +1137,15 @@ test('an alert takes itself off air after its hold', async ({ page }) => {
   await expect(air.locator('.imported-design')).toHaveCSS('opacity', '0', { timeout: 20_000 });
 });
 
+test('imported vote board: a circle named Ring is proposed as the ring the shares are painted into', async ({ page }) => {
+  // Issue #2344, option B: one drawn circle, named `Ring`, arrives picked, beside the bars whose
+  // colours its arcs take. The painting itself is scripts/vote-board-ring.test.mjs.
+  await openImportDoor(page, fileURLToPath(new URL('./fixtures/vote-ring.svg', import.meta.url)));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await expect(page.getByTestId('map-svg-poll-ring').locator('option:checked')).toHaveText('Ring');
+  await expect(page.getByTestId('map-svg-poll-bar-0').locator('option:checked')).toHaveText('Bar 1');
+});
+
 test('imported vote board: a real audience round moves the bars the designer drew', async ({ page }) => {
   // THE JOIN (docs/GRAPHIC_BEHAVIOUR_PLAN.md §12). Every piece under this shipped separately —
   // the audience plane counts votes (Phase 6), the catalog has a live-vote arc, the importer
@@ -1163,6 +1172,8 @@ test('imported vote board: a real audience round moves the bars the designer dre
   }
   await expect(page.getByTestId('map-svg-poll-badge').locator('option:checked')).toHaveText('Vote badge');
   await expect(page.getByTestId('map-svg-poll-total').locator('option:checked')).toHaveText('Total votes');
+  // This board draws no ring, so its Ring picker stays empty (#2344).
+  await expect(page.getByTestId('map-svg-poll-ring')).toHaveValue('');
 
   // A LAYER THE VOTE DRIVES STOPS BEING A FIELD, and the step says so ON THE ROW rather than
   // letting the reader discover a field missing from the control page. Two writers on one node is
