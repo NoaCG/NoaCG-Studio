@@ -152,9 +152,12 @@ test('a cue\'s colour: the graphic\'s for all its cues, the cue\'s own over it, 
   const routeTone = await tone(1);
   await rows.nth(0).getByTestId('cue-menu').click();
   const menu = page.getByTestId('cue-actions-menu');
-  // Beside the graphic's pin, and named for it.
+  // With the graphic's own items, right after the cue's, and named for it. A lower third has no live
+  // controls, so its graphic offers no "Pin live controls" (show-control-surfaces AC-1) and its colour
+  // follows the cue's pin directly.
   const graphicColor = menu.getByTestId('graphic-color');
-  await expect(menu.getByTestId('cue-pin-live').locator('xpath=following-sibling::*[1]')).toHaveAttribute('data-testid', 'graphic-color');
+  await expect(menu.getByTestId('cue-pin-live')).toHaveCount(0);
+  await expect(menu.getByTestId('cue-pin').locator('xpath=following-sibling::*[1]')).toHaveAttribute('data-testid', 'graphic-color');
   const graphicName = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].name, id);
   await expect(graphicColor).toContainText(`Colour for all ${graphicName} cues`);
   await page.screenshot({ path: test.info().outputPath('cue-menu-colours.png') });

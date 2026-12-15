@@ -1,0 +1,79 @@
+// THE PIN STRIP'S CHIPS (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2, D3): what
+// each pinned cue or folder of a production draws, worked out from the pin list and the rundown as
+// it stands. Plain data in, plain data out, so scripts/pin-chips.test.mjs runs it in Node.
+//
+// A chip only POINTS. It carries no values of its own and presses the rundown's own paths (the page
+// wires them): a cue's Play is the cue shortcut's `trigger-cue`, a graphic cue's Out the Live dock's
+// bound Out, a folder's Play and Out its own take and out. This module decides which of those a
+// chip offers and when it is greyed, nothing else.
+
+import type { PinnedItem } from '../model/profile.ts';
+import type { ShowCue, ShowFolder } from '../model/shows';
+import { folderMode } from '../model/showFolders.ts';
+
+export interface PinChip {
+  kind: PinnedItem['kind'];
+  id: string;
+  /** The cue's or folder's current name; for a gone target, the reason in its place. */
+  name: string;
+  /** Something of it is on air now. */
+  live: boolean;
+  /** It offers Play: every cue, and a Play-through or All-together folder. */
+  play: boolean;
+  /** It offers Out: a graphic cue, and every folder. */
+  out: boolean;
+  /** Out has something to take off now, which is more than `live`: a folder whose OSC cues owe
+   *  their On Out messages is not on air (an OSC cue never is) and its Out still sends them. */
+  outReady: boolean;
+  /** Its target is gone: drawn greyed with this reason, and Play and Out send nothing (D3). */
+  gone: string | null;
+  /** Why Play would be refused now, said on the greyed Play; Out is never greyed by it. */
+  refused: string | null;
+}
+
+export interface PinChipInput {
+  cues: readonly ShowCue[];
+  folders: readonly ShowFolder[];
+  /** A graphic cue (not a server, OSC or HTTP cue): it has an Out of its own graphic. */
+  isGraphic: (cue: ShowCue) => boolean;
+  cueOnAir: (cue: ShowCue) => boolean;
+  folderOnAir: (folder: ShowFolder) => boolean;
+  /** The folder owes On Out messages for OSC cues its Take sent: its Out is what sends them. */
+  folderOwesOut: (folder: ShowFolder) => boolean;
+  /** Why a direct Take of the cue would not go now, or null. */
+  playRefusal: (cue: ShowCue) => string | null;
+  /** Why the folder's own Take would not go now, or null (asked only of a folder with Play). */
+  folderRefusal: (folder: ShowFolder) => string | null;
+}
+
+export const CUE_GONE = 'This cue was deleted';
+export const TAKE_STILL_OUT = 'Its Take is still being sent.';
+export const FOLDER_UP = 'On air. Out takes it off.';
+export const FOLDER_GONE = 'This folder was removed';
+
+export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinChip[] {
+  return pins.map((pin): PinChip => {
+    if (pin.kind === 'cue') {
+      const cue = input.cues.find((c) => c.id === pin.id);
+      if (!cue) return { ...pin, name: CUE_GONE, live: false, play: false, out: false, outReady: false, gone: CUE_GONE, refused: null };
+      const live = input.cueOnAir(cue);
+      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live, gone: null, refused: input.playRefusal(cue) };
+    }
+    const folder = input.folders.find((f) => f.id === pin.id);
+    if (!folder) return { ...pin, name: FOLDER_GONE, live: false, play: false, out: false, outReady: false, gone: FOLDER_GONE, refused: null };
+    // A One-by-one folder takes nothing by itself (its press steps), so its chip is Out only.
+    const play = folderMode(folder) !== 'manual';
+    const live = input.folderOnAir(folder);
+    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder), gone: null, refused: play ? input.folderRefusal(folder) : null };
+  });
+}
+
+/** Why a pinned folder's Play would not go now, as its own Take judges it (control/verbView.ts
+ *  `folderBlocked` and `folderCanTake`, for a held folder): while any of it is up or still being sent
+ *  it is refused, so a second press never sends the whole folder again; with no cues it has nothing
+ *  to take; then its Take's own refusal; and a folder with a server cue waits for NoaCG Bridge. */
+export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked: string | null; serverMembers: boolean; serverDown: boolean }): string | null {
+  if (f.up) return FOLDER_UP;
+  if (f.members === 0) return 'This folder has no cues yet.';
+  return f.takeBlocked ?? (f.serverMembers && f.serverDown ? 'NoaCG Bridge is not connected.' : null);
+}
