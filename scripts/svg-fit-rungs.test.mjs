@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, scripts/ladder-values.mjs
+// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, scripts/ladder-values.mjs
 //
 // THE FIT LADDER'S RUNGS AND THE STEP'S MIRROR OF THEM, ON EVERY CORPUS FILE, WITHOUT THE WIZARD.
 //
@@ -33,6 +33,10 @@
 //                 drawn size on one line, unreported, and moves nothing
 //   floors        type never goes below 30% of its drawn size, anything below 55% is reported, and
 //                 a squeeze never goes past 70% of the glyphs' own advance and is always reported
+//   overlap       no two bound lines paint over each other unless one of them is reported (#3652):
+//                 a block wraps only into room already drawn, so a long value never covers another
+//                 line on air with no warning. Two lines the designer drew overlapping are left out.
+//                 Asked on the corpus and on the jev-svg development designs
 //
 // Every rule must hold on at least MIN_FILES corpus files, so a corpus or a rule that stops
 // reaching the case it is about fails here rather than passing on nothing. Where the runtime
@@ -84,9 +88,12 @@ const MIRROR_FINDINGS = [
   // the runtime's circle the step reads the same room.
   'inkscape-text-on-path-bumper f1: box: the step and the runtime choose different boxes',
 ];
-const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors'];
+const RULES = ['room', 'neighbour', 'snap', 'margin', 'settle', 'fits', 'floors', 'overlap'];
 /** The corpus files on which the runtime breaks a rung today (D10), by rung. */
-const RUNG_FINDINGS = {};
+const RUNG_FINDINGS = {
+  // A panel growing sideways fills under a line drawn beside it (#3666).
+  overlap: ['ticker-strip-3840'],
+};
 
 const SPECS = [
   ['assets/svgImport.ts', 'NOACG_SVG'],
@@ -104,6 +111,20 @@ const corpus = readdirSync(CORPUS)
     refuses: JSON.parse(readFileSync(`${CORPUS}${f.replace(/\.svg$/, '.expect.json')}`, 'utf8')).expect?.accepted === false,
   }))
   .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+/** The jev-svg development designs (scripts/jev-svg-baseline.test.mjs), run for the overlap rung:
+ *  real exports with stacks, scores and credits the corpus does not draw. */
+const JEV = root('e2e/fixtures/jev-svg/');
+const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
+  .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
+/** The jev designs on which a rung asked of them breaks today, by rung. */
+const JEV_RUNG_FINDINGS = {
+  // lower-third-1: a panel growing sideways fills under a label drawn beside it (#3666).
+  // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
+  overlap: ['jev/lower-third-1', 'jev/credits-3'],
+};
+/** The rungs asked of the jev designs. */
+const JEV_RULES = ['overlap'];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
 // The token values are read from the files that declare them, and the page checks that every
@@ -535,6 +556,45 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       }
     }
   };
+  // OVERLAP: no two bound lines paint over each other unless one is reported. Each line's painted
+  // block is its own box mapped to the screen, a turned or tilted one as the quadrilateral it is
+  // (never its screen rectangle, which covers a triangle either side of a tilted line), so a block
+  // that wrapped is read whole; a pair drawn overlapping at rest is the design.
+  const quad = (el) => {
+    const b = el.getBBox();
+    const m = el.getScreenCTM();
+    return [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]]
+      .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  };
+  /** How deep two convex quadrilaterals overlap on the axis they overlap least on (0: apart). */
+  const depth = (p, q) => {
+    let least = Infinity;
+    for (const poly of [p, q]) for (let i = 0; i < 4; i++) {
+      const [x1, y1] = poly[i];
+      const [x2, y2] = poly[(i + 1) % 4];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (!(len > 0)) continue;
+      const n = [-(y2 - y1) / len, (x2 - x1) / len];
+      const proj = (pts) => pts.map(([x, y]) => x * n[0] + y * n[1]);
+      const a = proj(p);
+      const c = proj(q);
+      least = Math.min(least, Math.min(Math.max(...a), Math.max(...c)) - Math.max(Math.min(...a), Math.min(...c)));
+    }
+    return Math.max(0, least);
+  };
+  const laidOut = drawnNodes.filter((el) => restRects[el.id] && restRects[el.id].width > 0);
+  const restQuads = Object.fromEntries(laidOut.map((el) => [el.id, quad(el)]));
+  const overlaps = (key) => {
+    for (let i = 0; i < laidOut.length; i++) for (let j = i + 1; j < laidOut.length; j++) {
+      const a = laidOut[i];
+      const b = laidOut[j];
+      if (depth(restQuads[a.id], restQuads[b.id]) > 1) continue;
+      exercised.overlap = true;
+      if (w.svgFitOver[a.id] || w.svgFitOver[b.id] || !w.svgFitLaidOut(a) || !w.svgFitLaidOut(b)) continue;
+      const d = depth(quad(a), quad(b));
+      if (d > 1) say('overlap', `${key}: ${a.id} and ${b.id} paint over each other (${r2(d)} px deep), neither reported`);
+    }
+  };
   const values = Object.entries(ladder);
   for (const [key, value] of values) {
     // Does the value fit the room at the drawn size, as one line? And would it cross a neighbour?
@@ -601,6 +661,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
     }
 
     sideways(key, drawnNodes, reaching);
+    overlaps(key);
 
     // SNAP: a centred line stays on its box's middle, sideways and down.
     for (const el of drawnNodes) {
@@ -692,7 +753,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
     const reaching = { [el.id]: reachesPen(el, atDrawnSize(el, value).width) };
     el.textContent = value;
     w.fitSvgText();
-    sideways(`just past (${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}...` : value)})`, [el], reaching);
+    const justPast = `just past (${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}...` : value)})`;
+    sideways(justPast, [el], reaching);
+    overlaps(justPast);
   }
 
   // Back to the drawn values: the artwork comes back to the design (svgLayoutRest).
@@ -733,6 +796,7 @@ const UNTICKED_RUNS = [
   { file: 'ticker-strip-3840', untick: [2] },
 ];
 const declaredRaws = {};
+const jevRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -748,6 +812,10 @@ const raws = await withBundledPage(SPECS, async (page) => {
   const out = {};
   for (const file of corpus) {
     out[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of jev) {
+    jevRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
@@ -866,6 +934,18 @@ for (const rule of RULES) {
     console.log(`[svg-fit-rungs] ${rule}: holds on ${holds} of the ${reached.length} files it reaches${reach}${said.length ? `; broken:\n  ${said.join('\n  ')}` : ''}`);
     assert.deepEqual(brokenOn, RUNG_FINDINGS[rule] ?? [], `the files the "${rule}" rung breaks on are not the recorded ones:\n  ${said.join('\n  ')}`);
     assert.ok(holds >= MIN_FILES, `the "${rule}" rung holds on only ${holds} corpus files`);
+  });
+}
+
+for (const rule of JEV_RULES) {
+  test(`rung "${rule}" holds on every jev-svg design but its recorded findings`, () => {
+    const built = jev.filter((f) => !jevRaws[f.name].refused);
+    const reached = built.filter((f) => jevRaws[f.name].exercised[rule]).map((f) => f.name);
+    const brokenOn = built.filter((f) => jevRaws[f.name].rules[rule].length).map((f) => f.name);
+    const said = built.flatMap((f) => jevRaws[f.name].rules[rule].map((s) => `${f.name}: ${s}`));
+    console.log(`[svg-fit-rungs] jev ${rule}: holds on ${reached.length - brokenOn.length} of the ${reached.length} designs it reaches${said.length ? `; broken:\n  ${said.join('\n  ')}` : ''}`);
+    assert.deepEqual(brokenOn, JEV_RUNG_FINDINGS[rule] ?? [], `the jev designs the "${rule}" rung breaks on are not the recorded ones:\n  ${said.join('\n  ')}`);
+    assert.ok(reached.length >= MIN_FILES, `the "${rule}" rung reaches only ${reached.length} jev designs`);
   });
 }
 
