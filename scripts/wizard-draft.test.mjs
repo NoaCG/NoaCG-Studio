@@ -362,7 +362,7 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
     for (const content of scripts) await page.addScriptTag({ content });
     const seen = await page.evaluate(() => {
       const { initialDraft, mergeDraft, buildDraftTemplate } = window.NOACG_DRAFT;
-      const { customFontStack, numericFontStack } = window.NOACG_FONTS;
+      const { customFontStack, numericFontStack, FONTS, fontStack } = window.NOACG_FONTS;
       const fontVars = (css) =>
         Object.fromEntries([...css.matchAll(/--(font-[\w-]+):\s*([^;]+);/g)].map(([, n, v]) => [n, v.trim()]));
       const pick = (variant) =>
@@ -381,6 +381,8 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
       const label = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, cssVarOverrides: { 'font-label': customFontStack(font) } }));
       const all = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, fontId: 'custom' }));
       const allPlusRole = buildDraftTemplate(variant, mergeDraft(picked, { customFont: font, fontId: 'custom', cssVarOverrides: { 'font-label': customFontStack(font) } }));
+      const other = FONTS.find((f) => !base.css.includes(`fonts/${f.file}`));
+      const bundledHeading = buildDraftTemplate(variant, mergeDraft(picked, { cssVarOverrides: { 'font-heading': fontStack(other) } }));
       const faces = (css) => css.split('url("fonts/role-face.woff2")').length - 1;
       const files = (t) => t.assets.filter((a) => a.path === font.asset.path).length;
       const firstFamily = (css) => /font-family:\s*"([^"]+)"/.exec(css)?.[1];
@@ -392,7 +394,8 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
         label: fontVars(label.css),
         faces: { heading: faces(heading.css), label: faces(label.css), all: faces(all.css), allPlusRole: faces(allPlusRole.css), base: faces(base.css) },
         files: { heading: files(heading), label: files(label), all: files(all), allPlusRole: files(allPlusRole), base: files(base) },
-        firstFamily: { base: firstFamily(base.css), heading: firstFamily(heading.css) },
+        firstFamily: { base: firstFamily(base.css), heading: firstFamily(heading.css), bundledHeading: firstFamily(bundledHeading.css) },
+        bundledShips: bundledHeading.css.includes(`fonts/${other.file}`),
       };
     });
     assert.ok(!seen.missing, 'no lower third has a label face of its own to tell the roles apart');
@@ -408,6 +411,8 @@ test('buildDraftTemplate: an imported font applied to one role changes that role
     assert.deepEqual(seen.faces, { heading: 1, label: 1, all: 1, allPlusRole: 1, base: 0 }, 'one @font-face wherever the face is used, never a second');
     assert.deepEqual(seen.files, { heading: 1, label: 1, all: 1, allPlusRole: 1, base: 0 }, 'and its file rides as one asset');
     assert.equal(seen.firstFamily.heading, seen.firstFamily.base, 'the design\'s own face still reads first, so a look saved from it keeps the main typeface');
+    assert.equal(seen.bundledShips, true, 'a bundled face on the heading ships too');
+    assert.equal(seen.firstFamily.bundledHeading, seen.firstFamily.base, 'and is added after the design\'s own face, for the same reason');
   } finally {
     await browser.close();
   }

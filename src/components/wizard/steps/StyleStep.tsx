@@ -236,35 +236,29 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
 
   /** Rename the imported font (updates the generated @font-face family). */
   const renameCustomFont = (family: string) => {
-    if (!draft.customFont) return;
-    if (typeof draft.customFont.asset.data === 'string') registerAppFont(family, draft.customFont.asset.data);
-    const renamed = { ...draft.customFont, family };
+    const old = draft.customFont;
+    if (!old) return;
+    if (typeof old.asset.data === 'string') registerAppFont(family, old.asset.data);
+    const renamed = { ...old, family };
     // A role pointed at the old name follows the rename, or it would point at no face at all.
     const cssVarOverrides = Object.fromEntries(
       Object.entries(draft.cssVarOverrides).map(([name, value]) => [
         name,
-        stackNamesFamily(value, draft.customFont!.family) ? customFontStack(renamed) : value,
+        stackNamesFamily(value, old.family) ? customFontStack(renamed) : value,
       ]),
     );
     onDraft({ customFont: renamed, cssVarOverrides });
   };
 
-  /** The roles other than `except` whose override points at the imported face. */
-  const rolesOnImported = (except?: string) =>
-    draft.customFont
-      ? Object.entries(draft.cssVarOverrides).filter(([name, value]) => name !== except && stackNamesFamily(value, draft.customFont!.family))
-      : [];
   // ONE IMPORTED TYPEFACE PER GRAPHIC: the draft holds a single imported file, so a new one
   // replaces it wherever it is used. Import is offered only where that replaces nothing else:
   // for all text while no role uses the file, for a role while neither all text (a brand's own
   // font arrives that way) nor another role does. Elsewhere the picker still offers the file.
-  const importTakenBy =
-    draft.customFont &&
-    (fontRole === 'all'
-      ? rolesOnImported().length > 0
-      : draft.fontId === 'custom' || rolesOnImported(fontRole).length > 0)
-      ? draft.customFont.family
-      : null;
+  const imported = draft.customFont;
+  const roleUsesImported = (except?: string) =>
+    !!imported && Object.entries(draft.cssVarOverrides).some(([name, value]) => name !== except && stackNamesFamily(value, imported.family));
+  const importTaken = fontRole === 'all' ? roleUsesImported() : draft.fontId === 'custom' || roleUsesImported(fontRole);
+  const importTakenBy = imported && importTaken ? imported.family : null;
 
   // An import lands after an await (a file read, a Google fetch), so it is applied to the draft
   // and the role as they are THEN, never as they were when it started: a colour changed during
@@ -295,11 +289,13 @@ export default function StyleStep({ variant, draft, onDraft, builtCss, markWarni
       if (fontId === null) {
         clearOverride(fontRole);
       } else {
-        const stack = fontId ? FONTS.find(f => f.id === fontId)?.fallback || 'sans-serif' : '';
-        const fullStack = fontId === 'custom' && draft.customFont
-          ? customFontStack(draft.customFont)
-          : (fontId ? `"${FONTS.find(f => f.id === fontId)?.family}", ${stack}` : '');
-        overrideVar(fontRole, fullStack);
+        const bundled = FONTS.find((f) => f.id === fontId);
+        overrideVar(
+          fontRole,
+          fontId === 'custom' && draft.customFont
+            ? customFontStack(draft.customFont)
+            : `"${bundled?.family}", ${bundled?.fallback || 'sans-serif'}`,
+        );
       }
     }
   };
