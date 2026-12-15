@@ -33,6 +33,20 @@ saved to their account; finish with the validated package folders (step 5's no-a
 The account `login` and `whoami` name is the one the user approved in their browser; say it
 once, and do not compare it with any other address you know for them.
 
+**Read the profile.** Then run `noacg profile` once, in the terminal: what the account knows about how this user
+works, set by them in NoaCG. Use it for the whole session:
+- **Mode**: how to work with them (just do it, a few questions first, or an interview). A sentence
+  in the prompt ("just do it", "interview me") wins for this session.
+- **Brands**, also called styles (the two words mean the same): use the one the prompt names; with
+  none named, the default brand; with no default, none. When a name fits two brands, ask which,
+  as your one question. A brand's notes are its tone. The final report names the brand you used.
+- **Favourites**: "like the winner card" means a favourite. `noacg profile favourite "<name>" --out
+  <new folder>` copies it; adapt the copy and save it as a NEW graphic (never `--replace`).
+- When the user says to ignore their profile, in any words or language, do not run `noacg profile`
+  this session and use no mode, brand or favourite from it; say so in one line of the report.
+- A key that may not read the profile is told so: tell the user `noacg login` again allows it,
+  and carry on without it. Without an account there is no profile.
+
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:
 
@@ -259,7 +273,8 @@ renders, never f7…f26.
 ## The user's brand
 
 When the user gives a website, a logo, pictures, colours or fonts, the graphics carry THAT brand;
-never invent one they did not give.
+never invent one they did not give. A brand from their profile counts as given: its colours, font
+and logo, with its notes as the tone.
 
 - **Where to take it from**: the files they gave first, then their website: the colours and
   `font-family` in its stylesheet and its logo file (often an SVG in the header). Fetch them; a

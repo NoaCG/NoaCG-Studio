@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- `noacg profile` prints what your NoaCG account knows about how you work, for your agent to read
+  at the start of a session: the agent mode you chose in Settings (just do it, a few questions
+  first, or an interview), your brands with the notes you wrote for them, your default brand, and
+  the graphics you starred as favourites with their notes. `noacg profile favourite "<name>"`
+  copies a favourite into a new folder, so the agent can adapt it and save it as a new graphic;
+  the original stays as it is. Until now an agent started from nothing in every session. Reading
+  the profile needs its own line at `noacg login`: run `noacg login` again once to allow it.
+
 - The graphic skill now has recipes: short notes on what an operator needs from one kind of
   graphic, read only when the agent makes that kind. The first is the timer. A timer made from a
   short prompt now gets Start, Pause, Resume and Reset buttons and an Ends at field: type 19:30

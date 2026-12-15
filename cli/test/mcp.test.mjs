@@ -165,6 +165,7 @@ const TERMINAL_ONLY = {
   // which every MCP session pays whether or not it touches a font, and adding a font is a
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
+  profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
 test('every verb is a terminal command, and every terminal command is a verb or named terminal-only', async () => {
