@@ -170,8 +170,6 @@ export default function CreationWizard() {
   // Stable, as the steps hold them in effects and as functional updates (BrowseStep's chips).
   const onFilters = useCallback((update: SetStateAction<BrowseFilters>) => dispatch({ type: 'filters', update }), []);
   const onThread = useCallback((thread: AiThread | null) => dispatch({ type: 'ai', thread }), []);
-  // A brief typed signed out returns the wizard to Create with AI after the sign-in's reload.
-  useBriefResume(open && step === 0 && mode === 'template' && !contextProductionId, dispatch, { type: 'walk', mode: 'ai', step: 1 } as const);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the
@@ -358,6 +356,9 @@ export default function CreationWizard() {
     clearAcceptedAi: () => { acceptedAiGeneration.current = null; },
     setResumeAsk,
   });
+  // A brief typed signed out returns the wizard to Create with AI after the sign-in's reload, once
+  // the open above has put the walk on Entry (a decision before it would be reset by that open).
+  useBriefResume(!open || settled, open && step === 0 && mode === 'template' && !contextProductionId, dispatch, { type: 'walk', mode: 'ai', step: 1 } as const);
 
   useEffect(() => {
     if (open || !aiResult?.generationId || acceptedAiGeneration.current === aiResult.generationId) return;
