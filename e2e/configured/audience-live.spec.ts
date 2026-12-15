@@ -1,7 +1,7 @@
 // covers: src/audience/**, src/components/home/{ProductionAudienceWorkspace.tsx,useAudienceInbox.ts}
 // covers: src/components/home/InteractionQuestions.tsx, src/model/questions.ts
 // covers: supabase/migrations/0111_audience_questions.sql
-// covers: supabase/migrations/0150_host_page.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
+// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
 // covers: src/join/**, join.html, scripts/app-clean-url.mjs, src/control/joinLogo.ts
 // covers: supabase/migrations/0112_join_logos.sql
 // covers: supabase/migrations/0113_audience_chat_votes.sql
