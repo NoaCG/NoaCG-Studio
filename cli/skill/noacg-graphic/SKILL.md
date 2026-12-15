@@ -80,9 +80,11 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
    interpreter untouched (edit its DATA for different motion).
-   **With a person at the session, let them watch**: `noacg preview ./my-graphic` plays the
-   package on a local page they can press, tune with sliders and click to point at; start it
-   once the folder exists and follow `references/preview.md`.
+   **Offer the preview; start it only when asked.** `noacg preview ./my-graphic` plays the
+   package on a local page the user can press, tune with sliders and click to point at. When the
+   user asks to see it (in the request or at any later turn: "show me", "let me watch"), start
+   it once the folder exists and follow `references/preview.md`. Otherwise do not start it: end
+   your report with one line offering it.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
