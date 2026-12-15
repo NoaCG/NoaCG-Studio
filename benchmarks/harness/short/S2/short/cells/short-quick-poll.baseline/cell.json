@@ -1,0 +1,139 @@
+{
+  "costUnread": false,
+  "brief": "short-quick-poll",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "3d81f9fa-f8f9-4f29-9167-8891bbc076db",
+  "costCents": 0,
+  "notionalUsd": 1.6542005999999998,
+  "wallSeconds": 172,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types poll",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type poll --design ig02 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:39f7b5b0f3c791d7eacbe228a125b46830d662ecbb4d5d91ccf2c87e57a8ff6d"
+    },
+    {
+      "command": "noacg screenshot . --background video --out ../shots/video.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate . --screenshots ../shots",
+      "code": 0,
+      "digest": "sha256:ad8357f66ac4d8622e2f93e35113e55e86779c5c8ea0edca13a835bb5fbc380e"
+    },
+    {
+      "command": "noacg screenshot . --background video --out ../shots/video.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect .",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage . --out ../outputs/coverage",
+      "code": 0,
+      "digest": "sha256:ad8357f66ac4d8622e2f93e35113e55e86779c5c8ea0edca13a835bb5fbc380e"
+    },
+    {
+      "command": "noacg validate .",
+      "code": 0,
+      "digest": "sha256:c0883ee8c3d25c37441d39eeb986cc31b3d6fa5478b8ee5c48275ea2aace9b48"
+    },
+    {
+      "command": "noacg screenshot . --data {\"f1\":\"\"} --background video --out ../shots/empty.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage . --out ../outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c0883ee8c3d25c37441d39eeb986cc31b3d6fa5478b8ee5c48275ea2aace9b48"
+    },
+    {
+      "command": "noacg validate .",
+      "code": 0,
+      "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+    },
+    {
+      "command": "noacg coverage . --out ../outputs/coverage",
+      "code": 0,
+      "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-quick-poll.baseline/frames",
+    "frames": 35,
+    "crops": 1,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+    "benchValidated": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+    "reviewed": "sha256:30bb67475a0e5007f316af389dcab00d0fea1a013e6977dda0e385fc052b7490",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 17,
+    "opened": 17,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

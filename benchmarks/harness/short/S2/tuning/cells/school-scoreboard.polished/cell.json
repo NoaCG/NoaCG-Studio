@@ -1,0 +1,105 @@
+{
+  "costUnread": false,
+  "brief": "school-scoreboard",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "4bea6885-d407-45e7-abc9-0e3d65bde18d",
+  "costCents": 0,
+  "notionalUsd": 2.024092,
+  "wallSeconds": 293,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scoreboard",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scoreboard --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:45567fff4925dfa9a1c8b935728e22d764ce297a2c59d7fab3d4f40603396345"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:93cb3239d4eeedeea7319f28ba7186fe5f96b8952f9e4d94df088ac8060af3a5"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/school-scoreboard.polished/frames",
+    "frames": 84,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [
+      "goalA",
+      "goalB",
+      "clearFlag",
+      "final",
+      "reopen"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f",
+    "benchValidated": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f",
+    "reviewed": "sha256:9149fbbdc8798f450d92a5f21e58239f209a44b8c1ef86956bf55c0a21a0262f",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 35,
+    "opened": 35,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

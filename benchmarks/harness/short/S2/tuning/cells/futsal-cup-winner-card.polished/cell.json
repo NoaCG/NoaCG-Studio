@@ -1,0 +1,128 @@
+{
+  "costUnread": false,
+  "brief": "futsal-cup-winner-card",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "26e143e1-d879-4c87-b3e8-8cebf0b251ba",
+  "costCents": 0,
+  "notionalUsd": 1.660272,
+  "wallSeconds": 317,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types winner-card",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type winner-card --design wn01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:bf78cce5fdea74bef55092df9e8d1dfcd22e1db21cfd444230ec9de02941e422"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:562934e44d4add01bf1fd33ff32395aafb256ecf60a00b737c4a4b9e6a037273"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:562934e44d4add01bf1fd33ff32395aafb256ecf60a00b737c4a4b9e6a037273"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b67f900a8170678d96b2eb6e2c9c0682c3072066d50ae28a1d91b1296302a6e7"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:b67f900a8170678d96b2eb6e2c9c0682c3072066d50ae28a1d91b1296302a6e7"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/futsal-cup-winner-card.polished/frames",
+    "frames": 40,
+    "crops": 6,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 6,
+    "buttons": [
+      "celebrate",
+      "settle"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3",
+    "benchValidated": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3",
+    "reviewed": "sha256:eb14380846da1fac64c6c235dcbcb688ee89219c691aeff1a8651cf1cbf3e2a3",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 17,
+    "opened": 12,
+    "unopened": [
+      "off.jpg",
+      "sample-light.jpg",
+      "long-light.jpg",
+      "empty-light.jpg",
+      "event-settle-10000ms.jpg"
+    ],
+    "all": false,
+    "fixed": 2
+  }
+}

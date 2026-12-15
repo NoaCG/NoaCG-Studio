@@ -1,0 +1,277 @@
+{
+  "set": "tuning",
+  "newStage": "polished",
+  "oldStage": "control",
+  "briefs": 15,
+  "judged": 14,
+  "won": {
+    "polished": 2,
+    "control": 8,
+    "tie": 4
+  },
+  "complete": false,
+  "notPaired": [
+    "live-vote"
+  ],
+  "wonByDefault": [
+    "choir-final-audience-vote (control)"
+  ],
+  "newBasicMistakes": null,
+  "validatorOrMissing": {
+    "polished": [],
+    "control": []
+  },
+  "pairNotAirable": {
+    "polished": [
+      "youth-summit-event-bug",
+      "futsal-cup-winner-card"
+    ],
+    "control": [
+      "basketball-club-scorebug",
+      "pub-darts-duel"
+    ]
+  },
+  "rows": [
+    {
+      "brief": "news-lower-third",
+      "winner": "tie",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "school-scoreboard",
+      "winner": "tie",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "lecture-countdown",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "live-vote",
+      "winner": null,
+      "polished": {
+        "outcome": "failed",
+        "validatorErrors": null,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "failed",
+        "validatorErrors": null,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "debate-clock",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "market-reporter-lower-third",
+      "winner": "tie",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "basketball-club-scorebug",
+      "winner": "polished",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "pub-darts-duel",
+      "winner": "polished",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 1
+      }
+    },
+    {
+      "brief": "brass-band-sponsor-strip",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "youth-summit-event-bug",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 2
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "choir-final-audience-vote",
+      "winner": "control",
+      "byDefault": true,
+      "polished": {
+        "outcome": "failed",
+        "validatorErrors": null,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "campus-news-ticker",
+      "winner": "tie",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "christmas-mass-holding",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "futsal-cup-winner-card",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 2
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    },
+    {
+      "brief": "cross-country-race-clock",
+      "winner": "control",
+      "polished": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      },
+      "control": {
+        "outcome": "delivered",
+        "validatorErrors": 0,
+        "missing": [],
+        "notAirableReadings": 0
+      }
+    }
+  ]
+}
