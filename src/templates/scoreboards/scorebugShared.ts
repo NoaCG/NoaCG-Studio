@@ -331,7 +331,7 @@ export function spotlightHolderHtml(id: string, value = '1'): string {
  * class is what a visual reset does not touch, so a board recovered mid-show would otherwise
  * come back spotlit while its machine says level (the paintMatchState recovery rule).
  */
-export function podiumRuntimeJs(): string {
+export function podiumRuntimeJs(opts: { pairRows?: boolean } = {}): string {
   return `// ── Podium runtime: empty-podium collapse + the spotlight state's painter. ──
 
 // rebuildScoreboard(): called by update() after every data write, and at load.
@@ -344,7 +344,7 @@ function rebuildScoreboard() {
     var empty = String(name.textContent || '').trim() === '';
     podium.classList.toggle('scoreboard-podium-empty', empty);
   }
-  paintSpotlight();
+${opts.pairRows ? '  pairPodiumRows();\n' : ''}  paintSpotlight();
 }
 
 // spotlitPodium(): the podium the index field names, held to the podiums that have a name - the
@@ -392,5 +392,75 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', rebuildScoreboard);
 } else {
   rebuildScoreboard();
-}`;
+}${opts.pairRows ? `\n\n${PAIR_ROWS_JS}` : ''}`;
 }
+
+/**
+ * Two rows of podiums, for a board whose four columns share one fixed stage (sb22, #3108).
+ *
+ * Four long names at the type floor can need more width than one row of columns has, and the
+ * stage does not widen. Rather than break a name inside a word, the columns go two by two. The
+ * real layout decides: fit the board on one row, and only if a name still splits a word there
+ * does it pair. Every other board's runtime is unchanged.
+ */
+const PAIR_ROWS_JS = `// ── Two rows of podiums when four names cannot keep their words whole on one (#3108). ──
+// The stage holds the board's width, so four long names can need more than one row of columns
+// has even at the type floor. A name broken inside a word looks like a fault on air; two rows
+// of two do not. Decided on the real layout: the stage fit sizes the board on one row first,
+// and only a word that still splits sends the columns two by two.
+function podiumWordSplit(el) {
+  var text = el.firstChild;
+  if (!text || text.nodeType !== 3 || !document.createRange) return false;
+  var range = document.createRange();
+  var words = /[^\\s\\-\\u2010-\\u2015\\/]+[-\\u2010-\\u2015\\/]?/g;
+  var m;
+  while ((m = words.exec(text.data))) {
+    range.setStart(text, m.index);
+    range.setEnd(text, m.index + m[0].length);
+    var rects = range.getClientRects();
+    var top = null;
+    for (var i = 0; i < rects.length; i++) {
+      if (!rects[i].width) continue;
+      if (top !== null && Math.abs(rects[i].top - top) > rects[i].height / 2) return true;
+      top = rects[i].top;
+    }
+  }
+  return false;
+}
+
+function pairPodiumRows() {
+  var row = document.querySelector('.scoreboard-podiums');
+  // The stage fit's runtime is in this same script; until it has run its own set-up there is
+  // nothing to measure against (a preview that parsed the DOM before this script finished).
+  if (!row || typeof fitStagedText !== 'function' || !window.__noacgStageFitBoxes) return;
+  var shown = [];
+  for (var i = 1; i <= 4; i += 1) {
+    var podium = document.querySelector('.scoreboard-podium-' + i);
+    if (!podium) continue;
+    podium.classList.remove('scoreboard-podium-lone');
+    if (!podium.classList.contains('scoreboard-podium-empty')) shown.push(podium);
+  }
+  var wasPaired = row.classList.contains('scoreboard-podiums-paired');
+  row.classList.remove('scoreboard-podiums-paired');
+  if (shown.length < 3) {                      // two columns already are two by two
+    if (wasPaired) fitStagedText();
+    return;
+  }
+  fitStagedText();                             // the board as one row, at the size the fit gives it
+  var split = false;
+  for (var j = 0; j < shown.length && !split; j += 1) {
+    var name = shown[j].querySelector('.scoreboard-team');
+    if (name && podiumWordSplit(name)) split = true;
+  }
+  if (!split) return;
+  row.classList.add('scoreboard-podiums-paired');
+  // An odd last column sits centred under the pair above it.
+  if (shown.length % 2) shown[shown.length - 1].classList.add('scoreboard-podium-lone');
+  fitStagedText();
+}
+
+// The design's face changes every word's width. The stage fit measures again once it is in,
+// so decide again after that, on the face the board is drawn in.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+  document.fonts.ready.then(function () { setTimeout(pairPodiumRows, 0); });
+}`;

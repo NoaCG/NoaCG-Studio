@@ -6,6 +6,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
+import { keepWordsWholeCss } from '../shared/standard';
 import { defineScoreboardVariant } from './shared';
 import { podiumColumnsHtml, podiumFields, podiumRuntimeJs, spotlightHolderHtml } from './scorebugShared';
 
@@ -100,7 +101,22 @@ ${spotlightHolderHtml('f9')}
   display: flex;                   /* the four columns in one row */
   align-items: center;             /* names and chips share the strip's line */
   gap: calc(28px * var(--scale));  /* air between contestants */
+  min-width: 0;                    /* the heading keeps its words; the columns give the room */
 }
+
+/* Two rows of two, when four names cannot keep their words whole on one row at the type floor
+   (the runtime's pairPodiumRows decides it, #3108). The stage keeps its width; the board gets
+   taller instead of breaking a name inside a word. */
+.scoreboard-podiums-paired {
+  display: grid;                   /* two columns, two rows */
+  grid-template-columns: repeat(2, minmax(0, auto));  /* each pair shares the row's width */
+  justify-items: center;           /* each column centred, as on one row */
+  row-gap: calc(12px * var(--scale));  /* the two rows read as one board */
+}
+/* A column never outgrows its track, even for one unbroken token: it breaks inside the panel. */
+.scoreboard-podiums-paired > .scoreboard-podium { max-width: 100%; }
+/* With three contestants the third sits centred under the pair. */
+.scoreboard-podiums-paired > .scoreboard-podium-lone { grid-column: 1 / -1; }
 
 /* One podium: the name over its chip. */
 .scoreboard-podium {
@@ -118,6 +134,12 @@ ${spotlightHolderHtml('f9')}
   box-shadow: inset 0 0 0 calc(2px * var(--scale)) var(--accent);  /* a solid amber frame */
 }
 .scoreboard-podium-dim { opacity: 0.45; }
+
+/* The heading wraps at its space, never inside a word: its mask is never narrower than one. */
+.scoreboard-head-mask { min-width: min-content; }
+/* A name is never wider than its column, even a single unbroken word. */
+.scoreboard-podium > .scoreboard-mask { max-width: 100%; }
+${keepWordsWholeCss('scoreboard', ['scoreboard-heading', 'scoreboard-team'])}
 
 /* The contestant name — house display type, a step under the figures. */
 .scoreboard-team {
@@ -161,6 +183,6 @@ ${spotlightHolderHtml('f9')}
     fields: podiumFields({ heading: 'SCORES', names: [...NAMES], scores: [...SCORES] }),
     popFields: ['f2', 'f4', 'f6', 'f8'],
     lineCount: 9,
-    runtimeExtraJs: podiumRuntimeJs(),
+    runtimeExtraJs: podiumRuntimeJs({ pairRows: true }),
   }),
 );
