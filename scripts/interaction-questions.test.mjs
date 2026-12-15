@@ -6,7 +6,9 @@
 // reordered, duplicated and deleted without touching the list they came from; a duplicate gets a
 // new id right after the original; a live or answered question keeps its words, and no edit
 // changes a type; a newer build's question type is kept whole and read-only; and the Interaction
-// view keeps its persisted key, `audience`, so a saved link or tab opens the same view.
+// view keeps its persisted key, `audience`, so a saved link or tab opens the same view. A rating
+// (audience-question-types AC-1) is made, edited and read as a vote over numbered options, and the
+// model as deployed before it (scripts/fixtures/questions-before-rating.ts) writes one back unchanged.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
