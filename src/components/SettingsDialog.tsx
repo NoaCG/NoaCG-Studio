@@ -21,6 +21,7 @@ import {
   setAnalyticsConsent,
   type AnalyticsConsent,
 } from '../backend/events';
+import { readImprovementConsent, setImprovementConsent, type ImprovementConsent } from '../backend/improvementConsent';
 
 interface Props {
   onClose: () => void;
@@ -218,6 +219,74 @@ function AgentAccessSection() {
   );
 }
 
+/**
+ * "Allow NoaCG to use my data to improve NoaCG" (#3436): an ACCOUNT setting, unlike analytics
+ * above it, because an agent saves through the CLI and never through this browser. Off until the
+ * person turns it on; every change is recorded on the server with its time (migration 0157).
+ * Signed in only: signed out, offline or before the migration it renders nothing.
+ */
+function ImprovementConsentSetting() {
+  const [consent, setConsent] = useState<ImprovementConsent | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    readImprovementConsent()
+      .then((value) => { if (live) setConsent(value); })
+      .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, []);
+
+  if (!consent) return error ? <p className="status-bad" data-testid="improve-error">{error}</p> : null;
+
+  // The box follows the click at once and the state line says so only once the server has the
+  // change; a refusal puts the box back.
+  const change = async (allowed: boolean) => {
+    const before = consent;
+    setBusy(true);
+    setError(null);
+    setConsent({ ...before, allowed });
+    try {
+      setConsent(await setImprovementConsent(allowed));
+    } catch (e) {
+      setConsent(before);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <label className="dlg-check">
+        <input
+          type="checkbox"
+          checked={consent.allowed}
+          disabled={busy}
+          onChange={(event) => void change(event.target.checked)}
+          data-testid="improve-toggle"
+        />
+        <span className="dlg-check-text">
+          <span className="dlg-check-title">Allow NoaCG to use my data to improve NoaCG</span>
+          <span className="dlg-check-desc">
+            When an AI agent saves a graphic for you, NoaCG keeps what you asked for with it, so
+            people at NoaCG can review it and make agents better. Kept for 12 months.
+          </span>
+        </span>
+      </label>
+      <p className="dlg-hint" data-testid="improve-state">
+        {busy
+          ? 'Saving…'
+          : consent.allowed && consent.changedAt
+          ? `On since ${new Date(consent.changedAt).toLocaleDateString()}. Turn it off to stop and remove what was kept.`
+          : 'Off. Nothing is kept.'}
+      </p>
+      {error && <p className="status-bad" data-testid="improve-error">{error}</p>}
+    </>
+  );
+}
+
 export default function SettingsDialog({ onClose }: Props) {
   useEscapeToClose(onClose);
   useModalGate();
@@ -359,6 +428,7 @@ export default function SettingsDialog({ onClose }: Props) {
                       : 'Not allowed. No analytics identifier or milestones are stored by NoaCG.'}
                   {' '}<a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a>
                 </p>
+                {signedIn && <ImprovementConsentSetting />}
               </section>
             )}
 
