@@ -158,8 +158,9 @@ export interface ShowCue {
   typedArgs?: TypedArgs | { v?: unknown; [later: string]: unknown };
   /** ADDITIVE OPTIONAL (#3613). The label this cue had before a Live candidate pick renamed it, and
    *  the person it named then (./productionData.ts `labelAfterPick`). Written only by
-   *  `setCueSelection`, dropped when the label is typed. Absent on every cue before it. */
-  ownLabel?: OwnLabel | { [later: string]: unknown };
+   *  `setCueSelection`, dropped when the label is typed. Absent on every cue before it; one of a
+   *  later `v` is kept as it is. */
+  ownLabel?: OwnLabel | { v?: unknown; [later: string]: unknown };
 }
 
 /** Where a prepared message came from, kept on its cue. */
@@ -1994,7 +1995,7 @@ export function setCueSelection(
       cue.selection = structuredClone(selection);
       cue.label = named.label;
       if (named.ownLabel) cue.ownLabel = named.ownLabel;
-      else delete cue.ownLabel;
+      else if (named.ownLabel === null) delete cue.ownLabel;
     } else {
       delete cue.selection;
       if (snapshot) cue.values = { ...cue.values, ...snapshot };
