@@ -220,11 +220,12 @@ export function watchAuth(onChange: () => void): () => void {
  * reports 'signed-in' so a misconfigured gate can never trap the user.
  */
 export function subscribeAuth(cb: (state: AuthState) => void): () => void {
-  listeners.add(cb);
+  const listener = (state: AuthState) => cb(state); // its own entry, even for a reused cb
+  listeners.add(listener);
   startAuthStore();
   if (current.status !== 'loading') cb(current);
   return () => {
-    listeners.delete(cb);
+    listeners.delete(listener);
   };
 }
 
