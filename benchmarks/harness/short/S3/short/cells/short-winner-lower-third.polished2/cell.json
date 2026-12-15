@@ -1,0 +1,134 @@
+{
+  "costUnread": false,
+  "brief": "short-winner-lower-third",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "53b3449f-7181-4e68-8daa-993c122ec69a",
+  "costCents": 0,
+  "notionalUsd": 1.4956180000000001,
+  "wallSeconds": 183,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Kicker:text,Winner:text,Award:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:a40da004fb0e68f844d2aaaf107c0df99404a3c97a469a137452e6d109735973"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:04c7aff6178b30e8f9b67280c8f936cbe4f04835fe5c800072b55cd44df89d68"
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields A:text --font playfair-display --out ./pf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c897514bfc250d9fee9f95223cda5fcfda51b07a4b6f99633797dea6202fe96d"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:9da384c8be9984cd45ee8725c6761ec33a2e58e6add09aba16309fcf550a3834"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:9da384c8be9984cd45ee8725c6761ec33a2e58e6add09aba16309fcf550a3834"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-winner-lower-third.polished2/frames",
+    "frames": 28,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+    "benchValidated": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+    "reviewed": "sha256:1a0e8c63cd075dc0cd7c53d2ba52e944e1596670e770b409ae32d80b5f32113b",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 4
+  }
+}
