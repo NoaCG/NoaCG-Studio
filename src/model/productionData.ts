@@ -209,6 +209,70 @@ export function replacementPatch(before: JsonValue | undefined, after: JsonObjec
   return out;
 }
 
+/** One absolute value at one path (`drivers.0.gap`), the part of an edit a merge patch cannot
+ *  address: a leaf inside a list. */
+export interface PathWrite {
+  path: string;
+  value: JsonValue;
+}
+
+/** Below the server's own cap (migration 0149), so an edit it would refuse goes whole instead. */
+const MAX_PATH_WRITES = 100;
+
+/**
+ * `replacementPatch`, but a list that keeps its length is not sent whole: each leaf inside it
+ * that changed goes as its own `{path, value}` write (#885).
+ *
+ * A whole list is the page's copy of every element in it, so a page holding an old copy of
+ * `drivers` that edits `drivers.0.gap` would write its old `drivers.2.gap` back over the figure a
+ * feed has just put there. Addressed by path, the edit names only what it changed, and the server
+ * sets it on the stored list under the row lock. A list that grows or shrinks is a structural edit
+ * (Apply JSON, Reset) and still goes whole, as does an element whose keys were removed or whose
+ * type changed: that element is then written whole, never the list. A list of plain values is one
+ * field value (`isLeafValue`), so it is written whole at its path, never item by item.
+ *
+ * `applyPatch(before, patch)` then each write by `setPath`, in order, gives `after` exactly.
+ */
+export function addressedPatch(before: JsonValue | undefined, after: JsonObject): { patch: JsonObject; writes: PathWrite[] } {
+  const writes: PathWrite[] = [];
+  const same = (a: JsonValue | undefined, b: JsonValue | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  // A key a path can spell: a dotted, blank or padded one cannot, so the value holding it goes whole.
+  const spells = (key: string) => key !== '' && !key.includes('.') && key.trim() === key;
+  const inside = (old: JsonValue | undefined, next: JsonValue, at: string) => {
+    if (same(old, next)) return;
+    if (Array.isArray(old) && Array.isArray(next) && old.length === next.length && !isLeafValue(old) && !isLeafValue(next)) {
+      next.forEach((value, i) => inside(old[i], value, `${at}.${i}`));
+    } else if (isPlainObject(old) && isPlainObject(next) && Object.keys(old).every((key) => key in next) && Object.keys(next).every(spells)) {
+      for (const key of Object.keys(next)) inside(old[key], next[key], `${at}.${key}`);
+    } else {
+      writes.push({ path: at, value: next });
+    }
+  };
+  const walk = (patch: JsonObject, old: JsonValue | undefined, at: string[]): JsonObject => {
+    const out: JsonObject = {};
+    for (const [key, value] of Object.entries(patch)) {
+      const was = isPlainObject(old) ? old[key] : undefined;
+      const path = [...at, key];
+      if (Array.isArray(value) && Array.isArray(was) && value.length === was.length && !isLeafValue(value) && !isLeafValue(was) && path.every(spells)) {
+        inside(was, value, path.join('.'));
+      } else if (isPlainObject(value) && isPlainObject(was)) {
+        const nested = walk(value, was, path);
+        if (Object.keys(nested).length > 0) out[key] = nested;
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  };
+  const patch = walk(replacementPatch(before, after), before, []);
+  // A sweeping edit (a reordered table) is a structural one, and a list index past 1000 is past
+  // the place the server sets (production_data_set_path, 0125): both go whole, as they always did.
+  if (writes.length > MAX_PATH_WRITES || writes.some((w) => w.path.split('.').some((seg) => /^\d+$/.test(seg) && Number(seg) > 1000))) {
+    return { patch: replacementPatch(before, after), writes: [] };
+  }
+  return { patch, writes };
+}
+
 /** `mergePatch` at the tree's root, where the result is always an object. */
 export function applyPatch(data: JsonObject, patch: JsonObject): JsonObject {
   const merged = mergePatch(data, patch);
