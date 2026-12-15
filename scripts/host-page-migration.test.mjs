@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0150_host_page.sql
+// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql
 //
 // Static guards on migration 0150, the host page's server half (docs/work-specs/host-page/spec.md,
 // AC-3). The migration's own self-check calls both functions against a throwaway production; these
@@ -78,4 +78,15 @@ test('it is a live-path add: new names only, which db:push applies unattended', 
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
   assert.equal(classified.livePath.kind, 'add');
   assert.equal(classified.liveTail, null);
+});
+
+test('0151 reads each field at its newest, with no window that can drop a change, and applies unattended', async () => {
+  const later = await readFile(new URL('0151_host_view_newest_fields.sql', dir), 'utf8');
+  const fn = body(later.replace(/--[^\n]*/g, ''), 'host_view_by_slug');
+  assert.equal(/limit 100/.test(fn), false);
+  assert.match(fn, /e\.msg->'data' \? k\.key/);
+  assert.match(fn, /s\.presenter_slug = p_presenter_slug and p_presenter_slug is not null/);
+  const classified = classifyMigration('0151', 'host_view_newest_fields', later);
+  assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
+  assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
 });
