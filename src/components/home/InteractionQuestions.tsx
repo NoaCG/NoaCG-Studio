@@ -81,7 +81,6 @@ function draftView(type: QuestionType, text: string, rows: readonly string[], al
         closedAt: null,
         allowChange,
       },
-      presenter: { current: null, next: null },
     },
     mine: [],
     myVote: null,

@@ -1,0 +1,146 @@
+{
+  "costUnread": false,
+  "brief": "youth-summit-event-bug",
+  "arm": "polished",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "d9f1bc30-c29d-48ce-84b4-0661aea34b03",
+  "costCents": 0,
+  "notionalUsd": 1.4664826000000002,
+  "wallSeconds": 221,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types event-bug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type event-bug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 1,
+      "digest": "sha256:3651be8b2cc5c3bb9b8b00e2c2d8e041dfd4ef7b7447fd0b6bfc1d37f4eb5539"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:fd75b45c17006ca9cf1703f17ab0587024b26a6f488f8e78d766aac039584dee"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:980490d71af80cf0c0417ce14b24af131524cc2a43be89e8c9a14e2593642453"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --state onair --data f2=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cGF0aCBkPSJNMTggODJDMTggNDAgNDUgMTQgODYgMTRDODYgNTYgNjAgODIgMTggODJaIiBmaWxsPSIjMGY0ZDJjIi8+PHBhdGggZD0iTTIyIDc4TDY4IDMyIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNCIvPjwvc3ZnPg== --data f1=Hörsal Ängsö --data f3=2 --background busy --out /tmp/leaf/logo.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --state onair --background video --out /tmp/leaf/video.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:980490d71af80cf0c0417ce14b24af131524cc2a43be89e8c9a14e2593642453"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:4575c1e4f5f70a49efda3d9b305333f5c1ce2d6df9cc32791e48f14b7d09d3ba"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:4575c1e4f5f70a49efda3d9b305333f5c1ce2d6df9cc32791e48f14b7d09d3ba"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c"
+    },
+    {
+      "command": "noacg screenshot ./graphic --state onair --data f3= --data f1=Hörsal Ängsö --out /tmp/leaf/noday.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --state onair --data f1= --out /tmp/leaf/noroom.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/youth-summit-event-bug.polished/frames",
+    "frames": 33,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 2
+  },
+  "operator": {
+    "inputs": 4,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c",
+    "benchValidated": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c",
+    "reviewed": "sha256:c28d89c43f406ef0c4c53d4dee4d54a00784cd8208c23092798a31f28035439c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 15,
+    "opened": 14,
+    "unopened": [
+      "take-2-01500ms.jpg"
+    ],
+    "all": false,
+    "fixed": 2
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "costUnread": false,
+  "brief": "cross-country-race-clock",
+  "arm": "control",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "9cbde92e-2ad1-4899-935d-18c98a80f131",
+  "costCents": 0,
+  "notionalUsd": 1.673754,
+  "wallSeconds": 254,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./sbx",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Race:text,Elapsed time:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:7376096de25657a68f6cb8c3edee34087806ea51f18ff5d3b655307f8d367acd"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:57ecf00dc4a722672bbe8f14860645d651a81542213d25f17fbfb4e4e64699ca"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:57ecf00dc4a722672bbe8f14860645d651a81542213d25f17fbfb4e4e64699ca"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/cross-country-race-clock.control/frames",
+    "frames": 58,
+    "crops": 2,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 2,
+    "buttons": [
+      "clockStart",
+      "clockStop",
+      "clockReset"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4",
+    "benchValidated": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4",
+    "reviewed": "sha256:2ee55b5024c3455760420109b8c1b6974f3a3e6de0fa501b386e48270625f6a4",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 23,
+    "opened": 23,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}
