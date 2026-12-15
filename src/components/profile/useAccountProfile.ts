@@ -9,7 +9,11 @@ export function useAccountProfile(): { profile: AccountProfile | null; defaultBr
   const read = () => ({ profile: loadProfile(), defaultBrandId: getDefaultBrandId() });
   const [state, setState] = useState(read);
   useEffect(() => {
-    const onChange = () => setState(read());
+    // Most data changes are not the profile's: keep the same state then, so nothing re-renders.
+    const onChange = () => {
+      const next = read();
+      setState((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
     window.addEventListener('spx-data-changed', onChange);
     return () => window.removeEventListener('spx-data-changed', onChange);
   }, []);

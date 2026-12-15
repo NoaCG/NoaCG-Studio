@@ -52,10 +52,18 @@ export const EPOCH = '1970-01-01T00:00:00.000Z';
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
+/** A v4 UUID, also where `crypto.randomUUID` is missing (plain-HTTP LAN hosts, CasparCG's CEF):
+ *  model/id.ts `uuid`, inlined because this module imports nothing. */
 export function newId(): string {
-  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `profile-${Date.now().toString(36)}`;
+  const c = typeof crypto !== 'undefined' ? crypto : undefined;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0'));
+  return `${h[0]}${h[1]}${h[2]}${h[3]}-${h[4]}${h[5]}-${h[6]}${h[7]}-${h[8]}${h[9]}-${h[10]}${h[11]}${h[12]}${h[13]}${h[14]}${h[15]}`;
 }
 
 const byTimeThenId = (a: Favourite, b: Favourite) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.graphicId < b.graphicId ? -1 : a.graphicId > b.graphicId ? 1 : 0);
@@ -100,9 +108,17 @@ function sameContent(a: AccountProfile, b: AccountProfile): boolean {
   return strip(a) === strip(b);
 }
 
+/** Which of two versions of one field or favourite wins: the newer; on a tie of times, the one
+ *  that sorts last as JSON. Never "ours" on a tie: two browsers each keeping their own value
+ *  would push it to each other forever, so both sides must pick the same one. */
+function newer<T>(a: T, aAt: string, b: T, bAt: string): 'a' | 'b' {
+  if (aAt !== bAt) return aAt > bAt ? 'a' : 'b';
+  return JSON.stringify(a) >= JSON.stringify(b) ? 'a' : 'b';
+}
+
 /**
- * Two versions of the profile as one: per field and per favourite, the newer value wins; on a tie
- * `ours` does. When the merge holds nothing `theirs` lacks, `theirs` is returned as it is (a pull
+ * Two versions of the profile as one: per field and per favourite, the newer value wins, a tie
+ * going the same way on both sides (`newer`). When the merge holds nothing `theirs` lacks, `theirs` is returned as it is (a pull
  * of it then simply lands). Otherwise the result is dated just after both, so the sync engine
  * reads it as a change on this side and sends it up, even when it equals `ours`: the other side
  * still lacks it. Deterministic, so two browsers merging the same pair agree.
@@ -112,7 +128,7 @@ export function mergeProfiles(ours: AccountProfile, theirs: AccountProfile): Acc
   const pick = <K extends 'mode' | 'defaultBrandId'>(field: K, stamp: 'modeAt' | 'defaultBrandAt') => {
     const a = ours[stamp];
     const b = theirs[stamp];
-    const from = b !== undefined && (a === undefined || b > a) ? theirs : a !== undefined ? ours : null;
+    const from = a === undefined ? (b === undefined ? null : theirs) : b === undefined ? ours : newer(ours[field], a, theirs[field], b) === 'a' ? ours : theirs;
     if (!from) return;
     (merged as unknown as Record<string, unknown>)[field] = from[field];
     merged[stamp] = from[stamp];
@@ -123,7 +139,7 @@ export function mergeProfiles(ours: AccountProfile, theirs: AccountProfile): Acc
   for (const f of ours.favourites) byId.set(f.graphicId, f);
   for (const f of theirs.favourites) {
     const held = byId.get(f.graphicId);
-    if (!held || f.at > held.at) byId.set(f.graphicId, f);
+    if (!held || newer(held, held.at, f, f.at) === 'b') byId.set(f.graphicId, f);
   }
   merged.favourites = [...byId.values()].sort(byTimeThenId);
   if (sameContent(merged, theirs)) return theirs;

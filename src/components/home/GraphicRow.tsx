@@ -14,7 +14,7 @@ import GraphicThumb from './GraphicThumb';
 import ProductionPicker from './ProductionPicker';
 import RowMenu, { type RowMenuItem } from './RowMenu';
 import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv } from '../icons';
-import { FAVOURITE_NOTE_MAX, favouriteOf, removeFavourite, setFavourite } from '../../model/accountProfile';
+import { FAVOURITE_NOTE_MAX, favouriteOf, loadProfile, removeFavourite, setFavourite } from '../../model/accountProfile';
 import { useAccountProfile } from '../profile/useAccountProfile';
 
 /** A saved graphic's thumbnail shows the data an operator last selected, when there is one.
@@ -119,10 +119,13 @@ export default function GraphicRow({
   const favourite = favouriteOf(useAccountProfile().profile, g.id);
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
-  const openNote = () => { setNote(favourite?.note ?? ''); setNoting(true); };
+  const openNote = (from = favourite?.note ?? '') => { setNote(from); setNoting(true); };
+  // Saved only when it changed and the star is still there: a blur after Escape, or an unstar
+  // from another browser meanwhile, must not write the note or bring the star back.
   const commitNote = () => {
     setNoting(false);
-    setFavourite(g.id, note);
+    const now = favouriteOf(loadProfile(), g.id);
+    if (now && now.note !== note.replace(/\s+/g, ' ').trim()) setFavourite(g.id, note);
   };
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (deleteTimer.current) clearTimeout(deleteTimer.current); }, []);
@@ -203,7 +206,7 @@ export default function GraphicRow({
     },
     favourite
       ? { label: 'Remove from favourites', icon: <IconStar />, onClick: () => removeFavourite(g.id), testid: 'unfavourite-graphic' }
-      : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); openNote(); }, testid: 'favourite-graphic' },
+      : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); openNote(''); }, testid: 'favourite-graphic' },
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
     {
@@ -303,7 +306,7 @@ export default function GraphicRow({
         {favourite && !noting && (
           <button
             className="lib-fav"
-            onClick={openNote}
+            onClick={() => openNote()}
             title={favourite.note ? `Favourite: ${favourite.note}` : 'Favourite. Add a note for your agent'}
             aria-label={`Favourite note for ${g.name}`}
             data-testid="favourite-star"
@@ -323,7 +326,7 @@ export default function GraphicRow({
             onBlur={commitNote}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitNote();
-              if (e.key === 'Escape') setNoting(false);
+              if (e.key === 'Escape') { setNote(favourite?.note ?? ''); setNoting(false); }
             }}
             data-testid="favourite-note"
           />
