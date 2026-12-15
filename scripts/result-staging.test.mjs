@@ -12,7 +12,9 @@
 // choice; Change then a pick moves the result to a new cue; Stop finalises only an existing cue
 // and never adds one; staging writes only the result fields; a refused write says so; a team merge
 // keeps both questions' links; the graphic's Language choice writes its <html lang> and nothing
-// else (#3489); and the staging module imports nothing that can send to an output.
+// else (#3489); a rating fills its Average, its board takes only ratings and is remembered apart
+// from the vote's (audience-question-types AC-2, D6); and the staging module imports nothing that
+// can send to an output.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
