@@ -2326,7 +2326,7 @@ function svgTurnedMost(el, fr, x, anchorWord) {
  *  quarter the frame mapped into the line's frame reaches further than the line can run, which the
  *  frame cut answers along the line (svgTurnedMost). Null where a matrix is unavailable, and the
  *  caller keeps the screen answer. */
-function svgTurnedSpan(el, frame, under, drawnExt, halfGap) {
+function svgTurnedSpan(el, frame, under, halfGap) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
   var own = el.getBBox ? el.getBBox() : null;
   var fl = svgTurnedRect(frame, el);
@@ -2335,7 +2335,7 @@ function svgTurnedSpan(el, frame, under, drawnExt, halfGap) {
   var ext;
   if (under) ext = svgTurnedRect(under, el);
   else {
-    var dl = svgTurnedRect(drawnExt, el);
+    var dl = svgTurnedDrawn(el, frame);
     ext = {
       left: dl.left < own.x - gap ? dl.left : fl.left,
       right: dl.right > own.x + own.width + gap ? dl.right : fl.right,
@@ -2346,6 +2346,31 @@ function svgTurnedSpan(el, frame, under, drawnExt, halfGap) {
   ext.width = Math.max(0, ext.right - ext.left);
   ext.height = Math.max(0, ext.bottom - ext.top);
   return { own: own, box: { left: own.x, right: own.x + own.width }, ext: ext, frame: fl, gap: gap };
+}
+
+/** svgDrawnExtent asked in a TURNED line's own frame: the line's own box, grown by each drawn
+ *  thing's box mapped into that frame (svgLocalBox), under the same backdrop rule. Never the screen
+ *  rectangle mapped back: off the quarter that is wider than what it holds, so the line's own
+ *  glyphs read as artwork drawn past it. */
+function svgTurnedDrawn(el, frame) {
+  var own = el.getBBox();
+  var ext = { left: own.x, right: own.x + own.width, top: own.y, bottom: own.y + own.height };
+  var art = document.querySelector('.imported-design-art');
+  var all = art ? art.querySelectorAll(SVG_DRAWN_RECT + ', path, polygon, ellipse, circle, image, use, line, polyline, text') : [];
+  for (var i = 0; i < all.length; i++) {
+    var o = all[i];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    var r = svgPaintBox(o);
+    if (!(r.width > 0) || !(r.height > 0)) continue;
+    if (frame.width * frame.height > 0 && r.width * r.height >= frame.width * frame.height * 0.7) continue;
+    var b = svgLocalBox(o, el);
+    if (!b) continue;
+    if (b.left < ext.left) ext.left = b.left;
+    if (b.right > ext.right) ext.right = b.right;
+    if (b.top < ext.top) ext.top = b.top;
+    if (b.bottom > ext.bottom) ext.bottom = b.bottom;
+  }
+  return ext;
 }
 
 /** svgUnboxedBound asked in a TURNED line's own frame (#3640): the nearest thing drawn on its rows
@@ -2684,7 +2709,7 @@ function measureSvgRoom() {
       // SIDEWAYS IS ALONG THE LINE, which for a TURNED one (svgTurned) runs across the screen
       // (#3640): its length, what is drawn ahead of it and the frame are all read in its own frame
       // there (svgTurnedSpan), and the same rules below answer in its own units.
-      var span = svgTurned(el) ? svgTurnedSpan(el, frame, under ? ext : null, drawnExt, halfGap) : null;
+      var span = svgTurned(el) ? svgTurnedSpan(el, frame, under ? ext : null, halfGap) : null;
       var sb = span ? span.box : box;
       var sext = span ? span.ext : ext;
       var sframe = span ? span.frame : frame;
