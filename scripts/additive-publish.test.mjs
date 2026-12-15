@@ -12,7 +12,7 @@ import './lib/tsResolve.mjs';
 
 const {
   newGraphicNames, planAdditive, mergeCues, notOnOutputsWhy, createAdditivePublisher,
-  UNREADABLE, TOUCHES_PUBLISHED, BIGGER_STAGE, IN_SCENE, GONE, SETTLE_MS, WAIT_MS,
+  UNREADABLE, TOUCHES_PUBLISHED, BIGGER_STAGE, GONE, SETTLE_MS, WAIT_MS,
   OTHER_OWNER_SOUNDS, SOUND_NOT_UPLOADED, SOUND_REFUSED, SOUND_NOT_SENT, soundsStayFetchable, uploadSounds, additiveRefusal,
   publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd, SCENE_NOT_PUBLISHED, sceneAdditions, soundsOrHold,
 } = await import('../src/control/additivePublish.ts');
@@ -44,7 +44,7 @@ async function stored() {
 
 async function added(name, over = {}) {
   const s = spec(name, '.join{}', over.spec);
-  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrder ? { sceneOrder: over.sceneOrder } : {}) };
+  return { name, spec: s, digest: over.digest ?? (await graphicDigest(s)), edited: '2026-11-23T20:00:00Z', panel: { name, fields: [], images: [], entries: [], dataRows: [] }, scenes: over.scenes ?? [], onDemand: over.onDemand ?? false, ...(over.sceneOrder ? { sceneOrders: { [over.scenes[0]]: over.sceneOrder } } : {}), ...(over.sceneOrders ? { sceneOrders: over.sceneOrders } : {}) };
 }
 
 test('the new graphics are the pool names the published stamp does not name, in pool order', () => {
@@ -187,13 +187,13 @@ test('a stored publication that does not read back to its own stamp writes nothi
   assert.deepEqual(await planAdditive({ output: null, panel: null, added: [join], cues: [] }), { kind: 'refused', reason: UNREADABLE });
 });
 
-test('a new graphic that would change a published one, needs a bigger stage or sits in an OBS scene not published (or in two) is not added', async () => {
+test('a new graphic that would change a published one, needs a bigger stage or sits in an OBS scene not published is not added', async () => {
   const before = await stored();
   // The digest a full publish would write differs from the spec added: the look's face would move to it.
   assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { digest: 'other' })], cues: [] }), { kind: 'refused', reason: TOUCHES_PUBLISHED });
   assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { spec: { resolution: { width: 3840, height: 2160 } } })], cues: [] }), { kind: 'refused', reason: BIGGER_STAGE });
   assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { scenes: ['scene-new'] })], cues: [] }), { kind: 'refused', reason: SCENE_NOT_PUBLISHED }, 'a scene the stored payload does not carry still needs Publish changes');
-  assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { scenes: ['scene-a', 'scene-b'] })], cues: [] }), { kind: 'refused', reason: IN_SCENE });
+  assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { scenes: ['scene-a', 'scene-b'] })], cues: [] }), { kind: 'refused', reason: SCENE_NOT_PUBLISHED }, 'one of its scenes not published holds it whole (#3671)');
   const noScenes = await stored();
   delete noScenes.output.scenes;
   assert.deepEqual(await planAdditive({ ...noScenes, added: [await added('Join', { scenes: ['scene-a'] })], cues: [] }), { kind: 'refused', reason: SCENE_NOT_PUBLISHED });
@@ -254,9 +254,10 @@ test('a scene move is a published graphic in no stored scene put into a stored o
   assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug', 'Hairline'] }], stored, published), [{ scene: 'scene-a', graphic: 'Hairline' }]);
   // Scorebug moved from Studio to Desk: it leaves Studio's link, so Publish changes.
   assert.deepEqual(sceneAdditions([{ id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }], stored, published), []);
-  // A scene the stored payload does not carry, a graphic in two saved scenes, an unpublished one.
+  // A scene the stored payload does not carry, an unpublished graphic.
   assert.deepEqual(sceneAdditions([{ id: 'scene-new', name: 'New', graphics: ['Hairline'] }], stored, published), []);
-  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Hairline'] }, { id: 'scene-b', name: 'Desk', graphics: ['Hairline'] }], stored, published), []);
+  // A graphic put into two stored scenes joins both (#3671): one cue, one placement in each.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Hairline'] }, { id: 'scene-b', name: 'Desk', graphics: ['Hairline'] }], stored, published), [{ scene: 'scene-a', graphic: 'Hairline' }, { scene: 'scene-b', graphic: 'Hairline' }]);
   assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Join'] }], stored, published), []);
   // Nothing stored as scenes (the switch off when published): nothing moves.
   assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Hairline'] }], [], published), []);
@@ -266,7 +267,7 @@ test('a published graphic put into a published OBS scene changes that scene entr
   const before = await stored();
   before.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: [], shared: true });
   const snapshot = JSON.parse(JSON.stringify(before));
-  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrder: ['Hairline', 'Scorebug'] };
+  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrders: { 'scene-a': ['Hairline', 'Scorebug'] } };
   const plan = await planAdditive({ ...before, added: [], moved: [moved], cues: [cue('c1', 'Hairline', { label: 'moved in the rundown' }), cue('c2', 'Scorebug')], uploader: 'u1', now: new Date('2026-11-23T21:00:00Z') });
   assert.equal(plan.kind, 'publish');
   // Its scene gains it in the saved order; the other scene is the very object stored.
@@ -289,14 +290,50 @@ test('a published graphic put into a published OBS scene changes that scene entr
   const demand = await planAdditive({ ...(await stored()), added: [], moved: [{ ...moved, onDemand: true }], cues: [], uploader: 'u1' });
   assert.deepEqual(demand.output.scenes[0].onDemand, ['Hairline']);
   // With a new graphic in the same scene, both go in the saved order.
-  const both = await planAdditive({ ...(await stored()), added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Hairline', 'Join', 'Scorebug'] })], moved: [{ ...moved, sceneOrder: ['Hairline', 'Join', 'Scorebug'] }], cues: [], uploader: 'u1' });
+  const both = await planAdditive({ ...(await stored()), added: [await added('Join', { scenes: ['scene-a'], sceneOrder: ['Hairline', 'Join', 'Scorebug'] })], moved: [{ ...moved, sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } }], cues: [], uploader: 'u1' });
   assert.deepEqual(both.output.scenes[0].graphics, ['Hairline', 'Join', 'Scorebug']);
   assert.deepEqual(joinedScenes(both.scenes.before, both.scenes.after).map((j) => j.graphic), ['Hairline', 'Join']);
 });
 
+test('a graphic in several OBS scenes publishes quickly to each stored one; a move out of a stored scene still waits (#3671)', async () => {
+  const published = { Hairline: 'a', Scorebug: 'b' };
+  const stored2 = [{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug'] }, { id: 'scene-b', name: 'Desk', graphics: [] }];
+  // Scorebug, published in Studio, put "also in" Desk: Desk gains it, Studio keeps it.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug'] }, { id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }], stored2, published), [{ scene: 'scene-b', graphic: 'Scorebug' }]);
+  // It leaves Studio for Desk: Studio's link would lose it, so Publish changes.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: [] }, { id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }], stored2, published), []);
+  // Studio is gone from the saved scenes (switch off on it): it leaves Studio too.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }], stored2, published), []);
+  // Also in a scene not published yet: the stored scene still gains it; the new one waits for Publish changes.
+  assert.deepEqual(sceneAdditions([{ id: 'scene-a', name: 'Studio', graphics: ['Scorebug'] }, { id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] }, { id: 'scene-new', name: 'New', graphics: ['Scorebug'] }], stored2, published), [{ scene: 'scene-b', graphic: 'Scorebug' }]);
+
+  // A new graphic in two stored scenes goes to both, each in its own saved order, and joins both.
+  const before = await stored();
+  before.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: ['Hairline'] });
+  const join = await added('Join', { scenes: ['scene-a', 'scene-b'], sceneOrders: { 'scene-a': ['Join', 'Scorebug'], 'scene-b': ['Hairline', 'Join'] } });
+  const plan = await planAdditive({ ...before, added: [join], cues: [cue('j1', 'Join')], uploader: 'u1' });
+  assert.equal(plan.kind, 'publish');
+  assert.deepEqual(plan.output.scenes.map((s) => s.graphics), [['Join', 'Scorebug'], ['Hairline', 'Join']]);
+  assert.deepEqual(joinedScenes(plan.scenes.before, plan.scenes.after), [{ scene: 'scene-a', graphic: 'Join' }, { scene: 'scene-b', graphic: 'Join' }]);
+  // One of its scenes not published yet: the new graphic waits whole, as before.
+  assert.deepEqual(await planAdditive({ ...before, added: [await added('Join', { scenes: ['scene-a', 'scene-new'] })], cues: [] }), { kind: 'refused', reason: SCENE_NOT_PUBLISHED });
+
+  // A published graphic in Studio put also in Desk: only Desk's entry moves.
+  const desk = await stored();
+  desk.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: ['Hairline'] });
+  const also = { name: 'Scorebug', scenes: ['scene-b'], onDemand: false, sceneOrders: { 'scene-b': ['Hairline', 'Scorebug'] } };
+  const moved = await planAdditive({ ...desk, added: [], moved: [also], cues: [], uploader: 'u1' });
+  assert.equal(moved.kind, 'publish');
+  assert.equal(moved.output.scenes[0], desk.output.scenes[0], 'Studio stays the very object stored');
+  assert.deepEqual(moved.output.scenes[1].graphics, ['Hairline', 'Scorebug']);
+  assert.deepEqual(joinedScenes(moved.scenes.before, moved.scenes.after), [{ scene: 'scene-b', graphic: 'Scorebug' }]);
+  // Written once: against the row it wrote, nothing is left.
+  assert.equal((await planAdditive({ output: JSON.parse(JSON.stringify(moved.output)), panel: moved.panel, added: [], moved: [also], cues: [], uploader: 'u1' })).kind, 'nothing');
+});
+
 test('a scene move already stored, or no longer one against the stored row, writes nothing; the stored sounds still guard it (#3528)', async () => {
   const before = await stored();
-  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrder: ['Hairline', 'Scorebug'] };
+  const moved = { name: 'Hairline', scenes: ['scene-a'], onDemand: false, sceneOrders: { 'scene-a': ['Hairline', 'Scorebug'] } };
   const first = await planAdditive({ ...before, added: [], moved: [moved], cues: [], uploader: 'u1' });
   const again = await planAdditive({ output: JSON.parse(JSON.stringify(first.output)), panel: first.panel, added: [], moved: [moved], cues: [], uploader: 'u1' });
   assert.equal(again.kind, 'nothing', 'idempotent');
@@ -456,12 +493,12 @@ test("a reason belongs to its graphics: a new save of the same ones keeps it, ot
   const p = createAdditivePublisher(w.io);
   p.want('Join@1', 'Join');
   await w.advance(SETTLE_MS);
-  await w.answer({ kind: 'refused', reason: IN_SCENE });
+  await w.answer({ kind: 'refused', reason: BIGGER_STAGE });
   p.want('Join@2', 'Join');
-  assert.equal(p.view().refusal, IN_SCENE);
+  assert.equal(p.view().refusal, BIGGER_STAGE);
   await w.advance(SETTLE_MS);
   await w.answer({ kind: 'wait' });
-  assert.equal(p.view().refusal, IN_SCENE, 'still the same graphic, waiting for its save');
+  assert.equal(p.view().refusal, BIGGER_STAGE, 'still the same graphic, waiting for its save');
   p.want('Join@2\nResults@1', 'Join\nResults');
   assert.equal(p.view().refusal, null, 'another set of graphics has no reason yet');
   assert.equal(notOnOutputsWhy({ refusal: 'Network request failed.' }), 'Network request failed. Publish changes to play it.', 'one full stop');
@@ -505,16 +542,16 @@ test('a refusal holds until the new graphics change; a transient failure retries
   const p = createAdditivePublisher(w.io);
   p.want('Join@1');
   await w.advance(SETTLE_MS);
-  await w.answer({ kind: 'refused', reason: IN_SCENE });
-  assert.deepEqual(p.view(), { running: false, refusal: IN_SCENE });
+  await w.answer({ kind: 'refused', reason: BIGGER_STAGE });
+  assert.deepEqual(p.view(), { running: false, refusal: BIGGER_STAGE });
   await w.advance(10 * 60_000);
   assert.equal(w.attempts, 1, 'held');
   p.want('Join@2');
-  assert.equal(p.view().refusal, IN_SCENE, 'said until the new attempt answers, so Publish changes is not taken away meanwhile');
+  assert.equal(p.view().refusal, BIGGER_STAGE, 'said until the new attempt answers, so Publish changes is not taken away meanwhile');
   await w.advance(SETTLE_MS);
   assert.equal(w.attempts, 2, 'a new save is a new attempt');
   await w.answer({ kind: 'transient', reason: 'no answer' });
-  assert.equal(p.view().refusal, IN_SCENE, 'a failure that is not news yet leaves the reason said');
+  assert.equal(p.view().refusal, BIGGER_STAGE, 'a failure that is not news yet leaves the reason said');
   await w.advance(1_999);
   assert.equal(w.attempts, 2);
   await w.advance(1);
@@ -522,7 +559,7 @@ test('a refusal holds until the new graphics change; a transient failure retries
   await w.answer({ kind: 'transient', reason: 'no answer' });
   await w.advance(4_000);
   assert.equal(w.attempts, 4, 'then 4 s');
-  assert.equal(p.view().refusal, IN_SCENE, 'two failures are not news yet');
+  assert.equal(p.view().refusal, BIGGER_STAGE, 'two failures are not news yet');
   await w.answer({ kind: 'transient', reason: 'the server did not answer' });
   assert.equal(p.view().refusal, 'the server did not answer', 'a third says why, and is still retried');
   await w.advance(8_000);
