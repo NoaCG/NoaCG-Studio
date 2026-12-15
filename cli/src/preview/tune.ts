@@ -413,6 +413,9 @@ export function readPlacement(css: string, selector: string, frame: { width: num
   const forRoot = (r: { selector: string; start: number; end: number }) =>
     (r.start > root.start && r.end <= root.end) ||
     r.selector.split(',').some((part) => {
+      // The root named inside a functional selector (`:is(.lt)`, `:where(...)`) may match the
+      // root element itself; which part it lands on is not worked out here, so it counts.
+      if ([...part.matchAll(/\(([^)]*)\)/g)].some((m) => token.test(m[1]))) return true;
       // Brackets and parentheses emptied first: a space inside one is not a combinator.
       const last = part.replace(/\[[^\]]*\]/g, '[]').replace(/\([^)]*\)/g, '()').trim().split(/\s*[\s>+~]\s*/).pop() ?? '';
       return token.test(last) && !last.includes('::') && !/:(before|after)\b/.test(last);
