@@ -36,7 +36,6 @@ const js = ts.transpileModule(source, {
 }).outputText;
 const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const {
-  addressedPatch,
   applyPatch,
   deletePath,
   diffResolved,
@@ -238,88 +237,6 @@ test('replacementPatch turns before into after EXACTLY, removals included', () =
   for (const [before, after] of cases) {
     const patch = replacementPatch(before, after);
     assert.deepEqual(applyPatch(before, patch), after, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
-  }
-});
-
-/** The heart of what the server does with an addressed edit: the merge patch, then each write set
- *  on the STORED tree, skipped where the stored list no longer holds the element. The rest of its
- *  rules (index 1000, malformed writes) are migration 0149's self-check. */
-function applyAddressed(stored, { patch, writes }) {
-  let tree = applyPatch(stored, patch);
-  for (const w of writes) {
-    const at = w.path.split('.');
-    const parent = getPath(tree, at.slice(0, -1).join('.')) ?? (at.length === 1 ? tree : undefined);
-    const last = at[at.length - 1];
-    if (Array.isArray(parent) ? Number(last) < parent.length : parent && typeof parent === 'object') tree = setPath(tree, w.path, w.value);
-  }
-  return tree;
-}
-
-test('#885: a stale page editing drivers.0.gap no longer writes back the feed\'s drivers.2.gap', () => {
-  const stale = { drivers: [{ name: 'Ada', gap: '+0.1' }, { name: 'Ben', gap: '+0.5' }, { name: 'Cy', gap: '+1.0' }] };
-  // The feed moved drivers.2.gap after this page last read the tree.
-  const stored = setPath(stale, 'drivers.2.gap', '+1.5');
-  const edited = setPath(stale, 'drivers.0.gap', '+0.2');
-  // The whole-list patch the page sent before #885 puts +1.0 back on air.
-  assert.equal(getPath(applyPatch(stored, replacementPatch(stale, edited)), 'drivers.2.gap'), '+1.0');
-  const addressed = addressedPatch(stale, edited);
-  assert.deepEqual(addressed, { patch: {}, writes: [{ path: 'drivers.0.gap', value: '+0.2' }] });
-  const after = applyAddressed(stored, addressed);
-  assert.equal(getPath(after, 'drivers.0.gap'), '+0.2');
-  assert.equal(getPath(after, 'drivers.2.gap'), '+1.5');
-});
-
-test('addressedPatch: an edit with no list leaf in it is replacementPatch, unchanged', () => {
-  for (const [before, after] of [
-    [{ match: { home: { score: 1 } }, t: 'a' }, { match: { home: { score: 2 } } }],
-    [{ a: 1 }, { a: 1, b: { c: 2 } }],
-    [{ rows: [1, 2] }, { rows: [3] }],
-    [{ called: ['K7', 'B2'] }, { called: ['K7', 'B3'] }],
-  ]) {
-    assert.deepEqual(addressedPatch(before, after), { patch: replacementPatch(before, after), writes: [] }, JSON.stringify(after));
-  }
-});
-
-test('addressedPatch: a list that changes length, a list of plain values and a reshaped element go whole', () => {
-  // A row added is a structural edit: the list goes whole, as before.
-  assert.deepEqual(addressedPatch({ d: [{ g: 1 }] }, { d: [{ g: 1 }, { g: 2 }] }), { patch: { d: [{ g: 1 }, { g: 2 }] }, writes: [] });
-  // A list of plain values inside a row is one field value.
-  assert.deepEqual(addressedPatch({ d: [{ tags: ['a', 'b'] }] }, { d: [{ tags: ['a', 'c'] }] }).writes, [{ path: 'd.0.tags', value: ['a', 'c'] }]);
-  // A key removed from a row writes that row whole; the list is never sent.
-  assert.deepEqual(addressedPatch({ d: [{ g: 1, x: 2 }, { g: 3 }] }, { d: [{ g: 1 }, { g: 3 }] }), { patch: {}, writes: [{ path: 'd.0', value: { g: 1 } }] });
-  // A row turned into something else is written whole too.
-  assert.deepEqual(addressedPatch({ d: [{ g: 1 }, 'x'] }, { d: [{ g: 1 }, { g: 2 }] }).writes, [{ path: 'd.1', value: { g: 2 } }]);
-  // A key that a path cannot spell (a dot in it) writes its row whole; an edit too sweeping to
-  // address goes whole, as before.
-  assert.deepEqual(addressedPatch({ d: [{ 'a.b': 1 }] }, { d: [{ 'a.b': 2 }] }), { patch: {}, writes: [{ path: 'd.0', value: { 'a.b': 2 } }] });
-  // A list under a key a path cannot spell goes whole: its leaves have no path to be sent at.
-  for (const key of ['team.home', '']) {
-    const was = { [key]: { players: [{ g: 1 }] } };
-    const now = { [key]: { players: [{ g: 2 }] } };
-    assert.deepEqual(addressedPatch(was, now), { patch: replacementPatch(was, now), writes: [] }, JSON.stringify(key));
-  }
-  // A row past index 1000 is past the place the server sets, so that edit goes whole too.
-  const long = Array.from({ length: 1002 }, (_, i) => ({ g: i }));
-  const longer = long.map((r, i) => (i === 1001 ? { g: -1 } : r));
-  assert.deepEqual(addressedPatch({ long }, { long: longer }), { patch: { long: longer }, writes: [] });
-  assert.deepEqual(addressedPatch({ long }, { long: long.map((r, i) => (i === 1000 ? { g: -1 } : r)) }).writes, [{ path: 'long.1000.g', value: -1 }]);
-  const rows = Array.from({ length: 120 }, (_, i) => ({ g: i }));
-  assert.deepEqual(addressedPatch({ rows }, { rows: rows.map((r) => ({ g: r.g + 1 })) }).writes, []);
-});
-
-test('addressedPatch turns before into after EXACTLY, the merge patch then each write', () => {
-  const cases = [
-    [{ d: [{ g: 1, n: 'A' }, { g: 2 }], t: 1 }, { d: [{ g: 9, n: 'A', new: true }, { g: 2 }], u: 2 }],
-    [{ d: [[1, { a: 1 }], [2]] }, { d: [[1, { a: 2 }], [3]] }],
-    [{ m: { d: [{ g: null }] }, x: 1 }, { m: { d: [{ g: 0 }] } }],
-    [{ d: [{ g: 1 }] }, { d: 'gone' }],
-    [{ d: [{ g: 1 }, { g: 2 }] }, { d: [{ g: 1 }, null] }],
-  ];
-  for (const [before, after] of cases) {
-    const { patch, writes } = addressedPatch(before, after);
-    let tree = applyPatch(before, patch);
-    for (const w of writes) tree = setPath(tree, w.path, w.value);
-    assert.deepEqual(tree, after, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 });
 

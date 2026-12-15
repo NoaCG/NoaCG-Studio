@@ -3,8 +3,7 @@
 // THE OWNER'S EDIT WITH ITS LIST LEAVES ADDRESSED (#885). Read off the migration's text, as
 // scripts/list-presses-migration.test.mjs reads 0137. What it does when called (the issue's stale
 // edit keeps the feed's figure, a write past the list end is skipped, another account is refused)
-// is the migration's own self-check; the page's side is scripts/production-data.test.mjs,
-// scripts/production-data-session.test.mjs and scripts/signed-out-reads.test.mjs.
+// is the migration's own self-check. The page that calls it lands after it (#885).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

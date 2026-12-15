@@ -25,7 +25,6 @@
     "control_cue_arms_for",
     "control_data_adjust_by_slug",
     "control_data_owner_patch",
-    "control_data_owner_set",
     "control_data_patch",
     "control_data_patch_by_slug",
     "control_data_pause_by_slug",
