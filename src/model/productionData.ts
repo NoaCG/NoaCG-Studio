@@ -265,8 +265,9 @@ export function addressedPatch(before: JsonValue | undefined, after: JsonObject)
     return out;
   };
   const patch = walk(replacementPatch(before, after), before, []);
-  // A sweeping edit (a reordered table) is a structural one: it goes whole, as it always did.
-  if (writes.length > MAX_PATH_WRITES) {
+  // A sweeping edit (a reordered table) is a structural one, and a list index past 1000 is past
+  // the place the server sets (production_data_set_path, 0125): both go whole, as they always did.
+  if (writes.length > MAX_PATH_WRITES || writes.some((w) => w.path.split('.').some((seg) => /^\d+$/.test(seg) && Number(seg) > 1000))) {
     return { patch: replacementPatch(before, after), writes: [] };
   }
   return { patch, writes };

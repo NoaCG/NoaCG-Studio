@@ -298,6 +298,11 @@ test('addressedPatch: a list that changes length, a list of plain values and a r
     const now = { [key]: { players: [{ g: 2 }] } };
     assert.deepEqual(addressedPatch(was, now), { patch: replacementPatch(was, now), writes: [] }, JSON.stringify(key));
   }
+  // A row past index 1000 is past the place the server sets, so that edit goes whole too.
+  const long = Array.from({ length: 1002 }, (_, i) => ({ g: i }));
+  const longer = long.map((r, i) => (i === 1001 ? { g: -1 } : r));
+  assert.deepEqual(addressedPatch({ long }, { long: longer }), { patch: { long: longer }, writes: [] });
+  assert.deepEqual(addressedPatch({ long }, { long: long.map((r, i) => (i === 1000 ? { g: -1 } : r)) }).writes, [{ path: 'long.1000.g', value: -1 }]);
   const rows = Array.from({ length: 120 }, (_, i) => ({ g: i }));
   assert.deepEqual(addressedPatch({ rows }, { rows: rows.map((r) => ({ g: r.g + 1 })) }).writes, []);
 });
