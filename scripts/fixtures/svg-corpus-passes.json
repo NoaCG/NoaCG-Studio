@@ -2100,7 +2100,7 @@
     ],
     "rounds": [
      {
-      "id": "s2",
+      "id": "r0",
       "label": "On air dot",
       "x": 1590,
       "y": 106,
@@ -2123,7 +2123,7 @@
     "notices": [
      "SVG-native (SMIL) animation was removed — motion is added in the Animation step, where the timeline and playout can drive it."
     ],
-    "markupSha256": "e86afe2b01835fff6acf088bea794a9773949d5be06cf63994cbdf8ea2c2a7db"
+    "markupSha256": "54b40bc05f06bedd3da175d336be41e6a5b2bca9defeaf4d538d5c387f6bfd58"
    },
    "proposal": {
     "behaviour": null,
@@ -9445,7 +9445,7 @@
     ],
     "rounds": [
      {
-      "id": "s1",
+      "id": "r0",
       "label": "Live dot",
       "x": 1262,
       "y": 898,
@@ -9461,7 +9461,7 @@
      }
     ],
     "notices": [],
-    "markupSha256": "4c0223ec501a1e7adf8931d10df8528d59041315b4f857cbea90c41c436bde86"
+    "markupSha256": "0745db25be149acd411c9546e1fc1bc85466a19519bcc66a7a18832b70dbb62c"
    },
    "proposal": {
     "behaviour": null,

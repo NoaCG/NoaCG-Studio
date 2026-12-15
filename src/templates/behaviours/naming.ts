@@ -116,6 +116,8 @@ interface Layer {
   pool: 'text' | 'drawn';
   numeric: boolean;
   clock: boolean;
+  /** A named circle (svgImport `rounds`): offered to the vote's ring alone. */
+  round?: boolean;
 }
 
 function inventory(svg: SvgImportResult): Layer[] {
@@ -123,7 +125,7 @@ function inventory(svg: SvgImportResult): Layer[] {
     ...svg.candidates.map((c) => ({ id: c.id, label: c.label, pool: 'text' as const, numeric: c.numeric, clock: c.clock })),
     ...svg.groups.map((g) => ({ id: g.id, label: g.label, pool: 'drawn' as const, numeric: false, clock: false })),
     ...svg.shapes.map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false })),
-    ...(svg.rounds ?? []).map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false })),
+    ...(svg.rounds ?? []).map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false, round: true })),
   ];
 }
 
@@ -156,6 +158,8 @@ export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): P
       const pool = role.kind === 'field' ? 'text' : role.pool ?? 'drawn';
       if (layer.pool !== pool) continue;
       if (role.numeric && !layer.numeric) continue;
+      // A circle is offered as a ring only: its picker is the only one that lists it.
+      if (layer.round && role.id !== 'ring') continue;
       const match = matchRole(role, names.get(layer.id)!);
       if (match) roleOf.set(layer.id, { role, key: match.key, weak: match.weak });
     }
