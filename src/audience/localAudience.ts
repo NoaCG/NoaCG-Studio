@@ -44,7 +44,6 @@ import {
   openRoundOf,
   type AudienceTally,
   type JoinView,
-  type PresenterPointers,
   type QuestionLive,
   type RoundVote,
   type SubmitResult,
@@ -305,7 +304,6 @@ interface PhoneAnswer extends AudienceSubmission {
  *  open round, so it cannot disagree with it (R18). */
 export interface Room {
   name: string;
-  presenter: PresenterPointers;
   rounds: AudienceRound[];
   /** roundId -> device -> option. The key IS the dedupe; an overwrite is "change your vote". */
   votes: Record<string, Record<string, number>>;
@@ -320,7 +318,6 @@ export interface Room {
 
 const emptyRoom = (name: string): Room => ({
   name,
-  presenter: { current: null, next: null },
   rounds: [],
   votes: {},
   voteAt: {},
@@ -355,8 +352,6 @@ function readRoomOf(raw: unknown, name: string): Room {
   const r = raw as Record<string, unknown>;
   if (text(r.name) && r.name) room.name = r.name;
   room.rounds = Array.isArray(r.rounds) ? r.rounds.map(readRound).filter((x): x is AudienceRound => x !== null) : [];
-  const p = (r.presenter ?? {}) as Record<string, unknown>;
-  room.presenter = { current: text(p.current) ? p.current : null, next: text(p.next) ? p.next : null };
   if (r.votes && typeof r.votes === 'object') {
     for (const [roundId, byDevice] of Object.entries(r.votes as Record<string, unknown>)) {
       if (!byDevice || typeof byDevice !== 'object') continue;
@@ -736,7 +731,6 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       open: round !== null,
       mode: round ? (round.kind === 'open' ? 'question' : round.kind === 'word' ? 'word' : 'poll') : 'waiting',
       prompt: round?.question ?? '',
-      presenter: { ...r.presenter },
       round,
     };
   };
@@ -786,7 +780,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         productionName: r.name,
         // The round is handed over WITHOUT its answer key, here as on the wire: the join page
         // is a capability, and a capability that leaks the answer is not one.
-        state: { ...stateOf(r), presenter: { current: null, next: null }, round: open ? { ...open, correctOption: null } : null },
+        state: { ...stateOf(r), round: open ? { ...open, correctOption: null } : null },
         // ONLY this device's own. A join view that could see another submitter's anything
         // would turn a public URL into a moderation feed.
         mine: r.answers
@@ -929,17 +923,6 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
 
     async getState(): Promise<AudienceState> {
       return stateOf(room());
-    },
-
-    async setState(patch): Promise<AudienceState> {
-      return exclusive(() => {
-        // Only the presenter pointers (R18): what phones see moves through goLive and stop.
-        const r = room();
-        if (patch.presenter) r.presenter = { current: patch.presenter.current, next: patch.presenter.next };
-        mustSave(r);
-        changed();
-        return stateOf(r);
-      });
     },
 
     async goLive(question, opts): Promise<AudienceRound> {

@@ -176,6 +176,7 @@ import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readP
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
+import ProductionHostWorkspace from './ProductionHostWorkspace';
 import { pollFieldMap } from '../../control/resultStaging';
 import { useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
 import { createSheetInbox } from '../../audience/sheetMessages';
@@ -5443,6 +5444,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       show.graphics.some(
         (g) => g.template.type === 'audience' || g.template.type === 'poll' || pollFieldMap(g.template.fields ?? []) !== null,
       ),
+    // The Host tab, once it has been opened on this production (Show.hostPage).
+    host: show.hostPage === true,
     waiting: audienceInbox.waiting,
   };
 
@@ -5726,6 +5729,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               renamedFrom: renamedFrom?.showId === show.id ? renamedFrom.slugs : [],
               onRelinked: () => setRenamedFrom(null),
             }}
+          />
+        </AccountAuthoringGate>
+        </PanelBoundary>
+      )}
+      {sub === 'host' && (
+        <PanelBoundary name="host">
+        <AccountAuthoringGate>
+          <ProductionHostWorkspace
+            show={show}
+            setShows={setShows}
+            publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
           />
         </AccountAuthoringGate>
         </PanelBoundary>

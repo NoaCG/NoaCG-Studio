@@ -1518,3 +1518,26 @@ test('a table an ordinary file created joins the live surface with a later decla
     setLiveSurface(replaced);
   }
 });
+
+test('a client function an ordinary file created joins the live surface with a later declaring file (#2300)', () => {
+  const replaced = setLiveSurface({ functions: ['late_write'], tables: [], columns: {}, topics: [] });
+  try {
+    const timeouts = "set lock_timeout = '50ms';\nset statement_timeout = '55ms';\n";
+    const created = `${timeouts}create or replace function public.late_write(p text) returns text language sql as $$ select p $$;\ngrant execute on function public.late_write(text) to anon;\n`;
+    const declared = `-- live-path add: a live page calls late_write\n${timeouts}grant execute on function public.late_write(text) to anon;\n`;
+    const replacing = `${timeouts}create or replace function public.late_write(p text) returns text language sql as $$ select upper(p) $$;\n`;
+    const joins = liveJoins([{ version: '0901', text: created }, { version: '0903', text: declared }]);
+    assert.deepEqual([...joins], [['late_write', '0903']]);
+    const classify = (version, text, j = joins) => classifyMigration(version, 'fixture', text, { joins: j });
+    // The creating file stays off the live path; the declaring file is a live-path add.
+    assert.equal(classify('0901', created).livePath.is, false);
+    assert.equal(classify('0903', declared).livePath.kind, 'add');
+    assert.equal(livePathProblem(classify('0903', declared)), null);
+    // A later file replacing it is live-path and owes its header, before the join or after it.
+    assert.match(livePathProblem(classify('0904', replacing)) ?? '', /late_write/);
+    // With no declaring file, the creating file owes it.
+    assert.match(livePathProblem(classify('0901', created, new Map())) ?? '', /late_write/);
+  } finally {
+    setLiveSurface(replaced);
+  }
+});
