@@ -316,11 +316,14 @@ test('the multiview draws the published scene, and its tab follows air and sends
     await new Promise((r) => setTimeout(r));
     return made.folderId;
   }, id);
-  // A scene not published yet waits for Publish changes, as before.
-  await expect(page.getByTestId('production-publish-changes')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('production-publish-changes').click();
+  // A scene not published yet waits for Publish changes, as before. A published graphic put in it
+  // changes the record only, so the Playout panel offers the press (the header's slot is for what
+  // the outputs render differently).
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('panel-publish-changes').click();
   await expect.poll(async () => (await scenesNow()).published.Wide ?? null, { timeout: 60_000 }).toEqual(['Index Strip']);
-  await expect(page.getByTestId('production-publish-changes')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('panel-publish-changes')).toHaveCount(0, { timeout: 30_000 });
+  await shutStatusPanel(page);
   const deskBefore = (await scenesNow()).published.Desk;
   await page.evaluate(
     async ({ key, wide }) => {
