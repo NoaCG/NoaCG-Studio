@@ -1614,7 +1614,7 @@ function checkoutTablesBefore(version) {
  * Files before FIRST_LIVE_SAFE_MIGRATION keep their class as it was.
  *
  * A CLIENT FUNCTION joins the same way (#2300): a function a server-first file created, which a
- * live page starts calling in the change after it, joins with a later declaring file (0152 for
+ * live page starts calling in the change after it, joins with a later declaring file (0153 for
  * `host_set`, created by 0150). An applied file is never edited (the surface legs refuse it), so
  * the declaration is the only place the join can be said.
  *
