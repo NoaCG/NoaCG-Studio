@@ -14,8 +14,8 @@ operator drives from a control panel, and NoaCG saves, edits and plays out. Desi
 normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
 library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
-unless the user switches on one of the opt-in tools at the end of this file. If you were not told what the graphic is,
-ask before starting.
+unless the user switches on one of the opt-in tools at the end of this file. If you were not told
+what the graphic is, ask before starting.
 
 ## The loop
 
@@ -354,8 +354,8 @@ whether that person can keep up, and `noacg inspect` shows you the result.
 
 NoaCG sets no look, but every graphic gets these basics right before you hand it in:
 
-- **Complete, or not ready.** Every required field holds a realistic value, each live action the
-  brief names is pressed and its on-air state seen (step 4), and the user's real logo or asset is
+- **Complete, or not ready.** Every field the brief needs holds a realistic value, each live action
+  it names is pressed and its on-air state seen (step 4), and the user's real logo or asset is
   in place. When an action, a field or an asset does not work, report the graphic as not ready
   (`NOT READY: <why>` on a hand-in), never as done.
 - **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
