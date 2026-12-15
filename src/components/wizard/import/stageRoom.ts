@@ -414,6 +414,8 @@ export function roomsOf(
     const turnedHeight = turned(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose) : null;
     const ownHeight = turnedHeight != null ? own.height : box.height * scale;
     room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose) - box.top) * scale);
+    // Under another line of its stack the block is held: painted downward from where it stands.
+    room.held = align.band.textAbove && align.v !== 'top';
     // A line the author sent to an edge stands the snap away from where it was drawn.
     room.height = Math.max(ownHeight, room.height - align.stand);
     room.top = own.y + align.stand;
@@ -425,7 +427,6 @@ export function roomsOf(
       const inside = { top: band.top + farPad, bottom: band.bottom - half };
       // Another line of the stack in the band keeps the whole drawn gap (#3641).
       if (band.textBelow) inside.bottom = Math.min(inside.bottom, own.y + own.height);
-      if (band.textAbove) room.held = true;
       const mid = align.v === 'middle' ? align.boxCy : room.top + own.height / 2;
       const symmetric = align.v === 'middle'
         ? 2 * Math.min(mid - inside.top, inside.bottom - mid)
@@ -546,6 +547,7 @@ export function roomAlignOf(p: {
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
     loose: p.loose,
-    stand: v !== 'middle' ? snapY : 0,
+    // A held line (under another line of its stack) stands its snap away, a middle one too.
+    stand: v !== 'middle' || band.textAbove ? snapY : 0,
   };
 }
