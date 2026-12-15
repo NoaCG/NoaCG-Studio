@@ -226,10 +226,13 @@ export function tallyShort({ runDir, stage = null, root = ROOT, set = readSummar
 }
 
 /**
- * AC-2's count: of the briefs where both stages ran, the pairs the exam judge's combined answer
- * gave to each stage, and the ties (a tie is not a win for either). A brief with one stage missing,
- * or its pair not judged, is listed, never counted. Beside it, each stage's validator errors,
- * missing actions and the briefs where a pair reading called that stage's graphic not airable.
+ * AC-2's count, per brief: the stage the exam judge's combined pair answer preferred, or a tie (a
+ * win for neither). A stage with no captured graphic (failed, timed out, no frames) loses its
+ * brief to the other by default; with neither captured, or a pair both captured but not yet
+ * answered, the brief is unjudged and the count is incomplete. Beside it, each stage's validator
+ * errors, missing actions and not-airable pair readings, and, where the ladder judge's singles
+ * exist for both stages, the new basic mistakes: briefs whose new graphic the majority reading
+ * finds a basic mistake in while the old one had none.
  */
 export function compareStages({ runDir, newStage, oldStage, set = readSummary(runDir).set ?? 'short' }) {
   const cells = runCellsIn(runDir).map((d) => ({ id: d.id, ...d.cell }));
@@ -239,12 +242,24 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
   const rows = setBriefs(set).map((b) => {
     const n = cells.find((c) => c.brief === b.id && c.arm === newStage);
     const o = cells.find((c) => c.brief === b.id && c.arm === oldStage);
+    const captured = (c) => Boolean(c?.capture?.frames);
     const pair = n && o ? pairs.find((j) => j.id.split('|').sort().join('|') === [n.id, o.id].sort().join('|')) : null;
-    const winner = !pair ? null : pair.combined === n.id ? newStage : pair.combined === o.id ? oldStage : 'tie';
+    const byDefault = captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
+    const winner = pair ? (pair.combined === n.id ? newStage : pair.combined === o.id ? oldStage : 'tie') : byDefault;
     const notAirable = (cell) => (pair?.orders ?? []).filter((ord) => ord.answer?.airable?.[ord.a === cell?.id ? 'A' : 'B'] === false).length;
     const side = (c) => (c ? { outcome: c.outcome, validatorErrors: c.validation?.errors?.length ?? null, missing: c.operator?.missing ?? [], notAirableReadings: notAirable(c) } : null);
-    return { brief: b.id, winner, [newStage]: side(n), [oldStage]: side(o) };
+    return { brief: b.id, winner, ...(byDefault && !pair ? { byDefault: true } : {}), [newStage]: side(n), [oldStage]: side(o) };
   });
+  const singles = (stage) => {
+    try {
+      return tallyShort({ runDir, stage, set }).rows;
+    } catch {
+      return null;
+    }
+  };
+  const [ns, os_] = [singles(newStage), singles(oldStage)];
+  const judgedBoth = ns && os_ && ns.some((r) => r.judged) && os_.some((r) => r.judged);
+  const newBasicMistakes = judgedBoth ? ns.filter((r) => r.judged && r.defects.length && os_.find((x) => x.brief === r.brief && x.judged && !x.defects.length)).map((r) => ({ brief: r.brief, mistakes: r.defects.map((m) => m.kind) })) : null;
   const judged = rows.filter((r) => r.winner);
   const count = (w) => judged.filter((r) => r.winner === w).length;
   const errors = (st) => rows.filter((r) => r[st] && (r[st].validatorErrors || r[st].missing.length)).map((r) => r.brief);
@@ -256,7 +271,10 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
     briefs: rows.length,
     judged: judged.length,
     won: { [newStage]: count(newStage), [oldStage]: count(oldStage), tie: count('tie') },
+    complete: rows.every((r) => r.winner),
     notPaired: rows.filter((r) => !r.winner).map((r) => r.brief),
+    wonByDefault: rows.filter((r) => r.byDefault).map((r) => `${r.brief} (${r.winner})`),
+    newBasicMistakes,
     validatorOrMissing: { [newStage]: errors(newStage), [oldStage]: errors(oldStage) },
     pairNotAirable: { [newStage]: notAirable(newStage), [oldStage]: notAirable(oldStage) },
     rows,
@@ -278,7 +296,8 @@ if (isMain) {
     const runDir = path.resolve(value('compare', ''));
     const c = orFail(() => compareStages({ runDir, newStage: value('new') ?? fail('--new <stage>'), oldStage: value('old') ?? fail('--old <stage>') }));
     writeFileSync(path.join(runDir, 'compare.json'), `${JSON.stringify(c, null, 2)}\n`);
-    console.log(`${c.set}: ${c.judged} of ${c.briefs} paired; ${c.newStage} won ${c.won[c.newStage]}, ${c.oldStage} won ${c.won[c.oldStage]}, ties ${c.won.tie}${c.notPaired.length ? `; not paired: ${c.notPaired.join(', ')}` : ''}`);
+    console.log(`${c.set}: ${c.complete ? 'complete' : 'INCOMPLETE'}, ${c.judged} of ${c.briefs} decided${c.wonByDefault.length ? ` (by default: ${c.wonByDefault.join(', ')})` : ''}; ${c.newStage} won ${c.won[c.newStage]}, ${c.oldStage} won ${c.won[c.oldStage]}, ties ${c.won.tie}${c.notPaired.length ? `; not decided yet: ${c.notPaired.join(', ')}` : ''}`);
+    console.log(`  new basic mistakes (singles, majority reading): ${c.newBasicMistakes === null ? 'no singles for both stages' : c.newBasicMistakes.map((m) => `${m.brief} (${m.mistakes.join(', ')})`).join('; ') || 'none'}`);
     for (const st of [c.newStage, c.oldStage]) console.log(`  ${st}: validator errors or missing actions on ${c.validatorOrMissing[st].join(', ') || 'none'}; a pair reading not airable on ${c.pairNotAirable[st].join(', ') || 'none'}`);
     console.log(path.join(runDir, 'compare.json'));
   } else fail('--run S<n> ..., --judge <runDir>, --tally <runDir> or --compare <runDir>');
