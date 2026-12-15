@@ -8,7 +8,7 @@
 // rundown and never adds one. Nothing here airs: a cue reaches air only by Take, Update or
 // Continue, like every result value.
 
-import { isLeaderboardKey, leaderboardKey, leaderboardMap, leaderboardValues, placeRows, type QuizScore } from '../model/leaderboard';
+import { isLeaderboardKey, leaderboardGraphicOf, leaderboardKey, leaderboardMap, leaderboardValues, placeRows, type QuizScore } from '../model/leaderboard';
 import { readResultCues } from '../model/resultCues';
 import type { Show, stageShowResult } from '../model/shows';
 
@@ -26,12 +26,15 @@ export const takesLeaderboard = (fields: readonly Field[]): boolean => leaderboa
 
 /** The graphics of `show` with a leaderboard cue, as the record maps them. */
 export function leaderboardGraphics(show: Pick<Show, 'resultCues'>): string[] {
-  return Object.keys(readResultCues(show.resultCues))
-    .filter(isLeaderboardKey)
-    .map((k) => k.slice(leaderboardKey('').length));
+  return Object.keys(readResultCues(show.resultCues)).filter(isLeaderboardKey).map(leaderboardGraphicOf);
 }
 
-export type LeaderboardOutcome = { ok: true; cueId: string | null; message: string } | { ok: false; message: string };
+/** The production's graphics that can take a leaderboard, in pool order. */
+export function leaderboardDestinations(show: Pick<Show, 'graphics'>): { graphicId: string; name: string }[] {
+  return show.graphics.filter((g) => takesLeaderboard(g.template.fields ?? [])).map((g) => ({ graphicId: g.id, name: g.name }));
+}
+
+type LeaderboardOutcome = { ok: boolean; message: string };
 
 /**
  * Write `scores` into the leaderboard cue on `graphicId`. `add` (the operator's press) adds the cue
@@ -61,13 +64,11 @@ export async function stageLeaderboard(
   const stored = deps.reread();
   deps.setShows(stored);
   if (failure) return { ok: false, message: `The leaderboard was not written: ${failure}` };
-  const { cueId } = made.outcome();
-  const graphic = stored.find((s) => s.id === showId)?.graphics.find((g) => g.id === input.graphicId)?.name ?? 'the graphic';
-  const fields = stored.find((s) => s.id === showId)?.graphics.find((g) => g.id === input.graphicId)?.template.fields ?? [];
-  const named = placeRows(input.scores, leaderboardMap(fields)?.length ?? 0).length;
+  const g = stored.find((s) => s.id === showId)?.graphics.find((x) => x.id === input.graphicId);
+  const graphic = g?.name ?? 'the graphic';
+  const named = placeRows(input.scores, leaderboardMap(g?.template.fields ?? [])?.length ?? 0).length;
   return {
     ok: true,
-    cueId,
     message: named > 0
       ? `✓ The leaderboard cue on “${graphic}” holds ${named} ${named === 1 ? 'name' : 'names'}. Take or Update it when you want it on air.`
       : `✓ The leaderboard cue on “${graphic}” has no rows yet: approved nicknames appear once a quiz answer is revealed.`,

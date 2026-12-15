@@ -177,6 +177,12 @@ export const NICKNAME_SOURCE = 'Nickname';
 /** The longest nickname, in characters (0157). */
 export const NICKNAME_MAX = 24;
 
+/** A nickname as 0157 stores it, trimmed, or null when it is empty or longer than NICKNAME_MAX. */
+export function cleanNickname(name: string): string | null {
+  const clean = name.trim();
+  return clean && Array.from(clean).length <= NICKNAME_MAX ? clean : null;
+}
+
 /** What a phone page says when its nickname is empty or too long. */
 export const NICKNAME_REFUSED = `A nickname is 1 to ${NICKNAME_MAX} characters.`;
 

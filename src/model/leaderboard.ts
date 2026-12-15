@@ -12,6 +12,7 @@
 // CLI-made graphic all take it. As many rows as the graphic has pairs; the rest are emptied.
 
 import { readQuestions, type ShowQuestion } from './questions';
+import { lastTitled } from './wordCloud';
 
 type Field = { field: string; title?: string };
 
@@ -37,6 +38,8 @@ export interface LeaderboardRow extends QuizScore {
 export const LEADERBOARD_KEY = '#leaderboard:';
 export const leaderboardKey = (graphicId: string): string => `${LEADERBOARD_KEY}${graphicId}`;
 export const isLeaderboardKey = (key: string): boolean => key.startsWith(LEADERBOARD_KEY);
+/** The graphic a leaderboard key is for. */
+export const leaderboardGraphicOf = (key: string): string => key.slice(LEADERBOARD_KEY.length);
 
 /** The answers of every revealed quiz question in `questions` (a production's stored list). */
 export function revealedAnswers(questions: unknown): QuizAnswer[] {
@@ -57,15 +60,10 @@ export function placeRows(scores: readonly QuizScore[], limit = Infinity): Leade
 /** A graphic's leaderboard rows: the field ids of `Name N` and `Points N`, row 1 first, for every N
  *  from 1 that has both. Null when it has no first row. */
 export function leaderboardMap(fields: readonly Field[]): { name: string; points: string }[] | null {
-  const byTitle = new Map<string, string>();
-  for (const f of fields) {
-    const t = (f.title ?? '').trim().toLowerCase();
-    if (t) byTitle.set(t, f.field);
-  }
   const rows: { name: string; points: string }[] = [];
   for (let n = 1; ; n++) {
-    const name = byTitle.get(`name ${n}`);
-    const points = byTitle.get(`points ${n}`);
+    const name = lastTitled(fields, [`name ${n}`]);
+    const points = lastTitled(fields, [`points ${n}`]);
     if (!name || !points) break;
     rows.push({ name, points });
   }

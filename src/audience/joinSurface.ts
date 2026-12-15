@@ -20,7 +20,7 @@ import { css, joinColours, type Rgb } from './joinColours';
 import { pageWords } from '../model/joinPage.ts';
 import { cleanWord, WORD_MAX } from '../model/wordCloud.ts';
 import { ratingParts, ratingScale } from '../model/questions.ts';
-import { AUDIENCE_LIMITS, JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT, NICKNAME_MAX, NOT_SENT, WORD_REFUSED, type AudienceBrand, type JoinView, type RoundTarget, type SubmitResult } from './audienceTypes';
+import { AUDIENCE_LIMITS, cleanNickname, JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT, NICKNAME_MAX, NOT_SENT, WORD_REFUSED, type AudienceBrand, type JoinView, type RoundTarget, type SubmitResult } from './audienceTypes';
 
 export interface JoinSurfaceClient {
   load(): Promise<JoinView>;
@@ -519,8 +519,8 @@ export function mountJoinSurface(
     save.type = 'button';
     const sync = () => {
       draft.nickname = input.value;
-      const typed = input.value.trim();
-      save.disabled = busy || typed === '' || typed === sent || Array.from(typed).length > NICKNAME_MAX;
+      const typed = cleanNickname(input.value);
+      save.disabled = busy || typed === null || typed === sent;
     };
     input.addEventListener('input', sync);
     save.addEventListener('click', () => void nameNow(input.value));

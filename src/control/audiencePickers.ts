@@ -24,7 +24,7 @@ import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStag
 import { drawsScores, fitsResult, QUIZ_BOARDS, resultDestinations, RESULT_BOARDS, type VoteKind } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
-import { takesLeaderboard } from './leaderboardStaging';
+import { leaderboardDestinations, takesLeaderboard } from './leaderboardStaging';
 
 type Field = { field: string; title?: string };
 
@@ -102,7 +102,7 @@ function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTa
           : kind === 'wall'
             ? wallDestinations(show)
             : kind === 'leaderboard'
-              ? show.graphics.filter((g) => takesLeaderboard(g.template.fields ?? [])).map((g) => ({ graphicId: g.id, name: g.name }))
+              ? leaderboardDestinations(show)
               : wordDestinations(show);
   return pool.map((d) => ({ id: d.graphicId, name: d.name }));
 }

@@ -49,6 +49,7 @@ import {
   type SubmitResult,
   votesCanChange,
   isNickname,
+  cleanNickname,
   NICKNAME_MAX,
   NICKNAME_REFUSED,
   NICKNAME_SOURCE,
@@ -845,8 +846,8 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       return exclusive(() => {
         const r = room();
         if (!r.nicknames) return { ok: false, error: 'That could not be sent right now.' };
-        const clean = name.trim();
-        if (!clean || Array.from(clean).length > NICKNAME_MAX) return { ok: false, error: NICKNAME_REFUSED };
+        const clean = cleanNickname(name);
+        if (!clean) return { ok: false, error: NICKNAME_REFUSED };
         // The same name again is not a new row (0157).
         const newest = r.answers.filter((s) => s.device === deviceToken && isNickname(s)).pop();
         if (newest?.body === clean) return { ok: true, error: null };

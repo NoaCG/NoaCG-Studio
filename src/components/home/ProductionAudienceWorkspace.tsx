@@ -1452,7 +1452,7 @@ export default function ProductionAudienceWorkspace({
     const failure = error ?? (await commitDurableWrites());
     // Its points leave every leaderboard cue too (AC-8). A leaderboard that could not follow says so
     // on its own; the take-back itself landed.
-    if (!failure) void followLeaderboards().then((said) => said && setNote(said));
+    if (!failure) followAndSay();
     return failure;
   };
 
@@ -1460,20 +1460,20 @@ export default function ProductionAudienceWorkspace({
 
   /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
    *  unreadable reading is null. */
-  const quizScores = async () => {
-    const stored = loadShows().find((x) => x.id === show.id) ?? show;
-    return backend.quizPoints(revealedAnswers(stored.questions)).catch(() => null);
-  };
+  const quizScores = (stored: Show) => backend.quizPoints(revealedAnswers(stored.questions)).catch(() => null);
 
   /** Every leaderboard cue rewritten from the points now; never adds one. Unreadable, the cues are
    *  emptied rather than left holding a nickname that may have been rejected. The note, or null. */
   const followLeaderboards = async (): Promise<string | null> => {
     const stored = loadShows().find((x) => x.id === show.id) ?? show;
     if (leaderboardGraphics(stored).length === 0) return null;
-    const scores = await quizScores();
+    const scores = await quizScores(stored);
     const failure = await restageLeaderboards(stored, scores ?? [], leaderboardDeps);
     return failure ?? (scores ? null : 'The points could not be read, so the leaderboard cue was emptied. Add the leaderboard again once they are readable.');
   };
+
+  /** The same, in the background: its note shows only when it has something to say. */
+  const followAndSay = () => void followLeaderboards().then((said) => said && setNote(said));
 
   /** "Add leaderboard to rundown" (AC-8): the approved nicknames by points onto the picked graphic's
    *  one leaderboard cue. Before the first reveal it has no rows. Nothing airs. */
@@ -1482,7 +1482,7 @@ export default function ProductionAudienceWorkspace({
     if (!takeTurn()) return;
     try {
       // Read first: a catalog board brought in with nothing to write would leave its sample players.
-      const scores = await quizScores();
+      const scores = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
       if (!scores) {
         setNote('The points could not be read, so nothing was written. Try again.');
         return;
@@ -1613,7 +1613,7 @@ export default function ProductionAudienceWorkspace({
     }
     if (await editList((list) => removeQuestion(list, q.id), 'The question was not deleted')) {
       // A deleted quiz's points leave every leaderboard cue (AC-8).
-      if (q.type === 'quiz' && q.revealed) void followLeaderboards().then((said) => said && setNote(said));
+      if (q.type === 'quiz' && q.revealed) followAndSay();
       if (selectedId === q.id) setSelectedId(null);
       if (questionFilter === `q:${q.id}`) setQuestionFilter(roundOf.get(q.id) ? 'earlier' : 'all');
     }
@@ -2417,7 +2417,7 @@ export default function ProductionAudienceWorkspace({
     const before = lastNicknames.current;
     lastNicknames.current = nicknameKey;
     if (before === null || before === nicknameKey) return;
-    void followLeaderboards().then((said) => said && setNote(said));
+    followAndSay();
     // followLeaderboards reads the production as stored when it runs. `rows` is here so the first
     // reading sets the baseline even when its key equals the empty start's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
