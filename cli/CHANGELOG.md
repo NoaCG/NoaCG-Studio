@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+- When you type into the preview's panel and ask your agent to keep that text, the graphic skill
+  now writes it as each text field's default, so the next validate and the saved graphic show it.
+  A number, list, colour or image field is not copied from the screen; the agent asks for its
+  value instead. Nothing to do.
 - `noacg preview` can now move the graphic. The Tune tab has a position pair (from the left or
   right edge, from the top or bottom edge, or off the centre, as the graphic is anchored) for any
   graphic whose root is placed the way a scaffold places it. The graphic moves while you drag,
