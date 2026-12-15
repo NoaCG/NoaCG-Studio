@@ -61,14 +61,14 @@ function leaderboardBase(
 export const leaderboardLowerType: GraphicType = {
   ...leaderboardBase(LEADERBOARD_LOWER_FORM, lb01, 'bottom-left'),
   id: 'leaderboard-lower',
-  name: 'Leaderboard lower third',
-  description: 'A quiz’s top five by points as a lower third, ties sharing a place.',
+  name: 'Leaderboard, top five',
+  description: 'A quiz’s top five by points on a lower-third band, ties sharing a place.',
 };
 
 /** The top ten, on a full board. */
 export const leaderboardFullType: GraphicType = {
   ...leaderboardBase(LEADERBOARD_FULL_FORM, lb02, 'mid-center'),
   id: 'leaderboard-full',
-  name: 'Leaderboard',
+  name: 'Leaderboard, top ten',
   description: 'A quiz’s top ten by points on a full board, ties sharing a place.',
 };

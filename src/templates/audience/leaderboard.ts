@@ -114,7 +114,9 @@ function boardCss(s: { name: number; place: number; chip: number; rowGap: number
 const LOWER = {
   id: 'lb01',
   name: 'Leaderboard Lower',
-  blurb: 'A quiz’s top five by points as a lower third: place, nickname and points, ties sharing a place.',
+  // "lower-third band", as the result boards say it: the plain words would put a leaderboard among
+  // the lower thirds for an English search and nowhere for the Swedish and Finnish words for one.
+  blurb: 'A quiz’s top five by points on a lower-third band: place, nickname and points, ties sharing a place.',
 };
 
 export const lb01: TemplateVariant = defineAudienceVariant(

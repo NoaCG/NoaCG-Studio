@@ -83,3 +83,28 @@ export async function restageLeaderboards(show: Pick<Show, 'id' | 'resultCues'>,
   }
   return null;
 }
+
+/** What the operator reads while the server does not have the points read yet (migration 0158 waits
+ *  for a moment with nothing on air before it applies). */
+export const LEADERBOARD_UNAVAILABLE = 'The leaderboard is waiting for a server update, so it shows no rows yet. Nothing else is affected.';
+
+/** The points, read once: `{ scores, note: null }`; a server without the points function reads as
+ *  no rows with LEADERBOARD_UNAVAILABLE; any other failure is null (unreadable). */
+export async function readPoints(read: () => Promise<QuizScore[]>): Promise<{ scores: QuizScore[]; note: string | null } | null> {
+  try {
+    return { scores: await read(), note: null };
+  } catch (err) {
+    return /could not find the function|PGRST202/i.test((err as Error)?.message ?? '') ? { scores: [], note: LEADERBOARD_UNAVAILABLE } : null;
+  }
+}
+
+/** Follows one after another: each starts once the one before it finished, so it reads the points
+ *  when its turn comes and a slower, older reading never writes over a newer one. */
+export function leaderboardFollower(run: () => Promise<string | null>): () => Promise<string | null> {
+  let last: Promise<unknown> = Promise.resolve();
+  return () => {
+    const next = last.then(run, run);
+    last = next.catch(() => null);
+    return next;
+  };
+}

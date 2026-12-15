@@ -706,7 +706,8 @@ test('a quiz keeps its answer off phones and cues until Reveal, then marks it on
 test('quiz points add up on a leaderboard of approved nicknames only, through Update (audience-question-types AC-8)', async ({ page }) => {
   await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
   await productionFor(page, 'Quiz Night');
-  const audience = await openWorkspace(page, 'audience');
+  // `let`: the journey closes Interaction and opens it again.
+  let audience = await openWorkspace(page, 'audience');
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Leaderboard Lower"]');
   /** The leaderboard cue's rows as staged: Name N and Points N by title. */
   const board = async () =>
@@ -809,6 +810,19 @@ test('quiz points add up on a leaderboard of approved nicknames only, through Up
   await page.getByTestId('verb-update').click();
   await expect(program.locator('body')).toContainText('2');
   await expect(program.locator('body')).not.toContainText('Ben');
+
+  // Ana renames herself while Interaction is closed: her newest nickname waits for approval, so she
+  // is unnamed, and the cue follows as soon as Interaction reads Messages again.
+  await settleDurableWrites(audience);
+  await audience.close();
+  expect(await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+    const show = loadShows()[0];
+    return (await localAudienceFor(show.id, show.name).nickname('phone-ana', 'Ana Two')).ok;
+  })).toBe(true);
+  audience = await openWorkspace(page, 'audience');
+  await expect.poll(async () => (await board())?.rows).toEqual([]);
 });
 
 test('a catalog quiz board takes a quiz by the same press, and its Continue calls no answer before Reveal (audience-question-types AC-4)', async ({ page }) => {

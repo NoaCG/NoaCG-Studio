@@ -40,7 +40,7 @@ import {
   type SubmitResult,
 } from '../../audience/audienceTypes';
 import { revealedAnswers } from '../../model/leaderboard';
-import { leaderboardGraphics, restageLeaderboards, stageLeaderboard } from '../../control/leaderboardStaging';
+import { leaderboardFollower, leaderboardGraphics, readPoints, restageLeaderboards, stageLeaderboard } from '../../control/leaderboardStaging';
 import {
   mountJoinSurface,
   type JoinSurfaceClient,
@@ -1399,7 +1399,7 @@ export default function ProductionAudienceWorkspace({
       const votes = `${counted} ${counted === 1 ? 'vote' : 'votes'}`;
       const how =
         counted === 0 ? '' : opened.id === was?.id ? ` Its earlier ${votes} still count.` : ` A new count starts from zero; the earlier ${votes} are kept under Earlier counts.`;
-      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones could not be asked for nicknames; try Go live again.'} Nothing is on air.`);
+      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'} Nothing is on air.`);
     } catch (err) {
       const message = (err as Error).message;
       // R8: another tab changed the words of a question that already has answers.
@@ -1460,17 +1460,24 @@ export default function ProductionAudienceWorkspace({
 
   /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
    *  unreadable reading is null. */
-  const quizScores = (stored: Show) => backend.quizPoints(revealedAnswers(stored.questions)).catch(() => null);
+  // A server whose 0158 has not applied yet reads as no rows with a note (readPoints).
+  const quizScores = (stored: Show) => readPoints(() => backend.quizPoints(revealedAnswers(stored.questions)));
 
   /** Every leaderboard cue rewritten from the points now; never adds one. Unreadable, the cues are
    *  emptied rather than left holding a nickname that may have been rejected. The note, or null. */
-  const followLeaderboards = async (): Promise<string | null> => {
+  const followLeaderboardsNow = async (): Promise<string | null> => {
     const stored = loadShows().find((x) => x.id === show.id) ?? show;
     if (leaderboardGraphics(stored).length === 0) return null;
-    const scores = await quizScores(stored);
-    const failure = await restageLeaderboards(stored, scores ?? [], leaderboardDeps);
-    return failure ?? (scores ? null : 'The points could not be read, so the leaderboard cue was emptied. Add the leaderboard again once they are readable.');
+    const read = await quizScores(stored);
+    const failure = await restageLeaderboards(stored, read?.scores ?? [], leaderboardDeps);
+    return failure ?? (read ? read.note : 'The points could not be read, so the leaderboard cue was emptied. Add the leaderboard again once they are readable.');
   };
+  // One follow at a time, each reading the points when its turn comes, so an older reading never
+  // writes a rejected nickname back over a newer one (leaderboardFollower).
+  const followNow = useRef(followLeaderboardsNow);
+  followNow.current = followLeaderboardsNow;
+  const follower = useRef(leaderboardFollower(() => followNow.current()));
+  const followLeaderboards = () => follower.current();
 
   /** The same, in the background: its note shows only when it has something to say. */
   const followAndSay = () => void followLeaderboards().then((said) => said && setNote(said));
@@ -1482,11 +1489,12 @@ export default function ProductionAudienceWorkspace({
     if (!takeTurn()) return;
     try {
       // Read first: a catalog board brought in with nothing to write would leave its sample players.
-      const scores = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
-      if (!scores) {
+      const read = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
+      if (!read) {
         setNote('The points could not be read, so nothing was written. Try again.');
         return;
       }
+      const { scores } = read;
       const made = await bringIn(show, on);
       if (made?.shows) setShows(made.shows);
       if (made && (made.error || !made.graphicId)) {
@@ -1497,7 +1505,7 @@ export default function ProductionAudienceWorkspace({
       if (!graphicId) return;
       const result = await stageLeaderboard(show.id, { graphicId, scores, label: 'Quiz leaderboard', add: true, adopt: made?.cueId ?? null }, leaderboardDeps);
       setChoosingBoard(false);
-      setNote(result.message);
+      setNote(result.ok && read.note ? `${result.message} ${read.note}` : result.message);
     } finally {
       endTurn();
     }
@@ -2404,8 +2412,8 @@ export default function ProductionAudienceWorkspace({
   const boardItems = useMemo(() => pickerItems(show, library, 'leaderboard'), [show, library]);
 
   // A nickname approved, rejected, edited or made anonymous (here, in another tab or by another
-  // operator): every leaderboard cue follows, so a nickname that is not approved never stays
-  // takeable (AC-8). The first reading of the rows is the baseline, not a change.
+  // operator), and the first reading after Interaction opens: every leaderboard cue follows, so a
+  // nickname that is not approved never stays takeable (AC-8).
   const nicknameKey = useMemo(
     () => JSON.stringify(rows.filter(isNickname).map((r) => [r.id, r.status, r.anonymize, r.broadcastBody])),
     [rows],
@@ -2416,10 +2424,11 @@ export default function ProductionAudienceWorkspace({
     if (!readRows.current) return;
     const before = lastNicknames.current;
     lastNicknames.current = nicknameKey;
-    if (before === null || before === nicknameKey) return;
+    // The first reading follows too: a phone may have renamed itself while Interaction was closed.
+    if (before === nicknameKey) return;
     followAndSay();
     // followLeaderboards reads the production as stored when it runs. `rows` is here so the first
-    // reading sets the baseline even when its key equals the empty start's.
+    // reading runs even when its key equals the empty start's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nicknameKey, rows]);
   /** Where the selected question's Add results press would write, as the button names it. */

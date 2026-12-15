@@ -167,3 +167,31 @@ test('the press adds the cue; every follow rewrites it and never adds one or rem
     [leaderboardKey('g1'), true, false],
   ]);
 });
+
+test('follows run one after another, each reading when its turn comes, so an older reading never lands last', async () => {
+  const { leaderboardFollower } = await import('../src/control/leaderboardStaging.ts');
+  let server = 'Ana';
+  const written = [];
+  const delays = [30, 0];
+  const follow = leaderboardFollower(async () => {
+    const reading = server; // the points as read at the start of this follow
+    await new Promise((r) => setTimeout(r, delays.shift()));
+    written.push(reading);
+    return null;
+  });
+  const first = follow(); // Ana approved: a slow reading
+  server = ''; // rejected meanwhile
+  const second = follow();
+  await Promise.all([first, second]);
+  assert.equal(written.at(-1), '', 'the rejection is written last');
+});
+
+test('a server without the points function reads as no rows and says so, not as a failure', async () => {
+  const { readPoints, LEADERBOARD_UNAVAILABLE } = await import('../src/control/leaderboardStaging.ts');
+  assert.deepEqual(await readPoints(async () => [{ name: 'Ana', points: 1 }]), { scores: [{ name: 'Ana', points: 1 }], note: null });
+  const missing = await readPoints(async () => {
+    throw new Error('Could not find the function public.audience_quiz_points(p_answers, p_slug) in the schema cache');
+  });
+  assert.deepEqual(missing, { scores: [], note: LEADERBOARD_UNAVAILABLE });
+  assert.equal(await readPoints(async () => { throw new Error('Failed to fetch'); }), null);
+});
