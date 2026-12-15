@@ -9,7 +9,7 @@
 // the road.
 // covers: src/control/matchClockWire.ts
 // covers: src/components/home/CueActions.tsx
-// covers: supabase/migrations/0150_host_page.sql, src/audience/hostView.ts, src/control/hostGraphics.ts
+// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, src/audience/hostView.ts, src/control/hostGraphics.ts
 
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';

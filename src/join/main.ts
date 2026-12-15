@@ -66,29 +66,25 @@ async function showHost(slug: string): Promise<void> {
   // cleared note or an item taken out never comes back from an older request.
   let asked = 0;
   let shown = 0;
-  let drawn = false;
   const paint = async () => {
     const mine = ++asked;
     let view;
     try {
       view = await hostViewBySlug(slug);
     } catch {
-      // No answer (the tablet's network dropped): keep what is on screen rather than call a
-      // working link closed.
-      if (!drawn && mine > shown) nothing();
+      // No answer (the tablet's network dropped): keep what is on screen, or the empty page on a
+      // first load, rather than call a working link closed. The next poll tries again.
       return;
     }
     if (mine < shown) return;
     shown = mine;
     if (!view) {
-      drawn = false;
       nothing();
       return;
     }
     // Same stylesheet as the audience page: this view uses its class names.
     ensureJoinStyle(document);
     renderHost(root, view);
-    drawn = true;
   };
   await paint();
   // A monitor: it refreshes by itself and stops asking while the tablet is asleep in a pocket.

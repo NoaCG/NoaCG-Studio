@@ -83,8 +83,8 @@ test('it is a live-path add: new names only, which db:push applies unattended', 
 test('0151 reads each field at its newest, with no window that can drop a change, and applies unattended', async () => {
   const later = await readFile(new URL('0151_host_view_newest_fields.sql', dir), 'utf8');
   const fn = body(later.replace(/--[^\n]*/g, ''), 'host_view_by_slug');
-  assert.equal(/limit 100/.test(fn), false);
-  assert.match(fn, /e\.msg->'data' \? k\.key/);
+  assert.equal(/limit 100\b/.test(fn), false);
+  assert.match(fn, /u\.value->'d' \? k\.key/);
   assert.match(fn, /s\.presenter_slug = p_presenter_slug and p_presenter_slug is not null/);
   const classified = classifyMigration('0151', 'host_view_newest_fields', later);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
