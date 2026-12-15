@@ -199,3 +199,97 @@ test('a pack file with folders and pins reads with them; one naming a missing or
   assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /need the rundown \(`cues`\)/);
   assert.match(parsePack(packFile({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] })).error, /Play through/);
 });
+
+// ── The export half (packs/graphicsPack.ts buildPack, #3635) ─────────────────────────────────────
+
+/** The store, the profile's pin writer and the pack, bundled for Node over an in-memory localStorage. */
+async function packStore() {
+  const entry = path.join(dir, 'store-entry.ts');
+  writeFileSync(entry, [
+    `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
+    `export { withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
+    `export { buildPack, parsePack, packLeftOutNote } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
+  ].join('\n'));
+  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  const file = path.join(dir, `store-${Date.now()}.mjs`);
+  writeFileSync(file, output[0].code);
+  const stored = new Map();
+  globalThis.localStorage ??= { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k), key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; } };
+  return import(pathToFileURL(file).href);
+}
+
+const storeTemplate = (name) => ({
+  name, type: 'lower-third', html: '<p id="f0"></p><script>window.SPXGCTemplateDefinition={"DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":""}]}</script>', css: '', js: 'window.play=()=>{}',
+  assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }], resolution: { width: 1920, height: 1080 }, fps: 50,
+});
+
+/** A production of `labels` over Strap and Bug (alternating), with `folders` ({ name, labels, mode })
+ *  made by the studio's own New folder from selection and `pins` (cue labels or 'folder:<name>'). */
+function production(store, name, labels, folders = [], pins = []) {
+  const show = store.createShowNamed(name);
+  store.addGraphicToShow(show.id, storeTemplate('Strap'));
+  store.addGraphicToShow(show.id, storeTemplate('Bug'));
+  const read = () => store.loadShows().find((s) => s.id === show.id);
+  const [strap, bug] = read().graphics;
+  assert.equal(store.setShowCues(show.id, labels.map((label, i) => ({ sourceId: (i % 2 ? bug : strap).id, label, values: {} }))).error, null);
+  const folderIds = new Map();
+  for (const f of folders) {
+    const ids = read().cues.filter((c) => f.labels.includes(c.label)).map((c) => c.id);
+    const made = store.addFolderFromSelection(show.id, ids, f.name);
+    assert.equal(made.error, null);
+    if (f.mode) assert.equal(store.setFolderMode(show.id, made.folderId, f.mode).error, null);
+    folderIds.set(f.name, made.folderId);
+  }
+  let profile = read().profile;
+  for (const p of pins) {
+    const item = p.startsWith('folder:') ? { kind: 'folder', id: folderIds.get(p.slice(7)) } : { kind: 'cue', id: read().cues.find((c) => c.label === p).id };
+    profile = store.withPinnedItem(profile, item, true);
+  }
+  if (profile) assert.equal(store.setShowProfile(show.id, profile).refused, false);
+  return read();
+}
+
+test('an exported production carries its folders and pins, and its own import reads them back', async () => {
+  const store = await packStore();
+  const show = production(store, 'Round trip', ['Open', 'Host', 'Guest', 'Ad', 'Score'],
+    [{ name: 'People', labels: ['Host', 'Guest'] }, { name: 'Break', labels: ['Ad', 'Score'], mode: 'together' }],
+    ['Score', 'folder:People', 'Open']);
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(file.folders, [{ name: 'People', cues: ['Host', 'Guest'] }, { name: 'Break', cues: ['Ad', 'Score'], mode: 'together' }]);
+  assert.deepEqual(file.pins, [{ cue: 'Score' }, { folder: 'People' }, { cue: 'Open' }]);
+  assert.deepEqual(left, []);
+  const { pack, error } = store.parsePack(JSON.stringify(file));
+  assert.equal(error, null);
+  assert.deepEqual([pack.folders, pack.pins], [file.folders, file.pins]);
+  // Install gathers nothing: the folders already stand together, so the rows keep their order.
+  const resolved = resolveHandover(handoverRows(pack.rundown, pack.graphics.map((g) => g.template.name)), pack);
+  assert.deepEqual(gatheredOrder(pack.rundown.length, resolved), [0, 1, 2, 3, 4]);
+});
+
+test('folders and pins naming a shared label are left out and named, so the export\'s own import accepts it', async () => {
+  const store = await packStore();
+  // Two cues labelled Host, both in one folder; a pin on one of them, and one on that folder.
+  const show = production(store, 'Shared', ['Host', 'Host', 'Guest', 'Close'],
+    [{ name: 'Hosts', labels: ['Host'] }, { name: 'Others', labels: ['Guest'] }],
+    ['Host', 'Guest', 'folder:Hosts', 'folder:Others', 'Close']);
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.equal(store.parsePack(JSON.stringify(file)).error, null);
+  assert.deepEqual(file.folders, [{ name: 'Others', cues: ['Guest'] }]);
+  assert.deepEqual(file.pins, [{ cue: 'Guest' }, { folder: 'Others' }, { cue: 'Close' }]);
+  assert.deepEqual(left, ['folder “Hosts” (shared cue label)', 'pin “Host” (shared cue label)']);
+  assert.equal(store.packLeftOutNote(left), 'Left out: folder “Hosts” (shared cue label) and pin “Host” (shared cue label).');
+  assert.equal(store.packLeftOutNote(['a', 'b', 'c', 'd']), 'Left out: a, b and 2 more.');
+  assert.equal(store.packLeftOutNote([]), '');
+});
+
+test('a production without folders or pins exports exactly the file it always did', async () => {
+  const store = await packStore();
+  const show = production(store, 'Plain', ['Open', 'Host']);
+  const file = await store.buildPack(show);
+  assert.deepEqual(Object.keys(file), ['format', 'version', 'name', 'description', 'graphics', 'cues']);
+  assert.equal(file.version, 1);
+});

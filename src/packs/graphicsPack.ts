@@ -38,6 +38,7 @@ import {
   setFolderMode,
   setShowProfile,
   type Show,
+  type ShowCue,
 } from '../model/shows';
 import { loadGraphics, templateForSavedGraphic, packStampFor, type GraphicDoc } from '../model/library';
 import { applyLookToTemplate, loadLooks } from '../model/packets';
@@ -63,7 +64,7 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
-import { handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover } from '../model/productionHandover';
+import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
@@ -843,7 +844,99 @@ export async function packGraphicEntry(
   };
 }
 
-export async function buildPack(show: Show): Promise<Record<string, unknown>> {
+/**
+ * The production's folders and pins as the pack names them (#3635), and what had to be left out.
+ * The rule: the file never carries a name its own import refuses. A cue is named by the label it
+ * is built under (`handoverRows`, so a cue-less graphic's default row counts), and only a label no
+ * other row shares can name it. A folder travels whole or not at all: it is left out when one of
+ * its cues has a shared label, when it plays through (a pack's folders play graphics), when its
+ * cues do not stand together (an import would move them), or when its name is blank, too long or
+ * already taken. A pin travels when its cue or folder does; one on a deleted cue or a gone folder
+ * is a greyed chip and goes quietly, and an empty folder (no cue to name) goes quietly too.
+ */
+export function packHandover(
+  show: Show,
+  cues: ReadonlyArray<{ graphic: string; label: string }>,
+  exported: readonly ShowCue[],
+): { handover: Handover; leftOut: string[] } {
+  const rows = handoverRows(cues, show.graphics.map((g) => g.name));
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(r.label, (count.get(r.label) ?? 0) + 1);
+  const labelOf = (i: number): string | null => (count.get(rows[i].label) === 1 ? rows[i].label : null);
+  const leftOut: string[] = [];
+  const live = new Map((show.folders ?? []).map((f) => [f.id, f]));
+  const folders: HandoverFolder[] = [];
+  const written = new Map<string, string>(); // folder id -> name in the file
+  const seen = new Set<string>();
+  for (const id of new Set(exported.flatMap((c) => (c.folderId && live.has(c.folderId) ? [c.folderId] : [])))) {
+    const f = live.get(id)!;
+    const name = f.name.trim();
+    const at = exported.flatMap((c, i) => (c.folderId === id ? [i] : []));
+    const labels = at.map(labelOf);
+    const why =
+      f.mode === 'through' ? 'Play through'
+      : labels.includes(null) ? 'shared cue label'
+      : at[at.length - 1] - at[0] !== at.length - 1 ? 'cues apart'
+      : !name || name.length > HANDOVER_LIMITS.name || seen.has(name) ? 'name'
+      : folders.length >= HANDOVER_LIMITS.folders ? 'too many folders'
+      : null;
+    if (why) {
+      leftOut.push(`folder “${name || f.name}” (${why})`);
+      continue;
+    }
+    seen.add(name);
+    written.set(id, name);
+    folders.push({ name, cues: labels as string[], ...(f.mode === 'together' ? { mode: 'together' as const } : {}) });
+  }
+  const pins: HandoverPin[] = [];
+  const pinned = new Set<string>();
+  for (const p of show.profile?.pinnedItems ?? []) {
+    let pin: HandoverPin | null = null;
+    if (p.kind === 'folder') {
+      // A folder left out is already named; its pin goes with it.
+      const name = written.get(p.id);
+      if (name) pin = { folder: name };
+    } else {
+      const i = exported.findIndex((c) => c.id === p.id);
+      if (i < 0) continue;
+      const label = labelOf(i);
+      if (!label) {
+        leftOut.push(`pin “${rows[i].label}” (shared cue label)`);
+        continue;
+      }
+      pin = { cue: label };
+    }
+    if (!pin) continue;
+    const key = 'cue' in pin ? `cue:${pin.cue}` : `folder:${pin.folder}`;
+    if (pinned.has(key)) continue;
+    pinned.add(key);
+    if (pins.length >= HANDOVER_LIMITS.pins) {
+      leftOut.push(`pin “${'cue' in pin ? pin.cue : pin.folder}” (too many pins)`);
+      continue;
+    }
+    pins.push(pin);
+  }
+  const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}) };
+  // The import's own check, last: should it still refuse, the file carries neither.
+  if (hasHandover(handover) && handoverProblem(handover, cues, show.graphics.map((g) => g.name))) {
+    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`)] };
+  }
+  return { handover, leftOut };
+}
+
+/** The export dialog's one line naming what the pack left out, or '' when nothing was. */
+export function packLeftOutNote(leftOut: readonly string[]): string {
+  if (!leftOut.length) return '';
+  const shown = leftOut.slice(0, 2);
+  const rest = leftOut.length - shown.length;
+  return `Left out: ${rest > 0 ? `${shown.join(', ')} and ${rest} more` : leftOut.length === 2 ? shown.join(' and ') : shown[0]}.`;
+}
+
+export async function buildPack(
+  show: Show,
+  /** Told what the pack had to leave out of the production's folders and pins (`packHandover`). */
+  onLeftOut?: (leftOut: string[]) => void,
+): Promise<Record<string, unknown>> {
   const library = loadGraphics();
   const graphics: PackGraphicFile[] = [];
   const soundAssets: NonNullable<GraphicsPack['soundAssets']> = [];
@@ -864,9 +957,10 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     graphics.push(entry);
   }
   const byId = new Map(show.graphics.map((g) => [g.id, g.name]));
-  const cues = (show.cues ?? []).flatMap((cue) => {
-    const graphic = byId.get(cue.sourceId);
-    if (!graphic) return []; // an orphaned cue has nothing to import into
+  // An orphaned cue has nothing to import into.
+  const exported = (show.cues ?? []).filter((cue) => byId.has(cue.sourceId));
+  const cues = exported.flatMap((cue) => {
+    const graphic = byId.get(cue.sourceId)!;
     return [
       {
         graphic,
@@ -893,6 +987,9 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     // Likewise a recipe whose graphic has gone (its cues went with it).
     ...(collections.length ? { collections } : {}),
   };
+  // Folders and pins (format v1, additive): an older build reads the file without them.
+  const { handover, leftOut } = packHandover(show, cues, exported);
+  if (leftOut.length) onLeftOut?.(leftOut);
   return {
     format: PACK_FORMAT,
     version: Object.keys(data).length || cues.some((c) => 'selection' in c) ? 3 : soundAssets.length ? 2 : 1,
@@ -901,6 +998,7 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     graphics,
     ...(soundAssets.length ? {soundAssets} : {}),
     ...(cues.length ? { cues } : {}),
+    ...handover,
     ...data,
   };
 }
