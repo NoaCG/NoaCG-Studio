@@ -110,6 +110,7 @@ const folder = (extra = {}) => ({
   name: 'Opening',
   up: false,
   stepped: false,
+  owesOut: false,
   step: null,
   stepBlocked: null,
   takeBlocked: null,
@@ -119,7 +120,7 @@ const folder = (extra = {}) => ({
 });
 const held = (f, extra = {}) => inputs({ selectedCue: null, selectedGraphic: null, folder: f, ...extra });
 
-test('a held folder: TAKE takes it, or takes all of it off; in preview-then-take mode it goes to PREVIEW first; Out only while it is up', () => {
+test('a held folder: TAKE takes it, or takes all of it off; in preview-then-take mode it goes to PREVIEW first; Out only while it is up or owes On Out messages', () => {
   assert.deepEqual(verbView(held(folder())).take, { space: 'take', disabled: false, title: 'Take Opening' });
   // Issue #3381: SPACE shows a folder on PREVIEW first, as it does a cue, even one whose Take is refused.
   assert.deepEqual(verbView(held(folder(), { spaceMode: 'preview-then-take' })).take, { space: 'preview', disabled: false, title: 'Show Opening on PREVIEW' });
@@ -137,6 +138,15 @@ test('a held folder: TAKE takes it, or takes all of it off; in preview-then-take
   // A server cue in it waits on the Bridge; taking it off does not.
   assert.equal(verbView(held(folder({ serverMembers: true }), { bridgeDown: true })).take.disabled, true);
   assert.equal(verbView(held(folder({ serverMembers: true, up: true }), { bridgeDown: true })).take.disabled, false);
+});
+
+test('a held All-together folder that owes On Out messages keeps Out with nothing up: an OSC-only folder after its Take, a mixed one after its graphics left air (issue #3628)', () => {
+  const owing = verbView(held(folder({ owesOut: true })));
+  assert.equal(owing.allowed.out, true);
+  assert.equal(owing.disabled.out, false);
+  assert.equal(panelSnapshot(owing, facts()).allowed.out, true, 'a panel lights Out too');
+  // Nothing up, nothing started, nothing owed: Out stays grey.
+  assert.equal(verbView(held(folder())).disabled.out, true);
 });
 
 test("a One-by-one folder's TAKE names its step, and Out goes once it was started even with nothing up", () => {

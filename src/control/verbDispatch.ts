@@ -172,7 +172,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
       if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}` };
       return { do: 'folder-take', folderId: view.folderId };
     }
-    if (key === 'out' && (view.folderUp || view.heldStarted)) return { do: 'folder-out', folderId: view.folderId };
+    if (key === 'out' && view.allowed.out) return { do: 'folder-out', folderId: view.folderId };
     return NONE;
   }
   const { selectedCue } = view;
