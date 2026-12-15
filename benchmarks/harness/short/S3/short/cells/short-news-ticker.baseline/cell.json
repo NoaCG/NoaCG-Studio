@@ -1,0 +1,128 @@
+{
+  "costUnread": false,
+  "brief": "short-news-ticker",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "4edb043b-1dd0-49ab-b29a-818a41f6183a",
+  "costCents": 0,
+  "notionalUsd": 1.3954184000000005,
+  "wallSeconds": 217,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types ticker",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type ticker --design tk07 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:b61f0139d1c192bd42fa094037ffd7cec0def0815aad04e78d93a4c158d58475"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:6145ff92a97949dc7c6c7c2af3aaa437da6480bdff7c9d79ab1741776ad4360b"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2a6ac0d99d2897cf9f6c815c12fe1a1e7624037fd54dd02c190885abc374dbc9"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:97f7eb1cce0e20bd404bedcc03c1b205de6fbc0a5c9b84d84ed03678c3b6c914"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:97f7eb1cce0e20bd404bedcc03c1b205de6fbc0a5c9b84d84ed03678c3b6c914"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-news-ticker.baseline/frames",
+    "frames": 54,
+    "crops": 1,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 2,
+    "buttons": [
+      "pause",
+      "resume",
+      "skip"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+    "benchValidated": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+    "reviewed": "sha256:375d992c212fd8eaebd20731f5692195842a29ff43e9f7ee2af1371e8ae1bd07",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 23,
+    "opened": 23,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

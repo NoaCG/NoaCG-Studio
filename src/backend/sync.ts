@@ -82,7 +82,7 @@ import type { SavedGraphic } from '../model/packets';
 
 // 'packet' is retired (packages removed): the kind is gone from SyncKind, so those cloud rows
 // are simply never fetched or pushed again - they stay inert, nothing is destroyed.
-export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'video', 'graphic'];
+export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'video', 'graphic', 'profile'];
 
 /** Per account (model/accountScope.ts): each library carries its own bookmark and debts, so one
  *  account's history never shapes another's merges and survives the other signing in. */
@@ -162,6 +162,11 @@ export interface SyncMerge {
   at: string;
 }
 
+/** Singleton kinds whose local provider MERGES a pulled version with its own instead of replacing
+ *  it (LocalStorageProvider.put). A cloud change of one is pulled even when this side changed too,
+ *  because the merge keeps both. */
+const MERGED_ON_PULL: SyncKind[] = ['profile'];
+
 // Looks/shows/graphics reconcile by id; singletons (brand, project) reconcile by KIND — there is at most
 // one per user, and its id differs between local (a local uuid) and cloud (a per-user deterministic
 // uuid), so matching by kind is what pairs them.
@@ -216,7 +221,13 @@ export function reconcile(
       continue;
     }
     if (!l || !r) continue;
-    if (l.updatedAt === r.updatedAt) continue; // same version — already in sync
+    if (l.updatedAt === r.updatedAt) {
+      // Same version - already in sync. A kind that MERGES can carry one time over two different
+      // contents (two edits in one millisecond, two merges of different pairs), so a version this
+      // side has not seen in the cloud before is pulled once and merged; the merge is idempotent.
+      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && pending?.cloud?.get(key) !== r.updatedAt) plan.toLocal.push(r);
+      continue;
+    }
 
     // A record whose last push FAILED is locally-changed no matter what the bookmark says — its
     // edit never reached the cloud, so the bookmark can't vouch for it.
@@ -251,6 +262,12 @@ export function reconcile(
       // tombstone — a "conflicted copy" of a delete is meaningless, so the remote edit just wins).
       plan.toLocal.push(r);
       if (!l.deleted) plan.conflicts.push(l);
+    } else if (MERGED_ON_PULL.includes(l.kind) && remoteChanged && !l.deleted && !r.deleted) {
+      // The account profile merges field by field (model/accountProfile.ts): a cloud version that
+      // changed is always pulled, never pushed over, and the local provider merges it with this
+      // side's. A merge that is more than the cloud's version is newer than both, so the next
+      // pass sends it up.
+      plan.toLocal.push(r);
     } else if (localChanged === remoteChanged ? l.updatedAt > r.updatedAt : localChanged) {
       // When only one side changed, that side wins whatever the two clocks say: an edit of a
       // version pulled from a device whose clock runs ahead is still dated before that version.
@@ -574,6 +591,9 @@ export async function runSync(
     } catch (e) {
       if (isPutDenied(e) && l.deleted) continue; // a tombstone for a foreign row - nothing of ours to delete
       pendingPush.add(recordKey(l));
+      // A kind this cloud does not hold yet (its migration not applied): the record stays here and
+      // goes up on a later pass, and nothing is reported, because nothing is wrong on this side.
+      if ((e as { putDeferred?: unknown } | null)?.putDeferred === true) continue;
       // A put that failed may still have landed (its answer lost), so either version can be there.
       pendingLocal[recordKey(l)] = [leftInCloud.get(recordKey(l)) ?? '', l.updatedAt];
       if (isPutStale(e)) stale += 1;

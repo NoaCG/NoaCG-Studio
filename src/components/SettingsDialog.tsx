@@ -13,6 +13,7 @@ import { ACCOUNT_IS_FOR, NO_ACCOUNT_NEEDED } from './auth/accountCopy';
 import AiProviderSettings from './AiProviderSettings';
 import PlayoutSettingsPanel from './PlayoutSettingsPanel';
 import DefaultOutputPreference from './DefaultOutputPreference';
+import ProfileSettings from './profile/ProfileSettings';
 import {
   ANALYTICS_CONSENT_EVENT,
   analyticsBlockedByBrowser,
@@ -403,13 +404,8 @@ export default function SettingsDialog({ onClose }: Props) {
 
             <section data-section="brand">
               <p className="dlg-caption">Brand &amp; style defaults</p>
-              <p className="hint">
-                Your visual defaults live where the work happens: the <strong>project brand</strong> is
-                captured on every wizard Create (reapply it with the wizard&apos;s &quot;Use current
-                project&apos;s colors &amp; typeface&quot; toggle), and named <strong>brand looks</strong> -
-                palette + typeface, shareable as files - live under Home / Brand looks. Imported
-                typefaces and logos travel inside each graphic and its export.
-              </p>
+              <ProfileSettings />
+              <p className="dlg-hint">Brands live under Home / Brands. Star a graphic in the library to make it a favourite for your agent.</p>
             </section>
           </div>
         </div>

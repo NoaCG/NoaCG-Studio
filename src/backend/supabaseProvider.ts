@@ -20,7 +20,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
-import { bodyUpdatedAt, isSingleton, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
 import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal } from './assets';
@@ -291,6 +291,8 @@ export class SupabaseProvider implements StorageProvider {
       // 42501 = insufficient_privilege: RLS rejected the write — the row id is owned by another
       // account. Marked so the sync engine resolves it permanently instead of retrying forever.
       if (error.code === '42501' || /row-level security/i.test(error.message)) markPutDenied(err);
+      // 23514 on the kind check: this database does not hold the profile kind yet (0155).
+      if (record.kind === 'profile' && error.code === '23514') markPutDeferred(err);
       throw err;
     }
     if (expected && !answered) {
@@ -343,6 +345,8 @@ export class SupabaseProvider implements StorageProvider {
     if (error) {
       const err = new Error(`Cloud put(${record.kind}) failed: ${error.message}`);
       if (error.code === '42501' || /row-level security/i.test(error.message)) markPutDenied(err);
+      // 23514 on the kind check: this database does not hold the profile kind yet (0155).
+      if (record.kind === 'profile' && error.code === '23514') markPutDeferred(err);
       throw err;
     }
     const answer = (data ?? {}) as { replaced?: unknown; rev?: unknown; updated_at?: unknown; units?: unknown };
