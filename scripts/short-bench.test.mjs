@@ -147,7 +147,7 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
   cell('short-guest-quote', 'polished', { operator: { missing: ['pause'] } });
   cell('short-quick-poll', 'polished');
   cell('short-news-ticker', 'polished');
-  cell('short-darts-score', 'polished', { outcome: 'not-ready', capture: undefined });
+  cell('short-darts-score', 'polished', { outcome: 'not-ready' });
   {
     const fp = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
     const pair = (n, o, combined, airableNew = true) => JSON.stringify({ judge: fp, task: 'pairwise', id: `${o}|${n}`, combined, orders: [{ a: n, b: o, answer: { airable: { A: airableNew, B: true } } }, { a: o, b: n, answer: { airable: { A: true, B: true } } }] });

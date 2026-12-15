@@ -15,7 +15,7 @@
 //                         SUBSCRIPTION. Without --pairs: the ladder's frozen judge on every cell,
 //                         singles only, three readings a graphic (harness-ladder D8 as amended).
 //                         With --pairs: the exam's frozen judge (D2) on each brief's two stages,
-//                         both orders, no singles.
+//                         both orders, delivered graphics only, no singles.
 //   node scripts/short-bench.mjs --tally <runDir> [--stage <name>]
 //                         FREE. Delivered, usable (airable with no basic mistake, validator clean,
 //                         no missing action) and cost per brief, counted as the ladder counts
@@ -204,7 +204,7 @@ async function judge() {
   // Pairs: the exam's frozen judge, as D2 names it; singles: the ladder's, which keeps the exam
   // judge's weekly cap for the pairs (harness-ladder D8).
   const pairs = argv.includes('--pairs');
-  const how = pairs ? { judge: loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')), pairsOnly: true } : { judge: orFail(() => ladderJudge(ROOT)), singlesOnly: true, readings: SINGLE_READINGS.count };
+  const how = pairs ? { judge: loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')), pairsOnly: true, deliveredOnly: true } : { judge: orFail(() => ladderJudge(ROOT)), singlesOnly: true, readings: SINGLE_READINGS.count };
   if (!how.judge.frozen) fail(`the judge is not frozen: ${how.judge.reason}`);
   const r = await judgeRun({ runDir, phase: summary.phase, ...how, claude, env, concurrency }).catch((e) => fail(e instanceof Error ? e.message : String(e)));
   console.log(`Judged with ${r.judge.model} (${r.judge.fingerprint.slice(0, 12)}): ${r.file}`);
@@ -227,7 +227,7 @@ export function tallyShort({ runDir, stage = null, root = ROOT, set = readSummar
 
 /**
  * AC-2's count, per brief: the stage the exam judge's combined pair answer preferred, or a tie (a
- * win for neither). A stage with no captured graphic (failed, timed out, no frames) loses its
+ * win for neither). A stage with no delivered, captured graphic (failed, not ready, no frames) loses its
  * brief to the other by default; with neither captured, or a pair both captured but not yet
  * answered, the brief is unjudged and the count is incomplete. Beside it, each stage's validator
  * errors, missing actions and not-airable pair readings, and, where the ladder judge's singles
@@ -242,7 +242,8 @@ export function compareStages({ runDir, newStage, oldStage, set = readSummary(ru
   const rows = setBriefs(set).map((b) => {
     const n = cells.find((c) => c.brief === b.id && c.arm === newStage);
     const o = cells.find((c) => c.brief === b.id && c.arm === oldStage);
-    const captured = (c) => Boolean(c?.capture?.frames);
+    // Only a graphic handed in as ready is weighed, as the exam weighed them (phase-8.md).
+    const captured = (c) => c?.outcome === 'delivered' && Boolean(c?.capture?.frames);
     const pair = n && o ? pairs.find((j) => j.id.split('|').sort().join('|') === [n.id, o.id].sort().join('|')) : null;
     const byDefault = captured(n) === captured(o) ? null : captured(n) ? newStage : oldStage;
     const winner = pair ? (pair.combined === n.id ? newStage : pair.combined === o.id ? oldStage : 'tie') : byDefault;
