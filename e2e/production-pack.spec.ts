@@ -209,6 +209,41 @@ test('a pack with two folders and three pins installs and opens with them, and o
     folders: [{ name: 'Bouts', mode: 'manual', collapsed: false }, { name: 'Show', mode: 'together', collapsed: false }],
     rows: ['Open in Show', 'Card in Show', 'Bout 1 in Bouts', 'Bout 2 in Bouts'],
   });
+
+  // Exported from the export dialog and imported again, it keeps them (#3635).
+  await settleDurableWrites(page);
+  await page.getByTestId('production-home').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('export-production-row').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
+  const exportedText = readFileSync(await download.path(), 'utf8');
+  const exported = JSON.parse(exportedText);
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack.');
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect([exported.folders, exported.pins]).toEqual([
+    [{ name: 'Show', cues: ['Open', 'Card'], mode: 'together' }, { name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }],
+    [{ cue: 'Card' }, { folder: 'Bouts' }, { cue: 'Open' }],
+  ]);
+  await door.setInputFiles({ name: 'handed-over.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(exportedText) });
+  await expect(page.getByTestId('production-page')).toContainText('Handed over');
+  await expect(list.locator('.pd-folder')).toHaveCount(2);
+  await expect(chips).toHaveCount(3);
+  expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-kind')}:${e.querySelector('.pd-pin-name')?.textContent}`))).toEqual(['cue:Card', 'folder:Bouts', 'cue:Open']);
+
+  // Two cues sharing a label: the pack leaves out what names it, says so, and still imports.
+  await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    // Both copies, so whichever row the list shows first exports the same.
+    for (const show of loadShows().filter((s) => s.name === 'Handed over')) updateShowCue(show.id, show.cues!.find((c) => c.label === 'Open')!.id, { label: 'Card' });
+  });
+  await settleDurableWrites(page);
+  await page.getByTestId('production-home').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('export-production-row').first().click();
+  const [shared] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack. Left out: folder “Show” (shared cue label), pin “Card” (shared cue label) and 1 more.');
+  const sharedFile = JSON.parse(readFileSync(await shared.path(), 'utf8'));
+  expect([sharedFile.folders, sharedFile.pins]).toEqual([[{ name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }], [{ folder: 'Bouts' }]]);
 });
 
 test('a broken or too-new pack is refused with a readable message', async ({ page }) => {
