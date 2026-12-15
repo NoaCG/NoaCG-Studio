@@ -288,6 +288,18 @@ test('an unknown verb is refused by the schema itself, before dispatch', async (
   assert.match(result.content[0].text, /validation/i, `the refusal should come from input validation, said: ${result.content[0].text}`);
 });
 
+test('docs "recipe <id>" returns the text `noacg docs recipe <id>` prints (agent-graphic-recipes AC-1)', async () => {
+  const { readDoc } = await import('../dist/commands/docs.js');
+  const [ok, unknown] = await withServer(async (client) => [
+    await call(client, { command: 'docs', topic: 'recipe timer' }),
+    await call(client, { command: 'docs', topic: 'recipe no-such-kind' }),
+  ]);
+  assert.notEqual(ok.isError, true);
+  assert.equal(ok.content[0].text, await readDoc('recipe timer'));
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content.map((c) => c.text ?? '').join('\n'), /Recipes: .*timer/);
+});
+
 test('every doc topic is also a resource, so a client can read the contract without a tool call', async () => {
   const uris = await withServer(async (client) => (await client.listResources()).resources.map((r) => r.uri).sort());
   assert.deepEqual(uris, docTopics().map((t) => `noacg://docs/${t}`).sort());

@@ -1,6 +1,7 @@
 # Consent setting and internal review of agent-made graphics
 
-Draft for the owner's approval. Answers issue #3436. Related: #3434
+Agreed by the owner on #3436, 2026-12-14 (`work.json`, status agreed); see Key decisions, O6.
+Answers issue #3436. Related: #3434
 ([agent graphic recipes](../agent-graphic-recipes/spec.md), whose O3 and D6 wait on this review).
 Outcome served: the agent door (docs/GOALS.md, scenario 2: need, agent, graphics package in a
 production, on air).
@@ -56,8 +57,12 @@ Owner's (issue #3436, binding):
   the operator had to do). The feedback turns into recipes and skill changes.
 - **O4.** Users can also share a single graphic as a recipe on purpose.
 - **O5.** A regular, for example monthly, review of a sample of generated graphics.
+- **O6.** Spec approved with its own recommendations (#3436, 2026-12-14): reviewers work through
+  a review command in a trusted operator session, with no new web page; agent-made graphics only;
+  12 months retention; a shared graphic stays private to the review. Build phase by phase, each
+  phase landed and verified.
 
-Derived (mine, open to the owner's overrule):
+Derived (agreed with the spec under O6):
 
 - **D1. The setting lives on the account, on the server.** One row per account, default off,
   with every change kept (on or off, and when) as the record of consent. It shows in Settings
@@ -128,7 +133,7 @@ A listed reviewer opens the review list, newest first and filterable by type, an
 feedback per item: a look verdict, a use verdict (layout, how the graphics combine, what the
 operator had to do) and a note. A user who is not listed cannot read any item. Feedback can be
 linked to the recipe or skill change that answers it. Check layer: a Node test of the access rule
-and the feedback write; the form of the list follows question 1.
+and the feedback write; the list is the review command (question 1).
 
 ### AC-6: A user can share one graphic for review on purpose
 
@@ -146,16 +151,12 @@ public log. Check layer: a Node test of the sampler; scheduled validation of the
 
 ## Open questions for the owner
 
-1. **Where do reviewers work, given the admin dashboard was retired?** Recommendation: no new web
-   page. A review command run in a trusted operator session lists items, opens frames and writes
-   feedback, as the product brief already works (docs/ADMIN.md §1). If you want a page, AC-5 adds
-   a small internal page signed in through `admin_users`, with its own access tests.
-2. **Does the setting also cover graphics made inside the studio?** Covers the editor and the
-   studio's Create with AI, whose prompts the Privacy Policy today promises are not stored.
-   Recommendation: agent-made only for now, as the issue says, and widen it later with a policy
-   change. If yes, AC-2 adds the studio's save paths and AC-1's policy text says so.
+All three were answered on #3436 (2026-12-14) with the recommendation; Key decisions, O6.
+
+1. **Where do reviewers work, given the admin dashboard was retired?** Answered: no new web page.
+   A review command run in a trusted operator session lists items, opens frames and writes
+   feedback, as the product brief already works (docs/ADMIN.md §1).
+2. **Does the setting also cover graphics made inside the studio?** Answered: agent-made only
+   for now. Widening it later needs a policy change.
 3. **Is 12 months the right retention, and is a shared graphic private to the review?**
-   Recommendation: yes to both; a shared graphic is never shown to other users unless you later
-   decide to promote it, with the user's renewed consent, to the Community shelf. If you want a
-   shorter retention, D6 and AC-3 change with it; if shares should be public, AC-6 adds the
-   Community shelf's moderation (0004).
+   Answered: yes to both. A shared graphic is never shown to other users.
