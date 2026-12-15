@@ -528,6 +528,11 @@
       "level": "WARN",
       "detail": "Function `public.control_data_owner_patch(p_show uuid, p_patch jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_owner_patch`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_control_data_owner_set_p_show uuid, p_patch jsonb, p_writes jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_data_owner_set(p_show uuid, p_patch jsonb, p_writes jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_owner_set`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_control_data_patch_by_slug_p_slug text, p_patch jsonb": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",

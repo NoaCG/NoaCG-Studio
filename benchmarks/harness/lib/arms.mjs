@@ -366,9 +366,9 @@ export function lastReviewed(calls) {
  * environment built from scratch with a fresh home, the subscription checked once before the
  * first session. `outsideOnly` is the refusal for a session directory inside the repository.
  */
-function subscriptionSessions({ claude, token, url, run, outsideOnly }) {
+function subscriptionSessions({ claude, token, url, run, outsideOnly, sessionProxy = false }) {
   const system = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin';
-  const envFor = (home, binDir) => subscriptionEnv({ token, home, noacgUrl: url, pathDirs: [binDir, path.dirname(process.execPath), path.dirname(claude), system] });
+  const envFor = (home, binDir) => subscriptionEnv({ token, sessionProxy, home, noacgUrl: url, pathDirs: [binDir, path.dirname(process.execPath), path.dirname(claude), system] });
   let authChecked = false;
   return {
     /** The subscription's check, made before a build's first session of any arm: an arm that
@@ -494,9 +494,9 @@ function closingMessage(r) {
  * minutes. Its cost is Claude Code's notional `total_cost_usd`, never the credit's. The frames it
  * opened come from its transcript.
  */
-export function subscriptionArm({ claude, token, model, effort = null, url, pluginDir = path.join(ROOT, 'cli', 'plugin'), timeoutMinutes = 20, run } = {}) {
+export function subscriptionArm({ claude, token, sessionProxy = false, model, effort = null, url, pluginDir = path.join(ROOT, 'cli', 'plugin'), timeoutMinutes = 20, run } = {}) {
   if (!model) throw new Error('the subscription arm needs --model, the rung\'s model id');
-  const sessions = subscriptionSessions({ claude, token, url, run, outsideOnly: `a ladder session runs outside the repository (${ROOT}), or it loads this repo's instructions` });
+  const sessions = subscriptionSessions({ claude, token, sessionProxy, url, run, outsideOnly: `a ladder session runs outside the repository (${ROOT}), or it loads this repo's instructions` });
   return {
     id: 'subscription',
     funding: 'subscription',

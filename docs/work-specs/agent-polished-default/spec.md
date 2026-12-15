@@ -1,8 +1,8 @@
 # Agent skill: a polished default and better reading of short prompts
 
 Issue #3433. Baseline: main `dc69fd6`, 2026-12-14; line numbers are of that revision. Siblings:
-#3434 (recipes per graphic type) and #3435 (a style profile in the account). Authority: none yet;
-the owner approves this spec before anything is built (`work.json`, status draft).
+#3434 (recipes per graphic type) and #3435 (a style profile in the account). Authority: the owner
+approved this spec with its own recommendations on the issue, 2026-12-14 (`work.json`, agreed).
 
 ## Why
 

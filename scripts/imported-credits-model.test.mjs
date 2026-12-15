@@ -698,12 +698,15 @@ const sha = (o) => hash(JSON.stringify(o));
 // Re-taken for the back-forward cache restore (#3554): only the sound runtime in each build's js
 // moved; with main's runtime put back, every pin here, the role-above and the faced pins below hash
 // to their previous values.
+// Re-taken for the turned strip label's room (#3598): only the fit runtime (svgFit.js) in each
+// build's js moved; with main's svgFit.js put back, every pin here, the role-above and the faced
+// pins below hash to their previous values.
 const PINS = {
-  editable: 'fa6ae156ffd79ef9',
-  artwork: '856c806789aeb25d',
-  'fixed:credits-1': '1560e27372f6f4bd',
-  'fixed:credits-2': 'f4e12f2d4f60df52',
-  'fixed:credits-3': 'fc9800ccfdb9bccf',
+  editable: '5e701b1fe93c3687',
+  artwork: '64459b112ced9a03',
+  'fixed:credits-1': 'c72e4f943b79a457',
+  'fixed:credits-2': '95ed50bbc96e0c4d',
+  'fixed:credits-3': 'bcce479371da4d85',
 };
 
 if (process.env.CREDITS_PRINT_STYLED) console.log(JSON.stringify({ styled: R.styled, fallbacks: R.fallbacks, issue1941: R.issue1941 }, (k, v) => (['doc', 'html', 'css', 'js', 'sourceMarkup', 'outer'].includes(k) ? undefined : v), 1));
@@ -1115,7 +1118,7 @@ test('#1955: the editable roll\'s list holder keeps its line breaks through the 
  *  last name began closing the roll (creditsDrawnEnd, creditsBounds), html and css unchanged;
  *  e2e/import-svg-credits.spec.ts walks it. Re-taken when a blank line began taking a drawn
  *  section gap before a role, html and css unchanged; the same spec walks it. */
-const ROLE_ABOVE_PINS = { one: '6918946b12892c96', bold: '03983599508df13c', grouped: 'b361886c94ecfa21', roleGroup: '6de6294ddc0a3969', idGroup: 'aa670ef349318aaa' };
+const ROLE_ABOVE_PINS = { one: '8c95668c4d9d6937', bold: 'c82d65e9a2eabcd1', grouped: '5fe80311880617b5', roleGroup: '44dca0995a8a98c8', idGroup: '569b2f4aeaa3f2c1' };
 const BESIDE = ['beside', 'besideEnd', 'hebrewBeside', 'namesLeft', 'pickBesideName'];
 
 test('row 20: role-above styled credits build exactly as row 19 built them', () => {
@@ -1129,7 +1132,7 @@ test('row 20: role-above styled credits build exactly as row 19 built them', () 
  *  Both re-taken for #2098 and the styled one for #2108 and #2104, as the pins above, and both
  *  for #1795 (the shared interpreter only), and both for the comma rule and the styled one for
  *  creditsRiders and creditsTitle, and the styled one for the closing artwork and the section gap, as the pins above. */
-const FACED_PINS = { styled: '95698f1dd859f03e', editable: '157973a2feb8e269' };
+const FACED_PINS = { styled: '894b734d24a1652c', editable: '69855619a59be474' };
 
 test('#1969, #1965: a styled or editable roll whose design ships a face builds as pinned, with its second measure', () => {
   for (const k of ['styled', 'editable']) {

@@ -20,7 +20,7 @@
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
 import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
-import { deleteShow, separateMergedScenes, type Show } from '../model/shows';
+import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
   applyServerTeamShows,
@@ -32,7 +32,8 @@ import {
 } from '../model/teamShows';
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
-import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
+import { canAuthorAccount, commitDurableWrites, isDurableStoreActive, libraryInUse } from '../model/durableStore';
+import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
@@ -1087,9 +1088,42 @@ async function refreshOnce(): Promise<void> {
     members: membersAnswer.members,
     heads: shown,
   });
+  announcePresent(owner.userId, heads);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
+}
+
+/** PostgREST answers at most this many rows by default, so a read this long may be cut short. */
+const HEADS_READ_CAP = 1000;
+
+/** How long after the page loaded its copy of the personal library is trusted for a sweep. The
+ *  copy was read whole from IndexedDB at load; later another tab's writes reach it only as they
+ *  are adopted. An entry is swept only when unwritten for a day (audience/localAudience.ts
+ *  SWEEP_AFTER_MS), so a production another tab made after this page loaded is always newer. */
+const PERSONAL_TRUSTED_MS = 30 * 60 * 1000;
+let personalAnnounced = false;
+
+/**
+ * A complete read of the account's team productions. Every one tells the audience plane which
+ * productions are the team's now, so what this browser kept for them is the team's. The first one
+ * soon after the page loaded, with the account's personal library in hand, is the one moment this
+ * browser knows EVERY production the account has, and the audience plane sweeps what this account
+ * kept for productions it no longer has (audience/localAudience.ts, `followProductionsGone`). The
+ * personal list is left out when it could be wrong: a read that may have been cut short, another
+ * library loaded, the degraded storage fallback (whose copy may lack what IndexedDB holds), a
+ * library not yet arrived or with no readable list, or a page open too long.
+ */
+function announcePresent(account: string, heads: readonly TeamProductionHead[]): void {
+  if (typeof window === 'undefined' || heads.length >= HEADS_READ_CAP || libraryInUse() !== account) return;
+  const team = heads.map((h) => h.id);
+  let personal: string[] | null = null;
+  if (!personalAnnounced && isDurableStoreActive() && libraryHasArrived() && performance.now() < PERSONAL_TRUSTED_MS) {
+    personal = readablePersonalShowIds();
+    if (personal) personalAnnounced = true;
+  }
+  const present = personal ? { account, personal, team } : { account, team };
+  window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { present } }));
 }
 
 function setSaving(id: string, value: 'pending' | 'failed' | null): void {
@@ -1423,6 +1457,8 @@ export async function moveProductionToTeam(show: Show, teamId: string): Promise<
   // is in neither list.
   applyServerTeamShow({ ...doc, teamId: row.team_id });
   deleteShow(show.id);
+  // What this browser kept for its audience is the team's now (audience/localAudience.ts).
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { toTeam: [show.id] } }));
   setState({ heads: { ...state.heads, [row.id]: toHead(row) } });
 
   let warning: string | null = null;
