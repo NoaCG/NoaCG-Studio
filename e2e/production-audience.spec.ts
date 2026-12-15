@@ -705,9 +705,11 @@ test('a catalog quiz board takes a quiz by the same press, and its Continue call
   await audience.getByTestId('question-add').click();
   await audience.getByTestId('question-type-quiz').click();
   await audience.getByTestId('question-text').fill('Largest planet?');
-  await fillOptions(audience, ['Mars', 'Jupiter', 'Saturn']);
-  await audience.getByTestId('question-correct').selectOption('1');
-  // The answer follows its words: a row removed above it never moves it.
+  await fillOptions(audience, ['Venus', 'Mars', 'Jupiter', 'Saturn']);
+  await audience.getByTestId('question-correct').selectOption('2');
+  // The answer follows its words: the row removed above it does not move it.
+  await audience.getByTestId('question-option-row').first().getByTestId('question-option-remove').click();
+  await expect(audience.getByTestId('question-correct').locator('option:checked')).toHaveText('B Jupiter');
   await audience.getByTestId('question-save').click();
   await goLive(audience, 'Largest planet?');
   await audience.getByTestId('audience-simulate-votes').click();
