@@ -324,7 +324,9 @@ export async function planAdditive(input: {
   output: unknown;
   panel: unknown;
   added: readonly AddedGraphic[];
-  /** Published graphics put into a published scene (`sceneAdditions`): only their scene entry moves. */
+  /** Published graphics put into a published scene, one per scene: `sceneAdditions` over the saved
+   *  scenes and this same stored row, which alone knows the saved scenes they stay in. Only the
+   *  target scene's entry moves. */
   moved?: readonly MovedGraphic[];
   cues: readonly OutputCue[];
   /** The new graphics' sounds as uploaded (`uploadSounds`, storage keys included). */
