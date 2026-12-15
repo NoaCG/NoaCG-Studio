@@ -766,11 +766,14 @@ export function loadAllShows(): Show[] {
   }
 }
 
-/** The ids of every personal production, tombstones included, or null when the stored list does
- *  not read: `loadAllShows` answers an empty list then, which must never read as "none". */
+/** The ids of every personal production, tombstones included, or null when there is no stored
+ *  list or it does not read: `loadAllShows` answers an empty list then, which must never read as
+ *  "none" (a library evicted from IndexedDB has no list until sync pulls it back). */
 export function readablePersonalShowIds(): string[] | null {
   try {
-    const list: unknown = JSON.parse(durable.getItem(SHOWS_KEY) ?? '[]');
+    const raw = durable.getItem(SHOWS_KEY);
+    if (raw === null) return null;
+    const list: unknown = JSON.parse(raw);
     if (!Array.isArray(list)) return null;
     const ids = list.map((s: { id?: unknown } | null) => s?.id);
     return ids.every((id): id is string => typeof id === 'string') ? ids : null;

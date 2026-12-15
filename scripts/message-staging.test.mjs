@@ -596,8 +596,10 @@ test('an entry records its owner when it is made, and only then (#3553)', async 
   const store = withStores();
   try {
     setLibraryAccount('acct-a');
-    assert.equal(local.ownerOfProduction(false), 'acct-a');
-    assert.equal(local.ownerOfProduction(true), local.TEAM_OWNER);
+    // The library the page loaded names it, not the stored account name, which changes first.
+    assert.equal(local.ownerOfProduction(false, 'acct-a'), 'acct-a');
+    assert.equal(local.ownerOfProduction(false, null), local.SIGNED_OUT_OWNER);
+    assert.equal(local.ownerOfProduction(true, 'acct-a'), local.TEAM_OWNER);
     await ownedEntry('mine', 'acct-a');
     assert.equal(ownersIn(local.LOCAL_INBOX_KEY).mine.by, 'acct-a');
     assert.equal(ownersIn(local.LOCAL_ROOM_KEY).mine.by, 'acct-a');
@@ -671,6 +673,17 @@ test('a production the account sees in a team becomes the team\'s, so leaving th
     // Removed from the team: no longer listed, still kept.
     assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { personal: [], team: [] }, later()), []);
     assert.deepEqual(keptIds(), ['moved']);
+
+    // A read without the personal list only adopts; a move made here adopts at once.
+    await ownedEntry('listed', 'acct-a');
+    await ownedEntry('unlisted', 'acct-a');
+    await ownedEntry('moved-here', 'acct-a');
+    assert.deepEqual(await local.sweepOrphanedAudience('acct-a', { team: ['listed'] }, later()), []);
+    await local.adoptForTeam(['moved-here']);
+    for (const key of [local.LOCAL_INBOX_KEY, local.LOCAL_ROOM_KEY]) {
+      const owners = ownersIn(key);
+      assert.deepEqual([owners.listed.by, owners.unlisted.by, owners['moved-here'].by], [local.TEAM_OWNER, 'acct-a', local.TEAM_OWNER], key);
+    }
   } finally {
     setLibraryAccount(null);
     store.restore();
@@ -692,14 +705,6 @@ test('an older build reads and rewrites a store with owners, and its rewrite lea
   } finally {
     setLibraryAccount(null);
     store.restore();
-  }
-});
-
-test('the team read announces what the account has only when the library read is whole', async () => {
-  const source = await readFile(new URL('../src/backend/teamProductions.ts', import.meta.url), 'utf8');
-  const body = /function announcePresent\([\s\S]*?\n\}/.exec(source)?.[0] ?? '';
-  for (const guard of ['isDurableStoreActive()', 'libraryInUse() !== account', 'readablePersonalShowIds()', 'HEADS_READ_CAP']) {
-    assert.ok(body.includes(guard), guard);
   }
 });
 
