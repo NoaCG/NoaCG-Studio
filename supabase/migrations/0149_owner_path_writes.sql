@@ -27,7 +27,7 @@
 --
 -- Known limit, unchanged by this file: while Another system is paused, control_data_apply merges an
 -- operator write into the held API tree too, and a whole list from `data` there replaces the list
--- the paused feed holds. 0125's presses do the same; see the issue filed with #885's fix.
+-- the paused feed holds. 0125's presses do the same (#3648).
 --
 -- The hosted page's presses already go this way (0125, 0137: a press is folded onto the stored tree
 -- under the lock and passes 0088's guard), so this is the owner's half. Additive: a new function
