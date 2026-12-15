@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0152_host_set_live_path.sql
+// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0153_host_set_live_path.sql
 //
 // Static guards on migration 0150, the host page's server half (docs/work-specs/host-page/spec.md,
 // AC-3). The migration's own self-check calls both functions against a throwaway production; these
@@ -71,12 +71,12 @@ test('nothing a running client calls changes: the old presenter read and the sta
   assert.equal(/function public\.(audience_presenter_by_slug|audience_set_join|audience_join_by_slug)\(/i.test(code), false);
 });
 
-test('0150 stays off the live path: host_set joined the surface later, by 0152', async () => {
+test('0150 stays off the live path: host_set joined the surface later, by 0153', async () => {
   const classified = classifyMigration('0150', 'host_page', sql);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
   assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
-  const join = await readFile(new URL('0152_host_set_live_path.sql', dir), 'utf8');
-  const declared = classifyMigration('0152', 'host_set_live_path', join);
+  const join = await readFile(new URL('0153_host_set_live_path.sql', dir), 'utf8');
+  const declared = classifyMigration('0153', 'host_set_live_path', join);
   assert.equal(declared.blocked, false, JSON.stringify(declared.findings));
   assert.equal(declared.livePath.kind, 'add');
   // It restates 0150's grant and does nothing else.
