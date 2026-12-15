@@ -8,7 +8,7 @@
 // rundown and never adds one. Nothing here airs: a cue reaches air only by Take, Update or
 // Continue, like every result value.
 
-import { isLeaderboardKey, leaderboardKey, leaderboardMap, leaderboardValues, type QuizScore } from '../model/leaderboard';
+import { isLeaderboardKey, leaderboardKey, leaderboardMap, leaderboardValues, placeRows, type QuizScore } from '../model/leaderboard';
 import { readResultCues } from '../model/resultCues';
 import type { Show, stageShowResult } from '../model/shows';
 
@@ -63,7 +63,8 @@ export async function stageLeaderboard(
   if (failure) return { ok: false, message: `The leaderboard was not written: ${failure}` };
   const { cueId } = made.outcome();
   const graphic = stored.find((s) => s.id === showId)?.graphics.find((g) => g.id === input.graphicId)?.name ?? 'the graphic';
-  const named = input.scores.filter((s) => s.name.trim() && s.points > 0).length;
+  const fields = stored.find((s) => s.id === showId)?.graphics.find((g) => g.id === input.graphicId)?.template.fields ?? [];
+  const named = placeRows(input.scores, leaderboardMap(fields)?.length ?? 0).length;
   return {
     ok: true,
     cueId,

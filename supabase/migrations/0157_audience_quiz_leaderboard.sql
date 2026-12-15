@@ -83,10 +83,15 @@ begin
     if word_row or nickname_row then
       -- Words count against their round, nicknames against the production's nicknames: neither
       -- against the message throttle, so a room that answers at once is not refused.
-      select count(*) into recent_round from public.audience_submissions x
-        where x.created_at > now() - interval '10 seconds'
-          and case when nickname_row then x.show_id = new.show_id and x.source = 'Nickname' and x.round_id is null
-                   else x.round_id = new.round_id end;
+      -- Two plain counts, so each keeps its index (0114's round_id count for words).
+      if nickname_row then
+        select count(*) into recent_round from public.audience_submissions x
+          where x.show_id = new.show_id and x.source = 'Nickname' and x.round_id is null
+            and x.created_at > now() - interval '10 seconds';
+      else
+        select count(*) into recent_round from public.audience_submissions x
+          where x.round_id = new.round_id and x.created_at > now() - interval '10 seconds';
+      end if;
       if recent_round >= 300 then
         raise exception 'too many messages' using errcode = 'check_violation';
       end if;

@@ -403,7 +403,8 @@ export function CueMessageFill({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const refusal = destinationRefusal(show, graphicId);
-  const unused = rows.filter((r) => !r.usedAt && r.status !== 'rejected');
+  // A nickname airs only on the quiz leaderboard, never as a message (AC-8).
+  const unused = rows.filter((r) => !r.usedAt && r.status !== 'rejected' && !isNickname(r));
 
   const fill = async (row: AudienceSubmission | null) => {
     if (busy) return;
@@ -1449,8 +1450,10 @@ export default function ProductionAudienceWorkspace({
     const { shows, error } = setShowQuizRevealed(show.id, q.id, null);
     setShows(shows);
     const failure = error ?? (await commitDurableWrites());
-    // Its points leave every leaderboard cue too (AC-8).
-    return failure ?? (await followLeaderboards());
+    // Its points leave every leaderboard cue too (AC-8). A leaderboard that could not follow says so
+    // on its own; the take-back itself landed.
+    if (!failure) void followLeaderboards().then((said) => said && setNote(said));
+    return failure;
   };
 
   const leaderboardDeps = { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows };
@@ -1478,6 +1481,12 @@ export default function ProductionAudienceWorkspace({
   const addLeaderboard = async (on: PickOn) => {
     if (!takeTurn()) return;
     try {
+      // Read first: a catalog board brought in with nothing to write would leave its sample players.
+      const scores = await quizScores();
+      if (!scores) {
+        setNote('The points could not be read, so nothing was written. Try again.');
+        return;
+      }
       const made = await bringIn(show, on);
       if (made?.shows) setShows(made.shows);
       if (made && (made.error || !made.graphicId)) {
@@ -1486,11 +1495,6 @@ export default function ProductionAudienceWorkspace({
       }
       const graphicId = made?.graphicId ?? on.graphicId;
       if (!graphicId) return;
-      const scores = await quizScores();
-      if (!scores) {
-        setNote('The points could not be read, so nothing was written. Try again.');
-        return;
-      }
       const result = await stageLeaderboard(show.id, { graphicId, scores, label: 'Quiz leaderboard', add: true, adopt: made?.cueId ?? null }, leaderboardDeps);
       setChoosingBoard(false);
       setNote(result.message);
@@ -1608,6 +1612,8 @@ export default function ProductionAudienceWorkspace({
       if (!after || after.some((r) => r.id === open.id && !r.closedAt)) return;
     }
     if (await editList((list) => removeQuestion(list, q.id), 'The question was not deleted')) {
+      // A deleted quiz's points leave every leaderboard cue (AC-8).
+      if (q.type === 'quiz' && q.revealed) void followLeaderboards().then((said) => said && setNote(said));
       if (selectedId === q.id) setSelectedId(null);
       if (questionFilter === `q:${q.id}`) setQuestionFilter(roundOf.get(q.id) ? 'earlier' : 'all');
     }
@@ -2406,13 +2412,16 @@ export default function ProductionAudienceWorkspace({
   );
   const lastNicknames = useRef<string | null>(null);
   useEffect(() => {
+    // Until the list has been read, `rows` is the empty start, not a reading.
+    if (!readRows.current) return;
     const before = lastNicknames.current;
     lastNicknames.current = nicknameKey;
     if (before === null || before === nicknameKey) return;
     void followLeaderboards().then((said) => said && setNote(said));
-    // followLeaderboards reads the production as stored when it runs.
+    // followLeaderboards reads the production as stored when it runs. `rows` is here so the first
+    // reading sets the baseline even when its key equals the empty start's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nicknameKey]);
+  }, [nicknameKey, rows]);
   /** Where the selected question's Add results press would write, as the button names it. */
   const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedFit.kind, selectedFit.options) : null;
   const joinCard = joinCardOf(show);
