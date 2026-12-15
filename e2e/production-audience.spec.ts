@@ -1552,6 +1552,7 @@ test('the host page draws the note first, then each item newest first, a quiz wi
   await expect(blocks.nth(1)).toContainText('Message');
   await expect(blocks.nth(1)).toContainText('Who scores first?');
   await expect(blocks.nth(2)).toContainText('Capital of Finland?');
+  await expect(blocks.nth(2)).toContainText('B · Helsinki');
   await expect(page.getByTestId('host-answer')).toHaveText('Answer: B · Helsinki');
   const size = (sel: string) => page.locator(sel).first().evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
   expect(await size('.nj-host-note .nj-prompt')).toBeGreaterThan(await size('[data-kind="message"] .nj-prompt'));

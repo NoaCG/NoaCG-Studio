@@ -89,7 +89,9 @@ export function renderHost(root: HTMLElement, view: HostView): void {
     // A message's name field comes first and is the smaller line; everything else is the text.
     for (const f of item.fields) {
       const small = item.kind === 'message' && f !== item.fields[item.fields.length - 1];
-      card.appendChild(el('p', small ? 'nj-note' : 'nj-prompt', f.value));
+      // A quiz option keeps the letter the board shows beside it, so "Answer: B" points somewhere.
+      const letter = item.kind === 'quiz' ? /^answer ([a-z])$/i.exec(f.label.trim())?.[1]?.toUpperCase() : undefined;
+      card.appendChild(el('p', small ? 'nj-note' : 'nj-prompt', letter ? `${letter} · ${f.value}` : f.value));
     }
     const answer = answerWords(item);
     if (answer) {
