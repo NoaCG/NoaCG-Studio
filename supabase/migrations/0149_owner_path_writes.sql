@@ -6,8 +6,8 @@
 -- `drivers.0.gap` as the whole `drivers` list, copied from the page's tree. A page holding an old
 -- copy then wrote its old `drivers.2.gap` back over the figure a feed had just put there, and onto
 -- the graphic bound to it, with no error: control_data_owner_patch (0100) merges whatever it is
--- sent. Here the page sends what it changed inside a list as `{path, value}` writes beside the merge
--- patch for the rest, and this function sets each one on the STORED tree under the row lock:
+-- sent. This function lets the page send what it changed inside a list as `{path, value}` writes
+-- beside the merge patch for the rest, and sets each one on the STORED tree under the row lock:
 --
 --   control_data_owner_set(p_show, p_patch, p_writes)
 --     the owner check of control_data_owner_patch, word for word; the row locked FOR NO KEY UPDATE
@@ -33,8 +33,10 @@
 --
 -- The hosted page's presses already go this way (0125, 0137: a press is folded onto the stored tree
 -- under the lock and passes 0088's guard), so this is the owner's half. Additive: a new function
--- name no running page calls. A page on an older build keeps control_data_owner_patch, untouched;
--- a page on this build against a database without this file falls back to it (PGRST202).
+-- name no running page calls. It lands before the page that calls it (the old-schema leg, L4 of
+-- docs/work-specs/live-safe-migrations/spec.md): that page sends its list edits here, and falls
+-- back to control_data_owner_patch, untouched, on a database that does not hold this file yet
+-- (PGRST202). Pages on older builds keep control_data_owner_patch.
 -- Revert: drop function control_data_owner_set(uuid, jsonb, jsonb).
 
 set lock_timeout = '100ms';
