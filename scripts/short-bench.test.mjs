@@ -140,13 +140,14 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
   const cell = (brief, arm, extra = {}) => {
     const dir = path.join(runDir, 'cells', `${brief}.${arm}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, outcome: 'delivered', validation: { ok: true, errors: [] }, operator: { missing: [] }, ...extra }));
+    writeFileSync(path.join(dir, 'cell.json'), JSON.stringify({ brief, arm, outcome: 'delivered', capture: { frames: 20 }, validation: { ok: true, errors: [] }, operator: { missing: [] }, ...extra }));
   };
-  for (const b of ['short-up-next', 'short-guest-quote', 'short-quick-poll']) cell(b, 'baseline');
+  for (const b of ['short-up-next', 'short-guest-quote', 'short-quick-poll', 'short-darts-score']) cell(b, 'baseline');
   cell('short-up-next', 'polished');
   cell('short-guest-quote', 'polished', { operator: { missing: ['pause'] } });
   cell('short-quick-poll', 'polished');
   cell('short-news-ticker', 'polished');
+  cell('short-darts-score', 'polished', { outcome: 'not-ready', capture: undefined });
   {
     const fp = loadJudge(path.join(ROOT, 'benchmarks', 'harness', 'judge')).fingerprint;
     const pair = (n, o, combined, airableNew = true) => JSON.stringify({ judge: fp, task: 'pairwise', id: `${o}|${n}`, combined, orders: [{ a: n, b: o, answer: { airable: { A: airableNew, B: true } } }, { a: o, b: n, answer: { airable: { A: true, B: true } } }] });
@@ -158,9 +159,12 @@ test('the comparison counts the exam judge\'s combined pair answers, a tie as no
     writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify({ phase: 'S2', set: 'short' }));
     const c = compareStages({ runDir, newStage: 'polished', oldStage: 'baseline' });
     assert.equal(c.briefs, 16);
-    assert.equal(c.judged, 2, "another judge's answer does not count");
-    assert.deepEqual(c.won, { polished: 1, baseline: 0, tie: 1 });
-    assert.ok(c.notPaired.includes('short-quick-poll') && c.notPaired.includes('short-news-ticker'));
+    assert.equal(c.judged, 4, "two pairs, and one each way by default; another judge's answer does not count");
+    assert.deepEqual(c.won, { polished: 2, baseline: 1, tie: 1 });
+    assert.deepEqual([...c.wonByDefault].sort(), ['short-darts-score (baseline)', 'short-news-ticker (polished)'], 'a stage with no captured graphic loses its brief');
+    assert.equal(c.complete, false);
+    assert.ok(c.notPaired.includes('short-quick-poll'), 'both captured and not answered: undecided, never a default');
+    assert.equal(c.newBasicMistakes, null, 'no singles here');
     assert.deepEqual(c.validatorOrMissing.polished, ['short-guest-quote']);
     assert.deepEqual(c.pairNotAirable.polished, ['short-guest-quote']);
     assert.deepEqual(c.pairNotAirable.baseline, []);
