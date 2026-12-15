@@ -637,13 +637,14 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     };
   };
   /** What a target holds in the file now, as text, or null when it has no control. A position is
-   *  its whole declaration, so one re-anchored since (left to right, edge to centre) differs. */
+   *  its root and whole declaration, so one re-anchored since (another root, left to right, edge
+   *  to centre) differs. */
   const current = async (target: Target): Promise<string | null> => {
     const state = await tuneState();
     if (target.kind === 'speed') return state.speed ? String(state.speed.value) : null;
     if (target.kind === 'place') {
       const p = state.place.find((q) => q.axis === target.axis);
-      return p ? `${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null; // as placementValue writes it
+      return p ? `${p.selector} ${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null; // as placementValue writes it
     }
     return state.vars.find((v) => v.name === target.name)?.value ?? null;
   };
@@ -670,7 +671,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       if (!next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
       text = next.css;
       const to = placementValue(next.to);
-      done = { ok: true, name: next.to.prop, from: placementValue(next.from), to, check: `${next.to.prop}: ${to}`, back: String(next.from.value) };
+      done = { ok: true, name: next.to.prop, from: placementValue(next.from), to, check: `${selector} ${next.to.prop}: ${to}`, back: String(next.from.value) };
     } else {
       const next = writeRootVar(found.text, target.name, value);
       if (!next) return { ok: false, error: `--${target.name} is not declared in :root, or "${value}" is not a value of its kind.` };
