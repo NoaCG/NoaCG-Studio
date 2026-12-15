@@ -1,20 +1,20 @@
 # NoaCG Studio
 
-NoaCG Studio makes live broadcast graphics for shows and streams: lower thirds, scoreboards,
-tickers, title cards and more. Make them from a template, from your own SVG, or with your AI
-coding agent. Then play them from a browser source, run them through NoaCG Playout and NoaCG
-Bridge to CasparCG, or export them as HTML templates.
+**Create live graphics and run the show from your browser.** NoaCG Studio is a free,
+open-source broadcast graphics editor and playout system for live shows and streams.
+Make a lower third, cue it in NoaCG Playout and take it live in OBS or on CasparCG.
+Change the name while it's on air, then take it out. No export needed.
 
-It is free and open source, and it runs in your browser. You need no account to make and export
-graphics. NoaCG is in beta.
+[Open the studio](https://noacg.studio/app#/new) · [Set up playout](https://noacg.studio/docs#dashboard) · [Create with Claude Code or Codex](https://noacg.studio/docs#agent-install) · [Contribute](CONTRIBUTING.md)
 
-**Who it is for:** anyone in a live production who needs a professional graphic on air quickly
-without a graphics developer: small production teams, broadcasters, streamers and event crews.
+NoaCG is in beta. Try the editor without an account. Publishing a live output URL needs
+a free account.
 
-**Try it:** open [noacg.studio/app](https://noacg.studio/app) in a browser. Nothing to install.
+**Want to help?** [Test a lower third on vMix or another system](CONTRIBUTING.md#test-playout)
+or [pick a first issue](https://github.com/NoaCG/NoaCG-Studio/contribute).
+Pull requests are welcome, including work with a coding agent.
 
-**[noacg.studio](https://noacg.studio)** (the app) · **[Docs](https://noacg.studio/docs)** ·
-**[Tools](https://noacg.studio/tools)** (NoaCG Bridge, the Companion module and the NoaCG CLI)
+![NoaCG Playout: preview and program monitors with a lower third on air, the Take, Update and Out buttons, and a cue rundown](docs/images/playout.png)
 
 ## 1. Make a graphic
 
@@ -23,31 +23,37 @@ without a graphics developer: small production teams, broadcasters, streamers an
 - **From your own SVG.** Draw it in Illustrator or any tool that saves SVG, name the layers and
   keep text as text. Text layers become fields the operator edits. No AI is involved. PNG, JPEG,
   `.html` and `.zip` files import too. [Prepare your file](https://noacg.studio/docs#svg).
-- **With your AI coding agent.** Ask Claude Code or Codex for a graphic "for NoaCG". The agent
-  builds it, and the NoaCG CLI checks it in a live playout test and saves it to your library.
-  Saving needs a free account. [Set up your agent](https://noacg.studio/docs#agent-install).
+- **With the NoaCG plugin for Claude Code or Codex.** Ask for a graphic in plain language.
+  The agent builds it and uses the NoaCG CLI to check it in a browser. Ask it to save the
+  graphic to your library, then add it to your rundown in NoaCG Playout.
+  [Set up your agent](https://noacg.studio/docs#agent-install).
+
+> Make a scoreboard for NoaCG with home and away teams, scores and a game clock.
+> Show me a preview and test a score change while the clock runs.
 
 ![The template library: live previews of lower thirds with search and style filters](docs/images/browse.png)
 
-## 2. Play it or export it
+## 2. Run the show with NoaCG Playout
 
-NoaCG Playout is the operator page: a cue rundown, preview and program monitors, and Take, Update
-and Out on the keyboard. You can change names and scores while a graphic is on air.
+Arrange graphics in show order in the rundown. Check the next cue in **Preview**, press
+**Take** to put it on air and watch **Program** to see what's live. Use **Update** to
+change a name or score and **Out** to clear the graphic.
 
-- **CasparCG with NoaCG Bridge.** NoaCG Bridge is a small Windows program on the playout machine.
-  It connects NoaCG Playout to your CasparCG server and cues the server's clips from the same
-  rundown. This is the main production setup.
-- **OBS and browser sources.** Load a production's output URL as a browser source and the
-  graphics play straight from NoaCG. Publishing an output URL needs a free account.
-- **Export.** Download graphics as HTML templates for OGraf, CasparCG, SPX Graphics, H2R Graphics,
-  LiveOS, OBS and vMix. They carry their own fonts and images and keep working without NoaCG. The
-  vMix, SPX Graphics and LiveOS packages are not yet tested on those systems.
+- **[CasparCG](https://noacg.studio/casparcg)**. Connect your server with
+  [NoaCG Bridge for Windows](https://noacg.studio/tools#bridge). Cue the server's clips
+  and your graphics from the same rundown.
+- **[OBS Studio](https://noacg.studio/docs#obs)**. Add the production's output URL as a
+  browser source. Put the control panel in a Custom Browser Dock to run the show inside OBS.
+- **[vMix](https://noacg.studio/docs#vmix)**. Use a Web Browser input or connect through
+  NoaCG Bridge. We regularly use OBS and CasparCG. We need operators to test vMix and
+  other setups in rehearsal and [share what happens](CONTRIBUTING.md#test-playout).
 
-![NoaCG Playout: preview and program monitors with a lower third on air, the Take, Update and Out buttons, and a cue rundown](docs/images/playout.png)
+### Optional exports
 
-Every graphic also exports as an [EBU OGraf](https://ograf.ebu.io/) package, validated on
-export. Playing OGraf packages made in other tools is not built yet. Also in beta: making a
-graphic with AI in the browser, and a workspace for rendered video.
+Download a standalone graphic to run without NoaCG. HTML templates include fonts and images.
+Packages for vMix, SPX Graphics and LiveOS still need testing on those systems. Each graphic can
+also be exported as a validated [EBU OGraf](https://ograf.ebu.io/) package. Playing OGraf
+packages made elsewhere is planned.
 
 ## Free and open source
 
@@ -58,7 +64,7 @@ from the CLI or running AI.
 
 ## The NoaCG CLI and NoaCG Bridge
 
-The NoaCG CLI and MCP server is published to npm as
+The NoaCG CLI and MCP server are published to npm as
 [`@noacg/cli`](https://www.npmjs.com/package/@noacg/cli). It makes a graphic package (one folder
 that is an EBU OGraf graphic and a SPX/CasparCG template), checks it against the same gate the
 studio uses, takes screenshots, and saves it to your NoaCG library with a scoped agent key
@@ -76,12 +82,16 @@ In Claude Code, the plugin adds the `/noacg:graphic` skill. Type this in a Claud
 /plugin install noacg --marketplace NoaCG/NoaCG-Studio
 ```
 
-Codex and the optional MCP plugin: [`cli/plugin/README.md`](cli/plugin/README.md) and
-[`cli/plugin-mcp/README.md`](cli/plugin-mcp/README.md). The full account:
-[`docs/AGENT_CLI.md`](docs/AGENT_CLI.md).
+For Codex, run these two commands in a terminal.
 
-NoaCG Bridge is a separate product for a different person: the operator who connects NoaCG
-Playout to CasparCG or vMix. It has its own version number and its own Windows download on
+```bash
+codex plugin marketplace add NoaCG/NoaCG-Studio
+codex plugin add noacg@noacg-studio
+```
+
+[Plugin setup](https://noacg.studio/docs#agent-install) · [Optional MCP plugin](cli/plugin-mcp/README.md) · [CLI reference](docs/AGENT_CLI.md)
+
+NoaCG Bridge connects NoaCG Playout to CasparCG or vMix. It has its own version number and its own Windows download on
 [noacg.studio/tools](https://noacg.studio/tools#bridge), with Node inside, so the playout
 machine needs nothing installed. Its code lives in the CLI package as `noacg bridge`. How it
 works: [`docs/BRIDGE.md`](docs/BRIDGE.md).

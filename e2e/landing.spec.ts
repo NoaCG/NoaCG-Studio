@@ -38,9 +38,12 @@ test('root shows the landing page, not the editor', async ({ page }) => {
   await expect(page.locator('h1')).toHaveText(/^\s*Create live graphics\.\s+Run the show\.\s*$/);
   // The lede tells the whole story on the first screen: the three ways in and both roads to air.
   const lede = page.locator('.hero .lede');
-  for (const phrase of ['template', 'SVG', 'AI coding agent', 'browser source', 'NoaCG Playout', 'CasparCG', 'NoaCG Bridge']) {
+  for (const phrase of ['template', 'SVG', 'AI coding agent', 'Claude Code', 'Codex', 'OBS', 'browser source', 'NoaCG Playout', 'CasparCG', 'NoaCG Bridge']) {
     await expect(lede).toContainText(phrase);
   }
+  await expect(page.locator('.hero').getByRole('link', { name: /GitHub/ })).toHaveAttribute(
+    'href', 'https://github.com/NoaCG/NoaCG-Studio',
+  );
   // Every "Start creating" call to action lands on the CREATION WIZARD (`#/new`), not on
   // whatever document happened to be open last. Arriving from the marketing page means
   // "I want to make something"; dropping a returning visitor straight into an old project
@@ -103,6 +106,8 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(ways.nth(2)).toHaveAttribute('id', 'agents');
   const agents = page.locator('#agents');
   await expect(agents).toContainText('Claude Code');
+  await expect(agents).toContainText('Codex');
+  await expect(agents).toContainText('NoaCG plugin');
   await expect(agents).toContainText('NoaCG CLI');
   await expect(agents.locator('a[href="/docs#agent-install"]')).toHaveCount(1);
   const artwork = page.locator('#artwork');
@@ -125,10 +130,20 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   const obsShot = playout.locator('.obs-shot img');
   await obsShot.scrollIntoViewIfNeeded();
   await expect.poll(() => obsShot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1438);
+  await expect(routes.nth(1).locator('a[href="/docs#obs"]')).toHaveCount(1);
+  await expect(routes.nth(2).locator('a[href="/docs#vmix"]')).toHaveCount(1);
   await expect(routes.nth(2)).toContainText('Export');
   await expect(routes.nth(2)).toContainText('not yet tested');
   await expect(playout).not.toContainText(/proven/i);
   await expect(playout.locator('a[href="/tools#bridge"]')).toHaveCount(1);
+
+  const contribute = page.locator('#free');
+  const repo = 'https://github.com/NoaCG/NoaCG-Studio';
+  await expect(contribute.getByRole('link', { name: 'See what to check' })).toHaveAttribute(
+    'href', `${repo}/blob/main/CONTRIBUTING.md#test-playout`,
+  );
+  await expect(contribute.getByRole('link', { name: 'Pick a first issue' })).toHaveAttribute('href', `${repo}/contribute`);
+  await expect(contribute.locator('a[href="mailto:contact.noacg@gmail.com"]')).toHaveCount(1);
 
   // OGraf has its own section, linking the starters page, and every
   // direction card is marked as direction rather than shown as shipped. The number of dashed
@@ -160,6 +175,9 @@ test('the pages and anchors the landing links to exist', async ({ page }) => {
     ['/docs', 'agent-install'],
     ['/docs', 'svg'],
     ['/docs', 'dashboard'],
+    ['/docs', 'obs'],
+    ['/docs', 'vmix'],
+    ['/', 'free'],
   ]) {
     const response = await page.goto(path);
     expect(response?.ok(), path).toBe(true);

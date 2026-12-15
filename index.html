@@ -8,7 +8,7 @@
        under it, so the first words have to say what kind of product this is. -->
   <meta
     name="description"
-    content="NoaCG Studio is a free, open source browser tool for broadcast graphics: lower thirds, tickers, scoreboards and more. Make a graphic from a template, from your own SVGs or with your AI coding agent. Then run it from a rundown in NoaCG Playout on CasparCG through NoaCG Bridge, play it as a browser source in OBS, or export it as a package."
+    content="Free, open-source broadcast graphics and live playout for OBS and CasparCG. Create lower thirds and scoreboards, then update them on air from your browser."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/" />
@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="/src/site-chrome.css" />
   <link rel="stylesheet" href="/src/landing/updates.css" />
   <meta property="og:title" content="NoaCG Studio - Broadcast graphics and playout in your browser" />
-  <meta property="og:description" content="Make on-air graphics in your browser and run them from a rundown. Free and open source, no sign-up to try." />
+  <meta property="og:description" content="Create lower thirds and scoreboards, then take them live in OBS or on CasparCG from one rundown. Free and open source." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://noacg.studio/" />
   <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
@@ -55,7 +55,7 @@
           "applicationCategory": "MultimediaApplication",
           "applicationSubCategory": "Broadcast graphics and playout",
           "operatingSystem": "Web browser",
-          "description": "A free, open source browser tool for broadcast graphics. Make a graphic from a template, from your own SVGs or with your AI coding agent, run it from a rundown on CasparCG or in OBS, or export it as an OGraf or CasparCG package.",
+          "description": "Create live broadcast graphics from templates, SVG files or the NoaCG plugin for Claude Code and Codex. Preview, take and update graphics from a rundown in NoaCG Playout for OBS and CasparCG.",
           "image": "https://noacg.studio/landing/shot-title.png",
           "license": "https://www.gnu.org/licenses/agpl-3.0.html",
           "isAccessibleForFree": true,
@@ -237,7 +237,7 @@
       .shot-frame { aspect-ratio: 16 / 9; }
       .screen .shot-frame img { width: 150%; left: -43%; }
     }
-    .routes { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 14px; margin-top: 18px; }
+    .routes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 18px; }
     .route {
       border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 15px;
       background: linear-gradient(180deg, rgba(232, 237, 242, 0.02), transparent 60%), rgba(20, 25, 34, 0.5);
@@ -386,19 +386,16 @@
             <span class="hl"><span class="hl-in">Create live graphics.</span></span>
             <span class="hl"><span class="hl-in"><em>Run the show.</em></span></span>
           </h1>
-          <!-- The lede tells the whole story the two steps below expand: what it makes, the
-               three ways in (in the cards' order), and the two roads to air, in the wizard
-               intro's words. -->
           <p class="lede">
-            Lower thirds, scoreboards and title cards for live shows and streams. Start from a
-            template, import your own SVGs, or have your AI coding agent make them. Then play them
-            straight from NoaCG through a browser source, or connect NoaCG Playout to CasparCG
-            with NoaCG Bridge.
+            Create lower thirds and scoreboards for your stream or broadcast. Start with a template,
+            import an SVG or ask an AI coding agent like Claude Code or Codex. Run the show from NoaCG Playout.
+            Use a browser source in OBS or connect to CasparCG with NoaCG Bridge.
           </p>
           <div class="cta-row">
             <a class="btn btn-amber" href="/app#/new">Start creating<span class="arr" aria-hidden="true">→</span></a>
             <a class="btn btn-ghost" href="#start">How it works</a>
-            <span class="cta-note">No account needed to make and export</span>
+            <a class="text-link" href="https://github.com/NoaCG/NoaCG-Studio">GitHub →</a>
+            <span class="cta-note">No account needed to create</span>
           </div>
         </div>
         <!-- A program monitor showing real on-air frames of NoaCG graphics (captures, not
@@ -466,8 +463,8 @@
               <span class="n">3</span>
               <h3>With your AI coding agent</h3>
               <p>
-                Use Claude Code or Codex with the NoaCG CLI. Ask for a graphic, or a whole
-                production with its rundown. Saving needs a free account.
+                The NoaCG plugin lets Claude Code or Codex build your graphic and test it with
+                the NoaCG CLI. Save it to your library with a free account, then add it to your rundown.
               </p>
               <p class="go"><a href="/tools#cli">Install the CLI →</a> <a href="/docs#agent-install">Set up your agent →</a></p>
             </div>
@@ -481,11 +478,12 @@
            held to docs/GOALS.md outcomes 5 and 6: CasparCG through the Bridge and OBS/browser
            sources are proven, and the packages whose targets are untested say so. -->
       <section id="playout">
-        <p class="kicker" id="live" data-reveal>Step 2 · Play or export</p>
-        <h2 data-reveal>Then use them however your production works.</h2>
+        <p class="kicker" id="live" data-reveal>Step 2 · Live playout</p>
+        <h2 data-reveal>Take your graphics live from one rundown.</h2>
         <p class="sub" data-reveal>
-          NoaCG Playout is the operator's screen: a rundown, preview and program, and Take, Update
-          and Out. Change names and scores while a graphic is on air.
+          In NoaCG Playout, line up your graphics in show order. Check the next cue in Preview,
+          press Take and watch it appear on Program. Update a score on air, then press Out
+          to clear the graphic.
         </p>
         <figure class="screen playout-shot" data-reveal="major">
           <div class="screen-top"><i></i><i></i><i></i><span class="screen-name">NoaCG Playout</span></div>
@@ -506,15 +504,16 @@
             <h3>OBS and browser sources</h3>
             <p>
               Add the production's output URL as a browser source. In OBS, run the show from the
-              control panel in a Custom Browser Dock.
+              control panel in a Custom Browser Dock. <a href="/docs#obs">OBS setup →</a>
             </p>
           </div>
           <div class="route">
-            <h3>Export packages</h3>
+            <h3>vMix and other systems</h3>
             <p>
-              Download HTML templates for your own playout system. Packages for vMix and others
-              are not yet tested there.
+              Try <a href="/docs#vmix">vMix with a Web Browser input or Bridge</a> in rehearsal.
+              <a href="#free">Help us test your setup →</a>
             </p>
+            <p>Export standalone HTML if you prefer. The vMix export package is not yet tested in vMix.</p>
           </div>
         </div>
         <!-- A capture of a real OBS 32.2 window (docs/OBS_ON_A_REAL_HOST.md, "The landing picture"):
@@ -561,11 +560,17 @@
 
       <section id="free">
         <p class="kicker" data-reveal>Free and open source</p>
-        <h2 data-reveal>Everything in the studio is free.</h2>
+        <h2 data-reveal>Help us test NoaCG on your setup.</h2>
         <p class="sub" data-reveal>
-          The source is open under the AGPL-3.0. Exported graphics are plain HTML, CSS and
-          JavaScript and keep working without NoaCG. We would like to
-          <a href="mailto:contact.noacg@gmail.com">hear what you think</a>.
+          We use OBS and CasparCG regularly. If you run vMix or another system, try a lower
+          third in rehearsal. Take it live, change the name and take it out.
+          <a href="https://github.com/NoaCG/NoaCG-Studio/blob/main/CONTRIBUTING.md#test-playout">See what to check</a>
+          or email <a href="mailto:contact.noacg@gmail.com">contact.noacg@gmail.com</a> with your results or ideas.
+        </p>
+        <p class="sub" data-reveal>
+          NoaCG Studio is free and open source under AGPL-3.0.
+          <a href="https://github.com/NoaCG/NoaCG-Studio/contribute">Pick a first issue</a>
+          and send a pull request, on your own or with a coding agent.
         </p>
       </section>
 
