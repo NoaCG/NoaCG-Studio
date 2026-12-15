@@ -66,6 +66,15 @@ export function isPutStale(e: unknown): boolean {
   return e instanceof Error && (e as Error & { putStale?: boolean }).putStale === true;
 }
 
+// A put of a kind this backend does not hold yet: the account profile on a database where
+// migration 0155 is not applied (production holds a live-path migration while shows are on air).
+// The record stays on this device and the sync engine tries again on a later pass, reporting
+// nothing (sync.ts reads the same property).
+export function markPutDeferred<E extends Error>(e: E): E {
+  (e as E & { putDeferred?: boolean }).putDeferred = true;
+  return e;
+}
+
 /** Per-user singleton kinds: at most one per user, so the sync engine reconciles them by KIND
  *  (not id) and never makes a "(conflicted copy)". The cloud row uses a per-user deterministic id. */
 export const SINGLETON_KINDS: SyncKind[] = ['brand', 'project', 'profile'];

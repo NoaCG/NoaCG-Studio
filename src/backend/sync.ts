@@ -585,6 +585,9 @@ export async function runSync(
     } catch (e) {
       if (isPutDenied(e) && l.deleted) continue; // a tombstone for a foreign row - nothing of ours to delete
       pendingPush.add(recordKey(l));
+      // A kind this cloud does not hold yet (its migration not applied): the record stays here and
+      // goes up on a later pass, and nothing is reported, because nothing is wrong on this side.
+      if ((e as { putDeferred?: unknown } | null)?.putDeferred === true) continue;
       // A put that failed may still have landed (its answer lost), so either version can be there.
       pendingLocal[recordKey(l)] = [leftInCloud.get(recordKey(l)) ?? '', l.updatedAt];
       if (isPutStale(e)) stale += 1;
