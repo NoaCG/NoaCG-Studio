@@ -169,9 +169,11 @@ function readOwners(raw: unknown): Owners {
   return owners;
 }
 
-/** The owner the operator's page names for a production: `team`, else the loaded library. */
-export function ownerOfProduction(team: boolean): string {
-  return team ? TEAM_OWNER : libraryAccount() ?? SIGNED_OUT_OWNER;
+/** The owner the operator's page names for a production: `team`, else `library`, the library
+ *  the page LOADED (durableStore `libraryInUse`, never the stored account name, which changes a
+ *  moment before the reload that loads that account's library). */
+export function ownerOfProduction(team: boolean, library: string | null): string {
+  return team ? TEAM_OWNER : library ?? SIGNED_OUT_OWNER;
 }
 
 /** The owners after a write to `showId`'s entry by a writer that names `now` as its owner (none on
@@ -449,6 +451,15 @@ function writeRoom(showId: string, room: Room, owner: string | undefined): boole
   }
 }
 
+/** Run a change to the whole room store under the lock every room change takes (`exclusive` in
+ *  the provider), so it cannot undo another tab's change to another room. Without Web Locks (Node)
+ *  there is one tab, and it runs as it is. */
+async function withRoomLock(run: () => void): Promise<void> {
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
+  else run();
+}
+
 /**
  * A DELETED PRODUCTION'S KEPT AUDIENCE GOES WITH IT (#1555). Its kept messages are other people's
  * words, sometimes with a private reference, and its room holds rehearsal answers and votes; none
@@ -487,8 +498,6 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
     writeInbox(store, marks);
   }
   if (showIds.length === 0) return;
-  // The room store is one value for every production, so this write takes the lock every room
-  // change takes (`exclusive` below), or it could undo another tab's change to another room.
   const run = () => {
     const { rooms, writable: roomWritable, owners } = readRooms();
     if (!globalThis.localStorage || !roomWritable || !showIds.some((id) => id in rooms)) return;
@@ -500,9 +509,7 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
       // A refused write keeps the room; the next delete of it tries again.
     }
   };
-  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
-  else run();
+  await withRoomLock(run);
 }
 
 /** How long an owned entry must go unwritten before a sweep may take it. A production made in
@@ -521,12 +528,13 @@ export const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
  */
 export async function sweepOrphanedAudience(
   account: string,
-  present: { personal: readonly string[]; team: readonly string[] },
+  present: { personal?: readonly string[]; team: readonly string[] },
   now = Date.now(),
 ): Promise<string[]> {
   if (!account || account !== libraryAccount()) return [];
   const team = new Set(present.team);
-  const known = new Set([...present.personal, ...present.team]);
+  // Without the personal list this only adopts the account's team productions.
+  const known = present.personal ? new Set([...present.personal, ...present.team]) : null;
   // An entry of a production the account sees in a team is the team's from now on (a move made
   // here or on another device), so leaving that team later never reads as its delete.
   const adopt = (owners: Owners): Owners =>
@@ -534,7 +542,7 @@ export async function sweepOrphanedAudience(
   const orphaned = (owners: Owners, held: object) =>
     Object.keys(held).filter((id) => {
       const owner = owners[id];
-      return owner?.by === account && !known.has(id) && now - Date.parse(owner.at) >= SWEEP_AFTER_MS;
+      return !!known && owner?.by === account && !known.has(id) && now - Date.parse(owner.at) >= SWEEP_AFTER_MS;
     });
   const ownsAny = (owners: Owners) => Object.values(owners).some((o) => o.by === account);
   const removed = new Set<string>();
@@ -563,9 +571,7 @@ export async function sweepOrphanedAudience(
       // A refused write keeps the rooms; the next sweep tries again.
     }
   };
-  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
-  else run();
+  await withRoomLock(run);
   return [...removed];
 }
 
@@ -577,7 +583,31 @@ export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
 interface ProductionsGone {
   purged?: Array<{ id: string; updatedAt: string }>;
   final?: string[];
-  present?: { account: string; personal: string[]; team: string[] };
+  present?: { account: string; personal?: string[]; team: string[] };
+  /** Moved into a team here: its entries are the team's from now on. */
+  toTeam?: string[];
+}
+
+/** These productions are team productions now: whoever recorded their entries, they are the
+ *  team's from now on, so they are never swept. */
+export async function adoptForTeam(showIds: readonly string[]): Promise<void> {
+  const retag = (owners: Owners) => {
+    const next = { ...owners };
+    for (const id of showIds) if (next[id] && next[id].by !== TEAM_OWNER) next[id] = { ...next[id], by: TEAM_OWNER };
+    return next;
+  };
+  const { store, writable, owners } = readInbox();
+  if (writable && showIds.some((id) => owners[id] && owners[id].by !== TEAM_OWNER)) writeInbox(store, undefined, retag(owners));
+  const run = () => {
+    const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
+    if (!roomWritable || !globalThis.localStorage || !showIds.some((id) => roomOwners[id] && roomOwners[id].by !== TEAM_OWNER)) return;
+    try {
+      writeRooms(rooms, retag(roomOwners));
+    } catch {
+      // Kept as it was; the next team read adopts it.
+    }
+  };
+  await withRoomLock(run);
 }
 
 /** Follow those announcements for the life of the page (main.tsx, before sync starts). */
@@ -586,6 +616,7 @@ export function followProductionsGone(): () => void {
     const detail = (e as CustomEvent<ProductionsGone>).detail ?? {};
     if (detail.purged?.length) void forgetPurgedAudience(detail.purged).catch(() => undefined);
     if (detail.final?.length) void forgetKeptAudience(detail.final).catch(() => undefined);
+    if (detail.toTeam?.length) void adoptForTeam(detail.toTeam).catch(() => undefined);
     if (detail.present) void sweepOrphanedAudience(detail.present.account, detail.present).catch(() => undefined);
   };
   window.addEventListener(PRODUCTIONS_GONE_EVENT, onGone);

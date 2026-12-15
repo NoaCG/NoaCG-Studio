@@ -81,12 +81,13 @@ function harness({ state, inParts = false }) {
     './partialWrites': { partialWritesOn: async () => inParts, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': unitPatch,
     './teamDesigns': designs,
-    '../model/shows': { separateMergedScenes: (show) => show },
+    '../model/shows': { separateMergedScenes: (show) => show, readablePersonalShowIds: () => null },
+    './sync': { libraryHasArrived: () => false },
     '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: (doc) => { local = doc; }, clearTeamShows: () => {} },
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (g) => ({ graphics: g, changed: false }) },
-    '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
+    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
     '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async () => null, pendingTeamEdits: () => ({}), acknowledgeTeamEdit: () => {} },
   };
   const setup = `

@@ -5,6 +5,7 @@ import { localAudienceFor, moveKeptMessages, ownerOfProduction } from '../../aud
 import { teamShowIds } from '../../model/teamShows';
 import { createSupabaseAudience } from '../../audience/audienceData';
 import { isBackendConfigured } from '../../backend/config';
+import { libraryInUse } from '../../model/durableStore';
 
 /** How often the production page's header re-reads a REAL inbox. The Audience view reads at the
  *  provider's own 4 s; a count in the header is a nudge, not the moderation surface, so it asks a
@@ -29,7 +30,7 @@ export function useMessagesBackend(show: Pick<Show, 'id' | 'name' | 'hostedSlug'
       !id ? null
       : live && slug ? createSupabaseAudience({ controlSlug: slug })
       // Asked at each write, so a production moved into a team records `team` from then on.
-      : localAudienceFor(id, name, () => ownerOfProduction(teamShowIds().has(id))),
+      : localAudienceFor(id, name, () => ownerOfProduction(teamShowIds().has(id), libraryInUse())),
     [live, slug, id, name],
   );
   // Published: the messages kept in this browser before publishing join the published inbox.

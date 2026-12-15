@@ -46,7 +46,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     './unitPatch': unitPatch,
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
-    '../model/shows': { separateMergedScenes: show => show },
+    '../model/shows': { separateMergedScenes: show => show, readablePersonalShowIds: () => null },
+    './sync': { libraryHasArrived: () => false },
     '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; shown.push(doc); }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
@@ -86,7 +87,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   vm.runInNewContext(compiled, { exports, require: name => {
     assert.ok(name in stubs, `unexpected dependency: ${name}`);
     return stubs[name];
-  }, setTimeout: () => 1, clearTimeout: () => {}, ...env.globals });
+  }, setTimeout: () => 1, clearTimeout: () => {}, CustomEvent, performance, ...env.globals });
   if (env.start) exports.startTeamSync('owner');
   exports.seedForTest(local, pending);
   return {
@@ -474,7 +475,7 @@ test('a settle whose outbox write throws fails the save and never leaves it in f
 // #2565: refreshOnce reads teammates' documents. An edit made while that read is out, on the
 // production being read or any other, keeps its local record and its base; a skipped production is
 // read again on a later pass.
-function refreshHarness() {
+function refreshHarness(env = {}) {
   const docs = [];
   const fetched = [];
   const answers = [];
@@ -506,7 +507,8 @@ function refreshHarness() {
     './unitPatch': {},
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
-    '../model/shows': { deleteShow: () => {} },
+    '../model/shows': { deleteShow: () => {}, readablePersonalShowIds: () => env.personal ?? null },
+    './sync': { libraryHasArrived: () => env.arrived ?? false },
     '../model/teamShows': {
       loadTeamShows: () => [...shows.values()],
       applyServerTeamShow: doc => { shows.set(doc.id, doc); },
@@ -522,7 +524,7 @@ function refreshHarness() {
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
-    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
+    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => env.durable ?? false, libraryInUse: () => env.library ?? 'owner', commitDurableWrites: async () => null },
     '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async (_owner, id, edit) => { outbox[id] = { ...edit, tab: 'this-tab' }; return () => { outbox[id] = edit; }; }, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; }, outboxTab: () => 'this-tab' },
   };
   const setup = `
@@ -539,7 +541,7 @@ function refreshHarness() {
   vm.runInNewContext(compiled, { exports, require: name => {
     assert.ok(name in stubs, `unexpected dependency: ${name}`);
     return stubs[name];
-  }, setTimeout: () => 1, clearTimeout: () => {} });
+  }, setTimeout: () => 1, clearTimeout: () => {}, ...(env.window ? { window: env.window, CustomEvent, performance } : {}) });
   for (const show of shows.values()) exports.seedForTest(show);
   return {
     controller: exports, docs, fetched, answers, reads, headReads, outbox,
@@ -583,6 +585,47 @@ test('an edit made while teammates\' documents are read keeps its text and base,
   await next;
   assert.equal(h.name('show'), 'Theirs again');
   assert.equal(h.controller.knownForTest('show').token, 't4');
+});
+
+/** What a refresh announced to the audience plane (audience/localAudience.ts, #3553). */
+function announcing(env) {
+  const window = new EventTarget();
+  const said = [];
+  window.addEventListener('spx-productions-gone', (e) => said.push(JSON.parse(JSON.stringify(e.detail))));
+  return { h: refreshHarness({ ...env, window }), said };
+}
+
+test('a complete team read tells the audience plane every production the account has, once, with its whole library (#3553)', async () => {
+  const { h, said } = announcing({ durable: true, arrived: true, personal: ['mine', 'deleted-mine'] });
+  await h.controller.refreshForTest();
+  await h.controller.refreshForTest();
+  assert.deepEqual(said, [
+    { present: { account: 'owner', personal: ['mine', 'deleted-mine'], team: ['show', 'other'] } },
+    // Later reads only say which productions are the team's: the page's copy of the library may lag.
+    { present: { account: 'owner', team: ['show', 'other'] } },
+  ]);
+});
+
+test('the personal list is left out whenever it could be wrong, and another library hears nothing (#3553)', async () => {
+  for (const env of [
+    { durable: false, arrived: true, personal: ['mine'] }, // the degraded fallback
+    { durable: true, arrived: false, personal: ['mine'] }, // the library has not arrived
+    { durable: true, arrived: true, personal: null }, // no list, or one that does not read
+  ]) {
+    const { h, said } = announcing(env);
+    await h.controller.refreshForTest();
+    assert.deepEqual(said, [{ present: { account: 'owner', team: ['show', 'other'] } }], JSON.stringify(env));
+  }
+  const { h, said } = announcing({ durable: true, arrived: true, personal: ['mine'], library: 'someone-else' });
+  await h.controller.refreshForTest();
+  assert.deepEqual(said, []);
+});
+
+test('a move into a team tells the audience plane at once (#3553)', async () => {
+  const { h, said } = announcing({});
+  const moved = await h.controller.moveProductionToTeam({ id: 'solo', version: 2, name: 'Solo', graphics: [] }, 'team');
+  assert.equal(moved.error, null);
+  assert.deepEqual(said[0], { toTeam: ['solo'] });
 });
 
 test('a save confirmed while teammates\' documents are read is not undone by the older read (#2565)', async () => {
@@ -895,7 +938,7 @@ async function offlineThenOnline({ online = true } = {}) {
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
     setInterval: () => 0,
     clearInterval: () => {},
-    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: () => {} },
+    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: () => {}, dispatchEvent: () => true },
     document: { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} },
   };
   // Every read answers: being back online is not what the save waits for.
@@ -1051,7 +1094,7 @@ function twoTabs({ visibility = 'hidden', retainFails = { left: 0 } } = {}) {
     BroadcastChannel: FakeChannel,
     AbortController,
     navigator: { locks },
-    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: (name) => { delete listeners[name]; } },
+    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: (name) => { delete listeners[name]; }, dispatchEvent: () => true },
     document: { visibilityState: visibility, addEventListener: () => {}, removeEventListener: () => {} },
   };
   const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
@@ -1552,7 +1595,7 @@ function tabsSharingOutbox(names, { landLater = true } = {}) {
       setInterval: () => 0, clearInterval: () => {},
       BroadcastChannel: class { postMessage() {} close() {} },
       AbortController,
-      window: { addEventListener: () => {}, removeEventListener: () => {} },
+      window: { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true },
       document: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} },
     };
     const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
