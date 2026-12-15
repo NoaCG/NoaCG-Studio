@@ -156,8 +156,10 @@ begin
   end if;
   perform set_config('noacg.audience_nickname', 'on', true);
   begin
-    insert into public.audience_submissions (show_id, author, body, device_token, round_id)
-      values (v_show, '', v_name, p_device, null);
+    -- The clock when it is sent, not the transaction's start: the newest nickname decides, and two
+    -- sends in one transaction (the self-check's) must still have a newest one.
+    insert into public.audience_submissions (show_id, author, body, device_token, round_id, created_at)
+      values (v_show, '', v_name, p_device, null, clock_timestamp());
   exception when others then
     perform set_config('noacg.audience_nickname', 'off', true);
     raise exception 'that nickname could not be sent' using errcode = 'check_violation';
