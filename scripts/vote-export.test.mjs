@@ -30,6 +30,15 @@ test('one row per vote, oldest first, with the option by letter and by its words
   ]);
 });
 
+test('a rating\u2019s vote is its number, its words as asked (audience-question-types D2)', () => {
+  const scale = { question: 'Rate it', options: ['1 · Poor', '2', '3', '4 · Great'], openedAt: '2026-12-15T19:00:00.000Z' };
+  const lines = votesCsv(scale, [
+    { at: '2026-12-15T19:00:02.000Z', option: 3, source: 'chat', voter: 'aaaaaaaaaa' },
+    { at: '2026-12-15T19:00:03.000Z', option: 1, source: 'phone', voter: 'bbbbbbbbbb' },
+  ]).split('\r\n');
+  assert.deepEqual(lines.slice(1, 3), ['2026-12-15T19:00:02.000Z,4,4 · Great,chat,aaaaaaaaaa', '2026-12-15T19:00:03.000Z,2,2,phone,bbbbbbbbbb']);
+});
+
 test('no votes is a header only; a vote with no known time has an empty time, never a made-up one', () => {
   assert.equal(votesCsv(round, []), 'Time (UTC),Option,Answer,Source,Voter\r\n');
   assert.equal(

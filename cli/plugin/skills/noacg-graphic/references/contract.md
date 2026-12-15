@@ -622,6 +622,7 @@ picker the LAST.
 | Results | Vote count, Votes, Count, Total | no | a sentence in the graphic's `<html lang>`: `12 votes · voting open`, `12 ääntä · äänestys auki`; read open or closed from Vote status, not from this |
 | Results | Vote status | no | `open` or `closed` |
 | Results | Live figures | no | `live` when the figures show while voting is open, else empty |
+| Results | Average | no | a rating's average to one decimal, `3.8`, empty before any vote; a graphic with this field is offered only for a Rating question |
 | Join card | Join link | yes | the production's join address, to draw as a QR code or text |
 | Word cloud | Question | yes | the question text |
 | Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |

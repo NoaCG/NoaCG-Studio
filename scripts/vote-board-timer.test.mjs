@@ -1,5 +1,6 @@
 // guards: src/templates/types/livePoll.ts
 // guards: src/templates/types/resultBoard.ts
+// guards: src/templates/types/ratingBoard.ts
 // guards: src/blocks/animMigration.ts
 //
 // ONLY THE OPERATOR CLOSES A VOTE (issue #2333). The built-in vote boards (House, Volt, Frost,
@@ -77,3 +78,24 @@ test('a board saved with the old 20-second window loses it; a window drawn by ha
   const drawn = main(prepareOutRuntime(withWindow(90))).transitions.filter((t) => t.trigger === 'timer');
   assert.deepEqual(drawn.map((t) => t.after), [90]);
 });
+
+// Every board the results picker offers is compiled through a registered type with the vote's
+// machine, so it carries Close voting, Show result and Call the winner (audience-question-types
+// D5): the catalog replaces a hand-written design by a typed one of the same id, and a design
+// no type lists keeps no machine at all.
+test('every result board the picker offers is a design of a type with the vote machine and its controls', { timeout: 120_000 }, async () => {
+  const { withSsrServer } = await import('./catalogIndexPlugin.mjs');
+  await withSsrServer(async (server) => {
+    // The registry as the app loads it: it reaches modules plain Node cannot import.
+    const { TYPES } = await server.ssrLoadModule('/src/templates/types/registry.ts');
+    const { RESULT_BOARDS } = await server.ssrLoadModule('/src/control/resultStaging.ts');
+    const live = TYPES.find((t) => t.id === livePollType.id);
+    for (const { id } of RESULT_BOARDS) {
+      const type = TYPES.find((t) => t.designs.some((d) => d.id === id));
+      assert.ok(type, `${id} is a design of a registered type`);
+      assert.deepEqual(type.machine, live.machine, `${id} walks the vote machine`);
+      assert.deepEqual(type.controls, live.controls, `${id} carries the vote's controls`);
+    }
+  });
+});
+

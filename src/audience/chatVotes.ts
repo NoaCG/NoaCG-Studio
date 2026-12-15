@@ -40,10 +40,11 @@ export interface ChatVoteOutcome {
 const VOTE_SHAPE = /^\s*(?:([1-9])|([A-Za-z]))\s*$/;
 
 /** The option a line names on a question with `optionCount` options, or null when it names none
- *  (C1): `1`..`8` or `A`..`H`, only up to the number of options. */
-export function voteOption(text: string, optionCount: number): number | null {
+ *  (C1): `1`..`8` or `A`..`H`, only up to the number of options. On a rating (`numbersOnly`) only
+ *  the number counts: its options are numbered, and a line "a" is not a rating of 1. */
+export function voteOption(text: string, optionCount: number, numbersOnly = false): number | null {
   const m = VOTE_SHAPE.exec(text);
-  if (!m) return null;
+  if (!m || (numbersOnly && !m[1])) return null;
   const index = m[1] ? Number(m[1]) - 1 : m[2].toUpperCase().charCodeAt(0) - 65;
   return index >= 0 && index < optionCount ? index : null;
 }

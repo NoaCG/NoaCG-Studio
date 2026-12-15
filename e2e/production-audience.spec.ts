@@ -29,7 +29,7 @@ import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
-import { addQuestion, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
+import { addQuestion, addRating, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
 import { readFileSync } from 'node:fs';
@@ -527,6 +527,80 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect((await staged())!.count).toBe(1);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
   await expect(chip).toHaveText(onAir ?? '');
+});
+
+test('a rating is asked on one row of numbers, and its result airs with its average on a rating board that a vote is never offered (audience-question-types AC-1, AC-2)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Rating Lower"]');
+  const staged = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const cue = (show.cues ?? []).find((c) => c.label === 'Vote — How was the show?');
+      const g = show.graphics.find((x) => x.id === cue?.sourceId);
+      const title = (field: string) => (g?.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      return cue ? { graphic: g?.name, values: Object.fromEntries(Object.entries(cue.values).map(([k, v]) => [title(k), v])) } : null;
+    });
+
+  // A Multiple choice question is never offered a rating board (D6).
+  await addQuestion(audience, 'choice', 'Who wins?', ['Home', 'Away']);
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.filter({ hasText: 'Result Columns Lower' })).toHaveCount(1);
+  await expect(boards.filter({ hasText: /Rating (Lower|Full)/ })).toHaveCount(0);
+  await audience.getByTestId('result-choose-cancel').click();
+
+  // A rating of 1 to 5 with its end words: the composer's phone shows one row of five numbers.
+  await addRating(audience, 'How was the show?', 5, 'Poor', 'Great');
+  await expect(questionRow(audience, 'How was the show?')).toContainText('Rating');
+  await expect(audience.getByTestId('audience-tally')).toContainText('5 · Great');
+
+  // Before Go live: the rating board is offered first, and the cue holds the scale at 0 and no average.
+  await audience.getByTestId('audience-round-stage').click();
+  await expect(boards.first()).toContainText('Rating Lower');
+  await expect(boards.nth(1)).toContainText('Rating Full');
+  await boards.filter({ hasText: 'Rating Lower' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+  await expect.poll(async () => (await staged())?.values).toMatchObject({
+    Question: 'How was the show?',
+    Options: '1 · Poor | 0\n2 | 0\n3 | 0\n4 | 0\n5 · Great | 0',
+    'Vote count': '0 votes',
+    Average: '',
+  });
+  expect((await staged())?.graphic).toBe('Rating Lower');
+
+  // Taken before the stream, then live: the viewer preview is the phone, one row of numbers with
+  // the end words, and the counts and the average follow on air with no press.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — How was the show?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('0 votes');
+  // The rating board walks the vote's machine: the operator's Close voting, Show result and Call
+  // the winner are there for its cue (types/ratingBoard.ts).
+  await expect(page.getByTestId('cue-action-close')).toBeEnabled();
+  await expect(page.getByTestId('cue-action-result')).toBeVisible();
+  await expect(page.getByTestId('cue-action-call')).toBeVisible();
+  await goLive(audience, 'How was the show?');
+  await audience.getByTestId('audience-preview-details').locator('summary').click();
+  const phone = audience.getByTestId('audience-preview').getByTestId('nj-scale');
+  await expect(phone.locator('.nj-opt')).toHaveText(['1', '2', '3', '4', '5']);
+  await expect(audience.getByTestId('audience-preview').locator('.nj-scale-ends')).toHaveText('PoorGreat');
+  // Simulated phones: two on 1, one on each of 2 to 5, so the average is 16 / 6.
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await expect(program.locator('body')).toContainText('6 votes · voting open', { timeout: 10_000 });
+  await expect(program.locator('#f5')).toHaveText('2.7');
+  await expect(page.getByTestId('cue-candidate-f5').locator('input')).toHaveValue('2.7');
+
+  // Stop leaves the final counts and the average in the one cue.
+  await stopLive(audience, 'How was the show?');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({
+    Options: '1 · Poor | 2\n2 | 1\n3 | 1\n4 | 1\n5 · Great | 1',
+    'Vote count': '6 votes · voting closed',
+    Average: '2.7',
+  });
 });
 
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {

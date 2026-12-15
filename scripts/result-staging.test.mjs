@@ -12,7 +12,9 @@
 // choice; Change then a pick moves the result to a new cue; Stop finalises only an existing cue
 // and never adds one; staging writes only the result fields; a refused write says so; a team merge
 // keeps both questions' links; the graphic's Language choice writes its <html lang> and nothing
-// else (#3489); and the staging module imports nothing that can send to an output.
+// else (#3489); a rating fills its Average, its board takes only ratings and is remembered apart
+// from the vote's (audience-question-types AC-2, D6); and the staging module imports nothing that
+// can send to an output.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -20,7 +22,7 @@ import test from 'node:test';
 import './lib/tsResolve.mjs';
 
 const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
-const { pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
+const { fitsVote, isRatingRound, pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { GRAPHIC_LANGUAGES, graphicLanguage, languageChoice, setGraphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
 
@@ -40,7 +42,7 @@ function store(initial) {
   s.stage = (showId, questionId, opts) => {
     const show = structuredClone(s.record);
     const takes = (fields) => opts.valuesFor(fields) !== null;
-    const plan = planResultCue(show, questionId, takes, opts.chosen);
+    const plan = planResultCue(show, questionId, takes, opts.chosen, opts.target);
     if (plan.kind === 'choose' || (opts.closeOnly && plan.kind !== 'update')) return { shows: [s.record], error: null, outcome: () => ({ plan, cueId: null }) };
     if (s.refuse) return { shows: [s.record], error: s.refuse, outcome: () => ({ plan: null, cueId: null }) };
     const g = show.graphics.find((x) => x.id === plan.graphicId);
@@ -54,7 +56,7 @@ function store(initial) {
       show.cues.push(cue);
     }
     show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
-    if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show.resultTarget = opts.chosen;
+    if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show[opts.target ?? 'resultTarget'] = opts.chosen;
     s.record = show;
     s.writes++;
     const id = cue.id;
@@ -70,10 +72,10 @@ const press = (s, input = {}) =>
 test('the field contract: Question and Options by title, the last match wins, a strap is not a board', () => {
   assert.equal(pollFieldMap(strap.template.fields), null);
   const map = pollFieldMap([f('f0', 'Question'), f('f1', 'Options'), f('f9', 'Question'), f('f2', 'Vote count'), f('f3', 'Vote status'), f('f4', 'Live figures')]);
-  assert.deepEqual(map, { question: 'f9', options: 'f1', count: 'f2', status: 'f3', live: 'f4' });
+  assert.deepEqual(map, { question: 'f9', options: 'f1', count: 'f2', status: 'f3', live: 'f4', average: null });
   const v = tallyValues(round, tally(3, 1), map, true, true);
   assert.deepEqual(v, { f9: 'Who wins?', f1: 'Home | 3\nAway | 1', f2: '4 votes · voting closed', f3: 'closed', f4: 'live' });
-  assert.deepEqual(RESULT_BOARDS.map((b) => b.id), ['pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14']);
+  assert.deepEqual(RESULT_BOARDS.map((b) => b.id), ['pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15', 'pl16']);
 });
 
 test('the count line is worded in the graphic\u2019s language, its number grouped that way (#3419)', () => {
@@ -440,4 +442,70 @@ test("a graphic's Language choice writes its <html lang> and nothing else (#3489
   assert.equal(languageChoice('<html lang="fi-FI">'), 'fi');
   assert.equal(languageChoice('<html lang="nn">'), 'nb');
   assert.equal(languageChoice('<html lang="ja">'), 'ja');
+});
+
+// A RATING (docs/work-specs/audience-question-types/spec.md, AC-2, D2, D5, D6): a vote over numbered
+// options, its average in the field titled Average, its board taking only ratings and remembered
+// apart from the vote's.
+const ratingRound = { question: 'How was the show?', options: ['1 · Poor', '2', '3', '4', '5 · Great'] };
+const rated = (counts) => ({ counts, total: counts.reduce((a, b) => a + b, 0) });
+const ratingBoard = (id, name = 'Rating Lower') => graphic(id, name, [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count'), f('f3', 'Vote badge'), f('f5', 'Average'), f('f6', 'Average label')]);
+
+test('a rating fills its Average to one decimal, empty before any vote; a vote has none (AC-2, D2)', () => {
+  const map = pollFieldMap(ratingBoard('g').template.fields);
+  assert.equal(map.average, 'f5');
+  const v = tallyValues(ratingRound, rated([1, 0, 2, 4, 3]), map, false, false);
+  assert.equal(v.f1, '1 · Poor | 1\n2 | 0\n3 | 2\n4 | 4\n5 · Great | 3');
+  assert.equal(v.f5, '3.8'); // (1 + 6 + 16 + 15) / 10
+  assert.equal(v.f6, undefined, 'the word for the average is the graphic\u2019s own');
+  // Before Go live the scale is at 0 and the average says nothing.
+  const before = tallyValues(ratingRound, rated([0, 0, 0, 0, 0]), map, false, false, true);
+  assert.equal(before.f1, '1 · Poor | 0\n2 | 0\n3 | 0\n4 | 0\n5 · Great | 0');
+  assert.equal(before.f2, '0 votes');
+  assert.equal(before.f5, '');
+  assert.equal(isRatingRound(ratingRound), true);
+  assert.equal(isRatingRound(round), false);
+});
+
+test('a rating board takes only a rating; any vote board takes a rating too (D6)', async () => {
+  const ratingMap = pollFieldMap(ratingBoard('g').template.fields);
+  const voteMap = pollFieldMap(board('g').template.fields);
+  assert.equal(fitsVote(ratingMap, true), true);
+  assert.equal(fitsVote(ratingMap, false), false);
+  assert.equal(fitsVote(voteMap, true), true);
+  assert.equal(fitsVote(voteMap, false), true);
+  const show = { id: 's', graphics: [board('g-vote'), ratingBoard('g-rate')], cues: [] };
+  assert.deepEqual(resultDestinations(show).map((d) => d.graphicId), ['g-vote']);
+  assert.deepEqual(resultDestinations(show, true).map((d) => d.graphicId), ['g-vote', 'g-rate']);
+  // A Multiple choice question picked onto the rating board is refused: the operator chooses again.
+  const s = store(show);
+  const refused = await press(s, { chosen: 'g-rate' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.choose, true);
+  assert.equal(s.writes, 0);
+});
+
+test('a rating and a vote each remember their own board, never the other one\u2019s (D6)', async () => {
+  const s = store({ id: 's', graphics: [board('g-vote'), ratingBoard('g-rate')], cues: [] });
+  const vote = await press(s, { chosen: 'g-vote' });
+  assert.equal(vote.ok, true);
+  assert.equal(s.record.resultTarget, 'g-vote');
+  // The rating's first press asks: the vote's board is not the rating's remembered one.
+  const asks = await press(s, { questionId: 'q2', round: ratingRound, tally: rated([0, 1, 0, 0, 2]) });
+  assert.equal(asks.ok, false);
+  assert.equal(asks.choose, true);
+  const rating = await press(s, { questionId: 'q2', round: ratingRound, tally: rated([0, 1, 0, 0, 2]), chosen: 'g-rate' });
+  assert.equal(rating.ok, true);
+  assert.equal(s.record.ratingTarget, 'g-rate');
+  assert.equal(s.record.resultTarget, 'g-vote');
+  assert.equal(s.record.cues.find((c) => c.id === rating.cueId).values.f5, '4.0'); // (2 + 10) / 3, one decimal kept
+  // Each remembered target names its own board; the button never names the other's.
+  assert.equal(rememberedResultTarget(s.record).graphicId, 'g-vote');
+  assert.equal(rememberedResultTarget(s.record, true).graphicId, 'g-rate');
+  assert.equal(resultDestinationOf(s.record, 'q3', true).graphicId, 'g-rate');
+  assert.equal(resultDestinationOf(s.record, 'q3').graphicId, 'g-vote');
+  // A third question of each kind lands on its own remembered board without asking.
+  const next = await press(s, { questionId: 'q3', round: ratingRound, tally: rated([1, 0, 0, 0, 0]) });
+  assert.equal(next.ok, true);
+  assert.equal(s.record.cues.find((c) => c.id === next.cueId).sourceId, 'g-rate');
 });
