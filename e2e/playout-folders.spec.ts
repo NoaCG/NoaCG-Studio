@@ -2545,7 +2545,7 @@ test('§18 case 22: every writer of the rundown keeps each folder whole, and an 
 // ── What folders never reach (docs/CLIP_PLAYBACK_PLAN.md §8, §18 case 25) ─────────────────────
 // covers: src/control/hostedControl.ts, src/export/showExport.ts, src/packs/graphicsPack.ts
 
-test('folders never leave the production page: the published payload, the export package and the pack carry none', async ({ page }) => {
+test('folders never reach the published payload or the export package; the pack names its graphics\' folder and no id', async ({ page }) => {
   await seedSettings(page);
   await fakeBridge(page);
   await production(page, CLIPS, {
@@ -2572,12 +2572,16 @@ test('folders never leave the production page: the published payload, the export
     return {
       hasFolders: show.folders!.length === 2,
       leaks: texts.filter((t) => /folderId|"folders"|Zq7/.test(t)).length,
-      pack: JSON.stringify({ cues: pack.cues, keys: Object.keys(pack) }),
+      cues: JSON.stringify(pack.cues),
+      folders: pack.folders,
     };
   });
   expect(carried.hasFolders).toBe(true);
   expect(carried.leaks).toBe(0);
-  expect(carried.pack).not.toMatch(/folder|Zq7/);
+  // The pack (#3635) carries a folder by name over its graphic cues, never an id; a clip is no
+  // pack cue, so the Play-through folder of clips has nothing to name.
+  expect(carried.cues).not.toMatch(/folder|Zq7/);
+  expect(carried.folders).toEqual([{ name: 'Zq7 opener', cues: ['Hairline'], mode: 'together' }]);
 });
 
 test('with a Play-through and an All-together folder up, the server readings redraw the clock and never the page', async ({ page }) => {
