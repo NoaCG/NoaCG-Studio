@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql
+// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0152_host_set_live_path.sql
 //
 // Static guards on migration 0150, the host page's server half (docs/work-specs/host-page/spec.md,
 // AC-3). The migration's own self-check calls both functions against a throwaway production; these
@@ -71,13 +71,18 @@ test('nothing a running client calls changes: the old presenter read and the sta
   assert.equal(/function public\.(audience_presenter_by_slug|audience_set_join|audience_join_by_slug)\(/i.test(code), false);
 });
 
-test('it is a live-path add: new names only, which db:push applies unattended', () => {
-  // The Host tab, part of the production page, calls host_set, so the derived live surface
-  // (scripts/live-surface.mjs) counts the file, and its header declares the kind.
+test('0150 stays off the live path: host_set joined the surface later, by 0152', async () => {
   const classified = classifyMigration('0150', 'host_page', sql);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
-  assert.equal(classified.livePath.kind, 'add');
-  assert.equal(classified.liveTail, null);
+  assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
+  const join = await readFile(new URL('0152_host_set_live_path.sql', dir), 'utf8');
+  const declared = classifyMigration('0152', 'host_set_live_path', join);
+  assert.equal(declared.blocked, false, JSON.stringify(declared.findings));
+  assert.equal(declared.livePath.kind, 'add');
+  // It restates 0150's grant and does nothing else.
+  assert.deepEqual(join.replace(/--[^\n]*/g, '').match(/^(grant|revoke|create|drop|alter|insert|update|delete)\b.*$/gim), [
+    'grant execute on function public.host_set(text, jsonb) to anon, authenticated;',
+  ]);
 });
 
 test('0151 reads each field at its newest, with no window that can drop a change, and applies unattended', async () => {
