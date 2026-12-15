@@ -1,0 +1,159 @@
+{
+  "costUnread": false,
+  "brief": "timer-panel-10",
+  "arm": "timer-recipe",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "0914212a-301b-4b5b-a02f-b911097a6bf7",
+  "costCents": 0,
+  "notionalUsd": 2.0485575999999996,
+  "wallSeconds": 339,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs recipe timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types countdown",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design neutral --out ./graphic",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type countdown --design gt01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:96e8816e97234ed6072d3d21892ae82bde5b0864e02c7f923f3d821436d07ea4"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=11:56 --event start --at 3s --background video --out ./shots/endsat.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=11:44 --event start --at 2s --background video --out ./shots/passed.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f2=13:04 --event start --at 2s --background video --out ./shots/hour.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event start --at 5s --event pause --at 1s --event reset --at 1s --background video --out ./shots/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:1eb4ebb2beb59c10425dbf9c3f7748d9a6114b5d053ee1a1e8ab28baa31da635"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:1eb4ebb2beb59c10425dbf9c3f7748d9a6114b5d053ee1a1e8ab28baa31da635"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event addMinute --event addMinute --at 1s --out ./shots/ready-plus.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<scratch>/S3-timer-recipe/cells/timer-panel-10.timer-recipe/frames",
+    "frames": 81,
+    "crops": 1,
+    "findings": [
+      "event-removeminute: removeMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer removeMinute from there. It did not move it after any other event either.",
+      "event-addminute: addMinute did not move the machine (still main=enter, clock=ready, addTime=addTime, removeTime=removeTime). If it should have, the machine does not answer addMinute from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 1
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [
+      "start",
+      "pause",
+      "resume",
+      "reset",
+      "removeMinute",
+      "addMinute"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246",
+    "benchValidated": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246",
+    "reviewed": "sha256:a74296815c3fcd8aee3169fccf4ca0f9dc99cb4ba0045dac3393c7899e6a9246",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 31,
+    "opened": 31,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

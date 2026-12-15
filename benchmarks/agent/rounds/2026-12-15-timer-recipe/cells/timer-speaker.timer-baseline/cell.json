@@ -1,0 +1,133 @@
+{
+  "costUnread": false,
+  "brief": "timer-speaker",
+  "arm": "timer-baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "993e77b0-405e-47ba-8414-9a79854ab6af",
+  "costCents": 0,
+  "notionalUsd": 1.418366,
+  "wallSeconds": 175,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types speaking-timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type speaking-timer --design dc01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:da29c62162afe239d137e8c516c5a1551ad2472855f70f1a62876f941748f763"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:da29c62162afe239d137e8c516c5a1551ad2472855f70f1a62876f941748f763"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<scratch>/S3-timer/cells/timer-speaker.timer-baseline/frames",
+    "frames": 61,
+    "crops": 9,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 10,
+    "buttons": [
+      "switch",
+      "penalty",
+      "reset"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c",
+    "benchValidated": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c",
+    "reviewed": "sha256:23e535f21f729ad09d472245e9f1dbe0d43d141d5fa1e0413058a9328b34450c",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 27,
+    "opened": 27,
+    "unopened": [],
+    "all": true,
+    "fixed": 2
+  }
+}

@@ -1,0 +1,264 @@
+{
+  "recipe": "timer",
+  "items": [
+    "target time input",
+    "start button",
+    "pause button",
+    "reset button"
+  ],
+  "stages": {
+    "timer-baseline": {
+      "passed": 0,
+      "of": 5
+    },
+    "timer-recipe": {
+      "passed": 5,
+      "of": 5
+    }
+  },
+  "rows": [
+    {
+      "brief": "timer-break",
+      "stage": "timer-baseline",
+      "outcome": "delivered",
+      "items": {
+        "target time input": false,
+        "start button": false,
+        "pause button": true,
+        "reset button": false
+      },
+      "all": false,
+      "inputs": [
+        "Label (text)",
+        "Break length (minutes) (number)"
+      ],
+      "buttons": [
+        "Pause clock",
+        "Resume clock",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-panel-10",
+      "stage": "timer-baseline",
+      "outcome": "delivered",
+      "items": {
+        "target time input": false,
+        "start button": false,
+        "pause button": true,
+        "reset button": false
+      },
+      "all": false,
+      "inputs": [
+        "Label (text)",
+        "Timer (minutes) (number)"
+      ],
+      "buttons": [
+        "Pause clock",
+        "Resume clock",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-preshow",
+      "stage": "timer-baseline",
+      "outcome": "delivered",
+      "items": {
+        "target time input": false,
+        "start button": false,
+        "pause button": true,
+        "reset button": false
+      },
+      "all": false,
+      "inputs": [
+        "Title (text)",
+        "Show name (text)",
+        "Countdown (minutes) (number)"
+      ],
+      "buttons": [
+        "Pause clock",
+        "Resume clock",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-qa",
+      "stage": "timer-baseline",
+      "outcome": "delivered",
+      "items": {
+        "target time input": false,
+        "start button": false,
+        "pause button": true,
+        "reset button": false
+      },
+      "all": false,
+      "inputs": [
+        "Label (text)",
+        "Timer (minutes) (number)"
+      ],
+      "buttons": [
+        "Pause clock",
+        "Resume clock",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-speaker",
+      "stage": "timer-baseline",
+      "outcome": "delivered",
+      "items": {
+        "target time input": false,
+        "start button": false,
+        "pause button": false,
+        "reset button": true
+      },
+      "all": false,
+      "inputs": [
+        "Round label (text)",
+        "Side A (text)",
+        "Speaker A (text)",
+        "Side B (text)",
+        "Speaker B (text)",
+        "Clock A (text)",
+        "Clock B (text)",
+        "Speaking time each (text)",
+        "Allowance word (text)",
+        "Penalty (seconds) (number)"
+      ],
+      "buttons": [
+        "Switch speaker",
+        "Penalty",
+        "Reset clocks"
+      ]
+    },
+    {
+      "brief": "timer-break",
+      "stage": "timer-recipe",
+      "outcome": "delivered",
+      "items": {
+        "target time input": true,
+        "start button": true,
+        "pause button": true,
+        "reset button": true
+      },
+      "all": true,
+      "inputs": [
+        "Label (text)",
+        "Length (minutes) (number)",
+        "Ends at (HH:MM) (text)"
+      ],
+      "buttons": [
+        "Start",
+        "Pause",
+        "Resume",
+        "\u22121 min",
+        "+1 min",
+        "Reset"
+      ]
+    },
+    {
+      "brief": "timer-panel-10",
+      "stage": "timer-recipe",
+      "outcome": "delivered",
+      "items": {
+        "target time input": true,
+        "start button": true,
+        "pause button": true,
+        "reset button": true
+      },
+      "all": true,
+      "inputs": [
+        "Label (text)",
+        "Length (minutes) (number)",
+        "Ends at (HH:MM) (text)"
+      ],
+      "buttons": [
+        "Start",
+        "Pause",
+        "Resume",
+        "Reset",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-preshow",
+      "stage": "timer-recipe",
+      "outcome": "delivered",
+      "items": {
+        "target time input": true,
+        "start button": true,
+        "pause button": true,
+        "reset button": true
+      },
+      "all": true,
+      "inputs": [
+        "Label (text)",
+        "Length (minutes) (number)",
+        "Ends at (HH:MM) (text)"
+      ],
+      "buttons": [
+        "Start",
+        "Pause",
+        "Resume",
+        "Reset",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-qa",
+      "stage": "timer-recipe",
+      "outcome": "delivered",
+      "items": {
+        "target time input": true,
+        "start button": true,
+        "pause button": true,
+        "reset button": true
+      },
+      "all": true,
+      "inputs": [
+        "Label (text)",
+        "Length (minutes) (number)",
+        "Ends at (HH:MM) (text)"
+      ],
+      "buttons": [
+        "Start",
+        "Pause",
+        "Resume",
+        "Reset",
+        "\u22121 min",
+        "+1 min"
+      ]
+    },
+    {
+      "brief": "timer-speaker",
+      "stage": "timer-recipe",
+      "outcome": "delivered",
+      "items": {
+        "target time input": true,
+        "start button": true,
+        "pause button": true,
+        "reset button": true
+      },
+      "all": true,
+      "inputs": [
+        "Label (text)",
+        "Length (minutes) (number)",
+        "Ends at (HH:MM) (text)"
+      ],
+      "buttons": [
+        "Start",
+        "Pause",
+        "Resume",
+        "Reset",
+        "\u22121 min",
+        "+1 min"
+      ]
+    }
+  ]
+}
