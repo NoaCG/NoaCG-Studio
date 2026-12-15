@@ -28,12 +28,12 @@ export interface PreviewCompanionFrame {
   /** The pool graphic's identity and version: its document is composed once per key. */
   key: string;
   graphic: string;
-  /** The cue that puts it there and its pool graphic: where its measured box is kept. */
-  cueId: string;
-  graphicId: string;
   /** Up on air already, drawn behind the cue as aired (issue #3626), rather than going up with a
    *  folder's Take. Only these are named by the overlap warning. */
   live: boolean;
+  /** Its overlap box's measuring, as air holds it: what a new design, values, style or stage
+   *  measures again (adjustGeometry `MeasureJob`). */
+  job: MeasureJob;
   template: SpxTemplate;
   /** The values it settles with, as the settle command carries them. */
   settle: string;
@@ -430,12 +430,9 @@ export default function PlayoutMonitors({
    *  Computed here, under the geometry subscription, so a measurement redraws this monitor and never
    *  the page. Only a graphic up already is named, never the previewed cue's own. */
   const behind = previewCompanions.filter((f) => f.live);
-  const asking = !!(overlap?.cue && previewDoc && behind.length > 0);
+  const cueJob = previewDoc && behind.length > 0 ? (overlap?.cue ?? null) : null;
   // Each graphic up as air holds it (its aired values and style), the cue with its saved values.
-  const overlapJobs: MeasureJob[] =
-    asking && overlap?.cue
-      ? [overlap.cue, ...behind.map((f) => ({ cueId: f.cueId, graphicId: f.graphicId, id: `${f.key}|${f.settle}|${f.style?.id ?? ''}`, input: { template: f.template, values: JSON.parse(f.settle) as Record<string, string>, style: f.style } }))]
-      : [];
+  const overlapJobs: MeasureJob[] = cueJob ? [cueJob, ...behind.map((f) => f.job)] : [];
   const overlapKey = overlapJobs.map((j) => `${j.cueId}:${j.id}`).join('\n');
   const jobsRef = useRef(overlapJobs);
   jobsRef.current = overlapJobs;
@@ -445,14 +442,17 @@ export default function PlayoutMonitors({
   }, [overlapKey, overlapMeasurer]);
   useEffect(() => () => overlapMeasurer?.want([]), [overlapMeasurer]);
   const boxes = useStorePart((overlap?.part as StorePart<unknown> | undefined) ?? NO_PART) as GeometryPart | null;
-  const paintOf = (cueId: string, graphicId: string) => geometryOf(boxes ?? NO_GEOMETRY, cueId, graphicId, '').m?.paint ?? null;
-  const overlaps =
-    asking && previewCue
-      ? overlapNames(
-          { paint: paintOf(previewCue.id, previewCue.sourceId), frame: look?.frame },
-          behind.map((f) => ({ graphic: f.graphic, paint: paintOf(f.cueId, f.graphicId), frame: f.look?.frame })),
-        )
-      : [];
+  // Only a box measured for exactly this cue as it airs: no measurement yet, no warning (D4).
+  const paintOf = (job: MeasureJob) => {
+    const at = geometryOf(boxes ?? NO_GEOMETRY, job.cueId, job.graphicId, job.id);
+    return at.fresh ? (at.m?.paint ?? null) : null;
+  };
+  const overlaps = cueJob
+    ? overlapNames(
+        { paint: paintOf(cueJob), frame: look?.frame },
+        behind.map((f) => ({ graphic: f.graphic, paint: paintOf(f.job), frame: f.look?.frame })),
+      )
+    : [];
 
   /** The graphics drawn beside the previewed cue (issue #3381), and their stage for a PREVIEW with
    *  no document of its own to draw them in (a server cue's still, a control cue). */

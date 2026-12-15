@@ -725,6 +725,8 @@ interface MeasureInput {
   /** The type and colour the cue airs in (phase 2), applied before the settle. */
   style: PreviewStyle | null;
 }
+/** Both background measurers compose a cue through measureCue. */
+const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -3205,7 +3207,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** One document at a time measures the adjusted cues PREVIEW has not shown (components/home/measureCue.ts). */
   const measurer = useMemo(
-    () => createMeasurer(session.geometry, { measure: (input) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) }, session.alive),
+    () => createMeasurer(session.geometry, MEASURE_IO, session.alive),
     [session],
   );
   /** THE OVERLAP BOXES (issue #3626 AC-2): where the previewed cue and each graphic up behind it
@@ -3214,9 +3216,16 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  what any cue publishes (D5). PlayoutMonitors says what to measure and reads the answers. */
   const overlapBoxes = useMemo(() => storePart<GeometryPart>(NO_GEOMETRY), []);
   const overlapMeasurer = useMemo(
-    () => createMeasurer(overlapBoxes, { measure: (input) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) }, session.alive),
+    () => createMeasurer(overlapBoxes, MEASURE_IO, session.alive),
     [overlapBoxes, session],
   );
+  /** One overlap box to measure: the cue's graphic with these values, in this style. */
+  const overlapJob = (cue: ShowCue, g: SavedGraphic, values: Record<string, string>, style: PreviewStyle | null): MeasureJob => ({
+    cueId: cue.id,
+    graphicId: g.id,
+    id: measureId(g.id, designEditedAt(g, library), cue.id, values, stage, style?.id ?? ''),
+    input: { template: templateForSavedGraphic(g, library), values, style } satisfies MeasureInput,
+  });
   /** `everyGraphic`: also one cue of each graphic nobody adjusted, for
    *  Publish, so the hosted page's Adjust block has a box to resolve its presets against (a
    *  graphic's other cues read its last box). */
@@ -3962,22 +3971,25 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const applied = live ? appliedLooks[graphic] : undefined;
     const state = live ? null : adjustStateOf(cue);
     const groups = live ? machineStates[graphic]?.groups : undefined;
+    const aired = live ? airedData[graphic] : undefined;
+    const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
+    const style: PreviewStyle | null = live
+      ? applied?.vars || applied?.fonts
+        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
+        : null
+      : previewStyleOf(state);
     return {
       key: `${g.id}:${g.savedAt}`,
       graphic,
-      cueId: cue.id,
-      graphicId: g.id,
       live,
       template: templateForSavedGraphic(g, library),
-      settle: live && airedData[graphic] ? JSON.stringify(airedData[graphic]) : settleOf(cue, cue.values),
+      // What air holds for a graphic up (only these are measured for the overlap line).
+      job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
+      settle,
       snap: groups && Object.keys(groups).length ? groups : null,
       z: previewZ(graphic, !live),
       look: live ? (applied ?? null) : (state?.look ?? null),
-      style: live
-        ? applied?.vars || applied?.fonts
-          ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
-          : null
-        : previewStyleOf(state),
+      style,
     };
   });
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
@@ -5758,12 +5770,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             measurer: overlapMeasurer,
             // The previewed cue as its saved values draw it, not the draft: typing re-measures nothing.
             cue: (() => {
-              const g = previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
+              const g = previewCompanionList.some((f) => f.live) && previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
               if (!previewCue || !g || isForeignGraphic(g.template)) return null;
-              const values = JSON.parse(settleOf(previewCue, previewCue.values)) as Record<string, string>;
-              const style = previewStyleOf(adjustStateOf(previewCue));
-              const input: MeasureInput = { template: templateForSavedGraphic(g, library), values, style };
-              return { cueId: previewCue.id, graphicId: g.id, id: measureId(g.id, designEditedAt(g, library), previewCue.id, values, stage, style?.id ?? ''), input };
+              return overlapJob(previewCue, g, JSON.parse(settleOf(previewCue, previewCue.values)) as Record<string, string>, previewStyleOf(adjustStateOf(previewCue)));
             })(),
           }}
           draft={cueDraft}
