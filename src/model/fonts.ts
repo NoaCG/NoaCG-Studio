@@ -489,6 +489,12 @@ function stackFamily(value: string): string | null {
   return (/^\s*"([^"]+)"/.exec(value) ?? /^\s*'([^']+)'/.exec(value) ?? /^\s*([^,]+)/.exec(value))?.[1]?.trim() ?? null;
 }
 
+/** Whether a font-family value LEADS with this family, by name key ("Foo" never matches "Foo Sans"). */
+export function stackNamesFamily(value: string, family: string): boolean {
+  const lead = stackFamily(value);
+  return !!lead && fontNameKey(lead) === fontNameKey(family);
+}
+
 /** The families a stylesheet ships as imported files (their `/* Imported font` blocks). */
 export function importedFontFamilies(css: string): string[] {
   return matchesOf(css, /\/\* Imported font[^*]*\*\/\s*@font-face\s*\{[^}]*?font-family:\s*"([^"]+)"/g).map((m) => m[1]);
@@ -508,13 +514,16 @@ export function ensureFontFace(
   css: string,
   face: BundledFont | null,
   why = 'A style variable points at this face, so its file ships with the graphic.',
+  /** 'end' keeps the stylesheet's first font-family its own (a saved look reads its typeface there). */
+  place: 'start' | 'end' = 'start',
 ): string {
   if (!face) return css;
   // Both files count. A block saved before #1744 names the latin file alone; when the use-time
   // upgrade adds its twin, the saved CSS is left as it is.
   const ships = (text: string) => text.includes(`fonts/${face.file}`) && text.includes(`fonts/${latinExtFile(face)}`);
   if (ships(css) || (css.includes(`fonts/${face.file}`) && ships(upgradeFontCss(css)))) return css;
-  return `${supportingFontFaceCss(face, why)}\n\n${css}`;
+  const block = supportingFontFaceCss(face, why);
+  return place === 'end' ? `${css}\n\n${block}` : `${block}\n\n${css}`;
 }
 
 /** The same guarantee for whatever `--font-numeric` resolved to. */

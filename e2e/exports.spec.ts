@@ -1509,6 +1509,44 @@ test('a Google font picked in the studio ships with its copyright line and licen
   }
 });
 
+// AN IMPORTED FONT ON ONE ROLE SHIPS (#3599). The wizard's "Apply to" can point a single role
+// at an imported file without making it the graphic's typeface; that face and its file must
+// still reach every package, or the role plays in a fallback face.
+test('an imported font applied to the heading only ships its face and file in every export target', async ({ page }) => {
+  test.setTimeout(120_000);
+  await createHairline(page);
+  const data = `data:font/woff2;base64,${readFileSync('public/fonts/inter.woff2').toString('base64')}`;
+  await page.evaluate(async (fontData) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const { customFontStack } = await __noacgImport('/src/model/fonts.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const variant = variantById('lt01')!;
+    const font = { family: 'role face', format: 'woff2', asset: { path: 'fonts/role-face.woff2', data: fontData } };
+    const draft = mergeDraft(initialDraft(), {
+      category: variant.category,
+      variantId: variant.id,
+      lines: variant.suggestedLines.map((l) => ({ ...l })),
+      customFont: font,
+      cssVarOverrides: { 'font-heading': customFontStack(font) },
+    });
+    useTemplateStore.getState().applyTemplate(buildDraftTemplate(variant, draft));
+    await new Promise((r) => setTimeout(r));
+  }, data);
+
+  for (const label of ['OGraf (EBU) export', 'SPX export', 'HTML overlay (OBS / vMix)', 'CasparCG export']) {
+    const zip = await downloadTarget(page, label);
+    const all = Object.values(await textEntries(zip)).join('\n');
+    // OGraf carries its CSS inside a JS string, so a quote may arrive escaped.
+    const face = /@font-face\s*\{[^}]*font-family:\s*\\?"role face\\?"[^}]*\}/.exec(all)?.[0];
+    expect(face, `${label}: no @font-face for the heading's imported font`).toBeTruthy();
+    expect(all, `${label}: the heading does not point at the imported font`).toMatch(/--font-heading:\s*\\?"role face/);
+    // A folder package ships the file beside the CSS; a single-file one inlines it in the rule.
+    const shipsFile = Object.keys(zip.files).some((p) => p.endsWith('fonts/role-face.woff2')) || face!.includes('data:font/');
+    expect(shipsFile, `${label}: the imported font's file is not in the package`).toBe(true);
+  }
+});
+
 // THE PIN STRIP ON THE EXPORTED CONTROLLER (docs/work-specs/show-control-surfaces/spec.md AC-7). The
 // studio's pins are baked at export: a pinned cue the controller airs is a chip with its own Play
 // and Out, in pin order; a pinned folder (folders do not travel) and a pinned live candidate cue
