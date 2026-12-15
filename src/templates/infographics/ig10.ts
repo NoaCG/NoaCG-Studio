@@ -1,4 +1,4 @@
-// ig10 "Volt Schedule" — the SPORT agenda board, sibling of lt06 "Split Bar" / card02 "Slab
+// ig10 "Sport Schedule" — the SPORT agenda board, sibling of lt06 "Split Bar" / card02 "Slab
 // Card". A solid dark slab holding a running order: a heavy accent caps heading over an accent
 // rule, then time/show rows with heavy condensed times and an accent block marker. Same
 // schedule rebuild as ig06 (dataRuntimes.ts), in the sport skin.
@@ -13,7 +13,7 @@ export const ig10: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig10',
     category: 'infographic',
-    name: 'Volt Schedule',
+    name: 'Sport Schedule',
     styleTag: 'sport',
     description: 'A solid sport slab running order: heavy condensed times against show names.',
     maxLines: 2,
@@ -28,7 +28,7 @@ export const ig10: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Schedule',
+    name: 'Sport Schedule',
     description:
       'The sport running order, sibling of lt06 Split Bar and card02 Slab Card: a solid dark ' +
       'slab with a heavy accent caps heading over an accent rule, and time/show rows with ' +
@@ -47,7 +47,7 @@ export const ig10: TemplateVariant = defineInfographicVariant(
       // stops re-sizing itself between one piece of content and the next.
 
       stageWidth: 810,
-      html: `    <!-- Volt Schedule: solid slab — accent heading, accent rule, time/show rows. -->
+      html: `    <!-- Sport Schedule: solid slab — accent heading, accent rule, time/show rows. -->
     <div class="infographic-box">
       <!-- Heading — the slab's heavy accent caps kicker (SPX writes field f1 here). -->
       <div class="infographic-heading" id="f1">${headingText}</div>

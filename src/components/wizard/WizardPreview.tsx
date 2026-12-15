@@ -61,6 +61,9 @@ export interface PreviewBoxOverlay {
   room: { x: number; y: number; width: number; height: number };
   /** How they aligned the block in that box, in the words the reader is shown. */
   align: { h: 'left' | 'centred' | 'right'; v: 'top' | 'middle' | 'bottom' };
+  /** Under another line of its stack, so its block grows downward and `insetY` is the margin
+   *  under the room, as for a top line (`stageRoom.roomsOf`). */
+  held?: boolean;
 }
 
 /**
@@ -1073,7 +1076,7 @@ export default function WizardPreview({
                   className="wz-stage-figure"
                   data-testid="wz-preview-inset-y"
                   style={
-                    room.align.v === 'top'
+                    room.align.v === 'top' || room.held
                       ? atPoint(room.frame, room.box.x + (room.box.width * 3) / 4, room.box.y + room.box.height, 'under')
                       : atPoint(room.frame, room.box.x + room.box.width / 2, room.box.y, 'above')
                   }

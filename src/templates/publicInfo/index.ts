@@ -28,7 +28,7 @@ export const PUBLIC_INFO: TemplateVariant[] = [
   pi08, // Language Rotator — the house two-language machine
   pi09, // Notice Rotator — the minimal two-language machine
   pi11, // Slab Notice Rotator - the sport two-language machine
-  pi12, // Frost Notice Rotator - the glass two-language machine
+  pi12, // Glass Notice Rotator - the glass two-language machine
   pi03, // Source Label — the corner attribution chip
   pi04, // Disclaimer Strip — the full-width small-print band
   pi10, // Source Folio - editorial source attribution (sibling lt31)

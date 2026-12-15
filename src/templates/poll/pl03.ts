@@ -1,4 +1,4 @@
-// pl03 "Frost Vote" — the GLASS live-vote board, sibling of lt08 "Frosted Card" and ig02
+// pl03 "Glass Vote" — the GLASS live-vote board, sibling of lt08 "Frosted Card" and ig02
 // "Glass Bars". A frosted panel with a soft accent-keyline VOTE NOW pill, the question above,
 // and rounded glass bar grooves that fill to each share when the result is shown.
 
@@ -9,7 +9,7 @@ export const pl03: TemplateVariant = definePollVariant(
   {
     id: 'pl03',
     category: 'poll',
-    name: 'Frost Vote',
+    name: 'Glass Vote',
     styleTag: 'glass',
     description: 'A frosted live-vote board: a soft VOTE NOW pill over rounded glass bars.',
     maxLines: 4,
@@ -26,7 +26,7 @@ export const pl03: TemplateVariant = definePollVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Frost Vote',
+    name: 'Glass Vote',
     description:
       'The glass live-vote board, sibling of lt08 Frosted Card and ig02 Glass Bars: a frosted ' +
       'panel with a soft accent-keyline VOTE NOW pill that leaves when the vote closes, the ' +
@@ -37,7 +37,7 @@ export const pl03: TemplateVariant = definePollVariant(
   (o) => ({
     // Structure: the frosted card holds the pill, the masked question, the rendered option rows
     // and the count line. The rows come from the hidden #f1 source at runtime.
-    html: `    <!-- Frost Vote: frosted card — VOTE NOW pill, question, glass bars, count line. -->
+    html: `    <!-- Glass Vote: frosted card — VOTE NOW pill, question, glass bars, count line. -->
     <div class="poll-box">
       <!-- The vote pill — it LEAVES when voting closes (a keyframed opacity, not a class). -->
       <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || POLL_CONTENT.cue}</span></div>

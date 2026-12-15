@@ -151,7 +151,7 @@ export const tickerType: GraphicType = {
       // glass / sport / minimal rotators are DESIGNED as rotators — each a strip that holds one
       // story long enough to read, the sibling of its family's lower third.
       id: 'tk08',
-      name: 'Frost Rotator',
+      name: 'Glass Rotator',
       description: 'A frosted strip that holds one story at a time — timed, and pausable on air.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -162,7 +162,7 @@ export const tickerType: GraphicType = {
     },
     {
       id: 'tk09',
-      name: 'Volt Rotator',
+      name: 'Sport Rotator',
       description: 'A dark rail with a leaning accent chip, holding one story at a time — pausable on air.',
       styleTag: 'sport',
       palette: paletteById('volt'),

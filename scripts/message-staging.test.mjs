@@ -51,7 +51,7 @@ test('a scoreboard-only pool has no destination, and MESSAGE_CARDS names the fou
   assert.deepEqual(messageDestinations(s), []);
   assert.equal(messageFields(scoreboard.template.fields), null);
   assert.match(destinationRefusal(s, 'g-score'), /no message field/);
-  assert.deepEqual([...MESSAGE_CARDS], ['House Q&A', 'Volt Q&A', 'Frost Q&A', 'Clean Q&A']);
+  assert.deepEqual([...MESSAGE_CARDS], ['House Q&A', 'Sport Q&A', 'Glass Q&A', 'Clean Q&A']);
 });
 
 test('a vote board is never a destination, even though its Question answers to a message title', () => {

@@ -1,4 +1,4 @@
-// tr01 "Volt Stinger" — the SPORT transition, sibling of lt05 "Angle Slab" / vs01. Three
+// tr01 "Sport Stinger" — the SPORT transition, sibling of lt05 "Angle Slab" / vs01. Three
 // leaning slabs slam across the frame — near-black, accent, near-black — until nothing of the
 // picture is left, with the programme mark snapping on over them. The classic esports /
 // match-coverage sting.
@@ -14,7 +14,7 @@ export const tr01: TemplateVariant = defineTransitionVariant(
   {
     id: 'tr01',
     category: 'transition',
-    name: 'Volt Stinger',
+    name: 'Sport Stinger',
     styleTag: 'sport',
     description: 'A full-frame sting: leaning slabs slam across, the mark snaps on, then it clears.',
     maxLines: 1,
@@ -26,7 +26,7 @@ export const tr01: TemplateVariant = defineTransitionVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Stinger',
+    name: 'Sport Stinger',
     description:
       'A sport sting that covers the whole frame so a cut can happen underneath: three leaning ' +
       'slabs slam across — dark, accent, dark — and the programme mark snaps on over them, then ' +

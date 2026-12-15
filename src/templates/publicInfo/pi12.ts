@@ -1,4 +1,4 @@
-// pi12 "Frost Notice Rotator" - the glass two-language notice, sibling of lt08 Frosted Card.
+// pi12 "Glass Notice Rotator" - the glass two-language notice, sibling of lt08 Frosted Card.
 // Both languages share one frosted surface, so different copy lengths never move the panel.
 // The existing language machine remains timed, selectable and holdable by the operator.
 
@@ -9,7 +9,7 @@ export const pi12: TemplateVariant = definePublicInfoVariant(
   {
     id: 'pi12',
     category: 'public-info',
-    name: 'Frost Notice Rotator',
+    name: 'Glass Notice Rotator',
     styleTag: 'glass',
     description: 'A frosted two-language notice whose messages rotate in one stable panel.',
     maxLines: 5,
@@ -27,7 +27,7 @@ export const pi12: TemplateVariant = definePublicInfoVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Notice Rotator',
+    name: 'Glass Notice Rotator',
     description:
       'The glass two-language notice: a softly-rounded frosted panel, both messages sharing ' +
       'one stable reading block, and a quiet issuing line beneath a keyline.',
@@ -35,7 +35,7 @@ export const pi12: TemplateVariant = definePublicInfoVariant(
   },
   (o) => ({
     hasLanguages: true,
-    html: `    <!-- Frost Notice Rotator: both languages in one fixed block, over one attribution. -->
+    html: `    <!-- Glass Notice Rotator: both languages in one fixed block, over one attribution. -->
     <div class="public-info-box">
       <div class="public-info-langs">
         <!-- Language 1 - the resting language. -->

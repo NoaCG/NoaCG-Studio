@@ -81,7 +81,7 @@ export const productCardType: GraphicType = {
     },
     {
       id: 'card39',
-      name: 'Frost Product',
+      name: 'Glass Product',
       description: 'A frosted product card: a wide shot over the name, its price, and one benefit line.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -107,7 +107,7 @@ export const productCardType: GraphicType = {
       create: (_type, options) => card72.create(options),
     },
     {
-      id: 'card73', name: 'Volt Product', description: 'A hard-edged product slab with a large price and saving chip.',
+      id: 'card73', name: 'Sport Product', description: 'A hard-edged product slab with a large price and saving chip.',
       styleTag: 'sport', palette: paletteById('volt'), fontId: 'oswald',
       samples: { product: 'MATCHDAY PRO JACKET', price: '€129', was: '€179', saving: 'SAVE 28%', detail: 'WATERPROOF - CLUB DELIVERY INCLUDED' },
       animationPresets: ['snap-stinger', 'mask-wipe', 'slide-left', 'fade', 'slide-up', 'flip-3d'],
@@ -151,7 +151,7 @@ export const offerCardType: GraphicType = {
   designs: [
     {
       id: 'card40',
-      name: 'Volt Offer',
+      name: 'Sport Offer',
       description: 'A forward-leaning sport slab: a huge discount claim over its terms, code and deadline.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -185,7 +185,7 @@ export const offerCardType: GraphicType = {
       create: (_type, options) => card74.create(options),
     },
     {
-      id: 'card75', name: 'Frost Offer', description: 'A frosted offer panel with a luminous claim, outlined code, and deadline.',
+      id: 'card75', name: 'Glass Offer', description: 'A frosted offer panel with a luminous claim, outlined code, and deadline.',
       styleTag: 'glass', palette: paletteById('frost'), fontId: 'manrope',
       samples: { kicker: 'Private preview', offer: '20% off', detail: 'The new studio collection', code: 'PREVIEW20', ends: 'Through midnight' },
       animationPresets: ['pop-spring', 'blur-in', 'slide-up', 'fade', 'slide-down', 'flip-3d'], defaultZone: 'mid-right',
@@ -260,14 +260,14 @@ export const listingCardType: GraphicType = {
       create: (_type, options) => card43.create(options),
     },
     {
-      id: 'card76', name: 'Volt Listing', description: 'A sport listing slab with a high-impact labelled value.',
+      id: 'card76', name: 'Sport Listing', description: 'A sport listing slab with a high-impact labelled value.',
       styleTag: 'sport', palette: paletteById('volt'), fontId: 'oswald',
       samples: { title: 'LOT 18 - SIGNED FINAL SHIRT', meta: '2026 FINAL - PLAYER WORN', valueLabel: 'CURRENT BID', value: '€2,400', status: 'BIDDING OPEN' },
       animationPresets: ['snap-stinger', 'mask-wipe', 'slide-left', 'fade', 'slide-up', 'flip-3d'],
       create: (_type, options) => card76.create(options),
     },
     {
-      id: 'card77', name: 'Frost Listing', description: 'A frosted listing card with a softly separated live value.',
+      id: 'card77', name: 'Glass Listing', description: 'A frosted listing card with a softly separated live value.',
       styleTag: 'glass', palette: paletteById('frost'), fontId: 'manrope',
       samples: { title: 'Harbour Loft, West Quay', meta: '2 bedrooms - 104 m² - sea view', valueLabel: 'Guide price', value: '£575,000', status: 'Private viewing' },
       animationPresets: ['pop-spring', 'blur-in', 'slide-up', 'fade', 'slide-down', 'flip-3d'], defaultZone: 'bottom-right',
@@ -346,14 +346,14 @@ export const qrCardType: GraphicType = {
       create: (_type, options) => card45.create(options),
     },
     {
-      id: 'card78', name: 'Volt Scan', description: 'A hard-edged QR slab with a protected white tile and written address.',
+      id: 'card78', name: 'Sport Scan', description: 'A hard-edged QR slab with a protected white tile and written address.',
       styleTag: 'sport', palette: paletteById('volt'), fontId: 'oswald',
       samples: { headline: 'SCAN FOR TICKETS', address: 'voltafc.com/final', detail: 'FINAL RELEASE - LIMITED SEATS' },
       animationPresets: ['snap-stinger', 'mask-wipe', 'slide-left', 'fade', 'slide-up', 'flip-3d'],
       create: (_type, options) => card78.create(options),
     },
     {
-      id: 'card79', name: 'Frost Scan', description: 'A frosted QR card with a protected white tile and readable address.',
+      id: 'card79', name: 'Glass Scan', description: 'A frosted QR card with a protected white tile and readable address.',
       styleTag: 'glass', palette: paletteById('frost'), fontId: 'manrope',
       samples: { headline: 'Continue the story', address: 'frost.media/aftershow', detail: 'Interviews and the full gallery' },
       animationPresets: ['pop-spring', 'blur-in', 'slide-up', 'fade', 'slide-down', 'flip-3d'], defaultZone: 'mid-right',

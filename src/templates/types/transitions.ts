@@ -83,7 +83,7 @@ export const transitionType: GraphicType = {
     },
     {
       id: 'tr01',
-      name: 'Volt Stinger',
+      name: 'Sport Stinger',
       description: 'A sport sting: leaning slabs slam across the frame and the mark snaps on over them.',
       styleTag: 'sport',
       palette: paletteById('volt'),
@@ -105,7 +105,7 @@ export const transitionType: GraphicType = {
     },
     {
       id: 'tr04',
-      name: 'Frost Sweep',
+      name: 'Glass Sweep',
       description: 'Frosted columns rise over the frame one after another, then lift away upward.',
       styleTag: 'glass',
       palette: paletteById('frost'),

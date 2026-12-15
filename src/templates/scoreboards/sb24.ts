@@ -1,5 +1,5 @@
 // sb24 "Arena Board" - the venue scoreboard, drawn as the object hanging over the court
-// rather than as a strip laid over the picture. Sport family, sibling of sb06 "Volt Scorebug"
+// rather than as a strip laid over the picture. Sport family, sibling of sb06 "Sport Scorebug"
 // and lt05 "Angle Slab", and a deliberately different graphic from it: sb06 is a flat
 // broadcast slab, this is a piece of HARDWARE.
 //

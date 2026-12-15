@@ -1,4 +1,4 @@
-// card77 'Frost Listing' - the glass listing card: one translucent keylined surface with a
+// card77 'Glass Listing' - the glass listing card: one translucent keylined surface with a
 // softly separated value column.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const card77: TemplateVariant = defineCardVariant(
   {
     id: 'card77',
     category: 'info-card',
-    name: 'Frost Listing',
+    name: 'Glass Listing',
     styleTag: 'glass',
     description:
       'A frosted listing card: photo and title beside a softly separated live value.',
@@ -35,13 +35,13 @@ export const card77: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Frost Listing',
+    name: 'Glass Listing',
     description:
       'A translucent keylined listing surface with rounded image framing and a softly tinted value column.',
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Listing: photo / listing copy / value panel. -->
+    html: `    <!-- Glass Listing: photo / listing copy / value panel. -->
     <div class="info-card-box"><div class="info-card-shot"><img id="${designFieldId(o)}" class="info-card-photo" style="display: none" alt="" /></div>
       <div class="info-card-body">${maskLines([
         maskLine('info-card', o, 0, 'info-card-listing-title', '        '),

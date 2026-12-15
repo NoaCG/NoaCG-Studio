@@ -1,4 +1,4 @@
-// sb19 "Frost Event Card" — the glass match-event card, sibling of sb07 "Frost Scorebug" and
+// sb19 "Glass Event Card" — the glass match-event card, sibling of sb07 "Glass Scorebug" and
 // lt08 "Frosted Card". A frosted card with the minute in a soft chip, the event kind as a
 // tracked label, and the two facts as rows behind a hairline.
 //
@@ -16,7 +16,7 @@ export const sb19: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb19',
     category: 'scoreboard',
-    name: 'Frost Event Card',
+    name: 'Glass Event Card',
     styleTag: 'glass',
     description: 'A frosted event card: a minute chip, a tracked event label, and the two facts.',
     maxLines: 1,
@@ -28,16 +28,16 @@ export const sb19: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Frost Event Card',
+    name: 'Glass Event Card',
     description:
-      'The glass match-event card, sibling of sb07 Frost Scorebug and lt08 Frosted Card: a ' +
+      'The glass match-event card, sibling of sb07 Glass Scorebug and lt08 Frosted Card: a ' +
       'frosted card with the minute in a soft colour chip, the event kind as a tracked label, ' +
       'the club beneath, and the two facts as marked rows behind a hairline. Serves ' +
       'substitutions, bookings and penalties, and clears itself on a timer.',
     uicolor: '5',
   },
   () => ({
-    html: `    <!-- Frost Event Card: frosted card — minute chip + kind label, club, then two marked rows. -->
+    html: `    <!-- Glass Event Card: frosted card — minute chip + kind label, club, then two marked rows. -->
     <div class="scoreboard-box">
       <!-- The accent bar — a soft glass edge, and the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>

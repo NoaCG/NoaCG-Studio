@@ -1,4 +1,4 @@
-// card27 "Frost Checklist" — the GLASS checklist. The same graphic as the numbered process,
+// card27 "Glass Checklist" — the GLASS checklist. The same graphic as the numbered process,
 // with drawn checkboxes instead of numerals: a pre-flight list, a rehearsal check, a "before we
 // go live" card. The boxes are drawn from two rotated borders rather than typed as a glyph, so
 // no font has to carry a tick. Sibling of lt08 "Frosted Card".
@@ -14,7 +14,7 @@ export const card27: TemplateVariant = defineCardVariant(
   {
     id: 'card27',
     category: 'info-card',
-    name: 'Frost Checklist',
+    name: 'Glass Checklist',
     styleTag: 'glass',
     description: 'A frosted checklist: drawn tick boxes, one item revealed per Continue.',
     maxLines: 5,
@@ -27,7 +27,7 @@ export const card27: TemplateVariant = defineCardVariant(
     defaultSteps: true,
   },
   {
-    name: 'Frost Checklist',
+    name: 'Glass Checklist',
     description:
       'The glass checklist: a translucent blurred panel, a soft accent heading, and items with ' +
       'drawn tick boxes that arrive one SPX Continue at a time — so a producer can walk a ' +

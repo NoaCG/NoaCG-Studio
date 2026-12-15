@@ -1,4 +1,4 @@
-// lt17 "Volt Handle" — the SPORT social handle, small sibling of lt05/lt06: a compact solid
+// lt17 "Sport Handle" — the SPORT social handle, small sibling of lt05/lt06: a compact solid
 // strip with a chunky accent slab fused to its left edge, the handle in heavy condensed caps
 // over its platform. Parks bottom-right for a segment. The accent slab is a real element, so
 // the social-handle graphic type can address it.
@@ -10,7 +10,7 @@ export const lt17: TemplateVariant = defineVariant(
   {
     id: 'lt17',
     category: 'lower-third',
-    name: 'Volt Handle',
+    name: 'Sport Handle',
     styleTag: 'sport',
     description: 'A compact sport strip with an accent edge — a handle in heavy caps over its platform.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const lt17: TemplateVariant = defineVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Volt Handle',
+    name: 'Sport Handle',
     description:
       'A compact sport social strip in the lt05/lt06 family: a solid dark strip with a chunky ' +
       'accent slab fused to its left edge, the handle in heavy condensed caps over a dimmed ' +
@@ -33,7 +33,7 @@ export const lt17: TemplateVariant = defineVariant(
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Volt Handle: [accent slab] | [solid strip: handle in caps over platform]. -->
+    html: `    <!-- Sport Handle: [accent slab] | [solid strip: handle in caps over platform]. -->
     <div class="lower-third-accent"></div>
     <div class="lower-third-box">
 ${lineMasks(o)}

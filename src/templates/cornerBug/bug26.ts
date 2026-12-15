@@ -1,4 +1,4 @@
-// bug26 "Frost Event Bug" — the GLASS event ident: a frosted tile stacking the event logo, the
+// bug26 "Glass Event Bug" — the GLASS event ident: a frosted tile stacking the event logo, the
 // event name and its day/venue line. Drawn for a top-right safe area and sized to stay there
 // through a session. Sibling of lt08 Frosted Card and bug01 Glass Mark. See DESIGN_LANGUAGE §8.
 
@@ -10,7 +10,7 @@ export const bug26: TemplateVariant = defineBugVariant(
   {
     id: 'bug26',
     category: 'corner-bug',
-    name: 'Frost Event Bug',
+    name: 'Glass Event Bug',
     styleTag: 'glass',
     description: 'A frosted event tile: the event logo above its name and the day or venue.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const bug26: TemplateVariant = defineBugVariant(
     defaultZone: 'top-right',
   },
   {
-    name: 'Frost Event Bug',
+    name: 'Glass Event Bug',
     description:
       'The glass event ident: a translucent blurred tile with the event logo (or an accent ' +
       'lozenge placeholder) centred above the event name and a soft caps line for the day, ' +
@@ -42,7 +42,7 @@ export const bug26: TemplateVariant = defineBugVariant(
     };
 
     return {
-      html: `    <!-- Frost Event Bug: the event logo above the event name and its detail line. -->
+      html: `    <!-- Glass Event Bug: the event logo above the event name and its detail line. -->
     <div class="corner-bug-box">
 ${bugSlotHtml(slot, 'diamond')}
 ${bugLineMasks(o)}

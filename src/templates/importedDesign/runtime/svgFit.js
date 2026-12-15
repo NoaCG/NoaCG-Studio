@@ -660,14 +660,23 @@ function svgFitNodeOf(o, nodes) {
  *  shares the gap: each may come half way, so two long values never meet. */
 function svgUnboxedBound(el, box, ext, dir, nodes) {
   var bound = svgFitNeighbour(el, ext, dir);
-  var edge = bound.edge;
-  var near = bound.near;
+  return svgSharedBound(el, bound.edge, bound.near, ext, dir, dir > 0 ? box.right : box.left, nodes, false);
+}
+
+/** The bound a line with no panel stops at on one side, from the nearest thing `near` at `edge`
+ *  inside `ext`: penned short of `ext`'s own edge, and half way from `from` (the line's own edge
+ *  on that side) where `near` is part of a bound line growing towards it. `sameWay` asks that line
+ *  to run the same way first, which only a turned line has to (svgTurnedBound). */
+function svgSharedBound(el, edge, near, ext, dir, from, nodes, sameWay) {
   var penned = dir > 0 ? edge < ext.right - 0.5 : edge > ext.left + 0.5;
   var other = near ? svgFitNodeOf(near, nodes) : null;
   if (other && other !== el) {
+    var mine = sameWay ? svgTurnedDir(el) : null;
+    var theirs = sameWay ? svgTurnedDir(other) : null;
+    var same = !sameWay || (mine && theirs && mine.x * theirs.x + mine.y * theirs.y > 0.99);
     var w = svgAnchorWord(other);
     var towards = dir > 0 ? (w === 'end' || w === 'middle') : (w === 'start' || w === 'middle');
-    if (towards) edge = ((dir > 0 ? box.right : box.left) + edge) / 2;
+    if (same && towards) edge = (from + edge) / 2;
   }
   return { edge: edge, penned: penned };
 }
@@ -810,6 +819,9 @@ function svgOwnBand(el, panelEl, box, own, centred) {
   var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
   var above = null;
   var below = null;
+  // The same, under the line's own drawn run only: what svgFitCeiling counts as below a line.
+  var aboveOwn = null;
+  var belowOwn = null;
   for (var i = 0; i < others.length; i++) {
     var o = others[i];
     if (o === el || o === panelEl || o.contains(el) || el.contains(o)) continue;
@@ -825,14 +837,22 @@ function svgOwnBand(el, panelEl, box, own, centred) {
     var to = centred ? box.right : own.x + own.width;
     if (at.right < from + 1 || at.left > to - 1) continue;
     var text = /^(text|tspan)$/i.test(o.tagName || '');
+    var mine = !(at.right < own.x + 1 || at.left > own.x + own.width - 1);
     if (at.top >= own.y + own.height - 1) {
       if (!below || at.top < below.edge) below = { edge: at.top, text: text };
+      if (mine && (!belowOwn || at.top < belowOwn.edge)) belowOwn = { edge: at.top, text: text };
     } else if (at.bottom <= own.y + 1) {
       if (!above || at.bottom > above.edge) above = { edge: at.bottom, text: text };
+      if (mine && (!aboveOwn || at.bottom > aboveOwn.edge)) aboveOwn = { edge: at.bottom, text: text };
     }
   }
   if (below && !below.text && below.edge < band.bottom) { band.bottom = below.edge; band.trimmed = true; }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
+  // A TEXT nearest over or under the line's own run, inside this band, is another line of its
+  // stack: it trims nothing, but the block may not grow into it (measureSvgRoom, #3641). A label
+  // off to one side is not, as svgFitCeiling does not count it.
+  band.textAbove = !!(aboveOwn && aboveOwn.text && aboveOwn.edge >= band.top - 1);
+  band.textBelow = !!(belowOwn && belowOwn.text && belowOwn.edge <= band.bottom + 1);
   band.cy = (band.top + band.bottom) / 2;
   return band;
 }
@@ -1261,6 +1281,104 @@ function svgTurnedReach(el, panelEl, gap, anchor) {
   return { width: Math.min(reach, most), most: most, penned: penned };
 }
 
+/** A TURNED line's length on the screen, as a unit vector, or null. */
+function svgTurnedDir(el) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  if (!m) return null;
+  var k = Math.sqrt(m.a * m.a + m.b * m.b) || 1;
+  return { x: m.a / k, y: m.b / k };
+}
+
+/** How far a TURNED line may run from x, its own anchor, along its own length before it leaves
+ *  the frame (svgTurnedExit): forwards for a start line, backwards for an end one, twice the nearer
+ *  of the two for a centred one, inside `fr` (svgFrameOf). Null where a matrix is unavailable. */
+function svgTurnedMost(el, fr, x, anchorWord) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  var own = el.getBBox ? el.getBBox() : null;
+  if (!m || !own) return null;
+  // Backwards is forwards along the reversed length: the same points, the direction negated.
+  var back = { a: -m.a, b: -m.b, c: m.c, d: m.d, e: m.e, f: m.f };
+  var ahead = svgTurnedExit(fr, x, own.y, own.y + own.height, m);
+  var behind = svgTurnedExit(fr, -x, own.y, own.y + own.height, back);
+  return anchorWord === 'middle' ? 2 * Math.min(ahead, behind) : (anchorWord === 'end' ? behind : ahead);
+}
+
+/** WHAT A TURNED LINE WITH NO PANEL HAS SIDEWAYS, in its own frame (#3640): its own run, the
+ *  extent it may fill and the frame, as measureSvgRoom's no-panel rules read them on the screen
+ *  for a line that is not turned. `under` is the shape under it cut to the frame, or null; with
+ *  none, a side reaches what is drawn where that runs past the line, else the frame. Off the
+ *  quarter the frame mapped into the line's frame reaches further than the line can run, which the
+ *  frame cut answers along the line (svgTurnedMost). Null where a matrix is unavailable, and the
+ *  caller keeps the screen answer. */
+function svgTurnedSpan(el, frame, under, halfGap) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  var own = el.getBBox ? el.getBBox() : null;
+  var fl = svgTurnedRect(frame, el);
+  if (!m || !own || !fl) return null;
+  var gap = halfGap / (Math.sqrt(m.a * m.a + m.b * m.b) || 1);
+  var ext;
+  if (under) ext = svgTurnedRect(under, el);
+  else {
+    var dl = svgTurnedDrawn(el, frame);
+    ext = {
+      left: dl.left < own.x - gap ? dl.left : fl.left,
+      right: dl.right > own.x + own.width + gap ? dl.right : fl.right,
+      top: fl.top,
+      bottom: fl.bottom,
+    };
+  }
+  ext.width = Math.max(0, ext.right - ext.left);
+  ext.height = Math.max(0, ext.bottom - ext.top);
+  return { own: own, box: { left: own.x, right: own.x + own.width }, ext: ext, frame: fl, gap: gap };
+}
+
+/** svgDrawnExtent asked in a TURNED line's own frame: the line's own box, grown by each drawn
+ *  thing's box mapped into that frame (svgLocalBox), under the same backdrop rule. Never the screen
+ *  rectangle mapped back: off the quarter that is wider than what it holds, so the line's own
+ *  glyphs read as artwork drawn past it. */
+function svgTurnedDrawn(el, frame) {
+  var own = el.getBBox();
+  var ext = { left: own.x, right: own.x + own.width, top: own.y, bottom: own.y + own.height };
+  var art = document.querySelector('.__PREFIX__-art');
+  var all = art ? art.querySelectorAll(SVG_DRAWN_RECT + ', path, polygon, ellipse, circle, image, use, line, polyline, text') : [];
+  for (var i = 0; i < all.length; i++) {
+    var o = all[i];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    var r = svgPaintBox(o);
+    if (!(r.width > 0) || !(r.height > 0)) continue;
+    if (frame.width * frame.height > 0 && r.width * r.height >= frame.width * frame.height * __SVG_BACKPLATE_SHARE__) continue;
+    var b = svgLocalBox(o, el);
+    if (!b) continue;
+    if (b.left < ext.left) ext.left = b.left;
+    if (b.right > ext.right) ext.right = b.right;
+    if (b.top < ext.top) ext.top = b.top;
+    if (b.bottom > ext.bottom) ext.bottom = b.bottom;
+  }
+  return ext;
+}
+
+/** svgUnboxedBound asked in a TURNED line's own frame (#3640): the nearest thing drawn on its rows
+ *  ahead of it (dir 1) or behind it (dir -1) inside `ext`, else the edge of `ext`. A bound line
+ *  growing towards it shares the gap only where it runs the same way, since only then do its
+ *  start and end mean the same two directions. */
+function svgTurnedBound(el, own, ext, dir, nodes) {
+  var art = document.querySelector('.__PREFIX__-art');
+  var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
+  var edge = dir > 0 ? ext.right : ext.left;
+  var near = null;
+  for (var i = 0; i < others.length; i++) {
+    var o = others[i];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    var r = svgTurnedLocal(o, el);
+    if (!r || r.width * r.height >= ext.width * ext.height) continue;     // that IS the backdrop
+    if (!svgInsidePanel(r, ext, svgFitLoose[el.id] ? o : null)) continue;
+    if (r.bottom < own.y + 1 || r.top > own.y + own.height - 1) continue;    // not on its rows
+    if (dir > 0 ? r.left < own.x + own.width - 1 : r.right > own.x + 1) continue;   // not on that side
+    if (dir > 0 ? r.left < edge : r.right > edge) { edge = dir > 0 ? r.left : r.right; near = o; }
+  }
+  return svgSharedBound(el, edge, near, ext, dir, dir > 0 ? own.x + own.width : own.x, nodes, true);
+}
+
 /** A CAP: panel FURNITURE rather than a neighbour - a narrow shape drawn hugging the panel's
  *  far edge (a gradient end-cap, an accent bar). Text must stay off it (owner, 2026-08-28:
  *  "text stays between the caps, never on top of them"), so it bounds a line's room exactly
@@ -1470,7 +1588,11 @@ function measureSvgRoom() {
       // where it was drawn (svgAlignOf): what a top line gains above is room below, and what a
       // bottom line gives up above is room it no longer has. A middle line's room is measured
       // about its middle further down, and a derived top or bottom line carries no snap at all.
-      var stand = align.v !== 'middle' && align.snapY ? align.snapY : 0;
+      // A line under another line of its stack (svgOwnBand) is HELD: it may not rise into that
+      // line, so its block is painted downward from where it stands, as a top line's is (svgRise,
+      // svgRecentre, svgGrowShare), and a held middle line's snap is where it stands too.
+      room.held = !!(align.band && align.band.textAbove && align.v !== 'top' && !svgFitPlaced(el));
+      var stand = (align.v !== 'middle' || room.held) && align.snapY ? align.snapY : 0;
       room.height = Math.max(ownHeight, room.height - stand);
       // Where the line STANDS, in the artwork's own units - the datum the painted block's height
       // and its overflow (svgBlockExtras) are checked against. getBBox() answers in user units
@@ -1514,6 +1636,13 @@ function measureSvgRoom() {
         // Only in a band a PLATE closes: a bottom line over its box's own edge keeps half a line.
         var farPad = align.v === 'bottom' && band.trimmed ? Math.min(half, Math.max(0, drawnGap)) : half;
         var inside = { top: band.top + farPad, bottom: band.bottom - half };
+        // ANOTHER LINE OF THE STACK IN THIS BAND KEEPS THE WHOLE GAP THE DESIGNER DREW (#3641), as
+        // svgFitCeiling keeps it below a top line. The band says nothing about a clock drawn over
+        // its zone or a title over its subtitle, so both took the whole plate and painted over each
+        // other. A line under another one may not rise into it: it keeps the downward answer above
+        // (room.held). A line over another one grows about its middle no further down than its own
+        // drawn bottom.
+        if (drawnBox && band.textBelow) inside.bottom = Math.min(inside.bottom, drawnBox.y + drawnBox.height);
         // Symmetric about where the block will actually STAND, which for a centred one is the
         // box's middle rather than the height it happened to be drawn at (svgSnapY moves it
         // there). Measured about the drawn centre instead, a block drawn a few units off the
@@ -1529,7 +1658,7 @@ function measureSvgRoom() {
           : mid + (el.getBBox ? el.getBBox().height : 0) / 2 - inside.top;
         // Never LESS than the downward answer: this rule may only ever find room the old one
         // could not see, so a design the mirror already served keeps exactly what it had.
-        if (symmetric > room.height) room.height = symmetric;
+        if (symmetric > room.height && !room.held) room.height = symmetric;
       }
     } else if (!panel && box.width > 0) {
       // NO PANEL OF ITS OWN (owner, 2026-11-20; review of the same day). This used to leave the
@@ -1561,42 +1690,52 @@ function measureSvgRoom() {
       }
       var anchorWord = svgAnchorWord(el);
       room.anchorWord = anchorWord;
+      // SIDEWAYS IS ALONG THE LINE, which for a TURNED one (svgTurned) runs across the screen
+      // (#3640): its length, what is drawn ahead of it and the frame are all read in its own frame
+      // there (svgTurnedSpan), and the same rules below answer in its own units.
+      var span = svgTurned(el) ? svgTurnedSpan(el, frame, under ? ext : null, halfGap) : null;
+      var sb = span ? span.box : box;
+      var sext = span ? span.ext : ext;
+      var sframe = span ? span.frame : frame;
+      var sGap = span ? span.gap : halfGap;
+      var unit = span ? 1 : scale;
+      var boundOf = function (dir) { return span ? svgTurnedBound(el, span.own, sext, dir, nodes) : svgUnboxedBound(el, box, ext, dir, nodes); };
       // The margin kept off an OPEN edge: on a picture, the inset the designer left, mirrored, as
       // a panel keeps it; otherwise the line's own inset but never more than the frame's safe
       // margin - a caption drawn far from the edge would otherwise get nothing - nor less than
-      // half its type.
-      var safe = __PANEL_SAFE__ * frame.width;
+      // half its type. The frame's extent ALONG the line, which is its height for a strip label.
+      var safe = __PANEL_SAFE__ * (sframe.right - sframe.left);
       // Mirroring the near inset only means something when the near side is drawn too (the
       // caption under a plate keeps the plate's margin on both sides); a line whose near side is
       // open and whose far side is something drawn keeps half its type off that thing.
-      var leftDrawn = ext.left > frame.left + 0.5;
-      var rightDrawn = ext.right < frame.right - 0.5;
+      var leftDrawn = sext.left > sframe.left + 0.5;
+      var rightDrawn = sext.right < sframe.right - 0.5;
       var openPad = function (inset, nearDrawn, farDrawn) {
-        if (under) return inset > 0 ? inset : halfGap;
-        if (farDrawn && !nearDrawn) return halfGap;
-        return Math.max(halfGap, Math.min(Math.max(0, inset), safe));
+        if (under) return inset > 0 ? inset : sGap;
+        if (farDrawn && !nearDrawn) return sGap;
+        return Math.max(sGap, Math.min(Math.max(0, inset), safe));
       };
-      var leftIn = box.left - ext.left;
-      var rightIn = ext.right - box.right;
-      var rb = anchorWord !== 'end' ? svgUnboxedBound(el, box, ext, 1, nodes) : null;
-      var lb = anchorWord !== 'start' ? svgUnboxedBound(el, box, ext, -1, nodes) : null;
+      var leftIn = sb.left - sext.left;
+      var rightIn = sext.right - sb.right;
+      var rb = anchorWord !== 'end' ? boundOf(1) : null;
+      var lb = anchorWord !== 'start' ? boundOf(-1) : null;
       var extReach;
       if (anchorWord === 'middle') {
         // A centred line fills BOTH ways, so it is bounded on both sides; its gaps are centring,
         // not margin, so an open edge keeps half its type.
-        var cxs = (box.left + box.right) / 2;
-        var lEdge = lb.edge + (lb.penned ? halfGap : (under ? openPad(Math.min(leftIn, rightIn), true, true) : halfGap));
-        var rEdge = rb.edge - (rb.penned ? halfGap : (under ? openPad(Math.min(leftIn, rightIn), true, true) : halfGap));
+        var cxs = (sb.left + sb.right) / 2;
+        var lEdge = lb.edge + (lb.penned ? sGap : (under ? openPad(Math.min(leftIn, rightIn), true, true) : sGap));
+        var rEdge = rb.edge - (rb.penned ? sGap : (under ? openPad(Math.min(leftIn, rightIn), true, true) : sGap));
         extReach = 2 * Math.min(cxs - lEdge, rEdge - cxs);
         room.penned = lb.penned || rb.penned;
       } else if (anchorWord === 'end') {
-        extReach = box.right - (lb.penned ? halfGap : openPad(rightIn, rightDrawn, leftDrawn)) - lb.edge;
+        extReach = sb.right - (lb.penned ? sGap : openPad(rightIn, rightDrawn, leftDrawn)) - lb.edge;
         room.penned = lb.penned;
       } else {
-        extReach = rb.edge - (rb.penned ? halfGap : openPad(leftIn, leftDrawn, rightDrawn)) - box.left;
+        extReach = rb.edge - (rb.penned ? sGap : openPad(leftIn, leftDrawn, rightDrawn)) - sb.left;
         room.penned = rb.penned;
       }
-      room.width = Math.max(svgFitWidths[el.id], extReach * scale);
+      room.width = Math.max(svgFitWidths[el.id], extReach * unit);
       var drawnRoom = under ? ext : drawnExt;
       // A TURNED line wraps across what is drawn round it, in its own frame (svgTurned).
       var turnedDrawn = svgTurned(el) ? svgTurnedRoomHeight(el, svgTurnedRect(drawnRoom, el), nodes) : null;
@@ -1605,16 +1744,26 @@ function measureSvgRoom() {
     }
     // NEVER PAST THE FRAME, whatever the box says (review of 2026-11-20): a bar that bleeds off the
     // artboard, or a clip, cuts off text the room would otherwise grant. Only ever narrows.
-    // A turned start line was cut to the frame along its own length above (svgTurnedReach).
+    // A turned start line was cut to the frame along its own length above (svgTurnedReach); any
+    // other TURNED line is cut along its own length here (svgTurnedMost), never across it.
     if (box.width > 0 && !turnedReach) {
       var fr = svgFrameOf(el);
       var aw = room.anchorWord || (align && align.h) || 'start';
-      // Where the line grows FROM: the anchor the snap puts it on, where there is one, else its
-      // drawn edge or middle.
-      var ax = aw === 'middle' ? (box.left + box.right) / 2 : (aw === 'end' ? box.right : box.left);
-      if (!room.anchorWord && align && align.anchor != null && el.getBBox) ax = box.left + (align.anchor - el.getBBox().x) / scale;
-      var most = aw === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : (aw === 'end' ? ax - fr.left : fr.right - ax);
-      if (most * scale < room.width) room.width = Math.max(svgFitWidths[el.id], most * scale);
+      var most;
+      if (svgTurned(el) && el.getBBox) {
+        var ob = el.getBBox();
+        var lx = aw === 'middle' ? ob.x + ob.width / 2 : (aw === 'end' ? ob.x + ob.width : ob.x);
+        if (!room.anchorWord && align && align.anchor != null) lx = align.anchor;
+        most = svgTurnedMost(el, fr, lx, aw);
+        if (most != null && most < room.width) room.width = Math.max(svgFitWidths[el.id], most);
+      } else {
+        // Where the line grows FROM: the anchor the snap puts it on, where there is one, else its
+        // drawn edge or middle.
+        var ax = aw === 'middle' ? (box.left + box.right) / 2 : (aw === 'end' ? box.right : box.left);
+        if (!room.anchorWord && align && align.anchor != null && el.getBBox) ax = box.left + (align.anchor - el.getBBox().x) / scale;
+        most = aw === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : (aw === 'end' ? ax - fr.left : fr.right - ax);
+        if (most * scale < room.width) room.width = Math.max(svgFitWidths[el.id], most * scale);
+      }
     }
     svgFitRoom[el.id] = room;
   }
@@ -1898,7 +2047,8 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
  *  composed downward and never moves. */
 function svgRise(room, lines) {
   var v = room && room.align ? room.align.v : 'top';
-  if (lines < 2 || v === 'top') return 0;
+  // A block held under another line of its stack grows downward, as a top line does (#3641).
+  if (lines < 2 || v === 'top' || (room && room.held)) return 0;
   return v === 'middle' ? (lines - 1) / 2 : lines - 1;
 }
 
@@ -1923,7 +2073,10 @@ function svgRise(room, lines) {
 function svgRecentre(el, room) {
   var align = room && room.align;
   if (!align || align.v !== 'middle' || align.boxCy == null || !el.getBBox) return;
-  var first = el.querySelector('tspan[data-noacg-line]');
+  // Nor one held under another line of its stack: its wrapped block grows downward (svgRise).
+  var marked = el.querySelectorAll('tspan[data-noacg-line]');
+  if (room.held && marked.length > 1) return;
+  var first = marked[0];
   if (!first) return;
   var bb = el.getBBox();
   var off = align.boxCy - (bb.y + bb.height / 2);

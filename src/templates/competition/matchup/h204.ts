@@ -1,4 +1,4 @@
-// h204 "Frost Compare" - the glass head-to-head board, sibling of lt08 Frosted Card. Each
+// h204 "Glass Compare" - the glass head-to-head board, sibling of lt08 Frosted Card. Each
 // competitor and each stat row sits on a translucent surface, with rounded share bars and an
 // accent ring on the highlighted side. Data, measured bars and state transitions are unchanged.
 
@@ -17,7 +17,7 @@ export const h204: TemplateVariant = defineMatchupVariant(
   {
     id: 'h204',
     category: 'matchup',
-    name: 'Frost Compare',
+    name: 'Glass Compare',
     styleTag: 'glass',
     description: 'A frosted comparison board with glass rows and softly-rounded share bars.',
     maxLines: 3,
@@ -33,7 +33,7 @@ export const h204: TemplateVariant = defineMatchupVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Compare',
+    name: 'Glass Compare',
     description:
       'The glass comparison board: frosted competitor cards, softly-keylined stat rows, ' +
       'rounded share bars, and a brighter accent-ringed side when the operator highlights it.',

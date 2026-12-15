@@ -1,4 +1,4 @@
-// qz11 "Frost Triple" — the GLASS three-answer board, sibling of qz03 "Frost Quiz" and lt08
+// qz11 "Glass Triple" — the GLASS three-answer board, sibling of qz03 "Glass Quiz" and lt08
 // "Frosted Card". A frosted panel with the question over three glass answer chips, each led by
 // a softly-rounded accent letter block. Three answers earn the room the fourth row would have
 // used: the chips stand taller and the answer type steps up.
@@ -12,7 +12,7 @@ export const qz11: TemplateVariant = defineQuizVariant(
   {
     id: 'qz11',
     category: 'quiz',
-    name: 'Frost Triple',
+    name: 'Glass Triple',
     styleTag: 'glass',
     description: 'A frosted board for three answers: the question over three tall glass answer chips.',
     maxLines: 1,
@@ -24,16 +24,16 @@ export const qz11: TemplateVariant = defineQuizVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Triple',
+    name: 'Glass Triple',
     description:
-      'The glass three-answer board, sibling of qz03 Frost Quiz and lt08 Frosted Card: a frosted ' +
+      'The glass three-answer board, sibling of qz03 Glass Quiz and lt08 Frosted Card: a frosted ' +
       'panel with the question over three tall glass answer chips, each led by a softly-rounded ' +
       'accent letter block. On Continue the correct chip floods accent while the other two fade.',
     uicolor: '3',
   },
   (o) => ({
     // Structure: the frosted card holds the masked question and three answer chips.
-    html: `    <!-- Frost Triple: frosted card — question on top, three glass answer chips below. -->
+    html: `    <!-- Glass Triple: frosted card — question on top, three glass answer chips below. -->
     <div class="quiz-box">
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="quiz-mask"><span id="f0">${o.lines[0]?.sample || C.question}</span></div>

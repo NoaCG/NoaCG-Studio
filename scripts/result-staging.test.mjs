@@ -183,7 +183,7 @@ test('a deleted cue or a graphic without the fields gets a new cue with a note (
 });
 
 test('Change then a pick moves the result to a new cue; the old one stays (S16)', async () => {
-  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote')], cues: [], resultTarget: 'g-a' });
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   const first = await press(s);
   const moved = await press(s, { chosen: 'g-b' });
   assert.equal(moved.kind, 'added');
@@ -278,7 +278,7 @@ test('the note reports what the stored write did, not this tabâ€™s guess (S4, S1
 });
 
 test('a pick is remembered even when it lands on the cue already there; an unused seeded cue goes (S5, S16)', async () => {
-  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote')], cues: [], resultTarget: 'g-a' });
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   await press(s);
   delete s.record.resultTarget;
   const same = await press(s, { chosen: 'g-a' });
@@ -332,12 +332,12 @@ test('a stored pass with nowhere to write is reported as such, never as the tabâ
 });
 
 test('the button names where this question\u2019s press would write: its cue first, then the remembered graphic', () => {
-  const show = { id: 's', graphics: [board('g-a'), board('g-b', 'Volt Vote'), strap], cues: [{ id: 'c1', sourceId: 'g-a', label: 'Vote', values: {} }], resultTarget: 'g-b', resultCues: { q1: 'c1' } };
+  const show = { id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote'), strap], cues: [{ id: 'c1', sourceId: 'g-a', label: 'Vote', values: {} }], resultTarget: 'g-b', resultCues: { q1: 'c1' } };
   assert.equal(resultDestinationOf(show, 'q1').name, 'House Vote');
-  assert.equal(resultDestinationOf(show, 'q2').name, 'Volt Vote');
+  assert.equal(resultDestinationOf(show, 'q2').name, 'Sport Vote');
   assert.equal(resultDestinationOf({ ...show, resultTarget: undefined }, 'q2'), null);
   // A cue whose graphic lost its fields: the next press adds on the remembered graphic, so that is named.
-  assert.equal(resultDestinationOf({ ...show, cues: [{ id: 'c1', sourceId: 'g-strap', label: 'x', values: {} }] }, 'q1').name, 'Volt Vote');
+  assert.equal(resultDestinationOf({ ...show, cues: [{ id: 'c1', sourceId: 'g-strap', label: 'x', values: {} }] }, 'q1').name, 'Sport Vote');
 });
 
 test('the closing sweep finds every closed poll round whose cue still says open, whatever closed it (S26)', () => {

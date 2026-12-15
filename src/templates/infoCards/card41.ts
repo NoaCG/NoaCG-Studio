@@ -4,7 +4,7 @@
 // deadline. Whitespace does the work, which is what makes this the offer card for a retailer
 // whose own brand should stay louder than the graphic.
 //
-// Same five-field contract as card40 Volt Offer — the offer type's shape is fixed and only its
+// Same five-field contract as card40 Sport Offer — the offer type's shape is fixed and only its
 // skin changes — including the two `:empty` elements (code, deadline) that vanish rather than
 // leaving a hole when the operator has nothing to put in them.
 

@@ -1,4 +1,4 @@
-// tr04 "Frost Sweep" — the GLASS transition, sibling of lt08 "Frosted Card" / card03 "Frosted
+// tr04 "Glass Sweep" — the GLASS transition, sibling of lt08 "Frosted Card" / card03 "Frosted
 // Panel". Four frosted columns rise over the frame one after another until it is covered, with
 // the label resolving in the middle. The soft transition, for a programme whose cuts should
 // feel like a dissolve rather than a hit.
@@ -19,7 +19,7 @@ export const tr04: TemplateVariant = defineTransitionVariant(
   {
     id: 'tr04',
     category: 'transition',
-    name: 'Frost Sweep',
+    name: 'Glass Sweep',
     styleTag: 'glass',
     description: 'Frosted columns rise over the frame one after another, then lift away upward.',
     maxLines: 1,
@@ -31,7 +31,7 @@ export const tr04: TemplateVariant = defineTransitionVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Sweep',
+    name: 'Glass Sweep',
     description:
       'A soft full-frame sweep: four frosted columns rise over the frame one after another until ' +
       'it is covered, the label resolves in the middle, then the whole thing lifts away upward. ' +

@@ -1,4 +1,4 @@
-// ss15 'Volt Sign-off' - the sport end card: a hard slab, condensed type, and an accent rail.
+// ss15 'Sport Sign-off' - the sport end card: a hard slab, condensed type, and an accent rail.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineStartingSoonVariant } from './shared';
@@ -8,7 +8,7 @@ export const ss15: TemplateVariant = defineStartingSoonVariant(
   {
     id: 'ss15',
     category: 'starting-soon',
-    name: 'Volt Sign-off',
+    name: 'Sport Sign-off',
     styleTag: 'sport',
     description:
       'A hard-edged end card with a logo, bold sign-off, and the next fixture line.',
@@ -25,7 +25,7 @@ export const ss15: TemplateVariant = defineStartingSoonVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Sign-off',
+    name: 'Sport Sign-off',
     description:
       'A sport full-frame sign-off with a hard slab, accent label, logo slot, and condensed next fixture line.',
     uicolor: '1',
@@ -34,7 +34,7 @@ export const ss15: TemplateVariant = defineStartingSoonVariant(
     // The stage: the width this design holds a full-length value at, so the panel
     // stops re-sizing itself between one piece of content and the next.
     ...signOffDesign(o, {
-          label: 'Volt Sign-off',
+          label: 'Sport Sign-off',
           css: `/* The container fixes the composition footprint and protects it over unknown programme pictures. */
         .starting-soon-box {
           display: flex;  /* selects the layout model the composition depends on */

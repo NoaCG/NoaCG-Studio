@@ -15,8 +15,8 @@ import { RESULT_BOARDS_CATALOG } from './results';
 
 export const POLLS: TemplateVariant[] = [
   pl01, // House Vote — noacg void panel, amber edge (sibling lt11)
-  pl02, // Volt Vote — sport results-night slab (sibling lt06)
-  pl03, // Frost Vote — glass frosted card (sibling lt08)
+  pl02, // Sport Vote — sport results-night slab (sibling lt06)
+  pl03, // Glass Vote — glass frosted card (sibling lt08)
   pl04, // Clean Vote — minimal quiet card (sibling lt01)
   // Appended AFTER pl01, deliberately: resolvePack takes the FIRST design of a family, so the
   // house KIT keeps pl01 and this one is reached through Browse.
