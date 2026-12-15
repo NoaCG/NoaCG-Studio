@@ -3597,6 +3597,38 @@
       "funding": "none",
       "outcome": "completed",
       "note": "teaching Sonnet 5.5 high, no match (ladder/evidence/phase-L2.md): four rounds on the eight ladder briefs and the 15 tuning briefs, three Opus readings a graphic; rounds 1, 3 and 4 kept, round 2 reverted. Best, round 4: 5 of 8 usable, 2.15 a usable, 1.35 a session, median wall 565 s, every frame opened in 4 of 8 (D6 needs 7, 1.35, 600 s, 7); tuning briefs 10 of 15 at 1.40 a usable. No L1 winner and no match, so the plan stops with the curve (D7). 117 sessions 143.28 and 325 readings 436.95 notional on the subscription, no credit"
+    },
+    {
+      "at": "2026-12-15T02:09:58.279Z",
+      "listCostCents": 0,
+      "phase": "S1",
+      "stage": "smoke",
+      "arm": "smoke",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-winner-lower-third",
+      "kind": "session",
+      "sessionId": "257b6ccb-6aaa-40f8-879a-811febba28de",
+      "notionalUsd": 1.0102687999999997,
+      "wallSeconds": 147,
+      "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-15T02:15:16.767Z",
+      "listCostCents": 0,
+      "phase": "S1",
+      "stage": "baseline",
+      "arm": "baseline",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-corner-timer",
+      "kind": "session",
+      "sessionId": "38f26d1c-c485-4c9e-ad12-2b2fa4765c35",
+      "notionalUsd": 1.1226036,
+      "wallSeconds": 140,
+      "outcome": "delivered"
     }
   ]
 }
