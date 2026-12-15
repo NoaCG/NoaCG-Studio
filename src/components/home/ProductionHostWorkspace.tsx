@@ -65,7 +65,8 @@ export default function ProductionHostWorkspace({
   }, [live, slug, listKey]);
 
   // Counted as the server counts it: the text sent, in characters.
-  const over = [...draft.trim()].length > HOST_NOTE_MAX;
+  const length = [...draft.trim()].length;
+  const over = length > HOST_NOTE_MAX;
   const send = async (note: string) => {
     if (!slug) return;
     setBusy(true);
@@ -123,7 +124,7 @@ export default function ProductionHostWorkspace({
         />
         <div className="pd-host-note-row">
           <span className={over ? 'status-bad' : 'hint'} data-testid="host-note-count">
-            {over ? `${HOST_NOTE_MAX} characters at most` : `${draft.length} / ${HOST_NOTE_MAX}`}
+            {over ? `${HOST_NOTE_MAX} characters at most` : `${length} / ${HOST_NOTE_MAX}`}
           </span>
           <button
             type="button"

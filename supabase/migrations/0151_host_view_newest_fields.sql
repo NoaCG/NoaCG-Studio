@@ -4,9 +4,9 @@
 -- merged key by key. A message corrected once and then followed by more than 100 updates of other
 -- fields (a feed moving a score on the same graphic) fell back to its pre-correction text on the
 -- host page while the output showed the correction. Now each field the host reads is resolved on
--- its own: the newest update after the play that names it, else the Take's value. Each is one
--- walk back over control_events_show_seq_idx (0074) that stops at its first match, at most nine
--- per graphic on air (eight fields and the answer).
+-- its own: the newest update after the play that names it, else the Take's value, from one pass
+-- over the graphic's newest 1000 updates after its play (one walk back over
+-- control_events_show_seq_idx, 0074, per graphic on air).
 --
 -- Same name, signature, grants and answer shape as 0150; only the body changes. No running
 -- client calls it except the host page, and the function is not on the live surface (only the
@@ -30,6 +30,7 @@ declare
   v_last   bigint;
   v_play   bigint;
   v_take   bigint;
+  v_after  jsonb;
   v_fields jsonb;
   v_answer text;
 begin
@@ -66,14 +67,19 @@ begin
        where e.show_id = v_show and e.seq is not null and e.seq < v_play
          and e.graphic = v_g->>'g' and e.msg->>'t' = 'update'
        order by e.seq desc limit 1;
-      -- Each field the host reads, at its newest value: the newest update after the play that
-      -- names it, else the Take's own. One walk back per field, so a field changed once and then
-      -- left alone keeps its change however many updates of other fields come after it.
+      -- Each field the host reads, at its newest value: from one pass over this graphic's updates
+      -- after the play (the newest 1000), the newest that names it, else the Take's own. A field
+      -- changed once keeps its change however many updates of other fields follow, up to that
+      -- bound; the pass walks control_events_show_seq_idx back from the head once per graphic.
+      select coalesce(jsonb_agg(jsonb_build_object('s', r.seq, 'd', r.msg->'data') order by r.seq desc), '[]'::jsonb)
+        into v_after
+        from (select e.seq, e.msg from public.control_events e
+               where e.show_id = v_show and e.seq > v_play and e.graphic = v_g->>'g'
+                 and e.msg->>'t' = 'update' and jsonb_typeof(e.msg->'data') = 'object'
+               order by e.seq desc limit 1000) r;
       select coalesce(jsonb_object_agg(k.key, coalesce(
-               (select e.msg->'data'->k.key from public.control_events e
-                 where e.show_id = v_show and e.seq > v_play and e.graphic = v_g->>'g'
-                   and e.msg->>'t' = 'update' and jsonb_typeof(e.msg->'data') = 'object' and e.msg->'data' ? k.key
-                 order by e.seq desc limit 1),
+               (select u.value->'d'->k.key from jsonb_array_elements(v_after) with ordinality u(value, ord)
+                 where u.value->'d' ? k.key order by u.ord limit 1),
                (select e.msg->'data'->k.key from public.control_events e
                  where e.show_id = v_show and e.seq = v_take and jsonb_typeof(e.msg->'data') = 'object'))), '{}'::jsonb)
         into v_data
@@ -81,10 +87,7 @@ begin
                 from (select f.value->>'f' as key from jsonb_array_elements(coalesce(v_g->'fields', '[]'::jsonb)) f
                       union all select v_g->>'answer') x
                where x.key is not null) k;
-      select coalesce(max(e.seq), v_play) into v_last
-        from (select e2.seq from public.control_events e2
-               where e2.show_id = v_show and e2.seq > v_play and e2.graphic = v_g->>'g' and e2.msg->>'t' = 'update'
-               order by e2.seq desc limit 1) e;
+      v_last := coalesce((v_after->0->>'s')::bigint, v_play);
       select coalesce(jsonb_agg(jsonb_build_object('label', f.value->>'label', 'value', v_data->>(f.value->>'f'))
                                 order by f.ord), '[]'::jsonb)
         into v_fields
@@ -127,8 +130,13 @@ begin
   if not (select p.prosecdef from pg_proc p where p.oid = 'public.host_view_by_slug(text)'::regprocedure) then
     raise exception '0151 self-check failed: host_view_by_slug is not security definer';
   end if;
-  if not has_function_privilege('anon', 'public.host_view_by_slug(text)', 'execute') then
-    raise exception '0151 self-check failed: anon cannot call host_view_by_slug';
+  if not has_function_privilege('anon', 'public.host_view_by_slug(text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.host_view_by_slug(text)', 'execute') then
+    raise exception '0151 self-check failed: anon or authenticated cannot call host_view_by_slug';
+  end if;
+  if exists (select 1 from information_schema.routine_privileges
+              where routine_schema = 'public' and routine_name = 'host_view_by_slug' and grantee = 'PUBLIC') then
+    raise exception '0151 self-check failed: PUBLIC can call host_view_by_slug';
   end if;
   select u.id into v_owner from auth.users u limit 1;
   if v_owner is null then
