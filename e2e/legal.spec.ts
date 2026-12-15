@@ -31,6 +31,20 @@ test('the policies explain managed AI processing accurately', async ({ page }) =
   await expect(policy).toContainText('Custom or bring-your-own-key providers');
 });
 
+test('the policy explains the improve-NoaCG setting before anything is collected (#3436)', async ({ page }) => {
+  await page.goto('/privacy');
+  const policy = page.locator('main');
+  // Purpose, what is collected, who sees it, retention and how to withdraw (spec AC-1).
+  await expect(policy).toContainText('Allow NoaCG to use my data to improve NoaCG');
+  await expect(policy).toContainText('It is off until you turn it on.');
+  await expect(policy).toContainText("The purpose is to improve NoaCG's agent instructions and graphics.");
+  await expect(policy).toContainText('what you asked the agent for, shortened, with that graphic');
+  await expect(policy).toContainText('Only those reviewers see your request and graphic.');
+  await expect(policy).toContainText('deleted after 12 months');
+  await expect(policy).toContainText('Turning it off stops collection at once');
+  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 15, 2026');
+});
+
 test('the landing page links both public policies', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
