@@ -370,7 +370,7 @@ test.describe(() => {
       expect(await reader.read(await join.getByTestId('join-qr').screenshot()), 'the QR on screen').toBe(current);
       // The card itself: its cue on PREVIEW draws the code, read at a size a reader can decode.
       await page.getByTestId('select-cue').filter({ hasText: copies[0].cues[0] }).first().click();
-      const preview = page.frameLocator('[data-testid="production-preview"] iframe').first();
+      const preview = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').first();
       await expect(preview.locator('#audience-join-qr path')).toHaveAttribute('d', /^M/, { timeout: 20_000 });
       const code = await preview.locator('#audience-join-qr svg').evaluate((svg) => svg.outerHTML);
       const cardCode = await browser.newPage({ viewport: { width: 500, height: 500 } });

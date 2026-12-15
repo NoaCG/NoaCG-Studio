@@ -261,7 +261,7 @@ test('a Join card cue takes its place and size from the cue editor', async ({ pa
   await expect(cue).toBeVisible();
   await cue.click();
   const frame = async () =>
-    JSON.parse((await page.locator('[data-testid="production-preview"] iframe').first().getAttribute('data-appearance')) ?? '{"frame":null}').frame as { dx: number; dy: number; s: number } | null;
+    JSON.parse((await page.locator('[data-testid="production-preview"] iframe[title="Cue preview"]').first().getAttribute('data-appearance')) ?? '{"frame":null}').frame as { dx: number; dy: number; s: number } | null;
   const summary = page.getByTestId('cue-adjust-summary');
   await expect(summary).toHaveText(/as designed/);
   await page.getByTestId('cue-adjust-toggle').click();
@@ -276,7 +276,7 @@ test('a Join card cue takes its place and size from the cue editor', async ({ pa
   // Nothing reaches PROGRAM by being placed.
   expect(await page.locator('[data-testid="program-stage"] iframe').first().getAttribute('data-appearance')).toBeNull();
   // The card on PREVIEW still carries its code.
-  await expect(page.frameLocator('[data-testid="production-preview"] iframe').first().locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
+  await expect(page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').first().locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
 });
 
 test('the Join QR Code is a cue with only its Join link to fill, and PREVIEW draws its code', async ({ page }) => {
@@ -302,7 +302,7 @@ test('the Join QR Code is a cue with only its Join link to fill, and PREVIEW dra
   const fields = page.getByTestId('cue-editor').locator('input[data-testid^="cue-field-"], textarea[data-testid^="cue-field-"]');
   await expect(fields).toHaveCount(1);
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('https://noacg.studio/j/join-code-night');
-  const card = page.frameLocator('[data-testid="production-preview"] iframe').first();
+  const card = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').first();
   await expect(card.locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
   expect(await card.locator('.audience').evaluate((el: HTMLElement) => el.innerText.trim()), 'no words on the card').toBe('');
 });

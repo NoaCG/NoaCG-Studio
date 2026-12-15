@@ -1994,7 +1994,7 @@ test('imported board: copy the design cannot hold is WARNED about on the cue edi
   await shot(page, '8-overflow-warned');
 
   // The copy is whole in the graphic - warned about, not trimmed to make the warning go away.
-  const air = page.frameLocator('[data-testid="production-preview"] iframe');
+  const air = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]');
   await expect(air.locator('#f0')).toHaveText('A'.repeat(400));
 
   // Shortening it clears the warning, so it tracks the value rather than latching on the cue.

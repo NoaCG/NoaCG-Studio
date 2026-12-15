@@ -2883,7 +2883,7 @@ async function previewStack(page: Page): Promise<string[]> {
   return all.sort((a, b) => a.z - b.z).map((f) => f.graphic);
 }
 
-test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws alone (#3381)', async ({ page }) => {
+test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws every graphic up (#3381, #3626)', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }, { name: 'Ticker', layer: 50 }, { name: 'Bug', layer: 40 }],
     folders: [{ labels: ['Strap', 'Score', 'Ticker'], name: 'Studio', scene: true }],
@@ -2913,11 +2913,94 @@ test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by 
   // A cue whose own graphic is up replaces itself: it is drawn once.
   await expect(page.getByTestId('preview-companion')).toHaveCount(1);
   expect(await previewStack(page)).toEqual(['cue', 'Ticker']);
-  // Outside every scene a Take adds one graphic to the whole output: PREVIEW shows it alone.
+  // Outside every scene a Take adds one graphic to the ordinary output, which draws every graphic up,
+  // scene graphics included (#3626 D1; this replaces #3381's "PREVIEW shows it alone").
   await selectCue(page, 'Bug');
   await expect(page.getByTestId('preview-what')).toHaveText('Bug');
-  await expect(page.getByTestId('preview-companion')).toHaveCount(0);
-  await expect(page.getByTestId('production-preview').locator('iframe')).toHaveCount(1);
+  await expect(page.locator('[data-testid="preview-companion"][data-live="true"]')).toHaveCount(2);
+  expect(await previewStack(page)).toEqual(['Score', 'cue', 'Ticker']);
+});
+
+test('PREVIEW draws what is on air behind its cue, warns in one quiet line when they overlap, and the Take goes as always (#3626)', async ({ page }) => {
+  // Every graphic here is the same lower third, so two of them always cover each other.
+  await production(page, [], { graphics: [{ name: 'Score', layer: 10 }, { name: 'Strap', layer: 30 }, { name: 'Bug', layer: 10 }] });
+  const companions = page.getByTestId('preview-companion');
+  const overlap = page.getByTestId('preview-overlap');
+  // Nothing up: PREVIEW as before, and no line.
+  await selectCue(page, 'Strap');
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await selectCue(page, 'Score');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+
+  // The on-air cue itself: drawn once, never behind itself, never warned about.
+  await expect(companions).toHaveCount(0);
+  await page.getByTestId('cue-field-f0').fill('Score again');
+  await page.getByTestId('verb-update').click();
+  await expect(companions).toHaveCount(0);
+  await page.getByTestId('verb-retake').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+
+  // Another cue: Score drawn behind it as aired, measured unadjusted in the background, and named.
+  await selectCue(page, 'Strap');
+  await expect(page.locator('[data-testid="preview-companion"][data-live="true"][data-graphic="Score"]')).toHaveCount(1);
+  expect(await previewStack(page)).toEqual(['Score', 'cue']);
+  await expect(overlap).toHaveText('Overlaps Score');
+  // A graphic on Score's own layer: both stay up after the Take, so Score is drawn, under it.
+  await selectCue(page, 'Bug');
+  expect(await previewStack(page)).toEqual(['Score', 'cue']);
+  await expect(overlap).toHaveText('Overlaps Score');
+
+  // Information only: Take is as it always is, and both are up after it.
+  await selectCue(page, 'Strap');
+  await expect(overlap).toHaveText('Overlaps Score');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  // On one layer the output paints its mounted graphics in pool order, whatever was taken last
+  // (output/stage.ts boot): Bug, later in the pool, stays in front of Score, so PREVIEW of Score
+  // draws Bug over it.
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Score');
+  expect(await previewStack(page)).toEqual(['cue', 'Bug', 'Strap']);
+  await selectCue(page, 'Bug');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
+
+  // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
+  // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by
+  // deleting the cue it shows, which then reads as nothing staged.
+  await selectCue(page, 'Bug');
+  await page.getByTestId('space-mode').check();
+  await expect(page.getByTestId('preview-what')).toHaveText('Bug');
+  await expect(companions).toHaveCount(2);
+  await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.name === 'Evening News')!;
+    m.removeShowCue(show.id, show.cues!.find((c) => c.label === 'Bug')!.id);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(cue(page, 'Bug')).toHaveCount(0);
+  await expect(page.getByTestId('preview-what')).toHaveText('nothing in preview');
+  await expect(companions).toHaveCount(0);
+  await selectCue(page, 'Hairline');
+  await expect(page.getByTestId('preview-what')).toHaveText('nothing in preview');
+  await expect(page.getByTestId('production-preview')).toHaveCount(0);
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
+  expect(await previewStack(page)).toEqual(['Score', 'cue', 'Strap']);
+  await expect(overlap).toHaveText('Overlaps Score, Strap');
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });
 
 test('an All-together folder previews all its graphics; in preview-then-take mode SPACE previews it, then takes it, and a cue still previews first (#3381)', async ({ page }) => {

@@ -1,6 +1,9 @@
 # Graphics that share the screen
 
-Draft for the owner's approval. Tracked in [issue #3626](https://github.com/NoaCG/NoaCG-Studio/issues/3626).
+Step 1 approved by the owner on 2026-12-15 with the four changes of the second opinion
+([comment 7727356335](https://github.com/NoaCG/NoaCG-Studio/issues/3626#issuecomment-7727356335)), and
+the overlap rule of [comment 7727403654](https://github.com/NoaCG/NoaCG-Studio/issues/3626#issuecomment-7727403654).
+Step 2 is still a draft. Tracked in [issue #3626](https://github.com/NoaCG/NoaCG-Studio/issues/3626).
 Split out of [show control](../show-control-surfaces/spec.md) by the owner's decision of 2026-12-14
 on #3604 (item 4) and #3438. Outcome served: production, rundown and playout (docs/GOALS.md,
 outcome 5). Builds on [OBS scene operations](../obs-scene-operations/spec.md), where PREVIEW first
@@ -40,7 +43,8 @@ the one there or replaces it.
 - Moving, resizing or reflowing any graphic to avoid another. Nothing moves.
 - Taking a graphic off because another one went up, unless a later approved "replace" choice says
   so for graphics made to share. Nothing replaces by default.
-- Blocking or delaying a Take because of an overlap. The warning informs; it never refuses.
+- Blocking or delaying a Take because of an overlap. Overlap is allowed: operators often put
+  graphics on top of each other on purpose. The warning informs; it never refuses.
 - Changing what any Take, Out, All out or Update sends, on any adapter.
 - PREVIEW on the exported controller, the OBS dock or Companion. The production page first.
 
@@ -55,58 +59,90 @@ the one there or replaces it.
 ## Derived decisions (mine, open to the owner's overrule)
 
 - **D1. Behind means what PROGRAM shows, minus what the Take changes.** The graphics drawn behind
-  are those up on air on the output the previewed cue airs on. A graphic the Take takes off (a
+  are those up on air on the output the previewed cue airs on: its OBS scene's for a scene graphic,
+  otherwise every graphic up, as the ordinary output and PROGRAM show them. (Checked: PROGRAM on the
+  production page builds the whole production's payload with no scene scope, `useLocalPayload` in
+  src/components/home/ProgramStage.tsx.) With no cue PREVIEW can draw, nothing is drawn behind,
+  including an All together folder whose first cue is a clip or a control cue: the folder's own
+  graphics are drawn as before. A graphic the Take takes off (a
   One-by-one step's `off` list) is not drawn. The previewed cue's own graphic is never drawn twice:
   a Take of it changes that graphic, it does not add one. The OBS scene rule stays as it is: one
   picture is one output.
-- **D2. A graphic on the previewed graphic's layer is not drawn behind.** The Take would replace it,
-  so drawing it would show a picture that cannot air. The existing duplicate-layer warning already
-  names that clash; this spec adds nothing there.
+- **D2. Removed** (owner, 2026-12-15). Two native graphics on one layer both stay up after a Take,
+  so a graphic on the previewed cue's layer is drawn with it, as PROGRAM will show it. On one layer
+  they paint in pool order, whichever was taken last: the output mounts every native graphic at
+  boot in pool order, and a Take moves none of them (src/output/stage.ts).
 - **D3. Graphics behind are drawn as aired, at full strength, in layer order.** The same `live: true`
   companion path the OBS scene case uses: air's look and machine state, never unsent edits. Not
   dimmed, because PREVIEW should match what PROGRAM will show.
-- **D4. The overlap warning comes from measured boxes only.** It compares the previewed cue's
-  measured paint box with each drawn graphic's measured box. A graphic with no measurement adds no
-  warning: the page never guesses an overlap. One short line under PREVIEW names the graphics,
+- **D4. The overlap warning comes from measured boxes only.** It compares where the previewed cue
+  paints with where each graphic drawn behind it paints: each one's measured paint box, placed by
+  its look (`composeRect`). A graphic with no measurement adds no warning: the page never guesses an
+  overlap. Every graphic sits at the stage origin at its own resolution, as the output stage puts
+  it, so the boxes compare without scaling. The boxes come from a measurer of their own, one
+  document at a time, into a part of their own: each graphic up with what air holds, the previewed
+  cue with its saved values, never the draft. A box measured for older values stays until the new
+  one lands; the line is information, so that lag is acceptable. One short line under PREVIEW names the graphics,
   for example "Overlaps Scorebug", whichever of the two is on top. A graphic PREVIEW cannot draw
   (a server cue, a control cue, an imported package) is neither drawn nor warned about.
 - **D5. Nothing to approve, nothing stored.** Step 1 is a reading of state the session already
   holds. It adds no field to the show, no preference and no setting, so no persisted format changes.
+  The overlap boxes never enter the session's `geometry` part, which Publish and the kept boxes
+  read, so measuring them changes what no cue publishes.
 
 ## Step 1: acceptance criteria (PREVIEW behind the cue)
 
 ### AC-1: PREVIEW draws what is on air behind the previewed cue
 
-With any graphic cue previewed, PREVIEW draws every graphic up on air on that cue's output (D1) as a
-`preview-companion` frame marked as up already (a new `data-live="true"`), below or above the cue by
-layer, drawn as aired (D3). It leaves out the previewed cue's own graphic, a graphic on its layer
-(D2), and a graphic the Take takes off. With nothing on air, PREVIEW is exactly as today.
+With a graphic cue PREVIEW can draw, PREVIEW draws every graphic up on air on that cue's output (D1)
+as a `preview-companion` frame with `data-live="true"`, in layer order, drawn as aired (D3). It leaves
+out the previewed cue's own graphic, whichever cue put it on air, and a graphic the Take takes off (a
+One-by-one step's `off` list). With nothing in PREVIEW (including preview-first mode before SPACE),
+or nothing on air, PREVIEW is exactly as today. A graphic sharing the cue's layer is drawn, as
+PROGRAM will show it.
 
 Scenarios: the scorebug on air, a lower third previewed: PREVIEW shows both, the scorebug with its
 aired score. The previewed lower third's graphic already on air with another cue: PREVIEW shows one
-lower third, the previewed one. A One-by-one folder step whose Take takes the previous strap off:
-that strap is not drawn. An OBS scene cue: the scene's graphics, as today.
+lower third, the previewed one. The on-air cue retaken or updated: drawn once, no companion of its
+own graphic. A One-by-one folder step whose Take takes the previous strap off: that strap is not
+drawn. Preview-first mode: before SPACE nothing is drawn; after SPACE the staged cue shows with what
+is up behind it; SPACE again takes it as today. An OBS scene cue: the scene's graphics, as today. A
+cue in no scene: every graphic up, scene graphics included (this replaces the #3381 assertion that
+such a cue draws alone).
 Check layer: a Node test extending `scripts/preview-scene.test.mjs` (`previewCompanions`); a journey
 in `e2e/playout-folders.spec.ts`, where PREVIEW companions are already walked.
 
 ### AC-2: PREVIEW warns when the cue overlaps a graphic on air
 
-When the previewed cue's measured box intersects the measured box of a graphic drawn behind it,
-one line under PREVIEW (`preview-overlap`) names each such graphic. No measurement, no warning (D4).
-The warning never disables Take.
+When the box the previewed cue draws intersects the box a graphic drawn behind it draws (each its
+measured paint box placed by its look: the look air holds for a graphic that is up, the cue's own
+look for the previewed cue), one line under PREVIEW (`preview-overlap`) names each such graphic. It
+never names the previewed cue's own graphic. While graphics are drawn behind, the page measures the
+previewed cue and each of them in the background with their stored values, so an unadjusted graphic
+gets a box. No measurement yet, no warning (D4).
+
+Overlap is allowed. Operators often put graphics on top of each other on purpose, and that must stay
+easy. The warning is information only: one quiet line under PREVIEW. It never shows a dialog or a
+confirm step, never changes the Take button's look, and never disables, delays or changes a Take.
+Nothing is moved or taken off air because of it.
 
 Scenarios: a lower third measured across the bottom band and a sponsor bug in the bottom right corner,
 both measured: the warning names the sponsor. The same lower third with only a top-left clock up: no
-warning. A graphic up but not yet measured: no warning, and Take still goes.
-Check layer: a Node test of the intersection rule in `scripts/` beside the preview-scene test; the
-journey of AC-1 extended to read the warning.
+warning. A graphic up but not yet measured: no warning, and Take still goes. The warning showing:
+Take goes at once, as without it, and both graphics are up on PROGRAM.
+Check layer: a Node test of the intersection rule in `scripts/preview-scene.test.mjs`; the journey
+of AC-1 extended to read the warning and Take while it shows.
 
 ### AC-3: Air does not change
 
-Take, Out, All out and Update send exactly what they send today, with or without graphics behind,
-and the page renders no more often while typing a value.
-Check layer: the existing `e2e/playout-air-contract.spec.ts` and `e2e/playout-folders.spec.ts` stay
-green unchanged.
+Take, Out, All out, Update, ±, Next, a folder's Take and step, and an OBS scene's Take send exactly
+what they send today, with or without graphics behind. Typing a value renders the page no more often
+than today with a second graphic on air behind the typed cue. The SPACE mode decides and stages
+exactly as today.
+Check layer: `e2e/playout-air-contract.spec.ts` and `e2e/playout-folders.spec.ts` air assertions stay
+green unchanged. The render-count test gains a second graphic on air. The two PREVIEW assertions that
+a cue in no scene draws alone (`e2e/playout-folders.spec.ts` "Outside every scene", and
+`scripts/preview-scene.test.mjs` "a cue outside every scene") change on purpose, in the same commit.
 
 ## Step 2: stack or replace per zone (not specified yet)
 
