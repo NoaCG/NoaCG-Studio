@@ -786,6 +786,10 @@ is asserted as GEOMETRY, since `toBeVisible` is blind to a button that wrapped.
 > counterpart of `simulate`, present only on the local provider, which is what lets the offline
 > suite drive a vote all the way onto a cue (`e2e/production-audience.spec.ts`).
 >
+> **RETIRED 2026-12-15 (#2300):** the presenter link is now the host page
+> (`docs/work-specs/host-page/spec.md`): a message reaches the host by being taken, so the Now and
+> Next pointers below are gone from the interface, both providers and the message menu.
+>
 > **The PRESENTER POINTERS are BUILT (2026-08-07)** — `AudienceState.presenter` is now part of
 > the interface, both providers carry it, and each inbox row has a 🎤 Now / ⇢ Next toggle.
 > They are IDS, so what a presenter reads follows every later edit to the broadcast version; a

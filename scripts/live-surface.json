@@ -71,6 +71,7 @@
     "control_typed_follow_ready",
     "documents_show_patch",
     "documents_show_units_set",
+    "host_set",
     "panel_claim",
     "panel_hello",
     "panel_lease",

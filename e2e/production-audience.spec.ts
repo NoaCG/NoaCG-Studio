@@ -70,7 +70,7 @@ async function prepare(row: Locator, on?: string): Promise<void> {
   if (on) await row.getByTestId('audience-choose-graphic').filter({ hasText: on }).click();
 }
 
-/** A row's menu item: Approve, Shortlist and the presenter pointers sit one press away. */
+/** A row's menu item: Approve and Shortlist sit one press away. */
 async function fromMenu(workspace: Page, row: Locator, item: string): Promise<void> {
   await row.getByTestId('audience-more').click();
   await workspace.getByTestId(item).click();
@@ -1496,67 +1496,67 @@ test('a result staged while the rundown cannot save says so, and staging again a
   expect(await votes()).toBe(1);
 });
 
-test('the presenter pointers: queue what is read now and next, without airing anything', async ({ page }) => {
-  // PHASE 6 (docs/INTERACTIVE_PLAYOUT_PLAN.md). `audience_set_join` accepted presenter.current
-  // and .next and `/join?pv=<slug>` rendered them, but nothing set them. What is pinned here is
-  // the operator half - the half the offline suite can drive - and above all that pointing at a
-  // question TELLS A PERSON WHAT TO SAY and airs nothing: no cue appears on the rundown.
+test('Now and Next are retired: a message reaches the host page by being taken, so its menu has no second way (host-page owner decision 2)', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   await productionFor(page, 'Autocue');
   const audience = await openWorkspace(page, 'audience');
   await simulateArrivals(audience);
   const rows = audience.locator('.pd-aud-row');
   await expect(rows).toHaveCount(3);
+  await rows.first().getByTestId('audience-more').click();
+  await expect(audience.getByTestId('audience-shortlist')).toBeVisible();
+  await expect(audience.getByTestId('audience-presenter-now')).toHaveCount(0);
+  await expect(audience.getByTestId('audience-presenter-next')).toHaveCount(0);
+});
 
-  // The pointers sit in each message's menu, one press away. An item reads "Clear …" while its
-  // slot points at that message, which is what is read back here.
-  const now = (i: number) => fromMenu(audience, rows.nth(i), 'audience-presenter-now');
-  const next = (i: number) => fromMenu(audience, rows.nth(i), 'audience-presenter-next');
-  const pointed = async (i: number, slot: 'now' | 'next') => {
-    await rows.nth(i).getByTestId('audience-more').click();
-    const item = audience.getByTestId(`audience-presenter-${slot}`);
-    const on = /Clear/.test((await item.textContent()) ?? '');
-    await audience.keyboard.press('Escape');
-    return on;
-  };
+test('the host page draws the note first, then each item newest first, a quiz with its answer (host-page D5, AC-3, AC-5)', async ({ page }) => {
+  await phonePage(page);
+  const draw = (view: Record<string, unknown>) =>
+    page.evaluate(async (v) => {
+      const { renderHost, readHostView } = await __noacgImport('/src/audience/hostView.ts');
+      const { ensureJoinStyle } = await __noacgImport('/src/audience/joinSurface.ts');
+      ensureJoinStyle(document);
+      renderHost(document.getElementById('join')!, readHostView(v));
+    }, view);
+  const root = page.locator('#join');
 
-  // Two presses in one beat. This is the case that used to blank a slot: both handlers composed
-  // off the RENDERED pointers, so the second overwrote the first and a presenter's "now" went
-  // empty while they were reading it.
-  await now(0);
-  await next(1);
-  expect(await pointed(0, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
+  // Before the Host tab has set it up, the page says so rather than looking like a quiet show.
+  await draw({ name: 'Friday Night Live', setup: false, note: '', items: [] });
+  await expect(root).toContainText('The operator has not set up this page yet.');
+  await draw({ name: 'Friday Night Live', setup: true, note: '', items: [] });
+  await expect(root).toContainText('Nothing on air for you yet.');
 
-  // Moving "now" to another row leaves "next" alone - the two slots are independent, even though
-  // they travel to the server as one object.
-  await now(2);
-  expect(await pointed(0, 'now')).toBe(false);
-  expect(await pointed(2, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
-
-  // NOTHING AIRED. The pointers reach no rundown and no command log - a producer queues three
-  // questions the show never gets to, and that must not put anything in front of anyone.
-  const cues = await page.evaluate(async () => {
-    const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return (loadShows().find((s) => s.name === 'Autocue')?.cues ?? []).length;
+  await draw({
+    name: 'Friday Night Live',
+    setup: true,
+    note: 'Wrap up in two minutes',
+    items: [
+      { g: 'Q&A', kind: 'message', answer: null, fields: [{ label: 'Name', value: 'Mia' }, { label: 'Message', value: 'Who scores first?' }] },
+      {
+        g: 'Quiz',
+        kind: 'quiz',
+        answer: 'B',
+        fields: [
+          { label: 'Question', value: 'Capital of Finland?' },
+          { label: 'Answer A', value: 'Turku' },
+          { label: 'Answer B', value: 'Helsinki' },
+        ],
+      },
+    ],
   });
-  expect(cues).toBe(1); // just the one seeded when the graphic was pooled
-
-  // They belong to the PRODUCTION, not this component: a trip to Playout and back must not
-  // leave a presenter's tablet showing what the operator's screen says is empty. The trip is
-  // taken INSIDE the workspace's own tab - a fresh tab would bring a fresh in-memory provider
-  // and prove nothing about the pointers surviving.
-  await audience.getByTestId('tab-playout').click();
-  await expect(audience.getByTestId('production-verbs')).toBeVisible();
-  await audience.goBack();
-  await expect(audience.getByTestId('production-audience')).toBeVisible();
-  await expect.poll(() => pointed(2, 'now')).toBe(true);
-  expect(await pointed(1, 'next')).toBe(true);
-
-  // The same press clears the slot - an autocue you cannot empty is worse than none.
-  await now(2);
-  expect(await pointed(2, 'now')).toBe(false);
+  // The note is first and largest; the items follow in the server's order, newest first.
+  const blocks = root.locator('.nj-card');
+  await expect(blocks).toHaveCount(3);
+  await expect(blocks.nth(0)).toHaveAttribute('data-testid', 'host-note');
+  await expect(blocks.nth(0)).toContainText('Wrap up in two minutes');
+  await expect(blocks.nth(1)).toContainText('Message');
+  await expect(blocks.nth(1)).toContainText('Who scores first?');
+  await expect(blocks.nth(2)).toContainText('Capital of Finland?');
+  await expect(page.getByTestId('host-answer')).toHaveText('Answer: B · Helsinki');
+  const size = (sel: string) => page.locator(sel).first().evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
+  expect(await size('.nj-host-note .nj-prompt')).toBeGreaterThan(await size('[data-kind="message"] .nj-prompt'));
+  // Read-only: nothing on the host page takes input.
+  await expect(root.locator('button, input, textarea, form')).toHaveCount(0);
 });
 
 // ── PASTE AND SAFE STAGING (docs/work-specs/data-sources/spec.md C0; audience-flow AC-1, AC-2,
@@ -2244,12 +2244,11 @@ async function mount(page: Page, view: Record<string, unknown>, round: 'none' | 
       const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
       const state =
         round === 'none'
-          ? { open: false, mode: 'waiting', round: null, prompt: '', presenter: { current: null, next: null } }
+          ? { open: false, mode: 'waiting', round: null, prompt: '' }
           : {
               open: true,
               mode: round === 'open' ? 'question' : 'poll',
               prompt: round === 'open' ? 'What should we ask the panel?' : 'Who wins tonight?',
-              presenter: { current: null, next: null },
               round: {
                 id: 'r1', kind: round === 'open' ? 'open' : 'poll', question: '', revision: 1, openedAt: '', closedAt: null, correctOption: null,
                 options: round === 'open' ? [] : ['The home side', 'The visitors', 'A draw after extra time'],
@@ -2383,7 +2382,7 @@ test.describe('the phone page carries the production look (AC-6)', () => {
     await page.evaluate(() => {
       const w = window as unknown as { __view: { state: unknown }; __join: { refresh(): void } };
       w.__view.state = {
-        open: true, mode: 'question', prompt: 'What should we ask the panel?', presenter: { current: null, next: null },
+        open: true, mode: 'question', prompt: 'What should we ask the panel?',
         round: { id: 'r1', kind: 'open', question: '', options: [], revision: 1, openedAt: '', closedAt: null, correctOption: null },
       };
       w.__join.refresh();
