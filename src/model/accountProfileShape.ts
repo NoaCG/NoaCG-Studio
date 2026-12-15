@@ -102,8 +102,14 @@ export function favouritesOf(profile: AccountProfile | null): Favourite[] {
   return (profile?.favourites ?? []).filter((f) => !f.removed);
 }
 
+/** The newest time anything in this profile was set (ms since the epoch). */
+export function newestStamp(profile: AccountProfile): number {
+  const stamps = [profile.updatedAt, profile.modeAt, profile.defaultBrandAt, ...profile.favourites.map((f) => f.at)];
+  return Math.max(0, ...stamps.map((s) => (s ? Date.parse(s) || 0 : 0)));
+}
+
 /** The same content, ignoring the record's own stamp and id. */
-function sameContent(a: AccountProfile, b: AccountProfile): boolean {
+export function sameContent(a: AccountProfile, b: AccountProfile): boolean {
   const strip = ({ id: _id, updatedAt: _at, ...rest }: AccountProfile) => JSON.stringify(rest);
   return strip(a) === strip(b);
 }
