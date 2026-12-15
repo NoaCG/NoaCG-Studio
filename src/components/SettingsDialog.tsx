@@ -239,12 +239,17 @@ function ImprovementConsentSetting() {
 
   if (!consent) return error ? <p className="status-bad" data-testid="improve-error">{error}</p> : null;
 
+  // The box follows the click at once and the state line says so only once the server has the
+  // change; a refusal puts the box back.
   const change = async (allowed: boolean) => {
+    const before = consent;
     setBusy(true);
     setError(null);
+    setConsent({ ...before, allowed });
     try {
       setConsent(await setImprovementConsent(allowed));
     } catch (e) {
+      setConsent(before);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
@@ -270,7 +275,9 @@ function ImprovementConsentSetting() {
         </span>
       </label>
       <p className="dlg-hint" data-testid="improve-state">
-        {consent.allowed && consent.changedAt
+        {busy
+          ? 'Saving…'
+          : consent.allowed && consent.changedAt
           ? `On since ${new Date(consent.changedAt).toLocaleDateString()}. Turn it off to stop and remove what was kept.`
           : 'Off. Nothing is kept.'}
       </p>
