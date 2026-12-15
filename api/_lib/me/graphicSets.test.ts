@@ -821,3 +821,91 @@ test('a team production and a personal one of the same name are refused as ambig
   assert.match(await errorOf(left), /no longer one you can add to/);
   assert.equal(moved.store.productions.length, 1);
 });
+
+// THE BRIEF (#3436, AC-2 of docs/work-specs/consent-and-review/spec.md): kept as one review item only
+// for an account whose "Allow NoaCG to use my data to improve NoaCG" is on, only by the call that
+// made the delivery, and never part of what a resent request means. The memory store drops an item
+// as migration 0158's trigger does; that trigger is proven by the migration's own self-check.
+test('a brief is kept only with the setting on, never on a replay, and never changes what a resend means', async () => {
+  const w = await world();
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const send = (op: string, brief: unknown, records = threeRecords()) =>
+    sets.fetch(req('/api/me/graphic-sets', { op, body: { graphics: records, brief } }));
+  const ops = ['2d9e5f60-7182-4c93-8db4-c5d6e7f8091a', '3eaf6071-8293-4da4-9ec5-d6e7f8091a2b', '4fb07182-93a4-4eb5-8fd6-e7f8091a2b3c'];
+
+  // Off (the default): the graphics are saved, the brief is not, and the answer says so.
+  const off = await send(ops[0], 'A lower third for a school football match');
+  assert.equal(off.status, 201);
+  assert.equal(((await off.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.graphics.length, 3, 'the save itself is untouched');
+  assert.equal(w.store.reviewItems.length, 0);
+
+  // Turned on: a replay of the delivery made while it was off still gains no item.
+  w.store.consent.set(USER, true);
+  const replay = await send(ops[0], 'A lower third for a school football match');
+  assert.equal(replay.status, 200);
+  const replayed = (await replay.json()) as SetResponse;
+  assert.equal(replayed.replayed, true, 'a different brief is not a different payload');
+  assert.equal(replayed.brief, undefined, 'a replay says nothing about the brief: the first answer did');
+  assert.equal(w.store.reviewItems.length, 0, 'a graphic saved before the switch never appears');
+
+  // On: a new delivery keeps one item, shortened to one line, naming its graphics.
+  const on = await send(ops[1], `  A scorebug\n\nfor the   final, ${'x'.repeat(3000)}`);
+  assert.equal(on.status, 201);
+  const kept = (await on.json()) as SetResponse;
+  assert.equal(kept.brief, 'kept');
+  assert.equal(w.store.reviewItems.length, 1);
+  const [item] = w.store.reviewItems;
+  assert.equal(item.userId, USER);
+  assert.equal(item.operationId, ops[1]);
+  assert.deepEqual(item.documentIds, kept.graphics.map((g) => g.id));
+  assert.ok(item.brief.startsWith('A scorebug for the final, x'));
+  assert.equal(item.brief.length, 2000);
+  // Cut on whole characters: an emoji at the edge is kept whole or left out, never halved.
+  const emoji = await send('6bd293a4-b5c6-4ad7-8bf8-091a2b3c4d5e', `${'y'.repeat(1999)}😀😀`);
+  assert.equal(((await emoji.json()) as SetResponse).brief, 'kept');
+  assert.equal(w.store.reviewItems[1].brief, `${'y'.repeat(1999)}😀`);
+  w.store.reviewItems.pop();
+  // Resent with another brief: the first answer again, and still one item.
+  const again = await send(ops[1], 'something else');
+  assert.equal(again.status, 200);
+  assert.equal(((await again.json()) as SetResponse).brief, undefined, 'a lost answer resent never reads as "not kept"');
+  assert.equal(w.store.reviewItems.length, 1);
+
+  // No brief, or an empty one: nothing is said and nothing is kept.
+  const none = (await (await send(ops[2], '   ')).json()) as SetResponse;
+  assert.equal(none.brief, undefined);
+  assert.equal(w.store.reviewItems.length, 1);
+
+  // Turned off again: a brief sent anyway is dropped.
+  w.store.consent.set(USER, false);
+  const dropped = (await (await send('5ac18293-a4b5-4fc6-9ae7-f8091a2b3c4d', 'a ticker')).json()) as SetResponse;
+  assert.equal(dropped.brief, 'not kept');
+  assert.equal(w.store.reviewItems.length, 1);
+});
+
+test('a brief sent while the setting was off is not kept, even if it is turned on before the item is written', async () => {
+  const w = await world();
+  const deliver = w.store.deliverGraphicSet.bind(w.store);
+  w.store.deliverGraphicSet = async (set) => {
+    const done = await deliver(set);
+    w.store.consent.set(USER, true); // turned on while the delivery commits
+    return done;
+  };
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const res = await sets.fetch(req('/api/me/graphic-sets', { body: { graphics: threeRecords(), brief: 'a lower third' } }));
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.reviewItems.length, 0);
+});
+
+test('a failure keeping the brief never fails the save', async () => {
+  const w = await world();
+  w.store.consent.set(USER, true);
+  w.store.recordReviewItem = async () => { throw new Error('relation "public.agent_review_items" does not exist'); };
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const res = await sets.fetch(req('/api/me/graphic-sets', { body: { graphics: threeRecords(), brief: 'a lower third' } }));
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.graphics.length, 3);
+});

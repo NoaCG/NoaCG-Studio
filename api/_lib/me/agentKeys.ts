@@ -6,7 +6,8 @@
 //                                                                       account, deployment }
 //   GET                                          JWT or key     -> a session: { keys: [...] };
 //                                                                  an agent key: { key: {...its own row},
-//                                                                                  account, deployment }
+//                                                                                  account, deployment,
+//                                                                                  improve }
 //   DELETE ?id=<uuid>                            JWT            -> { revoked: true }
 //   DELETE (no id)                               an agent key   -> revokes ITSELF (noacg logout)
 //
@@ -31,6 +32,10 @@
 // consent page showed and every delivery receipt carries (deliveries.ts), so the key, the consent
 // and the saves visibly name one account. It is the key owner's own identity, not access to
 // anything in the account.
+//
+// IMPROVE (#3436). A key describing itself also answers `improve`: whether the account allows NoaCG
+// to use its data to improve NoaCG (migration 0157). The agent skill sends a brief with a save only
+// when it is true; the set door drops a brief from an account with it off all the same.
 //
 // The handler is a FACTORY over the store interface so every decision here runs under
 // `node --test` with no network (agentKeys.test.ts). The default export binds the Supabase
@@ -174,7 +179,8 @@ export function createAgentKeysHandler(deps: AgentKeysDeps = {}): { fetch(req: R
     if (principal.kind === 'agent-key' && principal.keyId) {
       const row = await store.keyById(principal.keyId);
       if (!row) return apiError('unauthorized', 'This key is no longer valid.', 401);
-      return json({ key: keyView(row), account: await accountFor(store, row.userId), deployment: new URL(req.url).origin });
+      const [account, improve] = await Promise.all([accountFor(store, row.userId), store.improvementConsentOn(row.userId).catch(() => false)]);
+      return json({ key: keyView(row), account, deployment: new URL(req.url).origin, improve });
     }
     if (principal.kind !== 'session' || !principal.userId) {
       return apiError('unauthorized', 'Sign in to see your agent keys.', 401);
