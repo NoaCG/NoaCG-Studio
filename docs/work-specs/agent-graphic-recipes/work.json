@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "eb474ed575ff8db4d20ac474402b0bdba35e91096fcb38940c4c560af5358b82",
+  "specSha256": "f5ff03ae236287dbe1507a796b4a7e1b6b85f51ee5fec21c92c7c69cba8fbc1f",
   "authority": {
-    "status": "draft",
-    "source": "issue #3434's Direction (owner decisions O1 to O3); the spec's D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+    "status": "agreed",
+    "source": "Owner on issue #3434, 2026-12-14: \"spec approved with its own recommendations. Recipes may ship before #3436, gated by the bench round and the owner's verdict. Safe optional extras are built in and named. No promotion to the type in this work. Build phase by phase, each phase landed and verified.\""
   },
   "review": null
 }

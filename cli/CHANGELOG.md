@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- The graphic skill now has recipes: short notes on what an operator needs from one kind of
+  graphic, read only when the agent makes that kind. The first is the timer. A timer made from a
+  short prompt now gets Start, Pause, Resume and Reset buttons and an Ends at field: type 19:30
+  and it counts to that time, with no minutes worked out by hand. `noacg docs recipe <id>` prints
+  a recipe, and the MCP tool's `docs` gives the same text for the topic `recipe <id>`. Nothing to
+  do.
 - The graphic skill no longer starts `noacg preview` for everyone. A user who just wants the
   graphic gets it with one line at the end offering the preview; a user who asks to watch ("show
   me as you build"), in the request or later, gets it started as soon as the folder exists, and
