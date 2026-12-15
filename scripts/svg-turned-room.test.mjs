@@ -2,11 +2,12 @@
 // needs: browser
 // guards: src/templates/importedDesign/runtime/svgFit.js, src/templates/importedDesign/svg.ts
 //
-// A TURNED LINE'S ROOM DOWNWARD IS READ IN ITS OWN FRAME (#1144).
+// A TURNED LINE'S ROOM IS READ IN ITS OWN FRAME (#1144, #3598).
 //
 // A strip label reading bottom to top wraps ACROSS the strip, so its room is the strip's width
 // less the margins the designer drew, never the strip's length. And only what is RENDERED bounds
-// that room: a shape in <defs> answers getBBox like any other, and must not collapse it.
+// that room: a shape in <defs> answers getBBox like any other, and must not collapse it. Its
+// length runs ALONG the strip, so a start-anchored label fills the strip before it wraps.
 //
 //   node --test scripts/svg-turned-room.test.mjs
 import test from 'node:test';
@@ -35,26 +36,28 @@ assert.equal(/__[A-Z][A-Z0-9_]*__/.exec(FIT), null, 'every runtime token is fill
 // The strip is 120 wide and 1000 long; the label is turned a quarter turn, so its own "down" is the
 // screen's right. Drawn against the strip's left edge, it keeps that small margin mirrored on its
 // right, so the ceiling, not the centring, decides its room.
-const page = (defs) => `<!doctype html><html><head><style>
+const page = (defs, extra = '', strip = true) => `<!doctype html><html><head><style>
   body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1000px;height:1000px}
 </style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" font-family="sans-serif" fill="#fff">
   ${defs ? '<defs><rect id="ghost" x="90" y="600" width="20" height="150"/></defs>' : ''}
-  <rect id="strip" x="0" y="0" width="120" height="1000" fill="#123"/>
+  ${strip === true ? '<rect id="strip" x="0" y="0" width="120" height="1000" fill="#123"/>' : strip || ''}
   <text id="f1" transform="matrix(0 -1 1 0 30 800)" font-size="30">RESULTS LIVE</text>
+  ${extra}
 </svg></div></div></body></html>`;
 
 const browser = await chromium.launch();
 test.after(() => browser.close());
 
-async function roomOf(defs) {
+async function roomOf(defs, extra, strip) {
   const p = await browser.newPage({ viewport: { width: 1000, height: 1000 } });
-  await p.setContent(page(defs));
+  await p.setContent(page(defs, extra, strip));
   await p.addScriptTag({ content: FIT });
   const out = await p.evaluate(() => {
     const el = document.getElementById('f1');
     window.svgRestAndMeasure();
-    return { turned: window.svgTurned(el), height: window.svgFitRoom.f1.height, own: el.getBBox().height };
+    const room = window.svgFitRoom.f1;
+    return { turned: window.svgTurned(el), height: room.height, width: room.width, penned: room.penned, own: el.getBBox().height, y: el.getBBox().y, drawn: el.getBBox().width };
   });
   await p.close();
   return out;
@@ -69,4 +72,34 @@ test('a quarter-turned line wraps across its strip, never along it', async () =>
 
 test('a shape in <defs> lying where the wrap would go takes none of the room', async () => {
   assert.equal((await roomOf(true)).height, (await roomOf(false)).height);
+});
+
+// Drawn 200 units in from the strip's bottom end, with 800 to run to its top: the margin is kept
+// mirrored at the top, so the label's room is the 600 between them, measured along the strip.
+test('a start-anchored turned line fills the strip\'s length before it wraps', async () => {
+  const r = await roomOf(false);
+  assert.ok(r.drawn < 300, `the drawn label (${r.drawn}) is far shorter than the strip`);
+  assert.ok(Math.abs(r.width - 600) < 2, `room ${r.width} runs along the strip, less its mirrored margin`);
+  assert.equal(r.penned, false);
+});
+
+// A mark drawn on the strip, on the label's rows, ahead of it: it pens the label half its type short.
+test('what is drawn ahead of a turned line on its rows bounds its length', async () => {
+  const r = await roomOf(false, '<rect x="20" y="300" width="60" height="40" fill="#f60"/>');
+  assert.equal(r.penned, true);
+  assert.ok(Math.abs(r.width - (800 - 340 - 15)) < 2, `room ${r.width} stops half its type before the mark`);
+});
+
+// With nothing under it, a line wraps only into what is drawn round it - here nothing but itself -
+// measured across its own rows, never down the screen along its length.
+test('a turned line on nothing wraps across what is drawn round it, not along itself', async () => {
+  const r = await roomOf(false, '', false);
+  assert.equal(r.turned, true);
+  assert.ok(Math.abs(r.height - r.own) < 1, `room ${r.height} is the line's own height (${r.own}), not its length (${r.drawn})`);
+});
+
+// A strip running 400 units off the top of the artboard: the label stops at the frame, 800 along.
+test('a turned line on a strip that bleeds off the artboard stops at the frame', async () => {
+  const r = await roomOf(false, '', '<rect id="strip" x="0" y="-400" width="120" height="1400" fill="#123"/>');
+  assert.ok(Math.abs(r.width - 800) < 2, `room ${r.width} ends at the frame, not on the strip past it`);
 });
