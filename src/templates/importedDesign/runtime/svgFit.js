@@ -660,14 +660,23 @@ function svgFitNodeOf(o, nodes) {
  *  shares the gap: each may come half way, so two long values never meet. */
 function svgUnboxedBound(el, box, ext, dir, nodes) {
   var bound = svgFitNeighbour(el, ext, dir);
-  var edge = bound.edge;
-  var near = bound.near;
+  return svgSharedBound(el, bound.edge, bound.near, ext, dir, dir > 0 ? box.right : box.left, nodes, false);
+}
+
+/** The bound a line with no panel stops at on one side, from the nearest thing `near` at `edge`
+ *  inside `ext`: penned short of `ext`'s own edge, and half way from `from` (the line's own edge
+ *  on that side) where `near` is part of a bound line growing towards it. `sameWay` asks that line
+ *  to run the same way first, which only a turned line has to (svgTurnedBound). */
+function svgSharedBound(el, edge, near, ext, dir, from, nodes, sameWay) {
   var penned = dir > 0 ? edge < ext.right - 0.5 : edge > ext.left + 0.5;
   var other = near ? svgFitNodeOf(near, nodes) : null;
   if (other && other !== el) {
+    var mine = sameWay ? svgTurnedDir(el) : null;
+    var theirs = sameWay ? svgTurnedDir(other) : null;
+    var same = !sameWay || (mine && theirs && mine.x * theirs.x + mine.y * theirs.y > 0.99);
     var w = svgAnchorWord(other);
     var towards = dir > 0 ? (w === 'end' || w === 'middle') : (w === 'start' || w === 'middle');
-    if (towards) edge = ((dir > 0 ? box.right : box.left) + edge) / 2;
+    if (same && towards) edge = (from + edge) / 2;
   }
   return { edge: edge, penned: penned };
 }
@@ -1282,12 +1291,11 @@ function svgTurnedDir(el) {
 
 /** How far a TURNED line may run from x, its own anchor, along its own length before it leaves
  *  the frame (svgTurnedExit): forwards for a start line, backwards for an end one, twice the nearer
- *  of the two for a centred one. Null where a matrix is unavailable. */
-function svgTurnedMost(el, x, anchorWord) {
+ *  of the two for a centred one, inside `fr` (svgFrameOf). Null where a matrix is unavailable. */
+function svgTurnedMost(el, fr, x, anchorWord) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
   var own = el.getBBox ? el.getBBox() : null;
   if (!m || !own) return null;
-  var fr = svgFrameOf(el);
   // Backwards is forwards along the reversed length: the same points, the direction negated.
   var back = { a: -m.a, b: -m.b, c: m.c, d: m.d, e: m.e, f: m.f };
   var ahead = svgTurnedExit(fr, x, own.y, own.y + own.height, m);
@@ -1343,16 +1351,7 @@ function svgTurnedBound(el, own, ext, dir, nodes) {
     if (dir > 0 ? r.left < own.x + own.width - 1 : r.right > own.x + 1) continue;   // not on that side
     if (dir > 0 ? r.left < edge : r.right > edge) { edge = dir > 0 ? r.left : r.right; near = o; }
   }
-  var penned = dir > 0 ? edge < ext.right - 0.5 : edge > ext.left + 0.5;
-  var other = near ? svgFitNodeOf(near, nodes) : null;
-  var mine = svgTurnedDir(el);
-  var theirs = other && other !== el ? svgTurnedDir(other) : null;
-  if (mine && theirs && mine.x * theirs.x + mine.y * theirs.y > 0.99) {
-    var w = svgAnchorWord(other);
-    var towards = dir > 0 ? (w === 'end' || w === 'middle') : (w === 'start' || w === 'middle');
-    if (towards) edge = ((dir > 0 ? own.x + own.width : own.x) + edge) / 2;
-  }
-  return { edge: edge, penned: penned };
+  return svgSharedBound(el, edge, near, ext, dir, dir > 0 ? own.x + own.width : own.x, nodes, true);
 }
 
 /** A CAP: panel FURNITURE rather than a neighbour - a narrow shape drawn hugging the panel's
@@ -1730,7 +1729,7 @@ function measureSvgRoom() {
         var ob = el.getBBox();
         var lx = aw === 'middle' ? ob.x + ob.width / 2 : (aw === 'end' ? ob.x + ob.width : ob.x);
         if (!room.anchorWord && align && align.anchor != null) lx = align.anchor;
-        most = svgTurnedMost(el, lx, aw);
+        most = svgTurnedMost(el, fr, lx, aw);
         if (most != null && most < room.width) room.width = Math.max(svgFitWidths[el.id], most);
       } else {
         // Where the line grows FROM: the anchor the snap puts it on, where there is one, else its
@@ -2050,8 +2049,9 @@ function svgRecentre(el, room) {
   var align = room && room.align;
   if (!align || align.v !== 'middle' || align.boxCy == null || !el.getBBox) return;
   // Nor one held under another line of its stack: its wrapped block grows downward (svgRise).
-  if (room.held && el.querySelectorAll('tspan[data-noacg-line]').length > 1) return;
-  var first = el.querySelector('tspan[data-noacg-line]');
+  var marked = el.querySelectorAll('tspan[data-noacg-line]');
+  if (room.held && marked.length > 1) return;
+  var first = marked[0];
   if (!first) return;
   var bb = el.getBBox();
   var off = align.boxCy - (bb.y + bb.height / 2);
