@@ -1,4 +1,4 @@
-// guards: src/control/sourceMapping.ts, src/control/selectionAir.ts, src/model/productionData.ts, src/model/rundownHistory.ts, src/control/takeBlockers.ts, src/control/cueAuto.ts
+// guards: src/model/shows.ts, src/control/sourceMapping.ts, src/control/selectionAir.ts, src/model/productionData.ts, src/model/rundownHistory.ts, src/control/takeBlockers.ts, src/control/cueAuto.ts
 //
 // KEYED SELECTORS, THE COHERENT RESOLVER AND THE AIRED INSTANCE (docs/work-specs/
 // playout-election-package/spec.md, phase E7.1; AC-2, AC-3 as far as the gate and the resolver
@@ -2072,6 +2072,122 @@ describe('the selection writer (E7.2a)', () => {
     assert.equal(data.pickedLabel('Opening guest', people, leo), 'Opening guest', 'the operator\'s own');
     assert.equal(data.pickedLabel('Aino Example - hold for VT', people, leo), 'Aino Example - hold for VT', 'a note on a name is the operator\'s too');
     assert.equal(data.pickedLabel('Sara Example', people, leo), 'Sara Example', 'a person the recipe does not list');
+  });
+
+  test('picking the cue\'s own person back gives it back its own label (#3613)', () => {
+    const leo = { label: 'Leo Virta', key: ['02', 102] };
+    const emma = { label: 'Emma Salo', key: ['05', 109] };
+    const aino = { label: 'Aino Example', key: ['01', 101] };
+    const people = [leo, emma, aino];
+    const sel = (p) => ({ v: 1, recipe: 'cands', key: [...p.key] });
+    const rename = (p) => (current) => data.pickedLabel(current, people, data.personText(p));
+    // One pick through the writer's rule, as model/shows.ts `setCueSelection` applies it.
+    const pick = (cue, p, renames = true) => {
+      const next = data.labelAfterPick(cue, sel(p), renames ? rename(p) : undefined);
+      const rest = { ...cue };
+      if (next.ownLabel !== undefined) delete rest.ownLabel;
+      return { ...rest, selection: sel(p), label: next.label, ...(next.ownLabel ? { ownLabel: next.ownLabel } : {}) };
+    };
+    const start = { label: 'Leo Virta, Uusimaa', selection: sel(leo) };
+
+    // The issue's three steps.
+    const onEmma = pick(start, emma);
+    assert.equal(onEmma.label, 'Emma Salo · 05 109', 'a pick still renames the cue');
+    assert.deepEqual(onEmma.ownLabel, { v: 1, label: 'Leo Virta, Uusimaa', selection: sel(leo) });
+    const back = pick(onEmma, leo);
+    assert.equal(back.label, 'Leo Virta, Uusimaa');
+    assert.equal(back.ownLabel, undefined, 'nothing kept once it is back');
+
+    // A third person in between, and a person the live data no longer lists (no rename given).
+    assert.equal(pick(pick(onEmma, aino), leo).label, 'Leo Virta, Uusimaa');
+    assert.equal(pick(onEmma, leo, false).label, 'Leo Virta, Uusimaa');
+    // A pick of someone the live data does not list keeps the label, and it stays Leo's: picking
+    // Emma and then that person again never brings Leo's name back for them.
+    const stranger = { label: 'Sara Example', key: ['09', 1] };
+    const onStranger = pick(start, stranger, false);
+    assert.equal(onStranger.label, 'Leo Virta, Uusimaa');
+    assert.deepEqual(onStranger.ownLabel?.selection, sel(leo));
+    assert.equal(pick(pick(onStranger, emma), stranger, false).label, 'Emma Salo · 05 109');
+    assert.equal(pick(pick(onStranger, emma), leo).label, 'Leo Virta, Uusimaa');
+    // A pack's file may store the selection in another key order: still the same person.
+    const packed = { label: 'Leo Virta, Uusimaa', selection: { key: ['02', 102], recipe: 'cands', v: 1 } };
+    assert.equal(pick(pick(packed, emma), leo).label, 'Leo Virta, Uusimaa');
+
+    // A label never hand-written behaves as before and keeps nothing.
+    const menu = pick({ label: 'Leo Virta · 02 102', selection: sel(leo) }, emma);
+    assert.equal(menu.ownLabel, undefined);
+    assert.equal(pick(menu, leo).label, 'Leo Virta · 02 102');
+    // The operator's own label is kept by every pick, as #1726 did.
+    assert.equal(pick({ label: 'Opening guest', selection: sel(leo) }, emma).label, 'Opening guest');
+    // A first pick of the person a label already names keeps the label.
+    assert.equal(pick({ label: 'Leo Virta, Uusimaa' }, leo).label, 'Leo Virta, Uusimaa');
+    // A hand-written label in the menu's form with more in it is still kept.
+    assert.equal(pick(pick({ label: 'Leo Virta, Uusimaa · 02 102', selection: sel(leo) }, emma), leo).label, 'Leo Virta, Uusimaa · 02 102');
+    // Two people of one name in two districts: the other one renames the cue (#1726).
+    const twin = { label: 'Leo Virta', key: ['05', 201] };
+    const both = [leo, twin, emma];
+    assert.equal(data.labelAfterPick(start, sel(twin), (c) => data.pickedLabel(c, both, data.personText(twin))).label, 'Leo Virta · 05 201');
+    // A kept label of a later shape is never restored, and never removed or replaced.
+    const later = { v: 2, label: 'x', selection: { v: 2 } };
+    const onLater = pick(pick({ ...start, ownLabel: later }, emma), leo);
+    assert.equal(onLater.label, 'Leo Virta · 02 102');
+    assert.deepEqual(onLater.ownLabel, later);
+  });
+
+  test('the kept label is saved with the cue, survives a reload, and a typed label drops it (#3613)', async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { fileURLToPath, pathToFileURL } = await import('node:url');
+    const { rolldown } = await import('rolldown');
+    const { rawSuffix } = await import('./rolldown-raw.mjs');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const dir = mkdtempSync(path.join(tmpdir(), 'own-label-'));
+    const stored = new Map();
+    const previous = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => stored.get(k) ?? null,
+      setItem: (k, v) => stored.set(k, String(v)),
+      removeItem: (k) => stored.delete(k),
+      key: (i) => [...stored.keys()][i] ?? null,
+      get length() {
+        return stored.size;
+      },
+    };
+    try {
+      const bundle = await rolldown({ input: path.join(root, 'src/model/shows.ts'), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+      const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+      await bundle.close();
+      const file = path.join(dir, 'shows.mjs');
+      writeFileSync(file, output[0].code);
+      const shows = await import(pathToFileURL(file).href);
+      const template = { name: 'Card', type: 'blank', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: '', js: '', fields: [], settings: {}, assets: [], layers: [], };
+      const show = shows.createShowNamed('Election');
+      shows.addGraphicToShow(show.id, template);
+      const read = () => shows.loadShows().find((s) => s.id === show.id).cues[0];
+      const id = read().id;
+      const people = [{ label: 'Leo Virta', key: ['02', 102] }, { label: 'Emma Salo', key: ['05', 109] }];
+      const pick = (p) => shows.setCueSelection(show.id, id, { v: 1, recipe: 'cands', key: p.key }, () => null, undefined, (c) => data.pickedLabel(c, people, data.personText(p)));
+      assert.equal(shows.updateShowCueChecked(show.id, id, { label: 'Leo Virta, Uusimaa' }).error, null);
+      assert.equal(pick(people[0]).error, null);
+      assert.equal(read().label, 'Leo Virta, Uusimaa', 'the first pick keeps a label naming its person');
+      assert.equal(pick(people[1]).error, null);
+      assert.equal(read().label, 'Emma Salo · 05 109');
+      assert.equal(read().ownLabel.label, 'Leo Virta, Uusimaa', 'kept in the saved record');
+      assert.equal(pick(people[0]).error, null);
+      assert.equal(read().label, 'Leo Virta, Uusimaa');
+      assert.equal(read().ownLabel, undefined);
+
+      // A label typed after the pick drops the kept one: picking Leo back renames it as before.
+      pick(people[1]);
+      assert.equal(shows.updateShowCueChecked(show.id, id, { label: 'Emma Salo, Helsinki' }).error, null);
+      assert.equal(read().ownLabel, undefined);
+      pick(people[0]);
+      assert.equal(read().label, 'Leo Virta · 02 102', 'the typed name named Emma, so the pick renames it as before');
+    } finally {
+      globalThis.localStorage = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   describe('the doors let the writer change one cue, to its bytes, and nothing else', () => {
