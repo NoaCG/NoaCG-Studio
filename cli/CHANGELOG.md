@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- The graphic skill is stricter about calling a graphic ready. A graphic is now handed in as not
+  ready when a required logo is missing (a made-up stand-in counts as missing), a fixed label
+  shows twice, or any state the agent looked at would be wrong on air, even when it validates.
+  Fixed wording such as a poll's heading or a table's column headers is set once per show in the
+  Data panel instead of being an operator input, and the agent now checks the whole frame at a
+  small size: logos recognisable, figures readable, a ticker's longest story on screen long
+  enough to read. Nothing to do.
+
 - The graphic skill now asks every graphic to get the basics right before it is handed in. A
   design review of agent-made graphics found them failing on basics rather than taste: graphics
   not handed in, type too small for the screen they air on, long names pushing scores and clocks

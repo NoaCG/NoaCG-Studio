@@ -354,23 +354,31 @@ whether that person can keep up, and `noacg inspect` shows you the result.
 
 NoaCG sets no look, but every graphic gets these basics right before you hand it in:
 
-- **Complete, or not ready.** Every field the brief needs holds a realistic value, each live action
-  it names is pressed and its on-air state seen (step 4), and the user's real logo or asset is
-  in place. When an action, a field or an asset does not work, report the graphic as not ready
-  (`NOT READY: <why>` on a hand-in), never as done.
+- **Ready is binding.** Every field the brief needs holds a realistic value, each live action it
+  names is pressed and its on-air state seen (step 4), and the user's real logo or asset is in
+  place. Report the graphic as not ready (`NOT READY: <why>` on a hand-in), never as done, when a
+  required asset is missing, an action or field fails, a fixed label repeats, or any state you
+  looked at would be wrong on air. A stand-in logo you made counts as missing, unless the user
+  supplied none and the hand-in's first line says so. A clean validate never overrides this.
 - **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
   picture it may cover and how far away it is read (a phone, a hall screen, a corner bug). Size the
   primary type for that distance, not for the validator's floor, and back text with a surface
-  opaque enough to hold over bright, busy footage.
+  opaque enough to hold over bright, busy footage. Then judge the whole frame at reduced size, as
+  the viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's
+  longest story stays on screen long enough to read.
 - **Shape by job.** A quote, a poll, a scoreboard, a ticker and a holding screen each get the layout
   their job needs. Do not reuse one compact dark box with a small spaced label for every kind.
 - **Fixed slots.** Scores, clocks, times and percentages sit in fixed-width slots with tabular
   figures, so no name length can move or duplicate them.
-- **Long values, field by field.** Names and titles get two lines where there is room, teams a
-  short form where space is tight, a ticker a track that gives every word time. Shoot a very long
-  and an accented value with `--data` before hand-in.
-- **A label appears once.** Fixed labels (WINNER, BREAKING NEWS, UP NEXT, table headers) never
-  repeat or stack when the values grow.
+- **Fixed wording is not operator content.** Labels, headings and column headers (QUICK POLL,
+  LATEST, THANKS TO OUR SPONSORS, P W D L PTS) are set once per show in the Data panel, like a
+  breaking strap's label (a set-once word source, above), never an operator input. Each appears
+  exactly once in every frame, the long-value shots included.
+- **Long values, field by field.** Only content that changes gets the long-value test. Names and
+  titles get two lines where there is room, teams a short form where space is tight, a ticker a
+  track that gives every word time. Shoot a very long and an accented value with `--data` before
+  hand-in. The long shots repeat whole words to reach length, so a ragged ending there is test
+  input, not clipping.
 
 ## What is fixed and what is yours
 

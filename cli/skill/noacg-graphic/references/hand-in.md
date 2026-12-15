@@ -25,4 +25,5 @@ container, a bench). The host names the folders; this file says how. Never run `
 4. `noacg record <graphic> --out <record.json> --review <coverage folder>/review.json`. It refuses
    while a frame has no verdict or an open one, or when the graphic changed after its coverage,
    and says which. Nothing is handed in until it passes; the last record is what the host takes.
-5. End with one line: `DELIVERED`, or `NOT READY: <why>`.
+5. End with one line: `DELIVERED`, or `NOT READY: <why>`. A passing record is not ready by itself:
+   "Ready is binding" in the skill decides.
