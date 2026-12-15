@@ -115,13 +115,22 @@ export async function regenerateInPlace(
 }
 
 /** What `validate --rundown` says of the rundown, and its part of the --json result. `alongside`
- *  is the graphic validated with it, whose default row a folder or pin may name. */
+ *  is the graphic validated with it, whose default row a folder or pin may name. A name only the
+ *  graphics saved with it can settle is UNRESOLVED, not a failure: save and pack refuse it by name
+ *  if no such graphic comes with it. */
 function rundownVerdict(rundown: RundownInput, alongside: readonly string[] = []): { line: string; result: Record<string, unknown> } {
-  const problem = rundownProblem(rundown, alongside);
+  const { problem, unresolved } = rundownProblem(rundown, alongside);
   const counts = { cues: rundown.cues.length, folders: rundown.folders?.length ?? 0, pins: rundown.pins?.length ?? 0 };
-  return problem
-    ? { line: `Rundown: FAIL - ${problem}`, result: { ok: false, ...counts, error: problem } }
-    : { line: `Rundown: OK - ${counts.cues} cue(s), ${counts.folders} folder(s), ${counts.pins} pin(s); every folder and pin names one cue or folder.`, result: { ok: true, ...counts } };
+  if (problem) return { line: `Rundown: FAIL - ${problem}`, result: { ok: false, ...counts, error: problem } };
+  const summary = `${counts.cues} cue(s), ${counts.folders} folder(s), ${counts.pins} pin(s)`;
+  if (unresolved.length) {
+    const names = unresolved.map((u) => `"${u}"`).join(', ');
+    return {
+      line: `Rundown: UNRESOLVED - ${summary}. No cue is labelled ${names}: that holds only if a graphic of that name is saved or packed with it and the rundown never names it; save and pack refuse it otherwise.`,
+      result: { ok: true, ...counts, unresolved },
+    };
+  }
+  return { line: `Rundown: OK - ${summary}; every folder and pin names one cue or folder.`, result: { ok: true, ...counts } };
 }
 
 export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {

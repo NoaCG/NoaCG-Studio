@@ -2396,9 +2396,17 @@ test('validate --rundown says whether every folder and pin finds one cue, and in
   assert.match(good.inspect.stdout, /Breaks - All together: Sponsor, Halftime/);
   assert.match(good.inspect.stdout, /Pins \(3\)\n {2}1\. cue "Sponsor"\n {2}2\. folder "Breaks"\n {2}3\. cue "Halftime"/);
 
+  // A name no row has is settled only by the graphics saved with it (a default row), so validate
+  // alone calls it unresolved, naming it, and save and pack refuse it if no such graphic comes.
   const missing = await run(['validate', '--rundown', await file('missing.json', withPin({ cue: 'Weather' })), '--json']);
-  assert.equal(missing.code, 1);
-  assert.equal(JSON.parse(missing.stdout).rundown.error, 'A pin names the cue "Weather", and no cue is labelled that.');
+  assert.equal(missing.code, 0);
+  assert.deepEqual(JSON.parse(missing.stdout).rundown.unresolved, ['Weather']);
+  assert.match((await run(['validate', '--rundown', await file('missing2.json', withPin({ cue: 'Weather' }))])).stdout, /Rundown: UNRESOLVED - .*No cue is labelled "Weather"/);
+  // A pin on a folder that is not there, or on a graphic the rundown names (it has no default row), fails.
+  const noFolder = await run(['validate', '--rundown', await file('nofolder.json', withPin({ folder: 'Weather' })), '--json']);
+  assert.equal(noFolder.code, 1);
+  assert.equal(JSON.parse(noFolder.stdout).rundown.error, 'A pin names the folder "Weather", and no folder is named that.');
+  assert.equal((await run(['validate', '--rundown', await file('n2.json', withPin({ cue: 'N2' }))])).code, 1);
   const shared = await run(['validate', '--rundown', await file('shared.json', SHARED)]);
   assert.equal(shared.code, 1);
   assert.match(shared.stdout, /row 1 \(N0\) and row 2 \(N1\)/);
@@ -2409,10 +2417,10 @@ test('validate --rundown says whether every folder and pin finds one cue, and in
 test('validate --rundown beside a package counts that graphic\'s default row', async () => {
   const { rundownProblem } = await import('../dist/rundown.js');
   // A pin on a graphic the rundown never names is its default row, labelled with its name.
-  assert.equal(rundownProblem({ ...withPin({ cue: 'Clock' }) }, ['Clock']), null);
-  assert.equal(rundownProblem({ ...withPin({ cue: 'Clock' }) }), 'A pin names the cue "Clock", and no cue is labelled that.');
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' }), ['Clock']), { problem: null, unresolved: [] });
+  assert.deepEqual(rundownProblem(withPin({ cue: 'Clock' })), { problem: null, unresolved: ['Clock'] });
   // A graphic the rundown names has no default row, so its name is no label.
-  assert.match(rundownProblem({ ...withPin({ cue: 'N2' }) }, ['N2']), /no cue is labelled that/);
+  assert.match(rundownProblem(withPin({ cue: 'N2' }), ['N2']).problem, /no cue is labelled that/);
 });
 
 async function validateAndInspect(rundown) {
