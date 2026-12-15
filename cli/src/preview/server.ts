@@ -23,7 +23,7 @@ import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
-import { controlOf, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
+import { controlOf, type Placement, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -608,8 +608,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   /** One value the page may change: a `:root` variable, the motion speed, or one axis of the
    *  root's position. Named by the page; where it sits is read from the file on every write. */
   type Target = { kind: 'var'; name: string } | { kind: 'speed' } | { kind: 'place'; axis: 'x' | 'y' };
-  /** Changes Undo can step back through, oldest first. */
-  const history: Array<{ target: Target; from: string; to: string }> = [];
+  /** Changes Undo can step back through, oldest first: what the file must still hold (`check`,
+   *  as `current` reads it) and the value that puts the change back (`back`). */
+  const history: Array<{ target: Target; check: string; back: string }> = [];
   const edited = async () => tunedSinceCheck || (await editedSinceCheck(pkg));
   /** A source this server may rewrite: in the package, and UTF-8. A file in another encoding
    *  would come back changed in every byte that is not ASCII, so it gets no controls at all. */
@@ -642,43 +643,49 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       undo: history.length,
     };
   };
-  /** What a target holds in the file now, as text, or null when it has no control. */
+  /** What a target holds in the file now, as text, or null when it has no control. A position is
+   *  its whole declaration, so one re-anchored since (left to right, edge to centre) differs. */
   const current = async (target: Target): Promise<string | null> => {
     const state = await tuneState();
     if (target.kind === 'speed') return state.speed ? String(state.speed.value) : null;
     if (target.kind === 'place') {
       const p = state.place.find((q) => q.axis === target.axis);
-      return p ? String(p.value) : null;
+      return p ? `${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null;
     }
     return state.vars.find((v) => v.name === target.name)?.value ?? null;
   };
   /** Replace one value in one file. The watcher is told to look away for the length of the write. */
-  const put = async (target: Target, value: string): Promise<{ ok: true; name: string; from: string; to: string } | { ok: false; error: string }> => {
+  /** `from` and `to` are as the file writes them; for a position, the declaration's whole value
+   *  (`120px`, `calc(50% + 40px)`), so an offset from the centre never reads as an inset. */
+  const put = async (target: Target, value: string): Promise<{ ok: true; name: string; from: string; to: string; check: string; back: string } | { ok: false; error: string }> => {
     // By the target, not the name: a stylesheet may well declare a `--speed` of its own.
     const rel = target.kind === 'speed' ? SCRIPT : STYLE;
     const found = await source(rel);
     if (!found) return { ok: false, error: `This package has no ${rel}.` };
     let text: string;
-    let done: { ok: true; name: string; from: string; to: string };
+    let done: { ok: true; name: string; from: string; to: string; check: string; back: string };
     if (target.kind === 'speed') {
       const next = writeSpeed(found.text, Number(value));
       if (!next) return { ok: false, error: 'Not a speed this graphic can take.' };
       text = next.js;
-      done = { ok: true, name: 'speed', from: String(next.from), to: String(readSpeed(text)) };
+      const to = String(readSpeed(text));
+      done = { ok: true, name: 'speed', from: String(next.from), to, check: to, back: String(next.from) };
     } else if (target.kind === 'place') {
       const script = await source(SCRIPT);
       const { selector, places } = placement(found.text, script?.text);
       const next = selector ? writePlacement(found.text, selector, frame(), target.axis, Number(value)) : null;
       if (!selector || !next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
       text = next.css;
-      const prop = places.find((p) => p.axis === target.axis)?.prop ?? target.axis;
+      const was = places.find((p) => p.axis === target.axis);
       const now = placement(text, script?.text).places.find((p) => p.axis === target.axis);
-      done = { ok: true, name: prop, from: String(next.from), to: String(now?.value) };
+      if (!was || !now) return { ok: false, error: 'This graphic has no position control on that axis.' };
+      const at = (p: Placement) => `${p.prefix}${p.value}${p.suffix}`;
+      done = { ok: true, name: now.prop, from: at(was), to: at(now), check: `${now.prop}: ${at(now)}`, back: String(was.value) };
     } else {
       const next = writeRootVar(found.text, target.name, value);
       if (!next) return { ok: false, error: `--${target.name} is not declared in :root, or "${value}" is not a value of its kind.` };
       text = next.css;
-      done = { ok: true, name: target.name, from: next.from, to: value.trim() };
+      done = { ok: true, name: target.name, from: next.from, to: value.trim(), check: value.trim(), back: next.from };
     }
     if (text === found.text) return done;
     writing.add(rel);
@@ -695,6 +702,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     say({ graphic: false, panel: false, edited: true, page: false, tuned: true });
     return done;
   };
+  /** What a page is told of a write: without the undo bookkeeping. */
+  const answer = ({ ok, name, from, to }: { ok: true; name: string; from: string; to: string }) => ({ ok, name, from, to });
   /** What a page asked to change, or null. It names one kind of value, never two at once. */
   const targetOf = (body: Record<string, unknown>): { target: Target; value: string } | null => {
     if (['speed', 'axis', 'name'].filter((key) => key in body).length !== 1) return null;
@@ -707,20 +716,22 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     const asked = targetOf(body);
     if (!asked) return { ok: false as const, error: 'Expected { name, value }, { speed } or { axis, value }.' };
     const done = await put(asked.target, asked.value);
-    if (done.ok && done.from !== done.to) history.push({ target: asked.target, from: done.from, to: done.to });
-    return done;
+    if (!done.ok) return done;
+    if (done.from !== done.to) history.push({ target: asked.target, check: done.check, back: done.back });
+    return answer(done);
   };
   const undoTune = async () => {
     const last = history.pop();
     if (!last) return { ok: false as const, error: 'Nothing to undo.' };
     // Stepped back only while the file still holds what this preview wrote: an edit made since
     // (the agent's, or a hand's) is not this preview's to overwrite.
-    if ((await current(last.target)) !== last.to) {
+    if ((await current(last.target)) !== last.check) {
       say({ graphic: false, panel: false, edited: await edited(), page: false, tuned: true });
       const what = last.target.kind === 'speed' ? 'The speed' : last.target.kind === 'place' ? 'The position' : `--${last.target.name}`;
       return { ok: false as const, error: `${what} was changed since, so it was left as it is.` };
     }
-    return put(last.target, last.from);
+    const done = await put(last.target, last.back);
+    return done.ok ? answer(done) : done;
   };
 
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);

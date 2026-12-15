@@ -313,7 +313,7 @@ export function writeSpeed(js: string, speed: number): { js: string; from: numbe
 // (src/templates/shared/base.ts `zoneDecls`): per axis one inset from an edge (`left: 120px`,
 // `bottom: 119px`) or an offset from the centre (`left: calc(50% + 0px)`). The preview reads and
 // writes the number in that one declaration, nothing else, so the graphic's default position
-// stays in the one place the studio reads it from, and no variable is added beside it.
+// stays in the one place it lives, and no variable is added beside it.
 
 /** The animation data's root selector, when it is one plain class or id. */
 export function readRootSelector(js: string): string | null {
@@ -394,7 +394,7 @@ function declarations(masked: string, start: number, end: number): Array<{ prop:
 /**
  * The root rule's placement, one entry per axis that has a control, in the order x, y. None
  * when the stylesheet has no top-level rule for exactly the root selector, when another rule
- * that names the root also places it (which one wins is the cascade's to say), when the root
+ * for the root element also places it (which one wins is the cascade's to say), when the root
  * fills the frame (`inset`, or the frame's own width and height), or for an axis written any
  * other way than `zoneDecls` writes it.
  */
@@ -404,15 +404,26 @@ export function readPlacement(css: string, selector: string, frame: { width: num
   const root = all.find((r) => r.depth === 0 && r.selector === selector);
   if (!root) return [];
   const own = declarations(masked, root.start, root.end);
-  const names = (r: { selector: string }) => new RegExp(`${selector.replace('.', '\\.')}(?![\\w-])`).test(r.selector);
+  // A rule is for the root element when the root is in the last compound of one of its
+  // selectors (`.lt.is-wide`, `body[data-state] .lt`, not `.lt .tag` or `.lt::before`), or when
+  // it is nested inside the root rule itself (`&.is-wide`).
+  const token = new RegExp(`${selector.replace('.', '\\.')}(?![\\w-])`);
+  const forRoot = (r: { selector: string; start: number; end: number }) =>
+    (r.start > root.start && r.end <= root.end) ||
+    r.selector.split(',').some((part) => {
+      // Brackets and parentheses emptied first: a space inside one is not a combinator.
+      const last = part.replace(/\[[^\]]*\]/g, '[]').replace(/\([^)]*\)/g, '()').trim().split(/\s*[\s>+~]\s*/).pop() ?? '';
+      return token.test(last) && !last.includes('::') && !/:(before|after)\b/.test(last);
+    });
   const places = (r: { start: number; end: number }) => declarations(masked, r.start, r.end).some((d) => d.prop === 'inset' || (SIDES as readonly string[]).includes(d.prop));
-  if (all.some((r) => r !== root && names(r) && places(r))) return [];
+  if (all.some((r) => r !== root && forRoot(r) && places(r))) return [];
   if (own.some((d) => d.prop === 'inset')) return [];
-  const px = (prop: string) => {
+  const value = (prop: string) => {
     const found = own.filter((d) => d.prop === prop);
     return found.length === 1 ? css.slice(found[0].start, found[0].end).trim() : null;
   };
-  if (px('width') === `${frame.width}px` && px('height') === `${frame.height}px`) return [];
+  const fills = (prop: 'width' | 'height') => [`${frame[prop]}px`, '100%', prop === 'width' ? '100vw' : '100vh'].includes(value(prop) ?? '');
+  if (fills('width') && fills('height')) return [];
   const out: Placement[] = [];
   for (const [axis, pair] of [['x', ['left', 'right']], ['y', ['top', 'bottom']]] as const) {
     const found = own.filter((d) => d.prop === pair[0] || d.prop === pair[1]);
