@@ -98,15 +98,9 @@ export async function runDocs(args: ParsedArgs, out: Out): Promise<number> {
     out.say(`Topics: ${ALL_TOPICS.join(', ')}  (noacg docs <topic>)\nRecipes: ${recipes.join(', ') || 'none'}  (noacg docs recipe <id>)`);
     return EXIT_OK;
   }
-  if (topic === 'recipe') {
-    const id = args._[2] ?? '';
-    const text = await readRecipe(id);
-    out.result({ ok: true, topic, recipe: id, text });
-    out.say(text);
-    return EXIT_OK;
-  }
-  const text = await readDoc(topic);
-  out.result({ ok: true, topic, text });
+  const recipe = topic === 'recipe' ? (args._[2] ?? '') : undefined;
+  const text = recipe === undefined ? await readDoc(topic) : await readRecipe(recipe);
+  out.result({ ok: true, topic, ...(recipe === undefined ? {} : { recipe }), text });
   out.say(text);
   return EXIT_OK;
 }

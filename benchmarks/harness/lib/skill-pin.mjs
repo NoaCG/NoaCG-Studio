@@ -133,11 +133,9 @@ export function examSkill({ ledger, phase, lock, bundle, find = () => findSkill(
   const tunedSha = Object.fromEntries(tuned.files.map((f) => [f.path, sha(f.bytes)]));
   const checkoutSha = Object.fromEntries(bundle.files.map((f) => [f.path.slice(SKILL_NAME.length + 1), f.sha256]));
   // `noacg docs recipe <id>` prints the checkout's recipes as well (agent-graphic-recipes D1).
-  const recipes = [...new Set([...Object.keys(tunedSha), ...Object.keys(checkoutSha)])].filter((f) => /^references\/recipes\/[^/]+\.md$/.test(f)).map((f) => `recipe ${f.slice(19, -3)}`);
-  const docs = [...topics(), ...recipes].filter((t) => {
-    const file = t.startsWith('recipe ') ? `references/recipes/${t.slice(7)}.md` : `references/${t}.md`;
-    return tunedSha[file] !== checkoutSha[file];
-  });
+  const recipes = [...new Set([...Object.keys(tunedSha), ...Object.keys(checkoutSha)])].map((f) => /^references\/recipes\/([^/]+)\.md$/.exec(f)?.[1]).filter(Boolean);
+  const file = (doc) => (doc.startsWith('recipe ') ? `references/recipes/${doc.slice('recipe '.length)}.md` : `references/${doc}.md`);
+  const docs = [...topics(), ...recipes.map((id) => `recipe ${id}`)].filter((doc) => tunedSha[file(doc)] !== checkoutSha[file(doc)]);
   if (docs.length) {
     return { refusal: `${moved}, and \`noacg docs ${docs.join(', ')}\` would print text tuning never saw: the sessions run this checkout's CLI, which prints the checkout's references. ${later}` };
   }
