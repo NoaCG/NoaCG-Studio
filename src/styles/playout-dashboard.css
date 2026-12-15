@@ -979,8 +979,10 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-confirmed li[data-tone='bad'] { color: #f87171; }
 .pd-confirmed li[data-tone='unknown'] { color: var(--amber); }
 .pd-confirmed .pd-recue { margin-left: 8px; padding: 0 8px; font-size: 12px; line-height: 18px; }
-/* The overlap line under PREVIEW (#3626 AC-2): information only, so it stays quiet. */
-.pd-pvw-overlap { margin: 6px 0 0; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+/* The overlap line under PREVIEW (#3626 AC-2): information only, so it stays quiet, and it takes no
+   room: in the gap under the monitor, so its coming and going never moves TAKE under a hand. */
+.pd-pvw { position: relative; }
+.pd-pvw-overlap { position: absolute; left: 0; right: 0; top: 100%; margin: 2px 0 0; font-size: 12px; line-height: 14px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-pvw h2 { color: var(--amber); }
 .pd-pvw .pd-dot { background: var(--amber); }
 .pd-pgm h2 { color: #ef4444; }
