@@ -73,7 +73,7 @@ The operator sets this up on a new **Host** tab. The playout page does not chang
   production record. `audience_presenter_by_slug` is replaced by `host_view_by_slug(p_presenter_slug)`,
   which returns the note, the latest take of each listed graphic that is still on air (from
   `control_events`, out and clear remove it), and the open or last round with its question,
-  options, tallies and correct option. Same security definer, same slug check, same generic
+  options, tallies and correct option, plus Now and Next while they stay (question 2). Same security definer, same slug check, same generic
   "This link is not open right now." for every refusal.
 - **D4 Quiz answers stay private** (derived). The answer reaches the host page only through
   `host_view_by_slug`, keyed by the presenter slug, which is private and never shown on the
