@@ -212,6 +212,18 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
   return Math.max(own.height, floor - own.y);
 }
 
+/** `svgTurnedExit`: how far the line runs along its own length from (x, y) before it leaves `r`. */
+function turnedExit(r: Omit<Rect, 'width' | 'height'>, x: number, y: number, m: DOMMatrix): number {
+  const px = m.a * x + m.c * y + m.e;
+  const py = m.b * x + m.d * y + m.f;
+  let t = Infinity;
+  if (m.a > 0) t = Math.min(t, (r.right - px) / m.a);
+  if (m.a < 0) t = Math.min(t, (r.left - px) / m.a);
+  if (m.b > 0) t = Math.min(t, (r.bottom - py) / m.b);
+  if (m.b < 0) t = Math.min(t, (r.top - py) / m.b);
+  return Math.max(0, t);
+}
+
 /** `svgTurnedReach`: a start-anchored turned line's neighbour, mirrored margin and frame cut,
  *  asked along its own length. `gap` is half the drawn type in screen px; the frame is cut from
  *  `anchor` where the snap moves the line. */
@@ -236,8 +248,8 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   const penned = edge < panel.right - 0.5 && !cap;
   const inset = own.x - panel.left;
   const reach = edge - (penned || inset < 0 ? localGap : inset) - own.x;
-  const f = transformedBox({ x: frame.left, y: frame.top, width: frame.right - frame.left, height: frame.bottom - frame.top }, toText.inverse());
-  const most = f.x + f.width - (anchor ?? own.x);
+  // Both the line's top and its bottom must stay inside, so the nearer exit of the two bounds it.
+  const most = Math.min(turnedExit(frame, anchor ?? own.x, own.y, toText), turnedExit(frame, anchor ?? own.x, own.y + own.height, toText));
   return { width: Math.min(reach, most), most, penned };
 }
 
