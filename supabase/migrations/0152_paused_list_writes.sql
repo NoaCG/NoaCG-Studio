@@ -233,7 +233,7 @@ begin
     -- last value wins at Resume, and supersedes any held /update for the fields it names (outside
     -- a list, a press of the value air already shows still comes after the API's). A list joins by
     -- the leaves the write moved, where the API's tree still holds them, so the API's other values
-    -- stay (0150).
+    -- stay (0152).
     v_pending_tree := coalesce(v_pending_tree, v_before, '{}'::jsonb);
     v_next_pending := public.jsonb_merge_patch(v_pending_tree, public.production_data_without_lists(p_patch));
     v_held := public.production_data_held_without(v_held,
@@ -334,27 +334,27 @@ begin
                               'production_data_holds(jsonb,text[])', 'production_data_without_lists(jsonb)'] loop
     if has_function_privilege('anon', 'public.' || v_fn, 'execute')
        or has_function_privilege('authenticated', 'public.' || v_fn, 'execute') then
-      raise exception '0150 self-check failed: a client can reach %', v_fn;
+      raise exception '0152 self-check failed: a client can reach %', v_fn;
     end if;
   end loop;
   if has_function_privilege('anon', 'public.control_data_apply(uuid,jsonb,text)', 'execute')
      or has_function_privilege('authenticated', 'public.control_data_apply(uuid,jsonb,text)', 'execute')
      or not has_function_privilege('service_role', 'public.control_data_apply(uuid,jsonb,text)', 'execute') then
-    raise exception '0150 self-check failed: control_data_apply lost or gained a grant';
+    raise exception '0152 self-check failed: control_data_apply lost or gained a grant';
   end if;
 
   begin
     begin
       insert into auth.users (id, instance_id, aud, role, email)
       values (v_user, '00000000-0000-0000-0000-000000000000',
-              'authenticated', 'authenticated', '0150-self-check@noacg.invalid');
+              'authenticated', 'authenticated', '0152-self-check@noacg.invalid');
     exception when others then
-      raise notice '0150 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
+      raise notice '0152 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
       return;
     end;
     if public.feature_denied_for(v_user, 'control.hosted') then
-      raise notice '0150 self-check: hosted control is switched off on this instance, skipping the behavioural half';
-      raise exception '0150 self-check passed';
+      raise notice '0152 self-check: hosted control is switched off on this instance, skipping the behavioural half';
+      raise exception '0152 self-check passed';
     end if;
 
     -- (a) The conformance table, 0100's runner.
@@ -362,7 +362,7 @@ begin
       v_n := v_n + 1;
       v_show := gen_random_uuid();
       insert into public.control_shows (id, owner_id, title, data, bindings)
-        values (v_show, v_user, '0150 self-check ' || v_n, v_case->'data', v_case->'bindings')
+        values (v_show, v_user, '0152 self-check ' || v_n, v_case->'data', v_case->'bindings')
         returning slug, data_key into v_slug, v_key;
       v_paused := false;
       for v_step in select s.value from jsonb_array_elements(v_case->'steps') s loop
@@ -370,12 +370,12 @@ begin
           when 'patch' then
             v_ans := public.control_data_patch(v_key, v_step->'patch');
             if v_paused and ((v_ans->>'paused')::boolean is not true or jsonb_array_length(v_ans->'writes') <> 0) then
-              raise exception '0150 self-check failed: %: a paused patch did not say so or wrote (%)', v_case->>'name', v_ans;
+              raise exception '0152 self-check failed: %: a paused patch did not say so or wrote (%)', v_case->>'name', v_ans;
             end if;
           when 'update' then
             v_event := public.control_data_send(v_key, v_step->>'graphic', v_step->'data');
             if v_paused is distinct from (v_event is null) then
-              raise exception '0150 self-check failed: %: an /update answered % while paused=%', v_case->>'name', v_event, v_paused;
+              raise exception '0152 self-check failed: %: an /update answered % while paused=%', v_case->>'name', v_event, v_paused;
             end if;
           when 'press' then perform public.control_data_apply(v_show, v_step->'patch', 'operator');
           when 'owner' then
@@ -385,7 +385,7 @@ begin
           when 'data' then
             select s.data into v_got from public.control_shows s where s.id = v_show;
             if v_got is distinct from (v_step->'expect') then
-              raise exception '0150 self-check failed: % - operators read %, expected %', v_case->>'name', v_got, v_step->'expect';
+              raise exception '0152 self-check failed: % - operators read %, expected %', v_case->>'name', v_got, v_step->'expect';
             end if;
           when 'sheet' then perform public.control_data_apply(v_show, v_step->'patch', 'sheet');
           when 'pause' then
@@ -394,7 +394,7 @@ begin
           when 'resume' then
             v_ans := public.control_data_pause_by_slug(v_slug, false);
             v_paused := false;
-          else raise exception '0150 self-check: unknown step %', v_step;
+          else raise exception '0152 self-check: unknown step %', v_step;
         end case;
       end loop;
       select coalesce(jsonb_agg(jsonb_build_object('graphic', e.graphic, 'src', e.msg->>'src', 'data', e.msg->'data') order by e.id), '[]'::jsonb)
@@ -402,24 +402,24 @@ begin
         from public.control_events e
         where e.show_id = v_show and e.msg->>'t' = 'update';
       if v_rows is distinct from (v_case->'rows') then
-        raise exception '0150 self-check failed: % - rows %, expected %', v_case->>'name', v_rows, v_case->'rows';
+        raise exception '0152 self-check failed: % - rows %, expected %', v_case->>'name', v_rows, v_case->'rows';
       end if;
       select s.data into v_got from public.control_shows s where s.id = v_show;
       if v_got is distinct from (v_case->'data_after') then
-        raise exception '0150 self-check failed: % - data %, expected %', v_case->>'name', v_got, v_case->'data_after';
+        raise exception '0152 self-check failed: % - data %, expected %', v_case->>'name', v_got, v_case->'data_after';
       end if;
       if (select s.data_paused or s.data_pending is not null or s.data_held is not null
                  or (s.data_received_at is null) = exists (
                       select 1 from jsonb_array_elements(v_case->'steps') x where x.value->>'op' in ('patch', 'update'))
             from public.control_shows s where s.id = v_show) is distinct from false then
-        raise exception '0150 self-check failed: % - the row was not left unpaused, empty and with an honest receipt', v_case->>'name';
+        raise exception '0152 self-check failed: % - the row was not left unpaused, empty and with an honest receipt', v_case->>'name';
       end if;
     end loop;
 
     -- (b) The doors. The hosted page's press first.
     v_show := gen_random_uuid();
     insert into public.control_shows (id, owner_id, title, output, data, bindings)
-      values (v_show, v_user, '0150 self-check doors', '{"v":1,"graphics":[{"key":"Grid"}],"cues":[]}'::jsonb,
+      values (v_show, v_user, '0152 self-check doors', '{"v":1,"graphics":[{"key":"Grid"}],"cues":[]}'::jsonb,
               '{"drivers":[{"name":"Ada","gap":"+0.1"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.0"}],"title":"A"}'::jsonb,
               '{"Grid":{"f0":"drivers.0.gap","f1":"drivers.1.gap","f2":"drivers.2.gap","f9":"title"}}'::jsonb)
       returning slug, data_key into v_slug, v_key;
@@ -432,13 +432,13 @@ begin
     execute format('set local role %I', v_role);
     if v_ans #> '{data,drivers}' is distinct from
          '[{"name":"Ada","gap":"+0.2"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.0"}]'::jsonb then
-      raise exception '0150 self-check failed: the press did not air as before (%)', v_ans->'data';
+      raise exception '0152 self-check failed: the press did not air as before (%)', v_ans->'data';
     end if;
     v_ans := public.control_data_pause_by_slug(v_slug, false);
     if (select s.data->'drivers' from public.control_shows s where s.id = v_show) is distinct from
          '[{"name":"Ada","gap":"+0.2"},{"name":"Ben","gap":"+0.5"},{"name":"Cy","gap":"+1.5"}]'::jsonb
        or v_ans #> '{writes,0,applied}' is distinct from '{"f2":"+1.5"}'::jsonb then
-      raise exception '0150 self-check failed: a press during a pause undid the feed''s figure (%)', v_ans;
+      raise exception '0152 self-check failed: a press during a pause undid the feed''s figure (%)', v_ans;
     end if;
 
     -- Then the owner's Data view, with a held /update for a field under the list.
@@ -454,13 +454,13 @@ begin
     if (select s.data->'drivers' from public.control_shows s where s.id = v_show) is distinct from
          '[{"name":"Ada","gap":"+0.3"},{"name":"Ben","gap":"+0.9"},{"name":"Cy","gap":"+1.5"}]'::jsonb
        or v_ans #> '{writes,0,applied}' is distinct from '{"f1":"+0.9","f2":"+2.0"}'::jsonb then
-      raise exception '0150 self-check failed: an owner edit during a pause undid the feed''s values (%)', v_ans;
+      raise exception '0152 self-check failed: an owner edit during a pause undid the feed''s values (%)', v_ans;
     end if;
 
-    raise exception '0150 self-check passed';
+    raise exception '0152 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
-    if sqlerrm <> '0150 self-check passed' then raise; end if;
+    if sqlerrm <> '0152 self-check passed' then raise; end if;
   end;
 end $$;
 

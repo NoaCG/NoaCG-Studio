@@ -7,7 +7,7 @@
 // the real plpgsql bodies: 0100's self-check runs every case below on a throwaway production, from a
 // literal embedded in the migration, and scripts/data-pause.test.mjs fails the build unless that
 // literal still equals this table's first cases. A case added later is answered by a later
-// migration that runs the whole table on the bodies it replaces: 0150 (lists while paused, #3648),
+// migration that runs the whole table on the bodies it replaces: 0152 (lists while paused, #3648),
 // whose literal must equal the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
