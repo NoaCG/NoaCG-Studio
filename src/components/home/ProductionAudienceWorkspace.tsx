@@ -2553,7 +2553,7 @@ export default function ProductionAudienceWorkspace({
                             {/* A quiz's answer, for the operator only: it never goes live (AC-3). */}
                             {selected.type === 'quiz' && selected.correct === i && (
                               <span className="pd-aud-correct" data-testid="audience-tally-correct" aria-label="correct">
-                                {' '}✓
+                                {'\u00a0✓'}
                               </span>
                             )}
                           </span>

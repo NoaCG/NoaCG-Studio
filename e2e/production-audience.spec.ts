@@ -1,5 +1,5 @@
 // covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers}.tsx
-// covers: src/model/questions.ts
+// covers: src/model/questions.ts, src/model/quizCues.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -596,6 +596,105 @@ test('a rating is asked on one row of numbers, and its result airs with its aver
     'Vote count': '6 votes · voting closed',
     Average: '2.7',
   });
+});
+
+test('a quiz keeps its answer off phones and cues until Reveal, then marks it on a quiz board by Update (audience-question-types AC-3, AC-4)', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await productionFor(page, 'Quiz Night');
+  const audience = await openWorkspace(page, 'audience');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Quiz Lower"]');
+  const staged = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const show = loadShows()[0];
+      const cue = (show.cues ?? []).find((c) => c.label === 'Vote — Largest planet?');
+      const g = show.graphics.find((x) => x.id === cue?.sourceId);
+      const title = (field: string) => (g?.template.fields ?? []).find((f) => f.field === field)?.title ?? field;
+      return cue ? { graphic: g?.name, values: Object.fromEntries(Object.entries(cue.values).map(([k, v]) => [title(k), v])) } : null;
+    });
+  /** Everything a phone can read: the rehearsal room's rounds as stored and the join view it is
+   *  handed, as the server's join resolve hands it over. Neither may say which option is right. */
+  const phoneSees = async () =>
+    audience.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { localAudienceFor, LOCAL_ROOM_KEY } = await __noacgImport('/src/audience/localAudience.ts');
+      const show = loadShows()[0];
+      const view = await localAudienceFor(show.id, show.name).joinView('phone-1');
+      return { view: JSON.stringify(view), room: localStorage.getItem(LOCAL_ROOM_KEY) ?? '' };
+    });
+  const noAnswer = (text: string) => {
+    expect(text).not.toMatch(/"correct(?:Option|_option)?"\s*:\s*\d/);
+    expect(text).not.toMatch(/revealed/);
+  };
+
+  // A Quiz: Multiple choice with one option marked correct. The composer's phone never shows it.
+  await audience.getByTestId('question-add').click();
+  await audience.getByTestId('question-type-quiz').click();
+  await audience.getByTestId('question-text').fill('Largest planet?');
+  await fillOptions(audience, ['Mars', 'Jupiter', 'Saturn']);
+  await expect(audience.getByTestId('question-save')).toBeDisabled();
+  await audience.getByTestId('question-correct').selectOption('1');
+  await expect(audience.getByTestId('question-preview').locator('.nj-opt')).toHaveCount(3);
+  await expect(audience.getByTestId('question-preview')).not.toContainText('✓');
+  await audience.getByTestId('question-save').click();
+  await expect(questionRow(audience, 'Largest planet?')).toContainText('Quiz');
+  // The operator's own tally marks it; nothing else does.
+  await expect(audience.getByTestId('audience-tally').locator('li').nth(1).getByTestId('audience-tally-correct')).toBeVisible();
+
+  // Before Go live: the quiz boards are offered first, and the cue holds the options at 0, no answer.
+  await audience.getByTestId('audience-round-stage').click();
+  const boards = audience.getByTestId('result-choose-board');
+  await expect(boards.first()).toContainText('Quiz Lower');
+  await expect(boards.nth(1)).toContainText('Quiz Full');
+  await boards.filter({ hasText: 'Quiz Lower' }).click();
+  await expect(audience.getByTestId('audience-note')).toContainText(/✓.*result cue/);
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ Options: 'Mars | 0\nJupiter | 0\nSaturn | 0', 'Correct answer': '', Correct: '' });
+  expect((await staged())?.graphic).toBe('Quiz Lower');
+
+  // On air, then live: the phone gets three options and its own choice only.
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('0 votes');
+  await goLive(audience, 'Largest planet?');
+  await expect(audience.getByTestId('audience-quiz-reveal')).toHaveCount(0);
+  await audience.getByTestId('audience-preview-details').locator('summary').click();
+  await expect(audience.getByTestId('audience-preview').locator('.nj-opt')).toHaveText(['AMars', 'BJupiter', 'CSaturn']);
+  const live = await phoneSees();
+  expect(live.view).toContain('Jupiter');
+  noAnswer(live.view);
+  noAnswer(live.room);
+  // Simulated phones: two on Mars, one on Jupiter, one on Saturn.
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(program.locator('body')).toContainText('4 votes · voting open', { timeout: 10_000 });
+
+  // Stopped, still no answer anywhere; the cue carries the final counts.
+  await stopLive(audience, 'Largest planet?');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ Options: 'Mars | 2\nJupiter | 1\nSaturn | 1', 'Correct answer': '', Correct: '' });
+  const closed = await phoneSees();
+  noAnswer(closed.view);
+  noAnswer(closed.room);
+
+  // Reveal writes the answer into the cue, and only there: air shows it on the operator's Update.
+  await audience.getByTestId('audience-quiz-reveal').click();
+  await expect(audience.getByTestId('audience-note')).toContainText('and the answer');
+  await expect(audience.getByTestId('audience-quiz-reveal')).toHaveText('Answer revealed');
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': 'B', Correct: '25% right' });
+  noAnswer((await phoneSees()).room);
+  await expect(program.locator('.poll-row-correct')).toHaveCount(0);
+  await expect(program.locator('#f6')).toHaveText('');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Largest planet?' }).click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('.poll-row-correct')).toContainText('Jupiter');
+  await expect(program.locator('.poll-row-dim')).toHaveCount(2);
+  await expect(program.locator('#f6')).toHaveText('25% right');
+
+  // Asked again as a new count: the reveal and the answer on the cue are taken back first.
+  await questionRow(audience, 'Largest planet?').getByTestId('question-go-live').click();
+  await audience.getByTestId('question-run-new').click();
+  await expect(questionRow(audience, 'Largest planet?').getByTestId('question-live')).toBeVisible();
+  await expect.poll(async () => (await staged())?.values).toMatchObject({ 'Correct answer': '', Correct: '' });
 });
 
 test("a graphic set to Finnish on its control page stages its result line in Finnish (#3489)", async ({ page }) => {
