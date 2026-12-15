@@ -1,4 +1,4 @@
-// ss03 "Frost Hold" — glass style, sibling of lt08 (Frosted Card) and lt09 (Gradient Pill).
+// ss03 "Glass Hold" — glass style, sibling of lt08 (Frosted Card) and lt09 (Gradient Pill).
 // One centered frosted card holds the whole wait: title caps on top, the show name as the
 // headline, and the countdown sitting inside a soft glass capsule (lt09's pill shape) that
 // breathes with the hold-loop. Calm, luminous, late-night.
@@ -10,7 +10,7 @@ export const ss03: TemplateVariant = defineStartingSoonVariant(
   {
     id: 'ss03',
     category: 'starting-soon',
-    name: 'Frost Hold',
+    name: 'Glass Hold',
     styleTag: 'glass',
     description: 'A centered frosted card with the countdown breathing inside a soft glass pill.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const ss03: TemplateVariant = defineStartingSoonVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Hold',
+    name: 'Glass Hold',
     description:
       'The glass holding screen: one centered frosted card (lt08’s blur-and-keyline glass) ' +
       'with the title caps, the show name, and the countdown resting in a soft capsule that ' +
@@ -38,7 +38,7 @@ export const ss03: TemplateVariant = defineStartingSoonVariant(
     stageWidth: 960,
     // Card = kicker mask + headline mask + the clock capsule. The capsule carries
     // starting-soon-pulse, so the hold-loop preset breathes it while the clock ticks inside.
-    html: `    <!-- Frost Hold: one frosted card — title caps, show name, clock in a glass pill. -->
+    html: `    <!-- Glass Hold: one frosted card — title caps, show name, clock in a glass pill. -->
     <div class="starting-soon-box">
       <!-- Title caps — the small accent kicker (mask-wrapped for reveals). -->
       <div class="starting-soon-mask"><span id="f0" class="starting-soon-title">${o.lines[0]?.sample || 'STARTING SOON'}</span></div>

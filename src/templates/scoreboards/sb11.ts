@@ -1,4 +1,4 @@
-// sb11 "Frost Match Board" — the glass full scoreboard, sibling of sb07 "Frost Scorebug" and
+// sb11 "Glass Match Board" — the glass full scoreboard, sibling of sb07 "Glass Scorebug" and
 // lt08 "Frosted Card". A frosted card with the two competitors STACKED as rows rather than
 // facing each other, which is the racket-sport shape: name, then the set/game columns, then
 // the current score, one row per player.
@@ -26,7 +26,7 @@ export const sb11: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb11',
     category: 'scoreboard',
-    name: 'Frost Match Board',
+    name: 'Glass Match Board',
     styleTag: 'glass',
     description: 'A frosted card board: competitors stacked as rows, set columns, and a match clock.',
     maxLines: 1,
@@ -38,16 +38,16 @@ export const sb11: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Match Board',
+    name: 'Glass Match Board',
     description:
-      'The glass full scoreboard, sibling of sb07 Frost Scorebug and lt08 Frosted Card: a ' +
+      'The glass full scoreboard, sibling of sb07 Glass Scorebug and lt08 Frosted Card: a ' +
       'frosted card with a status row, the two competitors stacked as rows with a colour dot, ' +
       'a crest and their current score, and the set-by-set columns beneath. The stacked shape ' +
       'is the racket-sport one — a set record is read down a column, not across a facing board.',
     uicolor: '5',
   },
   () => ({
-    html: `    <!-- Frost Match Board: frosted card — status row, two stacked competitor rows, set columns. -->
+    html: `    <!-- Glass Match Board: frosted card — status row, two stacked competitor rows, set columns. -->
     <div class="scoreboard-box">
       <!-- The accent bar — a soft glass edge, and the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>

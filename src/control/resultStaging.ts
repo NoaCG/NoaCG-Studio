@@ -29,8 +29,8 @@ type Field = { field: string; title?: string };
  *  catalog id and the name the operator reads (src/templates/poll/index.ts). */
 export const RESULT_BOARDS: readonly { id: string; name: string }[] = [
   { id: 'pl01', name: 'House Vote' },
-  { id: 'pl02', name: 'Volt Vote' },
-  { id: 'pl03', name: 'Frost Vote' },
+  { id: 'pl02', name: 'Sport Vote' },
+  { id: 'pl03', name: 'Glass Vote' },
   { id: 'pl04', name: 'Clean Vote' },
   { id: 'pl05', name: 'Floor Vote' },
   { id: 'pl06', name: 'Result Bars Full' },

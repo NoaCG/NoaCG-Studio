@@ -145,7 +145,7 @@ export const rosterType: GraphicType = {
     },
     {
       id: 'rs05',
-      name: 'Frost Roster',
+      name: 'Glass Roster',
       description: 'A frosted line-up board with rounded rows and an accent-ringed spotlight.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -258,7 +258,7 @@ export const standingsType: GraphicType = {
     },
     {
       id: 'st03',
-      name: 'Frost Leaderboard',
+      name: 'Glass Leaderboard',
       description: 'A frosted leaderboard: ranked glass tiles with the position in an accent ring.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -384,7 +384,7 @@ export const bracketType: GraphicType = {
     },
     {
       id: 'br04',
-      name: 'Frost Bracket',
+      name: 'Glass Bracket',
       description: 'A frosted knockout tree with glass ties and an accent-ringed live round.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -551,7 +551,7 @@ export const timingTowerType: GraphicType = {
     },
     {
       id: 'tt03',
-      name: 'Frost Splits',
+      name: 'Glass Splits',
       description: 'A frosted timing column: ringed positions, frosted rows, split times.',
       styleTag: 'glass',
       palette: paletteById('frost'),

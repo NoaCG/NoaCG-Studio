@@ -210,7 +210,7 @@ const SPECS: Spec[] = [
   },
   {
     id: 'qq02',
-    name: 'Volt Queue',
+    name: 'Sport Queue',
     family: 'sport',
     palette: 'volt',
     fontId: 'oswald',
@@ -219,7 +219,7 @@ const SPECS: Spec[] = [
   },
   {
     id: 'qq03',
-    name: 'Frost Queue',
+    name: 'Glass Queue',
     family: 'glass',
     palette: 'frost',
     fontId: 'manrope',

@@ -1,4 +1,4 @@
-// br04 "Frost Bracket" - the glass knockout tree, sibling of lt08 Frosted Card. The rounds
+// br04 "Glass Bracket" - the glass knockout tree, sibling of lt08 Frosted Card. The rounds
 // sit inside one frosted board and every tie is a softly-keylined tile; the live round and
 // champion use an accent ring. Runtime, fields and machine remain those of the bracket type.
 
@@ -18,7 +18,7 @@ export const br04: TemplateVariant = defineResultsVariant(
   {
     id: 'br04',
     category: 'results-board',
-    name: 'Frost Bracket',
+    name: 'Glass Bracket',
     styleTag: 'glass',
     description: 'A frosted knockout tree with glass ties and an accent-ringed live round.',
     maxLines: 1,
@@ -30,7 +30,7 @@ export const br04: TemplateVariant = defineResultsVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Bracket',
+    name: 'Glass Bracket',
     description:
       'The glass playoff bracket: one frosted board, softly-rounded tie tiles, a luminous ' +
       'cursor on the live round, and an accent-ringed final once a champion is crowned.',

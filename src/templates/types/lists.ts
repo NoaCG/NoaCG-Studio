@@ -72,7 +72,7 @@ export const keyFactsType: GraphicType = {
     },
     {
       id: 'ig15',
-      name: 'Frost Facts',
+      name: 'Glass Facts',
       description: 'A frosted good-to-know board — one "term | explanation" per line.',
       styleTag: 'glass',
       palette: FROST.palette,
@@ -84,7 +84,7 @@ export const keyFactsType: GraphicType = {
     },
     {
       id: 'ig16',
-      name: 'Volt Facts',
+      name: 'Sport Facts',
       description: 'A sport key-numbers board — one "term | number" per line, in heavy caps.',
       styleTag: 'sport',
       palette: VOLT.palette,
@@ -184,7 +184,7 @@ export const recapType: GraphicType = {
     },
     {
       id: 'ig19',
-      name: 'Frost Recap',
+      name: 'Glass Recap',
       description: 'A frosted recap board — one "owner | action" per line.',
       styleTag: 'glass',
       palette: FROST.palette,
@@ -196,7 +196,7 @@ export const recapType: GraphicType = {
     },
     {
       id: 'ig20',
-      name: 'Volt Recap',
+      name: 'Sport Recap',
       description: 'A sport half-time board — one "unit | note" per line, in heavy caps.',
       styleTag: 'sport',
       palette: VOLT.palette,

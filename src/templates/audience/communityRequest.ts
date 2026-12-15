@@ -107,7 +107,7 @@ const SPECS: Spec[] = [
   },
   {
     id: 'rq02',
-    name: 'Volt Request',
+    name: 'Sport Request',
     family: 'sport',
     palette: 'volt',
     fontId: 'oswald',
@@ -116,7 +116,7 @@ const SPECS: Spec[] = [
   },
   {
     id: 'rq03',
-    name: 'Frost Request',
+    name: 'Glass Request',
     family: 'glass',
     palette: 'frost',
     fontId: 'manrope',

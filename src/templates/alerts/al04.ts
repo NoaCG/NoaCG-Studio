@@ -1,4 +1,4 @@
-// al04 "Volt Alert" — the sport alert rail: a hard-edged slab with the severity flag leaning
+// al04 "Sport Alert" — the sport alert rail: a hard-edged slab with the severity flag leaning
 // into the text, heavy condensed caps, and a hard offset shadow. The graphic a match feed
 // uses for an abandonment, a crowd-safety announcement or a venue instruction.
 // Sibling of lt05/lt06 and tk02.
@@ -16,7 +16,7 @@ export const al04: TemplateVariant = defineAlertVariant(
   {
     id: 'al04',
     category: 'alert',
-    name: 'Volt Alert',
+    name: 'Sport Alert',
     styleTag: 'sport',
     description: 'A hard-edged alert rail with a leaning severity flag and heavy caps.',
     maxLines: 3,
@@ -32,7 +32,7 @@ export const al04: TemplateVariant = defineAlertVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Alert',
+    name: 'Sport Alert',
     description:
       'The sport alert rail: a square-cut slab on a hard offset shadow, the severity flag ' +
       'leaning into the text the way a sport chip does, and condensed heavy caps for the ' +
@@ -43,7 +43,7 @@ export const al04: TemplateVariant = defineAlertVariant(
     hasLevels: true,
     // The four severity words are operator fields — see alertLevelStackHtml.
     extraFields: alertLevelFields(o),
-    html: `    <!-- Volt Alert: leaning severity flag left, the text stack filling the rail. -->
+    html: `    <!-- Sport Alert: leaning severity flag left, the text stack filling the rail. -->
     <div class="alert-box">
 ${alertLevelStackHtml(o, '      ')}
       <!-- The text column. Each line is a real SPX field inside its own reveal mask. -->

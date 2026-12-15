@@ -1,4 +1,4 @@
-// pl02 "Volt Vote" — the SPORT live-vote board, sibling of lt06 "Split Bar" and ig12 "Volt
+// pl02 "Sport Vote" — the SPORT live-vote board, sibling of lt06 "Split Bar" and ig12 "Volt
 // Poll". The results-night look: a solid slab, condensed caps labels, square-cut accent fills
 // and a hard VOTE NOW tab. Where ig12 is a finished chart, this is the vote as it happens —
 // the badge leaves when voting closes and the leader is CALLED, never merely drawn longest.
@@ -10,7 +10,7 @@ export const pl02: TemplateVariant = definePollVariant(
   {
     id: 'pl02',
     category: 'poll',
-    name: 'Volt Vote',
+    name: 'Sport Vote',
     styleTag: 'sport',
     description: 'A results-night slab: condensed caps options, square accent bars, a called winner.',
     maxLines: 4,
@@ -27,9 +27,9 @@ export const pl02: TemplateVariant = definePollVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Vote',
+    name: 'Sport Vote',
     description:
-      'The sport live-vote board, sibling of lt06 Split Bar and ig12 Volt Poll: a solid leaning ' +
+      'The sport live-vote board, sibling of lt06 Split Bar and ig12 Sport Poll: a solid leaning ' +
       'slab with condensed caps options, square-cut accent fills that grow to each share, and a ' +
       'hard VOTE NOW tab that leaves when the vote closes. The called leader takes the accent ' +
       'flood and a leading marker.',
@@ -39,7 +39,7 @@ export const pl02: TemplateVariant = definePollVariant(
     // Structure: the leaning slab holds the tab, the masked question, the rendered option rows
     // and the reporting line. The slab and the accent edge are painted ::before/::after layers,
     // so the preset can tween .poll-box without ever touching the family's lean.
-    html: `    <!-- Volt Vote: leaning sport slab — VOTE NOW tab, question, bars, reporting line. -->
+    html: `    <!-- Sport Vote: leaning sport slab — VOTE NOW tab, question, bars, reporting line. -->
     <div class="poll-box">
       <!-- The vote tab — it LEAVES when voting closes (a keyframed opacity, not a class). -->
       <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || POLL_CONTENT.cue}</span></div>

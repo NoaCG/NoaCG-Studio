@@ -25,10 +25,10 @@ import { al13 } from './al13';
 
 export const ALERTS: TemplateVariant[] = [
   // With a genuine severity machine (the `alert-level` type).
-  al01, // Signal Alert — the minimal band (sibling lt01/lt02, tk01)
+  al01, // Clean Alert — the minimal band (sibling lt01/lt02, tk01)
   al02, // House Alert — the noacg void bar (sibling lt11, tk05)
-  al03, // Frost Alert — the glass panel for a busy picture (sibling lt08/lt09)
-  al04, // Volt Alert — the sport rail (sibling lt05/lt06, tk02)
+  al03, // Glass Alert — the glass panel for a busy picture (sibling lt08/lt09)
+  al04, // Sport Alert — the sport rail (sibling lt05/lt06, tk02)
   al05, // Weather Warning - the met-office cap card
   al06, // Civil Emergency - the interrupt card
   al12, // Quiet Warning - cinematic severity alert (sibling lt32)

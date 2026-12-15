@@ -1,4 +1,4 @@
-// ig16 "Volt Facts" — the SPORT key-numbers board: form, top scorer, head to head. A flat slab
+// ig16 "Sport Facts" — the SPORT key-numbers board: form, top scorer, head to head. A flat slab
 // under a chunky accent rail, heavy condensed caps throughout, one "term | number" per line.
 // The pre-match graphic a studio talks over.
 
@@ -13,7 +13,7 @@ export const ig16: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig16',
     category: 'infographic',
-    name: 'Volt Facts',
+    name: 'Sport Facts',
     styleTag: 'sport',
     description: 'A sport key-numbers board — one "term | number" per line, in heavy caps.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const ig16: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-left',
   },
   {
-    name: 'Volt Facts',
+    name: 'Sport Facts',
     description:
       'The sport key-numbers board: a flat near-black slab under a chunky accent rail, a ' +
       'tracked-caps heading, and rows of accent term over heavy condensed caps. For pre-match ' +

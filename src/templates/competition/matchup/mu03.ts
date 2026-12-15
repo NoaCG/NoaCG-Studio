@@ -1,4 +1,4 @@
-// mu03 "Frost Match-up" — the glass match-up, sibling of lt08 Frosted Card. Each side sits on
+// mu03 "Glass Match-up" — the glass match-up, sibling of lt08 Frosted Card. Each side sits on
 // its own frosted panel, with a soft accent seam between them; the winner's panel brightens
 // and takes an accent ring while the other loses its blur. The studio-desk take: a pundits'
 // prediction card rather than a match-night stinger.
@@ -18,7 +18,7 @@ export const mu03: TemplateVariant = defineMatchupVariant(
   {
     id: 'mu03',
     category: 'matchup',
-    name: 'Frost Match-up',
+    name: 'Glass Match-up',
     styleTag: 'glass',
     description: 'Two frosted panels either side of a soft seam — the pick brightens one.',
     maxLines: 3,
@@ -34,7 +34,7 @@ export const mu03: TemplateVariant = defineMatchupVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Match-up',
+    name: 'Glass Match-up',
     description:
       'The glass match-up card: each side on its own frosted, softly-rounded panel with a ' +
       'gradient accent seam between them. The picked winner brightens and takes an accent ' +

@@ -1,4 +1,4 @@
-// card19 "Frost Now Next" — the GLASS now/next card, written for music and stage streams: the
+// card19 "Glass Now Next" — the GLASS now/next card, written for music and stage streams: the
 // track or set playing now with its artist line, then the interval or the next act under a
 // hairline, all in a frosted panel that sits happily over a lit stage. Sibling of lt08
 // "Frosted Card".
@@ -14,7 +14,7 @@ export const card19: TemplateVariant = defineCardVariant(
   {
     id: 'card19',
     category: 'info-card',
-    name: 'Frost Now Next',
+    name: 'Glass Now Next',
     styleTag: 'glass',
     description: 'A frosted now-playing card: the track and artist, then what is coming up.',
     maxLines: 5,
@@ -26,7 +26,7 @@ export const card19: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Now Next',
+    name: 'Glass Now Next',
     description:
       'The glass now-playing card for concerts, DJ sets and theatre streams: a translucent ' +
       'blurred panel with a short accent stroke, the piece playing now over its artist line, ' +

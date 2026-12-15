@@ -100,7 +100,7 @@ test.describe('a brand mark that cannot be read is reported', () => {
     await expect(page.locator('.wz-modal')).toBeVisible();
     await page.locator('[data-entry="template"]').click();
     await chooseType(page, 'Lower third');
-    await pickDesign(page, 'Frost Strap');
+    await pickDesign(page, 'Glass Strap');
     await page.getByRole('button', { name: 'Next →' }).click(); // Fields
 
     const logoSection = page.locator('.panel-section', { hasText: 'Include a logo slot' });

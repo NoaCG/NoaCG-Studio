@@ -55,32 +55,32 @@ export const INFOGRAPHICS: TemplateVariant[] = [
   ig06, // bench-winner infographic variant
   ig07, // bench-winner election results bars
   ig08, // House Schedule — noacg agenda board (sibling lt11 / ig06)
-  ig09, // Frost Schedule — glass agenda board (sibling lt08 / ig02)
-  ig10, // Volt Schedule — sport agenda board (sibling lt06 / card02)
+  ig09, // Glass Schedule — glass agenda board (sibling lt08 / ig02)
+  ig10, // Sport Schedule — sport agenda board (sibling lt06 / card02)
   ig11, // House Poll — noacg bar chart (sibling lt11 / ig08)
-  ig12, // Volt Poll — sport bar chart (sibling lt06 / card02)
+  ig12, // Sport Poll — sport bar chart (sibling lt06 / card02)
   ig13, // Clean Poll — minimal bar chart (sibling lt01 / ig06)
   // ── The title / topic / information pack's two list boards ──
   ig14, // Fact Sheet — minimal key facts (key-facts)
-  ig15, // Frost Facts — glass key facts (key-facts)
-  ig16, // Volt Facts — sport key numbers (key-facts)
+  ig15, // Glass Facts — glass key facts (key-facts)
+  ig16, // Sport Facts — sport key numbers (key-facts)
   ig17, // House Facts — house key facts (key-facts)
   ig18, // Recap Board — minimal recap / actions (recap-card)
-  ig19, // Frost Recap — glass recap (recap-card)
-  ig20, // Volt Recap — sport half-time notes (recap-card)
+  ig19, // Glass Recap — glass recap (recap-card)
+  ig20, // Sport Recap — sport half-time notes (recap-card)
   ig21, // House Actions — house recap (recap-card)
   ig22, // House Goal — noacg goal meter, total + progress bar (sibling lt11 / ig05)
-  ig23, // Frost Goal — glass goal ring, share of the target (sibling lt08 / ig04)
+  ig23, // Glass Goal — glass goal ring, share of the target (sibling lt08 / ig04)
   ig30, // Clean Goal - minimal measured goal bar
-  ig31, // Volt Goal - sport measured goal bar
+  ig31, // Sport Goal - sport measured goal bar
   ig24, // House Milestones — noacg tier rail with reached nodes (sibling lt11 / ig22)
-  ig25, // Volt Milestones — sport tier rail, leaning markers (sibling lt05 / ig03)
+  ig25, // Sport Milestones — sport tier rail, leaning markers (sibling lt05 / ig03)
   ig32, // Clean Milestones - minimal measured tier rail
-  ig33, // Frost Milestones - glass measured tier rail
+  ig33, // Glass Milestones - glass measured tier rail
   // ── The sports pack: fixtures and results, on one board (docs/SPORTS_PACK.md) ──
   ig26, // House Fixtures — noacg void panel, amber score chips (sibling ig08)
-  ig27, // Volt Fixtures — sport slab, filled score blocks (sibling ig10)
-  ig28, // Frost Fixtures — glass card, tinted score pills (sibling ig09)
+  ig27, // Sport Fixtures — sport slab, filled score blocks (sibling ig10)
+  ig28, // Glass Fixtures — glass card, tinted score pills (sibling ig09)
   ig29, // Club Fixtures — minimal flat panel, the local results board (sibling ig06)
   // ── The election night mini-pack: one count, three boards (editorial, sibling lt25) ──
   ig34, // Seat Board - one bar per party, growing to the seats it has won

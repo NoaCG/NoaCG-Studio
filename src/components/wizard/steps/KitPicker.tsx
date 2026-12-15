@@ -50,7 +50,7 @@ function typeLabel(typeId: string | null): string | null {
  * ONE GRAPHIC OF A KIT, as a card you can LOOK at.
  *
  * It was a checkbox and a name, and the owner's verdict on that was "buying a pig in a bag":
- * "Volt Scorebug", "Slab Bug", "Pager" and "Doors Open" are 33 rows that tell a student
+ * "Sport Scorebug", "Slab Bug", "Pager" and "Doors Open" are 33 rows that tell a student
  * nothing about what they are agreeing to build. The card system already renders every one of
  * these designs on the Browse grid, so showing them here is a reuse rather than a new surface —
  * MiniPreview settles the real template at its own field defaults and mounts its iframe only

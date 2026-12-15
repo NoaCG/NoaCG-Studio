@@ -1,4 +1,4 @@
-// al01 "Signal Alert" — the minimal alert banner, sibling of lt01/lt02 and tk01. A flat
+// al01 "Clean Alert" — the minimal alert banner, sibling of lt01/lt02 and tk01. A flat
 // near-black band the full working width, a solid severity flag holding the left end, and
 // three lines of text: the headline, the detail, and the source that makes it official.
 //
@@ -19,7 +19,7 @@ export const al01: TemplateVariant = defineAlertVariant(
   {
     id: 'al01',
     category: 'alert',
-    name: 'Signal Alert',
+    name: 'Clean Alert',
     styleTag: 'minimal',
     description: 'Flat alert band with a severity flag, a headline, a detail line and a source.',
     maxLines: 3,
@@ -35,7 +35,7 @@ export const al01: TemplateVariant = defineAlertVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Signal Alert',
+    name: 'Clean Alert',
     description:
       'The minimal alert band: a flat near-black bar the working width of the frame, a solid ' +
       'severity flag on the reading edge, and a headline / detail / source stack. Nothing ' +
@@ -45,14 +45,14 @@ export const al01: TemplateVariant = defineAlertVariant(
   (o) => signalAlert(o),
 );
 
-/** The Signal Alert look. Exported because al05 Weather Warning wears the same band with
+/** The Clean Alert look. Exported because al05 Weather Warning wears the same band with
  *  weather copy — the two share a face, not a purpose. */
 export function signalAlert(o: ResolvedOptions): AlertDesign {
   return {
     hasLevels: true,
     // The four severity words are operator fields — see alertLevelStackHtml.
     extraFields: alertLevelFields(o),
-    html: `    <!-- Signal Alert: severity flag left, the text stack filling the band. -->
+    html: `    <!-- Clean Alert: severity flag left, the text stack filling the band. -->
     <div class="alert-box">
 ${alertLevelStackHtml(o, '      ')}
       <!-- The text column. Each line is a real SPX field inside its own reveal mask. -->

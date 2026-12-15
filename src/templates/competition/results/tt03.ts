@@ -1,4 +1,4 @@
-// tt03 "Frost Splits" — the glass tower, written for a pool or a track: the positions sit in
+// tt03 "Glass Splits" — the glass tower, written for a pool or a track: the positions sit in
 // accent rings like st03's leaderboard, each row is its own frosted tile, and the time column
 // carries splits rather than gaps.
 //
@@ -25,7 +25,7 @@ export const tt03: TemplateVariant = defineResultsVariant(
   {
     id: 'tt03',
     category: 'results-board',
-    name: 'Frost Splits',
+    name: 'Glass Splits',
     styleTag: 'glass',
     description: 'A frosted timing column: ringed positions, frosted rows, split times.',
     maxLines: 2,
@@ -40,7 +40,7 @@ export const tt03: TemplateVariant = defineResultsVariant(
     defaultZone: 'top-left',
   },
   {
-    name: 'Frost Splits',
+    name: 'Glass Splits',
     description:
       'A frosted timing tower: each position in an accent ring, each competitor on its own ' +
       'frosted tile, the split times in tabular figures, and an accent-ringed leader once the ' +

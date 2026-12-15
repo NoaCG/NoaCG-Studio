@@ -522,7 +522,7 @@ test('a design picked again on Browse asks the steps question again', async ({ p
   await steps.uncheck();
 
   await page.locator('.wz-dot', { hasText: 'Browse' }).click();
-  await pickDesign(page, 'Frost Checklist');
+  await pickDesign(page, 'Glass Checklist');
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next →' }).click();
   await expect(steps).toBeChecked();
 });

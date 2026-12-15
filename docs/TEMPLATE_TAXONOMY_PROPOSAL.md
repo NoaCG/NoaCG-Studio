@@ -1199,7 +1199,7 @@ Eighteen English, twenty Swedish and twenty Finnish terms, over 507 browsable de
   and returned 203 designs across four shelves; Swedish "paus" (a break) folds to a prefix of
   the English "pause", which scoreboard descriptions use for the clock, so it returned
   **scoreboards** to somebody looking for a break screen.
-- **The kit step showed 33 checkbox labels and no pictures** - "Volt Scorebug", "Slab Bug",
+- **The kit step showed 33 checkbox labels and no pictures** - "Sport Scorebug", "Slab Bug",
   "Pager", "Doors Open". Nothing on that screen says what any of them looks like.
 
 ### 20.2 What shipped [DONE, 2026-08-28]

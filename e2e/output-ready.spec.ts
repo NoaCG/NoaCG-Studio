@@ -38,7 +38,7 @@ function production(over: Record<string, unknown> = {}) {
     output: {
       v: 1,
       resolution: RESOLUTION,
-      graphics: [echo('Strap'), { ...echo('Frost Quiz'), js: "throw new Error('boom while loading');" }],
+      graphics: [echo('Strap'), { ...echo('Glass Quiz'), js: "throw new Error('boom while loading');" }],
       cues: [
         { id: 'c1', graphic: 'Strap', label: 'First', values: { f0: 'WARM FROM CUE 1' } },
         { id: 'c2', graphic: 'Strap', label: 'Second', values: { f0: 'second cue' } },
@@ -80,8 +80,8 @@ test('an output counts its graphics, names the one that threw while loading, and
   const ready = (await readyOf(page))!;
   expect(ready.of).toBe(2);
   expect(ready.v).toEqual({ n: 7, h: 'abcdef0123456789' });
-  expect(ready.is).toEqual([{ k: 'script', g: 'Frost Quiz', d: expect.stringContaining('boom while loading') }]);
-  await expect(page.locator('pre')).toContainText('ready: Not ready: Frost Quiz (script error) (v7)');
+  expect(ready.is).toEqual([{ k: 'script', g: 'Glass Quiz', d: expect.stringContaining('boom while loading') }]);
+  await expect(page.locator('pre')).toContainText('ready: Not ready: Glass Quiz (script error) (v7)');
 });
 
 test('the warm pass hands an untouched graphic its first cue, off air, and nothing else', async ({ page }) => {
