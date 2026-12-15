@@ -23,7 +23,7 @@ import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
-import { controlOf, readRootVars, readSpeed, SPEED_RANGE, writeRootVar, writeSpeed } from './tune.js';
+import { controlOf, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -572,8 +572,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   // ── Tune: a value written from the page into the package's own files ──
   //
   // The one place this server writes into the package, and all it can write is the value of a
-  // `:root` variable that is already declared, or the animation data's speed (./tune.ts holds the
-  // grammar). It never creates a file: both targets are read first, through the same check that
+  // `:root` variable that is already declared, the animation data's speed, or the number in one
+  // of the root rule's placing declarations (./tune.ts holds the grammar). It never creates a file: both targets are read first, through the same check that
   // refuses a symlink or a path out of the package.
   const writing = new Set<string>();
   // What the open pages say they see (./frame.ts). The selection is one thing for the whole
@@ -605,8 +605,11 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   };
   /** A value was written from a page after the last check; the manifest's time cannot say so. */
   let tunedSinceCheck = false;
+  /** One value the page may change: a `:root` variable, the motion speed, or one axis of the
+   *  root's position. Named by the page; where it sits is read from the file on every write. */
+  type Target = { kind: 'var'; name: string } | { kind: 'speed' } | { kind: 'place'; axis: 'x' | 'y' };
   /** Changes Undo can step back through, oldest first. */
-  const history: Array<{ rel: string; name: string; from: string; to: string }> = [];
+  const history: Array<{ target: Target; from: string; to: string }> = [];
   const edited = async () => tunedSinceCheck || (await editedSinceCheck(pkg));
   /** A source this server may rewrite: in the package, and UTF-8. A file in another encoding
    *  would come back changed in every byte that is not ASCII, so it gets no controls at all. */
@@ -619,25 +622,64 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       return null;
     }
   };
+  const frame = () => ({ width: pkg.width, height: pkg.height });
+  const placement = (style: string | undefined, script: string | undefined) => {
+    const selector = script ? readRootSelector(script) : null;
+    return { selector, places: style && selector ? readPlacement(style, selector, frame()) : [] };
+  };
   const tuneState = async (): Promise<TuneState> => {
     const [style, script] = await Promise.all([source(STYLE), source(SCRIPT)]);
     const speed = script ? readSpeed(script.text) : null;
+    const { selector, places } = placement(style?.text, script?.text);
     return {
       vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })) : [],
       speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
+      place: places.map((p) => {
+        const size = p.axis === 'x' ? pkg.width : pkg.height;
+        const [min, max] = p.from === 'centre' ? [-Math.round(size / 2), Math.round(size / 2)] : [0, size];
+        return { axis: p.axis, prop: p.prop, from: p.from, selector: selector as string, value: p.value, prefix: p.prefix, suffix: p.suffix, min: Math.min(min, Math.floor(p.value)), max: Math.max(max, Math.ceil(p.value)), step: 1 };
+      }),
       undo: history.length,
     };
   };
+  /** What a target holds in the file now, as text, or null when it has no control. */
+  const current = async (target: Target): Promise<string | null> => {
+    const state = await tuneState();
+    if (target.kind === 'speed') return state.speed ? String(state.speed.value) : null;
+    if (target.kind === 'place') {
+      const p = state.place.find((q) => q.axis === target.axis);
+      return p ? String(p.value) : null;
+    }
+    return state.vars.find((v) => v.name === target.name)?.value ?? null;
+  };
   /** Replace one value in one file. The watcher is told to look away for the length of the write. */
-  const put = async (rel: string, name: string, value: string): Promise<{ ok: true; name: string; from: string; to: string } | { ok: false; error: string }> => {
+  const put = async (target: Target, value: string): Promise<{ ok: true; name: string; from: string; to: string } | { ok: false; error: string }> => {
+    // By the target, not the name: a stylesheet may well declare a `--speed` of its own.
+    const rel = target.kind === 'speed' ? SCRIPT : STYLE;
     const found = await source(rel);
     if (!found) return { ok: false, error: `This package has no ${rel}.` };
-    // By the file, not the name: a stylesheet may well declare a `--speed` of its own.
-    const speed = rel === SCRIPT;
-    const next = speed ? writeSpeed(found.text, Number(value)) : writeRootVar(found.text, name, value);
-    if (!next) return { ok: false, error: speed ? 'Not a speed this graphic can take.' : `--${name} is not declared in :root, or "${value}" is not a value of its kind.` };
-    const text = 'css' in next ? next.css : next.js;
-    const done = { ok: true as const, name, from: String(next.from), to: speed ? String(readSpeed(text)) : value.trim() };
+    let text: string;
+    let done: { ok: true; name: string; from: string; to: string };
+    if (target.kind === 'speed') {
+      const next = writeSpeed(found.text, Number(value));
+      if (!next) return { ok: false, error: 'Not a speed this graphic can take.' };
+      text = next.js;
+      done = { ok: true, name: 'speed', from: String(next.from), to: String(readSpeed(text)) };
+    } else if (target.kind === 'place') {
+      const script = await source(SCRIPT);
+      const { selector, places } = placement(found.text, script?.text);
+      const next = selector ? writePlacement(found.text, selector, frame(), target.axis, Number(value)) : null;
+      if (!selector || !next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
+      text = next.css;
+      const prop = places.find((p) => p.axis === target.axis)?.prop ?? target.axis;
+      const now = placement(text, script?.text).places.find((p) => p.axis === target.axis);
+      done = { ok: true, name: prop, from: String(next.from), to: String(now?.value) };
+    } else {
+      const next = writeRootVar(found.text, target.name, value);
+      if (!next) return { ok: false, error: `--${target.name} is not declared in :root, or "${value}" is not a value of its kind.` };
+      text = next.css;
+      done = { ok: true, name: target.name, from: next.from, to: value.trim() };
+    }
     if (text === found.text) return done;
     writing.add(rel);
     try {
@@ -649,15 +691,23 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       writing.delete(rel);
     }
     tunedSinceCheck = true;
-    tunedLog.push({ name: speed ? 'speed' : `--${name}`, file: rel, from: done.from, to: done.to });
+    tunedLog.push({ name: target.kind === 'var' ? `--${target.name}` : done.name, file: rel, from: done.from, to: done.to });
     say({ graphic: false, panel: false, edited: true, page: false, tuned: true });
     return done;
   };
+  /** What a page asked to change, or null. It names one kind of value, never two at once. */
+  const targetOf = (body: Record<string, unknown>): { target: Target; value: string } | null => {
+    if (['speed', 'axis', 'name'].filter((key) => key in body).length !== 1) return null;
+    if (typeof body.speed === 'number') return { target: { kind: 'speed' }, value: String(body.speed) };
+    if ((body.axis === 'x' || body.axis === 'y') && typeof body.value === 'number') return { target: { kind: 'place', axis: body.axis }, value: String(body.value) };
+    if (typeof body.name === 'string' && typeof body.value === 'string') return { target: { kind: 'var', name: body.name }, value: body.value };
+    return null;
+  };
   const tune = async (body: Record<string, unknown>) => {
-    const target = typeof body.speed === 'number' ? { rel: SCRIPT, name: 'speed', value: String(body.speed) } : typeof body.name === 'string' && typeof body.value === 'string' ? { rel: STYLE, name: body.name, value: body.value } : null;
-    if (!target) return { ok: false as const, error: 'Expected { name, value } or { speed }.' };
-    const done = await put(target.rel, target.name, target.value);
-    if (done.ok && done.from !== done.to) history.push({ rel: target.rel, name: target.name, from: done.from, to: done.to });
+    const asked = targetOf(body);
+    if (!asked) return { ok: false as const, error: 'Expected { name, value }, { speed } or { axis, value }.' };
+    const done = await put(asked.target, asked.value);
+    if (done.ok && done.from !== done.to) history.push({ target: asked.target, from: done.from, to: done.to });
     return done;
   };
   const undoTune = async () => {
@@ -665,14 +715,12 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     if (!last) return { ok: false as const, error: 'Nothing to undo.' };
     // Stepped back only while the file still holds what this preview wrote: an edit made since
     // (the agent's, or a hand's) is not this preview's to overwrite.
-    const state = await tuneState();
-    const speed = last.rel === SCRIPT;
-    const current = speed ? (state.speed ? String(state.speed.value) : null) : (state.vars.find((v) => v.name === last.name)?.value ?? null);
-    if (current !== last.to) {
+    if ((await current(last.target)) !== last.to) {
       say({ graphic: false, panel: false, edited: await edited(), page: false, tuned: true });
-      return { ok: false as const, error: `${speed ? 'The speed' : `--${last.name}`} was changed since, so it was left as it is.` };
+      const what = last.target.kind === 'speed' ? 'The speed' : last.target.kind === 'place' ? 'The position' : `--${last.target.name}`;
+      return { ok: false as const, error: `${what} was changed since, so it was left as it is.` };
     }
-    return put(last.rel, last.name, last.from);
+    return put(last.target, last.from);
   };
 
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);

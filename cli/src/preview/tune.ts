@@ -1,8 +1,9 @@
 // The values a person tunes from the preview page, read from and written back to the package's
 // own files (docs/work-specs/graphic-creator-in-claude-code/spec.md, decisions 7 to 9).
 //
-// Two things are tunable: the custom properties of the stylesheet's first `:root` block (the
-// graphic's style contract), and the `speed` number of its animation data. Both are read here
+// Three things are tunable: the custom properties of the stylesheet's first `:root` block (the
+// graphic's style contract), the `speed` number of its animation data, and the numbers that
+// place the graphic's root (docs/work-specs/agent-live-preview/spec.md, D2). All are read here
 // as text and written back as text, changing the bytes of one value and nothing else, so a tuned
 // file differs from the agent's file by exactly what the person moved.
 //
@@ -254,13 +255,17 @@ export function writeRootVar(css: string, name: string, value: string): { css: s
 
 // ── Motion speed ─────────────────────────────────────────────────────────────
 
-/** Where the top-level `speed` number of `var NOACG_ANIM = { ... }` sits, or null. */
-function speedSpan(source: string): { start: number; end: number } | null {
+/**
+ * Where the value of a top-level key of `var NOACG_ANIM = { ... }` sits, or null. `value` is the
+ * pattern of the value itself, one capture group, read at the key's colon.
+ */
+function animKeySpan(source: string, key: string, value: string): { start: number; end: number } | null {
   // Comments out of the way first: the contract tells an agent to explain the data above it, and
   // that explanation may well quote the block's own opening.
   const js = maskNonCode(source, true, false);
   const open = /\bvar\s+NOACG_ANIM\s*=\s*\{/.exec(js);
   if (!open) return null;
+  const at = new RegExp(`^(?:"${key}"|'${key}'|${key})\\s*:\\s*${value}`);
   let depth = 1;
   let quote = '';
   for (let i = open.index + open[0].length; i < js.length && depth > 0; i++) {
@@ -274,14 +279,17 @@ function speedSpan(source: string): { start: number; end: number } | null {
     else if (ch === '}' || ch === ']') depth--;
     else if (depth === 1) {
       // A key at the top level only: a step may carry a `speed` of its own one day.
-      const key = /^(?:"speed"|'speed'|speed)\s*:\s*(-?\d*\.?\d+)/.exec(js.slice(i, i + 40));
+      const found = at.exec(js.slice(i, i + 200));
       const before = i === 0 ? '' : js[i - 1];
-      if (key && !/[\w$"']/.test(before)) return { start: i + key[0].length - key[1].length, end: i + key[0].length };
+      if (found && !/[\w$"']/.test(before)) return { start: i + found[0].length - found[1].length, end: i + found[0].length };
       if (ch === '"' || ch === "'") quote = ch;
     } else if (ch === '"' || ch === "'") quote = ch;
   }
   return null;
 }
+
+/** Where the top-level `speed` number of the animation data sits, or null. */
+const speedSpan = (source: string) => animKeySpan(source, 'speed', '(-?\\d*\\.?\\d+)');
 
 export const SPEED_RANGE = { min: 0.25, max: 3, step: 0.05 };
 
@@ -296,4 +304,140 @@ export function writeSpeed(js: string, speed: number): { js: string; from: numbe
   const span = speedSpan(js);
   if (!span || !Number.isFinite(speed) || speed < 0.05 || speed > 10) return null;
   return { js: js.slice(0, span.start) + String(+speed.toFixed(3)) + js.slice(span.end), from: parseFloat(js.slice(span.start, span.end)) };
+}
+
+// ── Position ─────────────────────────────────────────────────────────────────
+//
+// Where the graphic sits on the frame (docs/work-specs/agent-live-preview/spec.md, D2). A
+// scaffold places its root element with the declarations the studio's anchor zones write
+// (src/templates/shared/base.ts `zoneDecls`): per axis one inset from an edge (`left: 120px`,
+// `bottom: 119px`) or an offset from the centre (`left: calc(50% + 0px)`). The preview reads and
+// writes the number in that one declaration, nothing else, so the graphic's default position
+// stays in the one place the studio reads it from, and no variable is added beside it.
+
+/** The animation data's root selector, when it is one plain class or id. */
+export function readRootSelector(js: string): string | null {
+  const span = animKeySpan(js, 'root', '("[^"\\n]*"|\'[^\'\\n]*\')');
+  if (!span) return null;
+  const selector = js.slice(span.start + 1, span.end - 1).trim();
+  return /^[.#][A-Za-z_][\w-]*$/.test(selector) ? selector : null;
+}
+
+/** One axis of the root rule's placement, as written. */
+export interface Placement {
+  axis: 'x' | 'y';
+  /** The declaration: `left`, `right`, `top` or `bottom`. */
+  prop: 'left' | 'right' | 'top' | 'bottom';
+  /** From an edge, or from the centre of the frame. */
+  from: 'edge' | 'centre';
+  /** The number, in px. */
+  value: number;
+  /** The declaration's value is `${prefix}${number}${suffix}`. */
+  prefix: string;
+  suffix: string;
+  /** Where the number's own text sits in the stylesheet. */
+  start: number;
+  end: number;
+}
+
+const SIDES = ['left', 'right', 'top', 'bottom'] as const;
+const PX = '(-?\\d*\\.?\\d+)px';
+const EDGE = new RegExp(`^${PX}$`);
+const CENTRE = new RegExp(`^(calc\\(\\s*50%\\s*\\+\\s*)${PX}(\\s*\\))$`);
+
+/** Every top-level and nested rule of a masked stylesheet: its selector text and body indexes. */
+function rules(masked: string): Array<{ selector: string; depth: number; start: number; end: number }> {
+  const out: Array<{ selector: string; depth: number; start: number; end: number }> = [];
+  const stack: Array<{ selector: string; start: number }> = [];
+  let from = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
+    if (ch === '{') {
+      stack.push({ selector: masked.slice(from, i).trim(), start: i + 1 });
+      from = i + 1;
+    } else if (ch === '}') {
+      const open = stack.pop();
+      if (open) out.push({ selector: open.selector, depth: stack.length, start: open.start, end: i });
+      from = i + 1;
+    } else if (ch === ';') from = i + 1;
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** The declarations directly in a rule's body (not in a rule nested inside it). */
+function declarations(masked: string, start: number, end: number): Array<{ prop: string; start: number; end: number }> {
+  const out: Array<{ prop: string; start: number; end: number }> = [];
+  let depth = 0;
+  let from = start;
+  for (let i = start; i <= end; i++) {
+    const ch = i === end ? ';' : masked[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      from = i + 1;
+    } else if (ch === ';' && depth === 0) {
+      const text = masked.slice(from, i);
+      const colon = text.indexOf(':');
+      if (colon > 0) {
+        const prop = text.slice(0, colon).trim().toLowerCase();
+        const raw = text.slice(colon + 1);
+        const lead = raw.length - raw.trimStart().length;
+        const value = raw.trim();
+        if (/^[a-z-]+$/.test(prop) && value) out.push({ prop, start: from + colon + 1 + lead, end: from + colon + 1 + lead + value.length });
+      }
+      from = i + 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * The root rule's placement, one entry per axis that has a control, in the order x, y. None
+ * when the stylesheet has no top-level rule for exactly the root selector, when another rule
+ * that names the root also places it (which one wins is the cascade's to say), when the root
+ * fills the frame (`inset`, or the frame's own width and height), or for an axis written any
+ * other way than `zoneDecls` writes it.
+ */
+export function readPlacement(css: string, selector: string, frame: { width: number; height: number }): Placement[] {
+  const masked = maskNonCode(css, false, true);
+  const all = rules(masked);
+  const root = all.find((r) => r.depth === 0 && r.selector === selector);
+  if (!root) return [];
+  const own = declarations(masked, root.start, root.end);
+  const names = (r: { selector: string }) => new RegExp(`${selector.replace('.', '\\.')}(?![\\w-])`).test(r.selector);
+  const places = (r: { start: number; end: number }) => declarations(masked, r.start, r.end).some((d) => d.prop === 'inset' || (SIDES as readonly string[]).includes(d.prop));
+  if (all.some((r) => r !== root && names(r) && places(r))) return [];
+  if (own.some((d) => d.prop === 'inset')) return [];
+  const px = (prop: string) => {
+    const found = own.filter((d) => d.prop === prop);
+    return found.length === 1 ? css.slice(found[0].start, found[0].end).trim() : null;
+  };
+  if (px('width') === `${frame.width}px` && px('height') === `${frame.height}px`) return [];
+  const out: Placement[] = [];
+  for (const [axis, pair] of [['x', ['left', 'right']], ['y', ['top', 'bottom']]] as const) {
+    const found = own.filter((d) => d.prop === pair[0] || d.prop === pair[1]);
+    // Each side at most once, and exactly one of the two in use.
+    if (new Set(found.map((d) => d.prop)).size !== found.length) continue;
+    const used = found.filter((d) => css.slice(d.start, d.end).trim() !== 'auto');
+    if (used.length !== 1) continue;
+    const d = used[0];
+    const text = css.slice(d.start, d.end);
+    const edge = EDGE.exec(text);
+    const centre = d.prop === pair[0] ? CENTRE.exec(text) : null;
+    if (edge) {
+      out.push({ axis, prop: d.prop as Placement['prop'], from: 'edge', value: parseFloat(edge[1]), prefix: '', suffix: 'px', start: d.start, end: d.start + edge[1].length });
+    } else if (centre) {
+      const start = d.start + centre[1].length;
+      out.push({ axis, prop: d.prop as Placement['prop'], from: 'centre', value: parseFloat(centre[2]), prefix: centre[1], suffix: `px${centre[3]}`, start, end: start + centre[2].length });
+    }
+  }
+  return out;
+}
+
+/** The stylesheet with one axis of the root's placement moved to `value` px, every other byte
+ *  kept, or null when that axis has no control or the number is not one. */
+export function writePlacement(css: string, selector: string, frame: { width: number; height: number }, axis: 'x' | 'y', value: number): { css: string; from: number } | null {
+  const found = readPlacement(css, selector, frame).find((p) => p.axis === axis);
+  if (!found || typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100000) return null;
+  return { css: css.slice(0, found.start) + String(Math.round(value * 10) / 10) + css.slice(found.end), from: found.value };
 }

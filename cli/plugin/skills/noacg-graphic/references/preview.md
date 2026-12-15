@@ -64,7 +64,8 @@ noacg preview status ./my-graphic --json
   change may be left over: when the message could as well mean the whole graphic ("make it
   bigger"), say which of the two you took it to mean.
 - `tuned`: the values the user changed on the Tune tab since your last status read, each with
-  `name`, `file`, `from` and `to`. They are already in the files. Read the file again before you
+  `name`, `file`, `from` and `to`. A moved graphic is named by its declaration (`left`, `bottom`,
+  ...) and its number of pixels. They are already in the files. Read the file again before you
   edit it, and do not put the old value back. Every read empties this list, so keep what a read
   told you.
 - `fields`: the text each field's element shows right now. What the user typed into the panel
@@ -89,11 +90,18 @@ has its own slider when `js/template.js` holds the `NOACG_ANIM` data with a `spe
 scaffold does. A change is written to the file when the user lets go; they need no turn from you
 for it.
 
+Position has its own pair of sliders when the root element's rule places it the way a scaffold
+does: one inset from an edge per axis (`left: 120px`, `bottom: 119px`) or an offset from the
+centre (`left: calc(50% + 0px)`), with `NOACG_ANIM` naming that root. Moving one changes only that
+number in `css/template.css`. Keep the root's placement in that one rule, so the pair stays: a
+second rule or media query that places the root, or a placement written another way, has none.
+A graphic that fills the frame has none either.
+
 A slider can only change a value that is already there. So:
 
 - Besides the contract's own variables (colours, font, `--scale`, `--type-scale`), put the
   handful of values a person would want to nudge into `:root`, each with a short plain comment:
-  the gap between lines, the corner radius, the bar's thickness, the inset from the frame edge.
+  the gap between lines, the corner radius, the bar's thickness.
   Five to ten suit a simple graphic and a rich one may want twenty. Do not expose every number.
 - Write each as one value with its unit, so it gets a slider: `--line-gap: 12px;  /* space
   between the lines */`. A `calc()` or a list gets no control.

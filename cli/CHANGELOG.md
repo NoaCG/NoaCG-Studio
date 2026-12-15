@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- `noacg preview` can now move the graphic. The Tune tab has a position pair (from the left or
+  right edge, from the top or bottom edge, or off the centre, as the graphic is anchored) for any
+  graphic whose root is placed the way a scaffold places it. The graphic moves while you drag,
+  and letting go writes only that number in `css/template.css`, so the studio and every playout
+  target put it in the same place. Until now the position could only be changed by asking the
+  agent. Nothing to do.
 - An agent can now hand over a show's folders and pins with its rundown, so the operator who runs
   it no longer rebuilds them by hand. Write the `--rundown` file (or the MCP `rundown`) as
   `{ "cues": [...], "folders": [{ "name", "cues": [cue labels], "mode": "manual" | "together" }],

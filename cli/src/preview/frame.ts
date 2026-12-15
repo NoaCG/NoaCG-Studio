@@ -205,12 +205,24 @@ function frameClient(pageOrigin: string): void {
     report();
   }, 250);
 
+  const placed = new Map<string, string>();
+  const placing = document.createElement('style');
   window.addEventListener('message', (event) => {
     // Only the page that frames this, never another window or the graphic's own scripts.
     if (event.origin !== pageOrigin || event.source !== window.parent) return;
-    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; speed?: number; scale?: number; select?: string | null; acted?: boolean } | null;
+    const message = event.data as { noacgPreview?: number; vars?: Record<string, string>; place?: Array<{ selector: string; prop: string; value: string }>; speed?: number; scale?: number; select?: string | null; acted?: boolean } | null;
     if (!message || message.noacgPreview !== 1) return;
     for (const [name, value] of Object.entries(message.vars ?? {})) root.style.setProperty(`--${name}`, String(value));
+    for (const p of message.place ?? []) {
+      if (/^[.#][\w-]+$/.test(p.selector) && /^(left|right|top|bottom)$/.test(p.prop) && /^[\w%.+\-() ]+$/.test(p.value)) placed.set(`${p.selector} ${p.prop}`, `${p.selector} { ${p.prop}: ${p.value}; }`);
+    }
+    if (message.place) {
+      // A stylesheet of the preview's own after the graphic's, not an inline style: a Take resets
+      // the root's inline styles (the runtime's clearProps), and this must outlast it. A reload
+      // drops it, by which time the file holds the value.
+      if (!placing.isConnected) document.head.append(placing);
+      placing.textContent = [...placed.values()].join('\n');
+    }
     // The runtime reads the speed each time it builds a timeline, so the next Take uses it.
     if (typeof message.speed === 'number' && runtime.NOACG_ANIM) runtime.NOACG_ANIM.speed = message.speed;
     if (typeof message.scale === 'number' && message.scale > 0) scale = message.scale;
