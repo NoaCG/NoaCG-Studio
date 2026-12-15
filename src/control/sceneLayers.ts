@@ -15,15 +15,33 @@ export function sceneOfGraphics(scenes: readonly { id: string; graphics: readonl
   return of;
 }
 
+/** Each scene graphic's scenes, by graphic name, in rundown order: one cue can be in several
+ *  (obs-overlay-default AC-6, D7). */
+export function scenesOfGraphics(scenes: readonly { id: string; graphics: readonly string[] }[]): Map<string, string[]> {
+  const of = new Map<string, string[]>();
+  for (const s of scenes) for (const g of s.graphics) of.set(g, [...(of.get(g) ?? []).filter((id) => id !== s.id), s.id]);
+  return of;
+}
+
 /**
  * Which of `mates` (graphics sharing `graphic`'s layer) are not in the scene `graphic` is in: a Take
  * of it that would send them an Out is refused. None when `graphic` is in no scene. The sender asks
- * of the peers up now; the rundown's shared-layer badge of all of them, before air.
+ * of the peers up now; the rundown's shared-layer badge of all of them, before air. A graphic in
+ * several scenes (`sceneOf` answering a list, D7) may take off only a mate whose every scene is one
+ * of its own: anywhere else that Out would show where no button of the Take was.
  */
-export function crossSceneLayerMates(graphic: string, mates: readonly string[], sceneOf: (graphic: string) => string | null): string[] {
-  const scene = sceneOf(graphic);
-  if (scene === null) return [];
-  return mates.filter((m) => m !== graphic && sceneOf(m) !== scene);
+export function crossSceneLayerMates(graphic: string, mates: readonly string[], sceneOf: (graphic: string) => string | readonly string[] | null): string[] {
+  const list = (g: string): readonly string[] => {
+    const at = sceneOf(g);
+    return at === null ? [] : typeof at === 'string' ? [at] : at;
+  };
+  const mine = list(graphic);
+  if (mine.length === 0) return [];
+  return mates.filter((m) => {
+    if (m === graphic) return false;
+    const theirs = list(m);
+    return theirs.length === 0 || theirs.some((s) => !mine.includes(s));
+  });
 }
 
 /** The refusal's words: the graphic it would take off, and the layer they share. */

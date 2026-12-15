@@ -38,7 +38,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, obsScenesOf, scenesOfCue, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
@@ -125,6 +125,12 @@ export interface ShowCue {
    *  Absent = in none, which is every cue saved before 2026-09-28. One that names no folder of the
    *  record reads as in none (./showFolders.ts). */
   folderId?: string;
+  /** ADDITIVE OPTIONAL (docs/work-specs/obs-overlay-default/spec.md AC-4, D4). Further OBS scenes
+   *  (folder ids) this graphic cue is also in, beside its home folder: the same cue, one graphic,
+   *  one air state, no copy. Read only through ./obsScenes.ts `alsoInOf` and `sceneMembers`; an id
+   *  that is not a scene now, or a home that is not one, counts for nothing. Absent on every cue
+   *  before it. Written only by `setCueAlsoInScene` and pruned by `setFolderObsScene`. */
+  alsoIn?: string[];
   /** ADDITIVE OPTIONAL. How this GRAPHIC cue ends by itself (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0
    *  and §2.2). Absent = manual, which is how every cue saved before it keeps behaving. A server
    *  cue never carries one: a clip's ending is its `playback.end`. */
@@ -3780,7 +3786,45 @@ export function setFolderObsScene(showId: string, folderId: string, on: boolean)
     const folder = folderOf(show, folderId);
     if (!folder || !!folder.obsScene === on) return false;
     if (on) folder.obsScene = true;
-    else delete folder.obsScene;
+    else {
+      delete folder.obsScene;
+      // D8: a folder that is no longer a scene ends every further membership in it, and its own
+      // cues' further ones, so marking it again brings none of them back.
+      show.cues = (show.cues ?? []).map((c) => {
+        if (c.alsoIn === undefined) return c;
+        const kept = c.folderId === folderId ? [] : alsoInOf(c).filter((id) => id !== folderId);
+        if (kept.length === c.alsoIn.length) return c;
+        const { alsoIn: _was, ...rest } = c;
+        return kept.length ? { ...rest, alsoIn: kept } : rest;
+      });
+    }
+    return true;
+  });
+}
+
+/** Why a cue cannot be put in, or taken out of, a further OBS scene (AC-4), or null. */
+export function alsoInRefusal(show: Show, cueId: string, sceneId: string): string | null {
+  const cue = show.cues?.find((c) => c.id === cueId);
+  if (!cue) return 'That cue is no longer in the rundown.';
+  const scenes = new Set(obsScenesOf(show).map((s) => s.id));
+  if (!cue.folderId || !scenes.has(cue.folderId) || !scenesOfCue(show, cueId).includes(cue.folderId)) return `${cue.label} is not in an OBS scene.`;
+  if (!scenes.has(sceneId)) return 'That folder is not an OBS scene.';
+  if (sceneId === cue.folderId) return `${cue.label} lives in that scene.`;
+  return null;
+}
+
+/** Put a graphic cue in a further OBS scene, or take it out of one (AC-4, D4): the same cue, with
+ *  no pool copy. Its home folder stays where it lives. */
+export function setCueAlsoInScene(showId: string, cueId: string, sceneId: string, on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const refused = alsoInRefusal(show, cueId, sceneId);
+    if (refused) return on ? refused : false;
+    const cue = show.cues!.find((c) => c.id === cueId)!;
+    const was = alsoInOf(cue);
+    if (was.includes(sceneId) === on) return false;
+    const next = on ? [...was, sceneId] : was.filter((id) => id !== sceneId);
+    if (next.length) cue.alsoIn = next;
+    else delete cue.alsoIn;
     return true;
   });
 }

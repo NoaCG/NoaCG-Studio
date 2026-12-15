@@ -239,3 +239,67 @@ test('#3398: every + Add door lands in the held folder - clips and audio last in
     assert.equal(read().cues.at(-1).id, loose.cueIds[0]);
     assert.equal(read().cues.at(-1).folderId, undefined);
   }));
+
+const { setCueAlsoInScene, setFolderObsScene, alsoInRefusal } = await import('../src/model/shows.ts');
+
+test('obs-overlay-default AC-4, D8: "Also in" is one optional list on the cue that survives save and reload; no copy; unmarking a scene ends it', () =>
+  withStore([production()], () => {
+    const graphics = read().graphics.map((g) => g.id);
+    assert.equal(setCueAlsoInScene('p1', 'd1', 'score', true).error, null);
+    const saved = read();
+    assert.deepEqual(saved.cues.find((c) => c.id === 'd1').alsoIn, ['score']);
+    assert.deepEqual(saved.graphics.map((g) => g.id), graphics, 'no pool graphic is made');
+    assert.ok(obsScenesOf(saved).find((s) => s.id === 'score').graphics.includes('Lower third'));
+    // Refused: its own home, a plain folder, a cue in no scene.
+    assert.match(alsoInRefusal(saved, 'd1', 'desk'), /lives in that scene/);
+    assert.match(alsoInRefusal(saved, 'd1', 'plain'), /not an OBS scene/);
+    assert.match(alsoInRefusal(saved, 'p1', 'score'), /not in an OBS scene/);
+    assert.notEqual(setCueAlsoInScene('p1', 'p1', 'score', true).error, null);
+    // Out of it again: the field goes, and the record reads as before.
+    setCueAlsoInScene('p1', 'd1', 'score', false);
+    assert.equal('alsoIn' in read().cues.find((c) => c.id === 'd1'), false);
+    // Unmarking Score ends memberships in it; marking it again brings none back.
+    setCueAlsoInScene('p1', 'd1', 'score', true);
+    setFolderObsScene('p1', 'score', false);
+    setFolderObsScene('p1', 'score', true);
+    assert.equal('alsoIn' in read().cues.find((c) => c.id === 'd1'), false);
+    // Unmarking its home ends its further ones too.
+    setCueAlsoInScene('p1', 'd1', 'score', true);
+    setFolderObsScene('p1', 'desk', false);
+    assert.equal('alsoIn' in read().cues.find((c) => c.id === 'd1'), false);
+  }));
+
+test('obs-overlay-default AC-4: a team merge keeps one side\'s "Also in" beside the other side\'s edit; a record without it reads as before', () => {
+  const base = production();
+  const mine = structuredClone(base);
+  mine.cues.find((c) => c.id === 'd1').alsoIn = ['score'];
+  const theirs = structuredClone(base);
+  theirs.cues.find((c) => c.id === 's2').label = 'Game clock';
+  const merged = mergeTeamShow(base, mine, theirs, '2026-12-15T00:00:00.000Z');
+  assert.deepEqual(merged.lost, []);
+  assert.deepEqual(merged.doc.cues.find((c) => c.id === 'd1').alsoIn, ['score']);
+  assert.equal(merged.doc.cues.find((c) => c.id === 's2').label, 'Game clock');
+  assert.deepEqual(obsScenesOf(merged.doc).find((s) => s.id === 'score').graphics, ['Lower third', 'Lower third · Score', 'Clock', 'Pictures']);
+});
+
+test('obs-overlay-default AC-6, D7: Ready counts the cue in each of its scenes, names the others it would change, and confirms when any is on Program', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const show = production();
+  show.cues.find((c) => c.id === 'd1').alsoIn = ['score'];
+  const scenes = obsScenesOf(show);
+  const views = (positions, liveCue = {}) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(positions), air: { liveCue, tookAt: {} } });
+  // Nothing on: Score's Ready takes the lower third, which Desk shows too.
+  const off = views([['desk', 'program'], ['score', 'preview']]);
+  assert.ok(off.get('score').steps.some((s) => s.graphic === 'Lower third'));
+  assert.deepEqual(off.get('score').others, ['Desk']);
+  assert.equal(off.get('score').confirm, true, 'Desk is on Program');
+  assert.equal(views([['desk', 'hidden'], ['score', 'preview']]).get('score').confirm, false);
+  assert.notEqual(views([['desk', 'hidden'], ['score', 'preview']]).get('score').key, off.get('score').key, 'a cut of Desk voids a confirm');
+  // On already: Score's Ready leaves it, and names nobody.
+  const on = views([['desk', 'program'], ['score', 'preview']], { 'Lower third': 'd1', Clock: 's2', Pictures: 'dp', 'Lower third · Score': 's1' });
+  assert.deepEqual(on.get('score').steps, []);
+  assert.equal(on.get('score').others, undefined);
+  // A record without it: a step of Score's own graphics names nobody, as before.
+  const plain = obsScenesOf(production());
+  assert.equal(sceneReadyViews({ scenes: plain, published: plain, productionPublished: true, positions: new Map(), air: { liveCue: { Pictures: 'dp' }, tookAt: {} } }).get('score').others, undefined);
+});

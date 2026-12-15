@@ -176,3 +176,16 @@ The questions as asked:
    OBS dock. Recommendation: yes, as a small third step: without scenes, the dock shows the
    rundown's cues as one "Overlay" block with Take and Out. If yes, the spec gains AC-8 with a
    journey in `e2e/live-dock-layout.spec.ts`; if no, the guide points to the production page.
+
+## Build notes, step 2 (AC-4 to AC-7)
+
+- The cue's further scenes are one optional list, `alsoIn`, read only where scene membership is
+  read (`src/model/obsScenes.ts`), so the publish, the scene links, the dock, the multiview and
+  All out follow from it. The copy rule (D6) reads home membership only.
+- The rundown keeps one row per cue (order, drag and selection are per row) and marks the home row
+  with its further scenes; the Live dock shows the cue in each scene's block (D4).
+- The join keeps its re-Take of a graphic already on air (AC-6 says it leaves it): a further
+  scene's link draws a graphic only once a Take reaches it, and scene links draw that Take settled.
+  It is taken once and held while any of its scenes reports Program.
+- The quick publish of new graphics (#3528) still refuses a graphic in more than one scene, so a
+  cue's further scene reaches its link with Publish changes.

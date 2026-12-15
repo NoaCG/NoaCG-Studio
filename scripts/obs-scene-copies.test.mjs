@@ -335,3 +335,15 @@ test('C2 after a team merge: two teammates each put a cue of one graphic in a di
   assert.equal(merged.cues.find((c) => c.id === 'u1').sourceId, copyId('logo', 'desk'));
   assert.equal(merged.cues.find((c) => c.id === 'u2').sourceId, 'logo');
 });
+
+test('obs-overlay-default AC-4, D4, D6: a cue also in another scene makes no copy; a different cue of its graphic homed there still does', () => {
+  const show = write(production(), (s) => { s.cues.find((c) => c.id === 'd1').alsoIn = ['game']; });
+  assert.deepEqual(show.graphics.map((g) => g.id), ['lt', 'bug'], 'no pool graphic is made');
+  assert.equal(show.cues.find((c) => c.id === 'd1').sourceId, 'lt');
+  assert.deepEqual(obsScenesOf(show).map((s) => [s.id, s.graphics]), [['desk', ['Lower third']], ['game', ['Lower third', 'Bug']]]);
+  // D6: a second cue of the lower third living in Gameplay has its own values, so its own copy.
+  write(show, (s) => s.cues.push(cue('g2', 'lt', 'game')));
+  assert.equal(show.cues.find((c) => c.id === 'g2').sourceId, copyId('lt', 'game'));
+  assert.equal(show.cues.find((c) => c.id === 'd1').sourceId, 'lt', 'the cue in both scenes keeps its graphic');
+  assert.deepEqual(obsScenesOf(show).find((s) => s.id === 'game').graphics, ['Lower third', 'Bug', 'Lower third · Gameplay']);
+});

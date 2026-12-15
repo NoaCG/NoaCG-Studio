@@ -49,8 +49,16 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
   (a scorebug, a logo); an on-demand one goes up only when you take it (a lower third, a poll).
   Graphics are base until you tick **On demand in its scene** in the cue's ⋯ menu. Changing it sends
   nothing.
-- A graphic used in two scenes gets one copy per scene ("Lower third · Desk"), with the same data and
-  its own placement.
+- One cue can be in several scenes. In the cue's ⋯ menu, tick **Also in ▤ <scene>** for each
+  further scene. It stays one cue: one Take, one Out and one set of values reach every scene that
+  holds it, and no copy is made. The cue keeps its row in the folder it lives in, marked **+▤** with
+  the count; the Live dock shows it in each scene's block, marked with where it lives. Untick a
+  scene to take it out of that scene only. **Publish changes** puts it on that scene's link.
+- A Ready that would change such a cue names the other scenes it shows in, and asks for a confirm
+  when any of them is on Program. A graphic joining a further scene is not taken while any of its
+  scenes is on Program: Ready there takes it.
+- A different cue of the same graphic in a second scene (other values, another look) gets that
+  scene's own copy ("Lower third · Desk"), with the same data and its own placement.
 - A Take sends an Out to a graphic on its layer when one of the two is an imported OGraf package. A
   Take of a scene graphic that would send that Out to a graphic of another scene, or of no scene, is
   refused, and the note names that graphic and the layer. The rundown's layer badge warns about such
