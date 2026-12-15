@@ -31,6 +31,12 @@ internal names.
   me as you build"), in the request or later, gets it started as soon as the folder exists, and
   it stays for the rest of the session. The Codex app's in-app browser is now named as a place to
   show it. Nothing to do.
+- A NoaCG account now has a setting, "Allow NoaCG to use my data to improve NoaCG" (Settings,
+  Privacy, off until you turn it on). `noacg whoami` says whether it is on. When it is, the graphic
+  skill sends a short description of what you asked for with `noacg save --brief-file <file>`, and
+  NoaCG keeps it with the saved graphics so people at NoaCG can review them and improve the skill.
+  When it is off, nothing is sent, and NoaCG drops a description sent anyway. Turning it off
+  deletes what was kept. Nothing to do unless you want to turn it on.
 - When you type into the preview's panel and ask your agent to keep that text, the graphic skill
   now writes it as each text field's default, so the next validate and the saved graphic show it.
   A number, list, colour or image field is not copied from the screen; the agent asks for its

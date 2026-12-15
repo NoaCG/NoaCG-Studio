@@ -9,6 +9,8 @@
 // view keeps its persisted key, `audience`, so a saved link or tab opens the same view. A rating
 // (audience-question-types AC-1) is made, edited and read as a vote over numbered options, and the
 // model as deployed before it (scripts/fixtures/questions-before-rating.ts) writes one back unchanged.
+// A quiz (AC-3) keeps its correct option on the question alone: it goes live without it, its reveal
+// is of one count, and a copy or an edit is never revealed.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -252,4 +254,44 @@ test('an older build reads a rating and writes it back unchanged, and never asks
   assert.deepEqual(JSON.parse(JSON.stringify(edited)).find((x) => x.id === 'r'), rating);
   // And this build reads that list back to the same rating.
   assert.deepEqual(q.readQuestions(JSON.parse(JSON.stringify(edited))).find((x) => x.id === 'r'), rating);
+});
+
+test('a quiz needs its correct option, and goes live as a vote that carries no trace of it (AC-3)', () => {
+  assert.equal(q.makeQuestion('z', 'quiz', 'Largest planet?', ['Mars', 'Jupiter']).error, 'Mark the correct option.');
+  assert.equal(q.makeQuestion('z', 'quiz', 'Largest planet?', ['Mars', 'Jupiter'], true, undefined, 2).error, 'Mark the correct option.');
+  const quiz = q.makeQuestion('z', 'quiz', 'Largest planet?', [' Mars ', '', 'Jupiter', 'Saturn'], false, undefined, 1).question;
+  assert.deepEqual(quiz, { id: 'z', type: 'quiz', text: 'Largest planet?', options: ['Mars', 'Jupiter', 'Saturn'], correct: 1, allowChange: false });
+  // Revealed or not, what goes live is a plain vote: no correct index, no reveal, nothing else.
+  for (const asked of [quiz, { ...quiz, revealed: 'round-1' }]) {
+    const live = q.toLive(asked);
+    assert.deepEqual(live, { id: 'z', type: 'choice', text: 'Largest planet?', options: ['Mars', 'Jupiter', 'Saturn'], allowChange: false });
+    assert.doesNotMatch(JSON.stringify(live), /correct|reveal/i);
+  }
+  assert.equal(q.isVoteType('quiz'), true);
+  assert.equal(q.isKnownType('quiz'), true);
+});
+
+test('a quiz is read, revealed for one closed count, and never revealed as a copy or an edit (AC-3)', () => {
+  const quiz = q.makeQuestion('z', 'quiz', 'Largest planet?', ['Mars', 'Jupiter'], true, undefined, 1).question;
+  // A correct index that names no option is dropped on read, so the composer asks for one.
+  assert.equal(q.readQuestions([{ ...quiz, correct: 5 }])[0].correct, undefined);
+  let list = q.setQuizRevealed([quiz], 'z', 'round-1');
+  assert.equal(list[0].revealed, 'round-1');
+  assert.deepEqual(q.readQuestions(JSON.parse(JSON.stringify(list))), list);
+  assert.equal(q.quizCorrectFor(list[0], { id: 'round-1', closed: true }), 1);
+  assert.equal(q.quizCorrectFor(list[0], { id: 'round-1', closed: false }), null, 'an open count shows no answer');
+  assert.equal(q.quizCorrectFor(list[0], { id: 'round-2', closed: true }), null, 'a new count is not revealed');
+  assert.equal(q.quizCorrectFor(quiz, { id: 'round-1', closed: true }), null);
+  assert.equal(q.quizCorrectFor({ ...quiz, type: 'choice' }, { id: 'round-1', closed: true }), null);
+  const copied = q.duplicateQuestion(list, 'z', 'z2');
+  assert.equal(copied[1].revealed, undefined);
+  assert.equal(copied[1].correct, 1);
+  const edited = q.editQuestion(list, 'z', { correct: 0 }, false).list;
+  assert.deepEqual(edited[0], { ...quiz, correct: 0 });
+  list = q.setQuizRevealed(list, 'z', null);
+  assert.deepEqual(list[0], quiz);
+  // An older build keeps a quiz whole and never asks it.
+  const read = older.readQuestions(JSON.parse(JSON.stringify([{ ...quiz, revealed: 'round-1' }])));
+  assert.deepEqual(read[0], { ...quiz, revealed: 'round-1' });
+  assert.equal(older.questionLocked(read[0], { live: false, answers: 0 }), true);
 });

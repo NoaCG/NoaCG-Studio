@@ -90,7 +90,7 @@ type Field = { field: string; title?: string };
 
 /** The LAST field titled one of `wanted` (imported artwork puts its own fields after the designer's
  *  layers; control/messageStaging.ts `lastTitled` is the same rule). */
-function lastTitled(fields: readonly Field[], wanted: readonly string[]): string | null {
+export function lastTitled(fields: readonly Field[], wanted: readonly string[]): string | null {
   let found: string | null = null;
   for (const f of fields) if (wanted.includes((f.title ?? '').trim().toLowerCase())) found = f.field;
   return found;

@@ -417,6 +417,17 @@ record, receipt and claim in place; nothing user-made is removed.
 
 The other codes are the save door's (§3).
 
+**A brief (#3436, migration 0158).** The body may carry `brief`: what the user asked the agent for,
+shortened to one line of at most 2000 characters. It is not part of the payload hash, so a resend
+means the same with or without it. It is kept as one `agent_review_items` row for the operation
+only when this call made the delivery (never on a replay) and the account's "Allow NoaCG to use my
+data to improve NoaCG" (0157) is on. The database drops it otherwise, and recording "off" deletes
+the account's items. The answer then carries `brief: "kept" | "not kept"`. Keeping it is best
+effort after the delivery committed: a failure there never fails the save. `noacg whoami` reports
+the setting as `improve` (from `GET /api/me/agent-keys`), and the skill sends
+`--brief-file <file>` only when it is true. Neither the single save door nor a new version
+(§12) takes a brief.
+
 ## 11. A production in the same delivery
 
 `noacg save ./a ./b ./c --production "Evening news" [--rundown cues.json] [--layer 20,21,22]`

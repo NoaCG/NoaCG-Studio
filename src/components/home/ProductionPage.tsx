@@ -178,7 +178,7 @@ import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
 import ProductionHostWorkspace from './ProductionHostWorkspace';
-import { pollFieldMap } from '../../control/resultStaging';
+import { pollFieldMap, resultFigureFields } from '../../control/resultStaging';
 import { useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
 import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
@@ -4527,10 +4527,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
-    voteFigures: (graphic) => {
-      const map = pollFieldMap(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []);
-      return map ? [map.options, map.count, map.status, map.average].filter((f): f is string => !!f) : [];
-    },
+    voteFigures: (graphic) => resultFigureFields(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []),
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
