@@ -12,6 +12,15 @@ internal names.
 
 ## Unreleased
 
+- The graphic skill now asks every graphic to get the basics right before it is handed in. A
+  design review of agent-made graphics found them failing on basics rather than taste: graphics
+  not handed in, type too small for the screen they air on, long names pushing scores and clocks
+  around, placeholder logos, live buttons never pressed, and one small dark box for every kind of
+  graphic. The agent now gives what the graphic shows a realistic value, presses each live action
+  the brief names and looks at the result, sizes text for how far away it is read, lays out each
+  kind of graphic for its job, keeps scores and clocks in fixed slots, tests long and accented
+  values, and says a graphic is not ready when something does not work. Nothing to do.
+
 - `noacg profile` prints what your NoaCG account knows about how you work, for your agent to read
   at the start of a session: the agent mode you chose in Settings (just do it, a few questions
   first, or an interview), your brands with the notes you wrote for them, your default brand, and
