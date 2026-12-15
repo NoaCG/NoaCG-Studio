@@ -169,6 +169,10 @@ export interface SvgImportResult {
   groups: SvgGroupCandidate[];
   /** Rectangles offered as the PANEL that grows with its text, widest first. */
   shapes: SvgShapeCandidate[];
+  /** NAMED circles and ellipses, offered only as behaviour layers (a vote's `Ring`), in document
+   *  order. Never a panel, so nothing that reads `shapes` sees them. Absent when the file names
+   *  none, so every file without one reads exactly as before. */
+  rounds?: SvgShapeCandidate[];
   /** Every font family the markup references, in first-seen order. */
   fonts: SvgFontRef[];
   /** What sanitization removed, in user-facing words. Empty for a clean file. */
@@ -1955,6 +1959,22 @@ export function importSvgMarkup(source: string): SvgImportResult {
     if (named) shape.label = named;
   }
 
+  // NAMED ROUNDS: a circle or an ellipse is never a panel, so the shapes above never held one, and
+  // a vote drawn as a ring had no layer to pick. Only a NAMED one is offered - a design app's own
+  // "Ellipse 3" is not a part - and its marker is minted after every shape's, so no shape of any
+  // file is renumbered and no saved pick moves.
+  const rounds: SvgShapeCandidate[] = Array.from(svg.querySelectorAll('circle, ellipse'))
+    .filter((el) => el.getAttribute(SVG_CANDIDATE_ATTR) === null && isOffered(el, svg) && layerName(el))
+    .map((el) => {
+      const rx = numAttr(el, el.tagName.toLowerCase() === 'circle' ? 'r' : 'rx') ?? 0;
+      const ry = numAttr(el, el.tagName.toLowerCase() === 'circle' ? 'r' : 'ry') ?? 0;
+      const id = `s${minted++}`;
+      el.setAttribute(SVG_CANDIDATE_ATTR, id);
+      const { label } = stripFieldPrefix(candidateName(el, svg).name);
+      return { id, label: label || layerName(el), x: (numAttr(el, 'cx') ?? 0) - rx, y: (numAttr(el, 'cy') ?? 0) - ry, width: 2 * rx, height: 2 * ry };
+    })
+    .filter((round) => round.width > 0 && round.height > 0);
+
   // Text inside a SYMBOL is drawn (a <use> paints a copy of it) but cannot be bound, so it is
   // not in the rows above. Said out loud only when a <use> actually paints one: an unused symbol
   // library is invisible, and nobody wonders where its text went.
@@ -1993,6 +2013,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
     outlines,
     groups,
     shapes,
+    ...(rounds.length > 0 ? { rounds } : {}),
     fonts: fontInventory(svg),
     notices,
   };
