@@ -15,6 +15,7 @@
 
 import { test, expect, type CDPSession, type ConsoleMessage, type Page, type FrameLocator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { chooseType, pickDesign } from './_browse';
 import { dropSvg } from './_svg-import';
 import { PREVIEW_BOX_TYPE, PREVIEW_CMD_TYPE } from '../src/preview/previewProtocol';
@@ -141,6 +142,37 @@ test('style step: font and size choices land in the rebuilt preview', async ({ p
   expect(await fontPx()).toBeCloseTo(before * 1.2, 0);
   await expect.poll(() => previewVar(page, '--scale')).toBe('1.25');
   await expect.poll(() => rootOpacity(page)).toBe('1');
+});
+
+test('style step: an imported font follows "Apply to", and a role cannot replace one already in use (#3599)', async ({ page }) => {
+  await openWizardTo(page, 'style');
+  await page.getByTestId('wz-typeface').locator('summary').click();
+  const designHeading = await previewVar(page, '--font-heading');
+  const roleFace = { name: 'role-face.woff2', mimeType: 'font/woff2', buffer: readFileSync('public/fonts/inter.woff2') };
+  // Heading only: the heading takes the file, and the graphic's typeface stays the design's.
+  await page.getByTestId('font-role').selectOption('font-heading');
+  await page.getByTestId('font-upload-input').setInputFiles(roleFace);
+  await expect.poll(() => previewVar(page, '--font-heading')).toContain('role face');
+  // The face ships with the preview's own CSS, so the heading draws in it rather than a fallback.
+  await expect
+    .poll(() =>
+      preview(page).locator(':root').evaluate(() =>
+        [...document.styleSheets].some((sheet) =>
+          [...sheet.cssRules].some((r) => r instanceof CSSFontFaceRule && r.style.getPropertyValue('font-family').includes('role face')),
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.getByTestId('font-role').selectOption('all');
+  await expect(page.getByTestId('font-select').first()).toHaveValue('default');
+  // An imported font for ALL text holds the one imported slot: a role offers it and the bundled
+  // faces, never an import that would replace it everywhere (the bug, through a brand's font).
+  await page.getByTestId('font-upload-input').setInputFiles({ ...roleFace, name: 'main-face.woff2' });
+  await expect.poll(() => previewVar(page, '--font-heading')).toContain('main face');
+  expect(designHeading).not.toContain('main face');
+  await page.getByTestId('font-role').selectOption('font-heading');
+  await expect(page.getByTestId('font-upload')).toHaveCount(0);
+  await expect(page.getByTestId('font-import-taken')).toContainText('main face');
 });
 
 test('fields step: quick typing settles into the preview text', async ({ page }) => {

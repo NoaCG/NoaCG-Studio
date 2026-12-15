@@ -33,8 +33,8 @@ interface Props {
   customFont: CustomFont | null;
   /** null clears back to the design default; 'custom' selects the uploaded font. */
   onPick: (fontId: string | null) => void;
-  /** A new uploaded/local font (also selects it). */
-  onCustomFont: (font: CustomFont) => void;
+  /** A new uploaded/local font (also selects it). Absent, the picker offers no way to import one. */
+  onCustomFont?: (font: CustomFont) => void;
   /** What "null" means where this picker sits (e.g. "Design typeface"). */
   defaultLabel?: string;
 }
@@ -90,7 +90,7 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
       asset: { path: fontAssetPath(file.name), data },
       tabularFigures,
     };
-    onCustomFont(font);
+    onCustomFont?.(font);
   };
 
   const listLocal = async () => {
@@ -125,7 +125,7 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
         asset: { path: fontAssetPath(`${f.postscriptName || f.family}.ttf`), data },
         tabularFigures,
       };
-      onCustomFont(font);
+      onCustomFont?.(font);
     } catch {
       setLocalError(`Could not read "${f.family}". Try uploading its file instead.`);
     } finally {
@@ -174,7 +174,7 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
     setGoogleBusy(family);
     setGoogleError(null);
     try {
-      onCustomFont(await fetchGoogleFont(family, weight));
+      onCustomFont?.(await fetchGoogleFont(family, weight));
       setGoogleOpen(false);
     } catch (e) {
       setGoogleError(e instanceof Error ? e.message : String(e));
@@ -217,7 +217,7 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
               </option>
             ))}
           </optgroup>
-          {localFonts && localFonts.length > 0 && (
+          {onCustomFont && localFonts && localFonts.length > 0 && (
             <optgroup label="Installed on this computer">
               {localFonts.map((f) => (
                 <option key={f.postscriptName} value={`local-${f.family}`} disabled={busyLocal !== null}>
@@ -228,33 +228,37 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
           )}
         </select>
         
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".woff2,.woff,.ttf,.otf"
-          style={{ display: 'none' }}
-          onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }}
-          data-testid="font-upload-input"
-        />
-        <button
-          className={googleOpen ? 'active' : ''}
-          onClick={() => setGoogleOpen((open) => !open)}
-          title="Search the Google Fonts library by name"
-          data-testid="font-google"
-        >
-          🔎 Find a typeface…
-        </button>
-        <button onClick={() => fileInput.current?.click()} title="Upload a font file to embed it" data-testid="font-upload">
-          ⬆ Upload…
-        </button>
-        {canQueryLocal && !localFonts && (
-          <button onClick={() => void listLocal()} title="List installed fonts">
-            💻 Installed…
-          </button>
+        {onCustomFont && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".woff2,.woff,.ttf,.otf"
+              style={{ display: 'none' }}
+              onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }}
+              data-testid="font-upload-input"
+            />
+            <button
+              className={googleOpen ? 'active' : ''}
+              onClick={() => setGoogleOpen((open) => !open)}
+              title="Search the Google Fonts library by name"
+              data-testid="font-google"
+            >
+              🔎 Find a typeface…
+            </button>
+            <button onClick={() => fileInput.current?.click()} title="Upload a font file to embed it" data-testid="font-upload">
+              ⬆ Upload…
+            </button>
+            {canQueryLocal && !localFonts && (
+              <button onClick={() => void listLocal()} title="List installed fonts">
+                💻 Installed…
+              </button>
+            )}
+          </>
         )}
       </div>
 
-      {googleOpen && (
+      {googleOpen && onCustomFont && (
         <div className="font-google" ref={googleRef} data-testid="font-google-panel">
           <input
             autoFocus

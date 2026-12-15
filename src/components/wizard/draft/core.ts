@@ -36,7 +36,15 @@ import type {
 } from '../../../model/wizard';
 import { paletteById } from '../../../model/wizard';
 import type { EasingId } from '../../../model/easings';
-import { ensureFontFace, fontByStack, type CustomFont } from '../../../model/fonts';
+import {
+  customFontFaceCss,
+  ensureFontFace,
+  ensureNumericFontFace,
+  fontByStack,
+  numericFontStack,
+  stackNamesFamily,
+  type CustomFont,
+} from '../../../model/fonts';
 import type { ProjectLegibility } from '../../../model/designRules';
 import { draftFormatSelection } from './format';
 import { brandMarkFor, withUniversalMotion } from './template';
@@ -334,6 +342,26 @@ export function buildDraftTemplate(
       // export references a font file nothing wrote and `font-display: swap` hides it until
       // playout (model/fonts.ts ensureFontFace).
       css = ensureFontFace(css, fontByStack(value), `--${name} points at this face.`);
+    }
+    // AN IMPORTED FACE ON ONE ROLE (#3599). create() embeds the imported font only when it is
+    // the main typeface, so a role that points at it needs the same face and file added here,
+    // or the export plays that role in a fallback face. Appended, not prepended: a look saved
+    // from this graphic reads its main typeface from the FIRST font-family in the CSS
+    // (packets.ts captureLookFromTemplate), and that is still the design's own.
+    const font = draft.customFont;
+    const fontRoles = font ? overridden.filter(([name, value]) => getCssVariable(css, name) !== null && stackNamesFamily(value, font.family)) : [];
+    if (font && fontRoles.length > 0) {
+      if (!css.includes(`url("${font.asset.path}")`)) css = `${css}\n\n${customFontFaceCss(font)}`;
+      if (!template.assets.some((a) => a.path === font.asset.path)) template = { ...template, assets: [...template.assets, font.asset] };
+    }
+    // NUMBERS THAT FOLLOW THE HEADING follow it to a face that can hold their width, or to the
+    // face's numeric sibling (model/fonts.ts numericFontStack), as when the whole graphic's
+    // typeface changes. A heading-only pick used to leave them on a face nobody measured.
+    const heading = draft.cssVarOverrides['font-heading'];
+    const numericSource = heading && (font && stackNamesFamily(heading, font.family) ? font : fontByStack(heading));
+    if (numericSource && !('font-numeric' in draft.cssVarOverrides) && getCssVariable(css, 'font-numeric') === 'var(--font-heading)') {
+      css = setCssVariable(css, 'font-numeric', numericFontStack(numericSource));
+      css = ensureNumericFontFace(css, numericSource);
     }
     template = { ...template, css };
   }

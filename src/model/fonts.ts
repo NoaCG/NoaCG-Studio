@@ -489,6 +489,12 @@ function stackFamily(value: string): string | null {
   return (/^\s*"([^"]+)"/.exec(value) ?? /^\s*'([^']+)'/.exec(value) ?? /^\s*([^,]+)/.exec(value))?.[1]?.trim() ?? null;
 }
 
+/** Whether a font-family value LEADS with this family, by name key ("Foo" never matches "Foo Sans"). */
+export function stackNamesFamily(value: string, family: string): boolean {
+  const lead = stackFamily(value);
+  return !!lead && fontNameKey(lead) === fontNameKey(family);
+}
+
 /** The families a stylesheet ships as imported files (their `/* Imported font` blocks). */
 export function importedFontFamilies(css: string): string[] {
   return matchesOf(css, /\/\* Imported font[^*]*\*\/\s*@font-face\s*\{[^}]*?font-family:\s*"([^"]+)"/g).map((m) => m[1]);
