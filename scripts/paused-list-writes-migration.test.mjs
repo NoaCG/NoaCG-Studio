@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0150_paused_list_writes.sql
+// guards: supabase/migrations/0152_paused_list_writes.sql
 //
 // A WRITE ON A LIST DURING A DATA PAUSE KEEPS THE PAUSED FEED'S VALUES (#3648). Read off the
 // migration's text, as scripts/owner-path-writes-migration.test.mjs reads 0149. What it does when
@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const sql = readFileSync(new URL('../supabase/migrations/0150_paused_list_writes.sql', import.meta.url), 'utf8');
+const sql = readFileSync(new URL('../supabase/migrations/0152_paused_list_writes.sql', import.meta.url), 'utf8');
 const before = readFileSync(new URL('../supabase/migrations/0100_data_api_pause.sql', import.meta.url), 'utf8');
 
 /** One function's body, between its `$$` marks. */
@@ -63,5 +63,5 @@ test('the self-check calls both doors with the issue\'s case and asserts what Re
   assert.match(check, /public\.control_data_adjust_by_slug\(v_slug, jsonb_build_array\(\s*jsonb_build_object\('id', gen_random_uuid\(\), 'path', 'drivers\.0\.gap', 'text', '\+0\.2'\)\)\)/);
   assert.match(check, /public\.control_data_owner_set\(v_show, '\{\}'::jsonb, '\[\{"path":"drivers\.0\.gap","value":"\+0\.3"\}\]'::jsonb\)/);
   assert.match(check, /v_ans #> '\{writes,0,applied\}' is distinct from '\{"f2":"\+1\.5"\}'::jsonb/);
-  assert.match(check, /raise exception '0150 self-check passed';/);
+  assert.match(check, /raise exception '0152 self-check passed';/);
 });
