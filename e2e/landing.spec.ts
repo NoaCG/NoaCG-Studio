@@ -209,14 +209,17 @@ test('the OBS scoreboard guide opens Club Scorebug on Fields and distinguishes t
   await page.goto('/templates#scoreboard');
   await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a free, editable scoreboard to OBS');
-  await expect(page.locator('#publish')).toContainText('Tested in OBS Studio 32.2.0 on Linux');
-  await expect(page.locator('#publish')).toContainText('We haven’t verified these steps on the public service');
+  await expect(page.locator('.tested')).toContainText('Tested in OBS Studio 32.2.0 on Linux');
+  await expect(page.locator('.tested')).toContainText('We haven’t verified these steps on the public service');
   await expect(page.locator('#publish code')).toHaveText('/output?production=');
   await expect(page.locator('#browser')).toContainText('Add a new Browser');
-  await expect(page.locator('#score code')).toHaveText('/app#/dock');
+  await expect(page.locator('#dock code')).toHaveText('/app#/dock');
   await expect(page.locator('#score')).toContainText('Ready for playout');
-  await expect(page.locator('#offline')).toContainText('The Windows and Mac launchers are unverified');
-  await expect(page.locator('#offline')).toContainText('A file opened directly from disk won’t receive those changes');
+  await expect(page.locator('main')).not.toContainText(/export|rehears|offline/i);
+  await expect(page.locator('.score-intro .account')).toContainText('Use a free account to play out in OBS');
+  await expect(page.locator('.score-intro a:has(img)')).toHaveAttribute('href', '/app#/new/sb08');
+  await page.locator('#blank summary').click();
+  await expect(page.locator('#blank')).toContainText('Nothing on air');
   const template = page.getByRole('link', { name: 'Open Club Scorebug in NoaCG Studio' });
   await expect(template).toHaveAttribute('href', '/app#/new/sb08');
   const opened = page.waitForEvent('popup');
@@ -225,6 +228,17 @@ test('the OBS scoreboard guide opens Club Scorebug on Fields and distinguishes t
   await expect(editor.getByTestId('creation-wizard')).toBeVisible();
   await expect(editor.locator('.wz-dot.active')).toHaveText(/Fields/);
   await expect(editor.locator('.wz-title-doc')).toContainText('Club Scorebug');
+});
+
+test('both OBS and Scoreboard docs lead to the guide and keep file setup in Docs', async ({ page }) => {
+  await page.goto('/docs#scoreboards');
+  await expect(page.locator('#scoreboards a[href="/obs-scoreboard"]')).toBeVisible();
+  await page.goto('/docs#obs');
+  await expect(page.locator('#obs + p a[href="/obs-scoreboard"]')).toBeVisible();
+  await expect(page.locator('a[href="/obs-scoreboard#offline"]')).toHaveCount(0);
+  const local = page.locator('p').filter({ hasText: 'The Windows and Mac launchers are unverified for Club Scorebug' });
+  await expect(local).toBeVisible();
+  await expect(local).toContainText('A file opened directly from disk won’t receive those changes');
 });
 
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
