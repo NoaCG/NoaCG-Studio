@@ -79,7 +79,7 @@ Layers of documentation, top to bottom:
 | `ROUTINES.md` | The standing scheduled routines - weekly feedback + freshness, monthly competitor review, monthly quality review. What each does, when it runs, and why it is a report rather than a gate - including where the competitor review's OGraf findings get written down, and why the routine prints that block instead of writing it. Also records the parked mail feedback digest and the four secrets that would turn it on. |
 | `FORMATTING.md` | What Prettier may and may not touch, and why. |
 | `DEV_PORTS.md` | Per-worktree dev-port reservation. |
-| `DEPLOYMENT.md` | CI + Vercel production runbook: the pipeline, the 12-function budget, deploy verification (`deploy-verify.yml`, `version.json`), opt-in previews, rolling-issue alerts, and where to look when production stops updating. |
+| `DEPLOYMENT.md` | CI + Vercel production runbook: the pipeline, the repository's serverless function budget, deploy verification (`deploy-verify.yml`, `version.json`), opt-in previews, rolling-issue alerts, and where to look when production stops updating. |
 | `STATUS_PAGE.md` | The public status page at status.noacg.studio: the chosen outside service (Better Stack, free) with its limits from primary sources, the components and monitors, the `/api/status` health endpoint, and the maintenance and incident process. |
 | `AI_LITE_BENCHMARK.md` | The NoaCG Lite model-evaluation benchmark: the context-assembly trace, the shared compile pipeline (`src/ai/lite/pipeline.ts`), suites, calibration, regression vs model comparison, blind review, storage boundaries. |
 | `AI_LITE_PROMOTION.md` | Lite route promotion policy: eligibility gates (thresholds owner-TODO), ranking, the proposed-route output, and the manual broadcast verification checklist. |
@@ -119,7 +119,7 @@ Layers of documentation, top to bottom:
 | `AI_PROVIDER_GATEWAY.md` | The model gateway: the transport layer under `AIProvider`, which stays the product-level interface. The harness still owns DesignSpec routing, validation, repair and graphic-type context. |
 | `AI_TASK_REGISTRY.md` | The two server-only modules every NoaCG-funded model call passes: a task declares what it needs, and the approved-route catalog serves it or refuses. The browser never sees either. |
 | `FUNNEL_EVENTS.md` | The optional first-party product analytics: whether people successfully create and export, and which creation doors need work. Deliberately smaller than general analytics - no click stream, no session replay. |
-| `HARNESS_ROUTING.md` | APPEND-ONLY: what each of the three harnesses is actually good for, from measurement rather than impression. A session that routes work somewhere adds a dated entry; nothing earlier is rewritten. |
+| `HARNESS_ROUTING.md` | Current routing guidance and dated evidence on Codex, Claude Code, and Antigravity. |
 | `acceptance/IMPORTED_QUIZ_HOSTED_WALK.md` | Owner walk, ~15 min. **Step 1 RUN AND PASSED 2026-08-22** against the real project - the drawn states cross the wire and boot recovery repaints them, which was the one predicted failure. Step 2 (the eyes-on half) still owed. the imported quiz on the HOSTED road - published production, real `/output` renderer, and the renderer reboot mid-lock that is the pilot's one predicted failure. Half of it is `e2e/configured/imported-quiz-output.spec.ts` (one command, five frame pairs); the other half is the eyes-on question of whether the mapping step reads as usable without training. Says what a green run does NOT cover. |
 
 ## Active plans (decided, not done)

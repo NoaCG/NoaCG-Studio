@@ -85,16 +85,8 @@ cleanUrls is on (`internalHtmlDestinations`), with a mutation test beside it.
 `curl -o /dev/null -w "%{http_code} -> %{redirect_url}"` on `/page.html`. A 308 to `/page` means
 cleanUrls owns that path and `.html` is not addressable.
 
-## The 12-function budget is discipline now, not a platform cap
+## Serverless function budget
 
-The account moved to Vercel **Pro** (owner, 2026-08-16), so
-`exceeded_serverless_functions_per_deployment` at 12 no longer applies. `check:function-budget`
-still hard-codes `FUNCTION_CAP = 12` and stays in the build gate on purpose. A new route may be
-its own function when a catch-all would be contorted - say so in the PR and raise the constant,
-rather than silently exceeding it.
-
-The consolidation that got here (2026-07-30, `56baae7`) moved handlers under `api/_lib/`, which is
-not routed and so costs nothing. Deliberately standalone: `render/start` (carries `includeFiles`
-for the Remotion bundle), `ai/generate` (300 s, 12 MB bodies), `render/cleanup` (cron target),
-`status` (public, no sign-in, its own 10 s cap; the status page's monitors call it). With `status`
-the count is 12 of 12: the next standalone function raises `FUNCTION_CAP` on purpose.
+NoaCG uses Vercel Pro. Run `npm run check:function-budget` for the repository's function
+count and budget. See the [deployment runbook](../docs/DEPLOYMENT.md#the-serverless-function-budget)
+when adding a routed function.

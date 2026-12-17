@@ -1,10 +1,8 @@
 # Harness routing
 
-**Three harnesses can do work on this repo. This file records what each one is actually good
-for, from measurement rather than impression, and it is written to be APPENDED to.** A session
-that routes a piece of work somewhere and learns something adds a dated entry under the harness it
-used; nobody rewrites the earlier entries, because the value here is the accumulation. An entry
-with no evidence behind it is an opinion and does not belong.
+**Codex, Claude Code, and Antigravity (including Gemini) can land pull requests through the same
+[queue-merge workflow](../.agent-workflows/queue-merge.md).** Use the current routing table for
+decisions and the dated entries as evidence for the harness and model versions they tested.
 
 Companion files: `npm run harness:usage` (what each harness has actually consumed, from the
 harnesses' own transcripts), `.claude/commands/rescue.md` (the Codex procedure), and
@@ -24,7 +22,7 @@ Codex row in a wave names a fallback.
 
 | Kind of work | Route to | Why | What it costs |
 |---|---|---|---|
-| Anything needing judgement about THIS product - taste, architecture, what to build | Claude Code | It carries the repo contracts, the owner's decisions and the session history. The other two start cold every time. | The scarce resource. A wave session runs 10-20 M tokens/hour, almost all cache reads. |
+| Anything needing judgement about THIS product - taste, architecture, what to build | A session with the relevant product context | Load the repo contracts, current goals, and owner decisions for the work. | - |
 | Bulk same-shape edits across many files | Codex (`/rescue --write`) | Long to do, short to specify - the shape delegation is good at. | Subscription window, not per-token. Measured 2026-08-29: the whole day's Codex use sat at 41% of its weekly window. |
 | A well-specced build spanning 5+ files | Codex (`/rescue --write`) | Same reason. The spec is the work; writing it out is cheaper than doing it. | As above, plus the time to write a spec good enough to hand over. |
 | A bug still failing after 2 genuine fix attempts | Codex (`/rescue`) | A second model with a different prior. Read-only by default, so it costs a diagnosis, not a diff. | As above. |
@@ -35,13 +33,13 @@ Codex row in a wave names a fallback.
 | **Rewriting existing copy for VOICE** | **The second Antigravity pool, for DRAFTS - the final text is written here** | **Measured 2026-09-10, in "The delegation-first night, 2026-09-10": five sections over seven calls, and NONE of the five came back usable as it stood. It over-reported its own word count by 40-60% every single time, so it bought drafting and not shortening, and it edits what it was told to freeze - a frozen HTML comment, alt text, and a reflow that broke a repo gate. It still paid, because drafting five sections cost less than writing them.** | **Never hand it an acceptance condition it must MEASURE about its own output** - two calls spent their only turn counting and never wrote the file. Give it the constraint and check the constraint yourself; never take its tally. Budget for reading every line back, and run the gate that consumes the artifact: `npm run build` caught what review did not. |
 | Reading an undocumented file format and deciding what it means | Claude Code | Short to do, long to specify - the class the 2026-08-29 delegation trial named as a poor delegate. | - |
 | A three-line edit whose sites are already known | Claude Code | Measured 2026-08-30: delegating three one-line comment fixes cost 156 K Codex tokens, two round trips and a rewrap this session had to do anyway. The spec was longer than the diff. | - |
-| Anything that must be landed, gated, or merged | Claude Code | Only this harness runs the merge queue and knows the serialization rules. | - |
+| Landing a pull request | Codex, Claude Code, or Antigravity | The session that owns the PR uses the shared queue-merge workflow. A delegate with limited permissions hands off to its coordinator. | - |
 
 ## Claude Code
 
-The default, and the only harness that holds the repo's contracts (`AGENTS.md`, the nested
-per-area files, memory, the owner queue) without being told them. Everything about it lives
-elsewhere in this repo; it is listed here only so the table is complete.
+Claude Code loads the shared repo contracts through its `CLAUDE.md` adapters and scoped rules.
+See [Workflow Architecture](WORKFLOW_ARCHITECTURE.md#2-instructions) for how the
+shared instructions are loaded.
 
 **Cost, measured 2026-08-29/30 by `npm run harness:usage`:** nine concurrent sessions did 470 M
 tokens over twelve hours, dominated by cache reads billed per request. Its 5-hour window
