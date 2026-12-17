@@ -62,7 +62,7 @@ export async function runRecord(args: ParsedArgs, out: Out): Promise<number> {
   const refuseReview = (problems: string[], digest?: string) => {
     out.result({ ok: false, reason: 'review', ...(digest ? { digest } : {}), problems });
     for (const p of problems) out.say(`Review: ${p}`);
-    out.say('Not recorded - the review is not complete. Open each frame it lists, set its verdict, and record again.');
+    out.say('Not recorded. Resolve the review problems above. After any graphic change, run coverage again and review its frames.');
     return EXIT_FINDINGS;
   };
   // What the review says by itself is checked before any browser starts; its digest once the

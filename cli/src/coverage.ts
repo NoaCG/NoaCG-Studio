@@ -3,7 +3,8 @@
 // (docs/work-specs/noacg-harness/spec.md section 3.2). `noacg coverage` renders it; the plan
 // below is pure, so what the matrix holds is tested without a browser (cli/test/coverage.test.mjs).
 //
-//   values   the sample values; every text at the brief's long value or 1.7x its sample; every
+//   values   the sample values; text at the brief's long value or 1.7x its sample (a ticker
+//            label stays at its configured value unless the brief replaces it); every
 //            field but the first text empty, numbers included; on a two-sided board the long values on one side
 //            at a time; a list (a `lines` field) at the most items a brief allows, a decimal
 //            leader first
@@ -65,6 +66,8 @@ export interface CoverageRender {
   offsets: number[];
   /** Field ids to crop at native pixels from the last frame. */
   crops?: string[];
+  /** Expected category in a settled ticker frame. An empty string requires the slot to close. */
+  tickerLabel?: string;
 }
 
 export interface CoveragePlan {
@@ -88,6 +91,7 @@ export type StressPlacement =
   | { to: null; by: 'unmapped' | 'no image field' | 'not a picture' };
 
 export interface CoverageInput {
+  type: SpxTemplate['type'];
   fields: SpxTemplate['fields'];
   /** Every data field at its default (the bridge's `defaultData`). */
   defaults: Record<string, string>;
@@ -257,11 +261,22 @@ function picture(value: string): string | null {
   return m ? fixtureLogo(m[1].toLowerCase() as 'bright' | 'dark') : null;
 }
 
+/** Compare only the visible label slots. Stories may contain the same words as the label. */
+export function tickerLabelProblem(expected: string, slots: string[]): string | null {
+  const normal = (s: string) => s.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!normal(expected)) return slots.length ? 'Hide the ticker label block when the label is empty.' : null;
+  return slots.length === 1 && normal(slots[0]) === normal(expected)
+    ? null
+    : 'Show the configured ticker label exactly once in its label block.';
+}
 
 export function coveragePlan(input: CoverageInput): CoveragePlan {
   const notes: string[] = [];
   const dataKeys = Object.keys(input.defaults);
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
+  // The ticker contract (src/templates/tickers/shared.ts) assigns f0 to the
+  // story list and f1 to its category. Titles and sample text are editable.
+  const ticker = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea' && byKey.get('f1')?.ftype === 'textfield';
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
   const { values: stress, unmapped, homeless, placement } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
@@ -281,7 +296,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
         notes.push(`${key}: "${given.slice(0, 40)}" is not a bright: or dark: picture, so the sample image stays`);
       }
     } else if (given !== undefined) long[key] = given;
-    else if (TEXT.has(kind)) long[key] = longer(sample[key] ?? '');
+    else if (TEXT.has(kind) && !(ticker && key === 'f1')) long[key] = longer(sample[key] ?? '');
   }
   // A brief's `logo` is the operator's logo for a type with no image field of its own; a package
   // that has one shows it there, in the first image field the brief gave no picture of its own.
@@ -307,7 +322,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // not air it as 0 is shown doing so (#3213).
   const numberKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === NUMBER);
   const empty = { ...sample };
-  for (const key of [...textKeys.slice(1), ...numberKeys, ...imageKeys]) empty[key] = '';
+  const first = ticker ? 'f0' : textKeys[0];
+  for (const key of [...textKeys, ...numberKeys, ...imageKeys]) if (key !== first) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
   // A list at its most items: the sample's own lines, so this frame shows the count and nothing
   // else the long frame already shows.
@@ -331,18 +347,20 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const grounds: Ground[] = ['video', 'light'];
   if (/^busy\s*:/i.test(input.stress?.background ?? '')) grounds.push('busy');
 
-  const settled = [SETTLED_MS];
+  const settled = (values: string) => ({
+    values, offsets: [SETTLED_MS],
+    ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
+  });
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];
   for (const values of Object.keys(valueSets)) {
     for (const ground of grounds) {
       renders.push({
         name: `${values}-${ground}`,
-        values,
+        ...settled(values),
         ground,
         state: 'on air, settled',
         ops: [],
-        offsets: settled,
         ...(values === 'long' && ground === 'video' ? { crops: [...textKeys, ...imageKeys] } : {}),
         ...(values === 'most' && ground === 'video' ? { crops: listKeys } : {}),
       });
@@ -361,10 +379,9 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const path: FrameOp[] = Array.from({ length: steps - 1 }, () => ({ kind: 'next' }) as FrameOp);
   const end = `step ${steps}${steps > 1 ? ', the end of the path through Next' : ''}`;
   if (steps > 1) {
-    renders.push({ name: 'long-end', values: 'long', ground: 'video', state: `long values at ${end}, settled`, ops: path, offsets: settled, crops: [...textKeys, ...numberKeys, ...imageKeys] });
-    renders.push({ name: 'empty-end', values: 'empty', ground: 'video', state: `empty values at ${end}, settled`, ops: path, offsets: settled });
+    renders.push({ name: 'long-end', ...settled('long'), ground: 'video', state: `long values at ${end}, settled`, ops: path, crops: [...textKeys, ...numberKeys, ...imageKeys] });
+    renders.push({ name: 'empty-end', ...settled('empty'), ground: 'video', state: `empty values at ${end}, settled`, ops: path });
   }
-  const first = textKeys[0];
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
   // at the end of the path, where a reveal graphic shows them (#3582).

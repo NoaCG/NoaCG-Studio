@@ -38,6 +38,7 @@ export interface CoverageManifest {
   digest?: string;
   frames?: Array<{ file: string }>;
   failures?: string[];
+  tickerLabelProblems?: string[];
 }
 
 /** A frame drawn again exactly as the coverage before drew it: the verdict that closed it then
@@ -110,6 +111,7 @@ export function reviewProblems({ review, coverage, digest }: { review: unknown; 
   // Renders that could not be shot are frames nobody can look at: that coverage is not complete.
   if (coverage.failures?.length) return [`the coverage could not shoot ${coverage.failures.length} render(s) (${listed(coverage.failures.map((f) => f.split(':')[0]))}): run \`noacg coverage\` again`];
   const problems: string[] = [];
+  if (coverage.tickerLabelProblems?.length) problems.push(...coverage.tickerLabelProblems);
   if (r.digest !== coverage.digest) problems.push(`the review (${short(r.digest)}) is not of the coverage beside it (${short(coverage.digest)})`);
   if (digest && r.digest !== digest) problems.push(`stale: the review is of ${short(r.digest)}, the graphic is now ${short(digest)}. Run \`noacg coverage\` again and review its frames`);
   const verdicts = new Map(r.frames.map((f) => [f?.file, f?.verdict]));
