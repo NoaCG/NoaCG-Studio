@@ -23,13 +23,15 @@ The branch list on GitHub shows live work only, with nobody running a command an
 
 ## Decisions
 
-1. **When a branch goes.** Seven days after its last pull request ended, counted from the latest
-   commit if that is newer. Thirty days after its last commit if it never had a pull request.
+1. **When a branch goes.** Seven days after its last pull request ended, if nothing was committed or
+   pushed since. Otherwise thirty days after the last commit or push. A push counts by itself, so a
+   branch restored from the archive is not archived again the next day.
 2. **What always stays:** `main`, `agent-toolkit-dist`, recovery checkpoints, a branch with an open
    pull request or that one merges into, a branch checked out in a worktree on this machine, and a
    branch an open issue names.
-3. **What needs a person:** a branch due under the thirty-day rule with 20 or more lines of product
-   code that `main` does not have. It stays and is listed with the sweep's other open items.
+3. **What needs a person:** a branch due under the thirty-day rule that holds product code (20 or
+   more lines, or a binary file) or a spec that `main` does not have, or that cannot be compared with
+   `main`. It stays and is listed with the sweep's other open items.
 4. **Archive and delete are one atomic push**, leased to the head that was judged, to
    `refs/archive/branches/<name>/<sha>`. GitHub shows that nowhere and a clone does not fetch it.
 5. **A failed read stops the run before any deletion**, and the next sweep tries again.

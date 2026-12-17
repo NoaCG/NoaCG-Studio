@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "0772439d6ef13bcc68c60ad85fffd2005ed65e4d1f2e3bae03e652480ae3f457",
+  "specSha256": "8c0382ba6b428ed0b72a2e37cc161cefe8c14eebcc914799d5e30d1625369c93",
   "authority": {
     "status": "agreed",
     "source": "the owner's answer of 2026-12-17 to the proposed cleanup: delete the backed-up leftovers, and build a daily cleanup that backs a branch up before deleting it and lists any that look like real work instead of removing them silently"

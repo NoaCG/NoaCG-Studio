@@ -142,15 +142,14 @@ export function emptiedWorktree(worktreePath) {
 
 /**
  * Tell git the missing files of an emptied worktree are meant to be missing, so an unforced
- * `git worktree remove` accepts it. Nothing is written but that worktree's own index.
+ * `git worktree remove` accepts it. Nothing is written but that worktree's own index. Returns an
+ * undo for a removal git refuses anyway: left marked, the worktree would read as clean, not emptied.
  */
 export function acceptMissingFiles(worktreePath) {
-  const missing = git(['ls-files', '--deleted', '-z'], worktreePath);
-  if (!missing.ok) return false;
-  const res = spawnSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], {
-    cwd: worktreePath, encoding: 'utf8', windowsHide: true, input: missing.stdout,
-  });
-  return res.status === 0;
+  const { stdout: input } = git(['ls-files', '--deleted', '-z'], worktreePath);
+  const mark = (flag) => spawnSync('git', ['update-index', flag, '-z', '--stdin'], { cwd: worktreePath, windowsHide: true, input });
+  mark('--skip-worktree');
+  return () => mark('--no-skip-worktree');
 }
 
 /** This worktree's own git directory (per-worktree state: HEAD, its reflog, MERGE_HEAD...), or null. */

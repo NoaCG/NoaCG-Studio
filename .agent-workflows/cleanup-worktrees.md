@@ -114,14 +114,14 @@ guessing its owner, and never remove a shared or permanent checkout at session c
 
 GitHub deletes a branch when its pull request merges. The same unattended sweep handles the rest
 once a day (`scripts/stale-branches.mjs`, `docs/work-specs/stale-branches/spec.md`): a branch goes 7
-days after its pull request ended without a newer commit, or 30 days after its last commit if it
-never had one. Its tip is first kept at `refs/archive/branches/<name>/<sha>`, in the same atomic push,
+days after its pull request ended, or 30 days after its last commit or push when no pull request
+covers that. Its tip is first kept at `refs/archive/branches/<name>/<sha>`, in the same atomic push,
 which no branch list shows. `main`, `agent-toolkit-dist`, recovery checkpoints, and any branch with
 an open pull request, a worktree here or an open issue naming it always stay. To keep a branch,
 name it in an open issue.
 
-A branch without a pull request that holds product code `main` does not have is kept and listed as
-needing a person. Read it, then open a pull request, name it in an issue, or archive it.
+A branch due after 30 days that holds product code or a spec `main` does not have is kept and listed
+as needing a person. Read it, then open a pull request, name it in an issue, or archive it.
 
     node scripts/stale-branches.mjs            # what would go, what stays, and why
     node scripts/stale-branches.mjs --apply    # do it now

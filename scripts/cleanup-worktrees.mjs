@@ -1295,7 +1295,7 @@ export function applyPlan(
       });
     }
 
-    if (w.emptied) acceptMissingFiles(moved.path); // a failure leaves git to refuse the removal
+    const undoAccept = w.emptied ? acceptMissingFiles(moved.path) : null;
     const res = git(['worktree', 'remove', moved.path], plan.primaryRoot); // never --force
     // Judge by REGISTRATION, not exit code, exactly as applySelf does.
     if (!worktreeBranches(plan.primaryRoot).has(normalize(moved.path))) {
@@ -1310,6 +1310,7 @@ export function applyPlan(
     } else {
       // git refused (something appeared that it protects). Put the worktree back where its owner
       // expects it, and say so.
+      undoAccept?.();
       done.errors.push(`worktree remove ${w.path}: ${res.stderr || res.stdout || 'git refused'}${putBack()}`);
     }
   }

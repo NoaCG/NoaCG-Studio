@@ -43,6 +43,11 @@ function push(primary, name, days, file = 'docs/probe.txt', lines = 1) {
   runGit(primary, 'checkout', '-q', '-b', name, 'main');
   mkdirSync(dirname(join(primary, file)), { recursive: true });
   writeFileSync(join(primary, file), Array.from({ length: lines }, (_, i) => `${name} line ${i}\n`).join(''));
+  return commitAs(primary, name, days);
+}
+
+/** Commit everything in the tree as `days` ago, push it as `name`, and go back to main. */
+function commitAs(primary, name, days) {
   runGit(primary, 'add', '.');
   const env = { ...process.env, GIT_COMMITTER_DATE: daysAgo(days), GIT_AUTHOR_DATE: daysAgo(days) };
   assert.equal(spawnSync('git', ['commit', '-qm', name], { cwd: primary, env, windowsHide: true }).status, 0);
@@ -53,24 +58,29 @@ function push(primary, name, days, file = 'docs/probe.txt', lines = 1) {
   return head;
 }
 
-const github = ({ prs = {}, issues = '', bases = [] } = {}) => ({
+const github = ({ prs = {}, issues = '', bases = [], pushed = {} } = {}) => ({
   openIssueText: () => issues,
   openBases: () => bases,
+  lastPush: (branch) => (branch in pushed ? NOW - pushed[branch] * DAY : -Infinity),
   pullRequests: (branch) => prs[branch] ?? [],
 });
 const onOrigin = (primary) => runGit(primary, 'ls-remote', 'origin').split('\n').map((line) => line.split('\t')[1]);
 
 test('a branch goes 7 days after its pull request ended, or 30 days after its last commit without one', () => {
-  const judge = (committed, prs = [], lines = 0) =>
-    judgeBranch({ committedAt: NOW - committed * DAY, prs, workLines: () => lines, now: NOW }).action;
+  const judge = (committed, prs = [], lines = 0, pushed = committed) =>
+    judgeBranch({ committedAt: NOW - committed * DAY, pushedAt: NOW - pushed * DAY, prs, workLines: () => lines, now: NOW }).action;
   const closed = (days) => [{ number: 1, state: 'closed', closedAt: daysAgo(days) }];
   assert.equal(judge(40, closed(6)), 'keep');
   assert.equal(judge(40, closed(7)), 'archive');
-  assert.equal(judge(2, closed(40)), 'keep', 'a commit after the close is activity');
+  assert.equal(judge(8, closed(40), 500), 'keep', 'commits after the close get the longer window');
+  assert.equal(judge(31, closed(40), 500), 'report', 'and are reported: that pull request never covered them');
+  assert.equal(judge(40, closed(39), 500), 'archive', 'what the closed pull request held was decided');
+  assert.equal(judge(40, closed(39), 0, 1), 'keep', 'a branch restored yesterday stays, old as its commits are');
   assert.equal(judge(40, [...closed(30), { number: 2, state: 'open', closedAt: null }]), 'keep');
   assert.equal(judge(29), 'keep');
   assert.equal(judge(30), 'archive');
   assert.equal(judge(30, [], 500), 'report', 'product code nobody decided about is kept');
+  assert.equal(judge(30, [], null), 'report', 'what cannot be compared is not guessed about');
   assert.equal(judge(NaN), 'keep');
 });
 
@@ -85,13 +95,29 @@ test('a due branch moves to the archive with its commits, and the ones still wan
   const result = sweepBranches(primary, { now: NOW, github: github({ bases: ['claude/base'], issues: 'Use `codex/named` as reference.' }) });
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.archived.map((b) => b.name).sort(), ['codex/named-longer', 'codex/probe']);
-  assert.match(result.report.join(), /^origin\/claude\/feature: .*30 lines of product code/);
+  assert.match(result.report.join(), /^origin\/claude\/feature: .*product code or a spec/);
   assert.deepEqual(
     onOrigin(primary).filter((ref) => ref.startsWith('refs/heads/')).sort(),
     ['main', 'claude/fresh', 'claude/feature', ...wanted].map((name) => `refs/heads/${name}`).sort(),
   );
   runGit(primary, 'fetch', 'origin', archiveRef({ name: 'codex/probe', head: due }));
   assert.equal(runGit(primary, 'rev-parse', 'FETCH_HEAD'), due, 'the archive holds the exact tip');
+});
+
+test('an undecided spec, new artwork and a branch with no shared history are reported, and stop nothing else', (t) => {
+  const primary = makeRepo(t);
+  push(primary, 'claude/idea', 40, 'docs/work-specs/idea/spec.md', 25);
+  push(primary, 'codex/probe', 40);
+  runGit(primary, 'checkout', '-q', '-b', 'codex/artwork', 'main');
+  mkdirSync(join(primary, 'public'));
+  writeFileSync(join(primary, 'public', 'tausta-ä.png'), Buffer.from([0x89, 0x50, 0, 1, 2, 0]));
+  commitAs(primary, 'codex/artwork', 40);
+  runGit(primary, 'checkout', '-q', '--orphan', 'codex/orphan', 'main');
+  commitAs(primary, 'codex/orphan', 40);
+  const result = sweepBranches(primary, { now: NOW, github: github() });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.archived.map((b) => b.name), ['codex/probe']);
+  assert.deepEqual(result.report.map((line) => line.split(':')[0]).sort(), ['origin/claude/idea', 'origin/codex/artwork', 'origin/codex/orphan']);
 });
 
 test('a branch that moved after it was judged is neither archived nor deleted', (t) => {

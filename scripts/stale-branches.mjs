@@ -10,9 +10,11 @@
 // never had one. The unattended worktree sweep (cleanup-worktrees.mjs) runs this once a day.
 //
 // Two rules decide (docs/work-specs/stale-branches/spec.md):
-//   - every pull request of the branch is closed or merged, and nothing happened for 7 days;
-//   - it never had a pull request, and its last commit is 30 days old. If it changes product code
-//     that main does not have, it is reported and kept, because nobody has decided about it yet.
+//   - its last pull request ended 7 days ago and nothing was pushed since;
+//   - no pull request covers its newest commits, and nothing happened for 30 days. If it holds
+//     product code or a spec that main does not have, it is reported and kept, because nobody has
+//     decided about it yet.
+// "Happened" means committed OR pushed: a branch restored from the archive has old commits.
 //
 // ARCHIVED FIRST, IN THE SAME PUSH. The tip moves to `refs/archive/branches/<name>/<sha>`, which
 // GitHub keeps but shows in no branch list and no ordinary clone fetches. The push is atomic and
@@ -35,31 +37,37 @@ export const ARCHIVE_PREFIX = 'refs/archive/branches/';
 const PERMANENT = ['main', 'agent-toolkit-dist'];
 /** Below this, a difference in product code is a probe's leftover line, not somebody's work. */
 const WORK_LINES = 20;
-const PRODUCT = ['src', 'api', 'supabase', 'cli', 'companion-module', 'player-host', 'render-worker', 'packs', 'public'];
+const PRODUCT = [
+  'src', 'api', 'supabase', 'cli', 'companion-module', 'player-host', 'render-worker', 'packs', 'public',
+  ':(glob)docs/work-specs/**/spec.md',
+];
 const NOT_WORK = /(^|\/)(tests?|fixtures|evidence)\/|\.(test|spec)\.|(^|\/)(package-lock\.json|yarn\.lock|AGENTS\.md)$|e2eRegistry\.ts$/;
 const STATE_FILE = 'branches.json';
 
 /**
  * What happens to one branch: `{ action: 'keep' | 'archive' | 'report', why }`. Pure. `prs` is every
- * pull request from the branch as `{ number, state, closedAt }`, and `workLines` is only called for a
- * branch that is otherwise due and never had one.
+ * pull request from the branch as `{ number, state, closedAt }`. `workLines` is called only for a
+ * branch that is due and whose newest commits no pull request covered; null means it could not tell.
  */
-export function judgeBranch({ committedAt, prs, workLines, now }) {
+export function judgeBranch({ committedAt, pushedAt, prs, workLines, now }) {
   if (prs.some((pr) => pr.state === 'open')) return { action: 'keep', why: 'its pull request is open' };
-  const last = Math.max(committedAt, ...prs.map((pr) => Date.parse(pr.closedAt)));
-  if (!Number.isFinite(last)) return { action: 'keep', why: 'its last activity could not be dated' };
-  const days = Math.floor((now - last) / DAY);
-  if (prs.length > 0) {
-    const latest = prs.reduce((a, b) => (b.number > a.number ? b : a));
-    return days >= CLOSED_PR_DAYS
-      ? { action: 'archive', why: `pull request #${latest.number} ended and nothing happened for ${days} days` }
-      : { action: 'keep', why: `pull request #${latest.number} ended ${days} day(s) ago (goes after ${CLOSED_PR_DAYS})` };
+  const touched = Math.max(committedAt, pushedAt);
+  const ended = Math.max(0, ...prs.map((pr) => Date.parse(pr.closedAt)));
+  if (!Number.isFinite(touched) || !Number.isFinite(ended)) return { action: 'keep', why: 'its last activity could not be dated' };
+  const daysSince = (then) => Math.floor((now - then) / DAY);
+  if (ended >= touched) {
+    const days = daysSince(ended);
+    const why = `its last pull request ended ${days} day(s) ago`;
+    return days >= CLOSED_PR_DAYS ? { action: 'archive', why } : { action: 'keep', why: `${why} (goes after ${CLOSED_PR_DAYS})` };
   }
-  if (days < NO_PR_DAYS) return { action: 'keep', why: `no pull request, last commit ${days} day(s) ago (goes after ${NO_PR_DAYS})` };
+  const days = daysSince(touched);
+  const why = `no pull request covers it, last touched ${days} day(s) ago`;
+  if (days < NO_PR_DAYS) return { action: 'keep', why: `${why} (goes after ${NO_PR_DAYS})` };
   const lines = workLines();
+  if (lines === null) return { action: 'report', why: `${why}, and it could not be compared with main` };
   return lines >= WORK_LINES
-    ? { action: 'report', why: `no pull request for ${days} days, and ${lines} lines of product code that main does not have` }
-    : { action: 'archive', why: `no pull request, last commit ${days} days ago` };
+    ? { action: 'report', why: `${why}, and it holds product code or a spec that main does not have` }
+    : { action: 'archive', why };
 }
 
 /** Run a command; its stdout, or a throw naming what failed. Nothing here may guess past a failure. */
@@ -82,6 +90,9 @@ export function githubReads(cwd, run = must) {
     openIssueText: () => api('issues?state=open&per_page=100', '.[] | select(.pull_request | not) | "\\(.title)\\n\\(.body)" | tojson').join('\n'),
     /** The branches open pull requests merge INTO. */
     openBases: () => api('pulls?state=open&per_page=100', '.[].base.ref | tojson'),
+    /** When the branch was last pushed or created, in epoch ms; -Infinity when GitHub has no record. */
+    lastPush: (branch) =>
+      Math.max(...api(`activity?per_page=100&ref=refs/heads/${encodeURIComponent(branch)}`, '.[].timestamp | tojson').map((at) => Date.parse(at))),
     pullRequests: (branch) =>
       api(`pulls?state=all&per_page=100&head={owner}:${encodeURIComponent(branch)}`, '.[] | {number, state, closedAt: .closed_at} | tojson'),
   };
@@ -93,12 +104,19 @@ export function names(text, branch) {
   return new RegExp(`(^|[^\\w-])${escaped}(?![\\w/-]|\\.\\w)`, 'm').test(text);
 }
 
-/** Lines of product code `ref` adds, against where it left main, that main's copy does not have. */
+/**
+ * Lines of product code or spec `ref` adds, against where it left main, that main's copy does not
+ * have; a changed binary file counts as work by itself. Null when the two cannot be compared, as
+ * when the branch shares no history with main: that is one branch's answer, not a failed run.
+ */
 function productLinesNotOnMain(ref, cwd) {
-  const diff = must('git', ['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `origin/main...${ref}`, '--', ...PRODUCT], cwd);
+  if (spawnSync('git', ['merge-base', 'origin/main', ref], { cwd, windowsHide: true }).status !== 0) return null;
+  const diff = must('git', ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `origin/main...${ref}`, '--', ...PRODUCT], cwd);
   let onMain = null;
   let missing = 0;
   for (const line of diff.split('\n')) {
+    const binary = /^Binary files .* and b\/(.*) differ$/.exec(line);
+    if (binary && !NOT_WORK.test(binary[1])) missing += WORK_LINES;
     if (line.startsWith('+++ ')) {
       const path = line.startsWith('+++ b/') ? line.slice(6) : null;
       if (!path || NOT_WORK.test(path)) onMain = null;
@@ -133,7 +151,8 @@ export function assessBranches(cwd, { github = githubReads(cwd), now = Date.now(
               ? 'an open issue names it'
               : null;
     if (keep) return { ...branch, action: 'keep', why: keep };
-    return { ...branch, ...judgeBranch({ ...branch, prs: github.pullRequests(branch.name), workLines: () => productLinesNotOnMain(branch.ref, cwd), now }) };
+    const facts = { ...branch, pushedAt: github.lastPush(branch.name), prs: github.pullRequests(branch.name), now };
+    return { ...branch, ...judgeBranch({ ...facts, workLines: () => productLinesNotOnMain(branch.ref, cwd) }) };
   });
 }
 
