@@ -145,6 +145,8 @@ function card(entry) {
   return `<li><a href="/templates/${escape(slug)}"><img src="${escape(pictureOf(variant))}" alt="" width="1200" height="630" loading="lazy" decoding="async" /><span>${escape(variant.name)}</span></a></li>`;
 }
 
+const scoreboardGuide = '<a href="/obs-scoreboard">How to add Club Scorebug to OBS</a>';
+
 /** The hub's list (templates.html, in place of HUB_MARKER, by the generated-pages plugin in
  *  vite.config.ts): a link to each category, then each category's designs. Static HTML, complete
  *  without JavaScript. */
@@ -158,6 +160,7 @@ export function renderTemplatesHub(entries) {
   const sections = groups.map(
     (g) => `      <section class="hub-set" id="${escape(g.id)}">
         <h2>${escape(g.name)}</h2>
+        ${g.id === 'scoreboard' ? `<p class="hub-guide">${scoreboardGuide}</p>` : ''}
         <ul class="hub-grid">
           ${g.entries.map(card).join('\n          ')}
         </ul>
@@ -256,6 +259,7 @@ function templatePage(entry, entries = [entry]) {
   <p class="lede">${escape(meta.description)}</p>
   <img class="shot" src="${escape(pictureOf(variant))}" alt="${escape(meta.name)} with its sample text" width="1200" height="630" />
   <p><a class="cta" href="${escape(cta)}">Open in NoaCG Studio</a></p>
+  ${variant.id === 'sb08' ? `<p>${scoreboardGuide}</p>` : ''}
 
   <div class="facts">
     <dl>

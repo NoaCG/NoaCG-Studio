@@ -66,6 +66,7 @@ export const SCANNED = [
   'docs.html',
   'tools.html',
   'casparcg.html',
+  'obs-scoreboard.html',
   'compare.html',
   'compare/spx-graphics.html',
   'compare/ograf-studio.html',
