@@ -54,7 +54,8 @@
 // the background, so finished work goes without anyone running it. It applies only what is safe by
 // every rule here AND covered by an unattended rule (unattendedRule: landed, or no commits of its
 // own; under .claude/worktrees; idle for the rule's window), and acts on nothing that needs a
-// person - that is recorded in <git-common-dir>/noacg-cleanup/last.json instead.
+// person - that is recorded in <git-common-dir>/noacg-cleanup/last.json instead. Once a day it also
+// archives and deletes old GitHub branches that never merged (stale-branches.mjs).
 //
 // Hard rules (never broken, even with --apply):
 //   - never `git branch -D`, never `git worktree remove --force`, never delete or rewrite main or
@@ -64,7 +65,9 @@
 //     fully contained in both local main and origin/main;
 //   - never remove a worktree with uncommitted changes, and never a worktree with NO BRANCH at
 //     all: a detached worktree is infrastructure or an investigation in progress, and "its commit
-//     is already on main" is the wrong reason to delete either (infrastructureReason);
+//     is already on main" is the wrong reason to delete either (infrastructureReason). The one
+//     exception to both is an EMPTIED worktree, whose files a temp cleaner already deleted
+//     (emptiedWorktree): nobody can be working in it, so containment of its commit decides;
 //   - never remove a worktree whose unrebuildable ignored content has not been archived AND
 //     verified, and never one holding a secret that exists nowhere else;
 //   - never delete a non-empty unregistered folder (report it for manual review);
@@ -82,6 +85,7 @@ import { pruneStalePorts } from './dev-port.mjs';
 import { RECOVERY_BRANCH_PREFIX } from './recovery-branch.mjs';
 import { jobsDir, pending, readJobs, readLandings } from './jobs-store.mjs';
 import { syncLandings } from './landings.mjs';
+import { dailyBranchSweep } from './stale-branches.mjs';
 import {
   archiveAndVerify,
   archiveRoot,
@@ -93,9 +97,11 @@ import {
 import { HOME_RELATIVE_PATH as ORCHESTRATOR_HOME_PATH } from './orchestrator-home.mjs';
 import { resetSessionScanCache, sessionHold } from './session-liveness.mjs';
 import {
+  acceptMissingFiles,
   acquireSweepLock,
   advanceLocalMain,
   cleanupStateDir,
+  emptiedWorktree,
   git,
   inspectLeftoverFolders,
   lastGitActivityMs,
@@ -124,6 +130,7 @@ const REGENERABLE_IGNORED = [
   { anywhere: 'node_modules/' },
   { anywhere: '.turbo/' },
   { path: 'dist/' },
+  { path: 'cli/dist-exe/' }, // the Bridge installer, from cli/scripts/build-bridge-exe.mjs
   { path: 'test-results/' },
   { path: 'playwright-report/' },
   { path: 'blob-report/' },
@@ -189,9 +196,10 @@ const INFRASTRUCTURE_WORKTREE_NAMES = [ORCHESTRATOR_HOME_PATH.split('/').at(-1)]
  * ancestor of a fresh origin/main") quietly assumes every worktree has a branch, and one does
  * not have to. A detached worktree sitting on a commit that IS on main passes the ancestor test
  * for the worst possible reason: it is either infrastructure or somebody mid-investigation, and
- * neither becomes disposable because the commit under it happens to have landed.
+ * neither becomes disposable because the commit under it happens to have landed. An `emptied` one
+ * (emptiedWorktree) is neither: there are no files left to run or to investigate.
  */
-export function infrastructureReason({ path, primaryRoot, branch, folder = worktreeFolder(path) }) {
+export function infrastructureReason({ path, primaryRoot, branch, emptied = false, folder = worktreeFolder(path) }) {
   if (primaryRoot && samePath(path, primaryRoot)) {
     return (
       'this is the primary checkout - the landing queue CHECKS OUT, MERGES, BUILDS and RESETS it ' +
@@ -200,7 +208,7 @@ export function infrastructureReason({ path, primaryRoot, branch, folder = workt
   }
   if (branch === MAIN) return `it holds ${MAIN}`;
   if (INFRASTRUCTURE_WORKTREE_NAMES.includes(folder)) return 'it is named as permanent infrastructure';
-  if (!branch) {
+  if (!branch && !emptied) {
     return (
       'it has no branch - a detached worktree is either infrastructure or an investigation in ' +
       'progress, and "its commit is already on main" is exactly the wrong reason to delete either'
@@ -265,7 +273,7 @@ export function originFreshness(cwd, { now = Date.now, maxAgeMs = ORIGIN_FRESHNE
  *   - a landed `agent-*` worktree: two hours - an orchestrator row ends at its landing;
  *   - any other landed worktree, a desktop chat's above all: a day, because the owner often comes
  *     back to the same chat with a follow-up;
- *   - a worktree with no commits of its own that never landed: three days.
+ *   - a worktree with no commits of its own that never landed, or an emptied one: three days.
  */
 export const UNATTENDED_IDLE_MINUTES = Object.freeze({ agent: 2 * 60, session: 24 * 60, unlanded: 3 * 24 * 60 });
 
@@ -277,12 +285,17 @@ export const UNATTENDED_IDLE_MINUTES = Object.freeze({ agent: 2 * 60, session: 2
  * Only worktrees under `<primary>/.claude/worktrees/` - the Codex app's own worktrees live in
  * ~/.codex/worktrees and the Codex app caps them itself - and managed branches or branches named by the landing ledger. LANDED means
  * the landing ledger (`landed.jsonl`, kept in step with GitHub's merged `land` pull requests)
- * names the branch; a contained branch it does not name has no commits of its own.
+ * names the branch; a contained branch it does not name has no commits of its own. An EMPTIED
+ * worktree goes wherever it is, branch or not, because the temp folders that get emptied are outside
+ * `.claude/worktrees`; only the Codex app's own stay Codex's.
  */
-export function unattendedRule({ path, branch, primaryRoot, landed }) {
+export function unattendedRule({ path, branch, primaryRoot, landed, emptied = false }) {
   const home = normalize(join(primaryRoot, '.claude', 'worktrees'));
   if (normalize(path).toLowerCase().includes(`/noacg-cleanup/${REMOVING_DIR}/`)) {
     return { rule: null, why: 'it was left half-way through an interrupted removal', needsPerson: true };
+  }
+  if (emptied && !normalize(path).toLowerCase().includes('/.codex/worktrees/')) {
+    return { rule: 'emptied worktree', idleMinutes: UNATTENDED_IDLE_MINUTES.unlanded };
   }
   if (!samePath(dirname(normalize(path)), home)) {
     return { rule: null, why: 'it is not under .claude/worktrees, so it is left to whatever made it' };
@@ -320,7 +333,7 @@ function unattendedPlan(
       entry.why = why;
       entry.needsPerson = needsPerson;
     };
-    const { rule, idleMinutes, why, needsPerson } = unattendedRule({ path: entry.path, branch: entry.branch, primaryRoot: plan.primaryRoot, landed });
+    const { rule, idleMinutes, why, needsPerson } = unattendedRule({ ...entry, primaryRoot: plan.primaryRoot, landed });
     if (!rule) {
       skip(`not removed unattended: ${why}`, Boolean(needsPerson));
       continue;
@@ -885,6 +898,7 @@ export function assess(cwd, { liveness = {} } = {}) {
       // blocker saying "could not be read" slipped past a test for "could not read", which
       // silently let an unattended --apply proceed past irreplaceable unreadable output.
       needsPerson: false,
+      emptied: !samePath(path, primaryRoot) && emptiedWorktree(path),
       ignored: null,
       archive: null,
     };
@@ -897,14 +911,14 @@ export function assess(cwd, { liveness = {} } = {}) {
     // Infrastructure first, and by RULE - before any question about what its commits contain.
     // This is the case the eligibility rule quietly assumed away: a worktree need not have a
     // branch, and a detached one sitting on a landed commit used to pass the ancestor test.
-    const infrastructure = infrastructureReason({ path, primaryRoot, branch: info.branch });
+    const infrastructure = infrastructureReason({ path, primaryRoot, branch: info.branch, emptied: entry.emptied });
     const status = infrastructure ? { ok: true, stdout: '' } : git(['status', '--porcelain'], path);
     const inProgress = infrastructure ? null : operationInProgress(path);
     if (infrastructure) {
       refuse(infrastructure);
     } else if (!status.ok) {
       refuse('could not read working-tree status', { needsPerson: true });
-    } else if (status.stdout !== '') {
+    } else if (status.stdout !== '' && !entry.emptied) {
       refuse('uncommitted changes present', { needsPerson: true });
     } else if (inProgress) {
       // A bisect or a stopped rebase leaves a CLEAN tree on a contained commit, and its state
@@ -913,6 +927,13 @@ export function assess(cwd, { liveness = {} } = {}) {
     } else if (info.locked) {
       // git refuses to remove a locked worktree, and --force is not something this file owns.
       refuse('the worktree is locked - a session is holding it');
+    } else if (entry.emptied) {
+      if (safelyBackedUp(info.head, primaryRoot)) {
+        entry.action = 'remove';
+        entry.why = `its files are already gone and its commit ${info.head.slice(0, 9)} is contained in ${REMOTE_MAIN}`;
+      } else {
+        refuse(`its files are gone, but its commit ${info.head.slice(0, 9)} is not in ${REMOTE_MAIN}`, { needsPerson: true });
+      }
     } else if (safelyBackedUp(info.branch, primaryRoot)) {
       entry.action = 'remove';
       entry.why = `branch ${info.branch} contained in main and origin/main`;
@@ -1115,7 +1136,8 @@ function currentPrimaryBranch(primaryRoot) {
 
 function worktreeStillSafeToRemove(worktree, primaryRoot, liveness = {}) {
   const status = git(['status', '--porcelain'], worktree.path);
-  if (!status.ok || status.stdout !== '') return false;
+  const emptied = Boolean(worktree.emptied) && emptiedWorktree(worktree.path);
+  if (!status.ok || (status.stdout !== '' && !emptied)) return false;
   if (operationInProgress(worktree.path)) return false;
   const current = worktreeBranches(primaryRoot).get(normalize(worktree.path));
   if (!current) return false;
@@ -1132,11 +1154,11 @@ function worktreeStillSafeToRemove(worktree, primaryRoot, liveness = {}) {
   if (lastGit !== null && Date.now() - lastGit < worktree.holdMinutes * 60_000) return false;
   // The same rule the assessment applied, re-asked: a worktree that went detached between the two
   // is infrastructure or an investigation now, whatever it was when the plan was made.
-  if (infrastructureReason({ path: worktree.path, primaryRoot, branch: current.branch })) return false;
+  if (infrastructureReason({ path: worktree.path, primaryRoot, branch: current.branch, emptied })) return false;
   return (
     current.branch === worktree.branch &&
     current.head === worktree.head &&
-    safelyBackedUp(current.branch, primaryRoot)
+    safelyBackedUp(current.branch ?? current.head, primaryRoot)
   );
 }
 
@@ -1273,6 +1295,7 @@ export function applyPlan(
       });
     }
 
+    if (w.emptied) acceptMissingFiles(moved.path); // a failure leaves git to refuse the removal
     const res = git(['worktree', 'remove', moved.path], plan.primaryRoot); // never --force
     // Judge by REGISTRATION, not exit code, exactly as applySelf does.
     if (!worktreeBranches(plan.primaryRoot).has(normalize(moved.path))) {
@@ -1555,6 +1578,13 @@ function report(plan, done) {
     if (!done.staging.removed.length && !done.staging.kept.length) L.push('  (none)');
   }
 
+  if (done?.oldBranches) {
+    L.push('', '## Old GitHub branches');
+    for (const { name, ref } of done.oldBranches.archived) L.push(`  - origin/${name}: archived as ${ref}`);
+    for (const line of done.oldBranches.report) L.push(`  - ${line} [kept - needs a person]`);
+    if (!done.oldBranches.archived.length && !done.oldBranches.report.length) L.push('  (none)');
+  }
+
   const manual = [
     ...wtSkip.map((w) => `${w.path} - ${w.why}`),
     ...brSkip.map((b) => `${b.name} - ${b.why}`),
@@ -1607,6 +1637,8 @@ export function runUnattended(
     liveness = {},
     applyOptions = {},
     staging = () => cleanupStaging({ apply: true }),
+    // Old GitHub branches, once a day (stale-branches.mjs).
+    branches = (root, dir) => dailyBranchSweep(root, dir),
     // What agents abandoned, across every checkout (agent-processes.mjs). Injectable like the rest.
     abandoned = (root) => closeAbandonedProcesses({ primaryRoot: root, liveness }),
     now = () => new Date(),
@@ -1637,6 +1669,7 @@ export function runUnattended(
             staging: done?.staging ?? null,
             deletedBranches: done?.deletedBranches ?? [],
             deletedRemoteBranches: done?.deletedRemoteBranches ?? [],
+            archivedBranches: done?.oldBranches?.archived ?? [],
             releasedPorts: done?.releasedPorts ?? [],
             needsPerson: result.risks ?? [],
             errors: done?.errors ?? [],
@@ -1675,7 +1708,11 @@ export function runUnattended(
       done.staging = staging();
       done.errors.push(...(done.staging?.errors ?? []).map((why) => `marketplace staging: ${why}`));
     } catch (error) { done.errors.push(`marketplace staging: ${error.message}`); }
-    return record({ ran: true, plan: narrowed, done, risks: assessmentRisks(narrowed) });
+    try {
+      done.oldBranches = branches(primaryRoot, stateDir);
+      done.errors.push(...done.oldBranches.errors);
+    } catch (error) { done.errors.push(`old GitHub branches: ${error.message}`); }
+    return record({ ran: true, plan: narrowed, done, risks: [...assessmentRisks(narrowed), ...(done.oldBranches?.report ?? [])] });
   } finally {
     lock.release();
   }

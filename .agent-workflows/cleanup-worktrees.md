@@ -110,6 +110,23 @@ Those helpers refuse secrets and unverified copies. For an ordinary linked workt
 and retained for a later safe sweep, never bypassed. Never archive another chat's worktree by
 guessing its owner, and never remove a shared or permanent checkout at session completion.
 
+## Old GitHub branches
+
+GitHub deletes a branch when its pull request merges. The same unattended sweep handles the rest
+once a day (`scripts/stale-branches.mjs`, `docs/work-specs/stale-branches/spec.md`): a branch goes 7
+days after its pull request ended without a newer commit, or 30 days after its last commit if it
+never had one. Its tip is first kept at `refs/archive/branches/<name>/<sha>`, in the same atomic push,
+which no branch list shows. `main`, `agent-toolkit-dist`, recovery checkpoints, and any branch with
+an open pull request, a worktree here or an open issue naming it always stay. To keep a branch,
+name it in an open issue.
+
+A branch without a pull request that holds product code `main` does not have is kept and listed as
+needing a person. Read it, then open a pull request, name it in an issue, or archive it.
+
+    node scripts/stale-branches.mjs            # what would go, what stays, and why
+    node scripts/stale-branches.mjs --apply    # do it now
+    node scripts/stale-branches.mjs --list     # the archive, and how to restore from it
+
 ## Disposable marketplace staging
 
 The same unattended sweep also calls `scripts/cleanup-staging.mjs`; no second scheduler is
@@ -168,6 +185,11 @@ should run in it.
   markers, tree similarity, and memory are never trusted.
 - Containment is measured against a fetch **less than ten minutes old**. A stale one refuses the
   whole assessment rather than qualifying its verdicts.
+- **An emptied worktree** is the one exception to the next two rules. Temp-folder cleaners delete a
+  worktree's files and leave its folders, so it reads as thousands of uncommitted deletions. When
+  at least 90% of its tracked files are missing and nothing else changed, it goes once its commit is in
+  `origin/main`, with or without a branch; the unattended sweep takes it after 3 quiet days wherever
+  it is, except the Codex app's own.
 - A worktree is removed only if its working tree is clean AND its branch is safely contained.
   Dirty, local-only, or unique-work worktrees are skipped and reported.
 - **A worktree with NO branch is refused by its own rule**, never by the containment test. A

@@ -116,11 +116,12 @@ const nothingRunning = () => ({ ok: true, supported: true, closed: [], kept: [],
 const noneAbandoned = () => ({ ok: true, closed: [], failed: [], why: null });
 
 /** `realProcesses` lets the sweep list and close this machine's processes for real. */
-function sweep(repo, { landed = [], jobs = [], realProcesses = false, processes = nothingRunning, abandoned = noneAbandoned } = {}) {
+function sweep(repo, { landed = [], jobs = [], realProcesses = false, processes = nothingRunning, abandoned = noneAbandoned, branches = () => ({ archived: [], report: [], errors: [] }) } = {}) {
   resetSessionScanCache();
   return runUnattended(repo.primary, {
     stateDir: repo.stateDir,
     staging: () => ({ removed: [], kept: [], errors: [] }),
+    branches,
     landings: () => landed.map((branch) => ({ branch })),
     jobs: () => jobs,
     liveness: { root: repo.projects, inventory: NO_INVENTORY },
@@ -239,6 +240,56 @@ test('a worktree with no commits of its own goes after three quiet days, not bef
   assert.deepEqual(sweep(repo).done.removedWorktrees, []);
   quiet(repo, wt.path, 4 * 24 * HOUR);
   assert.deepEqual(sweep(repo).done.removedWorktrees.map(normalize), [normalize(wt.path)]);
+});
+
+/** What a temp-folder cleaner leaves: the folders, the .git link, and almost no files. */
+function emptyOut(path) {
+  for (const name of readdirSync(path)) if (name !== '.git') rmSync(join(path, name), { recursive: true, force: true });
+}
+
+test('an emptied worktree goes after three quiet days, wherever it is and with no branch', (t) => {
+  const repo = makeRepo(t);
+  // Ignored by the repository itself, so it is still ignored once the worktree's .gitignore is gone.
+  writeFileSync(join(repo.primary, '.git', 'info', 'exclude'), 'paid-round.json\n');
+  const husk = join(repo.root, 'Temp', 'husk');
+  runGit(repo.primary, 'worktree', 'add', '--detach', husk, 'origin/main');
+  emptyOut(husk);
+  writeFileSync(join(husk, 'paid-round.json'), 'kept\n');
+  quiet(repo, husk, 71 * HOUR);
+  assert.deepEqual(sweep(repo).done.removedWorktrees, []);
+  quiet(repo, husk, 73 * HOUR);
+  const { done } = sweep(repo);
+  assert.deepEqual(done.removedWorktrees, [normalize(husk)], JSON.stringify(done.errors));
+  assert.equal(done.archived[0].files, 1, 'what was left in it is archived first');
+  assert.equal(registered(repo.primary, husk), false);
+});
+
+test('an emptied worktree stays when its commit never landed, or when anything in it was changed', (t) => {
+  const repo = makeRepo(t);
+  const unlanded = addWorktree(repo.primary, 'unlanded');
+  writeFileSync(join(unlanded.path, 'only-here.txt'), 'work\n');
+  runGit(unlanded.path, 'add', '.');
+  runGit(unlanded.path, 'commit', '-m', 'Never landed');
+  emptyOut(unlanded.path);
+  const edited = join(repo.root, 'Temp', 'edited');
+  runGit(repo.primary, 'worktree', 'add', '--detach', edited, 'origin/main');
+  emptyOut(edited);
+  writeFileSync(join(edited, 'new-work.txt'), 'untracked\n');
+  for (const path of [unlanded.path, edited]) quiet(repo, path, 100 * HOUR);
+  const { done, risks } = sweep(repo);
+  assert.deepEqual(done.removedWorktrees, []);
+  assert.ok(risks.some((line) => /its files are gone, but its commit/.test(line)), JSON.stringify(risks));
+  assert.ok(existsSync(join(edited, 'new-work.txt')));
+});
+
+test('old GitHub branches are swept with the worktrees, and one that needs a person is reported', (t) => {
+  const repo = makeRepo(t);
+  sweep(repo, {
+    branches: () => ({ archived: [{ name: 'old', ref: 'refs/archive/branches/old/1' }], report: ['origin/idea: looks like work'], errors: [] }),
+  });
+  const last = JSON.parse(readFileSync(join(repo.stateDir, 'last.json'), 'utf8'));
+  assert.deepEqual(last.archivedBranches.map((b) => b.name), ['old']);
+  assert.ok(last.needsPerson.includes('origin/idea: looks like work'));
 });
 
 test('no transcript is not the same as quiet: a worktree made a minute ago stays', (t) => {
@@ -468,6 +519,7 @@ test('the existing unattended sweep runs and records staging cleanup without a n
   const result = runUnattended(repo.primary, {
     stateDir: repo.stateDir, landings: () => [], jobs: () => [], abandoned: noneAbandoned,
     liveness: { root: repo.projects, inventory: NO_INVENTORY },
+    branches: () => ({ archived: [], report: [], errors: [] }),
     staging: () => { calls++; return { removed, kept: [], errors: [] }; },
     applyOptions: { prunePorts: () => [], reap: noDelegations, processes: nothingRunning },
   });

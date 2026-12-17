@@ -123,6 +123,36 @@ export function operationInProgress(worktreePath) {
   );
 }
 
+/** The share of tracked files that must be gone before a worktree counts as emptied. */
+const EMPTIED_SHARE = 0.9;
+
+/**
+ * Did something delete this worktree's files from under it? Temp-folder cleaners do: they remove old
+ * files and leave the folders, so the worktree reads as thousands of uncommitted deletions and is
+ * kept forever as unsaved work. True only when missing files are the ONLY change - nothing edited,
+ * staged or untracked - and nearly every tracked file is missing, which nobody does by hand.
+ */
+export function emptiedWorktree(worktreePath) {
+  const count = (res) => (res.ok ? res.stdout.split('\n').filter(Boolean).length : NaN);
+  const missing = count(git(['ls-files', '--deleted'], worktreePath));
+  if (!(missing > 0)) return false;
+  if (count(git(['status', '--porcelain'], worktreePath)) !== missing) return false;
+  return missing / count(git(['ls-files'], worktreePath)) >= EMPTIED_SHARE;
+}
+
+/**
+ * Tell git the missing files of an emptied worktree are meant to be missing, so an unforced
+ * `git worktree remove` accepts it. Nothing is written but that worktree's own index.
+ */
+export function acceptMissingFiles(worktreePath) {
+  const missing = git(['ls-files', '--deleted', '-z'], worktreePath);
+  if (!missing.ok) return false;
+  const res = spawnSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], {
+    cwd: worktreePath, encoding: 'utf8', windowsHide: true, input: missing.stdout,
+  });
+  return res.status === 0;
+}
+
 /** This worktree's own git directory (per-worktree state: HEAD, its reflog, MERGE_HEAD...), or null. */
 function ownGitDir(worktreePath) {
   const located = git(['rev-parse', '--absolute-git-dir'], worktreePath);
@@ -170,7 +200,7 @@ export function lastGitActivityMs(worktreePath) {
 
 /** Run git with the given args in `cwd`; return { ok, stdout, stderr } all trimmed. */
 export function git(args, cwd) {
-  const res = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  const res = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   return {
     ok: res.status === 0,
     stdout: typeof res.stdout === 'string' ? res.stdout.trim() : '',
