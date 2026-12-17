@@ -12,11 +12,8 @@ import {
   projectRoot,
 } from './api-runtime-build.mjs';
 
-// The handler MODULES, which now live under api/_lib/ so they cost nothing against the
-// deployment's 12-function cap, plus the three ROUTED dispatchers that actually ship. Both
-// halves matter: the handlers carry the behaviour these assertions check, and the dispatchers
-// are the artifacts Vercel deploys - if one of those failed to load, every route behind it
-// would be dead however healthy its handler was.
+// Test both the handler modules and the routed entrypoints Vercel deploys. A dispatcher
+// that fails to load takes every route behind it down, even when its handlers work.
 const ENTRYPOINTS = [
   'api/_lib/aiRoutes/config.ts',
   'api/_lib/aiRoutes/credentials.ts',
