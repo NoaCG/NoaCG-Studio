@@ -106,7 +106,7 @@ test('a due branch moves to the archive with its commits, and the ones still wan
 
 test('an undecided spec, new artwork and a branch with no shared history are reported, and stop nothing else', (t) => {
   const primary = makeRepo(t);
-  push(primary, 'claude/idea', 40, 'docs/work-specs/idea/spec.md', 25);
+  push(primary, 'claude/idea', 40, 'docs/work-specs/idea/spec.md', 3);
   push(primary, 'codex/probe', 40);
   runGit(primary, 'checkout', '-q', '-b', 'codex/artwork', 'main');
   mkdirSync(join(primary, 'public'));

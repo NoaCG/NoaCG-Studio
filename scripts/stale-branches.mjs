@@ -106,25 +106,28 @@ export function names(text, branch) {
 
 /**
  * Lines of product code or spec `ref` adds, against where it left main, that main's copy does not
- * have; a changed binary file counts as work by itself. Null when the two cannot be compared, as
+ * have. A changed binary file, and any spec line, counts as work by itself: a short spec is still a
+ * decision nobody has made. Null when the two cannot be compared, as
  * when the branch shares no history with main: that is one branch's answer, not a failed run.
  */
 function productLinesNotOnMain(ref, cwd) {
   if (spawnSync('git', ['merge-base', 'origin/main', ref], { cwd, windowsHide: true }).status !== 0) return null;
   const diff = must('git', ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `origin/main...${ref}`, '--', ...PRODUCT], cwd);
   let onMain = null;
+  let weight = 1;
   let missing = 0;
   for (const line of diff.split('\n')) {
     const binary = /^Binary files .* and b\/(.*) differ$/.exec(line);
     if (binary && !NOT_WORK.test(binary[1])) missing += WORK_LINES;
     if (line.startsWith('+++ ')) {
       const path = line.startsWith('+++ b/') ? line.slice(6) : null;
+      weight = path?.endsWith('/spec.md') ? WORK_LINES : 1;
       if (!path || NOT_WORK.test(path)) onMain = null;
       else {
         const shown = spawnSync('git', ['show', `origin/main:${path}`], { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         onMain = new Set((shown.status === 0 ? shown.stdout : '').split('\n').map((l) => l.trim()));
       }
-    } else if (onMain && line.startsWith('+') && line.slice(1).trim() && !onMain.has(line.slice(1).trim())) missing += 1;
+    } else if (onMain && line.startsWith('+') && line.slice(1).trim() && !onMain.has(line.slice(1).trim())) missing += weight;
   }
   return missing;
 }
