@@ -77,9 +77,8 @@ if (problems.length) {
   for (const problem of problems) console.error(`  - ${problem}`);
   console.error(
     '\nEither flatten the path into one segment (hosted Pro uses `pro-status`), or give the '
-    + 'area its own [...path].ts function - which costs one against the Hobby cap of 12 '
-    + '(npm run check:function-budget). A path nothing serves is a client calling a handler '
-    + 'that does not exist.',
+    + 'area its own [...path].ts function. For an unserved path, point the client at a routed '
+    + 'handler or add the missing handler.',
   );
   process.exit(1);
 }

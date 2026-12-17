@@ -85,8 +85,7 @@ cleanUrls is on (`internalHtmlDestinations`), with a mutation test beside it.
 `curl -o /dev/null -w "%{http_code} -> %{redirect_url}"` on `/page.html`. A 308 to `/page` means
 cleanUrls owns that path and `.html` is not addressable.
 
-## Serverless function budget
+## Serverless function count
 
-NoaCG uses Vercel Pro. Run `npm run check:function-budget` for the repository's function
-count and budget. See the [deployment runbook](../docs/DEPLOYMENT.md#the-serverless-function-budget)
-when adding a routed function.
+NoaCG uses Vercel Pro. Run `npm run check:function-budget` for the routed function count.
+See the [deployment runbook](../docs/DEPLOYMENT.md#serverless-function-count) when adding a route.

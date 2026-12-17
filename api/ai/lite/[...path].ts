@@ -1,8 +1,3 @@
-// NoaCG Lite's one serverless function (see docs/DEPLOYMENT.md for the function budget).
-//
-// The handlers live in api/_lib/lite/, which is not routed and so costs nothing against the
-// deployment's function cap. Paths, methods and bodies are unchanged.
-//
 // The table is CLOSED and the unknown-path answer is the Lite vocabulary's own 404, not a bare
 // one: this endpoint is reached by the browser client, which expects a LiteError shape.
 

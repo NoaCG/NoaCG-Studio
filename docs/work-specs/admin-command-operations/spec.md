@@ -32,7 +32,7 @@ examples; entry-risk coverage uses the live join entry instead of the removed ad
 ## Checks
 
 Targeted: TypeScript (app/API), changed-file eslint, e2e planner, copy baseline, e2e protection,
-tree/architecture/contracts, Vercel routes/function budget, migration privilege tests and shared
+tree/architecture/contracts, Vercel routing checks, migration privilege tests and shared
 entitlement/visibility tests. Execute the read-only report against the real connected database
 and verify its window, scope and missing-data behavior. Full build and affected browser suite
 run in GitHub CI; root configuration changes correctly escalate selection to the full suite.

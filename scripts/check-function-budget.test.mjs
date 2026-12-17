@@ -1,23 +1,15 @@
-// The counter has to agree with Vercel's routing rule, and the two ways of getting it wrong are
-// both silent: count too many and a legitimate endpoint is refused, count too few and production
-// stops deploying with nothing to read. So the rule is tested against a fixture tree rather than
-// against api/ alone, which can only ever exercise the shape it happens to have today.
+// The fixture covers the routing cases that the current api/ tree may lack.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { FUNCTION_CAP, routedFunctions } from './check-function-budget.mjs';
+import { routedFunctions } from './check-function-budget.mjs';
 
-test('the committed api/ tree fits the cap', () => {
+test('discovers the committed API functions', () => {
   const functions = routedFunctions();
-  assert.equal(
-    functions.length <= FUNCTION_CAP,
-    true,
-    `api/ routes ${functions.length} functions, over the cap of ${FUNCTION_CAP}`,
-  );
-  // A count that silently fell to zero would pass the cap and prove nothing.
   assert.equal(functions.length > 0, true);
   assert.equal(
     functions.some((name) => name.startsWith('_lib/')),
@@ -26,8 +18,9 @@ test('the committed api/ tree fits the cap', () => {
   );
 });
 
-test('counts what Vercel routes and skips what it does not', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'fnbudget-'));
+test('counts what Vercel routes and skips what it does not', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'function-count-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (relative) => {
     mkdirSync(path.join(root, path.dirname(relative)), { recursive: true });
     writeFileSync(path.join(root, relative), '');
@@ -50,4 +43,27 @@ test('counts what Vercel routes and skips what it does not', () => {
     'legacy/handler.mjs',
     'render/start.ts',
   ]);
+});
+
+test('reports a deployment with more than 13 functions successfully', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'function-count-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const scripts = path.join(root, 'scripts');
+  const api = path.join(root, 'api');
+  mkdirSync(scripts);
+  mkdirSync(api);
+  for (const name of ['check-function-budget.mjs', 'measured.mjs', 'measured-receipt.mjs']) {
+    copyFileSync(new URL(name, import.meta.url), path.join(scripts, name));
+  }
+  for (let route = 1; route <= 14; route++) {
+    writeFileSync(path.join(api, `route-${route}.ts`), '');
+  }
+
+  const report = execFileSync(process.execPath, [path.join(scripts, 'check-function-budget.mjs')], {
+    encoding: 'utf8',
+    env: { ...process.env, GATE_MEASURED_FILE: '' },
+    windowsHide: true,
+  });
+  assert.equal(report.trim(), 'api/ routes 14 serverless functions.');
 });

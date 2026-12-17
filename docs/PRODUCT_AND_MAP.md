@@ -29,13 +29,12 @@ npm run check:workflows       # .github/workflows/*.yml + .github/actions/*/acti
 npm run check:gate-coverage   # every check/test declares its tier (gate:) and its paths (guards:) in its header (in build)
 npm run gates -- list         # the gates the build discovers; --gate factory, --changed <ref> for what a change reaches
 npm run check:vercel-config   # vercel.json routes (in build)
-npm run check:function-budget # api/'s function count (in build)
+npm run check:function-budget # routed api/ function count (reported in build)
 npm run check:freshness       # vendored GSAP/Lottie + pinned model ids - REPORTS, weekly, not a gate
 ```
 
-`check:vercel-config` and `check:function-budget` guard failures that are **invisible on Vercel**:
-both are refused BEFORE a deployment exists, so they show nowhere on the dashboard, only in the
-GitHub commit status. Each froze production once (`docs/DEPLOYMENT.md`).
+`check:vercel-config` catches invalid configuration locally. When Vercel refuses configuration
+before it creates a deployment, the GitHub commit status carries the failure. See `docs/DEPLOYMENT.md`.
 
 **The dev port is per-checkout** and RESERVED through a ticket, not merely hashed, so two worktrees
 that hash alike still both start: 5174 in the main checkout (5175 for the live e2e suite), a

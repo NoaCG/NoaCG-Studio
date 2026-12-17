@@ -160,15 +160,15 @@ jobs:
 
   # Did Vercel even accept this commit? On main only, and deliberately outside the gate below.
   #
-  # Vercel validates vercel.json and the function budget BEFORE it creates a deployment, so a
+  # Vercel validates vercel.json BEFORE it creates a deployment, so a
   # refusal produces no build, no deployment row and no deployment_status event - nothing but a
   # `Vercel` commit status here on GitHub. On 2026-08-07 that froze production for eight commits
   # while every gate stayed green, and the only thing that eventually noticed was deploy-verify's
   # drift belt, hours later (docs/DEPLOYMENT.md). The status arrives within a minute of the push,
   # so asking for it here turns hours into minutes at the cost of one cheap job.
   #
-  # The two local gates (check-vercel-config, check-function-budget) are what should catch this
-  # before a push; this is the belt for the classes they cannot know about - a plan limit that
+  # check-vercel-config catches invalid configuration before a push. This job catches platform
+  # refusals the local check cannot know about - a plan limit that
   # changed, a project setting, anything Vercel decides on its side.
   deployable:
     name: Vercel accepted the commit
@@ -201,7 +201,7 @@ jobs:
               failure|error)
                 echo "::error title=Vercel refused this commit::${VERDICT#* }"
                 echo "No deployment exists for it, so the Vercel dashboard shows nothing at all."
-                echo "Reproduce locally: npm run check:vercel-config && npm run check:function-budget"
+                echo "Check local Vercel config: npm run check:vercel-config"
                 exit 1
                 ;;
               success)
