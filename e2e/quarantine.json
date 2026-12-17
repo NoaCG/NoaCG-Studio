@@ -7,6 +7,11 @@
       "count": 4,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49563338070"
     },
+    "e2e/configured/election-selection.spec.ts": {
+      "since": "2026-12-14",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49374885851"
+    },
     "e2e/configured/quiz-output.spec.ts": {
       "since": "2026-12-15",
       "count": 1,
