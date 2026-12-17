@@ -302,6 +302,8 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
 }
 
 export interface SequenceOptions extends ShotOptions {
+  /** Read the ticker category at the final shutter of a settled coverage render. */
+  readTickerLabel?: boolean;
   /** The data the Take airs (and every later update starts from). */
   data: Record<string, string>;
   /** The ops after the Take. A sequence that does not start with `take` gets one. */
@@ -325,6 +327,8 @@ export interface SequenceOptions extends ShotOptions {
 }
 
 export interface SequenceShot {
+  /** One entry per visible label block, including a block left blank on screen. */
+  tickerLabels?: string[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
   image: Uint8Array;
   /** The ops that ran, the Take included, as `describeOp` writes them. */
@@ -545,9 +549,22 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     });
     strip.push({ atMs: at, image: await capture(page, k === offsets.length - 1 ? outPath : undefined, opts) });
   }
+  const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
   const machine = await machineState(page);
   const crops = await cropFields(page, opts.crops ?? [], opts);
-  return { image: strip[strip.length - 1].image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops };
+  return { image: strip[strip.length - 1].image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels };
+}
+
+/** Runs in the graphic's page. A padded wrapper can stay visible after its text disappears. */
+function visibleTickerLabels(): string[] {
+  const selector = '.ticker-label, .ticker-masthead, [id="f1"], [data-field="f1"]';
+  const slots = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.left < innerWidth && r.top < innerHeight;
+  });
+  // Count a wrapper and its field together, but catch two copies inside the same wrapper.
+  return slots.filter((el) => !slots.some((parent) => parent !== el && parent.contains(el))).map((el) => el.innerText ?? el.textContent ?? '');
 }
 
 /**

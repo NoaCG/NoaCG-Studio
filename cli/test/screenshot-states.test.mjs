@@ -262,6 +262,33 @@ test('coverage settles a step after its own timeline, and shoots the end of the 
   assert.deepEqual(frames.find((f) => f.render === 'take-2').ops, ['take', 'next', 'out', 'take'], 'the second Take follows the path and its Out');
 });
 
+test('ticker label coverage reads the settled block independently of the story', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence } = await import('../dist/screenshot.js');
+  const { tickerLabelProblem } = await import('../dist/coverage.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to render the ticker');
+  }
+  t.after(closeBrowser);
+  const check = async (label, markup) => {
+    const html = `<!doctype html><body><div>City news today</div>${markup}
+      <script>function update(data) { document.getElementById('f1').textContent = JSON.parse(data).f1; }</script>`;
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 400, height: 100, data: { f1: label }, ops: [], buttons: [], readTickerLabel: true,
+    });
+    assert.deepEqual(shot.notes, []);
+    return tickerLabelProblem(label, shot.tickerLabels);
+  };
+  const field = '<span id="f1"></span>';
+  assert.equal(await check('City', `<div class="ticker-label">${field}</div><span hidden data-field="f1">City</span>`), null);
+  assert.ok(await check('City', `<div class="ticker-masthead">City ${field}</div>`));
+  assert.ok(await check('', `<div class="ticker-label" style="padding:6px">${field}</div>`));
+  assert.equal(await check('', `<div class="ticker-label" hidden>${field}</div>`), null);
+});
+
 test('two frames differ by the share of pixels a press changed, and identical ones by none', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { changedShare } = await import('../dist/screenshot.js');

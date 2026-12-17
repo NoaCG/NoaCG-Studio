@@ -26,7 +26,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
-import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
+import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS, tickerLabelProblem } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
@@ -105,6 +105,35 @@ test('stress keys map by id first, then by field order, and say what they could 
 test('a two-sided board is found from titles that differ by a side word', () => {
   assert.deepEqual(sidesOf(SCOREBOARD_FIELDS), [['f0', 'f1'], ['f2', 'f3']]);
   assert.equal(sidesOf([{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }, { field: 'f1', ftype: 'textfield', title: 'Title', value: '' }]), null);
+});
+
+test('ticker coverage grows the stories but keeps the category once, including a translated replacement', () => {
+  const fields = [
+    { field: 'f0', ftype: 'textarea', title: 'Stories', value: 'Harbour opens\nRoad work today' },
+    { field: 'f1', ftype: 'textfield', title: 'Rubrik', value: 'Local' },
+    { field: 'f2', ftype: 'textfield', title: 'Source', value: 'City desk' },
+  ];
+  const input = { type: 'ticker', fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 };
+  const { valueSets, renders } = coveragePlan(input);
+  assert.equal(valueSets.long.f1, 'Local');
+  assert.equal(valueSets.long.f0, longer(fields[0].value));
+  assert.equal(valueSets.long.f2, longer(fields[2].value));
+  assert.equal(valueSets.empty.f1, '');
+  assert.equal(valueSets.empty.f0, fields[0].value);
+  assert.equal(renders.find(r => r.name === 'long-video').tickerLabel, 'Local');
+  assert.equal(renders.find(r => r.name === 'empty-light').tickerLabel, '');
+  assert.equal(renders.find(r => r.name === 'out').tickerLabel, undefined);
+  const translated = coveragePlan({ ...input, stepCount: 2, stress: { f1: 'Lokala nyheter' } });
+  assert.equal(translated.valueSets.long.f1, 'Lokala nyheter');
+  assert.equal(translated.valueSets.sample.f1, 'Local');
+  assert.equal(translated.renders.find(r => r.name === 'long-light').tickerLabel, 'Lokala nyheter');
+  assert.equal(translated.renders.find(r => r.name === 'long-end').tickerLabel, 'Lokala nyheter');
+  assert.equal(translated.renders.find(r => r.name === 'empty-end').tickerLabel, '');
+  assert.equal(coveragePlan({ ...input, defaults: { ...input.defaults, f1: '' } }).valueSets.long.f1, '');
+  assert.equal(coveragePlan({ ...input, type: 'other' }).valueSets.long.f1, longer('Local'));
+  const reversed = coveragePlan({ ...input, defaults: { f1: 'Local', f0: fields[0].value } });
+  assert.equal(reversed.valueSets.empty.f1, '');
+  assert.equal(reversed.valueSets.empty.f0, fields[0].value);
 });
 
 test('the plan covers every value set on both grounds, every event, step, update and Out', () => {
@@ -331,6 +360,19 @@ const DIGEST = `sha256:${'a'.repeat(64)}`;
 const NEWER = `sha256:${'b'.repeat(64)}`;
 const COVERAGE = { digest: DIGEST, frames: ['off.png', 'take-sample-video-600ms.png', 'event-goal-1500ms.png'].map((file) => ({ file })) };
 const reviewed = (verdicts, digest = DIGEST) => ({ ...reviewFor(digest, COVERAGE.frames), frames: COVERAGE.frames.map((f, i) => ({ file: f.file, verdict: verdicts[i] ?? '' })) });
+
+test('a completed review cannot override a missing, wrong, repeated or uncleared ticker label', () => {
+  assert.equal(tickerLabelProblem('City desk', ['CITY\nDESK']), null);
+  assert.equal(tickerLabelProblem('Go Go', ['Go Go']), null);
+  assert.equal(tickerLabelProblem('', []), null);
+  const review = reviewed(['ok', 'ok', 'ok']);
+  for (const [expected, slots] of [['City', []], ['City', ['Town']], ['City', ['City City']], ['City', ['City', 'City']], ['', ['']], ['', ['City']]]) {
+    const problem = tickerLabelProblem(expected, slots);
+    assert.ok(problem);
+    const coverage = { ...COVERAGE, tickerLabelProblems: [problem] };
+    assert.deepEqual(reviewProblems({ review, coverage }), [problem]);
+  }
+});
 
 test('coverage\'s review lists every frame with an empty verdict, and only ok or fixed closes one', () => {
   const fresh = reviewFor(DIGEST, COVERAGE.frames);
