@@ -6,11 +6,6 @@
       "since": "2026-12-15",
       "count": 4,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49563338070"
-    },
-    "e2e/configured/quiz-output.spec.ts": {
-      "since": "2026-12-15",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49540451463"
     }
   },
   "released": {
@@ -97,6 +92,10 @@
     "e2e/configured/publish-output-default.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
+    },
+    "e2e/configured/quiz-output.spec.ts": {
+      "count": 1,
+      "last": "2026-12-17"
     },
     "e2e/configured/shared-lab-computer.spec.ts": {
       "count": 2,
