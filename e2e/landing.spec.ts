@@ -205,15 +205,24 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
-test('the OBS scoreboard guide opens Club Scorebug on Fields and flags the OBS rehearsal', async ({ page }) => {
+test('the OBS scoreboard guide opens Club Scorebug on Fields and distinguishes tested and unverified steps', async ({ page }) => {
   await page.goto('/templates#scoreboard');
   await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a free, editable scoreboard to OBS');
-  await expect(page.locator('#browser')).toContainText('Untested in OBS');
-  await expect(page.locator('#offline')).toContainText('Untested in OBS');
+  await expect(page.locator('#publish')).toContainText('Tested in OBS Studio 32.2.0 on Linux');
+  await expect(page.locator('#publish')).toContainText('We haven’t verified these steps on the public service');
+  await expect(page.locator('#publish code')).toHaveText('/output?production=');
+  await expect(page.locator('#browser')).toContainText('Add a new Browser');
+  await expect(page.locator('#score code')).toHaveText('/app#/dock');
+  await expect(page.locator('#score')).toContainText('Ready for playout');
+  await expect(page.locator('#offline')).toContainText('The Windows and Mac launchers are unverified');
+  await expect(page.locator('#offline')).toContainText('A file opened directly from disk won’t receive those changes');
+  const template = page.getByRole('link', { name: 'Open Club Scorebug in NoaCG Studio' });
+  await expect(template).toHaveAttribute('href', '/app#/new/sb08');
   const opened = page.waitForEvent('popup');
-  await page.getByRole('link', { name: 'Open Club Scorebug in NoaCG Studio' }).click();
+  await template.click();
   const editor = await opened;
+  await expect(editor.getByTestId('creation-wizard')).toBeVisible();
   await expect(editor.locator('.wz-dot.active')).toHaveText(/Fields/);
   await expect(editor.locator('.wz-title-doc')).toContainText('Club Scorebug');
 });

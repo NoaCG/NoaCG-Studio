@@ -88,14 +88,14 @@
           <section id="publish">
             <h2>Get the output link</h2>
             <div class="callout truth">
-              <p><strong>Tested in a browser.</strong> We rehearsed the score change signed out and tested the exported
-                overlay with its local controller. We haven’t verified hosted publishing or the steps in OBS for
-                this scoreboard. Try them off stream first.</p>
+              <p><strong>Tested in OBS Studio 32.2.0 on Linux.</strong> We used a local NoaCG test server
+                to publish, change scores and use the Live dock. We haven’t verified these steps on
+                the public service. Rehearse off stream first.</p>
             </div>
             <ol>
               <li>On the production page, press <strong>Publish</strong>. Sign in or create a free account.
                 Publishing makes the output available online. It does not start an OBS stream.</li>
-              <li>Click the status beside the production name to open <strong>Playout</strong>.
+              <li>If <strong>Playout</strong> hasn’t opened, click the status beside the production name.
                 Leave <strong>OBS scenes</strong> off for one overlay.</li>
               <li>Under <strong>Browser source</strong>, click <strong>Copy</strong>.
                 The link contains <code>/output?production=</code> followed by a unique ID.
@@ -107,25 +107,29 @@
 
           <section id="browser">
             <h2>Add the Browser Source in OBS</h2>
-            <p><strong>Untested in OBS.</strong> Start with a rehearsal scene containing a camera or a color source.</p>
+            <p>Start with a rehearsal scene containing a camera or a color source.
+              We tested a 1920 × 1080 Browser Source at 30 fps over a solid green background.</p>
             <ol>
-              <li>Choose <strong>Sources → + → Browser → Create new</strong>. Name it Scoreboard and click <strong>OK</strong>.</li>
+              <li>In <strong>Sources</strong>, click <strong>+</strong>, choose <strong>Browser</strong> and click
+                <strong>Add a new Browser</strong>. If your version asks for a name, enter Scoreboard and click <strong>OK</strong>.</li>
               <li>Leave <strong>Local file</strong> off. Paste the output link into <strong>URL</strong>.</li>
               <li>Set <strong>Width</strong> to <strong>1920</strong> and <strong>Height</strong> to <strong>1080</strong>.
-                If you chose another project size, use those dimensions. Set the custom frame rate to match OBS.</li>
+                If you chose another project size, use those dimensions. Check
+                <strong>Use custom frame rate</strong> and set <strong>FPS</strong> to match OBS.</li>
               <li>Keep the default transparent CSS. No chroma key is needed. Leave both
                 <strong>Shutdown source when not visible</strong> and
                 <strong>Refresh browser when scene becomes active</strong> off.</li>
-              <li>Click <strong>OK</strong>. Move Scoreboard above the camera in Sources and turn its eye on.
-                Show the scene. In Studio Mode, transition it to Program while off stream.</li>
+              <li>Click <strong>OK</strong>. If the source is called Browser, select it and press <strong>F2</strong>
+                to rename it Scoreboard. Move it above the camera in Sources and turn its eye on.
+                In Studio Mode, transition the scene to Program while off stream.</li>
             </ol>
           </section>
 
           <section id="score">
             <h2>Change the score over video</h2>
-            <p><strong>Untested in OBS.</strong> Check the result in OBS Program as you work through these steps.</p>
-            <p>Once the output connects, select Club Scorebug in NoaCG and press <strong>Take</strong> again.
-              The first publish clears the rehearsal picture. Look for 0–0 over your video in OBS.</p>
+            <p>Wait for <strong>Ready for playout</strong> beside OBS in the Playout panel. Close the panel.
+              If Program says <strong>Nothing on air</strong>, select Club Scorebug in NoaCG and press
+              <strong>Take</strong>. Look for 0–0 over your video in OBS.</p>
             <p>Use <strong>± Live Numbers → Score A → +</strong>. Check that the Falcons now lead 1–0 in OBS.
               Press <strong>−</strong> to undo the goal. Leave the source running through score changes.
               Press <strong>Out</strong> to remove the board.</p>
@@ -133,7 +137,8 @@
             <p>For Take and Out inside OBS, expand <strong>OBS overlay</strong> in Playout and copy the
               <strong>Live dock</strong> link ending in <code>/app#/dock</code>. In OBS, open
               <strong>Docks → Custom Browser Docks</strong>, name the dock, paste that link and click
-              <strong>Apply</strong>. Sign in there and pick Practice. Keep using the production page for scores.</p>
+              <strong>Apply</strong>. Close the settings window. Sign in to the dock and pick Practice.
+              Keep using the production page for scores.</p>
           </section>
 
           <section id="blank">
@@ -142,7 +147,8 @@
               <li><strong>No scoreboard</strong><span>Check the scene, eye and source order. A transparent output stays
                 empty until a graphic is on air. Check the connection in Playout and press <strong>Take</strong> if the cue is off.</span></li>
               <li><strong>Not available</strong><span>Unpublishing revokes the link. Copy the current output URL from the published production.</span></li>
-              <li><strong>Lost connection</strong><span>Allow time to reconnect. If the picture stays blank, open the source properties and try
+              <li><strong>Lost connection</strong><span>We haven’t tested recovery after an outage.
+                Allow time to reconnect. If the picture stays blank, open the source properties and try
                 <strong>Refresh cache of current page</strong>.</span></li>
               <li><strong>Solid background</strong><span>Restore the default transparent CSS and check that video is visible below the source.</span></li>
             </ul>
@@ -153,11 +159,11 @@
 
           <section id="offline">
             <h2>Run it offline without publishing</h2>
-            <p><strong>Untested in OBS.</strong> At Finish, select <strong>Export it → HTML overlay (OBS / vMix) → Validate &amp; download</strong>.
+            <p>At Finish, select <strong>Export it → HTML overlay (OBS / vMix) → Validate &amp; download</strong>.
               Unzip the package. For display alone, enable <strong>Local file</strong> in OBS and choose
               <code>club_scorebug.html</code> if you kept the default name.</p>
             <p><strong>For live score changes</strong>, use the included controller on the OBS computer.
-              We tested the controller in Chromium on Linux. The Windows and Mac launchers are unverified.</p>
+              We tested the Linux launcher in OBS Studio 32.2.0. The Windows and Mac launchers are unverified.</p>
             <ol>
               <li>Run <code>Start controller.cmd</code> on Windows, <code>start-controller.command</code> on macOS
                 or run this from the unzipped folder on Linux. The Mac and Linux launchers use Python 3.
@@ -170,6 +176,8 @@
                 off. Use the controller’s <strong>Play</strong>, Score A <strong>+</strong> and <strong>−</strong>,
                 then <strong>Stop</strong>. A file opened directly from disk won’t receive those changes.</li>
             </ol>
+            <p>In our test the score stayed at 1–0 when we switched scenes and came back.
+              The correction restored 0–0 and Stop cleared the overlay.</p>
             <p><a href="/templates/club-scorebug">View Club Scorebug</a> or
               <a href="/templates#scoreboard">browse all scoreboards</a>.</p>
           </section>
