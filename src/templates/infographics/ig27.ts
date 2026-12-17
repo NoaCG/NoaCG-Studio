@@ -1,5 +1,5 @@
-// ig27 "Volt Fixtures" — the sport fixtures and results board, sibling of ig31 "Volt Table"
-// and ig10 "Volt Schedule". A hard slab round-up: the heading on an accent bar, matches in
+// ig27 "Sport Fixtures" — the sport fixtures and results board, sibling of ig31 "Volt Table"
+// and ig10 "Sport Schedule". A hard slab round-up: the heading on an accent bar, matches in
 // heavy caps, results in filled accent blocks.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -19,7 +19,7 @@ export const ig27: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig27',
     category: 'infographic',
-    name: 'Volt Fixtures',
+    name: 'Sport Fixtures',
     styleTag: 'sport',
     description: 'A sport slab round-up: an accent heading bar, heavy caps, results in filled blocks.',
     maxLines: 3,
@@ -35,9 +35,9 @@ export const ig27: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Volt Fixtures',
+    name: 'Sport Fixtures',
     description:
-      'The sport fixtures and results board, sibling of ig31 Volt Table and ig10 Volt Schedule: ' +
+      'The sport fixtures and results board, sibling of ig31 Volt Table and ig10 Sport Schedule: ' +
       'a hard slab with the heading on a solid accent bar, the round beside it, and one row per ' +
       'match in heavy caps — the score in a filled accent block on a finished match, a dim "v" ' +
       'on an upcoming one.',
@@ -56,7 +56,7 @@ export const ig27: TemplateVariant = defineInfographicVariant(
 
       stageWidth: 960,
       html: listBoardHtml({
-        note: 'Volt Fixtures: sport slab — accent heading bar, then one row per match.',
+        note: 'Sport Fixtures: sport slab — accent heading bar, then one row per match.',
         heading: headingText,
         sub: noteText,
         subField: 'f2',

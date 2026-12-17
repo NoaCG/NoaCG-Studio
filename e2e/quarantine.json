@@ -2,28 +2,27 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
+    "e2e/configured/agent-access.spec.ts": {
+      "since": "2026-12-15",
+      "count": 4,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49563338070"
+    },
     "e2e/configured/election-selection.spec.ts": {
       "since": "2026-12-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49374885851"
     },
-    "e2e/configured/publish-guard.spec.ts": {
-      "since": "2026-12-14",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49300401878"
-    },
-    "e2e/docs.spec.ts": {
-      "since": "2026-12-14",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49303376347"
-    },
-    "e2e/playout-cues.spec.ts": {
-      "since": "2026-12-14",
-      "count": 6,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49315747876"
+    "e2e/configured/quiz-output.spec.ts": {
+      "since": "2026-12-15",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49540451463"
     }
   },
   "released": {
+    "e2e/bridge-connect.spec.ts": {
+      "count": 1,
+      "last": "2026-12-15"
+    },
     "e2e/comments.spec.ts": {
       "count": 2,
       "last": "2026-12-08"
@@ -35,10 +34,6 @@
     "e2e/configured/account.spec.ts": {
       "count": 5,
       "last": "2026-10-19"
-    },
-    "e2e/configured/agent-access.spec.ts": {
-      "count": 3,
-      "last": "2026-11-04"
     },
     "e2e/configured/audience-live.spec.ts": {
       "count": 1,
@@ -100,6 +95,10 @@
       "count": 5,
       "last": "2026-10-25"
     },
+    "e2e/configured/publish-guard.spec.ts": {
+      "count": 3,
+      "last": "2026-12-15"
+    },
     "e2e/configured/publish-output-default.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
@@ -123,6 +122,10 @@
     "e2e/cross-tab.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
+    },
+    "e2e/docs.spec.ts": {
+      "count": 4,
+      "last": "2026-12-14"
     },
     "e2e/editor-arrangement.spec.ts": {
       "count": 5,
@@ -157,8 +160,8 @@
       "last": "2026-10-19"
     },
     "e2e/editor-out-step.spec.ts": {
-      "count": 4,
-      "last": "2026-12-14"
+      "count": 5,
+      "last": "2026-12-15"
     },
     "e2e/editor-pen.spec.ts": {
       "count": 1,
@@ -219,6 +222,10 @@
     "e2e/pack-import.spec.ts": {
       "count": 1,
       "last": "2026-11-13"
+    },
+    "e2e/playout-cues.spec.ts": {
+      "count": 6,
+      "last": "2026-12-14"
     },
     "e2e/playout-feedback-health.spec.ts": {
       "count": 1,

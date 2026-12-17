@@ -59,7 +59,7 @@ import { create } from 'zustand';
 
 /** The production shell's WORKSPACES (docs/INTERACTIVE_PLAYOUT_PLAN.md D6). Absent = Playout,
  *  the operating surface; an unknown third segment degrades to it rather than 404ing. */
-export type ProductionSub = 'data' | 'audience';
+export type ProductionSub = 'data' | 'audience' | 'host';
 
 export type Route =
   | { view: 'editor' }
@@ -94,7 +94,7 @@ export function parseRoute(hash: string): Route {
       return parts[1] ? { view: 'control', id: parts[1] } : { view: 'home', section: 'graphics' };
     case 'production':
       if (!parts[1]) return { view: 'home', section: 'productions' };
-      return parts[2] === 'data' || parts[2] === 'audience'
+      return parts[2] === 'data' || parts[2] === 'audience' || parts[2] === 'host'
         ? { view: 'production', id: parts[1], sub: parts[2] }
         : { view: 'production', id: parts[1] };
     case 'dock':

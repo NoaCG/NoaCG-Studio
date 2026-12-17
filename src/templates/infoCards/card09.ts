@@ -1,4 +1,4 @@
-// card09 "Frost Title" — the GLASS title card, sibling of lt08 "Frosted Card" / card03
+// card09 "Glass Title" — the GLASS title card, sibling of lt08 "Frosted Card" / card03
 // "Frosted Panel". One translucent blurred panel holding a soft accent kicker, a large
 // title, and a quiet subtitle. The glass family's soft pop is its default entrance.
 
@@ -9,7 +9,7 @@ export const card09: TemplateVariant = defineCardVariant(
   {
     id: 'card09',
     category: 'info-card',
-    name: 'Frost Title',
+    name: 'Glass Title',
     styleTag: 'glass',
     description: 'A frosted panel opener: a soft accent kicker over a large title and a subtitle.',
     maxLines: 5,
@@ -25,7 +25,7 @@ export const card09: TemplateVariant = defineCardVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Title',
+    name: 'Glass Title',
     description:
       'The glass show opener, sibling of lt08 Frosted Card and card03 Frosted Panel: one ' +
       'translucent blurred panel holding a soft accent kicker above a large title and a ' +
@@ -42,7 +42,7 @@ export const card09: TemplateVariant = defineCardVariant(
     const subtitle = o.lines.length > 2 ? '\n' + mask(2) : '';
 
     return {
-      html: `    <!-- Frost Title: one frosted panel — soft kicker, large title, quiet subtitle. -->
+      html: `    <!-- Glass Title: one frosted panel — soft kicker, large title, quiet subtitle. -->
     <div class="info-card-box">
 ${kicker}${mask(0)}${subtitle}
     </div>`,

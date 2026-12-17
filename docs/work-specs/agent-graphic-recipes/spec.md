@@ -1,6 +1,7 @@
 # Agent graphic recipes: proven know-how per graphic type in the skill
 
-Draft for the owner's approval. Answers issue #3434. Related: #3433 (polished default and short
+Answers issue #3434. Agreed by the owner on #3434, 2026-12-14 (`work.json`, status agreed); see
+Key decisions, O4. Related: #3433 (polished default and short
 prompts), #3436 (consent and internal review). Outcome served: the agent door (docs/GOALS.md,
 scenario 2: need, agent, graphics package in a production, on air).
 
@@ -48,6 +49,10 @@ Owner's (issue #3434, binding):
   buttons it should have, and what to offer unasked (a timer offers an end time).
 - **O2.** The agent reads a recipe only when making that type, so the main skill stays small.
 - **O3.** Recipes are measured against real graphics before they ship (see #3436).
+- **O4. Spec approved with its own recommendations** (#3434, 2026-12-14): recipes may ship before
+  #3436's review, each gated by its bench round and the owner's verdict; safe optional extras are
+  built in and named in the report (D5); no type changes in this work. Build phase by phase, each
+  phase landed and verified.
 
 Derived (mine, open to the owner's overrule):
 
@@ -120,15 +125,11 @@ the same bench rounds, read from their transcripts.
 
 ## Open questions for the owner
 
-1. **May recipes ship before #3436's review exists?** Recommendation: yes, gated by D6's bench
-   round and your verdict on each recipe; the review later improves recipes that already work.
-   If no, this work waits for #3436's back office, and AC-3 onward move behind it.
-2. **Should an agent build the unasked extra in, or ask?** Recommendation: build it in when it is
-   optional and safe, and name it in the report (D5); a short prompt during a show should not
-   get questions. If you prefer asking, D5 becomes "ask once", and AC-3 checks for the question
-   instead of the input.
-3. **When an extra proves itself, does it move into the registered type?** Example: the countdown
-   type gaining an "Ends at" field, so the studio's wizard and catalog get it too.
-   Recommendation: not in this work; promote an extra only after its recipe's bench round shows
-   agents build it reliably and you want it outside the agent door. If yes now, each such recipe
-   adds a type change and its own catalog checks to its pull request.
+All three were answered on #3434 (2026-12-14) with the recommendation; Key decisions, O4.
+
+1. **May recipes ship before #3436's review exists?** Answered: yes, each gated by D6's bench
+   round and the owner's verdict on that recipe.
+2. **Should an agent build the unasked extra in, or ask?** Answered: build it in when it is
+   optional and safe, and name it in the report (D5).
+3. **When an extra proves itself, does it move into the registered type?** Answered: not in this
+   work; promotion is a later decision.

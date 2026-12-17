@@ -5,7 +5,7 @@
 // (scripts/svg-import-passes.test.mjs, the `bind` record).
 
 import type { DesignSvg, DesignSvgFollower } from '../../model/wizard';
-import { SVG_CANDIDATE_ATTR, svgPictureTarget } from '../../assets/svgImport';
+import { SVG_CANDIDATE_ATTR, SVG_ROUND_PREFIX, svgPictureTarget } from '../../assets/svgImport';
 import { injectSvgAreas } from '../../assets/svgAreas';
 import { boundBehaviour } from './behaviour';
 import { boundClock, countdownIndex, svgFields } from './artworkFields';
@@ -40,7 +40,8 @@ export function candidateLabel(svg: DesignSvg, candidateId: string): string | nu
   const own = el?.getAttribute('data-name') ?? el?.getAttribute('id');
   if (own?.trim()) return own.trim();
   el = el?.parentElement ?? null;
-  while (el && el !== root && el.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]`).length <= 1) {
+  // A named circle offered only as a vote's ring ("r0") is not a layer of its own here.
+  while (el && el !== root && el.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]:not([${SVG_CANDIDATE_ATTR}^="${SVG_ROUND_PREFIX}"])`).length <= 1) {
     const name = el.getAttribute('data-name') ?? el.getAttribute('id');
     if (name?.trim()) return name.trim();
     el = el.parentElement;

@@ -1,12 +1,36 @@
 # Contributing to NoaCG Studio
 
-Thanks for looking. NoaCG Studio is free and open source under AGPL-3.0, built so that anyone
-making a live production can have professional broadcast graphics without paying for them.
-Bug reports, ideas and code that serve that are all welcome.
+You can help by rehearsing a show, improving a guide or sending a pull request.
+If you'd like to talk through an idea, email [contact.noacg@gmail.com](mailto:contact.noacg@gmail.com).
 
-You do not need to read `AGENTS.md` or `.agent-workflows/`. They are instructions for the AI
-coding agents that also work in this repository. People need only this file; the house rules
-below are the ones a reviewer will hold your change to.
+## Test playout
+
+We use OBS and CasparCG regularly. We'd especially like to hear from operators running
+[vMix](https://noacg.studio/docs#vmix) or [another browser source](https://noacg.studio/docs#browser-source).
+You can do this without writing code.
+
+1. In a rehearsal production, add a lower third with a made-up name. Connect your system
+   using the guide above. Publishing an output URL needs a free account.
+2. In [NoaCG Playout](https://noacg.studio/docs#dashboard), preview the cue and press **Take**.
+   Check the picture in your output system. Does the video show through behind the title?
+3. Change the name and press **Update**. Check that the name changes without the title
+   disappearing. Press **Out** and check that the graphic clears completely.
+
+[Report a problem](https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml) or
+[email the result](mailto:contact.noacg@gmail.com), even if it all worked. Include the system
+and version, connection method, output resolution and what you saw at each step. Leave out
+private footage, output links, control links and keys.
+
+## Contribute code or docs
+
+[Browse good first issues](https://github.com/NoaCG/NoaCG-Studio/contribute) or
+[request a playout integration](https://github.com/NoaCG/NoaCG-Studio/issues/new?template=playout.yml).
+For a new integration, start with [the playout guide](docs/playout/ADD_A_PLAYOUT_SYSTEM.md).
+
+Pull requests made with Claude Code, Codex or another coding agent are welcome. Work in your
+fork. Give the agent the issue and the expected result, and point it to [AGENTS.md](AGENTS.md).
+Review the changes yourself, run the relevant checks and describe what you tested. Say which
+parts you tried on a real system and which you simulated. The maintainer handles landing.
 
 ## Reporting a bug or asking for something
 
@@ -92,8 +116,8 @@ template a user opens should be something they can understand and change.
 **No runtime dependencies in what we export.** GSAP and the Lottie player are bundled, exports
 use relative paths, and exported templates never load from a CDN or call home.
 
-**No playout system is required.** SPX, CasparCG, OGraf, OBS, vMix and the rest are export
-targets, all equal. Nothing in the core may assume one of them.
+**Keep the editor independent of the output system.** A graphic should work in NoaCG Playout
+and remain editable without a connected server. Keep host-specific code in its integration.
 
 **Every saved format carries a version**, and a breaking change ships its migration in the same
 pull request. Saved templates are user data.

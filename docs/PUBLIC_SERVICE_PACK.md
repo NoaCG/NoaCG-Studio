@@ -64,10 +64,10 @@ answers to (all of them appear as control-page buttons, greyed by the structural
 
 | id | Name | Family | Motion | States / events | Fields | Default zone | Notes |
 |----|------|--------|--------|-----------------|--------|--------------|-------|
-| al01 | Signal Alert | minimal | preset | `advisory` `watch` `warning` `emergency` | headline, detail, source | bottom-center | The reference band; type `alert-level` |
+| al01 | Clean Alert | minimal | preset | `advisory` `watch` `warning` `emergency` | headline, detail, source | bottom-center | The reference band; type `alert-level` |
 | al02 | House Alert | noacg | preset | same four | headline, detail, source | bottom-center | Void panel, mono severity flag |
-| al03 | Frost Alert | glass | preset | same four | headline, detail, source | bottom-left | Contained panel for a busy picture |
-| al04 | Volt Alert | sport | preset | same four | headline, detail, source | bottom-center | Leaning flag, word stood back up |
+| al03 | Glass Alert | glass | preset | same four | headline, detail, source | bottom-left | Contained panel for a busy picture |
+| al04 | Sport Alert | sport | preset | same four | headline, detail, source | bottom-center | Leaning flag, word stood back up |
 | al05 | Weather Warning | minimal | preset | same four | warning, area+validity, source | bottom-right | Flag as a full-width CAP |
 | al06 | Civil Emergency | minimal | preset | same four | hazard, instruction, source | mid-center | Interrupt card; instruction never dimmed |
 | al07 | Technical Notice | minimal | preset | **none** | notice, reassurance | bottom-center | Pale, calm; one level, so no ladder |

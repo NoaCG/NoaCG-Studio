@@ -6,11 +6,17 @@ Stop and every custom button), and a Tune tab.
 It needs no account and no network, answers in about a second and follows every edit you make.
 Use it so the user sees the graphic while you build it, not only after the save.
 
-## Start it once
+## Start it when the user asks
 
-Run it as soon as the package folder exists. A scaffold comes with its control panel; a folder
-you authored from scratch gets one from its first `noacg validate`, and until then the page
-shows the graphic alone:
+The preview is for a user who wants to watch. Start it when they ask to see the graphic, in the
+request or at any later turn ("show me as you build", "let me see it", a yes to your offer), as
+soon as the package folder exists. If they have not asked, do not start it: finish as usual and
+end your report with one line offering it, such as "Want to see it playing, with sliders to
+adjust it? Say so and I'll open a preview." Once started, keep it for the session: a later
+change shows in the same page.
+
+A scaffold comes with its control panel; a folder you authored from scratch gets one from its
+first `noacg validate`, and until then the page shows the graphic alone:
 
 ```
 noacg preview ./my-graphic
@@ -24,7 +30,9 @@ address. One preview per package folder.
 Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser
-  pane, an editor's built-in browser): open the printed address there, and say it is open.
+  pane, the Codex app's in-app browser, an editor's built-in browser): open the printed address
+  there, and say it is open. In the Codex app, treat a comment the user leaves on the page as
+  pointing at that part, as you would a click in the page.
 - **Otherwise** (a plain terminal, a host with no page view): run `noacg preview ./my-graphic
   --open`, which opens the user's own browser, and give them the address too. Once is enough:
   while a page is showing the preview, `--open` opens no second one.
@@ -64,12 +72,17 @@ noacg preview status ./my-graphic --json
   change may be left over: when the message could as well mean the whole graphic ("make it
   bigger"), say which of the two you took it to mean.
 - `tuned`: the values the user changed on the Tune tab since your last status read, each with
-  `name`, `file`, `from` and `to`. They are already in the files. Read the file again before you
+  `name`, `file`, `from` and `to`. A moved graphic is named by its declaration (`left`, `bottom`,
+  ...) with its value as written (`120px`, `calc(50% + 40px)`). They are already in the files. Read the file again before you
   edit it, and do not put the old value back. Every read empties this list, so keep what a read
   told you.
 - `fields`: the text each field's element shows right now. What the user typed into the panel
   is here once they pressed Update or Play, so a screenshot or a stress test with their real text
-  uses these values.
+  uses these values. It stays preview data: when the user asks to keep it ("keep this text"),
+  write it as that field's default `value` in the definition in `<slug>.html`, then validate.
+  Only for a `textfield`: for any other kind, the text an element shows is not the value it
+  stores, so ask the user for the value instead. Each entry holds at most 300 characters; for a
+  value that long, ask the user for the whole text.
 - `onAir` and `state`: whether the graphic is on air and which state each group is in.
 - `open`: how many pages are showing the preview. With `0`, nobody is looking: open it again.
 - `edited`: a source changed since the last validate.
@@ -89,11 +102,18 @@ has its own slider when `js/template.js` holds the `NOACG_ANIM` data with a `spe
 scaffold does. A change is written to the file when the user lets go; they need no turn from you
 for it.
 
+Position has its own pair of sliders when the root element's rule places it the way a scaffold
+does: one inset from an edge per axis (`left: 120px`, `bottom: 119px`) or an offset from the
+centre (`left: calc(50% + 0px)`), with `NOACG_ANIM` naming that root. Moving one changes only that
+number in `css/template.css`. Keep the root's placement in that one rule, so the pair stays: a
+second rule or media query that places the root, or a placement written another way, has none.
+A graphic that fills the frame has none either.
+
 A slider can only change a value that is already there. So:
 
 - Besides the contract's own variables (colours, font, `--scale`, `--type-scale`), put the
   handful of values a person would want to nudge into `:root`, each with a short plain comment:
-  the gap between lines, the corner radius, the bar's thickness, the inset from the frame edge.
+  the gap between lines, the corner radius, the bar's thickness.
   Five to ten suit a simple graphic and a rich one may want twenty. Do not expose every number.
 - Write each as one value with its unit, so it gets a slider: `--line-gap: 12px;  /* space
   between the lines */`. A `calc()` or a list gets no control.

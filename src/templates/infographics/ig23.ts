@@ -1,4 +1,4 @@
-// ig23 "Frost Goal" — the GLASS goal meter, sibling of lt08 "Frosted Card" / ig04 "Poll Ring".
+// ig23 "Glass Goal" — the GLASS goal meter, sibling of lt08 "Frosted Card" / ig04 "Poll Ring".
 // The same frosted panel and the same ring geometry as the poll board, pointed at a different
 // question: not "what share said yes" but "how far along is the appeal".
 //
@@ -16,7 +16,7 @@ export const ig23: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig23',
     category: 'infographic',
-    name: 'Frost Goal',
+    name: 'Glass Goal',
     styleTag: 'glass',
     description: 'A goal ring: the accent draws to the share of the target while the total counts up.',
     maxLines: 2,
@@ -31,7 +31,7 @@ export const ig23: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-right',
   },
   {
-    name: 'Frost Goal',
+    name: 'Glass Goal',
     description:
       'A translucent frosted panel holding a goal ring: a label on top, then an accent ring that ' +
       'draws to the share of the target while the running total counts up in its centre, and the ' +
@@ -46,7 +46,7 @@ export const ig23: TemplateVariant = defineInfographicVariant(
       // The stage: the width this design holds a full-length value at, so the panel
       // stops re-sizing itself between one piece of content and the next.
       stageWidth: 450,
-      html: `    <!-- Frost Goal: one frosted panel — [label] over [ring around the total] over [caption]. -->
+      html: `    <!-- Glass Goal: one frosted panel — [label] over [ring around the total] over [caption]. -->
     <div class="infographic-box">
       <!-- The label — what is being counted (field f2). -->
       <div class="infographic-kicker" id="f2">RAISED SO FAR</div>

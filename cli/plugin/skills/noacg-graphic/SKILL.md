@@ -13,9 +13,9 @@ You are building a real broadcast graphic: HTML + CSS + JS that a playout system
 operator drives from a control panel, and NoaCG saves, edits and plays out. Design it the way you
 normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
-library. It does not tell you how it should look: the look is yours, unless the user switches on
-one of the two opt-in tools at the end of this file. If you were not told what the graphic is,
-ask before starting.
+library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
+unless the user switches on one of the opt-in tools at the end of this file. If you were not told
+what the graphic is, ask before starting.
 
 ## The loop
 
@@ -33,6 +33,21 @@ decline, the login times out or fails, carry on locally and say plainly that not
 saved to their account; finish with the validated package folders (step 5's no-account route).
 The account `login` and `whoami` name is the one the user approved in their browser; say it
 once, and do not compare it with any other address you know for them.
+Note whether `whoami` says "Improve NoaCG: on" (`improve: true` in `--json`); step 5 uses it.
+
+**Read the profile.** Then run `noacg profile` once, in the terminal: what the account knows about how this user
+works, set by them in NoaCG. Use it for the whole session:
+- **Mode**: how to work with them (just do it, a few questions first, or an interview). A sentence
+  in the prompt ("just do it", "interview me") wins for this session.
+- **Brands**, also called styles (the two words mean the same): use the one the prompt names; with
+  none named, the default brand; with no default, none. When a name fits two brands, ask which,
+  as your one question. A brand's notes are its tone. The final report names the brand you used.
+- **Favourites**: "like the winner card" means a favourite. `noacg profile favourite "<name>" --out
+  <new folder>` copies it; adapt the copy and save it as a NEW graphic (never `--replace`).
+- When the user says to ignore their profile, in any words or language, do not run `noacg profile`
+  this session and use no mode, brand or favourite from it; say so in one line of the report.
+- A key that may not read the profile is told so: tell the user `noacg login` again allows it,
+  and carry on without it. Without an account there is no profile.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:
@@ -81,9 +96,11 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
    interpreter untouched (edit its DATA for different motion).
-   **With a person at the session, let them watch**: `noacg preview ./my-graphic` plays the
-   package on a local page they can press, tune with sliders and click to point at; start it
-   once the folder exists and follow `references/preview.md`.
+   **Offer the preview; start it only when asked.** `noacg preview ./my-graphic` plays the
+   package on a local page the user can press, tune with sliders and click to point at. When the
+   user asks to see it (in the request or at any later turn: "show me", "let me watch"), start
+   it once the folder exists and follow `references/preview.md`. Otherwise do not start it: end
+   your report with one line offering it.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
@@ -107,7 +124,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A value that changes on air gets a declared control (`references/contract.md` §5b). If the operator cannot change what they will need to change, add the field;
    if an action is missing, it belongs in the machine - a type's, or one you author
    (`references/contract.md` §5). Read the printed BUTTONS against what the brief's operator must
-   do live - a clean validate does not prove the actions exist - and read the INPUTS against
+   do live - a clean validate does not prove the actions exist - then press each one it names
+   (goal, final, pause, resume, switch speaker, close voting, skip) with `noacg screenshot --event`
+   and look at the state it airs. Read the INPUTS against
    "Fields and behaviour" below: a word set once per show is not a live input, and a counter the
    operator steps through is a number. **With an authored machine this is the remaining gate,
    and it is the one with a human in it**: SHOW the user the buttons - "these
@@ -118,6 +137,11 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    delivery, printing each `#/graphic/<id>` link (it opens at once; it is in Home → Graphics),
    the account and deployment it went to, and an operation id. It needs the key from "Connect
    before the brief" (or `NOACG_AGENT_KEY` in CI). It never publishes, plays or airs anything.
+   **Only when `whoami` said "Improve NoaCG: on"**, also send the brief: write what the user asked
+   for, in a few plain sentences, to a text file and add `--brief-file <that file>`. Leave out
+   names, contact details, logos and anything private; describe the need. Never put the user's
+   words on the command line. The brief goes only with this terminal `noacg save`; the MCP tool
+   takes none. When it is off, send no brief and do not mention it.
    (No account? Zip each package folder: `zip -r my-graphic.zip my-graphic` on macOS or Linux;
    on Windows `Compress-Archive my-graphic my-graphic.zip` in PowerShell, or
    `C:/Windows/System32/tar.exe -a -cf my-graphic.zip my-graphic` from any shell (Git Bash's own
@@ -159,7 +183,11 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
   it is saved under: `[{ "graphic": "Name strap", "label": "Anna - host", "values": { "f0": "Anna Virtanen" } }]`.
   Write one when the brief describes a running order; the values are sample content the
-  operator edits on air.
+  operator edits on air. To hand the operator folders and pins too, write it as
+  `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
+  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
+  share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
+  show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
@@ -254,7 +282,9 @@ renders, never f7…f26.
 ## The user's brand
 
 When the user gives a website, a logo, pictures, colours or fonts, the graphics carry THAT brand;
-never invent one they did not give.
+never invent one they did not give. A brand from their profile counts as given: its colours and
+font, with its notes as the tone. The profile does not carry the logo file; use a logo only when
+the user gives one.
 
 - **Where to take it from**: the files they gave first, then their website: the colours and
   `font-family` in its stylesheet and its logo file (often an SVG in the header). Fetch them; a
@@ -305,12 +335,50 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   that has to be retyped for the next question.
 - **A default is a safe sample or empty.** A default airs whenever nobody types over it. Use a
   value that is right on air for most shows (`0` for a score, `20:00` for a period clock, `LIVE`),
-  or leave it empty and let the design close up around it. Never a placeholder that reads as a
-  mistake on air: "Host Name", "Lorem ipsum", or a city that is not this show's.
+  or leave it empty and let the design close up around it. What the graphic exists to show (the
+  headline, the winner, the quote, the sponsor's logo) gets a realistic sample, so its frames show
+  it filled. Never a placeholder that reads as a mistake on air: "Host Name", "Lorem ipsum", grey
+  bars for a logo, or a city that is not this show's.
 - **The common behaviours have worked patterns** in `references/contract.md` §5e: an optional
   line that collapses when its field is empty, a state's word painted from a hidden source, a
   second state group beside the lifecycle (a timer), a graphic that ends its own timed state, and
   an action the operator can press in every state.
+<!-- recipe index: one line per file in references/recipes/, at most 15 lines in all (cli/test/skill-recipes.test.mjs) -->
+- **A known kind has a recipe.** Before you build one of the kinds below, read its recipe with
+  `noacg docs recipe <id>`: what its operator needs, including extras to build in unasked and
+  name in one line of your report.
+  - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
+<!-- end of recipe index -->
+
+## Made for the viewer
+
+NoaCG sets no look, but every graphic gets these basics right before you hand it in:
+
+- **Ready is binding.** Every field the brief needs holds a realistic value, each live action it
+  names is pressed and its on-air state seen (step 4), and the user's real logo or asset is in
+  place. Report the graphic as not ready (`NOT READY: <why>` on a hand-in), never as done, when a
+  required asset is missing, an action or field fails, a fixed label repeats, or any state you
+  looked at would be wrong on air. A stand-in logo you made counts as missing, unless the user
+  supplied none and the hand-in's first line says so. A clean validate never overrides this.
+- **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
+  picture it may cover and how far away it is read (a phone, a hall screen, a corner bug). Size the
+  primary type for that distance, not for the validator's floor, and back text with a surface
+  opaque enough to hold over bright, busy footage. Then judge the whole frame at reduced size, as
+  the viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's
+  longest story stays on screen long enough to read.
+- **Shape by job.** A quote, a poll, a scoreboard, a ticker and a holding screen each get the layout
+  their job needs. Do not reuse one compact dark box with a small spaced label for every kind.
+- **Fixed slots.** Scores, clocks, times and percentages sit in fixed-width slots with tabular
+  figures, so no name length can move or duplicate them.
+- **Fixed wording is not operator content.** Labels, headings and column headers (QUICK POLL,
+  LATEST, THANKS TO OUR SPONSORS, P W D L PTS) are set once per show in the Data panel, like a
+  breaking strap's label (a set-once word source, above), never an operator input. Each appears
+  exactly once in every frame, the long-value shots included.
+- **Long values, field by field.** Only content that changes gets the long-value test. Names and
+  titles get two lines where there is room, teams a short form where space is tight, a ticker a
+  track that gives every word time. Shoot a very long and an accented value with `--data` before
+  hand-in. The long shots repeat whole words to reach length, so a ragged ending there is test
+  input, not clipping.
 
 ## What is fixed and what is yours
 

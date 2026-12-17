@@ -23,7 +23,6 @@ import {
   removePlayoutItemChecked,
   removeShowCuesChecked,
   removeShowGraphicChecked,
-  setFolderCollapsed,
   takeCuesOutOfFolders,
   updateShowCue,
   type PlayoutItem,
@@ -121,6 +120,8 @@ export interface RundownActionsIo {
   serverOut: (cue: ShowCue) => Promise<unknown>;
   /** Told the ids of the cues a Duplicate or a paste of copies just made (issue #3421). */
   onCopies: (ids: readonly string[]) => void;
+  /** Open or close a folder in this browser only (home/useFolderCollapse.ts). */
+  toggleCollapse: (folderId: string) => void;
 }
 
 /** The rundown's authoring handlers, over one render of the page. */
@@ -129,7 +130,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const {
     id, show, setShows, setNote, setDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range, cursorRow,
     selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
-    backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut,
+    backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut, toggleCollapse,
   } = io;
 
   /** Whether the page is still for this production and account: an answer that arrives after a
@@ -403,17 +404,16 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const newEmptyFolder = () => writeRundown(() => addEmptyFolder(show.id), 'Create folder', 'The folder was not saved');
   const removeFolderOf = (folderId: string) => writeRundown(() => removeFolder(show.id, folderId), 'Remove folder', 'The folder was not removed');
   const moveRundown = (what: Movable, place: Place) => writeRundown(() => moveInRundown(show.id, what, place), 'Move cues', 'The move was not saved');
-  /** Collapse or open a folder: a background write that reports nothing. */
+  /** Collapse or open a folder, on this screen only (show-control-surfaces AC-5): it writes nothing to
+   *  the production, so it needs no account and a paused one may still do it. */
   const toggleFolder = (folderId: string) => {
-    if (!canAuthorAccount()) return;
-    const folder = rundown.folders.get(folderId);
-    if (folder) setShows(setFolderCollapsed(show.id, folderId, folder.collapsed !== true));
+    if (rundown.folders.has(folderId)) toggleCollapse(folderId);
   };
 
   /** The rundown-editing keys of the verb dispatcher (docs/CLIP_PLAYBACK_PLAN.md §20.2), which air
    *  nothing: true when `key` was one of them, whatever it then did. */
   const editVerb = (key: PlayoutVerb): boolean => {
-    if (!canAuthorAccount() && ['copy', 'cut', 'paste', 'folder-new', 'folder-toggle'].includes(key)) {
+    if (!canAuthorAccount() && ['copy', 'cut', 'paste', 'folder-new'].includes(key)) {
       setNote('Account editing is paused. Sign in again; playout remains available.');
       return true;
     }

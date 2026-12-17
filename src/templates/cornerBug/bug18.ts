@@ -1,4 +1,4 @@
-// bug18 "Frost Sponsor Strip" — the GLASS partner strip: one frosted bar with the kicker set
+// bug18 "Glass Sponsor Strip" — the GLASS partner strip: one frosted bar with the kicker set
 // inline at the left and three sponsor slots running to its right. Drawn for the bottom safe
 // area. Sibling of lt08 Frosted Card and bug01 Glass Mark. See docs/DESIGN_LANGUAGE.md §8.
 
@@ -10,7 +10,7 @@ export const bug18: TemplateVariant = defineBugVariant(
   {
     id: 'bug18',
     category: 'corner-bug',
-    name: 'Frost Sponsor Strip',
+    name: 'Glass Sponsor Strip',
     styleTag: 'glass',
     description: 'A frosted partner bar: the kicker inline at the left, three sponsor slots beside it.',
     maxLines: 1,
@@ -22,7 +22,7 @@ export const bug18: TemplateVariant = defineBugVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Sponsor Strip',
+    name: 'Glass Sponsor Strip',
     description:
       'The glass partner bar: a translucent blurred strip with the kicker set inline at the ' +
       'left, an accent hairline, and three sponsor logo slots running to its right. Each slot ' +
@@ -40,7 +40,7 @@ export const bug18: TemplateVariant = defineBugVariant(
     ];
 
     return {
-      html: `    <!-- Frost Sponsor Strip: the kicker, an accent hairline, then three sponsor slots. -->
+      html: `    <!-- Glass Sponsor Strip: the kicker, an accent hairline, then three sponsor slots. -->
     <div class="corner-bug-box">
 ${bugLineMasks(o)}
       <!-- The accent hairline — the strip's single colour moment, dividing words from marks. -->

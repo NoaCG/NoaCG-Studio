@@ -8,7 +8,7 @@ import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { coverageGaps, incidentIssueAction, incidentIssueBody, quarantineIncidents } from './e2e-quarantine.mjs';
+import { coverageGaps, incidentIssueAction, incidentIssueBody, proofFlakeTitle, proofsForEntry, quarantineIncidents, readCoverageProofs, reportProofFlake, splitProofs } from './e2e-quarantine.mjs';
 
 import {
   RELEASE_AFTER,
@@ -34,6 +34,7 @@ import {
   statusContext,
 } from './e2e-quarantine.mjs';
 import { editedSpecs, planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
+import { proofSpecs as coverageProofs } from './template-coverage.mjs';
 
 const A = 'e2e/anim-engine.spec.ts';
 const B = 'e2e/import-svg.spec.ts';
@@ -778,5 +779,80 @@ test('enter --from-json with an empty value or an empty list writes nothing and 
     assert.equal(res.status, 2, args.join(' '));
     assert.match(res.stderr, /enter: pass the specs either as names or as one --from-json value/, args.join(' '));
   }
+  assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
+});
+
+// #3605: a coverage proof cannot be quarantined (scripts/template-coverage.mjs fails while it is),
+// so its fail-then-pass opened bot PR #3537, which could never land and had no repair owner.
+test('a coverage proof is never entered: only the other flaky specs go to the store', () => {
+  const matrix = { rows: [
+    { kind: 'type', id: 'a', status: 'covered', proof: { test: 'e2e/proof.spec.ts' } },
+    { kind: 'contract', id: 'b', status: 'covered', proof: { test: 'e2e/proof.spec.ts' } },
+    { kind: 'type', id: 'c', status: 'planned', proof: { test: B } },
+    { kind: 'type', id: 'd', status: 'covered', proof: { observes: 'x' } },
+  ] };
+  const proofs = coverageProofs(matrix);
+  assert.deepEqual([...proofs], [['e2e/proof.spec.ts', ['type:a', 'contract:b']]], 'a planned row or one without a test proves nothing');
+  assert.deepEqual(splitProofs([A, 'e2e/proof.spec.ts', B], proofs), { quarantine: [A, B], proofs: ['e2e/proof.spec.ts'] });
+  assert.deepEqual(splitProofs([A], proofs), { quarantine: [A], proofs: [] });
+  assert.equal(coverageProofs(null).size, 0);
+  // The committed matrix: the spec behind #3537 is a proof.
+  assert.ok(readCoverageProofs().get('e2e/production-audience.spec.ts')?.length > 0);
+});
+
+test('a flaky coverage proof opens one issue assigned to the owner, and a later flake comments on it', () => {
+  const fake = (open, comments = []) => {
+    const calls = [];
+    const gh = (args) => {
+      calls.push(args);
+      const url = args[3];
+      if (url.includes('/issues?state=open')) return JSON.stringify(open);
+      if (url.includes('/comments?')) return JSON.stringify(comments);
+      if (url.endsWith('/assignees')) return JSON.stringify({ assignees: [{ login: 'owner' }] });
+      if (url.endsWith('/issues')) return JSON.stringify({ number: 41 });
+      return '{}';
+    };
+    return { calls, gh };
+  };
+  const spec = 'e2e/proof.spec.ts';
+  const fresh = fake([]);
+  const created = reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/1', repo: 'o/r', login: 'owner', gh: fresh.gh });
+  assert.deepEqual(created, { kind: 'create', number: 41 });
+  const post = fresh.calls.find((c) => c[3] === 'repos/o/r/issues');
+  assert.ok(post.includes(`title=${proofFlakeTitle(spec)}`));
+  const body = post.find((a) => a.startsWith('body='));
+  assert.match(body, /https:\/\/run\/1/);
+  assert.match(body, /`type:a`/);
+  assert.match(body, /not quarantined/);
+  assert.ok(fresh.calls.some((c) => c[3] === 'repos/o/r/issues/41/assignees'), 'the issue is routed to the owner');
+  assert.ok(!fresh.calls.some((c) => /pulls|merge/.test(c.join(' '))), 'no pull request');
+
+  const again = fake([{ number: 7, title: proofFlakeTitle(spec), user: { type: 'Bot' } }]);
+  assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: again.gh }), { kind: 'comment', number: 7 });
+  assert.ok(again.calls.some((c) => c[3] === 'repos/o/r/issues/7/comments' && c.some((a) => a.includes('https://run/2'))));
+  assert.ok(!again.calls.some((c) => c[3] === 'repos/o/r/issues'), 'no second issue');
+
+  // A re-run of the same workflow run comments nothing new.
+  const rerun = fake([{ number: 7, title: proofFlakeTitle(spec), user: { type: 'Bot' } }], [{ body: 'Failed and then passed again: https://run/2.' }]);
+  assert.deepEqual(reportProofFlake({ spec, rows: ['type:a'], runUrl: 'https://run/2', repo: 'o/r', login: 'owner', gh: rerun.gh }), { kind: 'none', number: 7 });
+  assert.ok(!rerun.calls.some((c) => c[2] === 'POST' && c[3].endsWith('/comments')));
+});
+
+test('a spec that origin/main\'s matrix makes a proof is a proof here too, and an unread origin/main falls back to the checkout', () => {
+  const mainMatrix = { rows: [{ kind: 'type', id: 'late', status: 'covered', proof: { test: 'e2e/late.spec.ts' } }] };
+  const git = (args) => (args[0] === 'show' ? { status: 0, out: JSON.stringify(mainMatrix), err: '' } : { status: 0, out: '', err: '' });
+  const proofs = proofsForEntry(git);
+  assert.deepEqual(proofs.get('e2e/late.spec.ts'), ['type:late']);
+  assert.ok(proofs.get('e2e/production-audience.spec.ts')?.length > 0, 'the checkout\'s proofs stay');
+  const unread = proofsForEntry((args) => (args[0] === 'show' ? { status: 128, out: '', err: 'no ref' } : { status: 0, out: '', err: '' }));
+  assert.deepEqual([...unread.keys()].sort(), [...readCoverageProofs().keys()].sort());
+});
+
+test('enter without --queue writes nothing for a coverage proof and says why', () => {
+  const script = new URL('./e2e-quarantine.mjs', import.meta.url).pathname;
+  const before = readFileSync(STORE_PATH, 'utf8');
+  const res = spawnSync(process.execPath, [script, 'enter', 'e2e/production-audience.spec.ts', '--run', 'https://run/1'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /e2e\/production-audience\.spec\.ts is a coverage proof .* so it is not entered/);
   assert.equal(readFileSync(STORE_PATH, 'utf8'), before);
 });

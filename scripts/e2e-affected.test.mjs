@@ -1560,6 +1560,7 @@ test('cf14: the mapped #1862 paths never escalate or raise the catalog gate', ()
     'benchmarks/harness/ladder/L2/baseline/cells/x/cell.json',
     'e2e/endurance/election-endurance.ts', 'playwright.endurance.config.ts',
     'e2e/instruments/press-latency.ts', 'playwright.instrument.config.ts',
+    'e2e/walkthroughs/control-walkthroughs.ts', 'e2e/walkthroughs/walkthrough.config.ts',
   ];
   for (const file of quiet) {
     const plan = planFor([file], { sprintFocus: true });
@@ -1570,7 +1571,7 @@ test('cf14: the mapped #1862 paths never escalate or raise the catalog gate', ()
   // A Companion change is a product change, so the critical journeys still run for it (cf12).
   assert.equal(planFor(['companion-module/src/feedbacks.ts'], { sprintFocus: true }).mode, 'subset');
   // A spec or test file in those suite folders would be collected by the offline config: it still escalates.
-  for (const file of ['e2e/instruments/new.spec.ts', 'e2e/endurance/new.spec.ts', 'e2e/instruments/new.test.ts', 'e2e/endurance/new.test.mts']) assert.deepEqual(planFor([file]).unmapped, [file], file);
+  for (const file of ['e2e/instruments/new.spec.ts', 'e2e/endurance/new.spec.ts', 'e2e/walkthroughs/new.spec.ts', 'e2e/instruments/new.test.ts', 'e2e/endurance/new.test.mts']) assert.deepEqual(planFor([file]).unmapped, [file], file);
 });
 
 // THE OTHER DIRECTION, pinned beside it: every kind of change that can move a design still raises

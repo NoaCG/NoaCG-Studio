@@ -67,6 +67,15 @@ export function IconPin(props: IconProps) {
   );
 }
 
+/** A favourite graphic, the one the user's agent may start from (model/accountProfile.ts). */
+export function IconStar({ filled, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />
+    </Svg>
+  );
+}
+
 /** The graphics library. */
 export function IconGrid(props: IconProps) {
   return (
@@ -153,6 +162,16 @@ export function IconTrash(props: IconProps) {
   return (
     <Svg {...props}>
       <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+    </Svg>
+  );
+}
+
+/** Stop publishing: a square in a circle, the stop mark without the transport's red. */
+export function IconStop(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
     </Svg>
   );
 }

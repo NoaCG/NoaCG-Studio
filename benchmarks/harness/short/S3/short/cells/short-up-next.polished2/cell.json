@@ -1,0 +1,119 @@
+{
+  "costUnread": false,
+  "brief": "short-up-next",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "29152e10-d94c-405f-a3d8-a1da233f1503",
+  "costCents": 0,
+  "notionalUsd": 1.2690276,
+  "wallSeconds": 158,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Programme:text=The Long Coast,Episode:text=Episode 3 · Shetland to Orkney,Start time:text=21:00,Up next word:hidden=UP NEXT --name Up Next --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f6a90c695762ae5d4886de1eec4a473077687a062b6c5e5b21a7cf3673d750f3"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:e5d03aed73a14677eb1361f33ec3c85e522566bbf228229c994b84b269a7f8e4"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:330c9dca24979f46df45897fb20e7314ed0479637acc27d437d54de9d39f3ab1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f8b5d85eca4dfb443bf55296cf17d24a3a0795d2a229f5c727db0443ed13e471"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/short-up-next.polished2/frames",
+    "frames": 28,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+    "benchValidated": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+    "reviewed": "sha256:d2245e86b9c050e35a46b0815c05641ee7beae5f488b1625d3eec5389896b087",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

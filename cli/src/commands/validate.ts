@@ -20,6 +20,7 @@ import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describeShotFailure, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
 import { markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo } from '../workspace.js';
+import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
 
@@ -113,10 +114,39 @@ export async function regenerateInPlace(
   return changes;
 }
 
+/** What `validate --rundown` says of the rundown, and its part of the --json result. `alongside`
+ *  is the graphic validated with it, whose default row a folder or pin may name. A name only the
+ *  graphics saved with it can settle is UNRESOLVED, not a failure: save and pack refuse it by name
+ *  if no such graphic comes with it. */
+function rundownVerdict(rundown: RundownInput, alongside: readonly string[] = []): { line: string; result: Record<string, unknown> } {
+  const { problem, unresolved } = rundownProblem(rundown, alongside);
+  const counts = { cues: rundown.cues.length, folders: rundown.folders?.length ?? 0, pins: rundown.pins?.length ?? 0 };
+  if (problem) return { line: `Rundown: FAIL - ${problem}`, result: { ok: false, ...counts, error: problem } };
+  const summary = `${counts.cues} cue(s), ${counts.folders} folder(s), ${counts.pins} pin(s)`;
+  if (unresolved.length) {
+    const names = unresolved.map((u) => `"${u}"`).join(', ');
+    return {
+      line: `Rundown: UNRESOLVED - ${summary}. No cue is labelled ${names}: that holds only if a graphic of that name is saved or packed with it and the rundown never names it; save and pack refuse it otherwise.`,
+      result: { ok: true, ...counts, unresolved },
+    };
+  }
+  return { line: `Rundown: OK - ${summary}; every folder and pin names one cue or folder.`, result: { ok: true, ...counts } };
+}
+
 export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
-  if (!input) throw new UsageError('validate needs a package directory or .zip.');
+  const rundownFile = flagString(args, 'rundown');
+  refuseBareFlags(args, ['rundown']);
   refuseStrayArgs(args, 1, 'noacg validate "./My graphic" --screenshots "./My shots"');
+  // The rundown needs no browser: on its own it is answered here.
+  const rundownRead = rundownFile ? await readRundown(rundownFile) : undefined;
+  if (rundownRead && !input) {
+    const alone = rundownVerdict(rundownRead);
+    out.result({ ok: alone.result.ok, rundown: alone.result });
+    out.say(alone.line);
+    return alone.result.ok ? EXIT_OK : EXIT_FINDINGS;
+  }
+  if (!input) throw new UsageError('validate needs a package directory or .zip, or --rundown <cues.json>.');
   const bench = flagBool(args, 'bench', true);
   const houseContract = flagBool(args, 'house-contract', true);
   const shotsDir = flagString(args, 'screenshots');
@@ -132,7 +162,12 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const bridge = await BridgeClient.connect();
   try {
     const pkg = await bridge.readPackage(bytes, fileName);
-    const report: Record<string, unknown> = { kind: pkg.kind };
+    // Beside a package, the rundown counts that graphic's default row and is said with its report;
+    // a failed one fails the run without skipping the package.
+    const rundown = rundownRead ? rundownVerdict(rundownRead, pkg.imported ? [pkg.imported.template.name] : []) : undefined;
+    const rundownFailed = rundown?.result.ok === false;
+    const report: Record<string, unknown> = { kind: pkg.kind, ...(rundown ? { rundown: rundown.result } : {}) };
+    if (rundown) out.say(rundown.line);
 
     // ── A third-party OGraf Graphic ───────────────────────────────────────────
     if (!pkg.imported) {
@@ -150,14 +185,14 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
         await fs.mkdir(path.resolve(shotsDir), { recursive: true });
         await fs.writeFile(shot, result.screenshot);
       }
-      Object.assign(report, { ok: errors.length === 0, errors, steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
+      Object.assign(report, { ok: errors.length === 0 && !rundownFailed, errors, steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
       out.result(report);
       out.say(`${errors.length ? 'FAIL' : 'OK'} - ${errors.length} error(s)`);
       for (const e of errors) out.say(`- ERROR ${e}`);
       out.say(`Host: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}`);
       if (shot) out.say(`Screenshots: ${shot}`);
       out.say(`Operator surface: ${read.contract.descriptors.length} input(s), ${read.contract.buttons.length} button(s), steps ${read.contract.steps.count}`);
-      return errors.length ? EXIT_FINDINGS : EXIT_OK;
+      return errors.length || rundownFailed ? EXIT_FINDINGS : EXIT_OK;
     }
 
     // ── A NoaCG / SPX package ─────────────────────────────────────────────────
@@ -166,7 +201,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     const template = normalized.template;
     const validation = await bridge.validate(template, { bench, houseContract });
     // The digest says which version of the sources this report is about (cli/src/digest.ts).
-    Object.assign(report, { ok: validation.ok, digest: sourceDigest(template), validation, normalize: { ...normalized, template: undefined }, stale: pkg.imported.noacg?.stale ?? false });
+    Object.assign(report, { ok: validation.ok && !rundownFailed, digest: sourceDigest(template), validation, normalize: { ...normalized, template: undefined }, stale: pkg.imported.noacg?.stale ?? false });
 
     let thumbnail: Thumbnail | undefined;
     const stateLines: string[] = [];
@@ -218,7 +253,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     }
     // Findings come first (exit 1); frames that could not be shot are otherwise an IO failure (exit
     // 2), said after the report it kept.
-    if (!validation.ok) return EXIT_FINDINGS;
+    if (!validation.ok || rundownFailed) return EXIT_FINDINGS;
     return shotFailure ? EXIT_USAGE : EXIT_OK;
   } finally {
     await bridge.close();

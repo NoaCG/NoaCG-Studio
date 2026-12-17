@@ -1,0 +1,242 @@
+{
+  "costUnread": false,
+  "brief": "basketball-club-scorebug",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "c8780cf2-cc55-4f81-9868-730dfdaa8d2c",
+  "costCents": 0,
+  "notionalUsd": 1.7273822,
+  "wallSeconds": 411,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scoreboard",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types scorebug",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg docs contract",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font oswald --out /tmp/tmp.3M02IyjTcN/g",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type scorebug --design neutral --font saira --out /tmp/tmp.Iq9RLkqeUa/g",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:0ab045fb5f03ba1c71ca72f7e0f6d2ab1afb31ecc7fd30c8950bcd45df4c63a8"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:db91cc5241772f7b805579b54bf061a2211d747112debe7a14f2394972ce93e1"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 1,
+      "digest": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --event clockStop --at 3 --out /tmp/seq/stop.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event interval --event resumePlay --out /tmp/seq/resume.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --event clockReset --at 3 --out /tmp/seq/reset.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --event clockStop --at 3s --out /tmp/seq/stop.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --event clockReset --at 3s --out /tmp/seq/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event clockStart --at 3s --out /tmp/seq/run.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 1,
+    "dir": "<runDir>/cells/basketball-club-scorebug.polished2/frames",
+    "frames": 114,
+    "crops": 4,
+    "findings": [
+      "event-clockstop: clockStop did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer clockStop from there. It did not move it after any other event either.",
+      "event-clockreset: clockReset did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer clockReset from there. It did not move it after any other event either.",
+      "event-resumeplay: resumePlay did not move the machine (still main=enter, clock=armed, play=inPlay, result=live). If it should have, the machine does not answer resumePlay from there. It did not move it after any other event either."
+    ],
+    "failures": [],
+    "digest": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 8,
+    "buttons": [
+      "goalA",
+      "twoA",
+      "threeA",
+      "goalB",
+      "twoB",
+      "threeB",
+      "clockStart",
+      "clockStop",
+      "clockReset",
+      "interval",
+      "resumePlay",
+      "final"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af",
+    "benchValidated": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af",
+    "reviewed": "sha256:362151a0d32a8247ba413d1b387518cf71636936eb61d507cb4032a1d91e95af",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 45,
+    "opened": 5,
+    "unopened": [
+      "off.jpg",
+      "sample-light.jpg",
+      "long-light.jpg",
+      "empty-light.jpg",
+      "long-side-1-video.jpg",
+      "long-side-1-light.jpg",
+      "long-side-2-video.jpg",
+      "long-side-2-light.jpg",
+      "event-goala-strip.jpg",
+      "event-goala-10000ms.jpg",
+      "event-twoa-strip.jpg",
+      "event-twoa-10000ms.jpg",
+      "event-threea-strip.jpg",
+      "event-threea-10000ms.jpg",
+      "event-goalb-strip.jpg",
+      "event-goalb-10000ms.jpg",
+      "event-twob-strip.jpg",
+      "event-twob-10000ms.jpg",
+      "event-threeb-strip.jpg",
+      "event-threeb-10000ms.jpg",
+      "event-clockstart-strip.jpg",
+      "event-clockstart-10000ms.jpg",
+      "event-clockstop-strip.jpg",
+      "event-clockstop-10000ms.jpg",
+      "event-clockreset-strip.jpg",
+      "event-clockreset-10000ms.jpg",
+      "event-interval-strip.jpg",
+      "event-interval-10000ms.jpg",
+      "event-resumeplay-strip.jpg",
+      "event-resumeplay-10000ms.jpg",
+      "event-final-10000ms.jpg",
+      "update-strip.jpg",
+      "update-01500ms.jpg",
+      "update-f1-strip.jpg",
+      "update-f1-01500ms.jpg",
+      "update-f3-strip.jpg",
+      "update-f3-01500ms.jpg",
+      "out-strip.jpg",
+      "take-2-strip.jpg",
+      "take-2-01500ms.jpg"
+    ],
+    "all": false,
+    "fixed": 0
+  }
+}

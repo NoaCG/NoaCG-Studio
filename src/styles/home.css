@@ -72,6 +72,20 @@ h2 + .lib-row,
 }
 .lib-name-link strong { display: block; }
 .lib-name-link:hover strong { color: var(--amber); text-decoration: underline; text-underline-offset: 3px; }
+/* A FAVOURITE's star (model/accountProfile.ts): the note's door, so a glyph rather than chrome.
+   On a card it sits on the thumbnail's corner opposite the selection pip. */
+.lib-fav {
+  background: none;
+  border: none;
+  padding: 2px;
+  color: var(--amber);
+  display: inline-flex;
+  align-self: flex-start;
+  cursor: pointer;
+}
+.lib-row--grid .lib-fav { position: absolute; top: 8px; right: 8px; z-index: 2; border-radius: 4px; background: rgba(10, 12, 16, 0.7); padding: 4px; }
+.lib-row--list .lib-info .lib-fav { flex: 0 0 auto; align-self: center; }
+.lib-fav-note { font-size: 12px; min-width: 0; }
 .lib-actions { display: flex; align-items: center; gap: 6px; }
 .lib-actions button { white-space: nowrap; }
 .lib-live { color: #4ade80; }
@@ -179,6 +193,10 @@ h2 + .lib-row,
 }
 .prod-badge.live { color: var(--state-ok); border-color: var(--state-ok-line); background: var(--state-ok-bg); }
 .prod-card-stats { margin: 0; font-size: 12px; color: var(--text-dim); }
+/* When a published production was last used (#2304). Unused for a month, the line turns amber: a
+   quiet mark, never a prompt, because nothing is taken down by itself. */
+.prod-card-use { margin: 0; font-size: 12px; color: var(--text-dim); }
+.prod-card-use.unused { color: var(--amber); }
 /* The graphics themselves, small. A production is judged by what is in it. */
 .prod-card-strip { display: flex; gap: 6px; align-items: center; overflow: hidden; }
 .prod-card-strip > * { flex: 0 0 auto; }
@@ -750,7 +768,7 @@ h2 + .lib-row,
   top: 10px;
   left: 10px;
   z-index: 2;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -826,7 +844,7 @@ h2 + .lib-row,
    cues). Pushed right so it reads as status, not as another button. */
 .control-state-chip {
   margin-left: auto;
-  font-family: var(--mono, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   color: var(--text-dim);
   background: var(--bg-3);

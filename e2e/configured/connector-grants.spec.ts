@@ -41,7 +41,11 @@ async function answerConsent(page: Page, path: string, button: 'connector-consen
   await expect(page.getByTestId('connector-consent')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toContainText(CLIENT_NAME);
   const labels = page.getByTestId('connector-consent-permissions').locator('li');
-  await expect(labels).toHaveText([/Read your library/, /Create graphics in your library and send graphics packages to your Home/]);
+  await expect(labels).toHaveText([
+    /Read your library/,
+    /Create graphics in your library and send graphics packages to your Home/,
+    /Read how you like to work: your agent mode, your brands and their notes, and your favourite graphics \(never changes them\)/,
+  ]);
   if (button === 'connector-consent-allow') await shot(page, 'connector-consent');
   await page.getByTestId(button).click();
   await expect.poll(() => callback?.href ?? '').toContain(REDIRECT);
@@ -93,7 +97,7 @@ test.describe('remote MCP connector: consent, grant, revocation and the closed d
       const code = allowed.searchParams.get('code');
       expect(code, allowed.href).toBeTruthy();
       const [row] = await grantsOf();
-      expect(row).toMatchObject({ client_id: provider.info!.client_id, client_name: CLIENT_NAME, permissions: ['graphics:read', 'graphics:create'], revoked_at: null });
+      expect(row).toMatchObject({ client_id: provider.info!.client_id, client_name: CLIENT_NAME, permissions: ['graphics:read', 'graphics:create', 'profile:read'], revoked_at: null });
       await new StreamableHTTPClientTransport(mcpUrl, { authProvider: provider }).finishAuth(code!);
       const token = provider.saved!.access_token;
       expect(token).toBeTruthy();

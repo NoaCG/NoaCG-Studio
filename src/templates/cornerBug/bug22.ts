@@ -1,4 +1,4 @@
-// bug22 "Frost Sponsor Rotation" — the GLASS rotating sponsor bug: a frosted pill with the
+// bug22 "Glass Sponsor Rotation" — the GLASS rotating sponsor bug: a frosted pill with the
 // kicker inline at the left and one logo stage to its right, cycling through three partner
 // slots on a timer. The rotation is the graphic type's machine (a crossfade whose midpoint
 // calls sponsorShowNext), pausable and skippable on air. Sibling of lt08 Frosted Card.
@@ -13,7 +13,7 @@ export const bug22: TemplateVariant = defineBugVariant(
   {
     id: 'bug22',
     category: 'corner-bug',
-    name: 'Frost Sponsor Rotation',
+    name: 'Glass Sponsor Rotation',
     styleTag: 'glass',
     description: 'A frosted sponsor pill that cycles three partner logos on a timer.',
     maxLines: 1,
@@ -25,7 +25,7 @@ export const bug22: TemplateVariant = defineBugVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Frost Sponsor Rotation',
+    name: 'Glass Sponsor Rotation',
     description:
       'The glass sponsor bug that rotates: a translucent blurred pill with a soft caps kicker ' +
       'inline at the left and one logo stage beside it, cycling through three partner slots ' +
@@ -43,7 +43,7 @@ export const bug22: TemplateVariant = defineBugVariant(
     ];
 
     return {
-      html: `    <!-- Frost Sponsor Rotation: the kicker, then one stage the sponsors take turns on. -->
+      html: `    <!-- Glass Sponsor Rotation: the kicker, then one stage the sponsors take turns on. -->
     <div class="corner-bug-box">
 ${bugLineMasks(o)}
       <div class="corner-bug-stage">

@@ -12,6 +12,66 @@ internal names.
 
 ## Unreleased
 
+- The graphic skill is stricter about calling a graphic ready. A graphic is now handed in as not
+  ready when a required logo is missing (a made-up stand-in counts as missing), a fixed label
+  shows twice, or any state the agent looked at would be wrong on air, even when it validates.
+  Fixed wording such as a poll's heading or a table's column headers is set once per show in the
+  Data panel instead of being an operator input, and the agent now checks the whole frame at a
+  small size: logos recognisable, figures readable, a ticker's longest story on screen long
+  enough to read. Nothing to do.
+
+- The graphic skill now asks every graphic to get the basics right before it is handed in. A
+  design review of agent-made graphics found them failing on basics rather than taste: graphics
+  not handed in, type too small for the screen they air on, long names pushing scores and clocks
+  around, placeholder logos, live buttons never pressed, and one small dark box for every kind of
+  graphic. The agent now gives what the graphic shows a realistic value, presses each live action
+  the brief names and looks at the result, sizes text for how far away it is read, lays out each
+  kind of graphic for its job, keeps scores and clocks in fixed slots, tests long and accented
+  values, and says a graphic is not ready when something does not work. Nothing to do.
+
+- `noacg profile` prints what your NoaCG account knows about how you work, for your agent to read
+  at the start of a session: the agent mode you chose in Settings (just do it, a few questions
+  first, or an interview), your brands with the notes you wrote for them, your default brand, and
+  the graphics you starred as favourites with their notes. `noacg profile favourite "<name>"`
+  copies a favourite into a new folder, so the agent can adapt it and save it as a new graphic;
+  the original stays as it is. Until now an agent started from nothing in every session. Reading
+  the profile needs its own line at `noacg login`: run `noacg login` again once to allow it.
+
+- The graphic skill now has recipes: short notes on what an operator needs from one kind of
+  graphic, read only when the agent makes that kind. The first is the timer. A timer made from a
+  short prompt now gets Start, Pause, Resume and Reset buttons and an Ends at field: type 19:30
+  and it counts to that time, with no minutes worked out by hand. `noacg docs recipe <id>` prints
+  a recipe, and the MCP tool's `docs` gives the same text for the topic `recipe <id>`. Nothing to
+  do.
+- The graphic skill no longer starts `noacg preview` for everyone. A user who just wants the
+  graphic gets it with one line at the end offering the preview; a user who asks to watch ("show
+  me as you build"), in the request or later, gets it started as soon as the folder exists, and
+  it stays for the rest of the session. The Codex app's in-app browser is now named as a place to
+  show it. Nothing to do.
+- A NoaCG account now has a setting, "Allow NoaCG to use my data to improve NoaCG" (Settings,
+  Privacy, off until you turn it on). `noacg whoami` says whether it is on. When it is, the graphic
+  skill sends a short description of what you asked for with `noacg save --brief-file <file>`, and
+  NoaCG keeps it with the saved graphics so people at NoaCG can review them and improve the skill.
+  When it is off, nothing is sent, and NoaCG drops a description sent anyway. Turning it off
+  deletes what was kept. Nothing to do unless you want to turn it on.
+- When you type into the preview's panel and ask your agent to keep that text, the graphic skill
+  now writes it as each text field's default, so the next validate and the saved graphic show it.
+  A number, list, colour or image field is not copied from the screen; the agent asks for its
+  value instead. Nothing to do.
+- `noacg preview` can now move the graphic. The Tune tab has a position pair (from the left or
+  right edge, from the top or bottom edge, or off the centre, as the graphic is anchored) for any
+  graphic whose root is placed the way a scaffold places it. The graphic moves while you drag,
+  and letting go writes only that number in `css/template.css`, so the studio and every playout
+  target put it in the same place. Until now the position could only be changed by asking the
+  agent. Nothing to do.
+- An agent can now hand over a show's folders and pins with its rundown, so the operator who runs
+  it no longer rebuilds them by hand. Write the `--rundown` file (or the MCP `rundown`) as
+  `{ "cues": [...], "folders": [{ "name", "cues": [cue labels], "mode": "manual" | "together" }],
+  "pins": [{ "cue": label } | { "folder": name }] }` for `noacg save --production` or `noacg pack`.
+  A label or folder name that matches no cue, or more than one, is refused before anything is
+  sent, naming it and every match. `noacg validate --rundown <file>` checks a rundown on its own,
+  and `noacg inspect --rundown <file>` prints its cues, folders and pins. A plain list of cues
+  works as before.
 - `noacg coverage --json`, and the `coverage.json` it writes, now say where each `--stress` value
   went, under `placement`: the field id and the rule that put it there (`id`, `position` for an
   `f0`, `f1`... key, counting hidden fields; `picture` for a `bright:` or `dark:` picture moved to

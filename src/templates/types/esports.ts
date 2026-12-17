@@ -164,7 +164,7 @@ export const esportsScoreType: GraphicType = {
     },
     {
       id: 'es03',
-      name: 'Frost Series',
+      name: 'Glass Series',
       description: 'A frosted match strip: glass score chips, a soft accent rule, series pips.',
       styleTag: 'glass',
       palette: paletteById('frost'),

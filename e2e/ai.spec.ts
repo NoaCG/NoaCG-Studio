@@ -396,7 +396,7 @@ test('describing comes first: the box leads, and format and legibility wait behi
 });
 
 test('a template dropped before the choice opens the NoaCG agent with the file on its import card', async ({ page }) => {
-  // The no-AI "open as code" import lives behind the NoaCG agent's drop zone, and somebody
+  // The no-AI "use it unchanged" import lives behind the NoaCG agent's drop zone, and somebody
   // holding an .html should not have to know that: a drop anywhere on the step before the
   // choice opens the section with the file already in it.
   await arriveOnAiStep(page);
@@ -420,7 +420,7 @@ test('a template dropped before the choice opens the NoaCG agent with the file o
   await card.dispatchEvent('drop', { dataTransfer });
   await expect(page.getByTestId('ai-builtin')).toBeVisible();
   await expect(page.getByTestId('import-format-detection')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Open as code \(no AI\)/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Use it unchanged \(no AI\)/ })).toBeVisible();
 });
 
 test('the harness checkbox is on by default', async ({ page }) => {

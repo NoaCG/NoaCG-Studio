@@ -62,6 +62,23 @@ function pack(overrides: Record<string, unknown> = {}) {
   };
 }
 
+test('the shape guard keeps folders and pins beside the rundown, and refuses one naming a missing or shared label (AC-6)', () => {
+  const handover = { folders: [{ name: 'Bout 1', cues: ['Round 1', 'Anna'], mode: 'together' }], pins: [{ cue: 'Anna' }, { folder: 'Bout 1' }] };
+  const kept = packageSaveShape(pack(handover));
+  assert.ok(kept.ok);
+  assert.deepEqual(kept.ok && [kept.pack.folders, kept.pack.pins], [handover.folders, handover.pins]);
+  // A pack without them is shaped exactly as before.
+  const plain = packageSaveShape(pack());
+  assert.ok(plain.ok && !('folders' in plain.pack) && !('pins' in plain.pack));
+  const reason = (overrides: Record<string, unknown>) => {
+    const r = packageSaveShape(pack(overrides));
+    return r.ok ? null : r.reason;
+  };
+  assert.equal(reason({ pins: [{ cue: 'Weather' }] }), 'A pin names the cue "Weather", and no cue is labelled that.');
+  assert.match(reason({ cues: [{ graphic: 'Round card', label: 'Anna' }, { graphic: 'Name strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] })!, /which 2 cues share: row 1 \(Round card\) and row 2 \(Name strap\)/);
+  assert.match(reason({ cues: [], pins: [{ cue: 'Anna' }] })!, /need the rundown \(`cues`\)/);
+});
+
 let clientCounter = 0;
 function post(body: unknown, token: string | null = KEY, headers: Record<string, string> = {}): Request {
   clientCounter += 1;

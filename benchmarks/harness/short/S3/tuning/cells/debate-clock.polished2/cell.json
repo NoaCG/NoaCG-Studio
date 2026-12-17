@@ -1,0 +1,148 @@
+{
+  "costUnread": false,
+  "brief": "debate-clock",
+  "arm": "polished2",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "1004aaa4-9c83-4172-b278-eb509fa29229",
+  "costCents": 0,
+  "notionalUsd": 1.647793,
+  "wallSeconds": 233,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types speaking-timer",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --type speaking-timer --design dc01 --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d06c949cc0cc4ded2cedc24d8f72cc2155c3daac19de0564df5821a9b6f6b00c"
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:f588de3b5c3b461bbfb166f52aadff19046b04be6a24331dd3771b9872a7e860"
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:2a37cdc68548bcf3393ceed69932aa3308d8387297728425d54553add012fa94"
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event penalty --at 1.5 --out ./shots/sw-pen.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event penalty --event switch --event reset --at 1.5 --out ./shots/reset.png",
+      "code": 2,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event penalty --at 1.5s --out ./shots/sw-pen.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg screenshot ./graphic --event switch --event penalty --event switch --event reset --at 1.5s --out ./shots/reset.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:2a37cdc68548bcf3393ceed69932aa3308d8387297728425d54553add012fa94"
+    },
+    {
+      "command": "noacg validate ./graphic",
+      "code": 0,
+      "digest": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d"
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "<runDir>/cells/debate-clock.polished2/frames",
+    "frames": 61,
+    "crops": 9,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 10,
+    "buttons": [
+      "switch",
+      "penalty",
+      "reset"
+    ],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d",
+    "benchValidated": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d",
+    "reviewed": "sha256:c69472c296960750e8869efa178d584238fe87da7b34d13edc9f08093a5f162d",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 27,
+    "opened": 27,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

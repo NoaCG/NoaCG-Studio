@@ -37,6 +37,7 @@ rebuilt as ordinary wizard kits. To revert, restore `public/packs/index.json` an
       "name": "Uutishuone ticker",   // pool identity — unique within the pack
       "type": "ticker",              // a real TemplateType
       "layer": 10,                   // playout layer 1–100 (back = low)
+      "accentColor": "#7dd3fc",      // optional: the rundown colour of all its cues (#rrggbb)
       "html": "…", "css": "…", "js": "…",   // the complete template (definition inside the HTML)
       "assets": [{ "path": "images/x.png", "data": "data:…" }],  // optional, inlined
       "resolution": { "width": 1920, "height": 1080 },           // optional (default 1080p)
@@ -67,6 +68,26 @@ up, round card, stats, bug again), which only one ordered list can express. It i
 through `model/shows.ts setShowCues` (one write); a pool graphic the rundown never names
 keeps a seeded default cue at the end, so nothing becomes unreachable in the rundown. A file
 carrying BOTH forms is refused. A pack without the list behaves exactly as before.
+
+**Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
+rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:
+
+```jsonc
+"folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
+"pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }]
+```
+
+A label names a cue of the production as installed: the rundown's rows by label, then the default
+row (labelled with the graphic's name) of each graphic the rundown never names. A label or folder
+name that matches nothing, or more than one, refuses the pack naming it and every match; so does a
+cue in two folders, a folder name used twice, `mode: "through"` (Play through takes clips and
+audio) and folders or pins without the top-level rundown. `mode` is `manual` (One by one, the
+default) or `together` (All together). Install makes each folder with New folder from selection
+(its cues gather where the first of them stands), then pins in the order given, after the rundown
+and the production data. A folder is never written collapsed: that is per browser. A pack with
+folders or pins installs only as a new production. The one rule is `src/model/productionHandover.ts`;
+the CLI's copy (`cli/src/handover.ts`) is held to it by `scripts/production-handover.test.mjs`.
+A production export does not write them yet.
 
 **The export half.** Any production round-trips: `buildPack(show)` serializes the live
 records back into this shape (rundown as the top-level list), downloadable from the

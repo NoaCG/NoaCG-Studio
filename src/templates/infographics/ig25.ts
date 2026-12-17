@@ -1,5 +1,5 @@
-// ig25 "Volt Milestones" — the SPORT milestone track, sibling of lt05 "Angle Slab" /
-// ig03 "Gap Stack" / ig12 "Volt Poll". The same tier rail as ig24 "House Milestones" — same
+// ig25 "Sport Milestones" — the SPORT milestone track, sibling of lt05 "Angle Slab" /
+// ig03 "Gap Stack" / ig12 "Sport Poll". The same tier rail as ig24 "House Milestones" — same
 // two fields, same shared rebuild, same evenly spaced geometry — drawn in the sport register:
 // a leaning near-black slab, a squared rail, and hard-edged square markers instead of dots.
 //
@@ -22,7 +22,7 @@ export const ig25: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig25',
     category: 'infographic',
-    name: 'Volt Milestones',
+    name: 'Sport Milestones',
     styleTag: 'sport',
     description: 'A tier rail in the sport register: square markers lit as the line passes them.',
     maxLines: 2,
@@ -37,7 +37,7 @@ export const ig25: TemplateVariant = defineInfographicVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Milestones',
+    name: 'Sport Milestones',
     description:
       'A forward-leaning sport slab with a chunky accent edge, carrying a tier rail: the label ' +
       'and running figure over a squared track with one square marker per milestone, lit as the ' +
@@ -52,7 +52,7 @@ export const ig25: TemplateVariant = defineInfographicVariant(
       // The stage: the width this design holds a full-length value at, so the panel
       // stops re-sizing itself between one piece of content and the next.
       stageWidth: 1080,
-      html: `    <!-- Volt Milestones: [accent edge] | [leaning slab: heading row / rail with markers]. -->
+      html: `    <!-- Sport Milestones: [accent edge] | [leaning slab: heading row / rail with markers]. -->
     <div class="infographic-accent"></div>
     <div class="infographic-box">
       <!-- The heading row: label and running figure left, the tier count right. -->

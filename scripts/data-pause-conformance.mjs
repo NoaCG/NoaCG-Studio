@@ -6,12 +6,15 @@
 // server tick still air, and Resume sends exactly the final values once. So the cases are answered by
 // the real plpgsql bodies: 0100's self-check runs every case below on a throwaway production, from a
 // literal embedded in the migration, and scripts/data-pause.test.mjs fails the build unless that
-// literal still equals this table. A case added later is answered by a later migration that calls
-// the same bodies, as 0096 does for the merge-patch table.
+// literal still equals this table's first cases. A case added later is answered by a later
+// migration that runs the whole table on the bodies it replaces: 0152 (lists while paused, #3648),
+// then 0154 (a list add or remove while paused, #3662), whose literal must equal the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
-// (an operator press), `sheet` (the server tick), `owner` (the owner's Data view), `pause`, `resume`,
-// and `data` (the tree operators read at that moment must be `expect`: while paused, what is on air).
+// (an operator press), `list` (a hosted page's list press, `path` with `add` or `remove`, or a
+// batch of them as `presses`), `sheet` (the server tick), `owner` (the owner's Data view), `pause`,
+// `resume`, and `data` (the tree operators read at that moment must be `expect`: while paused,
+// what is on air).
 // `rows` are the update rows the case appends, in order, as {graphic, src, data}; `data_after` is the
 // final tree.
 
@@ -1173,6 +1176,889 @@ export const PAUSE_CONFORMANCE = [
     "rows": [],
     "data_after": {
       "api": {}
+    }
+  },
+  {
+    "name": "a press on one list row while paused keeps the API's value in another row",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 1
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 9
+            }
+          ]
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "operator",
+        "data": {
+          "f0": "5"
+        }
+      },
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f2": "9"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 5
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "the owner's edit of one list row while paused keeps a held /update for another row",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f2": "x"
+        }
+      },
+      {
+        "op": "owner",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "operator",
+        "data": {
+          "f0": "5"
+        }
+      },
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f2": "x"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 5
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "a list the API removed while paused stays removed after a press on one of its rows",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f2": "drivers.2.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        },
+        {
+          "gap": 3
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": null
+        }
+      },
+      {
+        "op": "sheet",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 2
+            },
+            {
+              "gap": 3
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "sheet",
+        "data": {
+          "f0": "5"
+        }
+      }
+    ],
+    "data_after": {}
+  },
+  {
+    "name": "a list bound as one field is written whole while paused, never mixed with the API's",
+    "bindings": {
+      "Tick": {
+        "f0": "lines"
+      }
+    },
+    "data": {
+      "lines": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "lines": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "lines": [
+            "a",
+            "B",
+            "c"
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Tick",
+        "src": "operator",
+        "data": {
+          "f0": "a\nB\nc"
+        }
+      }
+    ],
+    "data_after": {
+      "lines": [
+        "a",
+        "B",
+        "c"
+      ]
+    }
+  },
+  {
+    "name": "a press that takes a key out of a list row supersedes a held /update for it",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.pit"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1,
+          "pit": "OUT"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f0": "IN"
+        }
+      },
+      {
+        "op": "press",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 1
+            }
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "a list add while paused keeps the lines the API added, and Resume airs both",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1",
+            "B7"
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      },
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "B7",
+        "G5"
+      ]
+    }
+  },
+  {
+    "name": "a list remove while paused takes the line off the API's list and keeps the lines it added",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1",
+        "N3"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1",
+            "N3",
+            "B7"
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "remove": "N3"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1"
+        }
+      },
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "B7"
+      ]
+    }
+  },
+  {
+    "name": "a list remove while paused of a line the API already removed leaves the API's list",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1",
+        "N3"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1"
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "remove": "N3"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1"
+      ]
+    }
+  },
+  {
+    "name": "a list the API sends after a list press while paused is the final list",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1",
+            "B7"
+          ]
+        }
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      },
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "B7"
+      ]
+    }
+  },
+  {
+    "name": "a list press after a held /update for the list supersedes it",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "update",
+        "graphic": "Board",
+        "data": {
+          "f0": "X"
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "G5"
+      ]
+    }
+  },
+  {
+    "name": "a list add while paused on a list the API removed starts the API's list again",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": null
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      },
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "G5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "G5"
+      ]
+    }
+  },
+  {
+    "name": "a list held as lines of text takes a list add while paused the same way",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": "B1"
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": "B1\nB7"
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      },
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": "B1\nB7\nG5"
+    }
+  },
+  {
+    "name": "an add and a remove of one line in one batch while paused leave the API's list as it held it",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": [
+            "B1",
+            "B7"
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "presses": [
+          {
+            "path": "called",
+            "add": "G5"
+          },
+          {
+            "path": "called",
+            "remove": "G5"
+          }
+        ]
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "api",
+        "data": {
+          "f0": "B1\nB7"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "B7"
+      ]
+    }
+  },
+  {
+    "name": "a list inside a list row takes a list press while paused whole, over the API's list, as before",
+    "bindings": {
+      "Board": {
+        "f0": "rounds.0.called"
+      }
+    },
+    "data": {
+      "rounds": [
+        {
+          "called": [
+            "B1"
+          ]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "rounds": [
+            {
+              "called": [
+                "B1",
+                "B7"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "op": "list",
+        "path": "rounds.0.called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "rounds": [
+        {
+          "called": [
+            "B1",
+            "G5"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a list the API turned into a number while paused takes a list press whole, as before",
+    "bindings": {
+      "Board": {
+        "f0": "called"
+      }
+    },
+    "data": {
+      "called": [
+        "B1"
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "called": 7
+        }
+      },
+      {
+        "op": "list",
+        "path": "called",
+        "add": "G5"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Board",
+        "src": "operator",
+        "data": {
+          "f0": "B1\nG5"
+        }
+      }
+    ],
+    "data_after": {
+      "called": [
+        "B1",
+        "G5"
+      ]
     }
   }
 ];

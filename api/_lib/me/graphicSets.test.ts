@@ -378,6 +378,53 @@ test('a production request it cannot build is refused before any write', async (
   assert.equal(madeProductions(w), 0);
 });
 
+// ── Folders and pins handed over (show-control-surfaces AC-6) ─────────────────────────────────
+
+const HANDED_OVER = {
+  ...RUNDOWN,
+  folders: [{ name: 'Scores', cues: ['Kick-off', 'Half time'], mode: 'together' }],
+  pins: [{ cue: 'Anna Andersson' }, { folder: 'Scores' }],
+};
+
+test('a production delivered with folders and pins opens with them: the folder gathered, the pins by id, nothing collapsed', async () => {
+  const w = await world();
+  const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production: HANDED_OVER });
+  assert.equal(res.status, 201, await res.clone().text());
+  const made = w.store.productions[0].body as unknown as {
+    cues: Array<{ id: string; label: string; folderId?: string }>;
+    folders: Array<Record<string, unknown>>;
+    profile: { pinnedItems: Array<{ kind: string; id: string }> };
+  };
+  const [folder] = made.folders;
+  assert.deepEqual(made.folders, [{ id: folder.id, name: 'Scores', mode: 'together' }]);
+  assert.deepEqual(made.cues.map((c) => [c.label, c.folderId === folder.id]), [['Kick-off', true], ['Half time', true], ['Anna Andersson', false], ['Clock', false]]);
+  const anna = made.cues.find((c) => c.label === 'Anna Andersson')!;
+  assert.deepEqual(made.profile, { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: anna.id }, { kind: 'folder', id: folder.id }] });
+});
+
+test('a pin or folder naming a missing or shared label is refused by name, and nothing is written', async () => {
+  const w = await world();
+  const refused = async (production: unknown) => {
+    const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production });
+    assert.equal(res.status, 400, JSON.stringify(production));
+    return ((await res.json()) as { error: { message: string } }).error.message;
+  };
+  assert.match(await refused({ ...RUNDOWN, pins: [{ cue: 'Weather' }] }), /A pin names the cue "Weather", and no cue is labelled that\./);
+  const shared = { name: 'x', cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Score', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] };
+  assert.match(await refused(shared), /which 2 cues share: row 1 \(Strap\) and row 2 \(Score\)/);
+  assert.match(await refused({ ...RUNDOWN, pins: [{ folder: 'Scores' }] }), /no folder is named that/);
+  assert.match(await refused({ name: 'x', pins: [{ cue: 'Clock' }] }), /need the rundown \(`cues`\)/);
+  assert.match(await refused({ ...RUNDOWN, folders: [{ name: 'A', cues: ['Kick-off'], mode: 'through' }] }), /Play through/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal(madeProductions(w), 0);
+});
+
+test('folders and pins join the hash only when given, so every request journaled before them hashes as it did', () => {
+  const a = threeRecords();
+  assert.equal(payloadHash(a, { name: 'News' }), payloadHash(a, { name: 'News', folders: undefined, pins: undefined } as never));
+  assert.notEqual(payloadHash(a, RUNDOWN), payloadHash(a, HANDED_OVER as never));
+});
+
 // ── Added to an existing production (#3429, migration 0144) ──────────────────────────────────
 
 const LIVE_ID = '7d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5';
@@ -566,6 +613,15 @@ test('a stamp that is not a string still guards the add: it matches only itself'
   const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show' } });
   assert.equal(res.status, 201, await res.clone().text());
   assert.equal(w.stored().cues.length, 2);
+});
+
+test('folders and pins on an existing production are refused, and its record is untouched', async () => {
+  const w = await withLive();
+  const before = JSON.parse(JSON.stringify(w.stored()));
+  const res = await w.send(threeRecords(['Lower third']), { token: EDIT_KEY, production: { name: 'Morning Show', cues: [{ graphic: 'Lower third', label: 'Guest' }], pins: [{ cue: 'Guest' }] } });
+  assert.equal(res.status, 400);
+  assert.match(await errorOf(res), /folders and pins come with a new production/);
+  assert.deepEqual(w.stored(), before);
 });
 
 test('first joins the hash only when true, so every request journaled before it hashes as it did', () => {
@@ -764,4 +820,92 @@ test('a team production and a personal one of the same name are refused as ambig
   assert.equal(left.status, 400, await left.clone().text());
   assert.match(await errorOf(left), /no longer one you can add to/);
   assert.equal(moved.store.productions.length, 1);
+});
+
+// THE BRIEF (#3436, AC-2 of docs/work-specs/consent-and-review/spec.md): kept as one review item only
+// for an account whose "Allow NoaCG to use my data to improve NoaCG" is on, only by the call that
+// made the delivery, and never part of what a resent request means. The memory store drops an item
+// as migration 0158's trigger does; that trigger is proven by the migration's own self-check.
+test('a brief is kept only with the setting on, never on a replay, and never changes what a resend means', async () => {
+  const w = await world();
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const send = (op: string, brief: unknown, records = threeRecords()) =>
+    sets.fetch(req('/api/me/graphic-sets', { op, body: { graphics: records, brief } }));
+  const ops = ['2d9e5f60-7182-4c93-8db4-c5d6e7f8091a', '3eaf6071-8293-4da4-9ec5-d6e7f8091a2b', '4fb07182-93a4-4eb5-8fd6-e7f8091a2b3c'];
+
+  // Off (the default): the graphics are saved, the brief is not, and the answer says so.
+  const off = await send(ops[0], 'A lower third for a school football match');
+  assert.equal(off.status, 201);
+  assert.equal(((await off.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.graphics.length, 3, 'the save itself is untouched');
+  assert.equal(w.store.reviewItems.length, 0);
+
+  // Turned on: a replay of the delivery made while it was off still gains no item.
+  w.store.consent.set(USER, true);
+  const replay = await send(ops[0], 'A lower third for a school football match');
+  assert.equal(replay.status, 200);
+  const replayed = (await replay.json()) as SetResponse;
+  assert.equal(replayed.replayed, true, 'a different brief is not a different payload');
+  assert.equal(replayed.brief, undefined, 'a replay says nothing about the brief: the first answer did');
+  assert.equal(w.store.reviewItems.length, 0, 'a graphic saved before the switch never appears');
+
+  // On: a new delivery keeps one item, shortened to one line, naming its graphics.
+  const on = await send(ops[1], `  A scorebug\n\nfor the   final, ${'x'.repeat(3000)}`);
+  assert.equal(on.status, 201);
+  const kept = (await on.json()) as SetResponse;
+  assert.equal(kept.brief, 'kept');
+  assert.equal(w.store.reviewItems.length, 1);
+  const [item] = w.store.reviewItems;
+  assert.equal(item.userId, USER);
+  assert.equal(item.operationId, ops[1]);
+  assert.deepEqual(item.documentIds, kept.graphics.map((g) => g.id));
+  assert.ok(item.brief.startsWith('A scorebug for the final, x'));
+  assert.equal(item.brief.length, 2000);
+  // Cut on whole characters: an emoji at the edge is kept whole or left out, never halved.
+  const emoji = await send('6bd293a4-b5c6-4ad7-8bf8-091a2b3c4d5e', `${'y'.repeat(1999)}😀😀`);
+  assert.equal(((await emoji.json()) as SetResponse).brief, 'kept');
+  assert.equal(w.store.reviewItems[1].brief, `${'y'.repeat(1999)}😀`);
+  w.store.reviewItems.pop();
+  // Resent with another brief: the first answer again, and still one item.
+  const again = await send(ops[1], 'something else');
+  assert.equal(again.status, 200);
+  assert.equal(((await again.json()) as SetResponse).brief, undefined, 'a lost answer resent never reads as "not kept"');
+  assert.equal(w.store.reviewItems.length, 1);
+
+  // No brief, or an empty one: nothing is said and nothing is kept.
+  const none = (await (await send(ops[2], '   ')).json()) as SetResponse;
+  assert.equal(none.brief, undefined);
+  assert.equal(w.store.reviewItems.length, 1);
+
+  // Turned off again: a brief sent anyway is dropped.
+  w.store.consent.set(USER, false);
+  const dropped = (await (await send('5ac18293-a4b5-4fc6-9ae7-f8091a2b3c4d', 'a ticker')).json()) as SetResponse;
+  assert.equal(dropped.brief, 'not kept');
+  assert.equal(w.store.reviewItems.length, 1);
+});
+
+test('a brief sent while the setting was off is not kept, even if it is turned on before the item is written', async () => {
+  const w = await world();
+  const deliver = w.store.deliverGraphicSet.bind(w.store);
+  w.store.deliverGraphicSet = async (set) => {
+    const done = await deliver(set);
+    w.store.consent.set(USER, true); // turned on while the delivery commits
+    return done;
+  };
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const res = await sets.fetch(req('/api/me/graphic-sets', { body: { graphics: threeRecords(), brief: 'a lower third' } }));
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.reviewItems.length, 0);
+});
+
+test('a failure keeping the brief never fails the save', async () => {
+  const w = await world();
+  w.store.consent.set(USER, true);
+  w.store.recordReviewItem = async () => { throw new Error('relation "public.agent_review_items" does not exist'); };
+  const sets = createGraphicSetsHandler({ store: w.store, configured: () => true });
+  const res = await sets.fetch(req('/api/me/graphic-sets', { body: { graphics: threeRecords(), brief: 'a lower third' } }));
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as SetResponse).brief, 'not kept');
+  assert.equal(w.store.graphics.length, 3);
 });

@@ -181,7 +181,7 @@ export const alertLevelType: GraphicType = {
   designs: [
     {
       id: 'al01',
-      name: 'Signal Alert',
+      name: 'Clean Alert',
       description: 'Flat alert band with a severity flag, a headline, a detail line and a source.',
       styleTag: 'minimal',
       palette: paletteById('signal'),
@@ -205,7 +205,7 @@ export const alertLevelType: GraphicType = {
     },
     {
       id: 'al03',
-      name: 'Frost Alert',
+      name: 'Glass Alert',
       description: 'A frosted alert panel with a full-height severity flag — for a busy picture.',
       styleTag: 'glass',
       palette: paletteById('frost'),
@@ -221,7 +221,7 @@ export const alertLevelType: GraphicType = {
     },
     {
       id: 'al04',
-      name: 'Volt Alert',
+      name: 'Sport Alert',
       description: 'A hard-edged alert rail with a leaning severity flag and heavy caps.',
       styleTag: 'sport',
       palette: paletteById('volt'),

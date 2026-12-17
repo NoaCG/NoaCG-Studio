@@ -185,6 +185,8 @@ async function ladderRunBriefs({ cli, ledger, phase, ids }) {
  *  closes, nothing but the exam, since the bench is frozen for it. */
 export function refuseBuild(ledger, phase, arms = []) {
   if (!PHASE.test(phase ?? '')) return `--build needs a phase like H3, got "${phase}"`;
+  // The short-prompt set's phases run through their own runner, with no credit (scripts/short-bench.mjs).
+  if (/^S/.test(phase)) return `${phase} is a short-prompt phase: run it with scripts/short-bench.mjs`;
   // The harness-ladder plan's phases have their own order and money (lib/ladder.mjs).
   if (isLadder(phase)) return refuseLadderBuild(ledger, phase, arms);
   if (ZERO_CREDIT_PHASES.includes(phase)) return `${phase} spends nothing (5.1): it creates no session`;
@@ -691,8 +693,9 @@ async function build(phase) {
  * exam: a graphic not handed in as ready is not one a pair weighs, phase-8.md); `concurrency`
  * judgements run at once.
  */
-export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
-  // `judge` names another frozen judge than the exam's (the ladder's, D8); `singlesOnly` judges no
+export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'), judge: given = null, singlesOnly = false, pairsOnly = false, readings = 1, phase = null, claude, env, run, log = console.log, deliveredOnly = false, concurrency = 1, briefs = null }) {
+  // `judge` names another frozen judge than the exam's (the ladder's, D8); `pairsOnly` judges no
+  // single (the short-prompt set's pairs, whose singles the ladder's judge gives); `singlesOnly` judges no
   // pair; `readings` asks each single until the cell has that many answers from this judge (D8 as
   // amended: three for the ladder), each reading in its own folder.
   const judge = given ?? loadJudge(judgeDir);
@@ -726,7 +729,7 @@ export async function judgeRun({ runDir, judgeDir = path.join(HARNESS, 'judge'),
   const graphic = (c) => ({ id: c.id, frames: coverageFrames(path.join(c.dir, 'frames')), operator: c.cell.operator?.buttons ?? [] });
   // Every judgement as a task, singles first, then pairs; `concurrency` of them at once.
   const toAsk = (have) => Array.from({ length: Math.max(0, readings - have) }, (_, i) => have + i + 1);
-  const tasks = cells.flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
+  const tasks = (pairsOnly ? [] : cells).flatMap((c) => toAsk(singlesOf(c.id)).map((reading) => async () => {
     const dir = path.join(runDir, 'judge', 'single', reading === 1 ? c.id : `${c.id}.reading-${reading}`);
     const r = await once(`single:${c.id}#${reading}`, () => judgeSingle(judge, { brief: c.brief.prompt, frames: graphic(c).frames, operator: graphic(c).operator, actions: c.brief.expect?.actions ?? [], dir, claude, env, run }));
     if (r) {
@@ -870,6 +873,8 @@ if (isMain) {
     const summaryFile = path.join(runDir, 'summary.json');
     const ranAs = existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')).phase ?? null : null;
     const phase = value('phase', ranAs);
+    // A short-prompt run is judged by its own runner, never with the exam judge's weekly cap.
+    if (/^S/.test(phase ?? '')) fail(`${runDir} is a short-prompt ${phase} run: judge it with scripts/short-bench.mjs --judge`);
     if (ranAs && phase !== ranAs) fail(`${runDir} is a ${ranAs} run, not ${phase}`);
     // A run still going has no summary.json yet; guessing its phase would hand a ladder run to the
     // exam's judge, whose weekly cap is kept for the exam (D8).

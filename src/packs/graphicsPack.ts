@@ -21,6 +21,7 @@ import {
 import { commitDurableWrites } from '../model/durableStore';
 import { parseDefinition } from '../model/spxDefinition';
 import {
+  addFolderFromSelection,
   addShowCue,
   graphicLayer,
   loadShows,
@@ -29,11 +30,15 @@ import {
   setShowSeedData,
   setShowSelections,
   deleteShow,
+  setGraphicColor,
   setShowGraphicLayer,
   updateShowCue,
   setGraphicSounds,
   setShowBrand,
+  setFolderMode,
+  setShowProfile,
   type Show,
+  type ShowCue,
 } from '../model/shows';
 import { loadGraphics, templateForSavedGraphic, packStampFor, type GraphicDoc } from '../model/library';
 import { applyLookToTemplate, loadLooks } from '../model/packets';
@@ -59,6 +64,8 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
+import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
+import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -74,6 +81,8 @@ export interface PackGraphic {
   template: SpxTemplate;
   /** The playout layer the graphic installs on (1–100; back = low). */
   layer?: number;
+  /** The rundown colour of every cue of it (`Show.graphicColors`, #2302). */
+  accentColor?: string;
   /** Prepared cues. The first REPLACES the auto-seeded default cue; the rest append. */
   cues: PackCue[];
   /** The community pack the graphic was installed from, carried through an export so the
@@ -127,6 +136,8 @@ export interface PackGraphicFile {
   type: TemplateType;
   /** Playout layer 1-100 (back = low). Optional: a library graphic has no layer yet. */
   layer?: number;
+  /** The rundown colour of every cue of it (`Show.graphicColors`, #2302). Optional. */
+  accentColor?: string;
   html: string;
   css: string;
   js: string;
@@ -167,6 +178,14 @@ export interface GraphicsPack {
    * an ordering only one list can carry. Mutually exclusive with per-graphic `cues`.
    */
   rundown?: RundownCue[];
+  /**
+   * Folders and pins over the rundown, by cue label and folder name (additive, format v1:
+   * model/productionHandover.ts, show-control-surfaces AC-6). Every name resolved to exactly one
+   * cue or folder when the file was read. Installed as the studio's own New folder from selection
+   * and Pin, never with `collapsed`.
+   */
+  folders?: Handover['folders'];
+  pins?: Handover['pins'];
   brand?: PackBrand;
   /**
    * The production's DATA (format v3, docs/work-specs/playout-election-package/spec.md E7.2a):
@@ -280,13 +299,18 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     }
     seenNames.add(graphicName);
     const layerNum = Number(entry.layer);
-    const layer = Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {};
+    const color = accentColor(entry.accentColor);
+    // Its playout intent: the layer it installs on and the colour of its cues.
+    const intent = {
+      ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
+      ...(color ? { accentColor: color } : {}),
+    };
     const cues = packCues(entry.cues);
 
     if (entry.recipe !== undefined) {
       const recipe = parseRecipe(entry.recipe);
       if (!recipe) return { pack: null, error: `“${graphicName}” has a recipe without a graphic type and a design.` };
-      graphics.push({ template: recipeStub(graphicName), recipe, ...layer, cues });
+      graphics.push({ template: recipeStub(graphicName), recipe, ...intent, cues });
       continue;
     }
 
@@ -305,7 +329,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         html: '', css: '', js: '', fields: [], settings: { ...DEFAULT_SETTINGS, description: graphicName },
         assets: packAssets(entry.assets), layers: [], ...(ograf ? { ograf } : {}), foreign: entry.foreign as SpxTemplate['foreign'],
       };
-      graphics.push({ template, ...layer, cues });
+      graphics.push({ template, ...intent, cues });
       continue;
     }
     const html = asString(entry.html);
@@ -347,7 +371,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(stamp ? { fromPack: stamp } : {}),
       ...(origin ? { origin } : {}),
       ...(entry.sounds ? { sounds: { ...entry.sounds as ProductionSounds, assets: (entry.sounds as ProductionSounds).assets.map(a=>{ const {storageKey:_cloud,...ref}=a; return ref; }) } } : {}),
-      ...layer,
+      ...intent,
       cues,
     });
   }
@@ -385,6 +409,12 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     }
   }
 
+  // Folders and pins name the rundown's cues: they need the top-level one, and each name must find
+  // exactly one cue or folder of the production as it will be built.
+  const problem = handoverProblem(raw, rundown, graphics.map((g) => g.template.name));
+  if (problem) return { pack: null, error: problem };
+  const handover = readHandover(raw) as Handover;
+
   let brand: PackBrand | undefined;
   if (raw.brand !== undefined) {
     brand = parseBrand(raw.brand) ?? undefined;
@@ -402,6 +432,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       graphics,
       ...(soundAssets.length ? {soundAssets} : {}),
       ...(rundown.length ? { rundown } : {}),
+      ...handover,
       ...(brand ? { brand } : {}),
     },
     error: null,
@@ -610,6 +641,8 @@ export async function installPack(
   // A pack's production data is a whole production's: its seed, live tree and candidates go into
   // a production of their own, never over one that has its own.
   if ((pack.data || pack.bindings || pack.collections) && dest?.kind === 'existing') throw new Error('This pack carries its production’s data, so it installs as a new production.');
+  // Its folders and pins are a new production's set-up; one someone already runs keeps its own.
+  if (hasHandover(pack) && dest?.kind === 'existing') throw new Error('This pack carries folders and pins, so it installs as a new production.');
   pack = await realizePack(pack);
   const failure = validatePack(pack);
   if (failure) throw new Error(failure);
@@ -663,6 +696,7 @@ export async function installPack(
   // fails takes the production back out: never one whose candidate cues landed as plain cues.
   try {
     installData(pack, show.id);
+    installHandover(pack, show.id);
   } catch (error) {
     deleteShow(show.id);
     clearLiveData(show.id);
@@ -675,6 +709,7 @@ export async function installPack(
     if (!pooled) continue;
     if (g.sounds) { const result = setGraphicSounds(show.id,pooled.id,g.sounds,JSON.stringify(pooled.soundConfig ?? null)); if(result.error) throw new Error(result.error); }
     if (g.layer !== undefined) setShowGraphicLayer(show.id, pooled.id, g.layer);
+    if (g.accentColor) setGraphicColor(show.id, pooled.id, g.accentColor);
     if (g.cues.length) {
       // Every new pool graphic arrives with one auto-seeded cue (docs/CLOUD_PLAYOUT.md §2).
       // The pack's FIRST cue takes that slot over rather than leaving a default beside it;
@@ -733,6 +768,35 @@ function installData(pack: GraphicsPack, showId: string): void {
   }
 }
 
+/** A pack's folders and pins onto its new production, after the rundown and data are written (the
+ *  data step addresses cues by position, which folders may change): each folder through the
+ *  studio's own New folder from selection, then its mode, then one profile write with the pins in
+ *  order. Throws a sentence on the first refusal. */
+function installHandover(pack: GraphicsPack, showId: string): void {
+  if (!hasHandover(pack)) return;
+  const show = loadShows().find((s) => s.id === showId);
+  const cues = show?.cues ?? [];
+  // `setShowCues` wrote the rundown, then a row per graphic it never names, in pool order.
+  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], (show?.graphics ?? []).map((g) => g.name)), pack);
+  if (typeof resolved === 'string') throw new Error(resolved);
+  const folderIds: string[] = [];
+  for (const f of resolved.folders) {
+    const made = addFolderFromSelection(showId, f.rows.map((r) => cues[r].id), f.name);
+    if (made.error || !made.folderId) throw new Error(made.error ?? `The folder “${f.name}” could not be made.`);
+    if (f.mode !== 'manual') {
+      const moded = setFolderMode(showId, made.folderId, f.mode);
+      if (moded.error) throw new Error(moded.error);
+    }
+    folderIds.push(made.folderId);
+  }
+  if (!resolved.pins.length) return;
+  const profile = resolved.pins.reduce<ShowProfile | undefined>(
+    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
+    show?.profile,
+  );
+  if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins could not be saved.');
+}
+
 /** An asset stored as a Blob has no JSON form — embed it, the way every export does. */
 async function assetAsDataUrl(asset: AssetFile): Promise<AssetFile> {
   if (typeof asset.data === 'string') return asset;
@@ -780,7 +844,102 @@ export async function packGraphicEntry(
   };
 }
 
-export async function buildPack(show: Show): Promise<Record<string, unknown>> {
+/**
+ * The production's folders and pins as the pack names them (#3635), and what had to be left out.
+ * The rule: the file never carries a name its own import refuses. A cue is named by the label it
+ * is built under (`handoverRows`, so a cue-less graphic's default row counts), and only a label no
+ * other row shares can name it. A folder travels with the cues a pack carries (a clip or control
+ * cue is no pack cue), all of them or none: it is left out when one of them has a shared label,
+ * when it plays through (a pack's folders play graphics), when they do not stand together (an
+ * import would move them), or when its name is blank, too long or already taken. A pin travels
+ * when its cue or folder does; one on a cue the pack does not carry or a gone folder goes quietly,
+ * and so does a folder with no cue the pack carries (nothing to name).
+ */
+export function packHandover(
+  show: Show,
+  cues: ReadonlyArray<{ graphic: string; label: string }>,
+  exported: readonly ShowCue[],
+): { handover: Handover; leftOut: string[] } {
+  const rows = handoverRows(cues, show.graphics.map((g) => g.name));
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(r.label, (count.get(r.label) ?? 0) + 1);
+  const labelOf = (i: number): string | null => (count.get(rows[i].label) === 1 ? rows[i].label : null);
+  const leftOut: string[] = [];
+  const live = new Map((show.folders ?? []).map((f) => [f.id, f]));
+  const folders: HandoverFolder[] = [];
+  const written = new Map<string, string>(); // folder id -> name in the file
+  const seen = new Set<string>();
+  for (const id of new Set(exported.flatMap((c) => (c.folderId && live.has(c.folderId) ? [c.folderId] : [])))) {
+    const f = live.get(id)!;
+    const name = f.name.trim();
+    const at = exported.flatMap((c, i) => (c.folderId === id ? [i] : []));
+    const labels = at.map(labelOf);
+    const why =
+      f.mode === 'through' ? 'Play through'
+      : labels.includes(null) ? 'shared cue label'
+      : at[at.length - 1] - at[0] !== at.length - 1 ? 'cues apart'
+      : !name ? 'no name'
+      : name.length > HANDOVER_LIMITS.name ? 'name too long'
+      : seen.has(name) ? 'shared folder name'
+      : folders.length >= HANDOVER_LIMITS.folders ? 'too many folders'
+      : null;
+    if (why) {
+      leftOut.push(`folder “${name || f.name}” (${why})`);
+      continue;
+    }
+    seen.add(name);
+    written.set(id, name);
+    folders.push({ name, cues: labels as string[], ...(f.mode === 'together' ? { mode: 'together' as const } : {}) });
+  }
+  const pins: HandoverPin[] = [];
+  const pinned = new Set<string>();
+  for (const p of pinnedItemsOf(show.profile)) {
+    let pin: HandoverPin | null = null;
+    if (p.kind === 'folder') {
+      // A folder left out is already named; its pin goes with it.
+      const name = written.get(p.id);
+      if (name) pin = { folder: name };
+    } else {
+      const i = exported.findIndex((c) => c.id === p.id);
+      if (i < 0) continue;
+      const label = labelOf(i);
+      if (!label) {
+        leftOut.push(`pin “${rows[i].label}” (shared cue label)`);
+        continue;
+      }
+      pin = { cue: label };
+    }
+    if (!pin) continue;
+    const key = 'cue' in pin ? `cue:${pin.cue}` : `folder:${pin.folder}`;
+    if (pinned.has(key)) continue;
+    pinned.add(key);
+    if (pins.length >= HANDOVER_LIMITS.pins) {
+      leftOut.push(`pin “${'cue' in pin ? pin.cue : pin.folder}” (too many pins)`);
+      continue;
+    }
+    pins.push(pin);
+  }
+  const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}) };
+  // The import's own check, last: should it still refuse, the file carries neither.
+  if (hasHandover(handover) && handoverProblem(handover, cues, show.graphics.map((g) => g.name))) {
+    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`)] };
+  }
+  return { handover, leftOut };
+}
+
+/** The export dialog's one line naming what the pack left out, or '' when nothing was. */
+export function packLeftOutNote(leftOut: readonly string[]): string {
+  if (!leftOut.length) return '';
+  const shown = leftOut.slice(0, 2);
+  const rest = leftOut.length - shown.length;
+  return `Left out: ${rest > 0 ? `${shown.join(', ')} and ${rest} more` : leftOut.length === 2 ? shown.join(' and ') : shown[0]}.`;
+}
+
+export async function buildPack(
+  show: Show,
+  /** Told what the pack had to leave out of the production's folders and pins (`packHandover`). */
+  onLeftOut?: (leftOut: string[]) => void,
+): Promise<Record<string, unknown>> {
   const library = loadGraphics();
   const graphics: PackGraphicFile[] = [];
   const soundAssets: NonNullable<GraphicsPack['soundAssets']> = [];
@@ -788,6 +947,8 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     // The copy (live-publishing G1); with sounds, the pack carries them itself, as before.
     const template = g.soundConfig ? g.template : templateForSavedGraphic(g, library);
     const entry = await packGraphicEntry(template, { name: g.name, layer: graphicLayer(g) });
+    const color = accentColor(show.graphicColors?.[g.id]);
+    if (color) entry.accentColor = color;
     // A graphic installed from the community shelf stays one through Export and Import.
     const stamp = packStampFor(g, library);
     if (stamp) entry.fromPack = stamp;
@@ -799,9 +960,10 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     graphics.push(entry);
   }
   const byId = new Map(show.graphics.map((g) => [g.id, g.name]));
-  const cues = (show.cues ?? []).flatMap((cue) => {
-    const graphic = byId.get(cue.sourceId);
-    if (!graphic) return []; // an orphaned cue has nothing to import into
+  // An orphaned cue has nothing to import into.
+  const exported = (show.cues ?? []).filter((cue) => byId.has(cue.sourceId));
+  const cues = exported.flatMap((cue) => {
+    const graphic = byId.get(cue.sourceId)!;
     return [
       {
         graphic,
@@ -828,6 +990,9 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     // Likewise a recipe whose graphic has gone (its cues went with it).
     ...(collections.length ? { collections } : {}),
   };
+  // Folders and pins (format v1, additive): an older build reads the file without them.
+  const { handover, leftOut } = packHandover(show, cues, exported);
+  if (leftOut.length) onLeftOut?.(leftOut);
   return {
     format: PACK_FORMAT,
     version: Object.keys(data).length || cues.some((c) => 'selection' in c) ? 3 : soundAssets.length ? 2 : 1,
@@ -836,6 +1001,7 @@ export async function buildPack(show: Show): Promise<Record<string, unknown>> {
     graphics,
     ...(soundAssets.length ? {soundAssets} : {}),
     ...(cues.length ? { cues } : {}),
+    ...handover,
     ...data,
   };
 }

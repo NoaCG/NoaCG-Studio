@@ -39,7 +39,7 @@ const DML = ['select', 'insert', 'update', 'delete'];
 const policyClaims = () => {
   const claims = [];
   const re =
-    /create\s+policy\s+"[^"]+"\s+on\s+public\.(\w+)\s+(?:as\s+(\w+)\s+)?for\s+(\w+)\s+to\s+([\w\s,]+?)\s*(?:using|with\s+check)\b/gi;
+    /create\s+policy\s+(?:"[^"]+"|\w+)\s+on\s+public\.(\w+)\s+(?:as\s+(\w+)\s+)?for\s+(\w+)\s+to\s+([\w\s,]+?)\s*(?:using|with\s+check)\b/gi;
   let m;
   while ((m = re.exec(corpus))) {
     const [, table, kind, command, roleList] = m;
@@ -55,13 +55,14 @@ const policyClaims = () => {
 };
 
 /** Every privilege any migration grants, as a Set of "role:privilege:table". A single statement may
- *  name several privileges and several tables (`grant select, insert on table public.a, public.b`). */
+ *  name several privileges and several tables (`grant select, insert on table public.a, public.b`).
+ *  A column grant (`grant insert (allowed) on ...`, 0157) counts as the privilege on its table. */
 const grantedPrivileges = () => {
   const held = new Set();
-  const re = /\bgrant\s+([\w\s,]+?)\s+on\s+(?:table\s+)?((?:public\.\w+\s*,\s*)*public\.\w+)\s+to\s+([\w\s,]+?)\s*;/gi;
+  const re = /\bgrant\s+([\w\s,()]+?)\s+on\s+(?:table\s+)?((?:public\.\w+\s*,\s*)*public\.\w+)\s+to\s+([\w\s,]+?)\s*;/gi;
   let m;
   while ((m = re.exec(corpus))) {
-    const privileges = m[1].split(',').map((p) => p.trim().toLowerCase());
+    const privileges = m[1].replace(/\([^)]*\)/g, '').split(',').map((p) => p.trim().toLowerCase());
     const tables = [...m[2].matchAll(/public\.(\w+)/g)].map((t) => t[1]);
     const roles = m[3].split(',').map((r) => r.trim().toLowerCase());
     for (const role of roles) {

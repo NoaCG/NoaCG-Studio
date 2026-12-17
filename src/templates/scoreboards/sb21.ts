@@ -1,4 +1,4 @@
-// sb21 "Volt Podiums" — the sport game-show score strip: four contestant columns in one slab,
+// sb21 "Sport Podiums" — the sport game-show score strip: four contestant columns in one slab,
 // names over point chips, the volt accent bar underneath the leader's chip family. Sibling of
 // sb01 Match Strip, stretched from two teams to four podiums. The spotlight state lifts one
 // column and dims the rest — the caster's "and CHRIS takes the lead" moment — and an empty
@@ -15,7 +15,7 @@ export const sb21: TemplateVariant = defineScoreboardVariant(
   {
     id: 'sb21',
     category: 'scoreboard',
-    name: 'Volt Podiums',
+    name: 'Sport Podiums',
     styleTag: 'sport',
     description: 'Four-contestant game-show scores: a volt slab of name-over-points columns with a movable spotlight.',
     maxLines: 9,
@@ -37,7 +37,7 @@ export const sb21: TemplateVariant = defineScoreboardVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Volt Podiums',
+    name: 'Sport Podiums',
     description:
       'The sport game-show score strip: one volt slab holding four contestant columns, each a ' +
       'name over a point chip. The machine\'s spotlight lifts a column and dims the rest; ' +
@@ -45,7 +45,7 @@ export const sb21: TemplateVariant = defineScoreboardVariant(
     uicolor: '2',
   },
   () => ({
-    html: `    <!-- Volt Podiums: [accent bar] HEADING, then four name-over-points columns. -->
+    html: `    <!-- Sport Podiums: [accent bar] HEADING, then four name-over-points columns. -->
     <div class="scoreboard-box">
       <!-- The accent bar — the design's accent AND the flag the machine could pulse. -->
       <div class="scoreboard-accent"></div>

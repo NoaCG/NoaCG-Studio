@@ -16,6 +16,7 @@ import {
   showQuestions,
   stageShowResult,
   setShowWordHidden,
+  setShowQuizRevealed,
   updateShowCueChecked,
   type SheetShowSource,
   type Show,
@@ -32,12 +33,14 @@ import {
   type AudienceRound,
   type AudienceSubmission,
   type AudienceTally,
-  type PresenterPointers,
   type ObservableAudience,
   openRoundOf,
+  isNickname,
   type RoundTarget,
   type SubmitResult,
 } from '../../audience/audienceTypes';
+import { revealedAnswers } from '../../model/leaderboard';
+import { leaderboardFollower, leaderboardGraphics, readPoints, restageLeaderboards, stageLeaderboard } from '../../control/leaderboardStaging';
 import {
   mountJoinSurface,
   type JoinSurfaceClient,
@@ -67,17 +70,20 @@ import {
   duplicateQuestion,
   editQuestion,
   isKnownType,
+  isVoteType,
   makeQuestion,
   moveQuestion,
   questionLocked,
   removeQuestion,
   toLive,
+  voteOptions,
+  type RatingSpec,
   type QuestionType,
   type ShowQuestion,
 } from '../../model/questions';
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
-import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
+import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign, type VoteFit } from '../../control/audiencePickers';
 import { joinCardOf, joinCuesWithName, joinQuestionField } from '../../model/joinCues';
 import {
   chatIntakeFor,
@@ -104,6 +110,7 @@ import {
   resultDestinationOf,
   roundsToFinalise,
   stageResults,
+  voteKind,
   type ResultOutcome,
 } from '../../control/resultStaging';
 import LibMenu from './LibMenu';
@@ -198,6 +205,14 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
 
 /** A result cue's name in the rundown (tests and older cues know it by its prefix). */
 const resultLabel = (question: string) => `Vote — ${question.slice(0, 32)}`;
+
+/** What a question's results are (D6): a quiz's by its type, a rating's from the options it goes
+ *  live with (the same test the write, the follow, phones and chat make on the round), and how many
+ *  options a board needs rows for. */
+const voteFitOf = (q: ShowQuestion): VoteFit => {
+  const options = voteOptions(q);
+  return { kind: voteKind(q.type, options), options: options.length };
+};
 /** A word cloud cue's name in the rundown. */
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
 /** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
@@ -263,6 +278,7 @@ const PICKER_WORDS: Record<PickerKind, { here: string; empty: string; builtIn: s
   words: { here: 'Word cloud on:', empty: 'No graphic here can show words.', builtIn: 'Add a word cloud:', prefix: 'word', builtInTestid: 'word-choose-board' },
   join: { here: 'Join card on:', empty: 'No Join card here yet.', builtIn: 'Add a Join card:', prefix: 'join', builtInTestid: 'join-choose-board' },
   wall: { here: 'Answer wall on:', empty: 'No answer wall here yet.', builtIn: 'Add an answer wall:', prefix: 'wall', builtInTestid: 'wall-choose-board' },
+  leaderboard: { here: 'Leaderboard on:', empty: 'No leaderboard here yet.', builtIn: 'Add a leaderboard:', prefix: 'leaderboard', builtInTestid: 'leaderboard-choose-board' },
 };
 const GROUP_ORDER: PickerGroup[] = ['production', 'saved', 'built-in'];
 
@@ -387,7 +403,8 @@ export function CueMessageFill({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const refusal = destinationRefusal(show, graphicId);
-  const unused = rows.filter((r) => !r.usedAt && r.status !== 'rejected');
+  // A nickname airs only on the quiz leaderboard, never as a message (AC-8).
+  const unused = rows.filter((r) => !r.usedAt && r.status !== 'rejected' && !isNickname(r));
 
   const fill = async (row: AudienceSubmission | null) => {
     if (busy) return;
@@ -993,17 +1010,6 @@ export default function ProductionAudienceWorkspace({
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewHost = useRef<HTMLDivElement | null>(null);
   const preview = useRef<JoinSurfaceHandle | null>(null);
-  /** What the presenter's own page is showing (`/join?pv=<slug>`), by submission id. */
-  const [presenter, setPresenter] = useState<PresenterPointers>({ current: null, next: null });
-  /** The same pointers, readable SYNCHRONOUSLY. Two presses in one tick - queue a question as
-   *  Next, then immediately move Now onto another - both composed off the rendered value and
-   *  the second overwrote the first, blanking a slot a presenter was already reading. Same
-   *  hazard, same answer, as GraphicControlPage's read-fresh `patch`. */
-  const presenterRef = useRef<PresenterPointers>({ current: null, next: null });
-  const applyPresenter = (next: PresenterPointers) => {
-    presenterRef.current = next;
-    setPresenter(next);
-  };
 
   // ── QUESTIONS (interaction spec, "Question lifecycle") ─────────────────────────────────────
   // The list is the production's (Show.questions); each question's one result is a round with the
@@ -1047,8 +1053,6 @@ export default function ProductionAudienceWorkspace({
    * never happens. A control that does nothing is worse than a control that is not there, so the
    * row is only offered where the production has somewhere to send it.
    */
-  /** Where results go, once chosen (Show.resultTarget, S5), and what could take them. */
-  const resultTarget = rememberedResultTarget(show);
   const canRunLiveFigures = useMemo(
     () => show.graphics.some((g) => pollFieldMap(g.template.fields ?? [])?.live),
     [show.graphics],
@@ -1095,6 +1099,7 @@ export default function ProductionAudienceWorkspace({
       },
       submit: refuse,
       vote: refuse,
+      nickname: refuse,
     };
   }, [backend, live, show.joinSlug]);
 
@@ -1201,15 +1206,6 @@ export default function ProductionAudienceWorkspace({
       preview.current?.refresh();
     };
     refresh();
-    // The pointers belong to the PRODUCTION, so an operator who queued a question, went to
-    // Playout and came back must not find both slots empty while a presenter's tablet is still
-    // showing them.
-    void backend.getState().then(
-      (state) => {
-        if (alive) applyPresenter(state.presenter);
-      },
-      () => {},
-    );
     const off = backend.onChange(refresh);
     return () => {
       alive = false;
@@ -1257,6 +1253,10 @@ export default function ProductionAudienceWorkspace({
   }, [questions, roundOf, rows, tallies, wordTallies]);
   const liveQuestion = liveRound?.questionId ? questions.find((q) => q.id === liveRound.questionId) ?? null : null;
   const selected = questions.find((q) => q.id === selectedId) ?? null;
+  /** What the selected question's results are (D6), and where they go once chosen
+   *  (Show.resultTarget, ratingTarget or quizTarget, S5). */
+  const selectedFit = useMemo<VoteFit>(() => (selected ? voteFitOf(selected) : { kind: 'choice' }), [selected]);
+  const resultTarget = rememberedResultTarget(show, selectedFit.kind, selectedFit.options);
   const selectedRound = selected ? roundOf.get(selected.id) : undefined;
   /** The selected vote's earlier counts, newest first (0127). */
   const earlierCounts = useMemo(
@@ -1274,17 +1274,17 @@ export default function ProductionAudienceWorkspace({
     return !failure;
   };
 
-  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean) => {
+  const saveComposer = (type: QuestionType, text: string, options: string[], allowChange: boolean, rating: RatingSpec, correct?: number) => {
     const editing = composer?.editing ?? null;
     if (editing) {
       const state = rowStates[editing.id];
       void editList((list) => {
-        const done = editQuestion(list, editing.id, { text, options, allowChange }, state?.locked ?? false);
+        const done = editQuestion(list, editing.id, { text, options, allowChange, rating, correct }, state?.locked ?? false);
         return 'error' in done ? done.error : done.list;
       }, 'The question was not saved').then((ok) => ok && setComposer(null));
       return;
     }
-    const made = makeQuestion(uuid(), type, text, options, allowChange);
+    const made = makeQuestion(uuid(), type, text, options, allowChange, rating, correct);
     if ('error' in made) {
       setNote(made.error);
       return;
@@ -1366,10 +1366,10 @@ export default function ProductionAudienceWorkspace({
     setRunChoice(null);
     try {
       const before = await backend.rounds().catch(() => null);
-      const was = q.type === 'choice' ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
+      const was = isVoteType(q.type) ? before?.find((r) => r.questionId === q.id && r.closedAt) : undefined;
       const tally = was ? await backend.tally(was.id).catch(() => null) : null;
       // Whether to ask is never guessed: a vote whose count cannot be read now does not go live.
-      if (!run && q.type === 'choice' && (!before || (was && !tally))) {
+      if (!run && isVoteType(q.type) && (!before || (was && !tally))) {
         setNote('The question did not go live: its count could not be read. Try again.');
         return;
       }
@@ -1379,14 +1379,27 @@ export default function ProductionAudienceWorkspace({
         setRunChoice({ id: q.id, votes: counted });
         return;
       }
+      // A quiz's reveal is of a closed count: taken back, on every cue too, BEFORE phones vote again,
+      // so no cue taken during the new run can carry the answer (AC-3). Refused, it does not go live.
+      const unrevealed = await takeBackReveal(q);
+      if (unrevealed) {
+        setNote(`The question did not go live: ${unrevealed}`);
+        return;
+      }
+      // A quiz night: phones may now give a nickname for the leaderboard (AC-8). Not asked, the
+      // quiz still goes live; the phones just offer no nickname yet.
+      const named = q.type === 'quiz' && backend.askNicknames ? await backend.askNicknames().then(() => true, () => false) : true;
       const opened = await backend.goLive(toLive({ ...q, type: q.type }), { newCount: run === 'new' });
+      // A Reveal another tab finished after the take-back above reopens with this count: taken back
+      // again now it is open, so no reveal outlives a Go live.
+      await takeBackReveal(q);
       chatIntakeFor(show.id).liveChanged(); // chat sorts its next line against this question
       setSelectedId(q.id);
       const swept = await finaliseClosed(before, await backend.rounds().catch(() => null), opened.id);
       const votes = `${counted} ${counted === 1 ? 'vote' : 'votes'}`;
       const how =
         counted === 0 ? '' : opened.id === was?.id ? ` Its earlier ${votes} still count.` : ` A new count starts from zero; the earlier ${votes} are kept under Earlier counts.`;
-      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)} Nothing is on air.`);
+      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'} Nothing is on air.`);
     } catch (err) {
       const message = (err as Error).message;
       // R8: another tab changed the words of a question that already has answers.
@@ -1428,6 +1441,115 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
+  /** Take a quiz's reveal back on the record as stored, which empties its answer from every cue
+   *  carrying it in the same write (model/quizCues.ts). Null when done or nothing to do. */
+  const takeBackReveal = async (q: ShowQuestion): Promise<string | null> => {
+    if (q.type !== 'quiz') return null;
+    const stored = showQuestions(loadShows().find((x) => x.id === show.id) ?? show).find((x) => x.id === q.id);
+    if (!stored?.revealed) return null;
+    const { shows, error } = setShowQuizRevealed(show.id, q.id, null);
+    setShows(shows);
+    const failure = error ?? (await commitDurableWrites());
+    // Its points leave every leaderboard cue too (AC-8). A leaderboard that could not follow says so
+    // on its own; the take-back itself landed.
+    if (!failure) followAndSay();
+    return failure;
+  };
+
+  const leaderboardDeps = { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows };
+
+  /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
+   *  unreadable reading is null. */
+  // A server whose 0159 has not applied yet reads as no rows with a note (readPoints).
+  const quizScores = (stored: Show) => readPoints(() => backend.quizPoints(revealedAnswers(stored.questions)));
+
+  /** Every leaderboard cue rewritten from the points now; never adds one. Unreadable, the cues are
+   *  emptied rather than left holding a nickname that may have been rejected. The note, or null. */
+  const followLeaderboardsNow = async (): Promise<string | null> => {
+    const stored = loadShows().find((x) => x.id === show.id) ?? show;
+    if (leaderboardGraphics(stored).length === 0) return null;
+    const read = await quizScores(stored);
+    const failure = await restageLeaderboards(stored, read?.scores ?? [], leaderboardDeps);
+    return failure ?? (read ? read.note : 'The points could not be read, so the leaderboard cue was emptied. Add the leaderboard again once they are readable.');
+  };
+  // One follow at a time, each reading the points when its turn comes, so an older reading never
+  // writes a rejected nickname back over a newer one (leaderboardFollower).
+  const followNow = useRef(followLeaderboardsNow);
+  followNow.current = followLeaderboardsNow;
+  const follower = useRef(leaderboardFollower(() => followNow.current()));
+  const followLeaderboards = () => follower.current();
+
+  /** The same, in the background: its note shows only when it has something to say. */
+  const followAndSay = () => void followLeaderboards().then((said) => said && setNote(said));
+
+  /** "Add leaderboard to rundown" (AC-8): the approved nicknames by points onto the picked graphic's
+   *  one leaderboard cue. Before the first reveal it has no rows. Nothing airs. */
+  const [choosingBoard, setChoosingBoard] = useState(false);
+  const addLeaderboard = async (on: PickOn) => {
+    if (!takeTurn()) return;
+    try {
+      // On the follows' queue: a nickname change while this add reads and stages is followed after
+      // it, from a fresh reading, so the add never writes back a name rejected meanwhile.
+      const said = await follower.current(async () => {
+        // Read first: a catalog board brought in with nothing to write would leave its sample players.
+        const read = await quizScores(loadShows().find((x) => x.id === show.id) ?? show);
+        if (!read) return 'The points could not be read, so nothing was written. Try again.';
+        const made = await bringIn(show, on);
+        if (made?.shows) setShows(made.shows);
+        if (made && (made.error || !made.graphicId)) return `The leaderboard was not added: ${made.error}`;
+        const graphicId = made?.graphicId ?? on.graphicId;
+        if (!graphicId) return null;
+        const result = await stageLeaderboard(show.id, { graphicId, scores: read.scores, label: 'Quiz leaderboard', add: true, adopt: made?.cueId ?? null }, leaderboardDeps);
+        if (result.ok) setChoosingBoard(false);
+        return result.ok && read.note ? `${result.message} ${read.note}` : result.message;
+      });
+      if (said) setNote(said);
+    } finally {
+      endTurn();
+    }
+  };
+
+  /**
+   * REVEAL (audience-question-types AC-3): the quiz's closed count is marked revealed, then its
+   * result is staged as "Add results to rundown" stages it, now with the correct option and its
+   * "% right". Only the cue changes: air changes on the operator's Update or Continue. The count is
+   * read again after the write; opened meanwhile (another tab's Go live), the reveal is taken back.
+   */
+  const reveal = async (q: ShowQuestion) => {
+    if (q.type !== 'quiz' || !takeTurn()) return;
+    let revealed: boolean;
+    try {
+      const latest = await latestRoundOf(q);
+      const round = latest?.round;
+      if (!round?.closedAt) {
+        setNote(latest ? 'Stop the question first: the answer is revealed on a closed count.' : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      const { shows, error } = setShowQuizRevealed(show.id, q.id, round.id);
+      setShows(shows);
+      const failure = error ?? (await commitDurableWrites());
+      if (failure) {
+        setNote(`The answer was not revealed: ${failure}`);
+        return;
+      }
+      const again = await latestRoundOf(q);
+      // The same count, still closed and not cleared meanwhile (a Clear moves its revision).
+      if (!again || again.round?.id !== round.id || !again.round.closedAt || again.round.revision !== round.revision) {
+        await takeBackReveal(q);
+        setNote(again ? `“${q.text}” went live meanwhile, so the answer was not revealed.` : 'The count could not be read, so nothing was revealed. Try again.');
+        return;
+      }
+      revealed = true;
+    } finally {
+      endTurn();
+    }
+    if (revealed) {
+      await addResults(q);
+      const said = await followLeaderboards();
+      if (said) setNote(said);
+    }
+  };
+
   const duplicate = (q: ShowQuestion) => {
     const id = uuid();
     void editList((list) => duplicateQuestion(list, q.id, id), 'The copy was not added').then((ok) => {
@@ -1450,11 +1572,13 @@ export default function ProductionAudienceWorkspace({
       clearing.current.add(q.id);
       const cleared = await backend.clearResults(q.id).finally(() => clearing.current.delete(q.id));
       if (cleared) clearFollowed.current.set(cleared.id, cleared.revision);
+      // Its votes are gone, so a quiz's reveal of them is too (AC-3).
+      const unrevealed = await takeBackReveal(q);
       // Its answers are gone, so the lower third and the wall hold none of them either.
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
       const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
-      setNote(emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
+      setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
     } finally {
@@ -1494,6 +1618,8 @@ export default function ProductionAudienceWorkspace({
       if (!after || after.some((r) => r.id === open.id && !r.closedAt)) return;
     }
     if (await editList((list) => removeQuestion(list, q.id), 'The question was not deleted')) {
+      // A deleted quiz's points leave every leaderboard cue (AC-8).
+      if (q.type === 'quiz' && q.revealed) followAndSay();
       if (selectedId === q.id) setSelectedId(null);
       if (questionFilter === `q:${q.id}`) setQuestionFilter(roundOf.get(q.id) ? 'earlier' : 'all');
     }
@@ -1865,28 +1991,6 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
-  /**
-   * Point the presenter at a submission, or clear that slot by pressing the same one again.
-   *
-   * The pointers are IDS, so what the presenter reads follows every later edit to the broadcast
-   * version - a copy taken now would go stale in their hand while the operator was still tidying
-   * the wording. Both slots always travel together because 0035 replaces the whole `presenter`
-   * object on write; sending one key would silently blank the other.
-   *
-   * This reaches no rundown and no command log. A presenter holding a question is not the same
-   * event as that question going on air, and the two must stay separable - a producer routinely
-   * queues three questions the show never gets to.
-   */
-  const pointPresenter = (slot: 'current' | 'next', id: string) => {
-    const prev = presenterRef.current;
-    const next: PresenterPointers = { ...prev, [slot]: prev[slot] === id ? null : id };
-    applyPresenter(next);
-    backend.setState({ presenter: next }).catch((err: Error) => {
-      applyPresenter(prev); // springs back rather than lying about what a live tablet shows
-      setNote(`Could not update the presenter view: ${err.message}`);
-    });
-  };
-
   /** The operator's Add results press puts the production's join link into a result cue whose
    *  graphic has a Join link field (a vote board with a QR layer, #3422), read for the join name as
    *  stored when the write runs. Where this page offers no link (unpublished, or a build with no
@@ -1947,7 +2051,10 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, resultDestinationOf(show, q.id)?.graphicId);
+      } else {
+        const fit = voteFitOf(q);
+        adopt = storedSeededCue(show, resultDestinationOf(show, q.id, fit.kind, fit.options)?.graphicId);
+      }
       const round = asked.round;
       // A question this page has seen asked that the provider now reports never asked is a read
       // that came back empty, not a question to prepare at zero.
@@ -2024,7 +2131,7 @@ export default function ProductionAudienceWorkspace({
       setNote(now ? `“${q.text}” went live meanwhile, so nothing was written. Press Add results to rundown again.` : 'The counts could not be read, so nothing was written. Try again.');
       return;
     }
-    const options = q.options ?? [];
+    const options = voteOptions(q);
     const result = await stageResults(
       show,
       {
@@ -2169,7 +2276,8 @@ export default function ProductionAudienceWorkspace({
 
   const byQuestion = useMemo(() => {
     if (questionFilter === 'all') return rows;
-    if (questionFilter === 'none') return rows.filter((r) => !r.roundId);
+    if (questionFilter === 'none') return rows.filter((r) => !r.roundId && !isNickname(r));
+    if (questionFilter === 'nicknames') return rows.filter(isNickname);
     if (questionFilter === 'earlier') return rows.filter((r) => r.roundId && earlierRounds.has(r.roundId));
     const round = roundOf.get(questionFilter.slice(2));
     return round ? rows.filter((r) => r.roundId === round.id) : [];
@@ -2298,7 +2406,31 @@ export default function ProductionAudienceWorkspace({
    *  to choose), or Change. */
   const [choosingJoin, setChoosingJoin] = useState(false);
   const joinItems = useMemo(() => pickerItems(show, library, 'join'), [show, library]);
-  const resultItems = useMemo(() => pickerItems(show, library, 'results'), [show, library]);
+  const resultItems = useMemo(() => pickerItems(show, library, 'results', selectedFit), [show, library, selectedFit]);
+  const boardItems = useMemo(() => pickerItems(show, library, 'leaderboard'), [show, library]);
+
+  // A nickname approved, rejected, edited or made anonymous (here, in another tab or by another
+  // operator), and the first reading after Interaction opens: every leaderboard cue follows, so a
+  // nickname that is not approved never stays takeable (AC-8).
+  const nicknameKey = useMemo(
+    () => JSON.stringify(rows.filter(isNickname).map((r) => [r.id, r.status, r.anonymize, r.broadcastBody])),
+    [rows],
+  );
+  const lastNicknames = useRef<string | null>(null);
+  useEffect(() => {
+    // Until the list has been read, `rows` is the empty start, not a reading.
+    if (!readRows.current) return;
+    const before = lastNicknames.current;
+    lastNicknames.current = nicknameKey;
+    // The first reading follows too: a phone may have renamed itself while Interaction was closed.
+    if (before === nicknameKey) return;
+    followAndSay();
+    // followLeaderboards reads the production as stored when it runs. `rows` is here so the first
+    // reading runs even when its key equals the empty start's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nicknameKey, rows]);
+  /** Where the selected question's Add results press would write, as the button names it. */
+  const selectedDestination = selected ? resultDestinationOf(show, selected.id, selectedFit.kind, selectedFit.options) : null;
   const joinCard = joinCardOf(show);
   const joinCardName = typeof joinCard === 'string' && joinCard !== 'choose' ? show.graphics.find((g) => g.id === joinCard)?.name ?? null : null;
   /** A Join card with a Question field shows the selected question beside its code (#3422), so the
@@ -2486,7 +2618,7 @@ export default function ProductionAudienceWorkspace({
               <div className="pd-aud-round-head">
                 <h3 data-testid="question-selected-text">{selected.text}</h3>
                 <span className="hint">
-                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'word' ? 'Word' : 'Open'}
+                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'quiz' ? 'Quiz' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
                   {rowStates[selected.id]?.live ? ' · live on phones' : ''}
                 </span>
               </div>
@@ -2505,10 +2637,10 @@ export default function ProductionAudienceWorkspace({
                   Its words stay as they were asked while it is live or has answers. Duplicate it to change them.
                 </p>
               )}
-              {selected.type === 'choice' && (
+              {isVoteType(selected.type) && (
                 <>
                   <ul className="pd-aud-tally" data-testid="audience-tally">
-                    {(selectedRound?.options ?? selected.options ?? []).map((option, i) => {
+                    {(selectedRound?.options ?? voteOptions(selected)).map((option, i) => {
                       const count = selectedTally?.counts[i] ?? 0;
                       const share = selectedTally && selectedTally.total > 0 ? Math.round((count / selectedTally.total) * 100) : 0;
                       return (
@@ -2517,6 +2649,12 @@ export default function ProductionAudienceWorkspace({
                               column, and an operator still has to be able to tell which is which. */}
                           <span className="pd-aud-tally-label" title={option}>
                             {option}
+                            {/* A quiz's answer, for the operator only: it never goes live (AC-3). */}
+                            {selected.type === 'quiz' && selected.correct === i && (
+                              <span className="pd-aud-correct" data-testid="audience-tally-correct" aria-label="correct">
+                                {'\u00a0✓'}
+                              </span>
+                            )}
                           </span>
                           {/* The bar is a picture of the same number beside it, never instead of it. */}
                           <span className="pd-aud-tally-bar" aria-hidden="true">
@@ -2547,16 +2685,32 @@ export default function ProductionAudienceWorkspace({
                       onClick={() => void addResults(selected)}
                       data-testid="audience-round-stage"
                     >
-                      {resultDestinationOf(show, selected.id) ? `Add results to rundown on ${resultDestinationOf(show, selected.id)!.name}` : 'Add results to rundown'}
-                      {noScoresOn(show, resultDestinationOf(show, selected.id)) && (
+                      {selectedDestination ? `Add results to rundown on ${selectedDestination.name}` : 'Add results to rundown'}
+                      {noScoresOn(show, selectedDestination) && (
                         <span className="pd-aud-noscores" data-testid="result-no-scores">
                           No scores
                         </span>
                       )}
                     </button>
-                    {(resultTarget || resultDestinationOf(show, selected.id)) && (
+                    {(resultTarget || selectedDestination) && (
                       <button disabled={busy} onClick={() => changeResultTarget(selected.id)} data-testid="result-target-change">
                         Change
+                      </button>
+                    )}
+                    {/* A quiz's answer goes to its result cue only by this press, on a closed count. */}
+                    {selected.type === 'quiz' && selectedRound?.closedAt && (
+                      <button
+                        disabled={busy || selected.revealed === selectedRound.id}
+                        onClick={() => void reveal(selected)}
+                        data-testid="audience-quiz-reveal"
+                      >
+                        {selected.revealed === selectedRound.id ? 'Answer revealed' : 'Reveal answer'}
+                      </button>
+                    )}
+                    {/* The quiz night's running score: approved nicknames by points (AC-8). */}
+                    {selected.type === 'quiz' && (
+                      <button disabled={busy} onClick={() => setChoosingBoard((v) => !v)} data-testid="audience-leaderboard-stage">
+                        Add leaderboard to rundown
                       </button>
                     )}
                     {/* Rehearsal votes, only where simulating means anything. */}
@@ -2607,6 +2761,9 @@ export default function ProductionAudienceWorkspace({
                         })}
                       </ul>
                     </div>
+                  )}
+                  {choosingBoard && selected.type === 'quiz' && (
+                    <DesignPicker kind="leaderboard" items={boardItems} busy={busy} onPick={(on) => void addLeaderboard(on)} onCancel={() => setChoosingBoard(false)} />
                   )}
                   {choosingResult === selected.id && (
                     <DesignPicker
@@ -2952,6 +3109,7 @@ export default function ProductionAudienceWorkspace({
         <select value={questionFilter} onChange={(e) => setQuestionFilter(e.target.value)} aria-label="Messages of" data-testid="message-question-filter">
           <option value="all">All questions</option>
           <option value="none">No question</option>
+          {(rows.some(isNickname) || questionFilter === 'nicknames') && <option value="nicknames">Nicknames</option>}
           {questions
             .filter((q) => q.type === 'open')
             .map((q) => (
@@ -2979,6 +3137,11 @@ export default function ProductionAudienceWorkspace({
             {label} ({counts[id]})
           </button>
         ))}
+        {questionFilter === 'nicknames' && counts.inbox > 0 && (
+          <button disabled={busy} onClick={() => void approveAnswers(byQuestion.filter((r) => r.status === 'new').map((r) => r.id))} data-testid="audience-approve-nicknames">
+            ✓ Approve all {counts.inbox}
+          </button>
+        )}
       </div>
 
       {shown.length === 0 ? (
@@ -2997,7 +3160,7 @@ export default function ProductionAudienceWorkspace({
             return (
               <li key={row.id} className={`pd-aud-row${row.usedAt ? ' used' : ''}`} data-testid={`audience-row-${row.id}`}>
                 <div className="pd-aud-main">
-                  <span className="pd-aud-author">{air.author}</span>
+                  {!isNickname(row) && <span className="pd-aud-author">{air.author}</span>}
                   <span className="pd-aud-body">{air.body}</span>
                   {row.usedAt && <span className="pd-aud-used" data-testid="audience-used">in a cue</span>}
                   {row.withdrawnAt && <span className="pd-aud-used" data-testid="audience-withdrawn">no longer in the Sheet</span>}
@@ -3056,8 +3219,8 @@ export default function ProductionAudienceWorkspace({
                   <button onClick={() => void answerChanged(row.id, { status: 'rejected' })} data-testid="audience-reject">
                     ✕ Reject
                   </button>
-                  {/* The rest, one press away, each saying what it does. Pointing the presenter at a
-                      message airs nothing; each pointer is a toggle, so the same press clears it. */}
+                  {/* The rest, one press away, each saying what it does. A message reaches the host
+                      page by being taken, so there is no second way to send it there. */}
                   <span className="lib-menu-host">
                     <button
                       aria-haspopup="menu"
@@ -3080,23 +3243,7 @@ export default function ProductionAudienceWorkspace({
                       >
                         {row.shortlisted ? '★ Off the shortlist' : '★ Shortlist, keep back for later'}
                       </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.current === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('current', row.id); }}
-                        data-testid="audience-presenter-now"
-                      >
-                        {presenter.current === row.id ? '🎤 Clear Now, for the presenter view' : '🎤 Now, for the presenter view'}
-                      </button>
-                      <button
-                        role="menuitem"
-                        className={presenter.next === row.id ? 'active' : ''}
-                        onClick={() => { setMenuFor(null); pointPresenter('next', row.id); }}
-                        data-testid="audience-presenter-next"
-                      >
-                        {presenter.next === row.id ? '⇢ Clear Next, for the presenter view' : '⇢ Next, for the presenter view'}
-                      </button>
-                      {row.usedAt && target && (
+                      {row.usedAt && target && !isNickname(row) && (
                         <button
                           role="menuitem"
                           onClick={() => { setMenuFor(null); void prepare(row, { again: true }); }}
@@ -3108,14 +3255,21 @@ export default function ProductionAudienceWorkspace({
                     </LibMenu>
                   </span>
                   <div className="spacer" />
-                  <button
-                    className="primary"
-                    disabled={!!preparing || !!row.usedAt}
-                    onClick={() => void prepare(row)}
-                    data-testid="audience-prepare"
-                  >
-                    {target ? `Prepare cue on ${target.name}` : 'Prepare cue…'}
-                  </button>
+                  {/* A nickname airs only on the quiz leaderboard, never as a message (AC-8). */}
+                  {isNickname(row) ? (
+                    <button className="primary" disabled={row.status === 'approved'} onClick={() => patch(row.id, { status: 'approved' })} data-testid="audience-approve-nickname">
+                      {row.status === 'approved' ? 'Approved' : '✓ Approve'}
+                    </button>
+                  ) : (
+                    <button
+                      className="primary"
+                      disabled={!!preparing || !!row.usedAt}
+                      onClick={() => void prepare(row)}
+                      data-testid="audience-prepare"
+                    >
+                      {target ? `Prepare cue on ${target.name}` : 'Prepare cue…'}
+                    </button>
+                  )}
                 </div>
                 {choosing === row.id && destinationChoice(row)}
               </li>

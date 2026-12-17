@@ -1,5 +1,5 @@
-// lt56 "Frost Call" — the GLASS call-to-action strap, sibling of lt08 "Frosted Card" /
-// lt16 "Frost Handle". One frosted pill holding an outlined action chip, the target it points
+// lt56 "Glass Call" — the GLASS call-to-action strap, sibling of lt08 "Frosted Card" /
+// lt16 "Glass Handle". One frosted pill holding an outlined action chip, the target it points
 // at, and a small drawn arrow that says "go here". The reason line sits beneath the pill,
 // outside the glass, so the ask itself stays a single clean object.
 //
@@ -14,7 +14,7 @@ export const lt56: TemplateVariant = defineVariant(
   {
     id: 'lt56',
     category: 'lower-third',
-    name: 'Frost Call',
+    name: 'Glass Call',
     styleTag: 'glass',
     description: 'A frosted call-to-action pill: an outlined action chip, the target, and a reason line.',
     maxLines: 3,
@@ -30,7 +30,7 @@ export const lt56: TemplateVariant = defineVariant(
     defaultZone: 'bottom-center',
   },
   {
-    name: 'Frost Call',
+    name: 'Glass Call',
     description:
       'A translucent blurred pill carrying the call to action: an outlined chip with the ' +
       'imperative ("Donate", "Follow", "Register"), the target address beside it, and a small ' +
@@ -39,7 +39,7 @@ export const lt56: TemplateVariant = defineVariant(
     uicolor: '5',
   },
   (o) => ({
-    html: `    <!-- Frost Call: [frosted pill: action chip + target + arrow] over the reason line. -->
+    html: `    <!-- Glass Call: [frosted pill: action chip + target + arrow] over the reason line. -->
     <div class="lower-third-box">
       <div class="lower-third-ask">
 ${maskLines([

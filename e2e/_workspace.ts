@@ -24,7 +24,7 @@ import { expect, type Page } from '@playwright/test';
  * Waits for the page event and the click TOGETHER: the popup exists the moment the click is
  * dispatched, so awaiting the click first can miss it.
  */
-export async function openWorkspace(page: Page, tab: 'data' | 'audience'): Promise<Page> {
+export async function openWorkspace(page: Page, tab: 'data' | 'audience' | 'host'): Promise<Page> {
   await expect(page.getByTestId('production-setup')).toBeVisible();
   const switcher = page.getByTestId(`tab-${tab}`);
   let door = switcher;

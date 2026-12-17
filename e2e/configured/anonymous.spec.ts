@@ -126,7 +126,7 @@ test.describe('anonymous visitor (open editor)', () => {
     await expect(page.locator('.auth-submit')).toHaveText('Sign in');
     await page.locator('.auth-card .gallery-close').click();
 
-    // The IMPORT half stays outside the gate — its "Open as code (no AI)" door only appears
+    // The IMPORT half stays outside the gate — its "Use it unchanged (no AI)" door only appears
     // once a file is dropped, so what is assertable here is that the drop zone is still live.
     await expect(page.locator('.wz-drop')).toBeVisible();
   });

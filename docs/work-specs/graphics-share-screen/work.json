@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "8e4fd92a0712bbffe465c58e5a98922b7dae4ddd63b28a8fd3fd81420195a866",
+  "authority": {
+    "status": "draft",
+    "source": "Owner decision 2026-12-14 on #3604 item 4 and #3438: screen sharing gets its own spec, the default stays as today, PREVIEW behind the cue with an overlap warning comes first, stack or replace per zone later. Draft for approval in #3626; nothing here is authorized to build."
+  },
+  "review": null
+}

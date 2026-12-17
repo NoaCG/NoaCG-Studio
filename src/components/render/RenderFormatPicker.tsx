@@ -32,7 +32,7 @@ export default function RenderFormatPicker({ format, onChange }: Props) {
             onClick={(e) => {
               if (isLocked) {
                 e.preventDefault();
-                openSignIn(`Sign in to export ${fi.label}.`);
+                openSignIn(`Sign in to render ${fi.label} in the cloud.`);
               }
             }}
           >

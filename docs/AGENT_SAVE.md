@@ -417,6 +417,17 @@ record, receipt and claim in place; nothing user-made is removed.
 
 The other codes are the save door's (§3).
 
+**A brief (#3436, migration 0158).** The body may carry `brief`: what the user asked the agent for,
+shortened to one line of at most 2000 characters. It is not part of the payload hash, so a resend
+means the same with or without it. It is kept as one `agent_review_items` row for the operation
+only when this call made the delivery (never on a replay) and the account's "Allow NoaCG to use my
+data to improve NoaCG" (0157) is on. The database drops it otherwise, and recording "off" deletes
+the account's items. The answer then carries `brief: "kept" | "not kept"`. Keeping it is best
+effort after the delivery committed: a failure there never fails the save. `noacg whoami` reports
+the setting as `improve` (from `GET /api/me/agent-keys`), and the skill sends
+`--brief-file <file>` only when it is true. Neither the single save door nor a new version
+(§12) takes a brief.
+
 ## 11. A production in the same delivery
 
 `noacg save ./a ./b ./c --production "Evening news" [--rundown cues.json] [--layer 20,21,22]`
@@ -425,7 +436,7 @@ set, ready to open, with no Install step. Without `--production` the delivery is
 makes no production, whatever the key may do.
 
 ```
- -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }] } }
+ -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }], folders?, pins? } }
     201 { ..., production: { id, name, url: <origin>/app#/production/<id> }, receipt }
     receipt.destination 'production'; resources: the graphics, then { kind: 'production', state: 'saved' }; link: the production
 ```
@@ -435,6 +446,14 @@ pool entry per graphic, a copy of its template linked by `graphicId`, on the lay
 names or the next free one from 20; the rundown in the order sent, each row's values over the
 graphic's field defaults, then a default row for any graphic the rundown never names. It is a new
 personal production of the key's account, unpublished: no slug, nothing on air.
+
+**Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
+`{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,
+by cue label and folder name, as a pack does (docs/GRAPHICS_PACKS.md). The door resolves every name
+before it writes anything and refuses one that matches nothing or more than one, naming it and
+every match; the record then has the folders (never collapsed), each cue's `folderId` and a
+profile holding the pins. They come with a new production only: an add to an existing one that
+carries them is refused, and the request hashes as before when they are absent.
 
 **The steps to air.** A production that is all there comes back with `nextSteps`
 (`cli/src/commands/onAir.ts`): open the link, Publish, add the output for the player (for CasparCG, ending with Load on CasparCG, since only a

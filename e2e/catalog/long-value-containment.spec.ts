@@ -16,7 +16,7 @@ import { ONLY_CATEGORIES, ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '.
 // The lesson it paid for is the one this file encodes.
 //
 // The second is why the file is still here with that design gone: the same sweep caught lt63
-// "Broadsheet Band" putting its dateline 5.5px past the safe edge, through a mechanism nothing
+// "Print Band" putting its dateline 5.5px past the safe edge, through a mechanism nothing
 // about turned type - a tracked label's layout box carries a letter-space after its final glyph.
 // One long value found two unrelated faults in two designs, which is the argument for the gate
 // rather than for either fix.
@@ -286,6 +286,6 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 
   // Unscoped, the design this was written for has to be among the checked, or a rename of the
   // marker would turn the gate vacuous while it still read green.
-  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52', 'es02', 'es03']));
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52', 'es02', 'es03', 'sb22', 'sb23']));
   expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });

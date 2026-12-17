@@ -29,6 +29,10 @@
 // here because they are things a visitor does ABOUT THEMSELVES, and because this catch-all is
 // where they cost no function slot.
 //
+// `profile` is the ACCOUNT PROFILE an agent reads at the start of a session (`noacg profile`,
+// docs/work-specs/account-style-profile/spec.md): a principal holding `profile:read`, never
+// anonymous, and it writes nothing.
+//
 // The REMOTE MCP CONNECTOR (docs/REMOTE_MCP_PLAN.md) lives here for the same reason: `/mcp` and
 // `/.well-known/oauth-protected-resource/mcp` are vercel.json rewrites onto `mcp` and
 // `oauth-protected-resource`, and `connectors` is the consent page's and Settings' side of it. A
@@ -46,6 +50,7 @@ import graphicSets from '../_lib/me/graphicSets.js';
 import graphicReplace from '../_lib/me/graphicReplace.js';
 import mcp, { MCP_PATH, PROTECTED_RESOURCE_PATH, protectedResource } from '../_lib/me/mcp.js';
 import connectors from '../_lib/me/connectors.js';
+import profile from '../_lib/me/profile.js';
 
 interface Handler {
   fetch(req: Request): Promise<Response>;
@@ -64,6 +69,7 @@ const ROUTES: Record<string, Handler> = {
   mcp,
   'oauth-protected-resource': protectedResource,
   connectors,
+  profile,
 };
 
 /** The public paths vercel.json rewrites into this function, by the route that serves them. */

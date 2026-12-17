@@ -45,6 +45,11 @@ export const PERMISSION_KEYS = [
    *  that start Off (`noacg save a --production <existing name or id>`, the set door's add path).
    *  Never publishing, never playout, never a cue already there. */
   'productions:edit',
+  /** Read the ACCOUNT PROFILE: the working mode, the brands with their notes, the default brand
+   *  and the favourite graphics, and copy a favourite's files to start from
+   *  (`noacg profile`, GET /api/me/profile; the connector's `noacg_library`). Never writes it.
+   *  docs/work-specs/account-style-profile/spec.md D3. */
+  'profile:read',
   /** Take / Update / Next / Out on a published production (reserved; high-risk; NEVER granted to
    *  an authoring key - see NEVER_ON_AGENT_KEYS). */
   'playout:operate',
@@ -60,6 +65,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'graphics:update': 'Save new versions of graphics in your library; productions using them show the new version when next published (never publishes or plays them)',
   'productions:create': 'Make new productions with rundowns from the graphics it saves (never publishes or plays them)',
   'productions:edit': 'Add the graphics it saves to your productions as new cues, Off (never publishes or plays them)',
+  'profile:read': 'Read how you like to work: your agent mode, your brands and their notes, and your favourite graphics (never changes them)',
   'playout:operate': 'Operate a live production (Take / Update / Next / Out)',
 };
 
@@ -71,7 +77,7 @@ export function isPermissionKey(value: string): value is PermissionKey {
  *  door's production destination, and the connector's library read - and says so, rather than
  *  listing switches that stop nothing. Add a key here in the SAME change that adds its `permits()`
  *  call site. */
-export const ENFORCED_PERMISSION_KEYS: ReadonlySet<PermissionKey> = new Set(['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit']);
+export const ENFORCED_PERMISSION_KEYS: ReadonlySet<PermissionKey> = new Set(['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit', 'profile:read']);
 
 /** What a scoped AGENT KEY minted through `noacg login` carries in this release. Authoring
  *  only: the key can put a graphic in the library and nothing else - it cannot read the
@@ -83,7 +89,7 @@ export const AGENT_KEY_PERMISSIONS: readonly PermissionKey[] = ['graphics:create
  *  The consent card lists it as its own line, so a key gets it only when the person allowing it
  *  saw it; a request for anything else is ignored. A key minted without it - every key from
  *  before it existed included - keeps exactly what it had. */
-export const AGENT_KEY_OPTIONAL_PERMISSIONS: readonly PermissionKey[] = ['productions:create', 'productions:edit', 'graphics:update'];
+export const AGENT_KEY_OPTIONAL_PERMISSIONS: readonly PermissionKey[] = ['productions:create', 'productions:edit', 'graphics:update', 'profile:read'];
 
 /** The permissions a key minted for this request carries: the authoring list, plus whichever
  *  optional ones were asked for. Used by the consent page (what it shows) and the server (what it
@@ -102,7 +108,7 @@ export const NEVER_ON_AGENT_KEYS: ReadonlySet<PermissionKey> = new Set(['playout
  *  the library and send packages to Home. The OAuth token proves who the user is; this list is
  *  what the consent page shows and what the `connector_grants` row stores. NEVER_ON_AGENT_KEYS
  *  applies to grants too: a connector never operates live output. */
-export const CONNECTOR_PERMISSIONS: readonly PermissionKey[] = ['graphics:read', 'graphics:create'];
+export const CONNECTOR_PERMISSIONS: readonly PermissionKey[] = ['graphics:read', 'graphics:create', 'profile:read'];
 
 /** The account feature a permission rides on - the SECOND half of `permits()`. A permission
  *  never widens access: the credential may hold `graphics:create`, but if the account's
@@ -114,6 +120,7 @@ export const PERMISSION_FEATURE: Record<PermissionKey, FeatureKey | null> = {
   'graphics:update': 'sync.cloud',
   'productions:create': 'sync.cloud',
   'productions:edit': 'sync.cloud',
+  'profile:read': 'sync.cloud',
   'playout:operate': 'control.hosted',
 };
 

@@ -24,15 +24,15 @@ import { qz15 } from './qz15';
 export const QUIZ: TemplateVariant[] = [
   qz01, // Arena Quiz — sport leaning card (sibling lt05/lt06)
   qz02, // House Quiz — noacg void card, amber accent (sibling lt11)
-  qz03, // Frost Quiz — glass frosted card (sibling lt08)
+  qz03, // Glass Quiz — glass frosted card (sibling lt08)
   qz04, // Clean Quiz — minimal quiet card (sibling lt01)
-  qz09, // Volt Triple — sport, three tall rows
+  qz09, // Sport Triple — sport, three tall rows
   qz10, // House Triple — noacg, three tall rows
-  qz11, // Frost Triple — glass, three tall chips
+  qz11, // Glass Triple — glass, three tall chips
   qz12, // Clean Triple — minimal, three hairline-split rows
   qz05, // Arena Split — sport, two equal slabs
   qz06, // House Split — noacg, two equal blocks
-  qz07, // Frost Split — glass, two equal blocks
+  qz07, // Glass Split — glass, two equal blocks
   qz08, // Clean Split — minimal, two halves and a hairline
   qz13, // Sticker Quiz — neo-brutal labels in a two-by-two grid (sibling sb26/lt68)
   qz14, // Showtime Quiz — marquee plaque over pill answers (sibling sb27/lt69)

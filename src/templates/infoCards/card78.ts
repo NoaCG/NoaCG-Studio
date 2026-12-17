@@ -1,4 +1,4 @@
-// card78 'Volt Scan' - the sport QR card. The hard slab surrounds, but never recolors or
+// card78 'Sport Scan' - the sport QR card. The hard slab surrounds, but never recolors or
 // crowds, the white padded tile required for reliable scanning.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
@@ -9,7 +9,7 @@ export const card78: TemplateVariant = defineCardVariant(
   {
     id: 'card78',
     category: 'info-card',
-    name: 'Volt Scan',
+    name: 'Sport Scan',
     styleTag: 'sport',
     description:
       'A hard-edged QR slab with a protected white tile, headline, and written address.',
@@ -33,13 +33,13 @@ export const card78: TemplateVariant = defineCardVariant(
     defaultZone: 'bottom-right',
   },
   {
-    name: 'Volt Scan',
+    name: 'Sport Scan',
     description:
       'A sport QR slab with a protected white quiet-zone tile and a high-impact address block.',
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Scan: scannable white tile beside a hard-edged copy slab. -->
+    html: `    <!-- Sport Scan: scannable white tile beside a hard-edged copy slab. -->
     <div class="info-card-accent"></div><div class="info-card-box">
       <div class="info-card-qr"><img id="${designFieldId(o)}" class="info-card-qr-image" style="display: none" alt="" /></div>
       <div class="info-card-body">${maskLines([

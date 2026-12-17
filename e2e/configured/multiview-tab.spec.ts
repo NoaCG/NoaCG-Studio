@@ -8,7 +8,8 @@
 // pressed on it. Each of those is recorded on the wire, and the operator page's own recording is the
 // proof the recorders catch what they look for. A signed-out visitor gets the sign-in prompt, and
 // another account a plain refusal. A graphic added to the published scene reaches both cards with no
-// Publish press (#3389), and so does a published graphic put into it from outside any scene (#3528). The offline half (modes, cards, selection) is
+// Publish press (#3389), and so does a published graphic put into it from outside any scene (#3528) or
+// ticked "Also in" a second published scene (#3671). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
 // covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
 
@@ -287,6 +288,61 @@ test('the multiview draws the published scene, and its tab follows air and sends
   expect(tabWrites, 'the tab sends, publishes and claims nothing').toEqual([]);
   expect(tabTracks, 'the tab announces nothing on the live topic').toEqual([]);
   await tab.close();
+
+  // #3671: a published cue ticked "Also in" a second published scene goes there with no Publish
+  // press, and stays in its own. Wide is published once, around a graphic of its own.
+  await addCatalogGraphic(page, id, 'Index Strip');
+  await expect.poll(async () => (await stored(id)).published.includes('Index Strip'), { message: 'Index Strip is published, outside any scene', timeout: 60_000 }).toBe(true);
+  const scenesNow = () =>
+    page.evaluate(
+      async ({ slug, key }) => {
+        const { controlShowBySlug } = await __noacgImport('/src/control/hostedControl.ts');
+        const { obsScenesOf } = await __noacgImport('/src/model/obsScenes.ts');
+        const answer = await controlShowBySlug(slug);
+        const list = (scenes: { name: string; graphics: string[] }[] | undefined) => Object.fromEntries((scenes ?? []).map((sc) => [sc.name, sc.graphics]));
+        return { published: list(answer.ok ? answer.value?.output?.scenes : undefined), saved: list(obsScenesOf((await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)!)) };
+      },
+      { slug: slug!, key: id },
+    );
+  const wide = await page.evaluate(async (key) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const cue = S.loadShows().find((s) => s.id === key)!.cues!.find((c) => c.label.includes('Index Strip'))!.id;
+    const made = S.addFolderFromSelection(key, [cue], 'Wide');
+    if (!made.folderId) throw new Error(made.error ?? 'no folder');
+    const marked = S.setFolderObsScene(key, made.folderId, true);
+    if (marked.error) throw new Error(marked.error);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    await new Promise((r) => setTimeout(r));
+    return made.folderId;
+  }, id);
+  // A scene not published yet waits for Publish changes, as before. A published graphic put in it
+  // changes the record only, so the Playout panel offers the press (the header's slot is for what
+  // the outputs render differently).
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('panel-publish-changes').click();
+  await expect.poll(async () => (await scenesNow()).published.Wide ?? null, { timeout: 60_000 }).toEqual(['Index Strip']);
+  await expect(page.getByTestId('panel-publish-changes')).toHaveCount(0, { timeout: 30_000 });
+  await shutStatusPanel(page);
+  const deskBefore = (await scenesNow()).published.Desk;
+  await page.evaluate(
+    async ({ key, wide }) => {
+      const S = await __noacgImport('/src/model/shows.ts');
+      const cue = S.loadShows().find((s) => s.id === key)!.cues!.find((c) => c.label.includes('Byline'))!.id;
+      const also = S.setCueAlsoInScene(key, cue, wide, true);
+      if (also.error) throw new Error(also.error);
+      const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+      if (failure) throw new Error(failure);
+      await new Promise((r) => setTimeout(r));
+    },
+    { key: id, wide },
+  );
+  // Wide's link names it, in the saved order; Desk keeps it; no Publish press was offered.
+  await expect.poll(async () => (await scenesNow()).published.Wide?.includes('Byline') ?? false, { timeout: 60_000 }).toBe(true);
+  const also = await scenesNow();
+  expect(also.published.Wide).toEqual(also.saved.Wide);
+  expect(also.published.Desk).toEqual(deskBefore);
+  await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
 
   // Signed out: the sign-in prompt in the tab's place.
   const anonCtx = await browser.newContext();

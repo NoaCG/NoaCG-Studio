@@ -192,7 +192,7 @@ export const scoreboardType: GraphicType = {
       // Designed FOR this cell: no glass scoreboard existed. A frosted strip with a soft accent
       // bar that doubles as the flag marker — sibling of lt08 Frosted Card.
       id: 'sb04',
-      name: 'Frost Score',
+      name: 'Glass Score',
       description: 'A frosted score strip: soft accent bar, team names, scores in glass chips.',
       styleTag: 'glass',
       palette: paletteById('frost'),

@@ -24,6 +24,8 @@ interface HeldFolder {
   up: boolean;
   /** A One-by-one folder's step has been taken in this page (its step memory is a cue id). */
   stepped: boolean;
+  /** It still owes On Out messages (control/folderPlayout.ts `owesOut`): its Out sends them. */
+  owesOut: boolean;
   /** A One-by-one folder's step; null for a Play-through or All-together folder. */
   step: FolderStep | null;
   /** Why the step's next cue would not go, or null. */
@@ -190,7 +192,9 @@ export function verbView(input: VerbInputs): VerbView {
     retake: selectedCueIsLive,
     update: editingIsLive && !input.selectedVmix,
     next: selectedLayerLive && nextMoves,
-    out: folder ? folderUp || heldStarted : selectedLayerLive || !!input.selectedOwesOut,
+    // A folder that still owes On Out messages has an Out to send with nothing up (issue #3628), as
+    // its pinned chip has (control/pinChips.ts `outReady`).
+    out: folder ? folderUp || heldStarted || folder.owesOut : selectedLayerLive || !!input.selectedOwesOut,
     pause: selectedClipUp,
     resume: selectedClipUp,
   };

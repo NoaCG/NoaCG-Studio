@@ -169,6 +169,10 @@ export interface SvgImportResult {
   groups: SvgGroupCandidate[];
   /** Rectangles offered as the PANEL that grows with its text, widest first. */
   shapes: SvgShapeCandidate[];
+  /** NAMED circles, offered only as a vote's `Ring` (marker "r0", "r1", ...), in document order.
+   *  Never a panel, so nothing that reads `shapes` sees them. Absent when the file names none, so
+   *  every file without one reads exactly as before. */
+  rounds?: SvgShapeCandidate[];
   /** Every font family the markup references, in first-seen order. */
   fonts: SvgFontRef[];
   /** What sanitization removed, in user-facing words. Empty for a clean file. */
@@ -178,6 +182,8 @@ export interface SvgImportResult {
 /** Marker attribute connecting a candidate record to its node in the markup. Stripped from
  *  the emitted template at build (templates/importedDesign/svg.ts). */
 export const SVG_CANDIDATE_ATTR = 'data-noacg-candidate';
+/** The marker prefix of a named circle offered only as a vote's ring (`rounds`): "r0", "r1", ... */
+export const SVG_ROUND_PREFIX = 'r';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1955,6 +1961,21 @@ export function importSvgMarkup(source: string): SvgImportResult {
     if (named) shape.label = named;
   }
 
+  // NAMED ROUNDS: a circle is never a panel, so the shapes above never held one, and a vote drawn
+  // as a ring had no layer to pick. Only a NAMED one is offered - a design app's own "Ellipse 3"
+  // is not a part - under a marker of its own ("r0"), so no shape of any file is renumbered, no
+  // saved pick moves, and the label walk (svgBind.ts candidateLabel) can tell it from a layer.
+  const rounds: SvgShapeCandidate[] = [];
+  for (const el of Array.from(svg.querySelectorAll('circle'))) {
+    const r = numAttr(el, 'r') ?? 0;
+    const name = layerName(el);
+    if (el.getAttribute(SVG_CANDIDATE_ATTR) !== null || !name || !(r > 0) || !isOffered(el, svg)) continue;
+    const id = `${SVG_ROUND_PREFIX}${rounds.length}`;
+    el.setAttribute(SVG_CANDIDATE_ATTR, id);
+    const { label } = stripFieldPrefix(candidateName(el, svg).name);
+    rounds.push({ id, label: label || name, x: (numAttr(el, 'cx') ?? 0) - r, y: (numAttr(el, 'cy') ?? 0) - r, width: 2 * r, height: 2 * r });
+  }
+
   // Text inside a SYMBOL is drawn (a <use> paints a copy of it) but cannot be bound, so it is
   // not in the rows above. Said out loud only when a <use> actually paints one: an unused symbol
   // library is invisible, and nobody wonders where its text went.
@@ -1993,6 +2014,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
     outlines,
     groups,
     shapes,
+    ...(rounds.length > 0 ? { rounds } : {}),
     fonts: fontInventory(svg),
     notices,
   };

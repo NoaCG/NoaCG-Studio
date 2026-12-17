@@ -15,7 +15,10 @@
 
 import { fitsPicker, type PickerKind } from './audiencePickers';
 import { BODY_TITLES, NAME_TITLES, VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './messageStaging';
-import { VOTE_COUNT_TITLES } from './resultStaging';
+import { AVERAGE_TITLE, VOTE_COUNT_TITLES, type VoteKind } from './resultStaging';
+import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../model/quizCues';
+
+const VOTE_KINDS: readonly VoteKind[] = ['choice', 'rating', 'quiz'];
 import { WALL_CARDS_TITLE, WALL_HEADING_TITLE } from './answerStaging';
 import { JOIN_LINK_TITLE } from '../model/joinCues';
 import { POLL_LIVE_TITLE, POLL_STATUS_TITLE } from '../model/voteFields';
@@ -50,6 +53,11 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
       { titles: VOTE_COUNT_TITLES, needed: false },
       { titles: [lower(POLL_STATUS_TITLE)], needed: false, signal: true },
       { titles: [lower(POLL_LIVE_TITLE)], needed: false, signal: true },
+      // A rating's average (audience-question-types D2): a board with it takes ratings only.
+      { titles: [lower(AVERAGE_TITLE)], needed: false },
+      // A quiz's answer and its share right (D3): a board with them takes quizzes only.
+      { titles: [lower(QUIZ_CORRECT_TITLE)], needed: false },
+      { titles: [lower(QUIZ_RIGHT_TITLE)], needed: false },
     ],
   },
   { kind: 'join', name: 'Join card', fields: [{ titles: [lower(JOIN_LINK_TITLE)], needed: true }] },
@@ -67,6 +75,15 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
     fields: [
       { titles: [WALL_HEADING_TITLE], needed: true },
       { titles: [WALL_CARDS_TITLE], needed: true, signal: true },
+    ],
+  },
+  // The quiz leaderboard (audience-question-types AC-8): rows from 1, as many as have both fields.
+  {
+    kind: 'leaderboard',
+    name: 'Leaderboard',
+    fields: [
+      { titles: ['name 1'], needed: true, signal: true },
+      { titles: ['points 1'], needed: true },
     ],
   },
   {
@@ -95,7 +112,8 @@ export interface InteractionFit {
 const hasTitle = (fields: readonly Field[], titles: readonly string[]): boolean => fields.some((f) => titles.includes((f.title ?? '').trim().toLowerCase()));
 
 export function interactionFit(fields: readonly Field[]): InteractionFit {
-  const fits = INTERACTION_PICKERS.filter((p) => fitsPicker(p.kind, fields));
+  // Results of any kind: a rating board takes only a rating, a quiz board only a quiz (D6).
+  const fits = INTERACTION_PICKERS.filter((p) => (p.kind === 'results' ? VOTE_KINDS.some((kind) => fitsPicker(p.kind, fields, { kind })) : fitsPicker(p.kind, fields)));
   const near: InteractionFit['near'] = [];
   for (const p of INTERACTION_PICKERS) {
     if (fits.includes(p) || !p.fields.some((f) => f.signal && hasTitle(fields, f.titles))) continue;

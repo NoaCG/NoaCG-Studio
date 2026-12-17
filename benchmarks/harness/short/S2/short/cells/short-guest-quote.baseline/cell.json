@@ -1,0 +1,144 @@
+{
+  "costUnread": false,
+  "brief": "short-guest-quote",
+  "arm": "baseline",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "outcome": "delivered",
+  "reason": null,
+  "sessionId": "1dee6bfc-8c47-41c7-967b-5c5ed2a9d6ab",
+  "costCents": 0,
+  "notionalUsd": 1.3569338,
+  "wallSeconds": 182,
+  "cleanup": null,
+  "progress": null,
+  "trace": [
+    {
+      "command": "noacg --version",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg doctor",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg types statement-card",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields Quote:text,Guest name:text,Guest role:text --out ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg fonts",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg scaffold --fields A:text --font source-serif-4 --out /tmp/ssf",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:c2f028966c6baecc56fb735eb5d2fd112c0782c5a01b3262649bd067aa5bbd45"
+    },
+    {
+      "command": "noacg screenshot --help",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:d50bd0087858fec03898482ada47ce3e2b0c7e980dcb5df570da999e594e10b6"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0=We didn't set out to change the whole industry. We set out to fix one problem properly, and then we kept going. We didn't set out to change the whole industry. We set out to fix one problem properly, and then we kept going. --data f2= --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg validate ./graphic --screenshots ./shots",
+      "code": 0,
+      "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+    },
+    {
+      "command": "noacg screenshot ./graphic --data f0= --data f1= --data f2= --out ./shots/long.png",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg inspect ./graphic",
+      "code": 0,
+      "digest": null
+    },
+    {
+      "command": "noacg coverage ./graphic --out ./outputs/coverage",
+      "code": 0,
+      "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+    },
+    {
+      "command": "noacg record ./graphic --out ./outputs/record.json --review ./outputs/coverage/review.json",
+      "code": 0,
+      "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+    }
+  ],
+  "shape": {
+    "ok": true
+  },
+  "capture": {
+    "exit": 0,
+    "dir": "/tmp/claude-0/s/204798297698/scratchpad/runs/baseline2/cells/short-guest-quote.baseline/frames",
+    "frames": 28,
+    "crops": 3,
+    "findings": [],
+    "failures": [],
+    "digest": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f"
+  },
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "warnings": 0
+  },
+  "operator": {
+    "inputs": 3,
+    "buttons": [],
+    "missing": []
+  },
+  "digest": {
+    "ok": true,
+    "delivered": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+    "benchValidated": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+    "reviewed": "sha256:59f230958a58c88a7aa256461ff740dadda27482a190eca9cf741280dccbed2f",
+    "problems": []
+  },
+  "functional": true,
+  "look": {
+    "reviewed": 13,
+    "opened": 13,
+    "unopened": [],
+    "all": true,
+    "fixed": 0
+  }
+}

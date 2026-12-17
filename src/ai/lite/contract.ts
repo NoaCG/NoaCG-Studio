@@ -212,7 +212,7 @@ const BASE_LITE_CATALOG: readonly LiteCatalogBase[] = [
     },
     {
       variantId: 'lt15',
-      name: 'Frost Strap',
+      name: 'Glass Strap',
       description: 'Translucent glass strap with a soft accent edge and calm name-over-role hierarchy.',
       style: 'glass',
       logo: true,

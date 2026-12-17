@@ -84,7 +84,7 @@ async function plantCode(store: ReturnType<typeof memoryAgentAccessStore>, at: s
 
 test('the permission vocabulary is labelled, enforced honestly, and never hands playout to a key', () => {
   for (const key of PERMISSION_KEYS) assert.ok(PERMISSION_LABELS[key].length > 0, `${key} unlabelled`);
-  assert.deepEqual([...ENFORCED_PERMISSION_KEYS], ['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit']);
+  assert.deepEqual([...ENFORCED_PERMISSION_KEYS], ['graphics:create', 'graphics:read', 'graphics:update', 'productions:create', 'productions:edit', 'profile:read']);
   assert.deepEqual([...AGENT_KEY_PERMISSIONS], ['graphics:create']);
   for (const key of [...AGENT_KEY_PERMISSIONS, ...AGENT_KEY_OPTIONAL_PERMISSIONS]) assert.ok(!NEVER_ON_AGENT_KEYS.has(key), `${key} is both minted and forbidden`);
   assert.ok(NEVER_ON_AGENT_KEYS.has('playout:operate'));
@@ -206,6 +206,12 @@ test('the minted key resolves to a scoped principal; revocation ends it; it can 
   assert.equal(described.key.id, minted.id);
   assert.deepEqual(described.account, { id: USER, email: null }, 'an account with no email is still named by its id');
   assert.equal(described.deployment, 'http://localhost');
+  // And whether the account allows NoaCG to use its data to improve NoaCG (#3436): off until it is on.
+  assert.equal((described as { improve?: unknown }).improve, false);
+  store.consent.set(USER, true);
+  const on = (await (await handler.fetch(request({ token: minted.key }))).json()) as { improve?: unknown };
+  assert.equal(on.improve, true);
+  store.consent.delete(USER);
   const mint = await handler.fetch(request({ token: minted.key, body: { action: 'begin', name: 'x', challenge: CHALLENGE } }));
   assert.equal(mint.status, 403, 'a key is not a session: begin needs a signed-in user');
 

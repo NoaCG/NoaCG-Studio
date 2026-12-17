@@ -16,8 +16,10 @@
 // written back exactly as it was, and is read-only here: it is shown, never edited or put live.
 
 /** The types this build can ask. Multiple choice is `choice`; Open lands as a message; Word takes one
- *  short word per phone and makes a word cloud (model/wordCloud.ts). */
-export type QuestionType = 'open' | 'choice' | 'word';
+ *  short word per phone and makes a word cloud (model/wordCloud.ts); Rating is a vote over numbered
+ *  options (docs/work-specs/audience-question-types/spec.md, D2); Quiz is a Multiple choice question with
+ *  one correct option that never leaves this record (D3). */
+export type QuestionType = 'open' | 'choice' | 'word' | 'rating' | 'quiz';
 
 export interface ShowQuestion {
   /** Made once, never reused: the server keys the question's one result by it (R2, R11). */
@@ -25,9 +27,23 @@ export interface ShowQuestion {
   /** Never changes after creation (R8). A type this build does not know is kept as it came. */
   type: QuestionType | (string & {});
   text: string;
-  /** Multiple choice only: 2 to 8, each at most 60 characters. */
+  /** Multiple choice and Quiz: 2 to 8, each at most 60 characters. */
   options?: string[];
-  /** Multiple choice only: false makes each phone's first vote final (owner, 2026-11-23). Absent
+  /** Quiz only: the index of the correct option. Kept in this record alone: it never goes live, so
+   *  no phone, chat vote or server round has it (D3, AC-3). Part of what was asked, so locked. */
+  correct?: number;
+  /** Quiz only: the id of the closed count (server round) the operator pressed Reveal on. Only a
+   *  result of THAT count, closed, carries the correct option and "% right"; every cue of a quiz
+   *  without it has them emptied on every write (quizCues.ts). Go live and Clear results remove it;
+   *  a copy never has it. Not part of what was asked, so never locked. */
+  revealed?: string;
+  /** Rating only: the top of the scale, 3 to 8 (1 to `scale`). */
+  scale?: number;
+  /** Rating only: the words under the bottom and the top of the scale ("Poor", "Great"). Absent when
+   *  empty. */
+  low?: string;
+  high?: string;
+  /** Multiple choice and Rating: false makes each phone's first vote final (owner, 2026-11-23). Absent
    *  means a vote can be changed while the question is live, as before; true is never stored. Part
    *  of what was asked, so locked with the words. */
   allowChange?: false;
@@ -39,6 +55,117 @@ export interface ShowQuestion {
 /** The server's own caps (0035's round guard), so a question never goes live trimmed. */
 export const QUESTION_LIMITS = { text: 200, option: 60, minOptions: 2, maxOptions: 8 } as const;
 
+/** A rating's scale: 1 to 3 up to 1 to 8, eight being the option cap and the highest chat vote
+ *  (D2), and its end labels' length. */
+export const RATING = { min: 3, max: 8, default: 5, label: 30 } as const;
+
+/** Between a rating option's number and its end label. Chosen so no hand-written vote option reads
+ *  as a scale by accident. */
+export const RATING_LABEL_JOIN = ' · ';
+const LABEL_JOIN = RATING_LABEL_JOIN;
+
+/** A rating's options as they go live, the end labels carried on the first and last ("1 · Poor",
+ *  "2", .. "5 · Great"): the server knows only a vote's options, and phones read the scale back
+ *  from them (`ratingScale`). */
+export function ratingOptions(scale: number, low = '', high = ''): string[] {
+  const n = clampScale(scale);
+  return Array.from({ length: n }, (_, i) => {
+    // Cleaned as stored, so a preview of the draft shows what phones will get.
+    const label = i === 0 ? cleanLabel(low) : i === n - 1 ? cleanLabel(high) : '';
+    return label ? `${i + 1}${LABEL_JOIN}${label}` : String(i + 1);
+  });
+}
+
+/** The scale a vote's options make, or null when they are not one: 1 to N in order, N from 3 to 8,
+ *  only the first and last with a label. What phones, chat votes and result graphics go by. */
+export function ratingScale(options: readonly string[]): { scale: number; low: string; high: string } | null {
+  const n = options.length;
+  if (n < RATING.min || n > RATING.max) return null;
+  let low = '';
+  let high = '';
+  for (let i = 0; i < n; i++) {
+    const option = options[i];
+    const number = String(i + 1);
+    if (option === number) continue;
+    const end = i === 0 || i === n - 1;
+    if (!end || !option.startsWith(number + LABEL_JOIN)) return null;
+    const label = option.slice(number.length + LABEL_JOIN.length).trim();
+    if (!label) return null;
+    if (i === 0) low = label;
+    else high = label;
+  }
+  return { scale: n, low, high };
+}
+
+/**
+ * Whether a vote's options are a rating's: the one test every part uses (phones, chat votes, the
+ * export, and the results' picker, button, write and follow), so they can never disagree about it.
+ */
+export function isRatingRound(round: { options: readonly string[] }): boolean {
+  return ratingScale(round.options) !== null;
+}
+
+/** A rating option's number alone ("1 · Poor" is "1"), and its end label (or ''). */
+export function ratingParts(option: string): { number: string; label: string } {
+  const at = option.indexOf(LABEL_JOIN);
+  return at < 0 ? { number: option, label: '' } : { number: option.slice(0, at), label: option.slice(at + LABEL_JOIN.length) };
+}
+
+/** A scale's average to one decimal ("3.8"), or '' with no votes or options that are not a scale. */
+export function ratingAverage(options: readonly string[], counts: readonly number[]): string {
+  if (!ratingScale(options)) return '';
+  let votes = 0;
+  let sum = 0;
+  options.forEach((_, i) => {
+    const c = Math.max(0, counts[i] ?? 0);
+    votes += c;
+    sum += c * (i + 1);
+  });
+  return votes > 0 ? (sum / votes).toFixed(1) : '';
+}
+
+function clampScale(scale: unknown): number {
+  const n = typeof scale === 'number' && Number.isFinite(scale) ? Math.round(scale) : RATING.default;
+  return Math.max(RATING.min, Math.min(RATING.max, n));
+}
+
+/** An end label as it is stored and sent: one line, no "|" (a result line's separator), trimmed and
+ *  capped. Read and made the same way, so the options going live always match the ones stored. */
+const cleanLabel = (label: unknown): string => (typeof label === 'string' ? label.replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, RATING.label).trim() : '');
+
+/** Whether a question is answered by a vote: Multiple choice, Rating or Quiz. */
+export function isVoteType(type: string): type is 'choice' | 'rating' | 'quiz' {
+  return type === 'choice' || type === 'rating' || type === 'quiz';
+}
+
+/** Whether a question type takes written options: Multiple choice and Quiz. */
+export function hasOptionRows(type: string): type is 'choice' | 'quiz' {
+  return type === 'choice' || type === 'quiz';
+}
+
+/** The correct option a quiz's result may carry for `round`: only once the operator revealed that
+ *  very count and it is closed; else null. The ONE reading staging makes, on the record it writes,
+ *  so no write can carry the answer before the Reveal (AC-3). */
+export function quizCorrectFor(q: ShowQuestion | undefined | null, round: { id?: string; closed: boolean }): number | null {
+  if (!q || q.type !== 'quiz' || !round.closed || !round.id || q.revealed !== round.id) return null;
+  return typeof q.correct === 'number' ? q.correct : null;
+}
+
+/** Reveal a quiz's closed count (`round`, a server round id), or take the reveal back (null): the
+ *  operator's Reveal, and a Go live or Clear results that opens a count again. */
+export function setQuizRevealed(list: readonly ShowQuestion[], id: string, round: string | null): ShowQuestion[] {
+  return list.map((q) => {
+    if (q.id !== id || q.type !== 'quiz' || (q.revealed ?? null) === round) return q;
+    const { revealed: _revealed, ...rest } = q;
+    return round ? { ...rest, revealed: round } : rest;
+  });
+}
+
+/** The options a vote question goes live with: its own, or a rating's scale. */
+export function voteOptions(q: ShowQuestion): string[] {
+  return q.type === 'rating' ? ratingOptions(q.scale ?? RATING.default, q.low, q.high) : [...(q.options ?? [])];
+}
+
 /** The id shape the server accepts (0111's `question_id` check). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -48,14 +175,18 @@ export function isQuestionId(id: string): boolean {
 }
 
 /** What Go live sends for a question this build can ask (audienceTypes `QuestionLive`). */
-export function toLive(q: ShowQuestion & { type: QuestionType }): { id: string; type: QuestionType; text: string; options?: string[]; allowChange?: boolean } {
-  return q.type === 'choice'
-    ? { id: q.id, type: 'choice', text: q.text, options: q.options ?? [], allowChange: q.allowChange !== false }
+/** A rating goes live as a vote over its scale, so the server, the count and chat votes are the
+ *  vote's own (D2). */
+/** A quiz goes live the same way, WITHOUT its correct option (AC-3): built field by field, so nothing
+ *  else on the question can ride along. */
+export function toLive(q: ShowQuestion & { type: QuestionType }): { id: string; type: 'open' | 'choice' | 'word'; text: string; options?: string[]; allowChange?: boolean } {
+  return isVoteType(q.type)
+    ? { id: q.id, type: 'choice', text: q.text, options: voteOptions(q), allowChange: q.allowChange !== false }
     : { id: q.id, type: q.type, text: q.text };
 }
 
 export function isKnownType(type: string): type is QuestionType {
-  return type === 'open' || type === 'choice' || type === 'word';
+  return type === 'open' || type === 'choice' || type === 'word' || type === 'rating' || type === 'quiz';
 }
 
 /** One option as the server takes it: trimmed and capped. */
@@ -122,9 +253,10 @@ export function pasteOptionRows(rows: readonly string[], at: number, text: strin
 }
 
 /** Why a question cannot be saved as written, or null when it can. */
-export function questionProblem(type: string, text: string, options: readonly string[] = []): string | null {
+export function questionProblem(type: string, text: string, options: readonly string[] = [], correct?: number): string | null {
   if (!text.trim()) return 'Write the question first.';
-  if (type === 'choice' && cleanOptions(options).length < QUESTION_LIMITS.minOptions) return 'A vote needs two options at least.';
+  if (hasOptionRows(type) && cleanOptions(options).length < QUESTION_LIMITS.minOptions) return 'A vote needs two options at least.';
+  if (type === 'quiz' && !validCorrect(correct, cleanOptions(options).length)) return 'Mark the correct option.';
   return null;
 }
 
@@ -151,13 +283,36 @@ export function readQuestions(raw: unknown): ShowQuestion[] {
     // Additive optional fields a newer build stored stay on the question (the spread), so a list
     // edit here never drops them.
     const options = Array.isArray(q.options) ? q.options.filter((o): o is string => typeof o === 'string') : [];
-    const { options: _options, hidden: _hidden, allowChange: _allowChange, ...rest } = q;
+    const { options: _options, hidden: _hidden, allowChange: _allowChange, scale: _scale, low: _low, high: _high, correct: _correct, revealed: _revealed, ...rest } = q;
     const hidden = Array.isArray(q.hidden) ? [...new Set(q.hidden.filter((w): w is string => typeof w === 'string' && w.length > 0))] : [];
     if (q.type === 'choice') out.push({ ...rest, options, ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
+    else if (q.type === 'quiz') {
+      // A correct index that no longer names an option is dropped, so the composer asks for one.
+      const correct = validCorrect(q.correct, options.length) ? { correct: q.correct as number } : {};
+      out.push({ ...rest, options, ...correct, ...(typeof q.revealed === 'string' && q.revealed ? { revealed: q.revealed } : {}), ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
+    } else if (q.type === 'rating') out.push({ ...rest, ...ratingFields(q.scale, q.low, q.high), ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
     else if (q.type === 'word' && hidden.length > 0) out.push({ ...rest, hidden } as unknown as ShowQuestion);
     else out.push({ ...rest } as unknown as ShowQuestion);
   }
   return out;
+}
+
+function validCorrect(correct: unknown, count: number): correct is number {
+  return typeof correct === 'number' && Number.isInteger(correct) && correct >= 0 && correct < count;
+}
+
+/** A rating's stored scale and labels: the scale clamped, empty labels absent. */
+function ratingFields(scale: unknown, low: unknown, high: unknown): Pick<ShowQuestion, 'scale' | 'low' | 'high'> {
+  const l = cleanLabel(low);
+  const h = cleanLabel(high);
+  return { scale: clampScale(scale), ...(l ? { low: l } : {}), ...(h ? { high: h } : {}) };
+}
+
+/** What a rating is asked with: its scale and end labels. */
+export interface RatingSpec {
+  scale: number;
+  low?: string;
+  high?: string;
 }
 
 /** A new question, or the reason it cannot be one. */
@@ -167,13 +322,19 @@ export function makeQuestion(
   text: string,
   options: readonly string[] = [],
   allowChange = true,
+  rating?: RatingSpec,
+  /** Quiz only: the index of the correct option among the cleaned options. */
+  correct?: number,
 ): { question: ShowQuestion } | { error: string } {
   if (!ID.test(id)) return { error: 'That question id cannot be used.' };
-  const problem = questionProblem(type, text, options);
+  const problem = questionProblem(type, text, options, correct);
   if (problem) return { error: problem };
   const clean = text.trim().slice(0, QUESTION_LIMITS.text);
+  const policy = allowChange ? {} : { allowChange: false as const };
+  if (type === 'rating') return { question: { id, type, text: clean, ...ratingFields(rating?.scale, rating?.low, rating?.high), ...policy } };
+  if (type === 'quiz') return { question: { id, type, text: clean, options: cleanOptions(options), correct: correct!, ...policy } };
   if (type !== 'choice') return { question: { id, type, text: clean } };
-  return { question: { id, type, text: clean, options: cleanOptions(options), ...(allowChange ? {} : { allowChange: false as const }) } };
+  return { question: { id, type, text: clean, options: cleanOptions(options), ...policy } };
 }
 
 /**
@@ -195,7 +356,7 @@ export function addQuestion(list: readonly ShowQuestion[], question: ShowQuestio
 export function editQuestion(
   list: readonly ShowQuestion[],
   id: string,
-  patch: { text?: string; options?: readonly string[]; allowChange?: boolean },
+  patch: { text?: string; options?: readonly string[]; allowChange?: boolean; rating?: RatingSpec; correct?: number },
   locked: boolean,
 ): { list: ShowQuestion[] } | { error: string } {
   const at = list.findIndex((q) => q.id === id);
@@ -203,11 +364,13 @@ export function editQuestion(
   if (locked) return { error: 'This question is live or has answers, so its words stay as they were asked. Duplicate it to ask a changed version.' };
   const was = list[at];
   if (!isKnownType(was.type)) return { error: 'This question was made by a newer version of NoaCG.' };
-  const made = makeQuestion(was.id, was.type, patch.text ?? was.text, patch.options ?? was.options ?? [], patch.allowChange ?? was.allowChange !== false);
+  const rating = patch.rating ?? { scale: was.scale ?? RATING.default, low: was.low, high: was.high };
+  const made = makeQuestion(was.id, was.type, patch.text ?? was.text, patch.options ?? was.options ?? [], patch.allowChange ?? was.allowChange !== false, rating, patch.correct ?? was.correct);
   if ('error' in made) return made;
   const next = [...list];
-  // The policy is written whole by `made`: switching changes back on must not leave the old false.
-  const { allowChange: _allowChange, ...kept } = was;
+  // The policy and a rating's labels are written whole by `made`: switching changes back on, or
+  // clearing a label, must not leave the old value. Changed words are a new quiz: not revealed.
+  const { allowChange: _allowChange, low: _low, high: _high, revealed: _revealed, ...kept } = was;
   next[at] = { ...kept, ...made.question };
   return { list: next };
 }
@@ -236,8 +399,9 @@ export function moveQuestion(list: readonly ShowQuestion[], id: string, to: numb
 export function duplicateQuestion(list: readonly ShowQuestion[], id: string, newId: string): ShowQuestion[] {
   const at = list.findIndex((q) => q.id === id);
   if (at < 0 || !ID.test(newId) || list.some((q) => q.id === newId)) return [...list];
-  // The words hidden on the original were hidden from its answers; the copy has none yet.
-  const { hidden: _hidden, ...was } = list[at];
+  // The words hidden on the original were hidden from its answers, and a quiz's reveal was of its
+  // count; the copy has neither yet.
+  const { hidden: _hidden, revealed: _revealed, ...was } = list[at];
   const copy: ShowQuestion = { ...was, id: newId, ...(was.options ? { options: [...was.options] } : {}) };
   const next = [...list];
   next.splice(at + 1, 0, copy);

@@ -39,8 +39,9 @@ import { cueFieldsKey, cueTextKey } from './rundownHistory.ts';
 import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleFolders } from './showFolders.ts';
+import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
-import { scrubHiddenWords } from './wordCues.ts';
+import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
 const FIELD_LABEL: Record<string, string> = {
@@ -112,7 +113,7 @@ export function guardMergedCueDrafts(
     const baseline = baselines.get(cue.id);
     return checkedIds.has(cue.id) && baseline ? overlayCueText(cue, baseline) : { ...cue };
   }) };
-  scrubHiddenWords(fallback);
+  scrubAudienceCues(fallback);
   const fallbackById = new Map(fallback.cues.map(cue => [cue.id, cue]));
   let refused = false;
   doc.cues = doc.cues.map(cue => {
@@ -355,12 +356,18 @@ export function mergeTeamShow(
   // Whichever side the cues and the folders came from, and however they merged, each folder's cues
   // end up together where its first cue stands, and no folder is left named by nobody unless it was
   // made empty and still waits for its first cue.
+  // A scene whose own cues both sides removed stays while another scene's cue is also in it
+  // (obs-overlay-default AC-4), as a write keeps it.
+  keepAlsoInScenes(doc as unknown as Pick<Show, 'folders' | 'cues'>);
   const settled = settleFolders((doc.cues ?? []) as NonNullable<Show['cues']>, doc.folders as Show['folders']);
   if (settled.changed) {
     if (doc.cues !== undefined) doc.cues = settled.cues;
     if (settled.folders.length) doc.folders = settled.folders;
     else delete doc.folders;
   }
+  // D8 on the merged record: a further scene that is no longer a scene, or gone, ends here, as a
+  // write ends it, so marking it again later brings nothing back.
+  pruneAlsoIn(doc as unknown as Pick<Show, 'folders' | 'cues'>);
   const merged = doc as unknown as Show;
   const applied = new Map(inherited.filter(draft => cueTextKey(merged, draft.cueId) === draft.after)
     .map(draft => [draft.cueId, draft]));
@@ -383,7 +390,7 @@ export function mergeTeamShow(
   // list hides, whichever side hid it.
   // The three-way merge can reuse input cues. Keep the returned server baseline intact.
   if (merged.cues) merged.cues = merged.cues.map(cue => ({ ...cue }));
-  scrubHiddenWords(merged);
+  scrubAudienceCues(merged);
   const dropped = dropBindingsOnPreparedFields(doc as unknown as Show);
   if ((dropBindingsOnStoppedReaders(doc as unknown as Show) || dropped) && !lost.includes(FIELD_LABEL.bindings)) {
     lost.push(FIELD_LABEL.bindings);

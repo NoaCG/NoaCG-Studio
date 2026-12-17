@@ -21,6 +21,22 @@ export async function addQuestion(ws: Page, type: 'open' | 'choice' | 'word', te
   return row;
 }
 
+/** Write a Rating through "+ Question" (audience-question-types AC-1): its scale and end labels,
+ *  checked on the composer's phone preview before it is saved. */
+export async function addRating(ws: Page, text: string, scale = 5, low = '', high = ''): Promise<Locator> {
+  await ws.getByTestId('question-add').click();
+  await ws.getByTestId('question-type-rating').click();
+  await ws.getByTestId('question-text').fill(text);
+  await ws.getByTestId('question-scale-size').selectOption(String(scale));
+  if (low) await ws.getByTestId('question-scale-low').fill(low);
+  if (high) await ws.getByTestId('question-scale-high').fill(high);
+  await expect(ws.getByTestId('question-preview').getByTestId('nj-scale').locator('.nj-opt')).toHaveCount(scale);
+  await ws.getByTestId('question-save').click();
+  const row = questionRow(ws, text);
+  await expect(row).toHaveCount(1);
+  return row;
+}
+
 /** Write a vote's options in the open composer, one row each: rows are added as needed and any
  *  left over are emptied, which saving drops. */
 export async function fillOptions(ws: Page, options: string[]): Promise<void> {

@@ -7,13 +7,14 @@
 //   /j/<name>         the short link a QR code and an on-air Join card carry
 //   /join/<name>      the readable form links already in circulation use
 //   /join?p=<slug>    the random form a production is published with
-//   /join?pv=<slug>   the PRESENTER's own read-only view (its own slug, its own capability)
+//   /join?pv=<slug>   the HOST page: the presenter's own read-only view (its own slug, its own
+//                     capability; src/audience/hostView.ts)
 //   /join?rehearse=<production id>   a REHEARSAL phone for an unpublished production, in this
 //                     browser only: it reads the production's local room (localAudience.ts), so it
 //                     works offline and reaches no server (interaction spec AC-8, R15)
 
 import { isBackendConfigured } from '../backend/config';
-import { presenterBySlug } from '../audience/audienceData';
+import { hostViewBySlug, renderHost } from '../audience/hostView';
 import { createJoinAudience } from '../audience/joinClient';
 import type { JoinAudience } from '../audience/audienceTypes';
 import { REHEARSE_PARAM, createLocalAudience, localRoomName } from '../audience/localAudience';
@@ -45,7 +46,7 @@ function readSlug(): { join: string | null; presenter: string | null } {
 function nothing(message = 'This link is not open right now.'): void {
   if (!root) return;
   // The stylesheet belongs to the join surface, and this page has two states that never mount it
-  // — this message and the presenter view. Both shipped unstyled until it was asked for here.
+  // — this message and the host page. Both shipped unstyled until it was asked for here.
   ensureJoinStyle(document);
   root.className = 'nj';
   root.textContent = '';
@@ -55,62 +56,41 @@ function nothing(message = 'This link is not open right now.'): void {
   root.appendChild(p);
 }
 
-async function showPresenter(slug: string): Promise<void> {
+/** How often the host page asks again while it is on screen (host-page spec D6: a note reaches the
+ *  host within 3 seconds). */
+const HOST_POLL_MS = 2_000;
+
+async function showHost(slug: string): Promise<void> {
   if (!root) return;
+  // Polls overlap on a slow network, so only an answer newer than the one on screen paints: a
+  // cleared note or an item taken out never comes back from an older request.
+  let asked = 0;
+  let shown = 0;
   const paint = async () => {
-    const view = await presenterBySlug(slug);
+    const mine = ++asked;
+    let view;
+    try {
+      view = await hostViewBySlug(slug);
+    } catch {
+      // No answer (the tablet's network dropped): keep what is on screen, or the empty page on a
+      // first load, rather than call a working link closed. The next poll tries again.
+      return;
+    }
+    if (mine < shown) return;
+    shown = mine;
     if (!view) {
       nothing();
       return;
     }
-    // Same stylesheet as the audience page — this view uses its class names, so without this it
-    // renders as unstyled serif text against the left edge of the screen.
+    // Same stylesheet as the audience page: this view uses its class names.
     ensureJoinStyle(document);
-    root.className = 'nj';
-    root.textContent = '';
-    const title = document.createElement('p');
-    title.className = 'nj-title';
-    title.textContent = view.productionName;
-    root.appendChild(title);
-    // Two items, in the words that would go on air. No inbox, no counts, no controls: a
-    // presenter's tablet is a read-only window onto what the operator has lined up. The labels
-    // match the two buttons the producer presses (🎤 Now / ⇢ Next on the Audience tab), so the
-    // two people can say the same word about the same thing.
-    for (const [label, item] of [
-      ['Now', view.current],
-      ['Next', view.next],
-    ] as const) {
-      const card = document.createElement('div');
-      card.className = 'nj-card';
-      const heading = document.createElement('p');
-      heading.className = 'nj-label';
-      heading.textContent = label;
-      const body = document.createElement('p');
-      body.className = item ? 'nj-prompt' : 'nj-note';
-      body.style.margin = '0';
-      // An empty slot says it is empty. A dash reads as a rendering fault on a tablet held at
-      // arm's length, and this is the one page nobody can ask about mid-show.
-      body.textContent = item?.body || 'Nothing queued yet.';
-      card.append(heading, body);
-      if (item?.author) {
-        const who = document.createElement('p');
-        who.className = 'nj-note';
-        who.textContent = item.author;
-        card.appendChild(who);
-      }
-      root.appendChild(card);
-    }
-    const foot = document.createElement('p');
-    foot.className = 'nj-note';
-    foot.textContent = 'Read-only — this updates itself as the producer changes what is queued.';
-    root.appendChild(foot);
+    renderHost(root, view);
   };
   await paint();
-  // The presenter view is a monitor, so it refreshes on the same cadence as the join page and
-  // stops asking while the tablet is asleep in a pocket.
+  // A monitor: it refreshes by itself and stops asking while the tablet is asleep in a pocket.
   window.setInterval(() => {
     if (document.visibilityState !== 'hidden') void paint();
-  }, 5_000);
+  }, HOST_POLL_MS);
 }
 
 /** The join surface over a provider's viewer half, as this device. */
@@ -121,6 +101,7 @@ function mountPhone(backend: JoinAudience): void {
     load: () => backend.joinView(device),
     submit: (author, body, target) => backend.submit(device, author, body, target),
     vote: (roundId, option, revision) => backend.vote(device, roundId, option, revision),
+    ...(backend.nickname ? { nickname: (name: string) => backend.nickname!(device, name) } : {}),
   });
 }
 
@@ -143,7 +124,7 @@ function boot(): void {
   }
   const { join, presenter } = readSlug();
   if (presenter) {
-    void showPresenter(presenter);
+    void showHost(presenter);
     return;
   }
   if (!join) {

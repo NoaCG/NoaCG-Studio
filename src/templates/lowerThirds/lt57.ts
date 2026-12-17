@@ -1,9 +1,9 @@
-// lt57 "Volt Call" — the SPORT call-to-action strap, sibling of lt05 "Angle Slab" /
-// lt17 "Volt Handle" / card40 "Volt Offer". The forward-leaning near-black slab with the accent
+// lt57 "Sport Call" — the SPORT call-to-action strap, sibling of lt05 "Angle Slab" /
+// lt17 "Sport Handle" / card40 "Sport Offer". The forward-leaning near-black slab with the accent
 // edge fused to it, carrying the imperative in huge condensed caps, the target beneath it, and
 // a small tracked reason line at the bottom.
 //
-// Same three-field CTA contract as lt55 "House Call" and lt56 "Frost Call" — action · target ·
+// Same three-field CTA contract as lt55 "House Call" and lt56 "Glass Call" — action · target ·
 // reason. Here the ACTION is the display line rather than a chip: in the sport register the
 // instruction is the shout, and the address is what you read after it.
 
@@ -15,7 +15,7 @@ export const lt57: TemplateVariant = defineVariant(
   {
     id: 'lt57',
     category: 'lower-third',
-    name: 'Volt Call',
+    name: 'Sport Call',
     styleTag: 'sport',
     description: 'A leaning call-to-action slab: the imperative in heavy caps over its target and reason.',
     maxLines: 3,
@@ -31,7 +31,7 @@ export const lt57: TemplateVariant = defineVariant(
     defaultZone: 'bottom-left',
   },
   {
-    name: 'Volt Call',
+    name: 'Sport Call',
     description:
       'A forward-leaning sport slab with a chunky accent edge: the call to action in huge heavy ' +
       'condensed caps, the address or handle it points at beneath it in the accent colour, and ' +
@@ -39,7 +39,7 @@ export const lt57: TemplateVariant = defineVariant(
     uicolor: '1',
   },
   (o) => ({
-    html: `    <!-- Volt Call: [accent edge] | [leaning slab: action / target / reason]. -->
+    html: `    <!-- Sport Call: [accent edge] | [leaning slab: action / target / reason]. -->
     <div class="lower-third-accent"></div>
     <div class="lower-third-box">
 ${maskLines([

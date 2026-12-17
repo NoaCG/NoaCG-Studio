@@ -9,12 +9,14 @@
 // the road.
 // covers: src/control/matchClockWire.ts
 // covers: src/components/home/CueActions.tsx
+// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, src/audience/hostView.ts, src/control/hostGraphics.ts
 
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { haveCreds, signIn, wipeMyGraphics, unpublishForCleanup } from './_helpers';
 import { installDoor } from '../_door';
+import { openWorkspace } from '../_workspace';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -69,6 +71,20 @@ test('a published quiz runs the sealed sequence on the real output renderer, and
   }, showName);
   expect(outputSlug).toBeTruthy();
 
+  // The Host tab, opened once, lists the quiz board for the host page (host-page spec, phase 1).
+  const host = await openWorkspace(page, 'host');
+  await expect(host.getByTestId('host-graphics')).toContainText('Arena Quiz', { timeout: 20_000 });
+  const slugs = await page.evaluate(async (name) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const s = loadShows().find((x) => x.name === name);
+    return { presenter: s?.presenterSlug ?? null, join: s?.joinSlug ?? null };
+  }, showName);
+  expect(slugs.presenter).toBeTruthy();
+  expect(slugs.join).toBeTruthy();
+  const hostPage = await context.newPage();
+  await hostPage.goto(`/join?pv=${encodeURIComponent(slugs.presenter!)}`);
+  await expect(hostPage.locator('#join')).toContainText('Nothing on air for you yet.', { timeout: 20_000 });
+
   // The REAL renderer — the page a CasparCG/OBS browser source loads. debug=1 overlays the
   // renderer's own status readout, so a failure screenshot says what it applied.
   const output = await context.newPage();
@@ -95,6 +111,26 @@ test('a published quiz runs the sealed sequence on the real output renderer, and
     .toBeGreaterThan(0.9);
   await expect(page.getByTestId('machine-state-chip')).toHaveText('Question', { timeout: 20_000 });
   await shotBoth('quiz-live-1-question');
+
+  // AC-3: the taken quiz item is on the host page with its correct answer, the letter the board
+  // holds and that option's text; the public join read carries no host state and no answer.
+  const correct = ((await graphic.locator('#f5').textContent()) ?? '').trim();
+  expect(correct).toMatch(/^[A-D]$/);
+  const option = ((await graphic.locator(`#f${'ABCD'.indexOf(correct) + 1}`).textContent()) ?? '').trim();
+  await expect(hostPage.getByTestId('host-item')).toContainText('Red Planet', { timeout: 5_000 });
+  await expect(hostPage.getByTestId('host-answer')).toHaveText(`Answer: ${correct} · ${option}`);
+  const joinRead = await page.evaluate(async (join) => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    const sb = await getSupabase();
+    const { data, error } = await sb!.rpc('audience_join_by_slug', { p_join_slug: join, p_device: 'host-page-check' });
+    return { error: error?.message ?? null, rows: Array.isArray(data) ? data.length : -1, text: JSON.stringify(data) };
+  }, slugs.join);
+  expect(joinRead.error).toBeNull();
+  expect(joinRead.rows).toBe(1);
+  const joinText = joinRead.text;
+  expect(joinText).not.toContain('"host"');
+  expect(joinText).not.toContain(option);
+  expect(joinText).not.toContain('Red Planet');
 
   // The hidden pick: B as data (segmented under the editor's Advanced + live Update), sealed
   // without showing it.
@@ -129,8 +165,11 @@ test('a published quiz runs the sealed sequence on the real output renderer, and
   await expect(graphic.locator('.quiz-aud').nth(1)).toHaveText('61%');
   await shotBoth('quiz-live-4-audience-result');
 
-  // Out, unpublish, and leave the throwaway account clean.
+  // Out, unpublish, and leave the throwaway account clean. Out takes it off the host page too.
   await page.getByTestId('verb-out').click();
+  await expect(hostPage.getByTestId('host-item')).toHaveCount(0, { timeout: 5_000 });
+  await hostPage.close();
+  await host.close();
   await unpublishForCleanup(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 20_000 });
   await page.evaluate(async () => {

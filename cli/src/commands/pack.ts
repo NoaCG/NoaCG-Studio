@@ -31,14 +31,8 @@ import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, typ
 import { readPackageInput } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
-
-/** One row of the prepared rundown: which graphic, the cue's label, its field values. */
-export interface RundownCue {
-  graphic: string;
-  label: string;
-  values?: Record<string, string>;
-  note?: string;
-}
+import { handoverProblem, type Handover } from '../handover.js';
+import { readRundown, type RundownCue } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -46,6 +40,9 @@ export interface PackOptions {
   /** One number = the first graphic's layer, the rest counting up; several = one per graphic. */
   layers?: number[];
   rundown?: RundownCue[];
+  /** Folders and pins over the rundown by cue label (cli/src/handover.ts, show-control-surfaces AC-6). */
+  folders?: Handover['folders'];
+  pins?: Handover['pins'];
   /** Send the package to the user's Home. */
   save?: boolean;
   /** Also (or only) write the pack file here. */
@@ -109,37 +106,6 @@ export interface PackOutcome {
   share?: ShareOutcome;
 }
 
-/** Check a rundown: a list of { graphic, label, values?, note? }. `source` names where it came
- *  from in the refusal (`--rundown cues.json`, or the MCP argument). */
-export function rundownFrom(raw: unknown, source: string): RundownCue[] {
-  if (!Array.isArray(raw)) throw new UsageError(`${source}: expected a JSON array of cues.`);
-  return raw.map((c, i) => {
-    const cue = (c ?? {}) as Record<string, unknown>;
-    if (typeof cue.graphic !== 'string' || typeof cue.label !== 'string' || !cue.label.trim()) {
-      throw new UsageError(`${source} cue ${i + 1}: needs "graphic" (a graphic's name) and "label".`);
-    }
-    const values = cue.values && typeof cue.values === 'object' ? (cue.values as Record<string, unknown>) : {};
-    if (Object.values(values).some((v) => typeof v !== 'string')) throw new UsageError(`${source} cue ${i + 1}: "values" must all be strings.`);
-    return {
-      graphic: cue.graphic,
-      label: cue.label.trim(),
-      ...(Object.keys(values).length ? { values: values as Record<string, string> } : {}),
-      ...(typeof cue.note === 'string' && cue.note ? { note: cue.note } : {}),
-    };
-  });
-}
-
-/** Read and check a rundown file (`--rundown <file.json>`). */
-export async function readRundown(file: string): Promise<RundownCue[]> {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));
-  } catch (e) {
-    throw new UsageError(`--rundown ${file}: not readable JSON (${e instanceof Error ? e.message : String(e)}).`);
-  }
-  return rundownFrom(raw, '--rundown');
-}
-
 /** Build the package from package folders / zips, then send and/or write it. Shared by the
  *  terminal command and the MCP tool, the way `savePackages` is. */
 export async function makePack(inputs: string[], opts: PackOptions, bridge: BridgeClient, log: (line: string) => void): Promise<PackOutcome> {
@@ -185,6 +151,8 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   if (dup) return { ...base, reason: 'bad-rundown', error: `Two graphics are both named "${dup}" - rename one (its definition's name) so the production can tell them apart.` };
   const stray = (opts.rundown ?? []).find((c) => !names.includes(c.graphic));
   if (stray) return { ...base, reason: 'bad-rundown', error: `The rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.` };
+  const handover = handoverProblem(opts, opts.rundown, names);
+  if (handover) return { ...base, reason: 'bad-rundown', error: handover };
 
   const pack = {
     format: 'noacg-pack',
@@ -193,6 +161,8 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
     description: opts.description ?? '',
     graphics,
     ...(opts.rundown?.length ? { cues: opts.rundown } : {}),
+    ...(opts.folders?.length ? { folders: opts.folders } : {}),
+    ...(opts.pins?.length ? { pins: opts.pins } : {}),
   };
 
   // The local file first: it sends nothing, and a write that fails then stops the run before
@@ -332,7 +302,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const name = named ?? (outFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : undefined);
   if (!name) throw new UsageError('pack --save needs --name "<the production\'s name>".');
   const rundownFile = flagString(args, 'rundown');
-  const rundown = rundownFile ? await readRundown(rundownFile) : undefined;
+  const { cues: rundown, ...handover } = rundownFile ? await readRundown(rundownFile) : { cues: undefined };
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);
@@ -366,6 +336,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
         description: flagString(args, 'description'),
         layers: flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n)),
         rundown,
+        ...handover,
         save,
         outFile,
         bench: flagBool(args, 'bench', true),

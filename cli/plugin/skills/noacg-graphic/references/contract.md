@@ -622,11 +622,16 @@ picker the LAST.
 | Results | Vote count, Votes, Count, Total | no | a sentence in the graphic's `<html lang>`: `12 votes · voting open`, `12 ääntä · äänestys auki`; read open or closed from Vote status, not from this |
 | Results | Vote status | no | `open` or `closed` |
 | Results | Live figures | no | `live` when the figures show while voting is open, else empty |
+| Results | Average | no | a rating's average to one decimal, `3.8`, empty before any vote; a graphic with this field is offered only for a Rating question |
+| Results | Correct answer | no | a quiz's correct option as its letter, `B`, empty until the operator reveals it; a graphic with this field is offered only for a Quiz question |
+| Results | Correct | no | a quiz's share of right answers, `62% right`, empty until the reveal; a graphic with this field is offered only for a Quiz question |
 | Join card | Join link | yes | the production's join address, to draw as a QR code or text |
 | Word cloud | Question | yes | the question text |
 | Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |
 | Answer wall | Heading | yes | the question text |
 | Answer wall | Answer cards | yes | one `answer \| name` line per approved answer, at most 12 |
+| Leaderboard | Name 1 | yes | the quiz's top nickname (approved ones only, most points first); Name 2, Name 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last name is empty |
+| Leaderboard | Points 1 | yes | that row's points, `3`; Points 2, Points 3 and on go with their Name |
 | Message | Message, Question, Comment, Body, Text, Request | yes | the audience message |
 | Message | Name, Author, From, Sender, Handle, Asked by | no | the sender's name |
 

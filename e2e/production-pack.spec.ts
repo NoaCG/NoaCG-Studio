@@ -160,6 +160,92 @@ test('the Fight Night pack installs whole: 12 graphics, the 19-cue rundown in sh
   });
 });
 
+test('a pack with two folders and three pins installs and opens with them, and one naming a missing cue is refused by name', async ({ page }) => {
+  // The agent's hand-over (docs/work-specs/show-control-surfaces/spec.md AC-6): folders and pins
+  // beside the rundown, by cue label and folder name, installed as the studio's own folders and pins.
+  const fight = JSON.parse(readFileSync(FIGHT_NIGHT, 'utf8'));
+  const [slate, card, matchup] = fight.graphics;
+  const handover = {
+    format: 'noacg-pack',
+    version: 1,
+    name: 'Handed over',
+    description: '',
+    graphics: [slate, card, matchup],
+    cues: [
+      { graphic: slate.name, label: 'Open' },
+      { graphic: matchup.name, label: 'Bout 1' },
+      { graphic: card.name, label: 'Card' },
+      { graphic: matchup.name, label: 'Bout 2' },
+    ],
+    folders: [{ name: 'Bouts', cues: ['Bout 2', 'Bout 1'] }, { name: 'Show', cues: ['Open', 'Card'], mode: 'together' }],
+    pins: [{ cue: 'Card' }, { folder: 'Bouts' }, { cue: 'Open' }],
+  };
+  await page.goto('/app#/home/productions');
+  const door = page.getByTestId('import-pack-card').getByTestId('import-pack-file');
+  // A pin naming a missing cue is refused by name, and nothing is installed.
+  await door.setInputFiles({ name: 'bad.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...handover, pins: [{ cue: 'Bout 3' }] })) });
+  await expect(page.getByTestId('import-pack-card').locator('.status-bad')).toContainText('A pin names the cue "Bout 3", and no cue is labelled that.');
+
+  await door.setInputFiles({ name: 'handed-over.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(handover)) });
+  await expect(page.getByTestId('production-page')).toContainText('Handed over');
+  const list = page.getByTestId('cue-list');
+  await expect(list.locator('.pd-folder')).toHaveCount(2);
+  await expect(list.locator('.pd-folder').first()).toContainText('Show');
+  const chips = page.getByTestId('pin-strip').getByTestId('pin-chip');
+  await expect(chips).toHaveCount(3);
+  expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-kind')}:${e.querySelector('.pd-pin-name')?.textContent}`))).toEqual(['cue:Card', 'folder:Bouts', 'cue:Open']);
+
+  const installed = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Handed over')!;
+    const name = new Map((show.folders ?? []).map((f) => [f.id, f.name]));
+    return {
+      folders: (show.folders ?? []).map((f) => ({ name: f.name, mode: f.mode, collapsed: 'collapsed' in f })),
+      rows: (show.cues ?? []).map((c) => `${c.label}${c.folderId ? ` in ${name.get(c.folderId)}` : ''}`),
+    };
+  });
+  // Each folder gathered where its first cue stood; the pack writes no collapse.
+  expect(installed).toEqual({
+    folders: [{ name: 'Bouts', mode: 'manual', collapsed: false }, { name: 'Show', mode: 'together', collapsed: false }],
+    rows: ['Open in Show', 'Card in Show', 'Bout 1 in Bouts', 'Bout 2 in Bouts'],
+  });
+
+  // Exported from the export dialog and imported again, it keeps them (#3635).
+  await settleDurableWrites(page);
+  await page.getByTestId('production-home').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('export-production-row').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
+  const exportedText = readFileSync(await download.path(), 'utf8');
+  const exported = JSON.parse(exportedText);
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack.');
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect([exported.folders, exported.pins]).toEqual([
+    [{ name: 'Show', cues: ['Open', 'Card'], mode: 'together' }, { name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }],
+    [{ cue: 'Card' }, { folder: 'Bouts' }, { cue: 'Open' }],
+  ]);
+  await door.setInputFiles({ name: 'handed-over.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(exportedText) });
+  await expect(page.getByTestId('production-page')).toContainText('Handed over');
+  await expect(list.locator('.pd-folder')).toHaveCount(2);
+  await expect(chips).toHaveCount(3);
+  expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-kind')}:${e.querySelector('.pd-pin-name')?.textContent}`))).toEqual(['cue:Card', 'folder:Bouts', 'cue:Open']);
+
+  // Two cues sharing a label: the pack leaves out what names it, says so, and still imports.
+  await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    // Both copies, so whichever row the list shows first exports the same.
+    for (const show of loadShows().filter((s) => s.name === 'Handed over')) updateShowCue(show.id, show.cues!.find((c) => c.label === 'Open')!.id, { label: 'Card' });
+  });
+  await settleDurableWrites(page);
+  await page.getByTestId('production-home').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('export-production-row').first().click();
+  const [shared] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack. Left out: folder “Show” (shared cue label), pin “Card” (shared cue label) and 1 more.');
+  const sharedFile = JSON.parse(readFileSync(await shared.path(), 'utf8'));
+  expect([sharedFile.folders, sharedFile.pins]).toEqual([[{ name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }], [{ folder: 'Bouts' }]]);
+});
+
 test('a broken or too-new pack is refused with a readable message', async ({ page }) => {
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');
@@ -224,7 +310,7 @@ test('a broken or too-new pack is refused with a readable message', async ({ pag
 // exports and imports again with its fonts, its picture, its labels and its data.
 const ELECTION = fileURLToPath(new URL('../public/packs/election-rehearsal.noacgpack.json', import.meta.url));
 const program = (page: import('@playwright/test').Page, title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
-const previewFrame = (page: import('@playwright/test').Page) => page.frameLocator('[data-testid="production-preview"] iframe');
+const previewFrame = (page: import('@playwright/test').Page) => page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]');
 const cueRow = (page: import('@playwright/test').Page, label: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: label }).first();
 async function takeCue(page: import('@playwright/test').Page, label: string) {
   await cueRow(page, label).locator('.pd-cue-label').click();
@@ -300,6 +386,8 @@ test('the election package installs connected: preview and Take all four, and th
   await expect(card.locator('#f2')).toHaveText('2,100');
   await expect(page.getByTestId('cue-candidate-unsent')).toHaveCount(0);
   await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].label).toBe('Sara Example · 02 103');
+  // The cue keeps its own name while the pick has renamed it (#3613).
+  expect((await stored(page, 'Election night rehearsal'))[0].cues[2].ownLabel?.label).toBe('Aino Example, Uusimaa 101');
 
   // FIXED VALUES detaches the cue with what the candidate showed; picking again reconnects it.
   await pick.selectOption('');
@@ -311,8 +399,8 @@ test('the election package installs connected: preview and Take all four, and th
   await pick.selectOption(JSON.stringify(['candidates', ['02', 101]]));
   await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].selection).toEqual({ v: 1, recipe: 'candidates', key: ['02', 101] });
   await expect(page.getByTestId('cue-candidate-f0').locator('input')).toHaveValue('Aino Example');
-  // Fixed values kept Sara's label; the pick that reconnects the cue renames it too.
-  await expect(picked).toHaveText('Aino Example · 02 101');
+  // Fixed values kept Sara's label; picking the cue's own person back gives it its own name (#3613).
+  await expect(picked).toHaveText('Aino Example, Uusimaa 101');
 
   // A record the reader refuses is never written, and the list the page is handed is untouched.
   const refused = await page.evaluate(async () => {

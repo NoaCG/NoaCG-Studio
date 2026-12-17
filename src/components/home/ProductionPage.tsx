@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { PanelBoundary } from '../PanelBoundary';
 import { joinedScenes, obsScenesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
 import { EMPTY_WATCH, forgetScene, loadedScenes, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { airMark, holdJoin, takeJoined, type HeldJoin } from '../../control/sceneJoin';
@@ -29,6 +30,7 @@ import {
   setFolderObsScene,
   setFolderObsShared,
   setGraphicSceneRole,
+  setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
   setCueDelay,
@@ -48,7 +50,7 @@ import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
-import { accountCasparDefault, destinationUrl, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
+import { accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
 import { CueAccentControl } from './RundownColors';
 import {
@@ -125,12 +127,12 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
-import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
+import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
-import { decideVerb } from '../../control/verbDispatch';
+import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
@@ -171,11 +173,12 @@ import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
-import { PROFILE_VERSION, pinnedGraphicsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, type ArrangeEntry, type ShowProfile } from '../../model/profile';
+import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
-import { pollFieldMap } from '../../control/resultStaging';
+import ProductionHostWorkspace from './ProductionHostWorkspace';
+import { pollFieldMap, resultFigureFields } from '../../control/resultStaging';
 import { useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
 import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
@@ -185,8 +188,8 @@ import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, pl
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
-import { createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type MeasureJob } from '../../control/adjustGeometry';
-import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, withLookAssets } from '../../control/productionLook';
+import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
+import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
 import { FONTS } from '../../model/fonts';
 import { getCssVariable } from '../../model/cssVars';
@@ -322,6 +325,8 @@ import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
+import PinStrip from './PinStrip';
+import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
 import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -332,6 +337,8 @@ import { isImageAsset } from '../../assets/assetUtils';
 import BrandLogo from '../BrandLogo';
 import { publishActions, publishFacts, publishedFacts, useProductionPublish } from './useProductionPublish';
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
+import { useFolderCollapse } from './useFolderCollapse';
+import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
@@ -499,6 +506,7 @@ const BRIDGE_IO: BridgeWatchIo = {
  */
 /** A production with no folders, as one stable empty list. */
 const NO_FOLDERS: readonly ShowFolder[] = [];
+const DIALOG_FAULT = 'This dialog stopped working.';
 /** A hardware panel runs every panel verb here (docs/work-specs/hardware-panel-control/spec.md D5). */
 const PRODUCTION_PANEL_VERBS: ReadonlySet<PanelVerb> = new Set<PanelVerb>(PANEL_VERBS);
 /** The clip clock as a panel counts it, read at a publish: the store's times are the page's
@@ -644,6 +652,24 @@ function usePacedPart<T, S>(part: StorePart<T>, select: (value: T) => S): S {
   return value;
 }
 /**
+ * State whose writers often answer "unchanged" - a monitor's once-a-second report. An updater that
+ * returns its previous value still makes React call the page before bailing out whenever the fiber
+ * holds a finished update's lane, so a report that changed nothing rendered the whole page (#3660).
+ * This judges each update against the last value set and enqueues only a real change: by identity,
+ * so an updater still answers `prev` for "unchanged". For data values only, never a function.
+ */
+function useQuietState<T>(initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [value, setValue] = useState(initial);
+  const latest = useRef(value);
+  const set = useCallback((next: T | ((prev: T) => T)) => {
+    const resolved = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
+    if (Object.is(resolved, latest.current)) return;
+    latest.current = resolved;
+    setValue(resolved);
+  }, []);
+  return [value, set];
+}
+/**
  * WHAT THE PAGE DRAWS OF THE DRAFT, AND NOTHING MORE (production-page refactor D12). The answer
  * is `draw`, called in the render from the render's own inputs, and remembered; a draft write
  * renders the page only when `draw`, with the newest inputs, answers something else, compared by
@@ -719,6 +745,8 @@ interface MeasureInput {
   /** The type and colour the cue airs in (phase 2), applied before the settle. */
   style: PreviewStyle | null;
 }
+/** Both background measurers compose a cue through measureCue. */
+const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -1210,13 +1238,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  the same answer: the local PROGRAM monitor's own state replies (fresh — the stage posts
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
-  const [machineStates, setMachineStates] = useState<Record<string, { groups?: Record<string, string> } | null>>({});
+  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
    *  not about the cue sitting on preview. Only the monitor can answer it - the fit ladder is a
    *  measurement of the rendered graphic, and no source check can stand in for it. */
-  const [programOverflow, setProgramOverflow] = useState<Record<string, string[]>>({});
+  const [programOverflow, setProgramOverflow] = useQuietState<Record<string, string[]>>({});
   /** Per graphic, whether the PROGRAM monitor's graphic holds a list on air with a newer one
    *  waiting for the next Take (the styled credits' own `noacgCreditsWaiting`, carried on the
    *  same reply as the overflow). What the source line and the cue editor say it from. */
@@ -1226,7 +1254,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   }, []);
   /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
    *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
-  const [outputOgraf, setOutputOgraf] = useState<Record<string, OgrafOutcome>>({});
+  const [outputOgraf, setOutputOgraf] = useQuietState<Record<string, OgrafOutcome>>({});
   /** Per package, the instances an output has said it replaced: their late reports are refused. */
   const replacedOgraf = useRef(new Map<string, string[]>());
   const noteOutputOgraf = useCallback((graphic: string, state: unknown) => {
@@ -1236,7 +1264,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     replacedOgraf.current.set(graphic, replaced);
     if (!accept) return;
     setOutputOgraf((m) => (JSON.stringify(m[graphic] ?? null) === JSON.stringify(o) ? m : { ...m, [graphic]: o }));
-  }, []);
+  }, [setOutputOgraf]);
   /** When each graphic's pose was reported and when a command last reached it, so a multiview card
    *  rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
@@ -1257,7 +1285,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         return { ...m, [graphic]: overflow };
       });
     },
-    [markWaits, poses],
+    [markWaits, poses, setMachineStates, setProgramOverflow],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1268,7 +1296,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
-  }, [hostedSlug]);
+  }, [hostedSlug, setOutputOgraf]);
   /** The graphics whose PUBLISHED payload still reads a Sheet in its own code, as this page last saw
    *  it (its resolve, its own successful Publish): what the output runs, not what the copy says, so
    *  a Publish that failed after refreshing the copy unlocks nothing (C6). */
@@ -1359,7 +1387,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const showIdNow = show?.id;
   useEffect(() => {
     if (!showIdNow || authStatus !== 'signed-in' || !authoringAllowed) return;
-    if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+    // After this commit, not inside it: the page can mount already signed in (one shared sign-in
+    // state, #3608), and the prepare run's reset effect (usePrepareForLive) runs on mount - twice
+    // under StrictMode - so a publish started here would be cancelled by it. The cleanup keeps
+    // the one-shot note for the effect that actually stays.
+    const later = setTimeout(() => {
+      if (takePublishOnOpen(showIdNow)) void publishState.publishRef.current();
+    }, 0);
+    return () => clearTimeout(later);
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const bringBusyRef = useRef(false);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
@@ -1386,9 +1421,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
-  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+  /** Every scene of each scene graphic, in rundown order (one cue can be in several,
+   *  obs-overlay-default AC-6): a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
-  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
+  const scenesOfGraphic = useMemo(() => scenesOfGraphics(obsSceneList), [obsSceneList]);
   /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
    *  came to, per cue, for this production. The air part still says what is on air. */
   const dockPresses = useMemo(
@@ -1528,6 +1564,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const playoutSystem = show && productionPlayoutSystem(show, legacyCasparActivity, accountCaspar ?? null);
   const casparOn = playoutSystem === 'casparcg';
   const vmixOn = playoutSystem === 'vmix';
+  /** Playout settings hold a playout system's setup only, so they are offered while one is on (#2302). */
+  const playoutSystemOn = casparOn || vmixOn || !!show?.obsScenes;
   useEffect(() => {
     if (!vmixOn) return;
     const refresh = () => setVmixMediaRev(vmixMediaFolderRevision());
@@ -1826,7 +1864,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   );
 
   const cues = useMemo(() => show?.cues ?? [], [show]);
-  const folders = useMemo(() => show?.folders ?? NO_FOLDERS, [show]);
+  /** Which folders THIS browser has closed (show-control-surfaces AC-5): drawn from here, never
+   *  written to the production. */
+  const folderCollapse = useFolderCollapse(show);
+  const storedFolders = show?.folders;
+  const folders = useMemo(() => withCollapse(storedFolders ?? NO_FOLDERS, folderCollapse.collapsed), [storedFolders, folderCollapse.collapsed]);
   /** The rundown as it is drawn: a header for each run of a folder, its cues under it unless it is
    *  collapsed (model/rundownRows.ts). It only reads: nothing reorders here. */
   const rundown = useMemo(() => rundownView({ cues, folders }), [cues, folders]);
@@ -3064,10 +3106,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** Which of the values being typed PREVIEW says do not fit - measured by the monitor
    *  (PlayoutMonitors), read here by the editor's field marks. */
-  const [previewOverflow, setPreviewOverflow] = useState<string[]>([]);
+  const [previewOverflow, setPreviewOverflow] = useQuietState<string[]>([]);
   const notePreviewOverflow = useCallback((next: string[]) => {
     setPreviewOverflow((prev) => (prev.join(',') === next.join(',') ? prev : next));
-  }, []);
+  }, [setPreviewOverflow]);
   /**
    * THE STAGE THE PRODUCTION DRAWS ON - both monitors' shape, and never the selected cue's.
    *
@@ -3193,9 +3235,25 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** One document at a time measures the adjusted cues PREVIEW has not shown (components/home/measureCue.ts). */
   const measurer = useMemo(
-    () => createMeasurer(session.geometry, { measure: (input) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) }, session.alive),
+    () => createMeasurer(session.geometry, MEASURE_IO, session.alive),
     [session],
   );
+  /** THE OVERLAP BOXES (issue #3626 AC-2): where the previewed cue and each graphic up behind it
+   *  paint, adjusted or not, measured by a measurer of their own into a part of their own. Never the
+   *  session's `geometry`, which Publish and the kept boxes read: an overlap line must not change
+   *  what any cue publishes (D5). PlayoutMonitors says what to measure and reads the answers. */
+  const overlapBoxes = useMemo(() => storePart<GeometryPart>(NO_GEOMETRY), []);
+  const overlapMeasurer = useMemo(
+    () => createMeasurer(overlapBoxes, MEASURE_IO, session.alive),
+    [overlapBoxes, session],
+  );
+  /** One overlap box to measure: the cue's graphic with these values, in this style. */
+  const overlapJob = (cue: ShowCue, g: SavedGraphic, values: Record<string, string>, style: PreviewStyle | null): MeasureJob => ({
+    cueId: cue.id,
+    graphicId: g.id,
+    id: measureId(g.id, designEditedAt(g, library), cue.id, values, stage, style?.id ?? ''),
+    input: { template: templateForSavedGraphic(g, library), values, style } satisfies MeasureInput,
+  });
   /** `everyGraphic`: also one cue of each graphic nobody adjusted, for
    *  Publish, so the hosted page's Adjust block has a box to resolve its presets against (a
    *  graphic's other cues read its last box). */
@@ -3914,6 +3972,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  it, by its layer and, on one layer, in pool order (output/stage.ts). One up already is drawn
    *  with what it aired and the state its machine reports; one the folder's Take puts up, with the
    *  values that Take carries. */
+  // On one layer, pool order whatever was taken last: the output mounts every native graphic at
+  // boot in pool order, and a Take of one moves nothing (output/stage.ts).
   const previewZ = (graphic: string) => {
     const at = show.graphics.findIndex((g) => g.name === graphic);
     return at < 0 ? 0 : graphicLayer(show.graphics[at]) * 1000 + at;
@@ -3928,7 +3988,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
       : null,
     graphicOf: previewGraphicName,
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
+    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),
@@ -3939,19 +4000,25 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const applied = live ? appliedLooks[graphic] : undefined;
     const state = live ? null : adjustStateOf(cue);
     const groups = live ? machineStates[graphic]?.groups : undefined;
+    const aired = live ? airedData[graphic] : undefined;
+    const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
+    const style: PreviewStyle | null = live
+      ? applied?.vars || applied?.fonts
+        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
+        : null
+      : previewStyleOf(state);
     return {
       key: `${g.id}:${g.savedAt}`,
       graphic,
+      live,
       template: templateForSavedGraphic(g, library),
-      settle: live && airedData[graphic] ? JSON.stringify(airedData[graphic]) : settleOf(cue, cue.values),
+      // What air holds for a graphic up (only these are measured for the overlap line).
+      job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
+      settle,
       snap: groups && Object.keys(groups).length ? groups : null,
       z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),
-      style: live
-        ? applied?.vars || applied?.fonts
-          ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
-          : null
-        : previewStyleOf(state),
+      style,
     };
   });
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
@@ -4009,6 +4076,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           name: folderName(selectedFolder),
           up: folderUp(selectedFolder.id),
           stepped: typeof folderSteps[selectedFolder.id] === 'string',
+          owesOut: folderPlayout.owesOut(selectedFolder.id),
           step: heldStep,
           stepBlocked: heldStepCue ? stepBlocker(heldStepCue) : null,
           takeBlocked: heldStep ? null : takeBlockerFor(selectedFolder),
@@ -4391,7 +4459,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     layerPeers: layerPeersOf,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
-    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
     layerOf: (graphic) => {
       const g = show.graphics.find((x) => x.name === graphic);
       return g ? graphicLayer(g) : null;
@@ -4459,10 +4527,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
-    voteFigures: (graphic) => {
-      const map = pollFieldMap(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []);
-      return map ? [map.options, map.count, map.status].filter((f): f is string => !!f) : [];
-    },
+    voteFigures: (graphic) => resultFigureFields(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []),
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
@@ -4664,6 +4729,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
+    toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
 
@@ -4762,11 +4828,19 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     }
     writeProfile(withPinnedGraphic(show.profile, graphic, pinned, poolNames));
   };
+  /** Pin or unpin one cue or folder on the pin strip (show-control-surfaces AC-1, AC-2). */
+  const writePinItem = (item: PinnedItem, pinned: boolean) => {
+    if (readOnlyProfile) {
+      setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
+      return;
+    }
+    writeProfile(withPinnedItem(show.profile, item, pinned));
+  };
   /** Every graphic's arrangement at once, including one for a graphic no longer in the pool,
    *  which no block can reach any more. Pins are not arrangements and stay; with none, the profile
    *  key goes, as it does for the last reset. */
   const clearAllArrangements = () => {
-    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile) }, poolNames));
+    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile), pinnedItems: pinnedItemsOf(show.profile) }, poolNames));
   };
 
   // Grouped and ordered by the SHARED helper (controlModel `arrangeControls`), so the hosted
@@ -4846,6 +4920,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    * not yet on PREVIEW goes there first, airing nothing.
    */
   const onVerb = (key: PlayoutVerb, press?: VerbPress) => {
+    // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
+    if (key === 'find') {
+      const box = document.getElementById('rundown-find');
+      if (box instanceof HTMLInputElement) { box.focus(); box.select(); }
+      return;
+    }
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
     if (editVerb(key)) return;
     const decision = decideVerb(key, press, {
@@ -5102,9 +5182,15 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // A graphic with no live controls draws no block, pinned or not.
     if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0)) return [];
     const cueId = liveCue[b.graphic];
-    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, actions }];
+    // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
+    const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
+    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
+  /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
+  /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
+  const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
+
 
   /** THE ONE PLAYOUT STATUS (control/playoutStatus.ts): whether this production can air, worst
    *  first, from what this page already knows - published or not, changed since, the Bridge and the
@@ -5232,6 +5318,57 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
+  /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
+   *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
+   *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
+   *  Out its own take and out. A gone target's chip sends nothing (D3). */
+  /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
+   *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
+   *  Take's (control/pinChips.ts `folderPlayRefusal`). */
+  const cuePlayRefusal = (c: ShowCue): string | null => {
+    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, playsOnObs: (x) => bridgeAnswers && playsOnObs(x, playoutItemFor), taking: serverTakes.has });
+    return judged.held ? TAKE_STILL_OUT : judged.blocked;
+  };
+  const folderRefusal = (folder: ShowFolder): string | null => {
+    const members = (rundown.members.get(folder.id) ?? []).filter((c) => !serverCueAdapterMismatch(c, takeContext));
+    return folderPlayRefusal({
+      up: folderUp(folder.id),
+      members: members.length,
+      takeBlocked: members.length ? takeBlockerFor(folder) : null,
+      serverMembers: members.some(isServerCue),
+      serverDown: bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)),
+    });
+  };
+  const chips = pinChips(pinnedItemsOf(show.profile), {
+    cues,
+    folders,
+    isGraphic: (c) => isGraphicCue(c),
+    cueOnAir: cueOnAirNow,
+    // A Take still being sent counts: its Out is the press that stops it.
+    folderOnAir: (f) => folderUp(f.id),
+    // What the folder owes is sent by its Out, the verb bar's too (control/folderPlayout.ts `owesOut`).
+    folderOwesOut: (f) => folderPlayout.owesOut(f.id),
+    playRefusal: cuePlayRefusal,
+    folderRefusal,
+  });
+  const pressChip = (chip: PinChip, action: 'play' | 'out') => {
+    if (chip.gone) return;
+    // A chip press holds the rundown where the operator left it, as a cue shortcut does.
+    window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    if (chip.kind === 'folder') {
+      const folder = folders.find((f) => f.id === chip.id);
+      if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));
+      return;
+    }
+    const cue = cues.find((c) => c.id === chip.id);
+    if (!cue) return;
+    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
+    // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
+    else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
+  };
+  const pinStrip = chips.length > 0 && (
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />
+  );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
   const readyOf = (air: Pick<AirPart, 'liveCue' | 'tookAt'>, held: readonly HeldJoin[]) =>
@@ -5325,6 +5462,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       show.graphics.some(
         (g) => g.template.type === 'audience' || g.template.type === 'poll' || pollFieldMap(g.template.fields ?? []) !== null,
       ),
+    // The Host tab, once it has been opened on this production (Show.hostPage).
+    host: show.hostPage === true,
     waiting: audienceInbox.waiting,
   };
 
@@ -5401,10 +5540,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     );
   }
 
+  // A panel that fails clears when it is given something else to show (components/PanelBoundary).
+  const faultKey = editingCue?.id ?? selectedFolder?.id ?? null;
   return withTeamEdits(
     <ProductionShell
       show={show}
-      data={<DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} />}
+      data={<PanelBoundary name="data-indicator"><DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} /></PanelBoundary>}
       status={
         <>
           <PlayoutStatusControl
@@ -5416,6 +5557,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             ready={readySummary}
             diagnostics={vmixOn ? 0 : serverOwnership.unidentified.length}
           >
+            <PanelBoundary name="status">
             <PanelProblems checks={problemChecks} />
             {sub && productionNote}
             {started && (
@@ -5442,6 +5584,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 copied={copied === 'output'}
                 onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
                 onTemplate={downloadEmbed}
+                dockCopied={copied === 'dock'}
+                onCopyDock={() => copy('dock', dockLink())}
               />
             )}
             <BridgeSection
@@ -5453,10 +5597,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               obsScenesOn={!!show.obsScenes}
               obsScenesLoaded={show.obsScenes ? loadedScenes(livePresence.peers, scenePresence) : 0}
               onObsScenes={on => void setObsScenes(on)}
-              onSettings={() => {
+              onSettings={playoutSystemOn ? () => {
                 setStatusOpen(false);
                 setPlayoutSettingsOpen(true);
-              }}
+              } : undefined}
             >
               {scenePanel && (
                 <ObsSceneRows
@@ -5506,6 +5650,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 </button>
               )}
             </DueActions>
+            </PanelBoundary>
           </PlayoutStatusControl>
           <span className="pd-action-slot" data-testid="playout-action-slot">
             {headerAction && (
@@ -5535,8 +5680,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       allOutClearing={clearing}
       panel={panel}
       onPanel={() => setPanelOpen(true)}
-      panelDialog={panelOpen && <PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} />}
-      onPlayoutSettings={() => setPlayoutSettingsOpen(true)}
+      panelDialog={panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
+      onPlayoutSettings={playoutSystemOn ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={backendConfigured || hostedSlug ? () => setLinksOpen(true) : undefined}
@@ -5570,6 +5715,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       onTab={() => navigate({ view: 'production', id: show.id })}
     >
       {sub === 'data' && (
+        <PanelBoundary name="data">
         <AccountAuthoringGate>
         <ProductionDataWorkspace
           show={show}
@@ -5582,8 +5728,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
         />
         </AccountAuthoringGate>
+        </PanelBoundary>
       )}
       {sub === 'audience' && (
+        <PanelBoundary name="audience">
         <AccountAuthoringGate>
           <ProductionAudienceWorkspace
             show={show}
@@ -5601,6 +5749,18 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             }}
           />
         </AccountAuthoringGate>
+        </PanelBoundary>
+      )}
+      {sub === 'host' && (
+        <PanelBoundary name="host">
+        <AccountAuthoringGate>
+          <ProductionHostWorkspace
+            show={show}
+            setShows={setShows}
+            publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
+          />
+        </AccountAuthoringGate>
+        </PanelBoundary>
       )}
       {/* THE PLAYOUT SURFACE STAYS MOUNTED behind a sub-page, hidden rather than unmounted.
           Unmounting it destroyed the PROGRAM monitor's iframes, so a trip to Data or Audience
@@ -5632,6 +5792,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           }}
         />
         <div className="pd-stagehead">
+        <PanelBoundary name="monitors">
         <PlayoutMonitors
           // Server media goes through NoaCG Bridge whether or not the production is started, so
           // with a clip up the monitor is showing air even offline (studio-day-playout D16).
@@ -5643,6 +5804,16 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           previewCue={previewCue}
           previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
           previewCompanions={previewCompanionList}
+          overlap={{
+            part: overlapBoxes,
+            measurer: overlapMeasurer,
+            // The previewed cue as its saved values draw it, not the draft: typing re-measures nothing.
+            cue: (() => {
+              const g = previewCompanionList.some((f) => f.live) && previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
+              if (!previewCue || !g || isForeignGraphic(g.template)) return null;
+              return overlapJob(previewCue, g, JSON.parse(settleOf(previewCue, previewCue.values)) as Record<string, string>, previewStyleOf(adjustStateOf(previewCue)));
+            })(),
+          }}
           draft={cueDraft}
           previewLabel={(label) =>
             label !== null
@@ -5713,6 +5884,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             ) : null
           }
         />
+        </PanelBoundary>
 
         {/* THE VERB COLUMN: the verbs, and under them the clip clock while a server clip is on
             air (docs/CLIP_PLAYBACK_PLAN.md §6.4). The clock takes only the height the column has
@@ -5889,6 +6061,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             actions, the controls panel and the activity log - and only this box scrolls, so
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
+        {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
+        {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
+        <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook
             look={panelLook}
@@ -5908,6 +6083,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             exceptions={lookCounts?.exceptions ?? lookExceptions(show)}
             clearExceptions={() => void history.write(() => clearStyleExceptions(show.id), 'Clear look exceptions')}
             onAir={Object.values(liveCue).filter((cueId) => cues.some((c) => c.id === cueId && isGraphicCue(c))).length}
+            replacedOnAir={replacedFacesOnAir(show, poolTemplates, appliedLooks, Object.keys(liveCue).filter((g) => liveCue[g]))}
             send={() => void sendLookToAir()}
             sending={lookSending}
             sent={lookSent}
@@ -5966,9 +6142,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
               /></AccountAuthoringGate>
             );
           })()}
+        </PanelBoundary>
 
-        {liveFirst && liveBlock}
+        {liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
+        <PanelBoundary name="editor" resetKey={faultKey}>
         {/* The editor. It edits the PREVIEW cue by default and says so; the switch points it at
             the cue already on air on that layer, where ✎ Update pushes edits live. */}
         {editingCue && poolGraphic && (
@@ -6235,19 +6413,24 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           />
         )}
 
-        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={routeColor(show.rundownColors, selectedPlayoutItem && !selectedVmix ? throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem) : undefined)} />}
-        {!liveFirst && liveBlock}
+        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
+        </PanelBoundary>
+        {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        <ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} />
+        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} /></PanelBoundary>
         </div>
       </section>
 
+      <PanelBoundary name="rundown">
       <CueRundown
         loadingGraphics={loadingGraphics}
         offOutputs={offOutputs}
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
         onPin={writePin}
+        liveGraphics={liveGraphics}
+        pinnedItems={pinnedItemsOf(show.profile)}
+        onPinItem={writePinItem}
         candidateValues={(cue) => (cue.selection === undefined ? null : candidateOverlay(cue))}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}
@@ -6287,7 +6470,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
-        sceneClash={sceneOfGraphic.size > 0 ? (graphic) => (sceneOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null) : []) : undefined}
+        sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
@@ -6313,6 +6496,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 setScene: (folderId, on) => void writeRundown(() => setFolderObsScene(show.id, folderId, on), on ? 'Make OBS scene' : 'Not an OBS scene', 'The folder was not saved'),
                 setShared: (folderId, on) => void writeRundown(() => setFolderObsShared(show.id, folderId, on), on ? 'Make shared collection' : 'Not a shared collection', 'The folder was not saved'),
                 setRole: (graphicId, role) => void writeRundown(() => setGraphicSceneRole(show.id, graphicId, role), role === 'on-demand' ? 'On demand' : 'Base graphic', 'The role was not saved'),
+                setAlsoIn: (cueId, sceneId, on) => void writeRundown(() => setCueAlsoInScene(show.id, cueId, sceneId, on), on ? 'Also in scene' : 'Out of scene', 'The scene was not saved'),
                 copyLink: copySceneLink,
                 copied: copied?.startsWith('scene:') ? copied.slice(6) : null,
               }
@@ -6326,9 +6510,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         refreshing={refreshingRundown}
         setShows={setShows}
       />
+      </PanelBoundary>
       </>)}
-      {exportOpen && <ProductionExportDialog show={show} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <PanelBoundary name="dialog" note={DIALOG_FAULT}><ProductionExportDialog show={show} onClose={() => setExportOpen(false)} /></PanelBoundary>}
       {linksOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <ProductionLinksDialog
           joinUrl={joinUrl}
           interactionHref={routeHash({ view: 'production', id: show.id, sub: 'audience' })}
@@ -6337,8 +6523,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           onCopy={copy}
           onClose={() => setLinksOpen(false)}
         />
+        </PanelBoundary>
       )}
       {normalizeOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <NormalizeAllDialog
           show={show}
           settings={playoutSettings}
@@ -6347,11 +6535,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           setShows={setShows}
           onClose={() => setNormalizeOpen(false)}
         />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
         <PlayoutSettingsDialog
           show={show}
-          setShows={setShows}
           casparOn={casparOn}
           vmixOn={vmixOn}
           canPutOutputOnAir={() => pageCanDispatch() && !!currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'casparcg')}
@@ -6364,6 +6553,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             setPlayoutIsConfigured(playoutConfigured(loadPlayoutSettings()));
           }}
         />
+        </PanelBoundary>
       )}
     </ProductionShell>,
   );

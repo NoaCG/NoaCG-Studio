@@ -592,6 +592,7 @@ jobs:
             jq -r '"Mode: \(.mode), \(.specs | length) spec(s).",
               (if .reasons.whole | length > 0 then "Whole set, for: \(.reasons.whole | join(", "))." else empty end),
               (.reasons.files | to_entries[] | "- `\(.key)` selects \(.value | join(", "))"),
+              (if (.reasons.omitted // 0) > 0 then "- and \(.reasons.omitted) more file(s), not listed" else empty end),
               (if .quarantined | length > 0 then "Quarantined (run per landing): \(.quarantined | join(", "))." else empty end),
               "", (.specs[] | "- e2e/configured/\(.)")' <<<"$MANIFEST"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -1814,7 +1815,10 @@ jobs:
         if: ${{ needs.gate.result == 'success' && needs.e2e-retry.result == 'success' && needs.e2e-retry.outputs.specs != '[]' }}
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          # The workflow token for a coverage proof's flake issue (the App token holds no issues
+          # scope); the entry itself queues with the App token (NOACG_BOT_GH_TOKEN).
+          GH_TOKEN: ${{ github.token }}
+          NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
           SPECS: ${{ needs.e2e-retry.outputs.specs }}

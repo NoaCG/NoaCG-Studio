@@ -62,7 +62,7 @@ import { stageFitRuntimeJs } from '../shared/stageFit';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import { audiencePresetById } from './audiencePresets';
-import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_WALL_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
+import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_RANK_JS, AUDIENCE_WALL_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -76,7 +76,7 @@ export interface AudienceLine {
 }
 
 export interface AudienceForm {
-  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words' | 'wall';
+  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words' | 'wall' | 'leaderboard-lower' | 'leaderboard-full';
   /** The fields, in emission order — they compile to f0…fN positionally. */
   lines: AudienceLine[];
   /** One-line comment describing the root in the generated HTML. */
@@ -283,6 +283,57 @@ export const WALL_FORM: AudienceForm = {
   ],
 };
 
+/** The leaderboard samples: a quiz's top ten nicknames, most points first, two of them tied. */
+const LEADERBOARD_SAMPLES: readonly [string, string][] = [
+  ['QuizWhiz', '9'],
+  ['Mira_K', '8'],
+  ['TeamToast', '8'],
+  ['Owlbert', '6'],
+  ['Sami', '5'],
+  ['NightOwl', '4'],
+  ['Pixel Pete', '4'],
+  ['Juno', '3'],
+  ['BeanCounter', '2'],
+  ['Lou', '1'],
+];
+
+/** A leaderboard's fields: its Title, then `Name N` and `Points N` per row - the ranking recipe's
+ *  own titles (behaviours/ranking.ts), which quiz staging fills by title, best first. */
+function leaderboardLines(rows: number): AudienceLine[] {
+  return [
+    { title: 'Title', sample: 'LEADERBOARD' },
+    ...LEADERBOARD_SAMPLES.slice(0, rows).flatMap(([name, points], i): AudienceLine[] => [
+      { title: `Name ${i + 1}`, sample: name },
+      { title: `Points ${i + 1}`, sample: points },
+    ]),
+  ];
+}
+
+/** LEADERBOARD: a quiz's points as a ranked list of nicknames (templates/audience/leaderboard.ts;
+ *  audience-question-types AC-8). The place is not a field: the runtime derives it from the points,
+ *  ties sharing one, and a row with no name is not drawn. */
+const LEADERBOARD_FORM = {
+  repaint: 'audienceRankPaint();',
+  repaintNote: '                    // places from the points; a row with no name is not drawn',
+  runtimeJs: AUDIENCE_RANK_JS,
+};
+
+/** The top five, as a lower third. */
+export const LEADERBOARD_LOWER_FORM: AudienceForm = {
+  ...LEADERBOARD_FORM,
+  id: 'leaderboard-lower',
+  rootComment: 'Leaderboard: the title, and the top five by points, each with its place.',
+  lines: leaderboardLines(5),
+};
+
+/** The top ten, on a full board. */
+export const LEADERBOARD_FULL_FORM: AudienceForm = {
+  ...LEADERBOARD_FORM,
+  id: 'leaderboard-full',
+  rootComment: 'Leaderboard: the title, and the top ten by points, each with its place.',
+  lines: leaderboardLines(10),
+};
+
 /** COMMUNITY REQUEST — a prayer or community request, with who sent it and from where. */
 export const REQUEST_FORM: AudienceForm = {
   id: 'request',
@@ -452,7 +503,7 @@ export function assembleAudience(
   const scale = computeScale(o);
   // A quoted message reads best on a measure wider than a strap and narrower than a full card.
   // A word cloud is a board: it needs the width of one.
-  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : form.id === 'wall' ? 0.86 : 0.44));
+  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : form.id === 'wall' ? 0.86 : form.id === 'leaderboard-full' ? 0.7 : 0.44));
   const fields = audienceFields(form, o);
   const hidden = form.hiddenSourceField
     ? fields.find((f) => f.field === form.hiddenSourceField)

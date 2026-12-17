@@ -1,5 +1,5 @@
 // qz01 "Arena Quiz" - the sport quiz card, sibling of lt05 (Angle Slab) / lt06 (Split Bar)
-// and tk02 (Volt Rail). Same family tokens: zero radius, the -8deg forward lean painted on
+// and tk02 (Sport Rail). Same family tokens: zero radius, the -8deg forward lean painted on
 // pseudo-layers, a chunky 10px accent edge, condensed heavy caps. The teachable moment is
 // the same as lt05's: presets tween .quiz-box and every .quiz-option, so NO lean sits on those
 // elements - the card slab and its accent edge live on .quiz-box::before/::after, and each

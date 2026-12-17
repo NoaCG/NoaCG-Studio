@@ -8,7 +8,7 @@
  * the outcome that live outside the walk record: the walk memory, the walk-back warning, the
  * screen state, the held-walk flag and the URL.
  */
-import { useEffect, useRef, type Dispatch, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useRouter } from '../../../app/router';
 import { graphicById } from '../../../model/library';
 import { loadLooks } from '../../../model/packets';
@@ -38,7 +38,7 @@ export interface WalkLifecycle {
 }
 
 /** Runs the open and close of the wizard; returns the rewind, the one intent a control asks. */
-export function useWalkLifecycle(args: WalkLifecycle): { rewind(): void } {
+export function useWalkLifecycle(args: WalkLifecycle): { rewind(): void; settled: boolean } {
   // The open effect keeps its `[open]` dependencies rather than re-running on every keystroke,
   // so it reads the walk as it stands through this ref.
   const latest = useRef(args);
@@ -60,7 +60,12 @@ export function useWalkLifecycle(args: WalkLifecycle): { rewind(): void } {
   };
 
   const { open, dispatch, catalog, pendingDesignId } = args;
+  // Has the open below run for this `open`? Until it has, the walk still holds its closed state
+  // (Entry), so the shell holds Entry back on a `#/new/step/<name>` open rather than showing it
+  // for a frame and jumping (issue #782). Set in the same batch as the open's own dispatches.
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
+    setSettled(open);
     const { memory, closedByWizard } = latest.current;
     if (!open) {
       const left = !closedByWizard.current;
@@ -118,5 +123,5 @@ export function useWalkLifecycle(args: WalkLifecycle): { rewind(): void } {
     dispatch({ type: 'deepLink', variant: pending });
   }, [open, pendingDesignId, catalog, dispatch]);
 
-  return { rewind: () => void run({ kind: 'rewind' }) };
+  return { rewind: () => void run({ kind: 'rewind' }), settled };
 }

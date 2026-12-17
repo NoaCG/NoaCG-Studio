@@ -209,6 +209,70 @@ export function replacementPatch(before: JsonValue | undefined, after: JsonObjec
   return out;
 }
 
+/** One absolute value at one path (`drivers.0.gap`), the part of an edit a merge patch cannot
+ *  address: a leaf inside a list. */
+export interface PathWrite {
+  path: string;
+  value: JsonValue;
+}
+
+/** Below the server's own cap (migration 0149), so an edit it would refuse goes whole instead. */
+const MAX_PATH_WRITES = 100;
+
+/**
+ * `replacementPatch`, but a list that keeps its length is not sent whole: each leaf inside it
+ * that changed goes as its own `{path, value}` write (#885).
+ *
+ * A whole list is the page's copy of every element in it, so a page holding an old copy of
+ * `drivers` that edits `drivers.0.gap` would write its old `drivers.2.gap` back over the figure a
+ * feed has just put there. Addressed by path, the edit names only what it changed, and the server
+ * sets it on the stored list under the row lock. A list that grows or shrinks is a structural edit
+ * (Apply JSON, Reset) and still goes whole, as does an element whose keys were removed or whose
+ * type changed: that element is then written whole, never the list. A list of plain values is one
+ * field value (`isLeafValue`), so it is written whole at its path, never item by item.
+ *
+ * `applyPatch(before, patch)` then each write by `setPath`, in order, gives `after` exactly.
+ */
+export function addressedPatch(before: JsonValue | undefined, after: JsonObject): { patch: JsonObject; writes: PathWrite[] } {
+  const writes: PathWrite[] = [];
+  const same = (a: JsonValue | undefined, b: JsonValue | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  // A key a path can spell: a dotted, blank or padded one cannot, so the value holding it goes whole.
+  const spells = (key: string) => key !== '' && !key.includes('.') && key.trim() === key;
+  const inside = (old: JsonValue | undefined, next: JsonValue, at: string) => {
+    if (same(old, next)) return;
+    if (Array.isArray(old) && Array.isArray(next) && old.length === next.length && !isLeafValue(old) && !isLeafValue(next)) {
+      next.forEach((value, i) => inside(old[i], value, `${at}.${i}`));
+    } else if (isPlainObject(old) && isPlainObject(next) && Object.keys(old).every((key) => key in next) && Object.keys(next).every(spells)) {
+      for (const key of Object.keys(next)) inside(old[key], next[key], `${at}.${key}`);
+    } else {
+      writes.push({ path: at, value: next });
+    }
+  };
+  const walk = (patch: JsonObject, old: JsonValue | undefined, at: string[]): JsonObject => {
+    const out: JsonObject = {};
+    for (const [key, value] of Object.entries(patch)) {
+      const was = isPlainObject(old) ? old[key] : undefined;
+      const path = [...at, key];
+      if (Array.isArray(value) && Array.isArray(was) && value.length === was.length && !isLeafValue(value) && !isLeafValue(was) && path.every(spells)) {
+        inside(was, value, path.join('.'));
+      } else if (isPlainObject(value) && isPlainObject(was)) {
+        const nested = walk(value, was, path);
+        if (Object.keys(nested).length > 0) out[key] = nested;
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  };
+  const patch = walk(replacementPatch(before, after), before, []);
+  // A sweeping edit (a reordered table) is a structural one, and a list index past 1000 is past
+  // the place the server sets (production_data_set_path, 0125): both go whole, as they always did.
+  if (writes.length > MAX_PATH_WRITES || writes.some((w) => w.path.split('.').some((seg) => /^\d+$/.test(seg) && Number(seg) > 1000))) {
+    return { patch: replacementPatch(before, after), writes: [] };
+  }
+  return { patch, writes };
+}
+
 /** `mergePatch` at the tree's root, where the result is always an object. */
 export function applyPatch(data: JsonObject, patch: JsonObject): JsonObject {
   const merged = mergePatch(data, patch);
@@ -868,7 +932,58 @@ export function personText(person: { label: string; key: readonly (string | numb
 export function pickedLabel(label: string, people: readonly { label: string; key: readonly (string | number)[] }[], after: string): string {
   const text = label.trim();
   const names = (p: (typeof people)[number]) => text === personText(p) || (p.label !== '' && (text === p.label || text.startsWith(`${p.label},`)));
+  // A label that already names the picked person in a form of its own ("Leo Example, Uusimaa")
+  // is kept as written (#3613).
+  const picked = people.find((p) => personText(p) === after);
+  if (picked && text !== after && names(picked) && !people.some((p) => p !== picked && personText(p) !== after && names(p))) return label;
   return text === '' || people.some(names) ? after : label;
+}
+
+/** A cue's own label while a Live candidate pick has renamed it (#3613): the label it had and the
+ *  person it named then. Picking that person again gives the label back. */
+export interface OwnLabel {
+  v: typeof SELECTION_VERSION;
+  label: string;
+  selection: CueSelection;
+}
+
+const isSelection = (s: unknown): s is CueSelection => {
+  const v = s as Partial<CueSelection> | null | undefined;
+  return !!v && v.v === SELECTION_VERSION && typeof v.recipe === 'string' && Array.isArray(v.key) && v.key.every((k) => typeof k === 'string' || typeof k === 'number');
+};
+/** One person, by recipe and key: a pack's file may store the same selection in another key order. */
+const samePerson = (a: CueSelection, b: CueSelection) => a.recipe === b.recipe && JSON.stringify(a.key) === JSON.stringify(b.key);
+/** Whether a label is only the menu's text for this person (`personText`: "Name · 01 101", or the
+ *  key alone). A name with a comma or a second " · " in it was written by hand. */
+const menuText = (label: string, s: CueSelection) => {
+  const text = label.trim();
+  const key = s.key.join(' ');
+  if (text === key) return true;
+  const name = text.endsWith(` · ${key}`) ? text.slice(0, -` · ${key}`.length) : null;
+  return name !== null && !name.includes(',') && !name.includes(' · ');
+};
+
+/**
+ * A cue's label and kept own label after a pick of `selection` (#3613); `ownLabel` absent leaves
+ * the record as it is, null removes it. Picking the person its own label named gives that label
+ * back. A pick that renames a cue (`label`, from `pickedLabel`), or one that cannot say (the person
+ * is not in the live data, so the label still names the one before), first keeps the label with the
+ * person it named, unless one is kept already or the label was only the menu's text, so
+ * Leo -> Emma -> Aino -> Leo still ends on the producer's "Leo Virta, Uusimaa". A label typed after
+ * the pick drops the kept one (model/shows.ts `patchCueFields`); one of a later shape is kept as is.
+ */
+export function labelAfterPick(
+  cue: { label: string; selection?: unknown; ownLabel?: unknown },
+  selection: CueSelection,
+  label?: (current: string) => string,
+): { label: string; ownLabel?: OwnLabel | null } {
+  const raw = cue.ownLabel as Partial<OwnLabel> | null | undefined;
+  const own = raw && raw.v === SELECTION_VERSION && typeof raw.label === 'string' && isSelection(raw.selection) ? (raw as OwnLabel) : null;
+  if (own && samePerson(own.selection, selection)) return { label: own.label, ownLabel: null };
+  const next = label ? label(cue.label) : cue.label;
+  if (own || cue.ownLabel !== undefined || (label && next === cue.label)) return { label: next };
+  const before = isSelection(cue.selection) && !samePerson(cue.selection, selection) && cue.label.trim() !== '' && !menuText(cue.label, cue.selection) ? cue.selection : null;
+  return before ? { label: next, ownLabel: { v: SELECTION_VERSION, label: cue.label, selection: structuredClone(before) } } : { label: next };
 }
 
 const SELECTION_KEPT = 'This production has live candidate cues this version cannot change, so the edit was not saved.';

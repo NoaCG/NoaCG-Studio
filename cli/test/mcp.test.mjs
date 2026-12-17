@@ -165,6 +165,7 @@ const TERMINAL_ONLY = {
   // which every MCP session pays whether or not it touches a font, and adding a font is a
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
+  profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
 test('every verb is a terminal command, and every terminal command is a verb or named terminal-only', async () => {
@@ -286,6 +287,18 @@ test('an unknown verb is refused by the schema itself, before dispatch', async (
   const result = await withServer((client) => call(client, { command: 'caspar' }));
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /validation/i, `the refusal should come from input validation, said: ${result.content[0].text}`);
+});
+
+test('docs "recipe <id>" returns the text `noacg docs recipe <id>` prints (agent-graphic-recipes AC-1)', async () => {
+  const { readDoc } = await import('../dist/commands/docs.js');
+  const [ok, unknown] = await withServer(async (client) => [
+    await call(client, { command: 'docs', topic: 'recipe timer' }),
+    await call(client, { command: 'docs', topic: 'recipe no-such-kind' }),
+  ]);
+  assert.notEqual(ok.isError, true);
+  assert.equal(ok.content[0].text, await readDoc('recipe timer'));
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content.map((c) => c.text ?? '').join('\n'), /Recipes: .*timer/);
 });
 
 test('every doc topic is also a resource, so a client can read the contract without a tool call', async () => {

@@ -29,6 +29,7 @@ import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
+import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
@@ -58,7 +59,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Your artwork as it is: layer names decide fields and behaviour;
                                  prints the mapping. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
+  validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
+  inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
@@ -94,18 +97,29 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  unless every frame of the current coverage has its verdict.
   pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
+                                 --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
+                                 "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
+                                 or {"folder": name}]} to hand the operator folders and pins as well.
   docs [skill|contract|package|validator|control|preview|setup|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
-  whoami                         Which key this machine holds, and whether it is still valid.
-  save <dir|zip>... [--name N] [--folder F] [--no-bench]
+  whoami                         Which key this machine holds, whether it is still valid, and
+                                 whether the account allows NoaCG to use its data to improve NoaCG.
+  profile [favourite <name> [--out dir]]
+                                 What the account knows about how the user works: agent mode, brands
+                                 (styles) with their notes, the default brand, favourite graphics.
+                                 favourite copies one into a new folder to adapt and save as new.
+  save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
-                                 and says how to take it to air in --player.
+                                 and says how to take it to air in --player. --rundown as for pack:
+                                 folders and pins come with a new production.
+                                 --brief-file: what the user asked for, kept for review only when
+                                 whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
   bridge [--port 8899] [--origin URL]... [--vmix-port 8099] [--obs-config DIR] [--no-open] [--quiet] [--allow-public-osc]
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
@@ -154,6 +168,7 @@ const COMMANDS: Record<string, Command> = {
   login: runLogin,
   logout: runLogout,
   whoami: runWhoami,
+  profile: runProfile,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,

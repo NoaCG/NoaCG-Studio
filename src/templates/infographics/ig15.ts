@@ -1,4 +1,4 @@
-// ig15 "Frost Facts" — the GLASS key-facts board: the "good to know" card a venue, a course or
+// ig15 "Glass Facts" — the GLASS key-facts board: the "good to know" card a venue, a course or
 // an event stream puts up — doors, running time, how to get home. A frosted panel with a short
 // accent stroke, and one "term | explanation" per line.
 
@@ -13,7 +13,7 @@ export const ig15: TemplateVariant = defineInfographicVariant(
   {
     id: 'ig15',
     category: 'infographic',
-    name: 'Frost Facts',
+    name: 'Glass Facts',
     styleTag: 'glass',
     description: 'A frosted good-to-know board — one "term | explanation" per line.',
     maxLines: 2,
@@ -25,7 +25,7 @@ export const ig15: TemplateVariant = defineInfographicVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Frost Facts',
+    name: 'Glass Facts',
     description:
       'The glass explainer board: a translucent blurred panel with a short accent stroke, a ' +
       'soft heading, and facts as a small accent term over the fact itself. For venue ' +

@@ -176,9 +176,9 @@ export interface GraphicPage {
   /** The graphics of the production's OBS scenes (model/obsScenes.ts `sceneGraphicNames`): All out
    *  leaves them as they are (obs-scenes OS1b C9). Empty with the switch off. */
   sceneGraphics?: () => ReadonlySet<string>;
-  /** The OBS scene a graphic is in, or null (./sceneLayers.ts): a Take of a scene graphic never takes
+  /** The OBS scenes a graphic is in, or null (./sceneLayers.ts): a Take of a scene graphic never takes
    *  off a graphic of another scene, or of none (obs-scene-operations AC-2). Absent: no scenes. */
-  sceneOf?: (graphic: string) => string | null;
+  sceneOf?: (graphic: string) => string | readonly string[] | null;
   /** A graphic's layer, for that refusal's words. */
   layerOf?: (graphic: string) => number | null;
   /** The graphic layers that are up, and the server cues this page put up. */
