@@ -1,4 +1,4 @@
-// covers: src/landing/**, index.html, src/site-chrome.css, scripts/site-nav.mjs
+// covers: src/landing/**, index.html, obs-scoreboard.html, src/site-chrome.css, scripts/site-nav.mjs
 // focus
 //
 // The public docs home (docs.html + src/docs/, docs/AGENT_CLI.md's landing half).
@@ -205,10 +205,23 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
+test('the OBS scoreboard guide opens Club Scorebug on Fields and flags the OBS rehearsal', async ({ page }) => {
+  await page.goto('/templates#scoreboard');
+  await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a free, editable scoreboard to OBS');
+  await expect(page.locator('#browser')).toContainText('Untested in OBS');
+  await expect(page.locator('#offline')).toContainText('Untested in OBS');
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Open Club Scorebug in NoaCG Studio' }).click();
+  const editor = await opened;
+  await expect(editor.locator('.wz-dot.active')).toHaveText(/Fields/);
+  await expect(editor.locator('.wz-title-doc')).toContainText('Club Scorebug');
+});
+
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
 // to break it: a browser policy name in the Downloads page's body pushed the page 16px past a
 // 320px screen. The eight pages share the site's chrome, so one sweep holds them all.
-const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
+const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/obs-scoreboard', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
 for (const width of [320, 375, 860, 1280]) {
   test(`every public page fits ${width}px without scrolling sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

@@ -14,6 +14,9 @@
 .hub-set + .hub-set { margin-top: 48px; }
 .hub-set h2 { margin: 0 0 16px; font-size: 24px; }
 
+.hub-guide { margin: 0 0 16px; color: var(--amber); }
+.hub-guide a:hover { text-decoration: underline; }
+
 .hub-grid {
   list-style: none; margin: 0; padding: 0;
   display: grid; gap: 18px;

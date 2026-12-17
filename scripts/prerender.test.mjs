@@ -1,4 +1,4 @@
-// guards: src/templates/**, src/model/wizard.ts, src/model/taxonomy.ts, public/template-previews/**, templates.html, index.html, svg-templates.html
+// guards: src/templates/**, src/model/wizard.ts, src/model/taxonomy.ts, public/template-previews/**, templates.html, index.html, svg-templates.html, obs-scoreboard.html, docs.html
 // Guards for the prerender emitter (scripts/prerender.mjs). Everything pinned here fails
 // SILENTLY in production - a wrong namespace, an unescaped quote or a shifting URL all
 // produce a file that looks fine and is worthless - so none of it is covered by the build
@@ -215,10 +215,27 @@ test('the hub page is a public page with the marker its list goes in', () => {
   }
 });
 
+test('the OBS guide connects Club Scorebug, its category and the editor at one public URL', () => {
+  const entries = entriesOf([['sb08', 'scoreboard', 'Club Scorebug'], ['sb01', 'scoreboard', 'Score Bug']]);
+  const [club, other] = entries;
+  const link = 'href="/obs-scoreboard"';
+  const hub = renderTemplatesHub(entries);
+  assert.ok(hub.includes(link));
+  assert.ok(templatePage(club, entries).includes(link));
+  assert.ok(!templatePage(other, entries).includes(link));
+  for (const file of ['index.html', 'docs.html']) {
+    assert.ok(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').includes(link), file);
+  }
+  const guide = readFileSync(new URL('../obs-scoreboard.html', import.meta.url), 'utf8');
+  assert.ok(guide.includes(`href="${appLink(club.variant)}"`));
+  assert.equal(sitemap(entries).split('<loc>https://noacg.studio/obs-scoreboard</loc>').length - 1, 1);
+});
+
 // Over the REAL catalog: a design added without a hub link or a preview picture fails here.
 test('no template page is an orphan, and every design has its preview picture', async () => {
   const entries = await loadCatalogEntries();
   const hub = renderTemplatesHub(entries);
+  assert.equal(entries.find((entry) => entry.variant.id === 'sb08')?.slug, 'club-scorebug');
   const orphans = entries.filter((e) => !hub.includes(`href="/templates/${e.slug}"`)).map((e) => e.slug);
   assert.deepEqual(orphans, [], 'every /templates/<slug> is linked from the hub');
   const unpictured = entries.filter((e) => !hasPreview(e.variant)).map((e) => e.variant.id);

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free OBS Scoreboard Overlay with Live Controls | NoaCG Studio</title>
+  <meta name="description" content="Edit a free two-team scoreboard, rehearse a goal and put the transparent overlay over video in OBS Studio. Use a hosted Browser Source or export the HTML." />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/obs-scoreboard" />
+  <meta property="og:title" content="Add a free, editable scoreboard to OBS" />
+  <meta property="og:description" content="Open Club Scorebug, change the team names and practice updating the score over video in OBS Studio." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://noacg.studio/obs-scoreboard" />
+  <meta property="og:image" content="https://noacg.studio/docs/obs-club.png" />
+  <meta property="og:image:alt" content="Club Scorebug with the Falcons leading the Tigers 1–0 in the first half" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+  <style>
+    .score-intro {
+      display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 36px;
+      padding: 38px 0; border-bottom: 1px solid var(--line);
+    }
+    .score-intro img { display: block; width: 100%; height: auto; border-radius: 12px; }
+    .score-intro .btn { margin: 20px 0 10px; text-align: center; }
+    .score-intro .account { font: 15px/1.5 var(--read); color: var(--dim); }
+    .score-intro .account a { color: var(--amber); }
+    .doc-body { overflow-wrap: anywhere; }
+    .doc-body section:first-child { padding-top: 0; }
+    @media (max-width: 800px) {
+      .score-intro { grid-template-columns: 1fr; padding: 20px 0 26px; gap: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <main>
+      <div class="score-intro">
+        <div>
+          <p class="kicker">OBS Studio guide</p>
+          <h1>Add a free, editable scoreboard to OBS</h1>
+          <p class="lede">Put two teams and a clock over your camera feed. Practice a goal and a correction before you start streaming.</p>
+          <a class="btn btn-amber" href="/app#/new/sb08" target="_blank" rel="noopener">Open Club Scorebug in NoaCG Studio</a>
+          <p class="account">
+            Edit, rehearse and <a href="#offline">export</a> without signing in.
+            A hosted output link needs a free account.
+          </p>
+        </div>
+        <img src="/docs/obs-club.png" width="1200" height="630" alt="Close-up of Club Scorebug over an illustrated field. Falcons lead Tigers 1–0 in the first half." />
+      </div>
+
+      <div class="doc-grid">
+        <nav class="doc-nav" aria-label="Scoreboard guide">
+          <a href="#practice">Rehearse a goal</a>
+          <a href="#publish">Get the output link</a>
+          <a href="#browser">Add the Browser Source</a>
+          <a href="#score">Change the score</a>
+          <a href="#blank">Fix a blank overlay</a>
+          <a href="#offline">Run it offline</a>
+        </nav>
+
+        <article class="doc-body">
+          <section id="practice">
+            <h2>Rehearse a goal in NoaCG</h2>
+            <ol>
+              <li>Open <a href="/app#/new/sb08" target="_blank" rel="noopener">Club Scorebug</a> in a new tab.
+                On <strong>Fields</strong>, replace the sample team names with Falcons and Tigers.
+                Keep the labels <strong>Team A</strong> and <strong>Team B</strong>.</li>
+              <li>Set both scores to <strong>0</strong>, Period to <strong>1st half</strong> and Clock to
+                <strong>00:00</strong>. Leave the project at <strong>1920 × 1080</strong> for this example.</li>
+              <li>Choose <strong>Skip to finish</strong>. Under Production, choose <strong>New production…</strong>
+                and name it Practice. Click <strong>Add to the production and go live</strong>, then
+                <strong>Add it and go there</strong>.</li>
+              <li>Select the Club Scorebug cue and press <strong>Take</strong>. Check for 0–0 in Program.
+                Under <strong>± Live Numbers</strong>, press <strong>+</strong> beside Score A.
+                Falcons should lead 1–0. Press <strong>−</strong> to correct the score, then <strong>Out</strong> to clear it.</li>
+            </ol>
+            <p>While the production says <strong>Not published</strong>, only this page shows your rehearsal.
+              You can stop here or <a href="#offline">use an HTML export</a> without an account.</p>
+          </section>
+
+          <section id="publish">
+            <h2>Get the output link</h2>
+            <div class="callout truth">
+              <p><strong>Tested in a browser.</strong> We rehearsed the score change signed out and tested the exported
+                overlay with its local controller. We haven’t verified hosted publishing or the steps in OBS for
+                this scoreboard. Try them off stream first.</p>
+            </div>
+            <ol>
+              <li>On the production page, press <strong>Publish</strong>. Sign in or create a free account.
+                Publishing makes the output available online. It does not start an OBS stream.</li>
+              <li>Click the status beside the production name to open <strong>Playout</strong>.
+                Leave <strong>OBS scenes</strong> off for one overlay.</li>
+              <li>Under <strong>Browser source</strong>, click <strong>Copy</strong>.
+                The link contains <code>/output?production=</code> followed by a unique ID.
+                Copy the entire link and keep it private.</li>
+            </ol>
+            <p>OBS displays the output. Keep the <a href="/docs#dashboard">production page</a> open in your
+              browser to control it. Pasting the editor or dock address into the source would show the controls to viewers.</p>
+          </section>
+
+          <section id="browser">
+            <h2>Add the Browser Source in OBS</h2>
+            <p><strong>Untested in OBS.</strong> Start with a rehearsal scene containing a camera or a color source.</p>
+            <ol>
+              <li>Choose <strong>Sources → + → Browser → Create new</strong>. Name it Scoreboard and click <strong>OK</strong>.</li>
+              <li>Leave <strong>Local file</strong> off. Paste the output link into <strong>URL</strong>.</li>
+              <li>Set <strong>Width</strong> to <strong>1920</strong> and <strong>Height</strong> to <strong>1080</strong>.
+                If you chose another project size, use those dimensions. Set the custom frame rate to match OBS.</li>
+              <li>Keep the default transparent CSS. No chroma key is needed. Leave both
+                <strong>Shutdown source when not visible</strong> and
+                <strong>Refresh browser when scene becomes active</strong> off.</li>
+              <li>Click <strong>OK</strong>. Move Scoreboard above the camera in Sources and turn its eye on.
+                Show the scene. In Studio Mode, transition it to Program while off stream.</li>
+            </ol>
+          </section>
+
+          <section id="score">
+            <h2>Change the score over video</h2>
+            <p><strong>Untested in OBS.</strong> Check the result in OBS Program as you work through these steps.</p>
+            <p>Once the output connects, select Club Scorebug in NoaCG and press <strong>Take</strong> again.
+              The first publish clears the rehearsal picture. Look for 0–0 over your video in OBS.</p>
+            <p>Use <strong>± Live Numbers → Score A → +</strong>. Check that the Falcons now lead 1–0 in OBS.
+              Press <strong>−</strong> to undo the goal. Leave the source running through score changes.
+              Press <strong>Out</strong> to remove the board.</p>
+            <h3>Optional OBS dock</h3>
+            <p>For Take and Out inside OBS, expand <strong>OBS overlay</strong> in Playout and copy the
+              <strong>Live dock</strong> link ending in <code>/app#/dock</code>. In OBS, open
+              <strong>Docks → Custom Browser Docks</strong>, name the dock, paste that link and click
+              <strong>Apply</strong>. Sign in there and pick Practice. Keep using the production page for scores.</p>
+          </section>
+
+          <section id="blank">
+            <h2>Why is the overlay blank?</h2>
+            <ul class="doc-rows">
+              <li><strong>No scoreboard</strong><span>Check the scene, eye and source order. A transparent output stays
+                empty until a graphic is on air. Check the connection in Playout and press <strong>Take</strong> if the cue is off.</span></li>
+              <li><strong>Not available</strong><span>Unpublishing revokes the link. Copy the current output URL from the published production.</span></li>
+              <li><strong>Lost connection</strong><span>Allow time to reconnect. If the picture stays blank, open the source properties and try
+                <strong>Refresh cache of current page</strong>.</span></li>
+              <li><strong>Solid background</strong><span>Restore the default transparent CSS and check that video is visible below the source.</span></li>
+            </ul>
+            <p>See <a href="/docs#obs">NoaCG’s OBS setup</a> and the OBS guides to
+              <a href="https://obsproject.com/kb/browser-source">Browser Source settings</a> and
+              <a href="https://obsproject.com/kb/sources-guide">source order</a>.</p>
+          </section>
+
+          <section id="offline">
+            <h2>Run it offline without publishing</h2>
+            <p><strong>Untested in OBS.</strong> At Finish, select <strong>Export it → HTML overlay (OBS / vMix) → Validate &amp; download</strong>.
+              Unzip the package. For display alone, enable <strong>Local file</strong> in OBS and choose
+              <code>club_scorebug.html</code> if you kept the default name.</p>
+            <p><strong>For live score changes</strong>, use the included controller on the OBS computer.
+              We tested the controller in Chromium on Linux. The Windows and Mac launchers are unverified.</p>
+            <ol>
+              <li>Run <code>Start controller.cmd</code> on Windows, <code>start-controller.command</code> on macOS
+                or run this from the unzipped folder on Linux. The Mac and Linux launchers use Python 3.
+                Leave the launcher running.
+                <pre><code>sh start-controller.sh</code></pre></li>
+              <li>Keep the <code>controlpanel.html</code> page it opens for the operator. Copy its address and replace
+                only the filename with your graphic’s HTML filename, for example
+                <code>http://localhost:8787/club_scorebug.html</code>. Keep the port your launcher chose.</li>
+              <li>Follow the <a href="#browser">Browser Source steps</a> with this local URL and <strong>Local file</strong>
+                off. Use the controller’s <strong>Play</strong>, Score A <strong>+</strong> and <strong>−</strong>,
+                then <strong>Stop</strong>. A file opened directly from disk won’t receive those changes.</li>
+            </ol>
+            <p><a href="/templates/club-scorebug">View Club Scorebug</a> or
+              <a href="/templates#scoreboard">browse all scoreboards</a>.</p>
+          </section>
+        </article>
+      </div>
+    </main>
+    <!--site:footer-->
+  </div>
+</body>
+</html>
