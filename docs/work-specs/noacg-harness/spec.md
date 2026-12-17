@@ -591,8 +591,7 @@ fallback plan (section 9).
   builder (`newGraphicDoc`), as the save door does; the record's `origin` is
   `{ tool: 'noacg-harness', version: <session id> }`.
 - The existing `api/ai/[...path].ts` function, four single-segment routes (`harness-status`,
-  `harness-runs`, `harness-run`, `harness-webhook`), keeping the function count under
-  `scripts/check-function-budget.mjs`'s cap.
+  `harness-runs`, `harness-run`, `harness-webhook`).
 - Owner-only enable: `AI_HARNESS_OVERRIDE_USER_IDS` while `harness_open` is off (D10).
 
 ### 7.2 One engine interface

@@ -183,12 +183,12 @@ The rolling issue is self-closing, so it clears on the next healthy run - commen
 than closing it by hand, so the record says why it was open. safe-merge Phase 3 has the matching
 rule for a landing: a damaged Route A run is no run, so it falls through to Route B.
 
-## The serverless function budget
+## Serverless function count
 
-NoaCG uses **Vercel Pro**. The build enforces a repository-owned budget defined by `FUNCTION_CAP`
-in `scripts/check-function-budget.mjs`. Run `npm run check:function-budget` for the current count
-and headroom. The old 12-function limit applied on Vercel Hobby. In July 2026 the `api/` tree
-grew to 29 routed files and **every production deploy failed for days while the repo stayed green**.
+NoaCG uses **Vercel Pro**, which allows unlimited functions per deployment. The build reports
+the routed function count. Run `npm run check:function-budget` for the same report locally.
+The old 12-function limit applied on Vercel Hobby. In July 2026 the `api/` tree grew to 29 routed
+files and **every production deploy failed for days while the repo stayed green**.
 
 The historical fix was consolidation to **10 functions** via one catch-all per area;
 the unused admin function was retired in October 2026. Remaining catch-alls include
@@ -196,10 +196,8 @@ the unused admin function was retired in October 2026. Remaining catch-alls incl
 `api/ai/tasks/[...path].ts`, `api/render/[...path].ts`) plus the standalone entrypoints
 that need their own runtime config in `vercel.json` (`api/ai/generate.ts`,
 `api/render/start.ts`, `api/render/cleanup.ts`) and the small singles (`api/events.ts`,
-`api/me/entitlement.ts`). **A new endpoint goes INSIDE an existing catch-all** (a new route
-in its `_lib` router), never as a new top-level file, unless it genuinely needs its own
-`functions` entry. If a standalone function would exceed the budget, explain any proposed
-budget change in the pull request.
+`api/me/entitlement.ts`). Reuse an existing catch-all for endpoints that share its routing and
+runtime settings. Use a standalone function when the endpoint needs its own configuration.
 
 The checker counts runtime source files under `api/` and skips type declarations and paths
 with an underscore-prefixed segment, including `api/_lib/`. `scripts/check-function-budget.test.mjs`
@@ -212,8 +210,6 @@ tests the routing rule against a fixture tree.
   gate reproduces production. If a Vercel build dies with a TS error CI never saw (e.g.
   TS2550 on `.at()`), an api file is using a library surface newer than the root lib -
   fix the code, do not widen the lib.
-- **The function count** (above): on the Hobby plan this was "No more than 12 Serverless
-  Functions" in the build log; on Pro the repository's own gate refuses first, in CI.
 - **An invalid route pattern in `vercel.json` leaves NO trace on Vercel at all.** Config is
   validated *before* a deployment is created, so there is no failed build, no deployment row,
   and a project page that looks idle and healthy - production just keeps serving the last
@@ -277,12 +273,9 @@ The two are deliberately different:
   `node --test` suites, the repo-shape and shared-instruction checks. It runs on the laptop
   and in CI, and CI gates the merge - so by the time a commit reaches `main` that whole
   chain has already passed on that exact commit.
-- **`npm run build:vercel` is the deploy.** It produces the artifact and keeps only the
-  checks CI cannot substitute for: `check-vercel-config` and `check-function-budget` (both
-  refuse the deployment BEFORE it exists, so a failure shows nowhere on the Vercel dashboard
-  - each froze production once), `check-api-route-depth`, and `check-client-secrets` run
-  twice - once on source, once against the built `dist`, which is the only place the real
-  output is inspected.
+- **`npm run build:vercel` is the deploy.** It produces the artifact, reports the function count,
+  and runs `check-vercel-config` and `check-api-route-depth`. `check-client-secrets` runs on source
+  and again on the built `dist`.
 
 Why: Vercel bills Build CPU minutes against the plan's monthly credit, and re-running a
 chain CI already passed cost about 78 s of every ~238 s production build - roughly a third

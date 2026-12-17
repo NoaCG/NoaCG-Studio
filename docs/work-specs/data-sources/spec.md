@@ -333,8 +333,7 @@ The owner answered DS1-DS20 by accepting the recommendations. Each is kept here 
 - **DS4. RSS and Atom feeds.** Answer: titles, newest 20, 5 minutes, conditional requests,
   publisher backoff. Kept.
 - **DS5. Who reads a feed for a local production.** Answer: a public route as a segment of an
-  existing catch-all. Kept (the data catch-all; the function budget is nearly full,
-  `docs/DEPLOYMENT.md`, and no phase adds a function file).
+  existing catch-all. Kept through the data catch-all.
 - **DS6. JSON addresses.** Answer: not in this run. Kept.
 - **DS7. The data API on the data view.** Answer: "Another system" card with address, key,
   example and last receipt; a pushed name connects matching fields on first arrival. Now: the

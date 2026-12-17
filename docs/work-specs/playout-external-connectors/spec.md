@@ -130,8 +130,8 @@ server, bearer-authenticated, serving the recorded election fixtures on a contro
 (count increases, a newer downward correction, malformed, duplicate and older revisions, a valid
 empty collection, a deleted person). It runs beside the trusted agent: on the cloud worker, inside
 the Actions job, or on the laptop, as an explicitly configured local agent destination with a
-test certificate that only that run trusts, so TLS validation stays on. It is never a Vercel
-function: the function budget is nearly full (`docs/DEPLOYMENT.md`). E7 and E8 use it.
+test certificate that only that run trusts, so TLS validation stays on. E7 and E8 use the
+replay server beside the agent.
 
 `.github/workflows/endurance.yml` lands before the run opens, as its own prerequisite change
 (parent §9.2), so no phase has to land a workflow file: `workflow_dispatch` only,

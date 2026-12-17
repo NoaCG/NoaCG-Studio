@@ -2,7 +2,7 @@
 // gate: build
 // guards: api/**, vercel.json
 //
-// Enforce the repository's serverless function budget. See docs/DEPLOYMENT.md for its rationale.
+// Report the number of routed serverless functions under api/.
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,9 +11,6 @@ import { measured } from './measured.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const apiDir = path.join(repoRoot, 'api');
-
-// Sound preparation has its own output capability, separate from data-ingress credentials.
-export const FUNCTION_CAP = 13;
 
 const RUNTIME_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx']);
 
@@ -50,24 +47,9 @@ function main() {
     process.exit(1);
   }
 
-  // Required rather than optional even though this is a ceiling and zero is trivially under it:
-  // the way zero would appear is RUNTIME_EXTENSIONS no longer matching the tree, which is this
-  // gate breaking rather than api/ shrinking.
+  // An empty result indicates a discovery problem for this app.
   measured(functions.length, 'serverless functions under api/');
-
-  if (functions.length > FUNCTION_CAP) {
-    console.error(
-      `api/ would create ${functions.length} serverless functions, exceeding the repository budget of ${FUNCTION_CAP}.`,
-    );
-    console.error('Use the area catch-all or explain why this route needs its own function (docs/DEPLOYMENT.md).');
-    for (const name of functions) console.error(`  api/${name}`);
-    process.exit(1);
-  }
-
-  const headroom = FUNCTION_CAP - functions.length;
-  console.log(
-    `api/ routes ${functions.length} serverless functions, ${headroom} under the repository budget of ${FUNCTION_CAP}.`,
-  );
+  console.log(`api/ routes ${functions.length} serverless functions.`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -25,7 +25,7 @@
 // step 0; then the step is (clock() - start) / stepMs, held at the last, so it is exact under a
 // fake clock, and `at(i)` moves it by hand. It runs beside the agent with a certificate made for that
 // run only (`makeTestCertificate`, by openssl), so the agent keeps TLS validation on by trusting
-// just that one. Never a Vercel function (the function budget, docs/DEPLOYMENT.md).
+// just that one.
 //
 //   node scripts/election-replay-server.mjs [--port <n>] [--step-ms <n>] [--timeline package] [--from-step <n>] --dir <folder>
 //

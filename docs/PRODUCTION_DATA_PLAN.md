@@ -310,9 +310,7 @@ Phase 1's write path is already `patch -> merge -> resolve -> diff -> log rows`.
   deep-merge the patch, resolve bindings, diff, insert the resulting `update` rows. Atomic, so two
   writers cannot lose an update, and ordering is the log's own.
 - `PATCH /api/data` and `GET /api/data` as **new segments on the existing catch-all** -
-  `api/data/[...path].ts` already routes one segment (`check:api-route-depth` measures it). **Zero
-  new functions**, which matters: `docs/DATA_API.md` records the endpoint as function 11 of a
-  12-function budget.
+  `api/data/[...path].ts` already routes one segment (`check:api-route-depth` measures it).
 - `POST /api/data/update` stays, documented as the low-level graphic-addressed path.
 
 The deep merge then exists twice - TypeScript for the local path, plpgsql for the atomic one.

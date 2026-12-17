@@ -42,7 +42,7 @@ break another live production.
   timer from zero.
 - `api/_lib/feedFetch.ts`: guarded fetch (public addresses only, redirects checked), feed floor of
   5 minutes; `api/data/[...path].ts` (`as=json`): an uncached one-off JSON sample of 256 KiB.
-  `vercel.json`: the server data tick runs once a minute. `api/AGENTS.md`: 12 of 12 functions.
+  `vercel.json`: the server data tick runs once a minute.
   `docs/DATA_API.md`: "NoaCG never scrapes a site or polls an address for you".
 - `src/templates/competition/results/shared.ts` (`BRACKET_FIELDS`): the Bracket type takes tie
   lines "Round | Side A score | Side B score" and is single elimination only.

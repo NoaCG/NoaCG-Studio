@@ -40,8 +40,7 @@ what a user's studio needs, with a written process for maintenance and incidents
   a failure is a short reason code.
 - **D5. A 10-second shared measurement per warm instance.** It is not an HTTP cache (the answer
   is `no-store`); it caps what a flood of calls can cost the backend.
-- **D6. The endpoint is its own function.** That takes `api/` to 12 functions, the budget in
-  `check:function-budget`. The next standalone function must raise that constant on purpose.
+- **D6. The endpoint is its own function.** It has a dedicated runtime configuration in `vercel.json`.
 
 ## Acceptance criteria
 
