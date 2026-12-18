@@ -6,7 +6,7 @@ import { paletteById } from '../../../model/wizard';
 import type { Palette } from '../../../model/templateVocabulary';
 import { kitPaletteFor } from '../template/kitPlan';
 import MiniPreview from '../MiniPreview';
-import ReadyProduction, { basketball } from './ReadyProduction';
+import ReadyProduction, { readyProductions } from './ReadyProduction';
 import type { Show } from '../../../model/shows';
 
 /** The palette a kit builds this design in (`kitPaletteFor`), as the value a preview takes. */
@@ -149,7 +149,7 @@ export default function KitPicker({ pack, selected, onPack, onInstalled, onSelec
   // A kit matches on its NAME, on what it is for, and on the reference formats it serves -
   // which is what makes "wedding" find Worship & Ceremony and "auction" find Creator Stream.
   const shows = PACKS.filter((p) => matches(query, p.name, p.description, p.formats.join(' ')));
-  const ready = matches(query, basketball.name, basketball.description, basketball.keywords);
+  const ready = readyProductions.filter((kit) => matches(query, kit.name, kit.description, kit.keywords));
   // A row matches on the design's name AND on its graphic TYPE, because those are two
   // different words for the same thing and a person types either: the ticker type's minimal
   // design is called "Wire Rotator", so searching "ticker" has to find it.
@@ -181,7 +181,7 @@ export default function KitPicker({ pack, selected, onPack, onInstalled, onSelec
 
   return (
     <div className="wz-kit" data-testid="kit-picker">
-      {!ready && shows.length === 0 && (
+      {ready.length === 0 && shows.length === 0 && (
         <div className="wz-browse-empty" data-testid="kit-no-shows">
           <p className="hint">No kit matches “{query.trim()}”.</p>
           <button className="wz-filter" onClick={onClearQuery}>✕ Clear the search</button>
@@ -189,7 +189,7 @@ export default function KitPicker({ pack, selected, onPack, onInstalled, onSelec
       )}
 
       <div className="wz-kit-grid" role="list">
-        {ready && <ReadyProduction onInstalled={onInstalled} />}
+        {ready.map((kit) => <ReadyProduction key={kit.id} kit={kit} onInstalled={onInstalled} />)}
         {shows.map((p) => {
           const active = p.id === pack?.id;
           const cover = covers.get(p.id);
