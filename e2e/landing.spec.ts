@@ -205,12 +205,12 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
-test('the OBS scoreboard guide opens Club Scorebug on Fields and distinguishes tested and unverified steps', async ({ page }) => {
+test('the OBS scoreboard guide opens Club Scorebug on Fields and ends with optional dock help', async ({ page }) => {
   await page.goto('/templates#scoreboard');
   await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a free, editable scoreboard to OBS');
-  await expect(page.locator('.tested')).toContainText('Tested in OBS Studio 32.2.0 on Linux');
-  await expect(page.locator('.tested')).toContainText('We haven’t verified these steps on the public service');
+  await expect(page.locator('.doc-body > :last-child')).toHaveId('dock');
+  await expect(page.locator('main')).not.toContainText('We haven’t verified these steps on the public service');
   await expect(page.locator('#publish code')).toHaveText('/output?production=');
   await expect(page.locator('#browser')).toContainText('Add a new Browser');
   await expect(page.locator('#dock code')).toHaveText('/app#/dock');
