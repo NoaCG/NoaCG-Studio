@@ -4,15 +4,40 @@ import type { Show } from '../../../model/shows';
 import { installPack, parsePack } from '../../../packs/graphicsPack';
 import WizardConfirm from '../WizardConfirm';
 
-export const basketball = {
-  name: 'Baseline Basketball',
-  description: 'OBS scoreboard, lineups, halftime stats and final score.',
-  keywords: 'scorebug clock school club starters lower third timeout sponsor player of the game',
-};
+// These kits reuse graphics across cues. The regular one-cue-per-design builder
+// would lose the running order, pins and shared data bindings.
+export const readyProductions = [
+  {
+    id: 'basketball',
+    file: 'baseline-basketball',
+    name: 'Baseline Basketball',
+    description: 'OBS scoreboard, lineups, halftime stats and final score.',
+    keywords: 'scorebug clock school club starters lower third timeout sponsor player of the game',
+    cues: 11,
+    details: <>
+      <p>Create a new production with four editable graphics and 11 cues in game order.</p>
+      <p>Opens in the original Baseline style at 1920 × 1080, 30 fps. Replace the sample teams and scores before going live.</p>
+    </>,
+  },
+  {
+    id: 'cricket',
+    file: 'monsoon-t20',
+    name: 'Monsoon T20 Cricket',
+    description: 'Toss, playing XIs, live score, batting, bowling and chase analysis.',
+    keywords: 'India club scorebar scoreboard scorecard runs overs wickets scorer result',
+    cues: 24,
+    details: <>
+      <p>Create a 1920 × 1080 production at 25 fps. All 24 cues share one editable graphic and one score.</p>
+      <p><a href="/packs/monsoon-t20-scorer.html" download="Monsoon-T20-Scorer.html">Download the offline scorer</a> to
+        set up teams and record deliveries. After each ball, copy the score into Data → Advanced → score.</p>
+    </>,
+  },
+];
 
-// This production reuses the same four graphics across 11 cues. Creating one cue per
-// design in the kit builder would discard that order, the folders and the live pins.
-export default function ReadyProduction({ onInstalled }: { onInstalled: (show: Show) => void }) {
+export default function ReadyProduction({ kit, onInstalled }: {
+  kit: (typeof readyProductions)[number];
+  onInstalled: (show: Show) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,14 +58,14 @@ export default function ReadyProduction({ onInstalled }: { onInstalled: (show: S
     setBusy(true);
     setError('');
     try {
-      const response = await fetch('/packs/baseline-basketball.noacgpack.json', {
+      const response = await fetch(`/packs/${kit.file}.noacgpack.json`, {
         signal: request.signal,
       });
       if (!response.ok) throw new Error('Could not download the kit. Check your connection and try again.');
       const result = parsePack(await response.text());
       if (request.signal.aborted) return;
       download.current = null;
-      if (!result.pack) throw new Error(result.error ?? 'Could not read the basketball kit.');
+      if (!result.pack) throw new Error(result.error ?? 'Could not read the kit.');
       // First-party graphics remain editable. installPack confirms storage before returning.
       const show = await installPack(result.pack);
       trackEvent('activation', 'pack');
@@ -61,25 +86,24 @@ export default function ReadyProduction({ onInstalled }: { onInstalled: (show: S
         onClick={() => { setError(''); setOpen(true); }}
       >
         <img className="wz-kit-thumb wz-kit-cover" width="136" loading="lazy"
-          src="/packs/baseline-basketball.webp" alt="" />
+          src={`/packs/${kit.file}.webp`} alt="" />
         <span className="wz-kit-card-text">
-          <strong>{basketball.name}</strong>
-          <span className="hint">{basketball.description}</span>
-          <span className="wz-kit-count mono">Ready to run · 11 cues</span>
+          <strong>{kit.name}</strong>
+          <span className="hint">{kit.description}</span>
+          <span className="wz-kit-count mono">Ready to run · {kit.cues} cues</span>
         </span>
       </button>
       {open && (
         <WizardConfirm
-          title={basketball.name}
-          testid="create-basketball"
+          title={kit.name}
+          testid={`create-${kit.id}`}
           confirmLabel={busy ? 'Creating…' : 'Create production'}
           confirmDisabled={busy}
           onConfirm={() => void create()}
           cancelLabel="Back"
           onCancel={cancel}
         >
-          <p>Create a new production with four editable graphics and 11 cues in game order.</p>
-          <p>Opens in the original Baseline style at 1920 × 1080, 30 fps. Replace the sample teams and scores before going live.</p>
+          {kit.details}
           {error && <p role="alert">{error}</p>}
         </WizardConfirm>
       )}

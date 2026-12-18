@@ -86,7 +86,11 @@ and a query matching no kit says so and offers to clear itself.
 editable production through the Studio importer at its authored 1080p30 format. Its
 four graphics serve 11 cues in game order with four folders and four pins. The file
 in `public/packs/baseline-basketball.noacgpack.json` is the reviewed NoaCG export.
-Only the cover loads during browsing. The production downloads on confirmation.
+Monsoon T20 Cricket opens at 1080p25 with 24 cues, three pins and one shared score.
+Its offline scorer is available from the confirmation dialog. To update every view,
+paste the scorer's snapshot into Data → Advanced → score. The reviewed export is
+`public/packs/monsoon-t20.noacgpack.json`.
+Only the covers load during browsing. A production downloads on confirmation.
 These entries do not participate in the type matrix or change the 60 format assignments.
 
 **Next BUILDS THE WHOLE SET** (`buildKit`, kitPlan.ts) and lands on the kit's Finish step, which is

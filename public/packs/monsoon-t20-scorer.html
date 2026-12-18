@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    Monsoon • Match scorer
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 24px;
+      max-width: 1260px;
+      background: #071528;
+      color: white;
+      font:
+        16px Inter,
+        Arial,
+        sans-serif;
+    }
+    header,
+    nav,
+    .flex,
+    .grid,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    header b {
+      font-size: 21px;
+      letter-spacing: 1px;
+    }
+    header b:before {
+      content: '///';
+      font-weight: 900;
+      color: #58f3d0;
+      margin-right: 10px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 18px;
+    }
+    article,
+    details {
+      background: #10263e;
+      border: 1px solid #27415b;
+      border-radius: 16px;
+      margin-bottom: 15px;
+      padding: 22px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+    }
+    details[open] summary {
+      margin-bottom: 20px;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      background: #1d3852;
+      color: inherit;
+      font: inherit;
+      border: 1px solid #40617e;
+      border-radius: 8px;
+      padding: 11px 13px;
+      max-width: 100%;
+    }
+    input,
+    textarea,
+    select {
+      width: 100%;
+      margin-top: 5px;
+    }
+    textarea {
+      resize: vertical;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    button:hover {
+      border-color: white;
+      filter: brightness(1.13);
+    }
+    button:active {
+      transform: translateY(2px);
+    }
+    button:disabled {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+    label {
+      color: #ccdae9;
+      display: block;
+      font-size: 14px;
+      min-width: 0;
+      margin-bottom: 12px;
+    }
+    .flex > label,
+    .grid > label {
+      flex: 1;
+      min-width: 120px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .green,
+    .runs button:nth-last-child(-n + 2) {
+      background: #58f3d0;
+      color: #061a2b;
+      border-color: #58f3d0;
+    }
+    .red {
+      color: #ff8792;
+      border-color: #fb7185;
+    }
+    .runs {
+      flex-wrap: nowrap;
+      margin: 20px 0 12px;
+    }
+    .runs button {
+      font-size: 27px;
+      flex: 1;
+      padding: 14px 0;
+    }
+    h1 {
+      font-size: 52px;
+      letter-spacing: -2px;
+      margin: 6px 0 10px;
+    }
+    h2 {
+      font-size: 22px;
+      margin: 0 0 14px;
+    }
+    small,
+    #phase,
+    .muted {
+      color: #b4cbe0;
+      line-height: 1.5;
+    }
+    #phase {
+      color: #58f3d0;
+      font-weight: 700;
+    }
+    #strip {
+      font-size: 24px;
+      color: #ffbe72;
+      letter-spacing: 3px;
+      margin-top: 8px;
+    }
+    #status {
+      font-size: 14px;
+      margin: 12px 0;
+      color: #58f3d0;
+    }
+    #status.bad {
+      color: #ff8792;
+    }
+    #copy {
+      width: 100%;
+    }
+    .log {
+      max-height: 300px;
+      overflow: auto;
+    }
+    .log button {
+      width: 100%;
+      font-size: 14px;
+      text-align: left;
+      background: none;
+      border: 0;
+      border-bottom: 1px solid #33495e;
+    }
+    #board {
+      border-top: 5px solid #58f3d0;
+    }
+    #setupForm {
+      columns: 2;
+      column-gap: 24px;
+    }
+    #setupForm label {
+      break-inside: avoid;
+    }
+    #demoButtons button {
+      font-size: 14px;
+    }
+    @media (max-width: 850px) {
+      body {
+        padding: 10px;
+      }
+      main {
+        display: block;
+      }
+      article,
+      details {
+        padding: 16px;
+      }
+      h1 {
+        font-size: 39px;
+      }
+      .runs {
+        gap: 6px;
+      }
+      #setupForm {
+        columns: 1;
+      }
+    }
+  </style>
+  <header>
+    <b>MONSOON / SCORER</b>
+    <nav>
+      <button id="backup">Export log</button><button id="restore">Import log</button
+      ><input type="file" id="file" hidden accept=".json" /><button id="new">New match</button>
+    </nav>
+  </header>
+  <details id="setup">
+    <summary>Match, teams &amp; branding</summary>
+    <div id="setupForm"></div>
+    <button id="save" class="green">Apply setup</button>
+  </details>
+  <main>
+    <section>
+      <article id="board">
+        <div id="phase"></div>
+        <h1 id="total"></h1>
+        <h2 id="equation"></h2>
+        <div id="players"></div>
+        <p id="fig" class="muted"></p>
+        <div id="strip"></div>
+      </article>
+      <article>
+        <label>Bowler<select id="bowler"></select></label>
+        <nav class="runs" id="runs"></nav>
+        <nav>
+          <button id="wide">Wide</button><button id="noball">No-ball</button><button id="bye">Bye</button
+          ><button id="leg">Leg-bye</button><button class="red" id="wicket">Wicket</button
+          ><button id="undo">Undo</button>
+        </nav>
+        <p><button class="green" id="copy">Copy score for Studio</button></p>
+        <textarea readonly hidden id="transfer" rows="2" aria-label="Score for Studio"></textarea>
+        <div id="status" role="status"></div>
+        <small
+          >Paste into Data › Advanced › score. Compare the total, overs and strike with Program before
+          continuing.</small
+        >
+      </article>
+      <details id="combo">
+        <summary id="comboTitle">Combined delivery &amp; corrections</summary>
+        <div class="grid">
+          <label>Bat runs<input type="number" id="bat" value="0" min="0" /></label
+          ><label
+            >Boundary<select id="bound">
+              <option>No</option>
+              <option>Yes</option>
+            </select></label
+          >
+          <label>Wides including penalty<input id="wd" type="number" min="0" value="0" /></label
+          ><label>No-ball penalty<input id="nb" type="number" min="0" max="1" value="0" /></label
+          ><label>Byes<input id="by" type="number" min="0" value="0" /></label
+          ><label>Leg-byes<input id="lb" type="number" min="0" value="0" /></label>
+          <label
+            >Dismissal<select id="out">
+              <option value="">None</option>
+              <option>bowled</option>
+              <option>caught</option>
+              <option>lbw</option>
+              <option>stumped</option>
+              <option>run out</option>
+              <option>hit wicket</option>
+            </select></label
+          >
+          <label
+            >Dismissed<select id="lost">
+              <option>Striker</option>
+              <option>Non-striker</option>
+            </select></label
+          >
+          <label>Fielder<input id="fielder" /></label><label>Incoming<select id="incoming"></select></label
+          ><label>Next striker<select id="next"></select></label
+          ><label>Over bowler<select id="overbow"></select></label>
+        </div>
+        <nav>
+          <button class="green" id="record">Record delivery</button><button id="cancel">Cancel</button>
+        </nav>
+      </details>
+      <details>
+        <summary>Openers &amp; strike</summary>
+        <div class="grid">
+          <label>Striker<select id="on"></select></label><label>Non-striker<select id="off"></select></label>
+        </div>
+        <button id="pair">Confirm pair</button>
+      </details>
+    </section>
+    <aside>
+      <article>
+        <h2>Match control</h2>
+        <nav>
+          <button id="change">Start chase</button><button id="pause">Delay</button
+          ><button id="resume">Resume</button>
+        </nav>
+      </article>
+      <details>
+        <summary>Official revision or result</summary>
+        <div class="grid">
+          <label>Total valid balls allowed<input id="limit" type="number" /></label
+          ><label>Powerplay balls<input id="pp" type="number" /></label
+          ><label>Max overs per bowler<input id="cap" type="number" /></label
+          ><label>Target to win<input id="target" type="number" /></label>
+        </div>
+        <button id="revise">Apply &amp; resume</button>
+        <p><button id="decision">Official result…</button></p>
+        <small>Use the scorer's decision for abandoned games, weather and tie-breaks.</small>
+      </details>
+      <article>
+        <h2>Rehearsal</h2>
+        <nav id="demoButtons"></nav>
+        <p class="muted">
+          A and B are the chase and bowler captures. A checkpoint replaces the log after confirmation.
+        </p>
+        <nav><button id="step">Next event</button><button id="play">Replay</button></nav>
+      </article>
+      <article>
+        <h2>Match log</h2>
+        <div id="history" class="log"></div>
+        <small>Select a ball to correct it and replay the rest.</small>
+      </article>
+      <details>
+        <summary>Local CSV mirror</summary>
+        <button id="mirror">Choose file</button>
+        <p id="mirrorInfo" class="muted">
+          Optional in Chrome or Edge. Choose a new CSV. Reconnect after reloading.
+        </p>
+      </details>
+    </aside>
+  </main>
+  <script>
+    // Match state is always replayed from the scorer's log.
+    function score(m) {
+      const c = m.setup,
+        first = c.choice === 'Bat' ? c.toss : 1 - c.toss;
+      const fail = (msg) => {
+        throw Error(msg);
+      };
+      if (
+        !Array.isArray(m.log) ||
+        !c.name ||
+        !Array.isArray(c.teams) ||
+        c.teams.length !== 2 ||
+        c.teams.some(
+          (t) =>
+            !t.name ||
+            !t.code ||
+            t.code.length > 5 ||
+            t.xi.length !== 11 ||
+            t.xi.some((n) => !n) ||
+            !t.xi[t.captain] ||
+            !t.xi[t.keeper],
+        )
+      )
+        fail('Enter two teams with short codes, 11 names, captain and keeper.');
+      if (
+        ![c.overs, c.pp, c.cap].every(Number.isInteger) ||
+        c.overs < 1 ||
+        c.overs > 20 ||
+        c.cap < 1 ||
+        c.pp < 0 ||
+        c.pp > c.overs * 6
+      )
+        fail('Check overs, Powerplay and bowling limits.');
+      const blank = (side) => ({
+        side,
+        r: 0,
+        w: 0,
+        b: 0,
+        on: 0,
+        off: 1,
+        order: [0, 1],
+        bow: -1,
+        bat: Array.from({ length: 11 }, () => [0, 0, 0, 0, '']), // runs, balls, fours, sixes, dismissal
+        figures: {},
+        overs: [],
+        falls: [],
+        x: [0, 0, 0, 0],
+        stand: [0, 0],
+        free: false,
+        limit: 6 * c.overs,
+        pp: c.pp,
+        cap: c.cap,
+        target: 0,
+        delay: '',
+        revised: false,
+        end: false,
+      });
+      let a = blank(first),
+        prev = null,
+        result = '';
+      const pair = (i, j) => {
+        if (![i, j].every((x) => Number.isInteger(x) && x >= 0 && x < 11 && !a.bat[x][4]) || i === j)
+          fail('Check available batters.');
+      };
+      const finish = () => {
+        a.end = a.b >= a.limit || a.w === 10 || !!(a.target && a.r >= a.target);
+        if (prev && a.end) {
+          let n = a.target - 1 - a.r,
+            k = 10 - a.w;
+          result =
+            n < 0
+              ? c.teams[a.side].name + ' won by ' + k + ' wicket' + (k === 1 ? '' : 's')
+              : n === 0
+                ? 'Scores tied'
+                : c.teams[prev.side].name + ' won by ' + n + ' run' + (n === 1 ? '' : 's');
+          if (a.revised) result += ' (revised target)';
+        }
+      };
+      for (const e of m.log) {
+        if (e.kind === 'official') {
+          result = e.text.trim();
+          a.end = true;
+          continue;
+        }
+        if (e.kind === 'change') {
+          if (prev || !a.end || result) fail('Complete the first innings first.');
+          prev = a;
+          a = blank(1 - first);
+          a.target = prev.r + 1;
+          continue;
+        }
+        if (a.end) fail('Innings closed. Undo or correct the result first.');
+        if (e.kind === 'delay') {
+          a.delay = e.text;
+          continue;
+        }
+        if (e.kind === 'revise') {
+          if (
+            ![e.limit, e.pp, e.cap, e.target].every(Number.isInteger) ||
+            e.limit > 120 ||
+            e.limit < a.b ||
+            e.limit < 1 ||
+            e.pp > e.limit ||
+            e.pp < 0 ||
+            e.cap < 1 ||
+            (prev && e.target < 1)
+          )
+            fail('Check the new quota, Powerplay and target.');
+          Object.assign(a, {
+            limit: e.limit,
+            pp: e.pp,
+            cap: e.cap,
+            revised: true,
+            delay: '',
+            target: prev ? e.target : 0,
+          });
+          finish();
+          continue;
+        }
+        if (a.delay) fail('Resume play first.');
+        if (e.kind === 'pair') {
+          pair(e.on, e.off);
+          if (!a.overs.length) a.order = [e.on, e.off];
+          else if (![e.on, e.off].every((i) => a.order.includes(i)))
+            fail('Select the players at the crease.');
+          a.on = e.on;
+          a.off = e.off;
+          continue;
+        }
+        let {
+          bat = 0,
+          wd = 0,
+          nb = 0,
+          by = 0,
+          lb = 0,
+          out = '',
+          f = '',
+          other = false,
+          incoming,
+          bowler,
+          boundary = false,
+        } = e;
+        if (
+          ![bat, wd, nb, by, lb].every((n) => Number.isInteger(n) && n >= 0 && n <= 99) ||
+          nb > 1 ||
+          (wd && (nb || bat || by || lb)) ||
+          (bat && (by || lb)) ||
+          (by && lb)
+        )
+          fail('Invalid combination of extras.');
+        if (boundary && ![4, 6].includes(bat) && by !== 4 && lb !== 4 && wd !== 5)
+          fail('Check boundary runs.');
+        if (out && !['bowled', 'caught', 'lbw', 'stumped', 'run out', 'hit wicket'].includes(out))
+          fail('Check dismissal.');
+        if (
+          out &&
+          out !== 'run out' &&
+          (nb ||
+            a.free ||
+            other ||
+            bat + by + lb ||
+            (wd && (wd !== 1 || !['stumped', 'hit wicket'].includes(out))))
+        )
+          fail('Dismissal not allowed on this delivery.');
+        let o = a.overs.at(-1),
+          start = !o || o.b === 6;
+        if (start) {
+          if (bowler === a.bow || !Number.isInteger(bowler) || bowler < 0 || bowler > 10)
+            fail('Choose a different bowler for the new over.');
+          a.bow = bowler;
+          o = { r: 0, b: 0, w: 0, t: [], i: bowler };
+          a.overs.push(o);
+        } else if (bowler !== a.bow) fail('Correct the bowler for the whole over.');
+        const q = (a.figures[bowler] ??= [0, 0, 0, 0, 0, 0]); // balls, maidens, runs, wickets, wides, no-balls
+        if (q[0] >= 6 * a.cap) fail('Bowler quota reached.');
+        const valid = Number(!wd && !nb),
+          runs = bat + wd + nb + by + lb,
+          charged = bat + wd + nb;
+        if (a.target && a.r + Number(!!(wd || nb)) >= a.target && (runs > 1 || out))
+          fail('The penalty wins the match. Record just the wide or no-ball.');
+        if (a.target && a.r + runs >= a.target && (out || (a.r + runs > a.target && !boundary)))
+          fail('Check winning runs or mark the boundary.');
+        const p = a.bat[a.on],
+          lost = other ? a.off : a.on;
+        p[0] += bat;
+        p[1] += Number(!wd);
+        if (boundary && bat === 4) p[2]++;
+        if (boundary && bat === 6) p[3]++;
+        [wd, nb, by, lb].forEach((n, i) => (a.x[i] += n));
+        a.r += runs;
+        a.b += valid;
+        a.stand[0] += runs;
+        a.stand[1] += valid;
+        q[0] += valid;
+        q[2] += charged;
+        q[4] += wd;
+        q[5] += nb;
+        o.b += valid;
+        o.r += runs;
+        o.c = (o.c || 0) + charged;
+        if (o.b === 6 && !o.c) q[1]++;
+        const token = wd
+          ? (wd > 1 ? wd : '') + 'Wd'
+          : (nb ? 'Nb' : '') + (by ? by + 'B' : lb ? lb + 'Lb' : bat ? (nb ? '+' : '') + bat : '');
+        o.t.push(token + (out ? (token ? '+W' : 'W') : '') || '•');
+        a.free = !!(c.free && (nb || (a.free && wd)));
+        if ((runs - (wd ? 1 : nb)) % 2 && !boundary) [a.on, a.off] = [a.off, a.on];
+        if (out) {
+          a.w++;
+          o.w++;
+          if (out !== 'run out') q[3]++;
+          const name = c.teams[1 - a.side].xi[bowler].split(' ').at(-1);
+          a.bat[lost][4] =
+            out === 'run out'
+              ? 'run out' + (f ? ' (' + f + ')' : '')
+              : {
+                  caught: 'c ' + f + ' b ',
+                  stumped: 'st ' + f + ' b ',
+                  lbw: 'lbw b ',
+                  bowled: 'b ',
+                  'hit wicket': 'hit wkt b ',
+                }[out] + name;
+          a.falls.push([a.r, lost, a.b]);
+          a.stand = [0, 0];
+          if (a.w < 10 && a.b < a.limit) {
+            let n = incoming ?? c.teams[a.side].xi.findIndex((_, i) => !a.order.includes(i));
+            if (a.order.includes(n) || !c.teams[a.side].xi[n]) fail('Choose an unused batter.');
+            a.order.push(n);
+            if (lost === a.on) a.on = n;
+            else a.off = n;
+          }
+        }
+        if (o.b === 6) [a.on, a.off] = [a.off, a.on];
+        if (e.next != null && e.next !== a.on) {
+          if (e.next !== a.off) fail('Check next striker.');
+          [a.on, a.off] = [a.off, a.on];
+        }
+        finish();
+      }
+      return { c, a, prev, result };
+    }
+    function payload(m) {
+      const { a, c, prev, result } = score(m);
+      const leaders = (s) => {
+        const j = s.order.slice().sort((i, k) => s.bat[k][0] - s.bat[i][0])[0];
+        const i = Object.keys(s.figures).sort(
+          (i, k) => s.figures[k][3] - s.figures[i][3] || s.figures[i][2] - s.figures[k][2],
+        )[0];
+        return i === undefined
+          ? ''
+          : c.teams[s.side].xi[j] +
+              '  ' +
+              s.bat[j][0] +
+              ' (' +
+              s.bat[j][1] +
+              ')    /    ' +
+              c.teams[1 - s.side].xi[i] +
+              '  ' +
+              s.figures[i][3] +
+              '–' +
+              s.figures[i][2];
+      };
+      return (
+        'T20 ' +
+        JSON.stringify({
+          a,
+          c,
+          result,
+          leaders: leaders(a),
+          prev: prev && {
+            leaders: leaders(prev),
+            r: prev.r,
+            w: prev.w,
+            b: prev.b,
+            side: prev.side,
+            overs: prev.overs.map((o) => o.r),
+          },
+        })
+      );
+    }
+
+    const setup = {
+      name: 'Monsoon T20',
+      venue: 'Harbour Oval, Mumbai',
+      time: '18:30 IST',
+      toss: 1,
+      choice: 'Field',
+      overs: 20,
+      cap: 4,
+      pp: 36,
+      free: true,
+      sponsor: '',
+      presenter: 'Rhea Kulkarni',
+      role: 'Commentator',
+      award: '',
+      teams: [
+        {
+          name: 'Pune Kites',
+          code: 'PUN',
+          colour: '#ffad4d',
+          captain: 0,
+          keeper: 4,
+          xi: 'Rajat Kale|Arjun Nene|Kabir Desai|Vinay Rao|Aman Iyer|Harsh Dube|Rohan Bedi|Nikhil Joshi|Kunal Shah|Dev Malhotra|Ishan Kulkarni'.split(
+            '|',
+          ),
+        },
+        {
+          name: 'Mumbai Meteors',
+          code: 'MUM',
+          colour: '#58f3d0',
+          captain: 2,
+          keeper: 0,
+          xi: 'Yash Patil|Neel Soni|Varun Menon|Aarav Prabhu|Sahil Naik|Om Mehta|Pranav Rao|Aakash Jain|Milan Bose|Tanay Singh|Ved Pawar'.split(
+            '|',
+          ),
+        },
+      ],
+    };
+    const log = [],
+      patterns = {
+        5: [0, 1, 1, 2, 0, 1],
+        6: [1, 0, 4, 0, 1, 0],
+        7: [0, 4, 1, 0, 1, 1],
+        8: [1, 1, 0, 2, 4, 0],
+        9: [4, 0, 1, 0, 1, 3],
+        10: [2, 1, 6, 0, 1, 0],
+        11: [0, 1, 4, 1, 1, 4],
+        12: [4, 1, 1, 0, 6, 0],
+      };
+    function innings(totals, bowlers, wickets) {
+      totals.forEach((v, i) => {
+        let w = wickets[i + 1],
+          arr = patterns[v].slice(),
+          at = arr.indexOf(0);
+        if (i === 2) {
+          log.push({ bowler: bowlers[i], wd: 1 });
+          arr[arr.indexOf(1)] = 0;
+        }
+        if (i === 5) {
+          log.push({ bowler: bowlers[i], nb: 1 });
+          arr[arr.indexOf(1)] = 0;
+        }
+        let extra = arr.indexOf(1);
+        arr.forEach((bat, j) => {
+          const e = { bowler: bowlers[i], bat, boundary: bat === 4 || bat === 6 };
+          if (i === 6 && j === extra) {
+            e.bat = 0;
+            e.lb = 1;
+          }
+          if (i === 9 && j === extra) {
+            e.bat = 0;
+            e.by = 1;
+          }
+          if (w && j === at) Object.assign(e, w);
+          log.push(e);
+        });
+      });
+    }
+    innings(
+      [6, 9, 8, 11, 5, 10, 7, 9, 5, 8, 6, 8, 7, 10, 9, 6, 10, 7, 11, 8],
+      Array.from({ length: 20 }, (_, i) => 6 + (i % 5)),
+      {
+        3: { out: 'caught', f: 'Naik' },
+        6: { out: 'bowled' },
+        9: { out: 'lbw' },
+        12: { out: 'run out', f: 'Bose' },
+        16: { out: 'caught', f: 'Patil' },
+        18: { out: 'bowled' },
+        20: { out: 'caught', f: 'Rao' },
+      },
+    );
+    const breakAt = log.length;
+    log.push({ kind: 'change' });
+    innings(
+      [9, 7, 11, 6, 12, 8, 7, 9, 10, 5, 8, 6, 12, 9, 8],
+      [6, 9, 7, 8, 10, 6, 7, 9, 8, 10, 6, 9, 7, 8, 10],
+      {
+        3: { out: 'bowled' },
+        7: { out: 'caught', f: 'Iyer' },
+        8: { out: 'lbw' },
+        13: { out: 'run out', f: 'Shah' },
+      },
+    );
+    const over16 = log.length;
+    log.push(
+      ...[1, 0, { wd: 1 }, 4, { out: 'bowled' }, 1, 0].map((x) => ({
+        bowler: 9,
+        ...(typeof x === 'number' ? { bat: x, boundary: x === 4 } : x),
+      })),
+    );
+    innings([8, 7, 6, 6], [6, 7, 8, 10], {});
+    log.pop(); // Chase ends on the winning single.
+    const marks = {
+      Opening: 0,
+      Wicket: 17,
+      Interval: breakAt,
+      Chase: breakAt + 1,
+      Before: over16,
+      A: over16 + 2,
+      B: over16 + 7,
+      Result: log.length,
+    };
+
+    const $ = (id) => document.getElementById(id),
+      copy = (o) => structuredClone(o),
+      key = 'monsoon.match.v1';
+    let game = JSON.parse(localStorage.getItem(key) || 'null') || { setup: copy(setup), log: [] },
+      editing = -1,
+      timer,
+      handle,
+      pending = Promise.resolve();
+    function say(msg, bad = false) {
+      $('status').textContent = msg;
+      $('status').className = bad ? 'bad' : '';
+    }
+    function safe(fn) {
+      return async () => {
+        try {
+          await fn();
+        } catch (err) {
+          say(err.message, true);
+          $('status').scrollIntoView({ block: 'nearest' });
+        }
+      };
+    }
+    function click(id, fn) {
+      $(id).onclick = safe(fn);
+    }
+    function select(id, options, current, auto = false) {
+      let el = $(id);
+      el.replaceChildren();
+      if (auto) el.add(new Option('Automatic', ''));
+      options.forEach((s, i) => {
+        if (s) el.add(new Option(s, i));
+      });
+      el.value = current ?? '';
+    }
+    function saveCSV() {
+      if (!handle) return;
+      const dest = handle,
+        body = 'Score\r\n"' + payload(game).replaceAll('"', '""') + '"\r\n';
+      pending = pending
+        .then(async () => {
+          let stream = await dest.createWritable();
+          await stream.write(body);
+          await stream.close();
+          $('mirrorInfo').textContent = dest.name + ' saved at ' + new Date().toLocaleTimeString();
+        })
+        .catch((e) => {
+          $('mirrorInfo').textContent = 'File update failed. ' + e.message;
+          handle = null;
+        });
+    }
+    function commit(candidate) {
+      score(candidate);
+      localStorage.setItem(key, JSON.stringify(candidate));
+      game = candidate;
+      editing = -1;
+      $('combo').open = false;
+      $('comboTitle').textContent = 'Combined delivery & corrections';
+      $('transfer').hidden = true;
+      draw();
+      saveCSV();
+      say('Saved on this device. Copy the updated score to Studio.');
+    }
+    function add(e) {
+      if (editing >= 0) throw Error('Finish or cancel the correction first.');
+      commit({ ...game, log: game.log.concat(e) });
+    }
+    function draw() {
+      const { a, c, prev, result } = score(game),
+        t = c.teams[a.side],
+        u = c.teams[1 - a.side],
+        o = a.overs.at(-1),
+        q = a.figures[a.bow],
+        newOver = !o || o.b === 6;
+      $('phase').textContent = [
+        c.name,
+        prev ? 'CHASE' : 'FIRST INNINGS',
+        a.delay || (!a.end && a.free ? 'FREE HIT' : !a.end && a.b < a.pp ? 'POWERPLAY' : ''),
+      ]
+        .filter(Boolean)
+        .join('  /  ');
+      $('total').textContent =
+        t.code + '  ' + a.r + '/' + a.w + '   ·   ' + Math.floor(a.b / 6) + '.' + (a.b % 6) + ' ov';
+      $('equation').textContent =
+        result ||
+        (a.end
+          ? 'Interval  •  Target ' + (a.r + 1)
+          : prev
+            ? a.target - a.r + ' needed off ' + (a.limit - a.b)
+            : t.name + ' vs ' + u.name);
+      $('players').textContent = [a.on, a.off]
+        .map((j, i) => (i ? '' : '▶ ') + t.xi[j] + '  ' + a.bat[j][0] + ' (' + a.bat[j][1] + ')')
+        .join('     /     ');
+      $('fig').textContent = o
+        ? u.xi[o.i] +
+          '  ' +
+          q[3] +
+          '–' +
+          q[2] +
+          '   •   Over ' +
+          a.overs.length +
+          '   /   ' +
+          o.r +
+          (o.r === 1 ? ' run' : ' runs')
+        : 'Choose the opening pair and bowler';
+      $('strip').textContent = o ? o.t.join('  ') : '';
+      select(
+        'bowler',
+        u.xi.map((s, i) => (newOver && (i === a.bow || a.figures[i]?.[0] >= a.cap * 6) ? null : s)),
+        newOver ? null : a.bow,
+      );
+      $('bowler').disabled = !newOver;
+      if (newOver) {
+        $('bowler').add(new Option('Choose bowler', ''), 0);
+        $('bowler').value = '';
+      }
+      select('on', t.xi, a.on);
+      select('off', t.xi, a.off);
+      for (let id of ['limit', 'pp', 'cap', 'target']) $(id).value = a[id];
+      $('target').disabled = !prev;
+      $('change').disabled = !!prev || !a.end || !!result;
+      $('pause').disabled = !!a.delay || a.end;
+      $('resume').disabled = !a.delay;
+      $('undo').disabled = !game.log.length;
+      $('history').replaceChildren();
+      game.log.forEach((e, i) => {
+        let n = document.createElement('button');
+        n.textContent =
+          i +
+          1 +
+          '   ' +
+          (e.kind ||
+            [
+              c.teams[
+                game.log.slice(0, i).some((x) => x.kind === 'change')
+                  ? c.choice === 'Bat'
+                    ? c.toss
+                    : 1 - c.toss
+                  : 1 - (c.choice === 'Bat' ? c.toss : 1 - c.toss)
+              ].xi[e.bowler],
+              e.bat || 0,
+              e.wd && e.wd + 'Wd',
+              e.nb && 'Nb',
+              e.by && e.by + 'B',
+              e.lb && e.lb + 'Lb',
+              e.out,
+            ]
+              .filter((x) => x !== undefined && x !== false && x !== '')
+              .join('  '));
+        n.disabled = !!e.kind;
+        n.onclick = safe(() => edit(i));
+        $('history').prepend(n);
+      });
+      setupForm();
+    }
+    function chosen() {
+      if ($('bowler').value === '') throw Error('Choose a bowler.');
+      return +$('bowler').value;
+    }
+    function edit(i = -1, w = false) {
+      let { a, c } = score({ ...game, log: i < 0 ? game.log : game.log.slice(0, i) }),
+        e = i < 0 ? { bowler: chosen(), out: w ? 'bowled' : '' } : game.log[i];
+      editing = i;
+      for (const k of ['bat', 'wd', 'nb', 'by', 'lb']) $(k).value = e[k] || 0;
+      $('out').value = e.out || '';
+      $('lost').selectedIndex = Number(!!e.other);
+      $('bound').selectedIndex = Number(!!e.boundary);
+      $('fielder').value = e.f || '';
+      let xi = c.teams[a.side].xi;
+      select(
+        'incoming',
+        xi.map((n, j) => (a.order.includes(j) ? null : n)),
+        e.incoming,
+        true,
+      );
+      select('next', xi, e.next, true);
+      select('overbow', c.teams[1 - a.side].xi, e.bowler);
+      $('comboTitle').textContent = i < 0 ? 'Combined delivery & corrections' : 'Correct event ' + (i + 1);
+      $('combo').open = true;
+      $('combo').scrollIntoView({ block: 'nearest' });
+    }
+    click('record', () => {
+      const e = {
+        bowler: +$('overbow').value,
+        out: $('out').value,
+        f: $('fielder').value.trim(),
+        other: !!$('lost').selectedIndex,
+        boundary: !!$('bound').selectedIndex,
+      };
+      for (const k of ['bat', 'wd', 'nb', 'by', 'lb']) e[k] = +$(k).value;
+      for (const k of ['incoming', 'next']) if ($(k).value !== '') e[k] = +$(k).value;
+      if (editing < 0) {
+        add(e);
+        return;
+      }
+      let list = game.log.slice(),
+        ix = editing,
+        prior = score({ ...game, log: list.slice(0, ix) }).a;
+      let pos = ix,
+        remain = prior.overs.at(-1),
+        start = remain && remain.b < 6 ? remain.t.length : 0;
+      while (start > 0) {
+        pos--;
+        if (!list[pos].kind) start--;
+      }
+      let valid = 0;
+      for (let j = pos; j < list.length && valid < 6 && list[j].kind !== 'change'; j++) {
+        if (list[j].kind) continue;
+        if (!list[j].wd && !list[j].nb) valid++;
+        list[j] = { ...list[j], bowler: e.bowler };
+      }
+      list[ix] = e;
+      commit({ ...game, log: list });
+    });
+    click('cancel', () => {
+      editing = -1;
+      $('combo').open = false;
+      $('comboTitle').textContent = 'Combined delivery & corrections';
+    });
+    $('comboTitle').onclick = (ev) => {
+      ev.preventDefault();
+      if ($('combo').open) {
+        $('cancel').click();
+        return;
+      }
+      safe(() => edit())();
+    };
+    click('wicket', () => {
+      edit(-1, true);
+    });
+    for (const bat of [0, 1, 2, 3, 4, 6]) {
+      const n = document.createElement('button');
+      n.textContent = bat || 'Dot';
+      n.onclick = safe(() => add({ bat, bowler: chosen(), boundary: bat >= 4 }));
+      $('runs').append(n);
+    }
+    for (const [id, k] of Object.entries({ wide: 'wd', noball: 'nb', bye: 'by', leg: 'lb' }))
+      click(id, () => add({ [k]: 1, bowler: chosen() }));
+    click('pair', () => add({ kind: 'pair', on: +$('on').value, off: +$('off').value }));
+    click('change', () => {
+      if (confirm('Close the first innings and start the chase?')) add({ kind: 'change' });
+    });
+    click('undo', () => {
+      stopReplay();
+      commit({ ...game, log: game.log.slice(0, -1) });
+    });
+    click('pause', () => {
+      const text = prompt('Reason for delay', 'Rain');
+      if (text) add({ kind: 'delay', text });
+    });
+    click('resume', () => add({ kind: 'delay', text: '' }));
+    click('decision', () => {
+      let text = prompt('Official final result, including tie-break or weather if relevant', 'No result');
+      if (text?.trim() && confirm('End play with this result?')) add({ kind: 'official', text });
+    });
+    click('revise', () => {
+      const e = { kind: 'revise' };
+      for (const k of ['limit', 'pp', 'cap', 'target']) e[k] = +$(k).value;
+      if (confirm('Confirm official revision and resume?')) add(e);
+    });
+    click('copy', async () => {
+      let text = payload(game),
+        box = $('transfer');
+      try {
+        await navigator.clipboard.writeText(text);
+        box.hidden = true;
+        say('Copied. Replace score in Studio Data, then check Program.');
+      } catch {
+        box.hidden = false;
+        box.value = text;
+        box.focus();
+        box.select();
+        say('Score selected. Press Ctrl+C or ⌘C, then paste into Studio Data.');
+      }
+    });
+    click('mirror', async () => {
+      handle = await showSaveFilePicker({
+        suggestedName: 'Monsoon-live.csv',
+        types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
+      });
+      saveCSV();
+    });
+    function setupForm() {
+      const form = $('setupForm');
+      form.replaceChildren();
+      function field(label, id, value, type = 'text') {
+        const l = document.createElement('label'),
+          i = document.createElement(
+            type === 'lines' ? 'textarea' : Array.isArray(type) ? 'select' : 'input',
+          );
+        l.textContent = label;
+        i.id = 'cfg' + id;
+        if (Array.isArray(type)) type.forEach((x) => i.add(new Option(x, x)));
+        else if (type === 'lines') i.rows = 11;
+        else i.type = type;
+        i.value = value;
+        l.append(i);
+        form.append(l);
+      }
+      let c = game.setup;
+      for (let [k, label] of Object.entries({
+        name: 'Competition',
+        venue: 'Ground',
+        time: 'Start time',
+        sponsor: 'Closing sponsor',
+        presenter: 'Name strap',
+        role: 'Role',
+        award: 'Player of the match',
+      }))
+        field(label, k, c[k]);
+      field('Toss winner', 'toss', c.toss + 1, ['1', '2']);
+      field('Decision', 'choice', c.choice, ['Bat', 'Field']);
+      for (let [k, label] of Object.entries({
+        overs: 'Overs',
+        pp: 'Powerplay balls',
+        cap: 'Overs per bowler',
+      }))
+        field(label, k, c[k], 'number');
+      field('Free hit', 'free', c.free ? 'Yes' : 'No', ['Yes', 'No']);
+      c.teams.forEach((t, i) => {
+        let pre = 'Team ' + (i + 1) + ' · ';
+        field(pre + 'name', i + 'name', t.name);
+        field(pre + 'code', i + 'code', t.code);
+        field(pre + 'colour', i + 'colour', t.colour, 'color');
+        field(pre + 'XI, one per line', i + 'xi', t.xi.join('\n'), 'lines');
+        field(pre + 'captain number', i + 'captain', t.captain + 1, 'number');
+        field(pre + 'keeper number', i + 'keeper', t.keeper + 1, 'number');
+      });
+    }
+    click('save', () => {
+      const c = copy(game.setup),
+        get = (k) => $('cfg' + k).value.trim();
+      for (let k of ['name', 'venue', 'time', 'presenter', 'role', 'award', 'sponsor', 'choice'])
+        c[k] = get(k);
+      for (let k of ['overs', 'pp', 'cap']) c[k] = +get(k);
+      c.toss = +get('toss') - 1;
+      c.free = get('free') === 'Yes';
+      c.teams.forEach((t, i) => {
+        for (let k of ['name', 'code', 'colour']) t[k] = get(i + k);
+        t.xi = get(i + 'xi')
+          .split('\n')
+          .map((n) => n.trim());
+        t.captain = +get(i + 'captain') - 1;
+        t.keeper = +get(i + 'keeper') - 1;
+      });
+      if (
+        game.log.length &&
+        ['choice', 'toss', 'overs', 'pp', 'cap', 'free'].some((k) => c[k] !== game.setup[k])
+      )
+        throw Error('Use New match before changing rules or toss.');
+      commit({ ...game, setup: c });
+      $('setup').open = false;
+    });
+    click('new', () => {
+      if (!confirm('Clear the log? Export first to keep this match.')) return;
+      stopReplay();
+      const c = copy(game.setup);
+      c.award = '';
+      c.sponsor = '';
+      c.presenter = '';
+      c.role = '';
+      c.name = 'Club T20';
+      c.time = '';
+      c.venue = '';
+      c.teams.forEach((t, i) => {
+        t.name = i ? 'Away' : 'Home';
+        t.code = i ? 'AWY' : 'HME';
+        t.xi = t.xi.map((n, j) => t.name + ' ' + (j + 1));
+      });
+      commit({ setup: c, log: [] });
+      $('setup').open = true;
+    });
+    click('backup', () => {
+      let a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(game, null, 2)], { type: 'application/json' }));
+      a.download = 'Match-' + Date.now() + '.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    click('restore', () => $('file').click());
+    $('file').onchange = safe(async () => {
+      let f = $('file').files[0];
+      if (f && confirm('Replace the current game?')) {
+        stopReplay();
+        commit(JSON.parse(await f.text()));
+      }
+      $('file').value = '';
+    });
+    function stopReplay() {
+      clearInterval(timer);
+      timer = null;
+      $('play').textContent = 'Replay';
+    }
+    for (const [name, n] of Object.entries(marks)) {
+      let el = document.createElement('button');
+      el.textContent = name === 'Wicket' ? 'First wicket' : name;
+      el.onclick = safe(() => {
+        if (confirm('Replace current log with demo ' + name + '?')) {
+          stopReplay();
+          commit({ setup: copy(setup), log: copy(log.slice(0, n)) });
+        }
+      });
+      $('demoButtons').append(el);
+    }
+    function step() {
+      if (game.log.length >= log.length) {
+        stopReplay();
+        return;
+      }
+      if (
+        JSON.stringify(game.log) !== JSON.stringify(log.slice(0, game.log.length)) ||
+        JSON.stringify(game.setup) !== JSON.stringify(setup)
+      ) {
+        stopReplay();
+        throw Error('Load a demo checkpoint before advancing.');
+      }
+      add(log[game.log.length]);
+    }
+    click('step', step);
+    click('play', () => {
+      if (timer) return stopReplay();
+      step();
+      if (game.log.length < log.length) {
+        $('play').textContent = 'Stop';
+        timer = setInterval(safe(step), 1000);
+      }
+    });
+    draw();
+  </script>
+</html>
