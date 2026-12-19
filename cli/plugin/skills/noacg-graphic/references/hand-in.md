@@ -17,8 +17,8 @@ container, a bench). The host names the folders; this file says how. Never run `
    again before you review: a viewer sees nothing when the operator presses that button.
 3. Start with any `view-` frames at 640 × 360. Before zooming or checking the data, write down
    the leader and points, then the last two teams with positions and points, where applicable.
-   Keep these observations in `viewing.md` beside `review.json`. Note which column took effort
-   to follow, what needed enlarging and the evidence for any limitation you accept.
+   Create `viewing.txt` beside `review.json` for these observations. Note which column took
+   effort to follow, what needed enlarging and the evidence for any limitation you accept.
    Compare your answers with `coverage.json`. Check the realistic `editorial` values separately
    from the repeated words in `long`. A fit that loses the figures still needs work.
    For fixed standings columns use a hidden field. For live columns put a second supported set
