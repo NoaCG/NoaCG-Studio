@@ -42,6 +42,7 @@ test('checks are judged once per entry file, a composite of other scripts adds n
     'check:a': 'node scripts/check-a.mjs',
     'check:b': 'node scripts/b.mjs --check',
     'check:both': 'node scripts/check-a.mjs && node scripts/b.mjs --check',
+    'report:function-count': 'node scripts/report-function-count.mjs',
     'test:e2e:affected': 'node scripts/e2e-affected.mjs',
     'test:e2e:focus': 'node scripts/e2e-affected.mjs --focus',
     'test:file': 'node --test scripts/x.test.mjs',
@@ -54,6 +55,7 @@ test('checks are judged once per entry file, a composite of other scripts adds n
   assert.deepEqual(checks.map((c) => [c.entry, c.names, c.command]), [
     ['scripts/check-a.mjs', ['check:a', 'check:both'], 'node scripts/check-a.mjs'],
     ['scripts/b.mjs', ['check:b', 'check:both'], 'node scripts/b.mjs --check'],
+    ['scripts/report-function-count.mjs', ['report:function-count'], 'node scripts/report-function-count.mjs'],
     ['scripts/e2e-affected.mjs', ['test:e2e:affected', 'test:e2e:focus'], 'node scripts/e2e-affected.mjs'],
     ['scripts/wait.mjs', ['test:wrapped'], 'node scripts/wait.mjs'],
   ]);
@@ -131,7 +133,7 @@ test('a script with no file must be named by a workflow, and a header no script 
   assert.deepEqual(named, []);
   const orphan = auditGates({ ...base, scriptFiles: ['scripts/orphan.mjs', 'scripts/plain.mjs'], read: (f) => (f === 'scripts/orphan.mjs' ? '// gate: build\n' : 'export const x = 1;\n') });
   assert.equal(orphan.length, 1);
-  assert.match(orphan[0], /scripts\/orphan\.mjs declares `gate: build` but no check: or test: script names it/);
+  assert.match(orphan[0], /scripts\/orphan\.mjs declares `gate: build` but no npm script with a build prefix \(check:, report:, test:\) names it/);
 });
 
 test('each runnable tier has one mechanism, checked once', () => {

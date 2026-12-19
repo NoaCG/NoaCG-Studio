@@ -186,7 +186,7 @@ rule for a landing: a damaged Route A run is no run, so it falls through to Rout
 ## Serverless function count
 
 NoaCG uses **Vercel Pro**, which allows unlimited functions per deployment. The build reports
-the routed function count. Run `npm run check:function-budget` for the same report locally.
+the routed function count. Run `npm run report:function-count` for the same report locally.
 The old 12-function limit applied on Vercel Hobby. In July 2026 the `api/` tree grew to 29 routed
 files and **every production deploy failed for days while the repo stayed green**.
 
@@ -200,7 +200,7 @@ that need their own runtime config in `vercel.json` (`api/ai/generate.ts`,
 runtime settings. Use a standalone function when the endpoint needs its own configuration.
 
 The checker counts runtime source files under `api/` and skips type declarations and paths
-with an underscore-prefixed segment, including `api/_lib/`. `scripts/check-function-budget.test.mjs`
+with an underscore-prefixed segment, including `api/_lib/`. `scripts/report-function-count.test.mjs`
 tests the routing rule against a fixture tree.
 
 ## Traps that already cost days (check these FIRST on a failing Vercel build)
