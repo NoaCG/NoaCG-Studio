@@ -204,12 +204,13 @@ export function splitStatements(text) {
 }
 
 /**
- * A statement reduced to what the rules may look at: comments gone, string and identifier contents
- * blanked, whitespace collapsed, lowercased. Dollar-quoted bodies are lifted OUT into `bodies`
+ * A statement reduced to what the rules may look at: comments gone, string contents blanked,
+ * whitespace collapsed and text lowercased. Readers comparing exact object identities can retain
+ * quoted identifiers with their original case. Dollar-quoted bodies are lifted into `bodies`
  * rather than blanked, because a `do $$ begin drop table x; end $$` executes its body and a trigger
  * function's body executes later - both have to be scanned, and neither is visible in `code`.
  */
-export function normalize(raw) {
+export function normalize(raw, { preserveQuotedIdentifiers = false } = {}) {
   let code = '';
   const bodies = [];
   let i = 0;
@@ -249,6 +250,7 @@ export function normalize(raw) {
       continue;
     }
     if (ch === '"') {
+      const start = i;
       let ident = '';
       i++;
       while (i < raw.length) {
@@ -262,7 +264,7 @@ export function normalize(raw) {
       }
       // A quoted identifier keeps its text: `alter table "documents" drop column "x"` must read
       // exactly like the unquoted form to the rules below.
-      code += ident;
+      code += preserveQuotedIdentifiers ? raw.slice(start, i) : ident;
       continue;
     }
     if (ch === '$') {
@@ -280,7 +282,12 @@ export function normalize(raw) {
     i++;
   }
   return {
-    code: code.replace(/\s+/g, ' ').trim().toLowerCase(),
+    code: preserveQuotedIdentifiers
+      ? code.replace(/"(?:[^"]|"")*"|\s+|[^"\s]+/g, (part) => {
+        if (part.startsWith('"')) return part;
+        return part.trim() ? part.toLowerCase() : ' ';
+      }).trim()
+      : code.replace(/\s+/g, ' ').trim().toLowerCase(),
     // A body is normalized the same way, minus its own nesting: prose in a body's comment reads
     // exactly like SQL to a regex, and `raise exception 'we do not drop tables'` is not a DROP.
     bodies: bodies.map((b) => normalize(b).code),
