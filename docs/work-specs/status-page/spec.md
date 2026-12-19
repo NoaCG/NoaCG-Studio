@@ -9,26 +9,27 @@ production and playout reliability.
 
 ## Goal
 
-An outside hosted status page at `status.noacg.studio`, on a free tier, fed by honest checks of
-what a user's studio needs, with a written process for maintenance and incidents.
+The public [status page](https://status.noacg.studio) is live on Better Stack's free plan, fed by
+eight monitors, with a written process for maintenance and incidents. The landing page links to
+it so visitors can check live status, the daily 04:45 to 04:50 Helsinki update notice and past
+incidents. The contact address is `contact.noacg@gmail.com`.
+
+Sections appear in this order: Live playout, Studio, Sign-in, Library and saved work, Bridge downloads.
 
 ## Non-goals
 
 - A status page on our own hosting: it would fail together with the thing it reports on (owner,
   2026-10-02). That ruled out building one.
 - A paid plan, and creating the account: the owner does both.
-- The landing-page status indicator: filed as [issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810),
-  to be built once the account exists.
 - Probing AI generation or video render: each real check would spend money. They are posted by
   hand when they fail.
 
 ## Decisions
 
-- **D1. Better Stack's free plan.** It is the only free tier we found that serves the page on our
-  own subdomain and also has visitor subscriptions, scheduled maintenance, an embeddable badge
-  and a public JSON feed. Reasons, limits and the alternatives, each with its primary source, are
-  in `docs/STATUS_PAGE.md`. Revert by picking another service there; the endpoint does not depend
-  on the choice.
+- **D1. Better Stack's free plan.** It serves the page on our own subdomain and offers scheduled
+  maintenance, an embeddable badge and a public JSON status snapshot. Visitor subscriptions
+  require a paid plan. `docs/STATUS_PAGE.md` records the limits and alternatives with their primary
+  sources. The health endpoint works with other monitoring services too.
 - **D2. One public endpoint, `GET /api/status`, with `?component=<name>`.** One monitor per
   component reads one answer: 200 when it is operational, 503 when it is down. Any service can
   read a status code, so no keyword or JSON assertion is needed.
@@ -65,10 +66,11 @@ incident process, including what reads as an outage.
 
 ### AC-4: The owner's steps are filed
 
-[issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810) lists only the steps that need
-his account: sign-up, the DNS record, the monitors. `npm run build` accepts it.
+[Issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810) records the account sign-up, the DNS
+record and the monitor setup. `npm run build` accepts it.
 
 ### AC-5: The page is live (after the owner's steps)
 
 `https://status.noacg.studio` serves the Better Stack page over HTTPS with every monitor in
 `docs/STATUS_PAGE.md` green. An agent checks this once the owner reports the account is set up.
+The landing page has one Status link to the public page.
