@@ -68,9 +68,9 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   'scripts/build-production-pack.mjs',
   'scripts/check-api-route-depth.mjs',
   'scripts/check-client-secrets.mjs',
-  'scripts/check-function-budget.mjs',
   'scripts/check-vercel-config.mjs',
   'scripts/prerender.mjs',
+  'scripts/report-function-count.mjs',
   'scripts/write-version.mjs',
   // Loaded by vite.config.ts, which the build runs, and changing what it writes: the page
   // generators and what they read, the catalog index, /panel.json, the Skew Protection

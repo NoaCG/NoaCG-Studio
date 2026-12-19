@@ -16,7 +16,7 @@
       "Bash(npm run check:line-endings)",
       "Bash(npm run check:workflows)",
       "Bash(npm run check:vercel-config)",
-      "Bash(npm run check:function-budget)",
+      "Bash(npm run report:function-count)",
       "Bash(npm run check:api-route-depth)",
       "Bash(npm run check:client-neutral)",
       "Bash(npm run check:copy)",

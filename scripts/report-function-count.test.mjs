@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { routedFunctions } from './check-function-budget.mjs';
+import { routedFunctions } from './report-function-count.mjs';
 
 test('discovers the committed API functions', () => {
   const functions = routedFunctions();
@@ -53,14 +53,14 @@ test('reports a deployment with more than 13 functions successfully', (t) => {
   const api = path.join(root, 'api');
   mkdirSync(scripts);
   mkdirSync(api);
-  for (const name of ['check-function-budget.mjs', 'measured.mjs', 'measured-receipt.mjs']) {
+  for (const name of ['report-function-count.mjs', 'measured.mjs', 'measured-receipt.mjs']) {
     copyFileSync(new URL(name, import.meta.url), path.join(scripts, name));
   }
   for (let route = 1; route <= 14; route++) {
     writeFileSync(path.join(api, `route-${route}.ts`), '');
   }
 
-  const report = execFileSync(process.execPath, [path.join(scripts, 'check-function-budget.mjs')], {
+  const report = execFileSync(process.execPath, [path.join(scripts, 'report-function-count.mjs')], {
     encoding: 'utf8',
     env: { ...process.env, GATE_MEASURED_FILE: '' },
     windowsHide: true,

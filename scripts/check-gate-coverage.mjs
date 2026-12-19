@@ -6,9 +6,7 @@
 //
 //   node scripts/check-gate-coverage.mjs      # part of `npm run build`, through scripts/gates.mjs
 //
-// A `check:*` or `test:*` script in package.json is a promise: somebody wrote a rule down and
-// made it executable. The promise is worth nothing if the only thing that ever runs it is a
-// person who remembers to type it.
+// Every `check:*`, `report:*`, and `test:*` script in package.json needs an execution path.
 //
 // WHAT IT COST. On 2026-09-06 a nine-row orchestrator wave landed RED. `test:use-case-search`
 // held the one rule that would have caught it - an occasion must not widen a word that already

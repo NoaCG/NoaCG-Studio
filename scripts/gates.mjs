@@ -37,7 +37,7 @@
 // static half does and does not establish is written out over `judgeMeasurement`, where the next
 // reader meets it.
 //
-// CHECKS are the entry files of the `check:*` and `test:*` scripts of package.json - each file
+// CHECKS are the entry files of the `check:*`, `report:*`, and `test:*` scripts of package.json - each file
 // judged once, however many scripts name it; the script is how a person runs the check, the
 // header is how the build finds it. A gate-shaped script with no script file at all (a bare
 // `playwright test`) has no header to carry, so it must be named by a workflow. TEST FILES are
@@ -72,7 +72,7 @@ export const TIERS = ['build', 'factory', 'after-build', 'workflow', 'none'];
 const RUNNABLE = ['build', 'factory', 'after-build'];
 
 /** A script whose name starts with one of these is a promise that something runs it. */
-export const GATE_PREFIXES = ['check:', 'test:'];
+export const GATE_PREFIXES = ['check:', 'report:', 'test:'];
 
 const ENTRY_POINT = /(?:cli\/)?scripts\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.mjs/g;
 
@@ -242,7 +242,7 @@ export function measuresNothing(header) {
 
 /**
  * A RUNNABLE TIER MAY NOT SILENTLY HOLD NOTHING. Each tier's checks are the entry files of
- * package.json's `check:`/`test:` scripts and its test files are a `scripts/**\/*.test.mjs` glob
+ * package.json's `check:`, `report:`, and `test:` scripts and its test files are a `scripts/**\/*.test.mjs` glob
  * filtered by header - both RESOLVED populations, and a resolved population that comes back empty
  * is the same claim as `measured(0, ...)`: the tier ran and looked at nothing.
  *
@@ -534,13 +534,13 @@ export function auditGates({ checks, entryless = [], tests, tracked, workflowTex
   }
 
   // A header nobody reads is decoration that will drift: a script file that declares a tier must
-  // be the entry of some check:/test: script, or a test file. This is also what keeps every
+  // be the entry of a check:, report:, or test: script, or a test file. This is also what keeps every
   // scripts/check-*.mjs on a `check:` script - the prefix is a convention, the header is the rule.
   const entries = new Set(checks.map((c) => c.entry));
   for (const file of scriptFiles) {
     if (entries.has(file)) continue;
     const header = parseHeader(read(file) ?? '');
-    if (header.gate) problems.push(`${file} declares \`gate: ${header.gate}\` but no check: or test: script names it - add the script so the build can discover it and a person can run it, or drop the header`);
+    if (header.gate) problems.push(`${file} declares \`gate: ${header.gate}\` but no npm script with a build prefix (${GATE_PREFIXES.join(', ')}) names it - add the script so the build can discover it and a person can run it, or drop the header`);
   }
 
   problems.push(...tierMechanisms({ buildLine, ciText: workflowText('ci.yml') ?? '' }));

@@ -87,5 +87,5 @@ cleanUrls owns that path and `.html` is not addressable.
 
 ## Serverless function count
 
-NoaCG uses Vercel Pro. Run `npm run check:function-budget` for the routed function count.
+NoaCG uses Vercel Pro. Run `npm run report:function-count` for the routed function count.
 See the [deployment runbook](../docs/DEPLOYMENT.md#serverless-function-count) when adding a route.
