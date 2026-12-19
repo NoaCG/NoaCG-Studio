@@ -1,5 +1,5 @@
 // covers: src/backend/events.ts, src/components/AnalyticsConsentBanner.tsx, api/events.ts, api/_lib/funnelEvents.ts
-// covers: src/backend/adMeasurement.ts, src/landing/adMeasurement.ts, api/_lib/adConversions.ts, src/components/AdMeasurementSetting.tsx
+// covers: src/backend/adMeasurement.ts, src/adMeasurementLanding.ts, api/_lib/adConversions.ts, src/components/AdMeasurementSetting.tsx
 // covers: supabase/migrations/0160_ad_click_conversions.sql, supabase/migrations/0161_ad_first_publication.sql
 
 import { expect, test, type Page } from '@playwright/test';
