@@ -680,13 +680,15 @@ const failing = (message) => async () => { throw new Error(message); };
 
 test('the quiet window reads productions on air, and any failure to read it is NOT quiet', async () => {
   let asked = '';
-  const quiet = await readQuietWindow(async (sql) => { asked = sql; return []; });
-  assert.deepEqual(quiet, { ok: true, shows: [], why: {} });
+  // Outside the daily update window (scripts/update-window.test.mjs covers inside it).
+  const now = Date.parse('2026-12-20T10:00:00Z');
+  const quiet = await readQuietWindow(async (sql) => { asked = sql; return []; }, { now });
+  assert.deepEqual(quiet, { ok: true, shows: [], why: {}, rule: 'normal' });
   assert.equal(asked, QUIET_WINDOW_SQL);
   assert.doesNotMatch(asked, /title|name/, 'a CI log gets production ids, never titles');
 
   const why = { a1: 'graphic on air', b2: 'recent command' };
-  assert.deepEqual(await readQuietWindow(answering([{ id: 'a1', why: why.a1 }, { id: 'b2', why: why.b2 }])), { ok: true, shows: ['a1', 'b2'], why });
+  assert.deepEqual(await readQuietWindow(answering([{ id: 'a1', why: why.a1 }, { id: 'b2', why: why.b2 }]), { now }), { ok: true, shows: ['a1', 'b2'], why, rule: 'normal' });
   assert.equal((await readQuietWindow(failing('management API answered 503'))).ok, false);
   assert.equal((await readQuietWindow(answering({ message: 'nope' }))).ok, false, 'an answer of the wrong shape');
   assert.equal((await readQuietWindow(answering([{ n: 1 }]))).ok, false, 'rows without an id');

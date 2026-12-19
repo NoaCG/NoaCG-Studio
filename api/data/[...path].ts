@@ -40,6 +40,7 @@ import {
 } from '../_lib/dataIngest.js';
 import { adminConfigured, adminDb } from '../_lib/adminAuth.js';
 import { dataTickOn } from '../_lib/systemSettings.js';
+import { dispatchWindowRun, inUpdateWindow, windowRepo } from '../_lib/updateWindow.js';
 import { cappedFetch, cronAuthorized, descriptorsOf, runDataTick, TICK_OWNER, type DueSource, type PanelField } from '../_lib/dataTick.js';
 import { parseSourceEnvelope, readExternalRegistration, SOURCE_BODY_BYTES, SOURCE_LEASE_MS, type SourceEnvelope } from '../../src/control/externalSource.js';
 import { projectSource } from '../../src/control/sourceMapping.js';
@@ -641,6 +642,33 @@ async function liveClaim(db: Db, showId: string, sourceId: string, now: number, 
   return lease?.owner === 'agent' && Date.parse(lease.lease_until) > now && (claim === undefined || lease.claim === claim);
 }
 
+/**
+ * THE DAILY UPDATE WINDOW'S TRIGGER (api/_lib/updateWindow.ts): GET from the project's cron at
+ * 01:45 and 02:45 UTC. Without the exact `Bearer <CRON_SECRET>` it answers 401 and calls nothing.
+ * Outside 04:45 to 04:49 Helsinki it does nothing; inside, it starts held-retry.yml on main with
+ * GITHUB_DISPATCH_TOKEN, and that run's db-push decides what the window allows.
+ */
+async function updateWindowRun(req: Request): Promise<Response> {
+  const guard = methodGuard(req, 'GET');
+  if (guard) return guard;
+  if (!cronAuthorized(req)) return apiError('unauthorized', 'bad cron secret', 401);
+  if (!inUpdateWindow(Date.now())) return json({ ok: true, dispatched: false });
+  const token = (process.env.GITHUB_DISPATCH_TOKEN ?? '').trim();
+  if (!token) {
+    console.error('Update window: GITHUB_DISPATCH_TOKEN is not set, so held-retry.yml was not started.');
+    return apiError('unavailable', 'The update window has no GitHub token on this deployment.', 503);
+  }
+  try {
+    const run = await dispatchWindowRun(token, windowRepo());
+    if (run.ok) return json({ ok: true, dispatched: true });
+    console.error(`Update window: GitHub answered ${run.status} to the held-retry.yml dispatch.`);
+    return apiError('unavailable', `GitHub answered ${run.status}.`, 502);
+  } catch (error) {
+    console.error('Update window dispatch failed:', error instanceof Error ? error.message : error);
+    return apiError('unavailable', 'GitHub did not answer.', 502);
+  }
+}
+
 interface Handler {
   fetch(req: Request): Promise<Response>;
 }
@@ -650,6 +678,7 @@ const ROUTES: Record<string, Handler> = {
   patch: { fetch: patch },
   state: { fetch: state },
   tick: { fetch: tick },
+  'update-window': { fetch: updateWindowRun },
   feed: { fetch: feed },
   json: { fetch: jsonRead },
   source: { fetch: source },
