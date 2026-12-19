@@ -6,6 +6,11 @@
       "since": "2026-12-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/49374885851"
+    },
+    "e2e/editor-out-step.spec.ts": {
+      "since": "2026-12-19",
+      "count": 6,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/50480933435"
     }
   },
   "released": {
@@ -156,10 +161,6 @@
     "e2e/editor-keys.spec.ts": {
       "count": 3,
       "last": "2026-10-19"
-    },
-    "e2e/editor-out-step.spec.ts": {
-      "count": 5,
-      "last": "2026-12-15"
     },
     "e2e/editor-pen.spec.ts": {
       "count": 1,
