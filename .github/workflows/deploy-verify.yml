@@ -36,6 +36,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read # main's CI run on the commit and its `CI gate` job (scripts/ci-gate.mjs)
 
 env:
   PRODUCTION_URL: https://noacg.studio
@@ -91,7 +92,8 @@ jobs:
        github.event.deployment_status.environment_url != '') &&
       contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Up to 45 minutes for main's CI verdict (deploy on green, below), then the live check.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
@@ -104,14 +106,19 @@ jobs:
           exit 1
 
       - name: Verify the live site serves this commit
+        id: live
         if: ${{ github.event.deployment_status.state == 'success' }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           # 12 x 10 s = 120 s, unchanged, and now headroom rather than the lever. Every run raised
           # by the corrected trigger matched within 4 seconds, so the measured need is zero and
           # what remains is room for a propagation tail nobody here has observed. It only elapses
           # when something is actually wrong, where two more minutes of certainty cost nothing.
+          # 36 x 10 s = 6 min after main's gate passed: with deploy on green, Vercel promotes the build
+          # only once it sees that verdict, which it reads on its own schedule.
           POLL_SECONDS: 10
-          POLL_COUNT: 12
+          POLL_COUNT: 36
         run: |
           DEPLOY_SHA="${{ github.event.deployment.sha }}"
           # WHAT PRODUCTION IS SUPPOSED TO SERVE FOR THIS COMMIT, which since the build skip landed
@@ -128,6 +135,20 @@ jobs:
           EXPECTED="$(node scripts/deploy-affecting-paths.mjs --last-affecting "$DEPLOY_SHA" || echo "$DEPLOY_SHA")"
           if [ "$EXPECTED" != "$DEPLOY_SHA" ]; then
             echo "::notice title=Build skipped::$DEPLOY_SHA changes nothing production serves, so the expected live commit is $EXPECTED."
+          fi
+          # DEPLOY ON GREEN (docs/DEPLOYMENT.md). Vercel's Deployment Checks promote a production build
+          # of main only after main's `CI gate` passes on it, which takes longer than the build. So the
+          # verdict comes first: green, production must serve this commit; red (or no verdict in 45
+          # minutes), production rightly stays on the last green build, which is CI's alarm, not this
+          # one - and it must not close this alarm either (`held`). A skipped build has nothing to wait for.
+          if [ "$EXPECTED" = "$DEPLOY_SHA" ]; then
+            GATE="$(node scripts/ci-gate.mjs "$DEPLOY_SHA" --wait 45 || echo unknown)"
+            echo "Main's CI gate on $DEPLOY_SHA: $GATE"
+            if [ "$GATE" = "failure" ] || [ "$GATE" = "pending" ]; then
+              echo "::notice title=Held on red::Main's CI gate on $DEPLOY_SHA reads '$GATE', so production stays on the last green build. CI's own alarm covers a red main."
+              echo "held=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           echo "Deployment ready for $DEPLOY_SHA - verifying $PRODUCTION_URL"
           # What the verdict below is built from. FIRST_SEEN and LAST_SEEN record only the polls
@@ -201,7 +222,7 @@ jobs:
           fi
 
       - name: Close the production issue
-        if: ${{ success() }}
+        if: ${{ success() && steps.live.outputs.held != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -268,6 +289,10 @@ jobs:
           fetch-depth: 0
 
       - name: Compare the live commit against matured main
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           # "Matured" = the newest main commit older than 90 minutes, so a deploy still in
           # flight is never called drift.
@@ -285,6 +310,14 @@ jobs:
             MATURED="$DEPLOYABLE"
           else
             echo "No deploy-affecting commit within reach of $MATURED - nothing to compare."
+            exit 0
+          fi
+          # Deploy on green: a commit whose main CI gate is red is rightly not live. That is CI's alarm,
+          # and this run neither raises nor closes production's.
+          GATE="$(node scripts/ci-gate.mjs "$MATURED" || echo unknown)"
+          if [ "$GATE" = "failure" ]; then
+            echo "::notice title=Held on red::Main's CI gate on $MATURED is red, so production stays on the last green build."
+            echo "held=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Only meaningful once the version marker exists on that commit.
@@ -325,7 +358,7 @@ jobs:
           fi
 
       - name: Close the production issue
-        if: ${{ success() }}
+        if: ${{ success() && steps.compare.outputs.held != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
