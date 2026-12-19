@@ -363,11 +363,12 @@ warning: the landed app must work without it. The next landing retries, and so d
 `.github/workflows/held-retry.yml` on a schedule while anything is held (L7), so a hold whose
 show has ended applies soon after with nobody landing.
 
-**The daily update window** (owner decision of 2026-12-17; `updateWindow` and `WINDOW_QUIET_SQL` in
-`scripts/db-push.mjs`). Productions are live almost all the time, and an output left open with a
-graphic on counts as on air, so 0152 to 0159 waited days for a quiet moment. Every day from 04:45
+**The daily update window** (`updateWindow` and `WINDOW_QUIET_SQL` in `scripts/db-push.mjs`; the
+why and the history are in `docs/work-specs/live-safe-migrations/spec.md`). Productions are live
+almost all the time, and an output left open with a graphic on counts as on air, so live-path files
+could wait days for a quiet moment. Every day from 04:45
 to 04:50 Europe/Helsinki (it follows the time zone), quiet means something narrower: a production
-holds live-path files only if an operator sent it a command in the last 15 minutes, any
+holds live-path files only if an operator sent it a command within `WINDOW_COMMAND_MINUTES`, any
 `control_events` row except a renderer's report (`t = 'live'`) and a data feed's rows (`src`).
 Its open output, a graphic on, a live cue or a missing head do not hold there. One production with
 a recent command holds the files for the whole database, and the next window retries. The window

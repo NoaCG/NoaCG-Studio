@@ -111,12 +111,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          # 12 x 10 s = 120 s, unchanged, and now headroom rather than the lever. Every run raised
-          # by the corrected trigger matched within 4 seconds, so the measured need is zero and
-          # what remains is room for a propagation tail nobody here has observed. It only elapses
-          # when something is actually wrong, where two more minutes of certainty cost nothing.
-          # 36 x 10 s = 6 min after main's gate passed: with deploy on green, Vercel promotes the build
-          # only once it sees that verdict, which it reads on its own schedule.
+          # 36 x 10 s = 6 min after main's gate passed. Before deploy on green, every run raised by the
+          # corrected trigger matched within 4 seconds and 120 s was pure headroom; now Vercel promotes
+          # the build only once it sees that verdict, which it reads on its own schedule. It only
+          # elapses when something is actually wrong, where a few more minutes of certainty cost nothing.
           POLL_SECONDS: 10
           POLL_COUNT: 36
         run: |
@@ -312,11 +310,13 @@ jobs:
             echo "No deploy-affecting commit within reach of $MATURED - nothing to compare."
             exit 0
           fi
-          # Deploy on green: a commit whose main CI gate is red is rightly not live. That is CI's alarm,
-          # and this run neither raises nor closes production's.
+          # Deploy on green: a commit without a green main CI gate is rightly not live, whether its gate
+          # is red, still running, or never ran (a main run cancelled before its jobs started). That is
+          # CI's alarm, and this run neither raises nor closes production's. Only a gate it could not
+          # read (`unknown`) is compared as before.
           GATE="$(node scripts/ci-gate.mjs "$MATURED" || echo unknown)"
-          if [ "$GATE" = "failure" ]; then
-            echo "::notice title=Held on red::Main's CI gate on $MATURED is red, so production stays on the last green build."
+          if [ "$GATE" = "failure" ] || [ "$GATE" = "pending" ] || [ "$GATE" = "none" ]; then
+            echo "::notice title=Held on red::Main's CI gate on $MATURED reads '$GATE', so production stays on the last green build."
             echo "held=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
