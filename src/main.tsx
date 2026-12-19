@@ -2,6 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/index.css';
 import { trackPageVisit } from './backend/events';
+import { getAccessToken, subscribeAuth } from './backend/auth';
+import { mountAdMeasurement, measureRegistration, hostedAdMeasurement } from './backend/adMeasurement';
+import './landing/adMeasurement.css';
 import { commitDurableWrites, hydrateDurableStore } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
@@ -30,7 +33,10 @@ const diagMode = new URLSearchParams(window.location.search).has('diag');
 
 // One report per page load, before React mounts so a slow first render cannot cost the
 // datapoint. Inert without a backend and inert for a visitor who opted out or sends DNT.
-if (!diagMode) trackPageVisit();
+if (!diagMode) {
+  trackPageVisit();
+  if (hostedAdMeasurement()) mountAdMeasurement();
+}
 
 // A page left open across a deploy asks for code files the new deploy no longer has: reload it at
 // a safe moment (app/deploySkew.ts, issue #758).
@@ -65,6 +71,11 @@ async function boot(): Promise<void> {
   const [{ startAutoSync }, { followProductionsGone }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience')]);
   followProductionsGone();
   startAutoSync();
+  if (hostedAdMeasurement()) {
+    subscribeAuth((state) => {
+      if (state.status === 'signed-in') void getAccessToken().then(measureRegistration).catch(() => undefined);
+    });
+  }
   const { default: App } = await import('./App');
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

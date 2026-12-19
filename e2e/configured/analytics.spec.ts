@@ -1,6 +1,11 @@
 // covers: src/backend/events.ts, src/components/AnalyticsConsentBanner.tsx, api/events.ts, api/_lib/funnelEvents.ts
+// covers: src/backend/adMeasurement.ts, src/landing/adMeasurement.ts, api/_lib/adConversions.ts, src/components/AdMeasurementSetting.tsx
+// covers: supabase/migrations/0160_ad_click_conversions.sql, supabase/migrations/0161_ad_first_publication.sql
 
 import { expect, test, type Page } from '@playwright/test';
+import { createClient } from '@supabase/supabase-js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
 
 const configured = Boolean(process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY);
 
@@ -108,4 +113,106 @@ test('Global Privacy Control overrides the prompt and any collection', async ({ 
   await expect(page.getByTestId('analytics-consent')).toHaveCount(0);
   expect(requests).toEqual([]);
   expect(await analyticsStorage(page)).toEqual({});
+});
+
+test('ad consent on a tagged landing page is separate and preserves the opaque click', async ({ page, baseURL }) => {
+  const requests: Record<string, unknown>[] = [];
+  // Serve the production origin from the configured local server. No request goes to the live site.
+  await page.route('https://noacg.studio/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/events') {
+      requests.push(JSON.parse(route.request().postData() ?? '{}'));
+      return route.fulfill({ status: 204, headers: { 'x-noacg-ad-consent': requests.at(-1)?.action === 'ad-withdraw' ? 'removed' : 'accepted' } });
+    }
+    const response = await route.fetch({ url: new URL(url.pathname + url.search, baseURL).href });
+    return route.fulfill({ response });
+  });
+  const landing = 'https://noacg.studio/obs-scoreboard';
+  const click = 'OpP+ref/100%Q=';
+  await page.goto(`${landing}?oppref=${encodeURIComponent(click)}&keep=1`);
+  const notice = page.getByRole('complementary', { name: 'Optional ad measurement' });
+  await expect(notice).toBeVisible();
+  expect(requests).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('noacg.ad-measurement.v1'))).toBeNull();
+  await notice.getByRole('button', { name: 'No thanks' }).click();
+  await expect(notice).toHaveCount(0);
+  expect(requests).toEqual([]);
+  expect(new URL(page.url()).searchParams.get('keep')).toBe('1');
+  expect(new URL(page.url()).searchParams.has('oppref')).toBe(false);
+
+  await page.goto(`${landing}?oppref=${encodeURIComponent(click)}&oppref=another`);
+  await expect(notice).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await page.goto(`${landing}?oppref=${encodeURIComponent(click)}&utm_campaign=obs-scoreboard&utm_content=basketball`);
+  await notice.getByRole('button', { name: 'Allow' }).click();
+  await expect(notice).toHaveCount(0);
+  expect(requests).toEqual([{ action: 'ad-consent', oppref: click, campaign: 'obs-scoreboard', ad: 'basketball' }]);
+  const preference = await page.evaluate(() => localStorage.getItem('noacg.ad-measurement.v1'));
+  expect(Number(preference)).toBeGreaterThan(Date.now());
+  expect(preference).not.toContain(click);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'globalPrivacyControl', { configurable: true, value: true });
+  });
+  await page.goto(`${landing}?oppref=third-ad`);
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => requests.at(-1)?.action).toBe('ad-withdraw');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('noacg.ad-measurement.v1'))).toBeNull();
+});
+
+test('an opted-in click claims only a new verified account and counts a persisted first publication once', async () => {
+  test.skip(!SERVICE_ROLE_KEY || !SUPABASE_URL, 'Requires the configured test stack service role.');
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const unique = randomUUID();
+  const tokens = [randomBytes(32).toString('hex'), randomBytes(32).toString('hex'), randomBytes(32).toString('hex')];
+  const accounts: string[] = [];
+  const claim = async (token: string, user: string) => {
+    const result = await admin.rpc('ad_claim_registration', { p_token_hash: token, p_user_id: user });
+    expect(result.error).toBeNull();
+    return result.data;
+  };
+  try {
+    const old = await mintAccount(admin, `old-ad-${unique}@example.com`, 'Test-password-123!');
+    accounts.push(old);
+    const inserted = await admin.from('ad_click_conversions').insert(tokens.map((token, index) => ({
+      token_hash: token, oppref: `fake-click-${index}`,
+      ...(index === 2 ? { expires_at: '2000-01-01T00:00:00Z' } : {}),
+    })));
+    expect(inserted.error).toBeNull();
+    expect(await claim(tokens[0], old)).toEqual([]);
+    const pending = await admin.auth.admin.createUser({ email: `pending-ad-${unique}@example.com`, password: 'Test-password-123!', email_confirm: false });
+    expect(pending.error).toBeNull();
+    accounts.push(pending.data.user!.id);
+    expect(await claim(tokens[0], pending.data.user!.id)).toEqual([]);
+    const user = await mintAccount(admin, `new-ad-${unique}@example.com`, 'Test-password-123!');
+    accounts.push(user);
+    expect(await claim(tokens[2], user)).toEqual([]);
+    const first = await claim(tokens[0], user);
+    expect(first).toHaveLength(1);
+    expect(first[0].oppref).toBe('fake-click-0');
+    expect(await claim(tokens[0], user)).toEqual(first);
+    expect(await claim(tokens[1], user)).toEqual([]);
+
+    const show = randomUUID();
+    const output = { v: 1, graphics: [{ key: 'G' }], cues: [] };
+    const published = await admin.from('control_shows').insert({ id: show, owner_id: user, title: 'Ad conversion test', output });
+    expect(published.error).toBeNull();
+    const milestone = async () => {
+      const row = await admin.from('ad_click_conversions').select('first_published_at').eq('token_hash', tokens[0]).single();
+      expect(row.error).toBeNull();
+      return row.data!.first_published_at;
+    };
+    const firstPublished = await milestone();
+    expect(firstPublished).toBeTruthy();
+    expect((await admin.from('control_shows').delete().eq('id', show)).error).toBeNull();
+    expect((await admin.from('control_shows').insert({ id: show, owner_id: user, title: 'Ad conversion republish', output })).error).toBeNull();
+    expect(await milestone()).toBe(firstPublished);
+    const report = await admin.rpc('ad_conversion_report');
+    expect(report.error).toBeNull();
+    expect(report.data[0]).toHaveProperty('first_publications');
+    expect(report.data[0]).not.toHaveProperty('oppref');
+    expect(report.data[0]).not.toHaveProperty('user_id');
+  } finally {
+    await admin.from('ad_click_conversions').delete().in('token_hash', tokens);
+    for (const id of accounts) await admin.auth.admin.deleteUser(id);
+  }
 });

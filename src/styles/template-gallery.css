@@ -15,7 +15,7 @@
    page, not a question, and a corner notice ranked under an opaque full-screen surface is not
    dimmed but hidden outright. `/app` opens this immediately, so that would have cost a
    first-time visitor the consent banner for their entire first visit. */
-.gallery-backdrop.wz-full { top: var(--consent-notice-height, 0px); backdrop-filter: none; background: var(--bg-2); z-index: var(--z-fullscreen-surface); align-items: flex-start; }
+.gallery-backdrop.wz-full { top: calc(var(--consent-notice-height, 0px) + var(--ad-consent-height, 0px)); backdrop-filter: none; background: var(--bg-2); z-index: var(--z-fullscreen-surface); align-items: flex-start; }
 
 /* A NOTICE on the layer scale in base.css: it put itself on screen, so it loses to every
    surface the user actually asked for - including the dialogs it used to cover. */

@@ -7,6 +7,7 @@
 import type { User } from '@supabase/supabase-js';
 import { getSupabase, readSessionBounded, SESSION_READ_TIMEOUT_MS } from './supabase';
 import { loadBackendConfig } from './config';
+import { clearAdSession } from './adMeasurement';
 import { releaseLibrary } from './accountLibrary';
 import { signUpOutcome, type SignUpOutcome } from './signUpOutcome';
 import { OUTPUT_DEFAULT_KEY, readOutputSetup, type ProductionOutputSetup } from '../model/outputSetup';
@@ -73,6 +74,7 @@ export async function signUpWithEmail(
 export async function signOut(): Promise<void> {
   // Mark this as the USER's choice before the SIGNED_OUT event can land, so the session-expiry
   // prompt (syncController) never mistakes a deliberate sign-out for a dead session.
+  clearAdSession();
   deliberateSignOut = true;
   signingOut = true;
   try {
