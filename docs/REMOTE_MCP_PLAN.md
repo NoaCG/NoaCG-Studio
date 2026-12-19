@@ -399,7 +399,7 @@ server reads the same rewrites from vercel.json (`scripts/meDevPlugin.mjs`). Mig
 `connector_grants` (RLS on, no policies, service role only, one live row per user and client,
 `playout:operate` refused by a check constraint) and `connector_grant_resolve`, which stamps
 `last_used_at`. The consent page is `ConnectorConsent.tsx` at `/app?authorization_id=` (the root
-forwards the query, as it does for `?control=`). Settings → Account → Agent access lists connected
+forwards that query). Settings → Account → Agent access lists connected
 apps above keys. `api/_lib/me/connectors.ts` is Allow, list and Revoke.
 
 **Evidence.** On a local stack on this machine (Docker started once RAM allowed; CLI 2.111.0,

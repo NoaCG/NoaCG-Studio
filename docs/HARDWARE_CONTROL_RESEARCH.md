@@ -5,6 +5,8 @@ infrastructure changed because of this document. Prototypes ran in a session scr
 temporary Supabase preview branch (deleted afterwards) and an isolated Bitfocus Companion. The owner
 answered §11 on 2026-10-01 and chose the suggestion on every question; the build is the design in
 §10, and [issue #809](https://github.com/NoaCG/NoaCG-Studio/issues/809) carries the decision.
+The operator page references in that design are historical. The hosted control page was retired
+in 2026-11, and operators now use the signed-in production page.
 
 **The question.** How should an operator run a live NoaCG show from hardware buttons, with feedback on
 the keys (on air, the selected cue, clip time left with the 10 s and 5 s warnings, which verbs are
@@ -63,8 +65,8 @@ with CasparCG, OBS and vMix?
 **Named verbs, one dispatcher, one keymap [code].** Every operator action a panel needs is already a
 named verb in `src/components/playoutKeys.ts` (`take`, `retake`, `update`, `next`, `out`,
 `select-prev`, `select-next`, `pause`, `resume`, `pause-toggle`, `all-out`, and the rundown editing
-verbs), dispatched by the production page's `onVerb`. The hosted control page shares the keymap and
-ignores the verbs it has no use for. `usePlayoutVerbKeys` listens on `window`, and only while the
+verbs), dispatched by the production page's `onVerb`. The hosted control page (retired 2026-11)
+shared the keymap and ignored verbs it did not use. `usePlayoutVerbKeys` listens on `window`, and only while the
 playout surface is the one on screen: a verb acts on what the operator can see.
 
 **The command log and its sender protocol [code, doc].** A Take is one `control_send_seq` call
@@ -74,7 +76,7 @@ press whose `base` revision of a graphic no longer matches the head as `stale`
 (`docs/work-specs/playout-runtime-reliability/step-2-design.md` §1.5). Every command also carries a
 client-minted `oid`, and every consumer applies an `oid` once, whichever road brought it
 (`src/control/commandRoads.ts`). The key to the RPC is the production's control slug, the capability
-the hosted control page holds.
+the hosted control page (retired 2026-11) held.
 
 **What a panel could follow without any page [code].** Every inserting statement sends one frame on
 the private topic `seq-<show id>` with a per-graphic summary (revision, on air, cue, step), and RLS
@@ -447,7 +449,8 @@ Everything below is a suggestion for the build, not a decision.
   feed. What gets through is sent with the page's `base` revisions, so a change another screen made
   in between is refused by the server as today.
 - **Which page answers: exactly one.** An explicit "Answer the panel on this page" switch on the
-  production page and the hosted control page; the last one switched on wins and the others hear it
+  production page and, in the original design, the hosted control page (retired 2026-11); the
+  last one switched on wins and the others hear it
   and switch off; both pages and a panel key show which page answers. With no answering page the keys
   show "no operator page" and presses are refused, never queued. The refusals above make an
   accidental second executor harmless: its copy of a press targets a state that has already changed.
@@ -488,7 +491,7 @@ About four weeks of focused work for one person, before Bitfocus's review:
 | Part | What | Days |
 |---|---|---|
 | Server | panel keys and pairing codes (table, RPCs, revocation), the press relay RPC and topic policy, as a live-path migration with self-checks | 3-4 |
-| Page | the answering-page switch and its announcement; the relay listener into `onVerb` with the press-id memory and target check; the feedback publisher with clip clocks as start and end; pairing and the panel list on the production page; the same on the hosted control page; "select cue N" and "take cue N" in the dispatcher | 5-7 |
+| Page | the answering-page switch and its announcement; the relay listener into `onVerb` with the press-id memory and target check; the feedback publisher with clip clocks as start and end; pairing and the panel list on the production page (the original estimate also covered the hosted control page, retired 2026-11); "select cue N" and "take cue N" in the dispatcher | 5-7 |
 | Companion module | connection with reconnect, pairing, actions, boolean feedbacks, variables, presets from the production's cues, HELP.md, tests; submission to Bitfocus | 6-8 |
 | Verification | configured specs for the relay, the refusals and pairing; Companion's emulator; the three players; a practice run with a real deck | 2-3 |
 | Documents | an operator guide page and `docs/` updates | 1 |

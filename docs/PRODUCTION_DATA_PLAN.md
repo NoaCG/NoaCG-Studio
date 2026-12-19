@@ -252,9 +252,10 @@ unbound fields, unchanged. **Converge in Phase 3**, once bindings have run a rea
   operator keeps the rest. An operator's press charged to it would let a saturated feed refuse the
   operator's own score. Migration 0060 marks an operator's rows `src:'operator'`, which spend only
   the production's ordinary 50-per-5-s allowance.
-- **The hosted page had no route to the tree at all.** It holds a control slug and no data key, and
-  `control_show_by_slug` returned neither `data` nor `bindings`. 0060 adds `control_data_by_slug`
-  and `control_data_patch_by_slug` on that slug, which widens nothing: the same slug already
+- **The hosted control page (retired 2026-11) originally had no route to the tree.** It held a
+  control slug and no data key, and `control_show_by_slug` returned neither `data` nor `bindings`.
+  Migration 0060 added `control_data_by_slug` and `control_data_patch_by_slug` on that slug. The
+  same slug already
   appends `update` rows to any graphic through `control_send_many`, and a patch resolves to
   exactly those rows. It also closed a §2.7 hole that surface had from the start - its ⟳ Take sent
   the cue over the staging buffer with no bound overlay, so its own press was regressed by the
