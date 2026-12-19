@@ -5779,6 +5779,54 @@
       "notionalUsd": 1.6654682000000005,
       "wallSeconds": 302,
       "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-19T20:43:54.996Z",
+      "listCostCents": 0,
+      "phase": "S10",
+      "stage": "standings-a",
+      "arm": "standings-a",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-league-table",
+      "kind": "session",
+      "sessionId": "8f3734e1-9922-45f2-9a54-f3b0e79e90c5",
+      "notionalUsd": 3.355471,
+      "wallSeconds": 610,
+      "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-19T20:51:10.521Z",
+      "listCostCents": 0,
+      "phase": "S10",
+      "stage": "standings-b",
+      "arm": "standings-b",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-league-table",
+      "kind": "session",
+      "sessionId": "ad48e0ae-993d-4003-aae9-ed63aff957c8",
+      "notionalUsd": 2.4715987999999998,
+      "wallSeconds": 401,
+      "outcome": "delivered"
+    },
+    {
+      "at": "2026-12-19T20:57:54.280Z",
+      "listCostCents": 0,
+      "phase": "S10",
+      "stage": "standings-c",
+      "arm": "standings-c",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "funding": "subscription",
+      "brief": "short-league-table",
+      "kind": "session",
+      "sessionId": "29654a7f-65b0-4a60-be37-d5ac55be2858",
+      "notionalUsd": 2.2314928000000003,
+      "wallSeconds": 369,
+      "outcome": "delivered"
     }
   ]
 }
