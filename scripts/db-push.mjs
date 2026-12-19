@@ -1765,19 +1765,90 @@ from on_air
 where no_head or graphic_on or cue_on or commanded
 order by output_seen_at desc`;
 
+// ── The daily update window (docs/work-specs/live-safe-migrations/spec.md) ──────────────────────
+
+/**
+ * THE DAILY UPDATE WINDOW, 04:45 to 04:50 Europe/Helsinki (owner decision of 2026-12-17). Productions
+ * are live almost all the time, and an open output with a graphic left on counts as on air under
+ * QUIET_WINDOW_SQL, so live-path files sat held for days (0152 to 0159). Inside the window only an
+ * operator command in the last WINDOW_COMMAND_MINUTES holds them (WINDOW_QUIET_SQL); outside it,
+ * nothing changes. The window counts at the moment the push reads it, whatever started the run.
+ * api/_lib/updateWindow.ts starts a run at that minute and computes the same window
+ * (scripts/update-window.test.mjs proves they agree).
+ */
+export const WINDOW_ZONE = 'Europe/Helsinki';
+export const WINDOW_START_MINUTE = 4 * 60 + 45;
+export const WINDOW_MINUTES = 5;
+export const WINDOW_COMMAND_MINUTES = 15;
+/** The Live dashboard's skip switch: `{ "date": "YYYY-MM-DD" }`, the Helsinki date of the window to skip. */
+export const WINDOW_SKIP_KEY = 'update_window_skip';
+/** What the last read of the window held, for the dashboard's "would apply". */
+export const HELD_KEY = 'held_migrations';
+
+const windowClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: WINDOW_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+/** Whether `now` (ms) is inside the window, and the Helsinki date it falls on. Pure. */
+export function updateWindow(now = Date.now()) {
+  const p = Object.fromEntries(windowClock.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  const minute = Number(p.hour) * 60 + Number(p.minute);
+  return { open: minute >= WINDOW_START_MINUTE && minute < WINDOW_START_MINUTE + WINDOW_MINUTES, date: `${p.year}-${p.month}-${p.day}` };
+}
+
+/**
+ * QUIET INSIDE THE WINDOW: a production holds live-path files only while an operator has sent it a
+ * command in the last WINDOW_COMMAND_MINUTES, whether or not its output is open. A command is any
+ * `control_events` row except a renderer's own report (`t = 'live'`) and a data feed's rows (`src`):
+ * Take, Out, Update, an action, staging, a path check. A heartbeat, a graphic left on, a live cue
+ * and a missing command head do not hold here.
+ */
+export const WINDOW_QUIET_SQL = `
+select s.id::text as id, 'recent command' as why
+from public.control_shows s
+where exists (select 1 from public.control_events e
+              where e.show_id = s.id and e.created_at > now() - interval '${WINDOW_COMMAND_MINUTES} minutes'
+                and not (e.msg ? 'src') and coalesce(e.msg->>'t', '') <> 'live')
+order by s.id`;
+
+export const WINDOW_SKIP_SQL = `select value->>'date' as date from public.system_settings where key = '${WINDOW_SKIP_KEY}'`;
+
 /**
  * The quiet window, read through the same Management API query the push uses: which productions
- * are on air (QUIET_WINDOW_SQL). `read` is injected so the decision is testable. Any failure is
+ * are on air. Outside the daily window that is QUIET_WINDOW_SQL; inside it, WINDOW_QUIET_SQL, unless
+ * the skip switch names today's window or cannot be read (then QUIET_WINDOW_SQL, as outside). `read`
+ * and `now` are injected so the decision is testable. Any failure to read the productions is
  * `ok: false`, and that HOLDS: a window nobody could read is not a quiet one.
  */
-export async function readQuietWindow(read) {
-  try {
-    const rows = await read(QUIET_WINDOW_SQL);
-    if (!Array.isArray(rows) || rows.some((r) => typeof r?.id !== 'string')) throw new Error('unexpected answer shape');
-    return { ok: true, shows: rows.map((r) => r.id), why: Object.fromEntries(rows.map((r) => [r.id, r.why])) };
-  } catch (error) {
-    return { ok: false, error: error?.message || String(error) };
+export async function readQuietWindow(read, { now = Date.now() } = {}) {
+  const window = updateWindow(now);
+  let rule = 'normal';
+  let skip = null;
+  if (window.open) {
+    try {
+      const rows = await read(WINDOW_SKIP_SQL);
+      if (!Array.isArray(rows)) throw new Error('unexpected answer shape');
+      skip = rows.some((r) => r?.date === window.date) ? 'skipped' : null;
+    } catch {
+      skip = 'unreadable';
+    }
+    if (!skip) rule = 'window';
   }
+  const how = { rule, ...(skip ? { skip } : {}) };
+  try {
+    const rows = await read(rule === 'window' ? WINDOW_QUIET_SQL : QUIET_WINDOW_SQL);
+    if (!Array.isArray(rows) || rows.some((r) => typeof r?.id !== 'string')) throw new Error('unexpected answer shape');
+    return { ok: true, shows: rows.map((r) => r.id), why: Object.fromEntries(rows.map((r) => [r.id, r.why])), ...how };
+  } catch (error) {
+    return { ok: false, error: error?.message || String(error), ...how };
+  }
+}
+
+/** The `held_migrations` row this read leaves for the Live dashboard: the versions held, and when. */
+export function heldRecordSql(held, at = Date.now()) {
+  const value = JSON.stringify({ at: new Date(at).toISOString(), held: held.map((m) => m.version) }).replace(/'/g, "''");
+  return `insert into public.system_settings (key, value) values ('${HELD_KEY}', '${value}'::jsonb) ` +
+    'on conflict (key) do update set value = excluded.value, updated_at = now()';
 }
 
 // ── Which objects a file touches (L7) ────────────────────────────────────────────────────────────
@@ -2491,6 +2562,14 @@ function describe(migration) {
 
 /** Who was live, for a CI log: production ids only, never titles. */
 function describeWindow(ref, quiet) {
+  const rule = quiet.rule === 'window'
+    ? `\nUpdate window open (04:45 Helsinki): only an operator command in the last ${WINDOW_COMMAND_MINUTES} minutes holds a live-path file.`
+    : quiet.skip === 'skipped' ? '\nUpdate window open, but skipped for today on the Live dashboard, so the usual rule applies.'
+      : quiet.skip === 'unreadable' ? '\nUpdate window open, but its skip switch could not be read, so the usual rule applies.' : '';
+  return rule + windowLine(ref, quiet);
+}
+
+function windowLine(ref, quiet) {
   if (!quiet.ok) return `\nQuiet window on ${ref}: could not be read (${quiet.error}), so it counts as NOT quiet.`;
   if (!quiet.shows.length) return `\nQuiet window on ${ref}: no production on air.`;
   const shown = quiet.shows.slice(0, 20).map((id) => (quiet.why?.[id] ? `${id} (${quiet.why[id]})` : id)).join(', ');
@@ -2564,7 +2643,7 @@ export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], re
   const past = apply.filter((m) => m.version > first.version);
   if (past.length) console.error(`  Applied past the hold, touching nothing held: ${past.map((m) => m.file).join(', ')}`);
   console.error(`  In the repository since ${since || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
-  console.error('  The next landing, or the retry every 30 minutes, applies it once the window is quiet. To apply it now,');
+  console.error('  The next landing, the retry every 30 minutes or the daily update window (04:45 Helsinki) applies it once quiet. To apply it now,');
   console.error(`  at a moment you judge safe: ${command}`);
   if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.${stillStanding ? ' (An earlier run already raised this alarm, so this run does not fail again.)' : ''}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
@@ -2685,6 +2764,14 @@ async function main(argv) {
     else if (!m.livePath.is) console.log(`\n  --live ${version}: not a live-path migration; it applies like any other.`);
     else if (hold.held.includes(m)) console.log(`\n  --live ${version}: still HELD, behind ${hold.why.get(version).behind}, which it touches; name that one too.`);
     else console.log(`\n  --live ${version}: applying it now, whatever the quiet window says.`);
+  }
+  // For the Live dashboard's update-window line; a failure here never stops the push.
+  if (quiet && !dryRun) {
+    try {
+      await query(ref, token, heldRecordSql(hold.held));
+    } catch (error) {
+      console.log(`\n  Could not record the held list for the Live dashboard: ${error?.message || error}`);
+    }
   }
   decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), why: Object.fromEntries(hold.why), window: quiet };
   const holdStatus = (retry = true) => reportHold(hold, { quiet, ref, target, dryRun, retry, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });

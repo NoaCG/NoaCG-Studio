@@ -381,6 +381,60 @@ right before the tail. Separately, the self-check leaves a
 would avoid it. Until the L3 checks are built nothing refuses the current form, so this is the
 author's to apply; it lands under today's quiet hold either way.
 
+## The daily update window (owner decisions of 2026-12-17)
+
+Gap 1 came back in a new form. A heartbeat alone no longer holds a file, but a production with
+its output open and a graphic left on still counts as on air, and productions are live almost all
+the time, so the quiet window never came: 0152 to 0159 sat held for days in December until a rare
+quiet moment. The owner chose a daily window over a wait for quiet. Landings and production
+deploys stay continuous; nothing is batched, frozen or held for the window.
+
+- **When.** Every day from 04:45 to 04:50 Europe/Helsinki, following the time zone (02:45 UTC in
+  winter, 01:45 UTC in summer). Production's `control_events` had no operator command in 04:45 to
+  05:00 Helsinki over the 14 days before 2026-12-17 or in the week of 2026-12-14, the quietest
+  slot of the day. It is clear of the production-load watch, which starts at :07 and :37 UTC.
+- **Quiet in the window.** A production holds live-path files only if an operator sent it a
+  command in the last 15 minutes: any `control_events` row except a renderer's own report
+  (`t = 'live'`) and a data feed's rows (`src`). An open output that checks in, a graphic left on,
+  a live cue and a missing command head do not hold inside the window. A production with a command
+  in the last 15 minutes holds the files for everyone, since a migration applies to the whole
+  database, and the next window tries again. The window counts at the moment `db:push` reads it,
+  whatever started the run (the window's own retry, a landing, a scheduled tick).
+- **Outside the window** the rule is the one above, unchanged (`QUIET_WINDOW_SQL`).
+- **Skip.** The owner's private Live dashboard has one line that shows the next window and the
+  files it would apply, with a "Skip" button. It writes the window's Helsinki date to the
+  `system_settings` row `update_window_skip`; a window whose date matches, or a skip row that
+  cannot be read, uses the outside rule. "Undo" deletes the row. `db:push` records what it held
+  in the `system_settings` row `held_migrations` each time it reads the window, and the dashboard
+  reads "would apply" from there, leaving out any version the ledger already holds.
+- **Trigger.** Vercel's cron, which already drives the one-minute data tick, calls
+  `/api/data/update-window` at 01:45 and 02:45 UTC. The route dispatches `held-retry.yml` on
+  `main` only when it is 04:45 to 04:49 in Helsinki, so exactly one of the two calls acts. It
+  needs a GitHub token in the Vercel environment (`GITHUB_DISPATCH_TOKEN`, Actions read and write
+  on this repository). `held-retry.yml` keeps its own ticks, plus one at the window's minute, as a
+  best effort, since GitHub drops most scheduled runs.
+- **Everything else stays**: additive only, the short `lock_timeout` and `statement_timeout`, the
+  lock retries, the self-checks, the hold alarms, `--live` as the emergency path, and never the
+  Supabase MCP `apply_migration` tool.
+
+Acceptance criteria (W-1 to W-5 run in `scripts/db-push.test.mjs` and `api/_lib/updateWindow.test.ts`):
+
+- **W-1.** Inside the window, a production whose output is open and checking in with a graphic on,
+  and with no command for 15 minutes, does not hold a live-path file.
+- **W-2.** Inside the window, a production with an operator command in the last 15 minutes holds
+  it; a renderer report or a data feed row alone does not count as a command.
+- **W-3.** Outside the window, the quiet window is read with the same query and decides the same
+  way as before.
+- **W-4.** With the skip row set to the window's date, or unreadable, the window uses the outside
+  rule.
+- **W-5.** The window follows the time zone: 02:45 UTC on a winter day and 01:45 UTC on a summer
+  day are inside it, 02:45 UTC on a summer day is not. The trigger route dispatches only inside it
+  and only with the cron secret.
+- **W-6.** How to check it fired: a `held-retry.yml` run on `main` with event `workflow_dispatch`
+  that starts between 04:45 and 04:50 Helsinki
+  (`gh api "repos/NoaCG/NoaCG-Studio/actions/workflows/held-retry.yml/runs?event=workflow_dispatch&per_page=5"`),
+  and, when something was held, the line `Update window open` in its push log.
+
 ## Behaviour
 
 No criterion below waits for a quiet moment or needs a person to act for an update to apply or
