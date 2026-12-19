@@ -15,7 +15,7 @@
 // but the import must hand clean markup to the preview in the first place.
 
 import { matchesOf } from '../model/regexMatches.js';
-import { boxInUserSpace } from './svgGeometry';
+import { boxInUserSpace, type Box } from './svgGeometry';
 
 export interface SvgTextCandidate {
   /** Entirely outside the exported artboard. Kept as artwork, never silently made a field. */
@@ -64,15 +64,15 @@ export interface SvgImageCandidate {
   marked: boolean;
 }
 
-/** One group of glyph-shaped paths that LOOKS like outlined text (docs/SVG_IMPORT_PLAN.md
- *  §1.A): a `<g>` holding nothing but path/polygon shapes. Type converted to outlines at
- *  export has nothing to bind, so the recovery is the raster flow's — hide the group and
+/** One group of glyph-shaped paths or a Figma layer flattened to a compound path
+ *  (docs/SVG_IMPORT_PLAN.md §1.A). Type converted to outlines at export has nothing to
+ *  bind, so the recovery is the raster flow's — hide the artwork and
  *  place an HTML field over its box. Offered OFF by default: a logo is also a group of paths,
  *  and only the user can tell the two apart (the mapping step's hover highlight shows which
  *  shapes a row means). The box itself is measured in the mapping step, from its rendered
  *  artwork — DOMParser has no layout. */
 export interface SvgOutlineCandidate {
-  /** Stable marker id ("o0", "o1", …) — the value of data-noacg-candidate on the group. */
+  /** Stable marker id ("o0", "o1", …) — the value of data-noacg-candidate on the target. */
   id: string;
   /** Operator-facing label, prefilled from the layer name like a text candidate's. */
   label: string;
@@ -1546,12 +1546,78 @@ const MAX_OUTLINE_CANDIDATES = 24;
  *  kept as well, because a behaviour binds those (see the inventory). */
 const MAX_SHAPE_CANDIDATES = 12;
 
+/** Contour boxes inside other contours are counters. The remaining shapes need to be
+ * separate, side by side, with most of their bottoms on a common baseline. */
+function outlinesFormLine(paths: SVGPathElement[]): boolean {
+  // SVG getBBox only provides x/y/width/height in some browsers.
+  const right = (box: Box) => box.x + box.width;
+  const bottom = (box: Box) => box.y + box.height;
+  const contours = paths.map((path) => ({ path, box: path.getBBox() }))
+    .filter(({ box }) => box.width > 0 && box.height > 0);
+  const outer = contours.filter(({ box }) => !contours.some(({ box: other }) =>
+    (other.width > box.width || other.height > box.height) &&
+    other.x <= box.x && other.y <= box.y &&
+    right(other) >= right(box) && bottom(other) >= bottom(box),
+  ));
+  // A row of bars can share a baseline. Require an enclosed counter and several
+  // non-panel shapes before offering a flattened layer as recoverable text.
+  if (outer.length === contours.length || outer.filter(({ path }) =>
+    !panelPathGeometry(path.getAttribute('d') ?? ''),
+  ).length < 2) return false;
+  const glyphs = outer.map(({ box }) => box).sort((a, b) => a.x - b.x);
+  if (glyphs.length < 3 || glyphs.some((box, i) => i > 0 && box.x < right(glyphs[i - 1]))) return false;
+  const height = Math.max(...glyphs.map(bottom)) - Math.min(...glyphs.map((box) => box.y));
+  const width = right(glyphs[glyphs.length - 1]) - glyphs[0].x;
+  return width >= 1.5 * height && glyphs.some((box) =>
+    glyphs.filter((other) => Math.abs(bottom(other) - bottom(box)) <= height * 0.1).length >= 0.6 * glyphs.length,
+  );
+}
+
+/** Figma can flatten a named text layer to one compound path inside its clipped frame.
+ * Measure just the closed contours on a temporary SVG. The original drawing, including
+ * its fill rule and counters, keeps its exact path data. */
+function figmaOutlinePaths(svg: Element, groups: Set<Element>, limit: number): Element[] {
+  if (svg.getAttribute('fill') !== 'none') return [];
+  const clips = new Set(Array.from(svg.querySelectorAll('clipPath[id]'), (clip) => clip.id)
+    .filter((id) => /^clip0_\d+_\d+$/.test(id))
+    .map((id) => `url(#${id})`));
+  if (!clips.size) return [];
+  const probe = document.createElementNS(SVG_NS, 'svg');
+  probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none';
+  const entries: { path: Element; contours: SVGPathElement[] }[] = [];
+  for (const path of svg.querySelectorAll('path[id][fill]')) {
+    const name = layerName(path);
+    const clip = path.closest('g[clip-path]')?.getAttribute('clip-path');
+    if (!clip || !clips.has(clip) || !name || isDefaultObjectName(name) || extraPrefixOf(name)) continue;
+    if (path.hasAttribute(SVG_CANDIDATE_ATTR) || (path.parentElement && groups.has(path.parentElement)) || !isOffered(path, svg)) continue;
+    const fill = (path.getAttribute('fill') ?? '').trim().toLowerCase();
+    if (!fill || fill === 'none' || fill.startsWith('url(')) continue;
+    const data = (path.getAttribute('d') ?? '').trim();
+    const parts = data.split(/(?=M)/).map((part) => part.trim());
+    if (parts.length < 3 || parts.length > 64 || !parts.every((part) => /^M[^MmZz]*[Zz]$/.test(part))) continue;
+    const contours = parts.map((part) => {
+      const contour = document.createElementNS(SVG_NS, 'path');
+      contour.setAttribute('d', part);
+      probe.append(contour);
+      return contour;
+    });
+    entries.push({ path, contours });
+    if (entries.length === MAX_OUTLINE_CANDIDATES) break;
+  }
+  if (!entries.length) return [];
+  document.body.append(probe);
+  try {
+    return entries.filter(({ contours }) => {
+      try { return outlinesFormLine(contours); }
+      catch { return false; } // A contour the browser cannot measure stays as artwork.
+    }).slice(0, limit).map(({ path }) => path);
+  } finally { probe.remove(); }
+}
+
 /**
- * Groups that may be OUTLINED TEXT (plan §1.A): the `<g>`s whose children are all glyph
- * shapes, at least two of them (one path alone is a shape; a word is several). The root's
- * own loose paths are not offered — a group is what a text object exports as in every
- * editor, and a group is what can be hidden as one thing. Named groups survive the cap
- * first, because a designer who named the layer "Name" has told us what it is.
+ * Existing groups keep their slots: a `<g>` whose children are all glyph shapes, at least
+ * two of them, can be hidden as one thing. Named groups survive the cap first. Recognized
+ * Figma text-layer paths can fill spare slots without taking an existing group's marker.
  */
 function outlineCandidates(svg: Element): Element[] {
   const groups = Array.from(svg.querySelectorAll('g')).filter((g) => {
@@ -1561,7 +1627,9 @@ function outlineCandidates(svg: Element): Element[] {
     const children = Array.from(g.children);
     return children.length >= 2 && children.every((c) => GLYPH_TAGS.has(c.tagName.toLowerCase()));
   });
-  if (groups.length <= MAX_OUTLINE_CANDIDATES) return groups;
+  if (groups.length < MAX_OUTLINE_CANDIDATES) {
+    return [...groups, ...figmaOutlinePaths(svg, new Set(groups), MAX_OUTLINE_CANDIDATES - groups.length)];
+  }
   const named = groups.filter((g) => layerName(g));
   const rest = groups.filter((g) => !layerName(g));
   // Keep document order inside the cap, so the rows read like the file does.

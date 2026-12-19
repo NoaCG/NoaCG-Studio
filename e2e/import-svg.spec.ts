@@ -648,6 +648,41 @@ test('svg import: outline rows are ranked — a word of glyphs leads, an icon is
   await expect(page.getByTestId('map-svg-outline-artwork-o1')).toHaveCount(0);
 });
 
+test('svg import: Figma compound text layers become recoverable rows without offering compound artwork', async ({ page }) => {
+  const fixture = readFileSync(new URL('fixtures/svg-corpus/figma-outline-text-title-card.svg', import.meta.url), 'utf8');
+  // Both artwork paths are named, filled, compound and wide in the same Figma frame. The
+  // mark has no common baseline. The aligned bars even have a cutout, but are still panels.
+  const markup = fixture.replace('<rect id="Rule"',
+    `<path id="Sponsor Mark" fill="white" d="M1280 320H1320V360H1280ZM1450 380H1490V420H1450ZM1620 440H1660V480H1620Z"/>
+     <path id="Aligned Bars" fill="white" fill-rule="evenodd" d="M1250 580H1310V620H1250ZM1260 590H1300V610H1260ZM1330 580H1390V620H1330ZM1410 580H1470V620H1410Z"/>
+     <rect id="Rule"`);
+  await dropSvgMarkup(page, markup, 'figma-outline-text-title-card.svg');
+  await expect(page.getByTestId('import-svg-nolayers')).toContainText('“Outline text”');
+  await page.locator('.wz-next').click();
+  await expect(page.getByTestId('map-svg-outlined')).toContainText('Tick a group of shapes');
+
+  const checkboxes = page.getByTestId('map-svg-outlines').getByRole('checkbox');
+  await expect(checkboxes).toHaveCount(2);
+  await expect(page.getByTestId('map-svg-outline-title-o0')).toHaveValue('Show Title');
+  await expect(page.getByTestId('map-svg-outline-title-o1')).toHaveValue('Episode Number');
+  for (const checkbox of await checkboxes.all()) {
+    await expect(checkbox).toBeEnabled();
+    await expect(checkbox).not.toBeChecked();
+  }
+  await expect(page.locator('[data-testid^="map-svg-outline-artwork-"]')).toHaveCount(0);
+
+  await checkboxes.first().check();
+  await page.getByTestId('map-svg-outline-sample-o0').fill('Final Scores');
+  await finishIntoNewEditor(page);
+  const frame = editorPreview(page);
+  await expect(frame.locator('#f0')).toHaveText('Final Scores');
+  await expect(frame.locator('#f0')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(frame.locator('path[id="Show Title"]')).toBeHidden();
+  await expect(frame.locator('path[id="Episode Number"]')).toBeVisible();
+  await expect(frame.locator('path[id="Sponsor Mark"]')).toBeVisible();
+  await expect(frame.locator('path[id="Aligned Bars"]')).toBeVisible();
+});
+
 test('svg import: the export door ships the bound SVG unchanged through the gate', async ({ page }) => {
   await dropSvg(page);
   // Straight to Finish (Next through mapping and animation — the defaults are the promise).
