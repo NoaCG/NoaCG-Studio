@@ -28,6 +28,7 @@ import { test } from 'node:test';
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
 import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS, tickerLabelProblem } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
+import { standingsProblem } from '../dist/standings.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
 const exec = promisify(execFile);
@@ -105,6 +106,48 @@ test('stress keys map by id first, then by field order, and say what they could 
 test('a two-sided board is found from titles that differ by a side word', () => {
   assert.deepEqual(sidesOf(SCOREBOARD_FIELDS), [['f0', 'f1'], ['f2', 'f3']]);
   assert.equal(sidesOf([{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }, { field: 'f1', ftype: 'textfield', title: 'Title', value: '' }]), null);
+});
+
+test('standings test the submitted controls, distinct supported live labels and both final pictures', () => {
+  const defaults = { f0: 'Group B', f1: 'Round 2', f2: 'City | +12 | 42\nVale | -3 | 19', f3: 'GD | Points' };
+  const plan = (ftype, stress) => coveragePlan({
+    type: 'results-board', html: 'results-board-rows results-board-columns',
+    fields: Object.keys(defaults).map((field) => ({
+      field, ftype: field === 'f3' ? ftype : field === 'f2' ? 'textarea' : 'textfield', value: defaults[field],
+    })),
+    defaults, buttons: [], stepCount: 2, stress,
+  });
+  const fixed = plan('hidden');
+  assert.equal(fixed.headingProblem, undefined);
+  const { long, editorial } = fixed.valueSets;
+  assert.equal(long.f3, defaults.f3);
+  assert.equal(editorial.f3, defaults.f3);
+  assert.match(editorial.f2, /^Atlético de San Cristóbal \| \+12 \| 42\nUnion \| -3 \| 19$/);
+  assert.notEqual(long.f2, editorial.f2);
+  for (const name of ['long', 'empty']) {
+    assert.deepEqual(fixed.renders.filter(r => r.name.startsWith(name + '-end') && r.standings).map(r => r.ground), ['video', 'light']);
+  }
+  for (const f3 of [undefined, '', defaults.f3, 'GD |', 'Goals']) {
+    assert.match(plan('textfield', f3 === undefined ? undefined : { f3 }).headingProblem, /editable/);
+  }
+  const live = plan('textfield', { f3: 'Difference | Total points' });
+  assert.equal(live.headingProblem, undefined);
+  assert.equal(live.valueSets.long.f3, 'Difference | Total points');
+  assert.equal(standingsProblem(defaults, { columns: ['GD', 'POINTS'] }, true), null);
+  assert.match(standingsProblem(defaults, { columns: ['GD GD', 'Points'] }, true), /headings/);
+});
+
+test('a sole list field gets an empty input alongside the populated sample', () => {
+  const fields = [{ field: 'f0', ftype: 'textarea', title: 'Teams', value: 'Town | 3\nCity | 2' }];
+  const { valueSets } = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
+  assert.equal(valueSets.empty.f0, '');
+  assert.equal(valueSets.sample.f0, fields[0].value);
+  const custom = (f0) => coveragePlan({ type: 'blank', fields, defaults: { f0 }, buttons: [], stepCount: 1 });
+  assert.equal(custom('Town | 3\nCity | 2\nUnion | 1').valueSets['no-names'], undefined);
+  const table = custom('A | +4 | 12\nB | 1 | 9\nC | -1 | 6\nD | -3 | 3');
+  assert.equal(table.valueSets['missing-third'].f0, 'A | +4 | 12\nB | 1 | 9\n| -1 | 6\nD | -3 | 3');
+  assert.equal(table.valueSets['no-names'].f0, '| +4 | 12\n| 1 | 9\n| -1 | 6\n| -3 | 3');
+  assert.ok(!table.renders.some(r => r.standings), 'custom tables get pictures without assuming the standard DOM');
 });
 
 test('standings coverage removes only team names and checks the same figures on both grounds', () => {

@@ -16,7 +16,7 @@ import { coveragePlan, frameFile, LATER_MS, SETTLED_MS, settlesOwnState, STRIP_M
 import { sourceDigest } from '../digest.js';
 import { earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, type FrameOp, type SequenceShot } from '../screenshot.js';
+import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceShot } from '../screenshot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
 const PLATES: Record<Ground, string> = GROUND_PLATES;
@@ -88,7 +88,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const findings: string[] = [];
     const tickerLabelProblems: string[] = [];
     const sponsorStripProblems: string[] = [];
-    const standingsProblems: string[] = [];
+    const standingsProblems: string[] = plan.headingProblem ? [plan.headingProblem] : [];
     const failures: string[] = [];
     const results = new Map<string, SequenceShot>();
 
@@ -117,7 +117,13 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       for (const f of asStrip ? (settlesOwnState(r) ? shot.strip.slice(-1) : []) : shot.strip) {
         const file = frameFile(r, f.atMs, extOf(f.image));
         await fs.writeFile(path.join(dir, file), f.image);
-        frames.push({ file, render: r.name, values: r.values, ground: r.ground, state: r.state, atMs: f.atMs, ops: shot.ran, machine: shot.machine });
+        const frame = { file, render: r.name, values: r.values, ground: r.ground, state: r.state, atMs: f.atMs, ops: shot.ran, machine: shot.machine };
+        frames.push(frame);
+        if (plan.valueSets.editorial && (r.name === `sample-${r.ground}` || r.name === `editorial-${r.ground}`)) {
+          const small = `view-${r.name}.jpg`;
+          await fs.writeFile(path.join(dir, small), await viewingFrame(f.image));
+          frames.unshift({ ...frame, file: small, state: '640 × 360, first look' });
+        }
       }
       for (const c of shot.crops) {
         const file = `crop-${r.name}-${c.key}.png`;

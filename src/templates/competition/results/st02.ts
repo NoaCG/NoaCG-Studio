@@ -11,7 +11,7 @@ import {
   STANDINGS_FIELDS,
   STANDINGS_RUNTIME_JS,
   STANDINGS_STEPS,
-  boardStructureCss,
+  standingsStructureCss,
   defineResultsVariant,
   standingsMarkup,
 } from './shared';
@@ -53,7 +53,7 @@ export const st02: TemplateVariant = defineResultsVariant(
     revealSteps: STANDINGS_STEPS,
     css: `${labelFontFaceCss(fontById('jetbrains-mono'))}
 
-${boardStructureCss()}
+${standingsStructureCss()}
 
 /* The board — the house void with its amber top edge. */
 .${P}-box {
@@ -165,13 +165,13 @@ ${boardStructureCss()}
 }
 
 /* FINAL — the leader takes the amber fill and the subtitle says the table is decided. */
-.${P}-final .${P}-row:first-child {
+.${P}-final .${P}-row[data-row="1"] {
   background: var(--accent);
   box-shadow: var(--accent-glow);
 }
-.${P}-final .${P}-row:first-child .${P}-row-name,
-.${P}-final .${P}-row:first-child .${P}-cell,
-.${P}-final .${P}-row:first-child .${P}-row-index {
+.${P}-final .${P}-row[data-row="1"] .${P}-row-name,
+.${P}-final .${P}-row[data-row="1"] .${P}-cell,
+.${P}-final .${P}-row[data-row="1"] .${P}-row-index {
   color: var(--accent-ink);
 }
 .${P}-final .${P}-kicker::after {

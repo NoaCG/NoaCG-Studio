@@ -226,16 +226,20 @@ function compRebuild() {
   }
   var source = (document.getElementById('f2') || { textContent: '' }).textContent;
   var html = '';
-  var n = 0;
-  source.split('\\n').forEach(function (raw) {
+  var lines = source.trimEnd().split('\\n');
+  var lengths = headers.map(function (label) { return label.length; });
+  host.setAttribute('data-positions', String(lines.length));
+  lines.forEach(function (raw, index) {
     var line = raw.trim();
     if (line === '') return;
     var parts = line.split('|').map(function (p) { return p.trim(); });
     var name = parts.shift();
     if (!name) return;
-    n++;
+    // Missing names leave a gap in the positions, even though no row is drawn.
+    var n = index + 1;
     var cells = '';
     for (var i = 0; i < headers.length; i++) {
+      if (parts[i]) lengths[i] = Math.max(lengths[i], parts[i].length);
       // A row shorter than the header line renders an em dash rather than an empty gap:
       // a table with a hole in it reads as a bug, and this reads as "no value".
       cells += '<span class="${P}-cell">' + escapeHtml(parts[i] === undefined ? '—' : parts[i]) + '</span>';
@@ -247,20 +251,35 @@ function compRebuild() {
           + '</div>';
   });
   host.innerHTML = html;
+  // Keep the compact columns for ordinary figures. Longer values share the spare room
+  // in the statistics block, with the same width in the heading and every row.
+  var count = lengths.filter(function (n) { return n > 4; }).length;
+  if (count && head) {
+    // The grid starts at 64px per column plus a 10px gap. Leave room for the name and rank.
+    var extra = Math.max(0, 560 - 74 * headers.length) / count;
+    var sizeColumn = function (el, index) {
+      var length = lengths[index % headers.length];
+      if (length > 4) el.style.width = 'calc(' + Math.min(length * 18, 64 + extra) + 'px * var(--scale))';
+    };
+    head.querySelectorAll('.${P}-col').forEach(sizeColumn);
+    host.querySelectorAll('.${P}-cell').forEach(sizeColumn);
+  }
   // The rebuild replaced the lit row too. An update while a row is highlighted (a live ± on its
   // number, the data half of a Back or a Reset) lights the row the field names now.
   var root = document.querySelector('.${P}');
+  if (root) root.classList.toggle('${P}-without-teams', !html);
   var lit = root && root.classList.contains('${P}-spotlit') ? highlightedRow() : null;
   if (lit) lit.classList.add('${P}-row-on');
 }
 
-// highlightedRow(): the row the highlight field names, held to the table - the first row below
-// it, the last above it - so Highlight row never presses into nothing.
+// Clamp outside the table, but never transfer a missing team's highlight to another team.
 function highlightedRow() {
-  var rows = document.querySelectorAll('.${P}-row');
-  if (rows.length === 0) return null;
+  var host = document.getElementById('${P}-rows');
+  if (!host) return null;
   var at = parseInt((document.getElementById('f4') || { textContent: '' }).textContent, 10);
-  return rows[Math.min(Math.max(isNaN(at) ? 1 : at, 1), rows.length) - 1];
+  var last = Number(host.getAttribute('data-positions'));
+  var rank = Math.min(Math.max(isNaN(at) ? 1 : at, 1), last);
+  return host.querySelector('.${P}-row[data-row="' + rank + '"]');
 }
 
 // clearHighlight(): every row back at one level.
@@ -763,6 +782,21 @@ export function boardStructureCss(): string {
 /* The champion banner is empty until the bracket is won, so it takes no room before that. */
 .${P}-champion:empty {
   display: none;
+}`;
+}
+
+export function standingsStructureCss(): string {
+  return `${boardStructureCss()}
+
+/* Keep the board measurable during a Take and a later update with the first named team.
+   The empty state must win over the animation's inline opacity. */
+.${P}-without-teams .${P}-box {
+  opacity: 0 !important;
+}
+
+.${P}-col,
+.${P}-cell {
+  overflow-wrap: anywhere;
 }`;
 }
 
