@@ -7,7 +7,7 @@
 //            label stays at its configured value unless the brief replaces it); every
 //            field but the first text empty, numbers included; on a two-sided board the long values on one side
 //            at a time; a list (a `lines` field) at the most items a brief allows, a decimal
-//            leader first
+//            leader first; the middle logo alone in a three-slot sponsor strip
 //   grounds  the video plate and a light plate (and a busy plate when the brief's background is
 //            `busy:`), so dark and bright backgrounds are both seen
 //   states   off; the Take as a strip (0, 120, 300, 600 ms, settled, and 10 s later for a clock);
@@ -68,6 +68,8 @@ export interface CoverageRender {
   crops?: string[];
   /** Expected category in a settled ticker frame. An empty string requires the slot to close. */
   tickerLabel?: string;
+  /** Image fields of the standard sponsor row, in slot order. */
+  sponsorStrip?: string[];
 }
 
 export interface CoveragePlan {
@@ -92,6 +94,7 @@ export type StressPlacement =
 
 export interface CoverageInput {
   type: SpxTemplate['type'];
+  html: SpxTemplate['html'];
   fields: SpxTemplate['fields'];
   /** Every data field at its default (the bridge's `defaultData`). */
   defaults: Record<string, string>;
@@ -279,6 +282,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const ticker = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea' && byKey.get('f1')?.ftype === 'textfield';
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
+  // A sponsor rotation has the same fields but a stage instead of a row.
+  const sponsors = input.type === 'bug' && imageKeys.length === 3 && /\bcorner-bug-row\b/.test(input.html)
+    ? input.fields.filter((f) => imageKeys.includes(f.field) && holdsPictures(f.extension)).map((f) => f.field)
+    : [];
+  const sponsorStrip = sponsors.length === 3;
   const { values: stress, unmapped, homeless, placement } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
   if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
@@ -313,10 +321,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   }
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
-  // shows a stand-in photo there; the empty set keeps the look without one.
+  // shows a stand-in photo there, or numbered marks to distinguish the sponsors.
   for (const key of imageKeys) {
-    if (long[key] || stress[key] !== undefined || !holdsPictures(byKey.get(key)?.extension)) continue;
-    long[key] = fixturePhoto();
+    if (sponsorStrip) {
+      if (!long[key]?.trim()) long[key] = svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="white"/><text x="100" y="80" text-anchor="middle" font-size="80">${sponsors.indexOf(key) + 1}</text></svg>`);
+    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) long[key] = fixturePhoto();
   }
   // A number nobody has entered (a judge who has not scored) is empty too: a design that must
   // not air it as 0 is shown doing so (#3213).
@@ -325,6 +334,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const first = ticker ? 'f0' : textKeys[0];
   for (const key of [...textKeys, ...numberKeys, ...imageKeys]) if (key !== first) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
+  if (sponsorStrip) {
+    // A middle logo exposes empty space left on either side. Keep the heading.
+    const [left, middle, right] = sponsors;
+    valueSets['one-sponsor'] = { ...sample, [left]: '', [middle]: sample[middle]?.trim() || long[middle], [right]: '' };
+  }
   // A list at its most items: the sample's own lines, so this frame shows the count and nothing
   // else the long frame already shows.
   const most = { ...sample };
@@ -350,6 +364,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const settled = (values: string) => ({
     values, offsets: [SETTLED_MS],
     ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
+    ...(sponsorStrip ? { sponsorStrip: sponsors } : {}),
   });
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];

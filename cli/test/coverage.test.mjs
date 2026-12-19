@@ -107,6 +107,31 @@ test('a two-sided board is found from titles that differ by a side word', () => 
   assert.equal(sidesOf([{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }, { field: 'f1', ftype: 'textfield', title: 'Title', value: '' }]), null);
 });
 
+test('sponsor strips exercise three, middle only and no logos without changing rotations', () => {
+  const fields = [
+    { field: 'f0', ftype: 'hidden', title: 'Heading', value: 'Our partners' },
+    ...[1, 2, 3].map(i => ({ field: 'f' + i, ftype: 'filelist', title: 'Partner ' + i, value: i + '.svg' })),
+  ];
+  const input = { type: 'bug', html: '<div class="corner-bug-row"></div>', fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 };
+  const { valueSets, renders } = coveragePlan(input);
+  assert.deepEqual(valueSets.sample, input.defaults);
+  assert.deepEqual(valueSets['one-sponsor'], { f0: 'Our partners', f1: '', f2: '2.svg', f3: '' });
+  assert.deepEqual(valueSets.empty, { f0: 'Our partners', f1: '', f2: '', f3: '' });
+  assert.deepEqual(renders.filter(r => r.sponsorStrip).map(r => r.name),
+    ['sample-video', 'sample-light', 'long-video', 'long-light', 'empty-video', 'empty-light', 'one-sponsor-video', 'one-sponsor-light']);
+  const reordered = coveragePlan({ ...input, defaults: { f2: '2.svg', ...input.defaults } });
+  assert.deepEqual(reordered.valueSets['one-sponsor'], valueSets['one-sponsor']);
+  const bare = coveragePlan({ ...input, defaults: valueSets.empty, stress: { f2: '' } });
+  for (const key of ['f1', 'f2', 'f3']) assert.ok(bare.valueSets.long[key]);
+  assert.equal(new Set(fields.slice(1).map(f => bare.valueSets.long[f.field])).size, 3);
+  assert.ok(bare.valueSets['one-sponsor'].f2);
+  for (const other of [{ html: '<div class="corner-bug-stage"></div>' }, { type: 'other' }, { fields: fields.slice(0, 3) }]) {
+    const plan = coveragePlan({ ...input, ...other });
+    assert.equal(plan.valueSets['one-sponsor'], undefined);
+    assert.ok(!plan.renders.some(r => r.sponsorStrip));
+  }
+});
+
 test('ticker coverage grows the stories but keeps the category once, including a translated replacement', () => {
   const fields = [
     { field: 'f0', ftype: 'textarea', title: 'Stories', value: 'Harbour opens\nRoad work today' },
@@ -444,6 +469,13 @@ test('record --review refuses an incomplete review before any browser starts, an
     assert.equal(JSON.parse(open.stdout).reason, 'review');
     assert.match(JSON.parse(open.stdout).problems.join('\n'), /1 frame\(s\) left open: take-sample-video-600ms\.png/);
     assert.equal(existsSync(out), false, 'nothing recorded');
+    const sponsor = 'empty-video: Hide the entire sponsor strip when no logos are supplied.';
+    writeFileSync(path.join(dir, 'coverage.json'), JSON.stringify({ ...COVERAGE, sponsorStripProblems: [sponsor] }));
+    writeFileSync(path.join(dir, 'review.json'), JSON.stringify(reviewed(['ok', 'ok', 'ok'])));
+    const blocked = await run(path.join(dir, 'review.json'));
+    assert.equal(blocked.code, 1);
+    assert.deepEqual(JSON.parse(blocked.stdout).problems, [sponsor]);
+    assert.equal(existsSync(out), false);
     const none = await run(path.join(dir, 'nothing.json'));
     assert.equal(none.code, 2, 'a review that is not there is a usage error');
     assert.match(JSON.parse(none.stdout).error, /--review: no file/);

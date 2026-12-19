@@ -262,6 +262,50 @@ test('coverage settles a step after its own timeline, and shoots the end of the 
   assert.deepEqual(frames.find((f) => f.render === 'take-2').ops, ['take', 'next', 'out', 'take'], 'the second Take follows the path and its Out');
 });
 
+test('sponsor strip coverage checks the painted strip with zero, one and three logos', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
+  const { fixtureLogo, fixturePhoto } = await import('../dist/coverage.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to render the sponsor strip');
+  }
+  t.after(closeBrowser);
+  const keys = ['f1', 'f2', 'f3'];
+  const check = async (data, css = '', repeat = false) => {
+    const html = `<!doctype html><style>
+      .strip { display:flex; background:white; padding:6px }
+      .corner-bug-media, img { width:48px; height:48px }
+      .corner-bug-media:has(img:not([src])) { display:none }
+      .strip:not(:has(img[src])) { display:none }
+      ${css}
+      </style><div class="strip">Partners
+      ${keys.map(k => `<div class="corner-bug-media"><img id="${k}"></div>`).join('')}</div>
+      <script>function update(data) {
+        for (const [k,v] of Object.entries(JSON.parse(data))) if (v) document.getElementById(k).src = v;
+        if (${repeat}) document.getElementById('f3').src = document.getElementById('f2').src;
+      }</script>`;
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 400, height: 100, data, ops: [], buttons: [], sponsorStrip: keys, compact: true, background: GROUND_PLATES.video,
+    });
+    assert.deepEqual(shot.notes, []);
+    return shot.sponsorStripProblem;
+  };
+  const none = { f1: '', f2: '', f3: '' };
+  const one = { ...none, f2: fixtureLogo('dark') };
+  const three = { ...one, f1: fixtureLogo('bright'), f3: fixturePhoto() };
+  assert.equal(await check(none), null);
+  assert.match(await check(none, '.strip { display:flex !important }'), /entire sponsor strip/);
+  assert.equal(await check(one), null);
+  assert.match(await check(one, '.corner-bug-media { display:block !important }'), /unused sponsor slot/);
+  assert.equal(await check(three), null);
+  assert.match(await check(three, '', true), /same image/);
+  assert.match(await check(three, '#f3 { opacity:0 }'), /slot f3/);
+  assert.match(await check({ ...one, f2: 'data:image/png;base64,AAAA' }), /slot f2/);
+});
+
 test('ticker label coverage reads the settled block independently of the story', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { shootSequence } = await import('../dist/screenshot.js');

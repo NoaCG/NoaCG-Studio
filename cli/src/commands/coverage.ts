@@ -73,6 +73,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const inspection = await bridge.inspect({ template });
     const plan = coveragePlan({
       type: template.type,
+      html: template.html,
       fields: template.fields,
       defaults: await bridge.stateData(template, 'onair'),
       buttons: inspection.buttons,
@@ -86,6 +87,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const crops: Array<{ file: string; key: string; values: string; ground: Ground }> = [];
     const findings: string[] = [];
     const tickerLabelProblems: string[] = [];
+    const sponsorStripProblems: string[] = [];
     const failures: string[] = [];
     const results = new Map<string, SequenceShot>();
 
@@ -95,6 +97,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     frames.push({ file: offFile, render: 'off', values: 'none', ground: 'video', state: 'off, before the Take', atMs: 0, ops: [], machine: null });
 
     const keep = async (r: CoverageRender, shot: SequenceShot) => {
+      if (shot.sponsorStripProblem) sponsorStripProblems.push(`${r.name}: ${shot.sponsorStripProblem}`);
       if (r.tickerLabel !== undefined) {
         const problem = tickerLabelProblem(r.tickerLabel, shot.tickerLabels ?? []);
         if (problem) tickerLabelProblems.push(`${r.name}: ${problem}`);
@@ -135,6 +138,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
         offsets: r.offsets,
         crops: r.crops,
         readTickerLabel: r.tickerLabel !== undefined,
+        sponsorStrip: r.sponsorStrip,
         buttons: inspection.buttons,
       });
     for (let i = 0; i < plan.renders.length; i += PARALLEL) {
@@ -231,7 +235,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. It moves the machine, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
-    findings.push(...tickerLabelProblems);
+    findings.push(...tickerLabelProblems, ...sponsorStripProblems);
     const manifest = {
       format: 'noacg-coverage-v1',
       cli: cliVersion(),
@@ -243,6 +247,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       crops,
       findings,
       ...(tickerLabelProblems.length ? { tickerLabelProblems } : {}),
+      ...(sponsorStripProblems.length ? { sponsorStripProblems } : {}),
       failures,
       notes: plan.notes,
       placement: plan.placement,
