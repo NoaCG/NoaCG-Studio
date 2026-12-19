@@ -75,8 +75,8 @@ The cost and capacity policy for the Pro account is
    check inside `nightly.yml` could not fire when the nightly did not.
 2. **Vercel** builds production from **`main` only** (project `noacg-studio`,
    team `noacg`, production URL <https://noacg.studio>). Every push to
-   `main` triggers a production deployment via the Git integration; CI and Vercel run in
-   parallel and do not gate each other (see "Known limits").
+   `main` triggers a production build via the Git integration, and the build goes live only
+   once `main`'s `CI gate` has passed on that commit ("Deploy on green" below).
 3. **`deploy-verify` (`.github/workflows/deploy-verify.yml`)** watches the deployment:
    - a **failed** production deployment becomes a red run on that commit;
    - a **successful** one is verified live: `https://noacg.studio/version.json`
@@ -114,6 +114,29 @@ The cost and capacity policy for the Pro account is
    refusal - it says so and leaves the case to the drift belt. It is deliberately **outside the
    CI gate**: a deploy fault is not a code fault, and the production rolling issue belongs to
    deploy-verify.
+
+## Deploy on green
+
+Owner decision of 2026-12-17: production serves a commit of `main` only after `main`'s checks
+pass on it. Landing stays continuous; only the step from "built" to "live" waits.
+
+- **Vercel does the waiting**, with the project setting **Deployment Checks**: it builds each
+  push to `main` at once and assigns the production domains only when the required GitHub check
+  `CI gate` has passed on that commit. A red gate leaves production on the last green build, and
+  the next green commit carries everything since.
+- **deploy-verify waits for the same verdict first** (`scripts/ci-gate.mjs`, the `CI gate` job of
+  `ci.yml`'s push run on the commit, up to 45 minutes). Green: production must serve the commit
+  within six minutes, or the rolling issue opens as before. Red, or no verdict in 45 minutes: a
+  `Held on red` notice, and the production issue is neither opened nor closed, because a red
+  `main` is CI's alarm. The drift belt skips a commit whose gate is red the same way.
+- **Setting it up (the owner, once, in Vercel):** project `noacg-studio` -> Settings -> **Deployment
+  Checks** (if Vercel has moved it, search the project settings for "Deployment Checks") -> add a
+  check -> GitHub -> `CI gate` from `NoaCG/NoaCG-Studio`, for Production -> Save. To prove it took: the next deploy-affecting
+  landing shows its production deployment in Vercel as waiting on checks while `ci.yml`'s push run
+  is still going, and `version.json` moves only after that run's `CI gate` is green. Until the
+  setting is on, Vercel promotes at once, as before, and deploy-verify still passes.
+- **To ship past a red gate in an emergency**, promote the deployment by hand in Vercel
+  (Deployments -> the build -> Promote); never turn the check off to do it.
 
 ## Alerting (rolling issues - one per failure class, no duplicates)
 
@@ -450,8 +473,9 @@ output only when it reloads or reboots, and it then runs the older bundle agains
 The mechanism is `supabase/AGENTS.md`; this is the order to follow it in.
 
 1. **Look first.** The owner's private live dashboard has a migration check: who is on air, who
-   is only testing, and which outputs are parked. `npm run db:push -- --dry-run` prints the same
-   quiet window and what it would hold.
+   is only testing, and which outputs are parked, and one line with the next update window and
+   what it would apply. `npm run db:push -- --dry-run` prints the same quiet window and what it
+   would hold.
 2. **Additive only.** An open output or panel runs the page code it loaded, for days. A migration
    adds new names (a function, a table, a nullable column) and never renames, removes or changes
    the signature or answer of anything they call. The old name stays; a cleanup is a later file.
@@ -464,19 +488,35 @@ The mechanism is `supabase/AGENTS.md`; this is the order to follow it in.
 4. **Let the landing apply it.** A live-path file waits for the quiet window by itself. Apply one
    by hand (`npm run db:push -- --live NNNN`) only at a moment step 1 shows nobody on air, and
    never with the Supabase MCP `apply_migration` tool.
-5. **A parked output holds live-path files.** An output left open with a graphic on screen counts
-   as on air for as long as it checks in, so the hold does not lift on its own. That is the case
-   step 1 is for: decide it is parked, then apply by hand.
+5. **The daily update window applies what is held** (owner decision of 2026-12-17). Every day
+   from 04:45 to 04:50 Helsinki (02:45 UTC in winter, 01:45 UTC in summer) a production holds a
+   live-path file only if an operator sent it a command in the last 15 minutes. An output left
+   open with a graphic on, which counts as on air the rest of the day, no longer holds it there.
+   A production with a recent command still holds it, and the next day's window tries again.
+   Outside the window the rule is unchanged. The mechanism is `supabase/AGENTS.md`, the design
+   `docs/work-specs/live-safe-migrations/spec.md` ("The daily update window").
+   - **What starts it:** Vercel's cron calls `/api/data/update-window` at 01:45 and 02:45 UTC,
+     and the route dispatches `held-retry.yml` on `main` only when it is 04:45 in Helsinki. It
+     needs `GITHUB_DISPATCH_TOKEN` in the Vercel project's Production environment: a fine-grained
+     token on `NoaCG/NoaCG-Studio` with Actions read and write. `held-retry.yml` also has its own
+     tick at that minute, a best effort like its others.
+   - **How to check it fired:** a `held-retry.yml` run on `main` with event `workflow_dispatch`
+     that started between 04:45 and 04:50 Helsinki:
+     `gh api "repos/NoaCG/NoaCG-Studio/actions/workflows/held-retry.yml/runs?event=workflow_dispatch&per_page=5" --jq '.workflow_runs[] | [.created_at, .conclusion] | @tsv'`.
+     With something held, its push log says `Update window open`. No run at all: read the Vercel
+     function logs for `/api/data/update-window` (a missing token or a GitHub refusal says so there).
+   - **To skip a day:** the dashboard's update-window line has a **Skip** button (and **Undo**). It
+     writes that window's Helsinki date to the `system_settings` row `update_window_skip`, and that
+     window then uses the outside rule.
+6. **A parked output outside the window.** It still holds live-path files until the next window.
+   If one cannot wait that long, that is the case step 1 is for: decide it is parked, then apply by
+   hand.
 
 ## Known limits (deliberate, revisit when they hurt)
 
-- Vercel deploys `main` without waiting for CI: a bad merge can be live for the minutes
-  until the gate reddens. The repo-side fix would be deploy-on-workflow-success (CI-driven
-  `vercel deploy --prebuilt` or Vercel's "only deploy when checks pass" project setting);
-  adopt it if a red-but-deployed `main` ever causes real damage. The safe-merge flow verifies
-  the exact commit it promotes before anything lands, so `main` should be red only when a
-  merge race slips through - and both alarm classes above catch it within minutes. Its gate
-  covers e2e for a reason: until 2026-07-30 the flow gated on `build` alone, which runs no
+- Vercel deployed `main` without waiting for CI until 2026-12-17; it now waits for `main`'s
+  `CI gate` ("Deploy on green"). The merge queue also verifies the exact commit it lands, so
+  `main` should be red only when a merge race slips through. Its gate covers e2e for a reason: until 2026-07-30 the flow gated on `build` alone, which runs no
   e2e spec at all, and four template packs landed in a row that each passed it while leaving
   `main` red for two hours on `catalog-baseline.spec.ts`. A gate that cannot fail the way
   production fails is not a gate.
