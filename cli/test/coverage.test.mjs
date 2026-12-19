@@ -107,6 +107,39 @@ test('a two-sided board is found from titles that differ by a side word', () => 
   assert.equal(sidesOf([{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }, { field: 'f1', ftype: 'textfield', title: 'Title', value: '' }]), null);
 });
 
+test('standings coverage removes only team names and checks the same figures on both grounds', () => {
+  const fields = [
+    { field: 'f0', ftype: 'textfield', title: 'Title', value: 'Division 2' },
+    { field: 'f2', ftype: 'textarea', title: 'Rows', value: 'One | 7\nTwo | 4' },
+    { field: 'f3', ftype: 'hidden', title: 'Columns', value: 'PTS' },
+  ];
+  const input = {
+    type: 'results-board', html: '<div id="results-board-columns"></div><div id="results-board-rows"></div>',
+    fields, defaults: defaultsOf(fields), buttons: [], stepCount: 2,
+  };
+  const { valueSets, renders } = coveragePlan(input);
+  assert.deepEqual(valueSets.sample, input.defaults);
+  const cases = ['standings-complete', 'standings-missing-third', 'standings-no-names'];
+  const [full, middle, none] = cases.map(key => valueSets[key]);
+  assert.ok(full && middle && none);
+  const rows = full.f2.split('\n');
+  assert.equal(rows.length, 5);
+  assert.equal(new Set(rows.map(row => row.split('|').at(-1))).size, 5);
+  const withoutNames = rows.map(row => row.slice(row.indexOf('|')));
+  assert.deepEqual(middle.f2.split('\n'), rows.map((row, i) => i === 2 ? withoutNames[i] : row));
+  assert.deepEqual(none.f2.split('\n'), withoutNames);
+  for (const key of cases) {
+    assert.equal(valueSets[key].f0, input.defaults.f0);
+    assert.equal(valueSets[key].f3, full.f3);
+    assert.deepEqual(renders.filter(r => r.values === key && r.standings).map(r => r.ground), ['video', 'light']);
+  }
+  assert.ok(renders.find(r => r.name === 'empty-end').standings);
+  assert.ok(!renders.find(r => r.name === 'out').standings);
+  for (const other of [{ type: 'other' }, { html: '<div id="results-board-rows"></div>' }, { fields: fields.slice(0, 2) }]) {
+    assert.ok(!coveragePlan({ ...input, ...other }).renders.some(r => r.standings));
+  }
+});
+
 test('sponsor strips exercise three, middle only and no logos without changing rotations', () => {
   const fields = [
     { field: 'f0', ftype: 'hidden', title: 'Heading', value: 'Our partners' },
@@ -475,6 +508,12 @@ test('record --review refuses an incomplete review before any browser starts, an
     const blocked = await run(path.join(dir, 'review.json'));
     assert.equal(blocked.code, 1);
     assert.deepEqual(JSON.parse(blocked.stdout).problems, [sponsor]);
+    assert.equal(existsSync(out), false);
+    const standings = 'standings-missing-third-video: keep the original position of each team.';
+    writeFileSync(path.join(dir, 'coverage.json'), JSON.stringify({ ...COVERAGE, standingsProblems: [standings] }));
+    const wrongRank = await run(path.join(dir, 'review.json'));
+    assert.equal(wrongRank.code, 1);
+    assert.deepEqual(JSON.parse(wrongRank.stdout).problems, [standings]);
     assert.equal(existsSync(out), false);
     const none = await run(path.join(dir, 'nothing.json'));
     assert.equal(none.code, 2, 'a review that is not there is a usage error');

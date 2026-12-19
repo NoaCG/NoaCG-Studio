@@ -262,6 +262,66 @@ test('coverage settles a step after its own timeline, and shoots the end of the 
   assert.deepEqual(frames.find((f) => f.render === 'take-2').ops, ['take', 'next', 'out', 'take'], 'the second Take follows the path and its Out');
 });
 
+test('standings coverage catches promotions, misplaced figures and a visible empty shell', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
+  const { standingsCases } = await import('../dist/standings.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to render standings');
+  }
+  t.after(closeBrowser);
+  const cases = standingsCases({});
+  const check = async (state, fault = '') => {
+    const html = `<!doctype html><style>span { display:inline-block; padding:2px }</style>
+      <main><div id="results-board-columns"></div><div id="results-board-rows"></div></main>
+      <script>
+        function update(json) {
+          const data = JSON.parse(json);
+          const board = document.getElementById('results-board-rows');
+          const fault = '${fault}';
+          function cell(parent, kind, value) {
+            const el = document.createElement('span');
+            el.className = 'results-board-' + kind;
+            el.textContent = value.trim();
+            parent.append(el);
+          }
+          data.f3.split('|').forEach(label => cell(document.getElementById('results-board-columns'), 'col', label));
+          data.f2.split('\\n').forEach((line, i) => {
+            const [team, ...scores] = line.split('|');
+            if (!team.trim() && fault !== 'anonymous') return;
+            const row = document.createElement('div');
+            row.className = 'results-board-row';
+            const rank = fault === 'promote' ? board.childElementCount + 1 : i + 1;
+            cell(row, 'row-index', String(rank));
+            cell(row, 'row-name', team);
+            if (fault === 'shift' && i === 3) scores[3] = '32';
+            scores.forEach(score => cell(row, 'cell', score));
+            board.append(row);
+          });
+          if (fault === 'orphan') cell(board, 'cell', '32');
+          document.querySelector('main').hidden = !board.childElementCount && fault !== 'shell';
+        }
+      </script>`;
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 640, height: 360, data: cases['standings-' + state], ops: [], buttons: [],
+      standings: true, compact: true, background: GROUND_PLATES.light,
+    });
+    assert.deepEqual(shot.notes, []);
+    return shot.standingsProblem;
+  };
+  assert.equal(await check('complete'), null);
+  assert.equal(await check('missing-third'), null);
+  assert.match(await check('missing-third', 'promote'), /East Vale at position 4/);
+  assert.match(await check('missing-third', 'shift'), /statistics with East Vale/);
+  assert.match(await check('missing-third', 'anonymous'), /only the 4 named teams/);
+  assert.match(await check('missing-third', 'orphan'), /statistics for each named team only/);
+  assert.match(await check('no-names', 'shell'), /Hide the entire standings board/);
+  assert.equal(await check('no-names'), null);
+});
+
 test('sponsor strip coverage checks the painted strip with zero, one and three logos', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
