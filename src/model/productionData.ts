@@ -350,6 +350,14 @@ export function resolveBindings(data: JsonObject, bindings: ProductionBindings |
   return out;
 }
 
+/** Overlay the resolved live fields on the prepared cue for Take, Update, and preview. */
+export function overlayBoundValues(
+  prepared: Record<string, string>,
+  bound: Record<string, string> | undefined,
+): Record<string, string> {
+  return { ...prepared, ...(bound ?? {}) };
+}
+
 /**
  * What actually has to go on the wire: only the fields whose STRING changed, only on the
  * graphics that carry them.

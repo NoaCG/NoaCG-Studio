@@ -799,19 +799,16 @@ test('the published panel spec arranges from the PUBLISHED bytes, by the one rul
 test('a bound field in the published panel reads the tree, and a press moves the value rather than the field', async ({
   page,
 }) => {
-  // AC-7's hosted half. This page cannot be mounted by an offline spec (it needs a configured
-  // backend), so what the merge gate can hold is its RESOLUTION over the bytes a slug can reach:
-  // the published panel and cues, plus the production tree and bindings `control_data_by_slug`
-  // hands it (migration 0060). `hostedCueValues` is what every verb on the page sends, and
-  // `pressSend` is what its ⚡ buttons send - the same two functions the page calls.
+  // The offline proof uses the published payload and the production page's value overlay and
+  // press rules. The production tree supplies the live value for both graphics.
   test.setTimeout(120_000);
   await importProofCase(page);
 
   const measured = await page.evaluate(async ({ VOTES, TOTALS }) => {
     const shows = await __noacgImport('/src/model/shows.ts');
-    const { buildOutputPayload, hostedCueValues } = await __noacgImport('/src/control/hostedControl.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
     const { eventButtons, pressSend } = await __noacgImport('/src/control/controlModel.ts');
-    const { resolveBindings } = await __noacgImport('/src/model/productionData.ts');
+    const { overlayBoundValues, resolveBindings } = await __noacgImport('/src/model/productionData.ts');
 
     const show = shows.loadShows().find((s) => s.graphics.some((g) => g.name === VOTES))!;
     const payload = await buildOutputPayload(show);
@@ -825,9 +822,9 @@ test('a bound field in the published panel reads the tree, and a press moves the
     const tree = { panel: { alex: { points: 4 } } };
     const resolved = resolveBindings(tree, bindings);
 
-    // What the page's editor reads a press from: the cue with the shared buffer and the tree over
-    // it. A second operator has staged 7 into the bound field, which must not count.
-    const values = hostedCueValues(cueOf(TOTALS), { [TOTALS]: { f5: '7', f0: 'Alex' } }, resolved);
+    // A prepared cue can carry an older score. The live tree owns that score on Take.
+    const prepared = { ...cueOf(TOTALS).values, f5: '7', f0: 'Alex' };
+    const values = overlayBoundValues(prepared, resolved[TOTALS]);
     const valueOf = (key: string) => values[key];
     const boundPress = pressSend(button('plus1'), bindings[TOTALS], valueOf);
     const unboundPress = pressSend(button('plus1'), {}, (key) => cueOf(TOTALS).values[key]);
@@ -843,7 +840,7 @@ test('a bound field in the published panel reads the tree, and a press moves the
       mixedPayload: mixed.payload ?? null,
       mixedTree: mixed.tree.length,
       takeValues: values.f5,
-      takeStaged: values.f0,
+      takePrepared: values.f0,
       cueF5: cueOf(TOTALS).values.f5 ?? '',
     };
   }, { VOTES: PROOF_VOTES, TOTALS: PROOF_TOTALS });
@@ -853,7 +850,7 @@ test('a bound field in the published panel reads the tree, and a press moves the
 
   // THE PRESS MOVES THE VALUE, NOT THE FIELD. The figure does not ride the event, because it is
   // not this graphic's to carry; it is a TREE write counted from the tree (4), never from the
-  // staged 7 or the cue's 0.
+  // prepared 7 or the published cue's 0.
   expect(measured.boundPayload).toBe(null);
   expect(measured.boundTree).toEqual([{ path: 'panel.alex.points', text: '5', verb: 'adjust' }]);
 
@@ -866,10 +863,9 @@ test('a bound field in the published panel reads the tree, and a press moves the
   expect(measured.mixedTree).toBe(0);
   expect(measured.mixedPayload).toEqual({ f6: '1' });
 
-  // AND THE TAKE CANNOT REGRESS IT. The cue says 0 and a second operator has staged 7; the tree
-  // says 4, and that is what a Take sends - while staging still wins for every unbound field.
+  // AND THE TAKE CANNOT REGRESS IT. The tree says 4 and the cue keeps its prepared unbound name.
   expect(measured.takeValues).toBe('4');
-  expect(measured.takeStaged).toBe('Alex');
+  expect(measured.takePrepared).toBe('Alex');
 });
 
 test('the SPACE mode is one device preference: one key per browser, the default when unset', async ({
