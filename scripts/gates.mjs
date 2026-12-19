@@ -55,6 +55,7 @@
 import { spawnSync } from 'node:child_process';
 import { enforceCloudBuildAdmission } from './execution-profile.mjs';
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -585,7 +586,19 @@ function loadAll() {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const scripts = pkg.scripts ?? {};
   const { checks, entryless } = discoverChecks(scripts);
-  return { scripts, buildLine: scripts.build ?? '', checks, entryless, tests: discoverTests() };
+  return { pkg, scripts, buildLine: scripts.build ?? '', checks, entryless, tests: discoverTests() };
+}
+
+/** Probe installed manifests without resolving the package's export map or loading its code. */
+function missingDependencies({ dependencies, devDependencies, optionalDependencies = {} }) {
+  return Object.keys({ ...dependencies, ...devDependencies }).sort().filter((name) => {
+    if (Object.hasOwn(optionalDependencies, name)) return false;
+    try {
+      return !findPackageJSON(name, import.meta.url);
+    } catch (error) {
+      return error.code === 'ERR_MODULE_NOT_FOUND';
+    }
+  });
 }
 
 /** The audit over the real repository: the problems, or none. `check:gate-coverage` is this. */
@@ -773,7 +786,7 @@ function main(argv) {
     return 0;
   }
 
-  const { checks, tests } = loadAll();
+  const { pkg, checks, tests } = loadAll();
   const ref = flags.get('--changed');
   let changed = null;
   try {
@@ -820,6 +833,11 @@ function main(argv) {
       console.error(`gates run: --gate must be ${RUNNABLE.join(', ')} (got ${tier}); a ${tier} gate is run by what its header names`);
       return 2;
     }
+    const locallyTargeted = narrowed && !process.env.CI && process.env.GITHUB_ACTIONS !== 'true';
+    const missing = locallyTargeted ? missingDependencies(pkg) : [];
+    if (missing.length > 0) {
+      console.error(`[gates] Missing declared dependencies: ${missing.join(', ')}. Run npm ci in the checkout that owns the install, using the current lockfile.`);
+    }
     let failed = [];
     if (only !== 'tests' && !(narrowed && tierChecks.length === 0)) {
       const empty = emptyPopulation(tier, 'checks', tierChecks.length);
@@ -831,13 +849,15 @@ function main(argv) {
       failed = runChecks(tierChecks);
     }
     if (failed.length > 0) {
-      console.error(`\n[gates] ${failed.length} check(s) failed: ${failed.join(', ')}${only === 'checks' ? '' : ' - tests not run'}`);
-      return 1;
+      const continueTests = missing.length > 0 && only !== 'checks' && tierTests.length > 0;
+      const next = only === 'checks' ? '' : continueTests ? ' - running selected tests' : ' - tests not run';
+      console.error(`\n[gates] ${failed.length} check(s) failed: ${failed.join(', ')}${next}`);
+      if (!continueTests) return 1;
     }
     if (only === 'checks' || (narrowed && tierTests.length === 0)) return 0;
     const status = runTests(tierTests.map((t) => t.entry), tier);
     if (status !== 0) console.error(`\n[gates] tests failed (exit ${status})`);
-    return status;
+    return failed.length > 0 ? 1 : status;
   }
 
   console.error('usage: gates.mjs run [--gate build|factory|after-build] [--only checks|tests] [--changed <ref>] | list [--gate <tier>] [--changed <ref>] [--json] | audit');

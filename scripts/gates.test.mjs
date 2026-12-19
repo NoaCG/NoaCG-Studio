@@ -6,10 +6,13 @@
 // every gate has a home. The rules are driven with literal scripts, headers and file lists; the
 // last test runs the real repository through the real audit.
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { importClosure } from './e2e-affected.mjs';
 import { ROOT, audit, auditGates, discoverChecks, discoverTests, entryPointsOf, guardsHit, guardsOf, matchesGuard, parseHeader, reaches, receiptPathFor, relativeImports, testFilesOnDisk, tierMechanisms } from './gates.mjs';
 
 const workflows = (map) => (name) => (Object.hasOwn(map, name) ? map[name] : null);
@@ -207,4 +210,73 @@ test('a gate is reached by its own entry file as well as by its guards, so an ed
   assert.equal(reaches(check, ['scripts/check-y.mjs']), true, 'a check is reached by its own entry too');
   assert.equal(reaches(own, ['src/x.ts']), true, 'guard matching still selects');
   assert.equal(reaches(own, ['scripts/other.test.mjs', 'docs/z.md']), false, 'an unrelated file selects nothing new');
+});
+
+test('a missing shared dependency leaves local targeted checks red and still runs their selected tests', (t) => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'targeted-gates-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const scripts = path.join(repo, 'scripts');
+  const read = (file) => {
+    try { return readFileSync(path.join(ROOT, file), 'utf8'); } catch { return null; }
+  };
+  const files = new Set(['scripts/gates.mjs', 'scripts/gates-test-count.mjs'].flatMap((entry) => [...importClosure(entry, read)]));
+  for (const file of files) {
+    const target = path.join(repo, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    copyFileSync(path.join(ROOT, file), target);
+  }
+
+  const shared = path.join(repo, 'shared-install');
+  mkdirSync(path.join(shared, 'fixture-present'), { recursive: true });
+  writeFileSync(path.join(shared, 'fixture-present', 'package.json'), JSON.stringify({ exports: { './*': './esm/*.js' } }));
+  symlinkSync(shared, path.join(repo, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\nshared-install/\n');
+  writeFileSync(path.join(repo, 'package.json'), JSON.stringify({
+    scripts: { 'check:fixture': 'node scripts/fixture.mjs' },
+    dependencies: { '@anthropic-ai/sdk': '0.133.0' },
+    devDependencies: { 'fixture-present': '1.0.0', 'fixture-optional': '1.0.0' },
+    optionalDependencies: { 'fixture-optional': '1.0.0' },
+  }));
+  writeFileSync(path.join(scripts, 'fixture.mjs'), "// gate: build\n// guards: input.txt\nimport '@anthropic-ai/sdk';\n");
+  writeFileSync(path.join(scripts, 'selected.test.mjs'), "// guards: input.txt\nimport test from 'node:test';\ntest('selected test ran', () => {});\n");
+  writeFileSync(path.join(scripts, 'unrelated.test.mjs'), "// guards: unrelated.txt\nimport test from 'node:test';\ntest('unrelated test ran', () => {});\n");
+  const input = path.join(repo, 'input.txt');
+  writeFileSync(input, 'before\n');
+  const git = (...args) => execFileSync('git', ['-c', `core.hooksPath=${path.join(repo, 'no-hooks')}`, ...args], { cwd: repo, stdio: 'pipe', windowsHide: true });
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base');
+  writeFileSync(input, 'after\n');
+
+  const run = (args, ci = '') => {
+    const env = { ...process.env, CI: ci, GITHUB_ACTIONS: ci };
+    delete env.NODE_TEST_CONTEXT;
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/gates.mjs', 'run', ...args], {
+      cwd: repo, encoding: 'utf8', windowsHide: true, env,
+    });
+    const output = stdout + stderr;
+    assert.equal(status, 1, output);
+    assert.match(output, /check:fixture FAILED/);
+    return output;
+  };
+  const targeted = run(['--changed', 'HEAD']);
+  assert.match(targeted, /ERR_MODULE_NOT_FOUND/);
+  assert.match(targeted, /selected test ran/);
+  assert.doesNotMatch(targeted, /unrelated test ran|fixture-present|fixture-optional/);
+  assert.match(targeted, /Missing declared dependencies: @anthropic-ai\/sdk/);
+  assert.match(targeted, /npm ci/);
+  assert.doesNotMatch(run(['--changed', 'HEAD', '--only', 'checks']), /selected test ran/);
+
+  for (const output of [run([]), run(['--changed', 'HEAD'], 'true')]) {
+    assert.match(output, /tests not run/);
+    assert.doesNotMatch(output, /selected test ran|Missing declared dependencies/);
+  }
+
+  const sdk = path.join(shared, '@anthropic-ai', 'sdk');
+  mkdirSync(sdk, { recursive: true });
+  writeFileSync(path.join(sdk, 'package.json'), '{}');
+  writeFileSync(path.join(scripts, 'fixture.mjs'), '// gate: build\n// guards: input.txt\nprocess.exitCode = 1;\n');
+  const completeInstall = run(['--changed', 'HEAD']);
+  assert.match(completeInstall, /tests not run/);
+  assert.doesNotMatch(completeInstall, /selected test ran|Missing declared dependencies/);
 });
