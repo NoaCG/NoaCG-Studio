@@ -26,7 +26,7 @@
 
 import type { ControlButton, SpxTemplate } from './bridgeClient.js';
 import { safe, type FrameOp } from './screenshot.js';
-import { standingsCases } from './standings.js';
+import { editorialTable, headingControlProblem, standingsCases, tableNameCases } from './standings.js';
 
 /** The strip's times after the op that starts it: the entrance or transition, then settled. */
 export const STRIP_MS = [0, 120, 300, 600, 1500] as const;
@@ -72,10 +72,11 @@ export interface CoverageRender {
   /** Image fields of the standard sponsor row, in slot order. */
   sponsorStrip?: string[];
   /** Check team identities, original positions and statistics in this settled frame. */
-  standings?: boolean;
+  standings?: true | 'headings';
 }
 
 export interface CoveragePlan {
+  headingProblem?: string;
   /** The data each value set airs, by name. */
   valueSets: Record<string, Record<string, string>>;
   grounds: Ground[];
@@ -340,9 +341,18 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // Rosters and timing towers also use results-board, but have no standings columns.
   const standings = input.type === 'results-board' && byKey.get('f2')?.ftype === 'textarea' &&
     byKey.has('f3') && input.html.includes('results-board-columns') && input.html.includes('results-board-rows');
+  let headingProblem: string | null = null;
   if (standings) {
+    if (byKey.get('f3')?.ftype !== 'hidden') headingProblem = headingControlProblem(sample.f3, stress.f3);
     empty.f2 = '';
     Object.assign(valueSets, standingsCases(sample));
+    notes.push('The standings cases change the teams and columns only. The sample title and subtitle may refer to a different competition or round.');
+    if (sample.f2?.trim()) valueSets.editorial = editorialTable(sample);
+  } else if (textKeys.length === 1 && byKey.get(first)?.ftype === 'textarea' && !ticker &&
+      sample[first].includes('\n') && sample[first].includes('|')) {
+    // When the only text is a table, keeping the first text just repeats the sample.
+    empty[first] = '';
+    if (input.type === 'blank') Object.assign(valueSets, tableNameCases(sample, first));
   }
   if (sponsorStrip) {
     // A middle logo exposes empty space left on either side. Keep the heading.
@@ -375,7 +385,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     values, offsets: [SETTLED_MS],
     ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
     ...(sponsorStrip ? { sponsorStrip: sponsors } : {}),
-    ...(standings && (values === 'empty' || values.startsWith('standings-')) ? { standings: true } : {}),
+    ...(standings && (values === 'empty' || values.startsWith('standings-')) ? { standings: true as const }
+      : standings && ['sample', 'editorial', 'long'].includes(values) ? { standings: 'headings' as const } : {}),
   });
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];
@@ -407,6 +418,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   if (steps > 1) {
     renders.push({ name: 'long-end', ...settled('long'), ground: 'video', state: `long values at ${end}, settled`, ops: path, crops: [...textKeys, ...numberKeys, ...imageKeys] });
     renders.push({ name: 'empty-end', ...settled('empty'), ground: 'video', state: `empty values at ${end}, settled`, ops: path });
+    if (standings) {
+      for (const values of ['long', 'empty']) {
+        renders.push({ name: `${values}-end-light`, ...settled(values), ground: 'light', state: `${values} values at ${end}, settled`, ops: path });
+      }
+    }
   }
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
@@ -425,7 +441,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes, placement };
+  return { valueSets, grounds, renders, notes, placement, ...(headingProblem ? { headingProblem } : {}) };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

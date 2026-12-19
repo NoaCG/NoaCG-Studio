@@ -305,7 +305,7 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
 export interface SequenceOptions extends ShotOptions {
   /** Check these sponsor slots only in settled coverage renders. */
   sponsorStrip?: string[];
-  standings?: boolean;
+  standings?: true | 'headings';
   /** Read the ticker category at the final shutter of a settled coverage render. */
   readTickerLabel?: boolean;
   /** The data the Take airs (and every later update starts from). */
@@ -563,7 +563,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
-    if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings));
+    if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');
     else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
     else shot.standingsProblem = null;
   }
@@ -678,7 +678,17 @@ export async function composeStrip(moments: Array<{ atMs: number; image: Uint8Ar
     .map((m) => `<figure><img src="data:${mimeTypeOf(m.image)};base64,${Buffer.from(m.image).toString('base64')}"><figcaption>${momentLabel(m.atMs)}</figcaption></figure>`)
     .join('');
   const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}img{display:block;width:100%;height:${tileH}px;object-fit:fill}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
-  const context = await (await launchBrowser()).newContext({ viewport: { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) }, javaScriptEnabled: false });
+  return picturePage(html, { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) });
+}
+
+/** Reduce the exact settled picture, without a second render or a different layout. */
+export function viewingFrame(image: Uint8Array) {
+  const src = `data:${mimeTypeOf(image)};base64,${Buffer.from(image).toString('base64')}`;
+  return picturePage(`<!doctype html><body style="margin:0;background:black"><img style="display:block;width:100vw;height:100vh;object-fit:contain" src="${src}">`, { width: 640, height: 360 });
+}
+
+async function picturePage(html: string, viewport: { width: number; height: number }) {
+  const context = await (await launchBrowser()).newContext({ viewport, javaScriptEnabled: false });
   try {
     const page = await context.newPage();
     // Only data: images: nothing in this page reaches the network.

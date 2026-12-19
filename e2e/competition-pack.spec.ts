@@ -477,6 +477,57 @@ test('next() alone still walks a reveal card end to end (the playout-server cont
   expect(walk.opacity).toBe('0'); // stop() takes it fully off air, ready to play again
 });
 
+test('standings keep positions through missing teams and clear until a name returns', async ({ page }) => {
+  await toApp(page);
+  const boards = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = {};
+    await pool(['st01', 'st02', 'st03', 'st04'].map((id) => async () => {
+      const { win, doc } = await boot(id);
+      const visible = () => doc.querySelector('.results-board-box').checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+      const lit = () => doc.querySelector('.results-board-row-on')?.getAttribute('data-row') ?? null;
+      const rows = ['North | 42', 'South | 40', '| 39', 'East | 38', '| 35'].join('\\n');
+      win.update(JSON.stringify({ f2: rows, f3: 'PTS' }));
+      win.play();
+      await settle();
+      const result = out[id] = {
+        ranks: Array.from(doc.querySelectorAll('.results-board-row-index'), el => el.textContent),
+      };
+      win.noacgDispatch('highlight', { f4: '4' });
+      await settle();
+      result.named = lit();
+      win.update(JSON.stringify({ f4: '3' }));
+      result.gap = lit();
+      win.update(JSON.stringify({ f4: '5' }));
+      result.trailing = lit();
+      win.update(JSON.stringify({ f2: '| 42\\n| 40' }));
+      await settle();
+      result.noNames = visible();
+      win.noacgSnap({ main: 'final' });
+      await settle();
+      result.final = visible();
+      win.update(JSON.stringify({ f2: rows }));
+      await settle();
+      result.restored = visible();
+      const lastColumn = () => Array.from(doc.querySelectorAll('.results-board-col:last-child, .results-board-cell:last-child'));
+      const compact = lastColumn()[0].offsetWidth;
+      win.update(JSON.stringify({ f3: 'Difference | Points', f2: 'City | +12 | 42\\nTown | -3 | Provisional result' }));
+      const cells = lastColumn();
+      result.aligned = cells.length === 3 && cells[0].offsetWidth > compact &&
+        cells.every(el => el.offsetWidth === cells[0].offsetWidth && el.scrollWidth <= el.clientWidth);
+      win.update(JSON.stringify({ f3: 'PTS', f2: rows }));
+      result.compact = lastColumn().every(el => el.offsetWidth === compact);
+    }), 2);
+    return out;
+  })()`) as Record<string, unknown>;
+  for (const id of ['st01', 'st02', 'st03', 'st04']) {
+    expect(boards[id], id).toEqual({
+      ranks: ['1', '2', '4'], named: '4', gap: null, trailing: null, noNames: false, final: false,
+      restored: true, aligned: true, compact: true,
+    });
+  }
+});
+
 test('the boards spotlight a row from data, and a decided table survives a replay clean', async ({ page }) => {
   await toApp(page);
   const run = await page.evaluate(`(async () => {

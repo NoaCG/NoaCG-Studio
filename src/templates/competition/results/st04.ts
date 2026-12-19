@@ -10,7 +10,7 @@ import {
   STANDINGS_FIELDS,
   STANDINGS_RUNTIME_JS,
   STANDINGS_STEPS,
-  boardStructureCss,
+  standingsStructureCss,
   defineResultsVariant,
   standingsMarkup,
 } from './shared';
@@ -50,7 +50,7 @@ export const st04: TemplateVariant = defineResultsVariant(
     stageWidth: 1000,
     runtimeExtraJs: STANDINGS_RUNTIME_JS,
     revealSteps: STANDINGS_STEPS,
-    css: `${boardStructureCss()}
+    css: `${standingsStructureCss()}
 
 /* No panel — a table of type over a soft scrim. */
 .${P}-box {
@@ -143,11 +143,11 @@ export const st04: TemplateVariant = defineResultsVariant(
 }
 
 /* FINAL — the winner's row takes the accent rule and its name the accent colour. */
-.${P}-final .${P}-row:first-child {
+.${P}-final .${P}-row[data-row="1"] {
   border-bottom-color: var(--accent);
 }
-.${P}-final .${P}-row:first-child .${P}-row-name,
-.${P}-final .${P}-row:first-child .${P}-row-index {
+.${P}-final .${P}-row[data-row="1"] .${P}-row-name,
+.${P}-final .${P}-row[data-row="1"] .${P}-row-index {
   color: var(--accent);
 }
 .${P}-final .${P}-kicker::after {

@@ -15,7 +15,16 @@ container, a bench). The host names the folders; this file says how. Never run `
    one matters after a reveal, shoot it there with `screenshot --event`. When it ends with a `Finding:` (an
    action the machine ignores, or one that shows no change on screen), fix the sources and run it
    again before you review: a viewer sees nothing when the operator presses that button.
-3. Open every frame `review.json` lists, one at a time, and only then set its verdict: `ok` when
+3. Start with any `view-` frames at 640 × 360. Before zooming or checking the data, write down
+   the leader and points, then the last two teams with positions and points, where applicable.
+   Keep these observations in `viewing.md` beside `review.json`. Note which column took effort
+   to follow, what needed enlarging and the evidence for any limitation you accept.
+   Compare your answers with `coverage.json`. Check the realistic `editorial` values separately
+   from the repeated words in `long`. A fit that loses the figures still needs work.
+   For fixed standings columns use a hidden field. For live columns put a second supported set
+   of labels in `f3` in the JSON file given to `--stress`. Report the range you actually checked.
+
+   Open every frame `review.json` lists, one at a time, and only then set its verdict: `ok` when
    you would air that frame as it is, every moment of a strip included. When one shows something you would not air, fix the
    sources, validate, and run coverage again into the same folder: that writes a new
    `review.json` for the new version. A frame that looks exactly as when you closed it keeps its
