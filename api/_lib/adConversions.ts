@@ -102,7 +102,7 @@ export async function handleAdRequest(req: Request, body: AdRequest): Promise<Re
       const { error } = await db.from('ad_click_conversions').insert({
         token_hash: hash(minted), oppref: click,
         campaign_label: campaignLabel(body.campaign), ad_label: campaignLabel(body.ad),
-      });
+      }, { defaultToNull: false });
       if (error) return response();
       if (tokenHash) await db.from('ad_click_conversions').update({ oppref: null }).eq('token_hash', tokenHash);
       return response(minted);

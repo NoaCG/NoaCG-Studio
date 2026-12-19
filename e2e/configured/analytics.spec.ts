@@ -176,7 +176,7 @@ test('an opted-in click claims only a new verified account and counts a persiste
     const inserted = await admin.from('ad_click_conversions').insert(tokens.map((token, index) => ({
       token_hash: token, oppref: `fake-click-${index}`,
       ...(index === 2 ? { expires_at: '2000-01-01T00:00:00Z' } : {}),
-    })));
+    })), { defaultToNull: false });
     expect(inserted.error).toBeNull();
     expect(await claim(tokens[0], old)).toEqual([]);
     const pending = await admin.auth.admin.createUser({ email: `pending-ad-${unique}@example.com`, password: 'Test-password-123!', email_confirm: false });

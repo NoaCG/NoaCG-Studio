@@ -1,6 +1,6 @@
 .ad-measurement-notice {
   position: fixed;
-  z-index: var(--z-notice, 750);
+  z-index: var(--z-notice);
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
