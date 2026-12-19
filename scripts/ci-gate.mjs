@@ -4,11 +4,11 @@
 //   node scripts/ci-gate.mjs <sha>                 # prints success | failure | pending | none
 //   node scripts/ci-gate.mjs <sha> --wait 45       # waits up to 45 minutes while it is pending
 //
-// Vercel promotes a production build of main only once main's `CI gate` passes on that commit
-// (the project's Deployment Checks). deploy-verify asks this first, so it judges production only
-// after the verdict that decides it: a green gate means production must serve the commit, a red
-// one means production rightly stays on the last green build, which is CI's own alarm and not
-// production's.
+// Vercel promotes a production build of main only once main's `Main green` check passes on that
+// commit (the project's Deployment Checks), and ci.yml passes it exactly when the push run's
+// `CI gate` did. deploy-verify asks this first, so it judges production only after the verdict
+// that decides it: a green gate means production must serve the commit, a red one means
+// production rightly stays on the last green build, which is CI's own alarm and not production's.
 //
 // "Main's CI" is the `push` run of ci.yml on that commit: the full suite that runs after the merge
 // queue's run (docs/DEPLOYMENT.md, "The pipeline"). Its `CI gate` job decides, on its latest attempt

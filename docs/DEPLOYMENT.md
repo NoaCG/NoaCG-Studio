@@ -121,8 +121,11 @@ Owner decision of 2026-12-17: production serves a commit of `main` only after `m
 pass on it. Landing stays continuous; only the step from "built" to "live" waits.
 
 - **Vercel does the waiting**, with the project setting **Deployment Checks**: it builds each
-  push to `main` at once and assigns the production domains only when the required GitHub check
-  `CI gate` has passed on that commit. A red gate leaves production on the last green build, and
+  push to `main` at once and assigns the production domains only when the GitHub check
+  `Main green` has passed on that commit. `ci.yml`'s push run on `main` makes that check, and
+  passes it exactly when its `CI gate` passed. It has its own name because the merge queue's run
+  leaves a `CI gate` on the same commit, already green when the commit lands, which would let
+  Vercel promote before `main`'s full suite has run. A red gate leaves production on the last green build, and
   the next green commit carries everything since.
 - **deploy-verify waits for the same verdict first** (`scripts/ci-gate.mjs`, the `CI gate` job of
   `ci.yml`'s push run on the commit, up to 45 minutes). Green: production must serve the commit
@@ -131,9 +134,10 @@ pass on it. Landing stays continuous; only the step from "built" to "live" waits
   `main` is CI's alarm. The drift belt skips a commit whose gate is red the same way.
 - **Setting it up (the owner, once, in Vercel):** project `noacg-studio` -> Settings -> **Deployment
   Checks** (if Vercel has moved it, search the project settings for "Deployment Checks") -> add a
-  check -> GitHub -> `CI gate` from `NoaCG/NoaCG-Studio`, for Production -> Save. To prove it took: the next deploy-affecting
+  check -> GitHub -> `Main green` from `NoaCG/NoaCG-Studio`, for Production -> Save. The check appears in
+  the list once one push run on `main` has made it. To prove it took: the next deploy-affecting
   landing shows its production deployment in Vercel as waiting on checks while `ci.yml`'s push run
-  is still going, and `version.json` moves only after that run's `CI gate` is green. Until the
+  is still going, and `version.json` moves only after that run's `Main green` passes. Until the
   setting is on, Vercel promotes at once, as before, and deploy-verify still passes.
 - **To ship past a red gate in an emergency**, promote the deployment by hand in Vercel
   (Deployments -> the build -> Promote); never turn the check off to do it.
