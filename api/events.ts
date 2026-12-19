@@ -12,6 +12,7 @@
 
 import { bearerToken, methodGuard } from './_lib/http.js';
 import { verifyUser } from './_lib/auth.js';
+import { adRequest, handleAdRequest } from './_lib/adConversions.js';
 import { checkEventsRateLimit } from './_lib/rateLimit.js';
 import {
   deleteFunnelEvents,
@@ -43,6 +44,9 @@ export default {
     } catch {
       return noContent();
     }
+
+    const ad = adRequest(input);
+    if (ad) return handleAdRequest(req, ad);
 
     // A valid withdrawal must not be delayed by an event burst. Retention cleanup is the
     // fallback for a network failure, not for a rate limiter NoaCG controls.
