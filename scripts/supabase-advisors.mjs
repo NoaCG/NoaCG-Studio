@@ -101,6 +101,9 @@ const ACCEPTED_CLASSES = {
     'production_typed_follows (0139, which typed graphics the server is following for a show) is ' +
     'read and written only by 0139\'s control_typed_follow_* functions, with every client ' +
     'privilege revoked. ' +
+    'ad_click_conversions (0160, #3742) holds consented ad click references and private registration ' +
+    'and first-publication cohorts. Only the server service role can access the ledger, and production ' +
+    'metadata on 2026-12-19 confirmed RLS enabled and no table access for anon or authenticated. ' +
     'agent_review_items (0158, #3436) holds the briefs of agent deliveries from accounts that allow ' +
     'NoaCG to use their data to improve it; only the service role writes (the set door) and reads ' +
     '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check.',
