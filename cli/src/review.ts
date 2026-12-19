@@ -40,6 +40,7 @@ export interface CoverageManifest {
   failures?: string[];
   tickerLabelProblems?: string[];
   sponsorStripProblems?: string[];
+  standingsProblems?: string[];
 }
 
 /** A frame drawn again exactly as the coverage before drew it: the verdict that closed it then
@@ -114,6 +115,7 @@ export function reviewProblems({ review, coverage, digest }: { review: unknown; 
   const problems: string[] = [];
   if (coverage.tickerLabelProblems?.length) problems.push(...coverage.tickerLabelProblems);
   if (coverage.sponsorStripProblems?.length) problems.push(...coverage.sponsorStripProblems);
+  if (coverage.standingsProblems?.length) problems.push(...coverage.standingsProblems);
   if (r.digest !== coverage.digest) problems.push(`the review (${short(r.digest)}) is not of the coverage beside it (${short(coverage.digest)})`);
   if (digest && r.digest !== digest) problems.push(`stale: the review is of ${short(r.digest)}, the graphic is now ${short(digest)}. Run \`noacg coverage\` again and review its frames`);
   const verdicts = new Map(r.frames.map((f) => [f?.file, f?.verdict]));

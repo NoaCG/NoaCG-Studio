@@ -26,6 +26,7 @@
 
 import type { ControlButton, SpxTemplate } from './bridgeClient.js';
 import { safe, type FrameOp } from './screenshot.js';
+import { standingsCases } from './standings.js';
 
 /** The strip's times after the op that starts it: the entrance or transition, then settled. */
 export const STRIP_MS = [0, 120, 300, 600, 1500] as const;
@@ -70,6 +71,8 @@ export interface CoverageRender {
   tickerLabel?: string;
   /** Image fields of the standard sponsor row, in slot order. */
   sponsorStrip?: string[];
+  /** Check team identities, original positions and statistics in this settled frame. */
+  standings?: boolean;
 }
 
 export interface CoveragePlan {
@@ -334,6 +337,13 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const first = ticker ? 'f0' : textKeys[0];
   for (const key of [...textKeys, ...numberKeys, ...imageKeys]) if (key !== first) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
+  // Rosters and timing towers also use results-board, but have no standings columns.
+  const standings = input.type === 'results-board' && byKey.get('f2')?.ftype === 'textarea' &&
+    byKey.has('f3') && input.html.includes('results-board-columns') && input.html.includes('results-board-rows');
+  if (standings) {
+    empty.f2 = '';
+    Object.assign(valueSets, standingsCases(sample));
+  }
   if (sponsorStrip) {
     // A middle logo exposes empty space left on either side. Keep the heading.
     const [left, middle, right] = sponsors;
@@ -365,6 +375,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     values, offsets: [SETTLED_MS],
     ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
     ...(sponsorStrip ? { sponsorStrip: sponsors } : {}),
+    ...(standings && (values === 'empty' || values.startsWith('standings-')) ? { standings: true } : {}),
   });
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];

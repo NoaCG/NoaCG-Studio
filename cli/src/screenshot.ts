@@ -25,6 +25,7 @@ import type { Page } from 'playwright-core';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
+import { readStandings, standingsProblem } from './standings.js';
 
 export interface ShotOptions {
   width?: number;
@@ -304,6 +305,7 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
 export interface SequenceOptions extends ShotOptions {
   /** Check these sponsor slots only in settled coverage renders. */
   sponsorStrip?: string[];
+  standings?: boolean;
   /** Read the ticker category at the final shutter of a settled coverage render. */
   readTickerLabel?: boolean;
   /** The data the Take airs (and every later update starts from). */
@@ -330,6 +332,7 @@ export interface SequenceOptions extends ShotOptions {
 
 export interface SequenceShot {
   sponsorStripProblem?: string | null;
+  standingsProblem?: string | null;
   /** One entry per visible label block, including a block left blank on screen. */
   tickerLabels?: string[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
@@ -557,16 +560,27 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const crops = await cropFields(page, opts.crops ?? [], opts);
   const image = strip[strip.length - 1].image;
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
-  return { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
+  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
+  if (opts.standings) {
+    const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
+    if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings));
+    else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
+    else shot.standingsProblem = null;
+  }
+  return shot;
 }
 
-/** Compare at the same paused instant. The ground is painted on html, outside the body.
- * Hiding just one image keeps the layout intact and tests that it contributed pixels. */
+/** Compare at the same paused instant. The ground is painted on html, outside the body. */
+async function onlyBackground(page: Page, opts: ShotOptions, image: Uint8Array): Promise<boolean> {
+  return Buffer.from(image).equals(await capture(page, undefined, opts, 'body { opacity: 0 !important }'));
+}
+
+/** Hiding just one image keeps the layout intact and tests that it contributed pixels. */
 async function checkSponsorStrip(page: Page, opts: SequenceOptions, keys: string[], image: Uint8Array): Promise<string | null> {
   const supplied = keys.filter((key) => opts.data[key]?.trim());
   const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, undefined, opts, style));
   if (!supplied.length) {
-    return await unchanged('body { opacity: 0 !important }') ? null : 'Hide the entire sponsor strip when no logos are supplied.';
+    return await onlyBackground(page, opts, image) ? null : 'Hide the entire sponsor strip when no logos are supplied.';
   }
   const slots = await page.evaluate((keys) => keys.map((key) => {
     const img = document.getElementById(key);

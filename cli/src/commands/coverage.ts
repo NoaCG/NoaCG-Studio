@@ -88,6 +88,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const findings: string[] = [];
     const tickerLabelProblems: string[] = [];
     const sponsorStripProblems: string[] = [];
+    const standingsProblems: string[] = [];
     const failures: string[] = [];
     const results = new Map<string, SequenceShot>();
 
@@ -98,6 +99,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
 
     const keep = async (r: CoverageRender, shot: SequenceShot) => {
       if (shot.sponsorStripProblem) sponsorStripProblems.push(`${r.name}: ${shot.sponsorStripProblem}`);
+      if (shot.standingsProblem) standingsProblems.push(`${r.name}: ${shot.standingsProblem}`);
       if (r.tickerLabel !== undefined) {
         const problem = tickerLabelProblem(r.tickerLabel, shot.tickerLabels ?? []);
         if (problem) tickerLabelProblems.push(`${r.name}: ${problem}`);
@@ -139,6 +141,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
         crops: r.crops,
         readTickerLabel: r.tickerLabel !== undefined,
         sponsorStrip: r.sponsorStrip,
+        standings: r.standings,
         buttons: inspection.buttons,
       });
     for (let i = 0; i < plan.renders.length; i += PARALLEL) {
@@ -235,7 +238,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. It moves the machine, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
-    findings.push(...tickerLabelProblems, ...sponsorStripProblems);
+    findings.push(...tickerLabelProblems, ...sponsorStripProblems, ...standingsProblems);
     const manifest = {
       format: 'noacg-coverage-v1',
       cli: cliVersion(),
@@ -248,6 +251,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       findings,
       ...(tickerLabelProblems.length ? { tickerLabelProblems } : {}),
       ...(sponsorStripProblems.length ? { sponsorStripProblems } : {}),
+      ...(standingsProblems.length ? { standingsProblems } : {}),
       failures,
       notes: plan.notes,
       placement: plan.placement,
