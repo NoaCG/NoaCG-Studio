@@ -8,9 +8,8 @@ move; it is the cross-session source of truth for this program.
 
 **Governing principle: data and audience activity may prepare or update graphics, but they
 never bypass the operator or the normal Preview/Take/Update/Next/Out workflow.** The existing
-playout dashboard (ProductionPage, HostedControlPage, the exported controller) stays the
-central operational surface; nothing here replaces it or builds a parallel cue, control,
-state, data, or playout system.
+production page and exported controller stay the operational surfaces. The hosted control page
+was retired in 2026-11. The program uses the existing cue, control, state, data and playout systems.
 
 Reviewed at plan stage by an independent fresh-context pass (2026-08-05): AGREE WITH
 CORRECTIONS; every corrected item is folded in below (G9 is the important one).
@@ -301,9 +300,8 @@ hardware, or external APIs.
   running for the life of the graphic. Group and buttons dropped; `startMatchClock` now refuses
   outright without a clock element.
 - **Production-page reachability**: image fields were passed no picture list on the cockpit at
-  all, so a match board's two crest slots were settable from the hosted page and NOT from the
-  production page — the divergence `docs/PLAYOUT_DASHBOARD.md` forbids. Fixed, deriving the list
-  exactly as `hostedControl.ts` does (no upload: that write path belongs to the editor). The
+  all, so a match board's two crest slots were settable from the hosted page (retired 2026-11)
+  but unavailable from the production page. The fix derived the list in the same way as `hostedControl.ts` does (no upload: that write path belongs to the editor). The
   state chip had no width bound because the quiz has ONE group and a scorebug has four
   (~65 characters), so a sports cue stretched the actions header.
 
@@ -657,19 +655,19 @@ rather than as a spec drives them.
 > **One divergence is visible in the pack and is recorded as an observation, not a verdict:**
 > with nothing on air the EXPORTED controller offers all five ⚡ actions and shows no state chip,
 > where the in-app production page at the same moment greys all five and says "not on air"
-> (frames `controller-1536x814.png` and `interactive-actions-offair.png`); the HOSTED page shows
-> the same shape from the other side — the ⚡ block offered for a cue whose layer is not the one
+> (frames `controller-1536x814.png` and `interactive-actions-offair.png`). The HOSTED page
+> (retired 2026-11) showed the same shape from the other side — the ⚡ block offered for a cue whose layer is not the one
 > up (`scroll-hosted-1536x814.png`). `docs/PLAYOUT_DASHBOARD.md` §7b says the ⚡ buttons fire beats
 > "on the layer that is on air", and §7c states the greying rule explicitly for the ± pair beside
 > them ("a control that acts on air has nothing to act on until the cue is taken") — but §7b's own
-> parity sentence covers the two REACT surfaces, and the exported controller is a third
-> implementation.
+> parity sentence then covered the two REACT surfaces, with the exported controller as a
+> third implementation.
 >
 > **DELIBERATELY LEFT OPEN by the owner, 2026-08-21.** Asked to choose between greying them
 > everywhere and offering them everywhere, the answer was to leave it and decide later. So this
 > is a KNOWN, ACCEPTED divergence and not a bug anyone should quietly fix: do not "harmonise" the
-> three surfaces on a hunch, because the decision that would justify it has not been made. Bring
-> it back with the dashboard re-lay, when all three surfaces are open anyway.
+> surfaces on a hunch, because the decision that would justify it has not been made. The
+> original follow-up was to revisit this during the dashboard re-layout.
 
 ### The offline audience plane — what `/join` should say when there is no backend
 
@@ -863,16 +861,16 @@ implementation time; two branches minting the same number is a known trap), one 
   `panel`/`staged`/`live`/`output`, `correct_option`, tallies, presenter pointers, or any
   other submitter's anything. Errors stay generic.
 - **Polling, no realtime.** Decisive: realtime `postgres_changes` filters rows by the
-  SUBSCRIBER's RLS, and the anon hosted-operator page has (and must have) no SELECT policy
-  on a moderation table — slug authorization cannot be expressed to realtime. Join page polls
-  ~5 s with jitter + `visibilitychange` pause; operator inbox ~4 s; tally ~2 s while a round
+  SUBSCRIBER's RLS. The original implementation's anon hosted-operator page (retired 2026-11)
+  had no SELECT policy on a moderation table because realtime filtering could not use slug
+  authorization. Join page polls ~5 s with jitter + `visibilitychange` pause; operator inbox ~4 s; tally ~2 s while a round
   is open. A `{t:'audience'}` nudge row in `control_events` was considered and rejected for
   v1: every nudge counts against the shared 50-per-5-s burst budget and a submission storm
   could block the operator's own Take.
 - **Tally = count-on-read** over the votes PK; no maintained counter column (hot-row
   conflicts, drift risk, no benefit at this scale).
-- **Both operator surfaces use the control slug** (ProductionPage holds `hostedSlug`
-  locally; the anon HostedControlPage gets moderation parity free). "Make cue"
+- **The production page uses the control slug** (ProductionPage holds `hostedSlug` locally).
+  The hosted control page (retired 2026-11) had used that same slug for moderation. "Make cue"
   (submission → `addShowCue`) is cockpit-only; "stage tally to graphic" maps counts onto
   poll-template fields via ordinary `control_stage`/`control_send` — the renderer never
   learns votes exist.

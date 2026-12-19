@@ -141,18 +141,18 @@ the graphic only on Update or Play.
   frame.
 - **Missing:** see §5.4 - an edited duration does not re-anchor a clock that is already counting.
 
-## 4. Where the surfaces disagree
+## 4. Where the surfaces disagreed before retirement
 
-Four surfaces render the same vocabulary. What the per-graphic page has that the others do not, and
-the other way round:
+This table records parity before the hosted control page was retired in 2026-11. The production
+page is the current shared operator surface. See [the retirement decision](work-specs/retire-hosted-control/spec.md).
 
-| | `#/control/<id>` | editor Rehearse | exported `controlpanel.html` | hosted / production page |
+| | `#/control/<id>` | editor Rehearse | exported `controlpanel.html` | hosted page (retired 2026-11) / production page |
 |---|---|---|---|---|
 | Event buttons | yes | yes | yes | yes |
 | Structural greying | yes | yes | yes | yes |
 | Buttons grouped by section | yes | yes | yes | yes |
 | State shown as | state NAME | state NAME | state NAME | state NAME |
-| Snap to a state (recovery) | **no** | via the graph | recovery replay on reboot | **yes on both**: « Back and ⟲ Reset since #2181 (2026-11-05), replacing the 2026-08-19 `.pd-snap` list - the hosted page had none before that, which is the wrong page to lack it: it is the one being operated away from the renderer |
+| Snap to a state (recovery) | **no** | via the graph | recovery replay on reboot | **yes on both**: « Back and ⟲ Reset since #2181 (2026-11-05), replacing the 2026-08-19 `.pd-snap` list - the hosted page had none before that, despite being the one operators used away from the renderer |
 | Buttons grouped by SECTION | yes | yes | yes | **yes on both** since 2026-08-19 - one grouper, `controlModel.ts arrangeControls`; the hosted page rendered a flat wall |
 | Operator ACTIVITY log | – | – | its own feed | **yes on both** since 2026-08-19 - the hosted page already read every row to drive PROGRAM and discarded them |
 | "Not on air yet" on an edited live cue | – | – | – | **yes on both** since 2026-08-19; the hosted baseline follows the WIRE, so somebody else's update clears it |
@@ -160,7 +160,7 @@ the other way round:
 | Load a production DATA row | – | – | – | in-app: matched LIVE; hosted: the same matcher's rows, resolved at PUBLISH time (`control/cueData.ts`) |
 | Verb keys (P · SPACE · R · U · N · 0 · ↑↓) | – | – | yes | yes on both since 2026-08-18 - one keymap, `components/playoutKeys.ts` (the hosted page had none at all before, and its TAKE re-took a live cue instead of taking it off) |
 | Two SPACE modes - the operator's checkbox (`docs/PLAYOUT_DASHBOARD.md` §2f) | – | – | yes - the decision's outcome table, the faces and the tooltip interpolated from `control/spaceMode.ts`; its own store on the relay's origin | **yes on both** since 2026-09-16 - one decision and one set of words, `control/spaceMode.ts`, one checkbox, `SpaceModeToggle.tsx`, `prefs.spaceMode` per browser. Default unchanged; the second mode previews on SPACE, airs on SPACE, and a live cue's SPACE takes it off onto PREVIEW. "On PREVIEW" is ONE cue on all three, held synchronously; the editor follows the selection on all three and only PREVIEW follows the staged cue. Cross-graphic staging is pinned on the exported controller (`production-controls.spec.ts`) and holds by construction on the React pages (one staged id); a cross-graphic walk of the React pages is not yet driven |
-| Scroll model: a fixed shell, the CONTROL AREA the only scroller | – | – | yes | **yes on all three** since 2026-09-22 (owner's production test, `docs/PLAYOUT_DASHBOARD.md` §2) - the document never scrolls, the header, the stage head and the rail are fixed grid areas, and everything under the monitors sits in one scroller with `overscroll-behavior: contain`. Until then all three scrolled as a PAGE with those three held on it by `position: sticky`, and a trackpad's overscroll bounce moved them. The monitors still cap near 30vh, and `pointer-events: none` on every monitor iframe, which only the exported controller had. `e2e/playout-fixed-panes.spec.ts` drives the in-app page and the exported controller; the hosted page's DOM needs a backend, so it is held by this contract and by reading the diff |
+| Scroll model: a fixed shell, the CONTROL AREA the only scroller | – | – | yes | **yes on all three** since 2026-09-22 (owner's production test, `docs/PLAYOUT_DASHBOARD.md` §2) - the document never scrolls, the header, the stage head and the rail are fixed grid areas, and everything under the monitors sits in one scroller with `overscroll-behavior: contain`. Until then all three scrolled as a PAGE with those three held on it by `position: sticky`, and a trackpad's overscroll bounce moved them. The monitors still cap near 30vh, and `pointer-events: none` on every monitor iframe, which only the exported controller had. `e2e/playout-fixed-panes.spec.ts` drives the in-app page and the exported controller; the hosted page's DOM needed a backend, so the original review checked its diff against this contract |
 | The STAGE HEAD: monitors + verb bar as one block, bar beside PROGRAM ≥1366px | – | – | yes | **yes on all three** since 2026-08-21 (owner read, `docs/PLAYOUT_DASHBOARD.md` §2) - the bar used to scroll away under the monitors on every one of them. Two verbs across with TAKE spanning; below 1366 it returns underneath. The monitor cap grows with the window from the 768px floor instead of a flat 26vh |
 | The monitors' aspect ratio | – | – | the PRODUCTION's, baked at export | **the production's on both** since 2026-08-21 - the React surfaces used the PREVIEWED cue's, so selecting a differently shaped cue resized both monitors. The exported controller was right all along; this is the other two catching up to it |
 | A match clock’s TIME ORIGIN | – | – | stamped by the page | stamped by the page (in-app) / derived from the row (`/output`) |
@@ -179,7 +179,7 @@ letter") could never fire.
 
 It is the worst thing found here because it needs nobody to do anything wrong, it is invisible
 until air, and it reaches every surface - the control page, the editor's Rehearse tab, the exported
-panel, the hosted page - through the template's own runtime. `src/templates/quiz/shared.ts` now
+panel and the hosted page (retired 2026-11) - through the template's own runtime. `src/templates/quiz/shared.ts` now
 rejects the empty string before the lookup. The change moves the **js** pane of 12 quiz variants
 and nothing else: `e2e/catalog-baseline.json` re-recorded (html and css byte-identical, the render
 fingerprint unmoved, so the layout gates are untouched), `npm run test:e2e:catalog` green.

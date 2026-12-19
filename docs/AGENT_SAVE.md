@@ -49,8 +49,8 @@ on air.
 
 1. `noacg login` invents a PKCE `verifier`, listens on `127.0.0.1:<random port>`, and opens
    `${NOACG_URL}/app?agent=<state>&port=<port>&name=<"noacg CLI on HOST">&challenge=<sha256 hex of verifier>`.
-2. The consent page (`src/components/auth/AgentAccessConsent.tsx`, a query route in `App.tsx`
-   beside `?control=` and `?chat=`) parses the request (`src/backend/agentAccess.ts
+2. The consent page (`src/components/auth/AgentAccessConsent.tsx`, a query route in `App.tsx`)
+   parses the request (`src/backend/agentAccess.ts
    parseAgentRequest`: state 8-128 url-safe chars, port 1024-65535, challenge 64 hex; anything
    else is refused before it asks). Signed in, it asks ONE question - *Allow "<name>" to save to
    your library?* - listing exactly what the key may do and naming the loopback port the code
@@ -166,8 +166,8 @@ the code that crosses it rather than in the dialogs that happen to show a verdic
 `src/validation/productionGate.ts` is the helper both call (`docs/ARCHITECTURE.md` §3: `control
 -> validation` and `export -> validation`, `productionGate` only). **The product promise is now
 literal: an invalid graphic cannot publish or export.** Pinned by `e2e/production-gate.spec.ts`.
-Previously an invalid graphic in a production could be published to a hosted page and, through
-the programmatic builders, exported - this closes both. Ratified by the owner 2026-08-22.
+Previously an invalid graphic could appear in a published production or be exported through the
+programmatic builders. This closes both paths. Ratified by the owner 2026-08-22.
 
 ## 5. Where things live
 

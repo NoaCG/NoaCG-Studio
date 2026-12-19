@@ -950,8 +950,8 @@ the server, and the machine that owns the file plays it. Nothing is uploaded, ev
     their own; the rest of the page re-renders only when what is on air changes. What the page
     shows is described in `PLAYOUT_DASHBOARD.md`.
   - **Still planned** (`docs/RUNDOWN_AUTOMATION_PLAN.md` §2.7): after an accepted Take or Out the
-    page writes the cue's ON AIR marker, never the verb, to the command log, so the hosted page and
-    a timed clip's deadline can read it. The verb still goes only through the Bridge.
+    page writes the cue's ON AIR marker to the command log so a second production page can show
+    it and a timed clip can recover its deadline. The verb still goes only through the Bridge.
 
 ### 5a. Clip playback: what CasparCG already does, and what NoaCG uses
 

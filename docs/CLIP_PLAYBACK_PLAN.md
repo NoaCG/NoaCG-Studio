@@ -61,12 +61,12 @@ carried out by the playout server itself, and a countdown the operator can trust
 - **No promise that separate video and audio files start on the same frame** (§6.6, "All together").
 - **No mixer items** (picture-in-picture, crop, opacity, colour), no push/wipe/slide transitions, no
   input routing, recording or streaming, no raw AMCP command items.
-- **No new features on the phone surfaces** (the hosted Control page, the Presenter link, the
-  exported controller). They keep working; §8.
+- **No new features on the Presenter link or the exported controller.** Both keep working as
+  described in §8.
 - **No change to the graphic editor** or to the editor-opening code on Home, the graphic control
   page or the wizard.
 
-## 3. What exists today
+## 3. What existed at the start of the plan
 
 - **Server clips play from the rundown** through NoaCG Bridge: Take, Out, Pause, Resume, and Loop
   since 2026-09-25. Each verb is one AMCP line (`cli/src/playout/adapters/casparcg.ts:43-81`), and
@@ -89,8 +89,8 @@ carried out by the playout server itself, and a countdown the operator can trust
   supported window is 1366×768, a common small-laptop size. The verb bar sits beside PROGRAM down to
   that width, the monitors never change size with the selected cue, only the control area scrolls,
   and a phone (≤900px) stacks everything in one scrolling column with the verbs pinned to the bottom.
-- **The hosted Control page** ("Operate from a phone or tablet") lists server cues as disabled,
-  because a phone cannot reach the operator's Bridge (`src/components/HostedControlPage.tsx:1261`).
+- **The hosted Control page (retired 2026-11)** listed server cues as disabled,
+  because a phone could not reach the operator's Bridge (`src/components/HostedControlPage.tsx:1261`).
   The exported controller and packs keep graphic cues only (`src/export/showExport.ts:274-278`,
   `src/packs/graphicsPack.ts:420-448`).
 
@@ -523,18 +523,17 @@ interface ShowFolder {
   `src/model/teamShowMerge.ts:26-37`). A record read with a split folder shows each run with its
   own header, the second marked `(continued)`, until the next move gathers them. Nothing reorders
   on read.
-- **Readers that know nothing of folders** (an older build, the hosted page, the exported
-  controller, packs) keep the **flat order**. They do not keep folders: an export or pack of a
-  production with folders is **not** a folder round-trip, by design.
+- **Readers that know nothing of folders** (an older build, the exported controller, packs)
+  keep the **flat order**. Exporting or packing a production drops its folders by design.
 
 ## 8. The other surfaces, frozen on purpose
 
-The hosted Control page, the Presenter link and the exported controller get **no new features**
-(owner, Q2 and Q5). They must keep doing what they do today, each checked for what it actually does:
+The Presenter link and the exported controller get **no new features** (owner, Q2 and Q5).
+The table also records what the original plan checked on the hosted control page (retired 2026-11).
 
-| Surface | Today | Pinned by |
+| Surface | Behaviour | Pinned by |
 |---|---|---|
-| hosted `?control=` page | lists graphic cues and takes them; lists server cues **disabled** with their `2-10` address | a new assertion in `e2e/hosted-control.spec.ts`, with a production carrying folders and cue playback settings |
+| hosted `?control=` page (retired 2026-11) | listed graphic cues and took them; listed server cues **disabled** with their `2-10` address | a historical assertion in `e2e/hosted-control.spec.ts`, with a production carrying folders and cue playback settings |
 | Presenter link (`src/join/main.ts`) | reads audience data only, never cues | unchanged; no spec needed beyond today's |
 | exported controller | graphic cues only, in order; **server cues are dropped** (`showExport.ts:274-278`) | an assertion in the export spec that a production with folders exports every graphic cue in order |
 | graphics pack | graphic cues only, in order; folders and server cues dropped | `e2e/production-pack.spec.ts` with a production carrying folders |
@@ -573,8 +572,8 @@ Additive in protocol v2 (`src/control/playoutProtocol.ts`, mirrored byte for byt
 ## 10. Making it robust before making it bigger
 
 - **Pin today's behaviour first** (phase 0): the exact action of every verb on a clip and a
-  template, All out, reload behaviour, the hosted page's lists, and baseline screenshots at 1920 and
-  1366.
+  template, All out, reload behaviour and baseline screenshots at 1920 and 1366. Phase 0 also
+  pinned the lists on the hosted control page (retired 2026-11).
 - **Split the page along its seams**, as [issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766) plans, behaviour
   unchanged, `liveCue` and `selectedCueId` staying where they are. No general playout framework is
   built during the split (§19, question 4).
@@ -767,7 +766,7 @@ as written, plus the server-playout module. **`liveCue` and `selectedCueId` do n
 | `cli/test/_fakeCasparServer.mjs` (new) | a stateful fake with an **injectable clock**: layers, lengths, `PLAY`/`LOADBG … AUTO`/`STOP`/`CLEAR`/`PAUSE`/`RESUME`/`INFO`, the empty-layer `AUTO` rule and the failed-`PLAY` rule of §4. `_fakeCaspar.mjs` stays for the parser tests. |
 | `e2e/playout-cues.spec.ts` | characterisation: every verb's exact action after a reorder and after a reload; All out across two channels |
 | `e2e/playout-baseline.spec.ts` (new) | screenshots of a graphics-only and a mixed production at 1920×1080 and 1366×768 |
-| `e2e/hosted-control.spec.ts` | the hosted page lists server cues disabled with their address (nothing asserts it today, 1261-1292) |
+| `e2e/hosted-control.spec.ts` | the hosted page (retired 2026-11) listed server cues as disabled with their address (1261-1292) |
 | [issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766) | its phases 1 and 2 marked done |
 
 **Built 2026-09-27**, as the table says, with three differences worth knowing:
@@ -776,9 +775,9 @@ as written, plus the server-playout module. **`liveCue` and `selectedCueId` do n
   `playoutLink.ts`, so `serverPlayout.ts` imports nothing but types and that file and runs in Node.
   `scripts/server-playout.test.mjs` (new) pins the moved rules there, and
   `cli/test/fake-caspar-server.test.mjs` (new) pins the fake against §4 through the real adapter.
-- The hosted page cannot be mounted by an offline spec (it needs the backend), so its assertion
-  pins the published payload and the page's own source for the server-cue list, the way
-  `hosted-control.spec.ts` already pins the page's Next and Update wiring.
+- The hosted page (retired 2026-11) needed the backend, so the offline assertion pinned the
+  published payload and the source of the server-cue list. The spec already used that approach to
+  pin the page's Next and Update wiring.
 - The baselines are in the focus list (`scripts/e2e-lists.mjs`), because a stylesheet change is
   CORE and reaches no map row. Re-recording them is described at the head of the spec.
 
@@ -786,12 +785,12 @@ as written, plus the server-playout module. **`liveCue` and `selectedCueId` do n
 
 | File | Change |
 |---|---|
-| `src/styles/playout-dashboard.css` | `.pd-body` (231-237) uses `var(--pd-rail-w)`; `.pd-cue` (1359-1449) one line, with the note mark, the clash badge and the state tag; the field grid by container query; phone rules (1457-1554, 1652-1761) untouched except hiding the handle. Any row rule that would hurt the hosted page is scoped to the production page. |
+| `src/styles/playout-dashboard.css` | `.pd-body` (231-237) uses `var(--pd-rail-w)`; `.pd-cue` (1359-1449) one line, with the note mark, the clash badge and the state tag; the field grid by container query; phone rules (1457-1554, 1652-1761) untouched except hiding the handle. The original row rules were scoped to the production page so the hosted page (retired 2026-11) kept its layout. |
 | `src/components/home/ProductionPage.tsx` | `ProductionShell` (3892-4135) places the handle and sets `--pd-rail-w`; the graphic editor block (2963-~3185) puts the layer under Advanced and opens it on a clash |
 | `src/components/home/RailResizer.tsx` (new) | pointer drag, arrow keys, double-click reset, limits |
 | `src/model/prefs.ts` | the per-device rail width (a `spx-gfx-*` key; `model/never-rename-persisted-deployed-identifiers-storage`) |
 | `src/components/home/CueRundown.tsx` | the one-line row of §6.2; following the air, with its pauses |
-| `src/components/HostedControlPage.tsx` | nothing required; it shares the `.pd-cue` styles, and the frozen-surface assertions prove it still lists and takes its cues |
+| `src/components/HostedControlPage.tsx` (retired 2026-11) | shared the `.pd-cue` styles; the original assertions pinned its cue list and Take |
 | `e2e/playout-fixed-panes.spec.ts` | only the control area scrolls, with the rail narrow and wide |
 | `e2e/playout-rail-width.spec.ts` (new) | drag, keys, reset, limits, reload; a twelve-field graphic at 1366 with the rail at its widest overlaps nothing; the row keeps note, kind (accessible name), clash and state tag; the list does not scroll during a drag or with a menu open |
 | `docs/PLAYOUT_DASHBOARD.md` | §2 and §4 |
@@ -810,10 +809,11 @@ as written, plus the server-playout module. **`liveCue` and `selectedCueId` do n
   focuses its button.
 - **The monitors' headers shrink** (`.pd-monitor-name`): at the widest rundown on a 1366 window
   PROGRAM is 143px wide, and its header ran under TAKE.
-- `.pd-editor` is the container, not the control area, so the hosted page's editor (the same
-  class) reflows by its own width too: its band headings drop above their fields whenever that
-  editor is under 620px wide, which on a desktop window of about 900 to 1030px is new.
-- The one-line row rules are scoped to `.pd-rundown`, so the hosted page keeps its two-line rows.
+- `.pd-editor` is the container. The hosted page's editor (retired 2026-11) shared that class and
+  reflowed at its own width. Below 620px (a desktop window of about 900 to 1030px), its band
+  headings dropped above their fields.
+- The one-line row rules are scoped to `.pd-rundown`, which kept the hosted page's two-line rows
+  before its retirement in 2026-11.
 
 ### Phase 2 - the clock and the server's truth
 
@@ -949,7 +949,7 @@ knowing:
 | `src/control/hostedCombine.ts` (112), `src/model/profile.ts` (683), `src/control/combine.ts` | reviewed: combined controls reference cues by id; unchanged |
 | `src/export/spxLeftBehind.ts` (72) | reviewed: exported cue references by id; unchanged |
 | `api/_lib/dataIngest.ts` (247) | reviewed: the data API finds published cues by id; unchanged |
-| `src/control/hostedControl.ts`, `HostedControlPage.tsx`, `src/export/showExport.ts`, `src/control/productionControllerHtml.ts` (663), `src/packs/graphicsPack.ts`, `api/_lib/me/packageShape.ts` | **not changed**: folders are not published, exported or packed; each keeps the flat order, pinned per §8 |
+| `src/control/hostedControl.ts`, `HostedControlPage.tsx` (retired 2026-11), `src/export/showExport.ts`, `src/control/productionControllerHtml.ts` (663), `src/packs/graphicsPack.ts`, `api/_lib/me/packageShape.ts` | **not changed**: folders are not published, exported or packed; each keeps the flat order, pinned per §8 |
 | `e2e/playout-folders.spec.ts` (new) | from selection, rename, drag in and out, collapse, keyboard, removed when empty, duplicate joins the folder, a split folder read and gathered, the three modes against the fake, Loop the folder, All together's partial result and its refused conflicting slots; folder changes report success only after the durable write (`components/never-report-save-storage-layer-has`) |
 | `e2e/production-pack.spec.ts`, `e2e/production-persistence.spec.ts` | a production with folders round-trips a reload; a pack keeps graphic order and drops folders |
 | `scripts/team-show-merge.test.mjs` | the existing merge tests grow the folder cases: one teammate folders A and B, the other orders A, C, B, D; the result is gathered and reported; two teammates adding folders at once keep both |
@@ -1003,8 +1003,7 @@ differences and decisions worth knowing:
   the folder's first, so the cursor stays put if the folder goes. No Take changes the selection.
 - **SPACE on a header previews first in `preview-then-take` mode, as on a cue** (owner, issue
   #3381, replacing "takes at once in both modes"): the same `spaceAction`, with `previewed` true
-  while the folder is the one on PREVIEW, so the table the hosted page and the exported controller
-  share is untouched. In `take` mode a held header is on PREVIEW already and SPACE takes it.
+  while the folder is the one on PREVIEW. The exported controller still uses the shared table. In `take` mode a held header is on PREVIEW already and SPACE takes it.
   Taking it off, and a One-by-one folder's step back to the top, never wait for a preview; once on
   PREVIEW a One-by-one folder steps on each press. PREVIEW shows a Play-through or All-together
   folder's first cue ("first in Block A") and a One-by-one folder's next, and an All-together
@@ -1037,7 +1036,8 @@ differences and decisions worth knowing:
   failure on the line under the list; renaming, the mode, the end, the slot and collapsing are
   background writes that report nothing.
 - **Every folder style starts at `.pd-rundown`** (or the folder panel), pinned by
-  `scripts/folder-css-scope.test.mjs`, so the hosted page's rows draw as they did.
+  `scripts/folder-css-scope.test.mjs`. That scope preserved the hosted page's row layout before
+  its retirement in 2026-11.
 - **The Bridge**: `sequence` takes `loop`; the entry after the last is the first; a reading's
   `sequence` lists every other entry in the order they come round, with `loop: true`; no entry of a
   looping run carries an ending, the two-second minimum covers the first entry too, and the runner
@@ -1076,10 +1076,9 @@ renderer (`/output`); the database and its migrations; the Presenter page.
 
 1. **The dashboard-parity invariant, retired 2026-09-27.** It said the hosted page and the
    production page render identically and every control goes on both in one commit. The owner
-   loosened it (Q5), and `components/build-playout-dashboard-desktop-production-page` supersedes it:
-   the production page leads, the hosted page is a best-effort companion that may look different or
-   lack controls, a control that needs the Bridge lives only on the production page, and **no change
-   may break what the hosted page already does** (§8).
+   loosened it (Q5). The production page led, and the hosted page could differ in appearance or
+   controls while retaining the behaviour listed in §8. Controls that needed the Bridge lived
+   on the production page. The hosted control page was retired in 2026-11.
 2. **[issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766)**: phase 0 runs its phases 1 and 2 as written; `liveCue`
    and `selectedCueId` never move. *Superseded for `liveCue`* by the production-page refactor
    (docs/work-specs/production-page-refactor/spec.md §1.1, decision 2): it moved once into the
@@ -1168,7 +1167,7 @@ case 16 is the runner playing with nobody reading `/state`.
 | 22 | Concurrent moves and deletes, duplicate, import | every writer of §16 phase 4 keeps folders whole | e2e per writer |
 | 23 | An older build edits loop | §7's precedence; this build never writes `item.loop` | e2e: edits through the shipped `setPlayoutItemLoop`, then this build reads |
 | 24 | Level applied twice | no `MIXER VOLUME` is ever sent; the level is the clip's `AF` | unit: no MIXER line in any action; real server: measured level (§12, item 4) |
-| 25 | The frozen surfaces | each checked for what it does today (§8) | e2e: hosted page, export and pack with folders and playback settings |
+| 25 | The frozen surfaces | original checks for the behaviour in §8 | e2e: export and pack with folders and playback settings, plus the hosted page before its retirement in 2026-11 |
 
 **Built in phase 4** (2026-09-28), each guard broken on purpose to see its test fail, in
 `e2e/playout-folders.spec.ts` unless named: case 19's folder half (the walk over the rows as drawn,

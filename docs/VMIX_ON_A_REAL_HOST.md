@@ -16,8 +16,8 @@ committed; every event is a line vMix sent.
   `docs/work-specs/hardware-panel-control/evidence/players-casparcg-obs-vmix.md`). That is below
   NoaCG's floor of 117 and above the catalogue's ceiling of 111; nothing in the walk rendered
   wrong.
-- **One NoaCG break, not a vMix one:** on the hosted control page, a value typed into one cue airs
-  on every cue of the same graphic
+- **NoaCG defect observed in the walk:** on the hosted control page (retired 2026-11),
+  a value typed into one cue aired on every cue of the same graphic
   ([issue #1036](https://github.com/NoaCG/NoaCG-Studio/issues/1036)).
 - **vMix's own overlay off removes the whole output** with no graphic exit: `OverlayInputNOut`
   after the channel's transition, `OverlayInputNOff` and `OverlayInputAllOff` at once.
@@ -34,8 +34,8 @@ committed; every event is a line vMix sent.
   Alexandra Riva, Chief Correspondent; "Ben, guest": Ben Guest, Second cue). Made and published
   from this branch's dev server on the E2E account against the production backend.
 - **vMix loaded** `https://noacg.studio/output?production=<slug>&name=vMix`, the address a
-  user pastes. **The operator** was the hosted control page on noacg.studio in a headless
-  Chromium, the control link a second operator or a phone uses.
+  user pastes. **The operator** used the then-current hosted control page on noacg.studio in
+  headless Chromium. The page was retired in 2026-11.
 
 ## 2. The walk
 
@@ -79,7 +79,7 @@ stood in for cue inputs, `NoaCG: Anna, host` (input 3) and `NoaCG: Ben, guest` (
    tried.
 7. **Higher channels draw on top:** Overlay 2 over Overlay 1, Overlay 8 over Overlay 2.
 8. A cue input's Mouse Click Action: not tried (a settings dialog, no API).
-9. **The hosted control page renders in a Web Browser input** at 1920x1080 on Chrome 115: rundown,
+9. **The hosted control page rendered in a Web Browser input** at 1920x1080 on Chrome 115: rundown,
    both monitors, Take, Update, Next, Out. Clicking in it was not tried: there is no API for a
    click, and the walk did not use the screen.
 10. **Chrome 115.**
