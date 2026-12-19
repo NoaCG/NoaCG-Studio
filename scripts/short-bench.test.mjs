@@ -1,4 +1,4 @@
-// guards: benchmarks/harness/short/**, benchmarks/harness/lib/subscription.mjs, benchmarks/harness/lib/ledger.mjs, scripts/short-bench.mjs
+// guards: benchmarks/harness/lib/codex.mjs, benchmarks/harness/short/**, benchmarks/harness/lib/subscription.mjs, benchmarks/harness/lib/ledger.mjs, scripts/short-bench.mjs
 //
 // THE SHORT-PROMPT SET of #3433 (docs/work-specs/agent-polished-default/spec.md D2, AC-1), at zero
 // tokens: the brief file's shape, the S phases the ledger takes and the harness bench refuses, and
@@ -227,4 +227,87 @@ test('the timer recipe round: five briefs that never name an end time, scored fr
   // A number labelled "End" is a length, not a clock time; a graphic not handed in fails every item.
   assert.equal(scoreCell(CHECKLISTS.timer, { descriptors: [{ label: 'Minutes to end', kind: 'number' }], buttons: [] }).items['target time input'], false);
   assert.equal(scoreCell(CHECKLISTS.timer, null).all, false);
+});
+
+test('Codex requires a subscription, a fresh directory and one engine per stage', async () => {
+  const { codexArm, codexEnv } = await import('../benchmarks/harness/lib/codex.mjs');
+  const spec = { executable: 'codex', model: 'builder', effort: 'high', pluginDir: path.resolve('cli/plugin') };
+  const clean = codexEnv({ PATH: 'bin', OPENAI_API_KEY: 'unused', NOACG_AGENT_KEY: 'unused', OTHER_SECRET: 'unused' });
+  assert.deepEqual(clean, { PATH: 'bin' });
+  const denied = codexArm({ ...spec, check: () => ({ status: 0, stdout: 'Using an API key', stderr: '' }) });
+  assert.throws(() => denied.preflight(), /subscription/);
+  const old = { stages: { run: { model: spec.model } } };
+  assert.match(resumeRefusal(old, { stage: 'run', model: spec.model, engine: 'codex' }), /engine/);
+  const cellDir = mkdtempSync(path.join(os.tmpdir(), 'codex-build-'));
+  let launches = 0;
+  const arm = codexArm({
+    ...spec, check: () => ({ status: 0, stdout: '', stderr: 'Logged in using ChatGPT' }),
+    run: async (_file, args, { cwd, input }) => {
+      launches++;
+      assert.ok(args.includes('workspace-write'));
+      assert.ok(args.includes('model_reasoning_effort="high"'));
+      assert.ok(existsSync(path.join(cwd, 'noacg-graphic', 'SKILL.md')));
+      assert.ok(input.includes('test graphic'));
+      writeFileSync(path.join(cwd, '..', 'response.md'), 'NOT READY: unreadable');
+      for (const ext of ['json', 'zip']) writeFileSync(path.join(cwd, 'outputs', 'record.' + ext), '');
+      return { status: 0, stdout: JSON.stringify({ type: 'turn.completed' }) };
+    },
+  });
+  const request = { cellDir, brief: { prompt: 'test graphic' } };
+  await assert.rejects(arm.run(request), /subscription/);
+  arm.preflight();
+  const result = await arm.run(request);
+  assert.equal(result.outcome, 'not-ready');
+  assert.deepEqual(result.reads, []);
+  await assert.rejects(arm.run(request), /EEXIST/);
+  assert.equal(launches, 1);
+});
+
+test('only completed Codex image views with matching output in the coverage directory count', async () => {
+  const { inspectedPictures } = await import('../benchmarks/harness/lib/codex.mjs');
+  const { pathToFileURL } = await import('node:url');
+  const ctx = { sessionId: 'own', model: 'builder', effort: 'high', work: os.tmpdir() };
+  const view = (name, thread = 'own') => ({ type: 'event_msg', payload: {
+    type: 'item_completed', thread_id: thread, started_at_ms: 100,
+    item: { type: 'ImageView', path: pathToFileURL(path.join(ctx.work, 'outputs', 'coverage', name)).href },
+  } });
+  const result = { type: 'response_item', payload: { type: 'custom_tool_call_output', output: [{ type: 'input_image', image_url: 'data:image/png;base64,abc' }] } };
+  const log = [{ type: 'turn_context', payload: ctx }, view('a.jpg'), result, view('b.jpg', 'other'), result,
+    view('../b.jpg'), result, view('bad.jpg'), view('ambiguous.jpg'), result, view('no-result.jpg')].map((e) => JSON.stringify(e)).join('\n');
+  const [opened, ...extra] = inspectedPictures(log, ctx);
+  assert.deepEqual(extra, []);
+  assert.equal(opened.file, 'a.jpg');
+  assert.equal(opened.at, 100);
+  assert.match(opened.returned, /^[a-f0-9]{64}$/);
+  assert.throws(() => inspectedPictures(log, { ...ctx, effort: 'low' }), /model or effort/);
+});
+
+test('Codex counts unchanged images across passes and refuses stale or late views', async () => {
+  const { inspectedFiles } = await import('../benchmarks/harness/lib/codex.mjs');
+  const { createHash } = await import('node:crypto');
+  const work = mkdtempSync(path.join(os.tmpdir(), 'codex-images-'));
+  const calls = [100, 200, 300].map((ms) => ({
+    at: new Date(ms).toISOString(), ms: 10, exit: 0, args: [ms === 300 ? 'record' : 'coverage'], digest: ms === 100 ? 'one' : 'two',
+  }));
+  for (const folder of ['passes/100', 'passes/200', 'outputs/coverage']) {
+    const dir = path.join(work, folder);
+    mkdirSync(dir, { recursive: true });
+    const first = folder === 'passes/100';
+    const frames = ['same.jpg', 'changed.jpg'].map((file) => {
+      const bytes = first && file === 'changed.jpg' ? 'old' : 'new';
+      writeFileSync(path.join(dir, file), bytes);
+      return { file, sha256: createHash('sha256').update(bytes).digest('hex') };
+    });
+    writeFileSync(path.join(dir, 'review.json'), JSON.stringify({ digest: first ? 'one' : 'two', frames }));
+  }
+  const views = [{ file: 'same.jpg', at: 140 }, { file: 'changed.jpg', at: 150 }];
+  const check = (at) => inspectedFiles(work, calls, [...views, { file: 'changed.jpg', at }]);
+  for (const at of [80, 205, 310]) assert.deepEqual(check(at), ['same.jpg']);
+  assert.deepEqual(check(220), ['same.jpg', 'changed.jpg']);
+  for (const bytes of ['old', 'new']) {
+    const returned = createHash('sha256').update(bytes).digest('hex');
+    const during = inspectedFiles(work, calls, [{ file: 'changed.jpg', at: 205, returned }]);
+    assert.deepEqual(during, bytes === 'new' ? ['changed.jpg'] : []);
+  }
+  assert.deepEqual(inspectedFiles(work, calls.slice(0, 2), views), []);
 });
