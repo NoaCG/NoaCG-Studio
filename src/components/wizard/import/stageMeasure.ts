@@ -1315,7 +1315,8 @@ export function measureOutline(
 
   // The shapes' own colour, so the stand-in arrives in it. A stroked-only or unfilled
   // outline has nothing to read; the design default serves then.
-  const first = el.children[0];
+  const compoundPath = el.localName === 'path'; // the reader only offers paths measured as a line
+  const first = compoundPath ? el : el.children[0];
   const fill = first ? getComputedStyle(first).fill : '';
   const color = fill && fill !== 'none' && !fill.startsWith('url(') ? fill : null;
 
@@ -1325,7 +1326,7 @@ export function measureOutline(
   // nested inside each other with nothing in common. This only RANKS the rows (and badges the
   // rest); nothing is hidden, because the one file where a two-letter logotype really was text
   // is exactly the file this would otherwise silently lose.
-  const looksLikeText = glyphs.length >= 3 && onBaseline / glyphs.length >= 0.6 && r.width / r.height >= 1.5;
+  const looksLikeText = compoundPath || (glyphs.length >= 3 && onBaseline / glyphs.length >= 0.6 && r.width / r.height >= 1.5);
 
   return {
     box: {

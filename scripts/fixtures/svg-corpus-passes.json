@@ -2,7 +2,6 @@
  "$comment": "Every SVG corpus file through every import pass (scripts/svg-import-passes.test.mjs). Re-record only with UPDATE_SVG_CORPUS_PASSES=1 and the reason in the pull request; the diff is the review. The runtime records are Linux (CI) measurements.",
  "findings": [
   "effects-figma-masked-reveal: growth default grow-xy, sidecar shrink",
-  "figma-outline-text-title-card: 0 outline rows, sidecar 2",
   "inkscape-flowed-text-card: growth default grow-xy, sidecar shrink",
   "nested-svg-sub-artboard: growth default grow-xy, sidecar shrink",
   "ticker-strip-3840: growth default grow-xy, sidecar shrink"
@@ -5817,7 +5816,18 @@
     "height": 1080,
     "candidates": [],
     "images": [],
-    "outlines": [],
+    "outlines": [
+     {
+      "id": "o0",
+      "label": "Show Title",
+      "marked": false
+     },
+     {
+      "id": "o1",
+      "label": "Episode Number",
+      "marked": false
+     }
+    ],
     "groups": [
      {
       "id": "g0",
@@ -5845,7 +5855,7 @@
     ],
     "fonts": [],
     "notices": [],
-    "markupSha256": "1a85a859129f4a6f3080a1f58a6049435fa05bee63944a877e2beb1e92786dbd"
+    "markupSha256": "c9d51f135ee550b497b349450b3d7f993dcf0f4bc32aacb7c4ae6e7ee6c3f5b8"
    },
    "proposal": {
     "behaviour": null,
@@ -5883,7 +5893,26 @@
     },
     "fields": [],
     "images": [],
-    "outlines": [],
+    "outlines": [
+     {
+      "candidateId": "o0",
+      "on": false,
+      "title": "Show Title",
+      "sample": "Show Title",
+      "box": null,
+      "color": null,
+      "looksLikeText": null
+     },
+     {
+      "candidateId": "o1",
+      "on": false,
+      "title": "Episode Number",
+      "sample": "Episode Number",
+      "box": null,
+      "color": null,
+      "looksLikeText": null
+     }
+    ],
     "fonts": []
    },
    "step": {
