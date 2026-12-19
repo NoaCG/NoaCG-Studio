@@ -574,8 +574,8 @@ function ignoredBlockers(ignored) {
  * What Windows actually allows, measured rather than assumed: run from the PRIMARY checkout,
  * `git worktree remove` on a worktree that still has a live process inside DEREGISTERS it and
  * deletes every file, failing only on the now-empty directory ("Permission denied"). So the
- * session can clear essentially all of itself; the empty husk unlocks the moment the session
- * exits and `sweepEmptyLeftoverFolders` (already wired into the SessionStart hook) reaps it.
+ * session can clear its files and registration. The empty folder may remain on disk. A later
+ * SessionStart can sweep it if it is directly under `.claude/worktrees` in the primary checkout.
  *
  * Every deletion rule of this file still applies - no `--force`, no `-D`, never `main`, never
  * another worktree, and containment in BOTH local `main` and a FRESHLY FETCHED `origin/main`
@@ -703,8 +703,7 @@ function releaseWorktree(path, done, { reap, processes }) {
  * Perform the self cleanup an `assessSelf` plan approved. Re-verifies from scratch first: the
  * assessment may be seconds old, but this deletes things, and `main` moves under long sessions.
  *
- * `folderRemains` is the expected Windows outcome, not a failure - the worktree is deregistered
- * and empty, and the husk goes when the session that holds it exits.
+ * `folderRemains` can be true on Windows after Git deregisters the worktree and removes its files.
  */
 export function applySelf(
   plan,
@@ -1302,10 +1301,7 @@ export function applyPlan(
       done.removedWorktrees.push(w.path);
       moved.tidy();
       if (existsSync(moved.path)) {
-        done.errors.push(
-          `worktree ${w.path}: removed, but its emptied folder ${moved.path} is still on disk - ` +
-            'it is swept once whatever holds it exits',
-        );
+        done.errors.push(`worktree ${w.path}: removed. The empty folder remains at ${moved.path}.`);
       }
     } else {
       // git refused (something appeared that it protects). Put the worktree back where its owner
@@ -1780,7 +1776,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && pro
   if (done.deletedRemoteBranch) console.log(`Deleted GitHub branch origin/${done.deletedRemoteBranch}`);
   if (done.releasedPorts.length > 0) console.log(`Released dev port(s): ${done.releasedPorts.join(', ')}`);
   if (done.folderRemains) {
-    console.log('The now-empty folder is still on disk - this session holds it open. It is swept automatically once this session exits.');
+    console.log(`The empty worktree folder remains at ${plan.path}.`);
   }
   for (const { why } of done.held) console.log(`  ! left in place: ${why}`);
   for (const error of done.errors) console.log(`  ! ${error}`);
