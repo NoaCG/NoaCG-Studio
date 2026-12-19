@@ -1,16 +1,15 @@
 # The status page
 
-`status.noacg.studio` tells users whether NoaCG is running, what maintenance is coming and what
-went wrong before. It is hosted outside our own hosting on purpose: a page served by Vercel would
-go down with the studio it reports on (owner, 2026-10-02). Spec:
-[`docs/work-specs/status-page/spec.md`](work-specs/status-page/spec.md). Until the owner's
-account steps are done ([issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810)), the
-address does not serve a status page yet.
+[status.noacg.studio](https://status.noacg.studio) is live on Better Stack's free plan. It shows
+whether NoaCG is running, what maintenance is coming and what went wrong before. Hosting the page
+separately keeps it reachable if the studio's hosting goes down (owner, 2026-10-02).
+See the [work spec](work-specs/status-page/spec.md) and
+[setup record in issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810).
 
 ## The service: Better Stack, free plan
 
-Read from the vendor's own pages on 2026-10-02. A plan can change; re-read the linked page
-before relying on a number.
+Vendor details were first checked on 2026-10-02. The HTTPS and subscription entries reflect the
+live setup on 2026-12-19. Check the linked vendor page before relying on a plan limit.
 
 | What | Free plan | Source |
 |---|---|---|
@@ -19,18 +18,17 @@ before relying on a number.
 | Where checks run | each monitor from at least 4 locations; an incident opens only when at least 3 fail | [Locations and regions](https://betterstack.com/docs/uptime/locations-and-regions/) |
 | Status pages | 1 | [pricing](https://betterstack.com/pricing) |
 | Custom domain | our own subdomain, free: "Your logo and sub-domain, ... Completely free." One CNAME to `statuspage.betteruptime.com`; DNS can take up to 72 hours | [Status page](https://betterstack.com/status-page), [Custom subdomain](https://betterstack.com/docs/uptime/custom-subdomain/) |
-| HTTPS on the subdomain | **not stated** on the pages read; checked once the page is live (spec AC-5) | - |
+| HTTPS on the subdomain | live over HTTPS | [NoaCG status](https://status.noacg.studio) |
 | Scheduled maintenance | a status report of type `maintenance` with a start and an end; a pinned announcement can also be used | [Create status page report](https://betterstack.com/docs/uptime/api/create-a-new-status-page-report/), [Status announcement](https://betterstack.com/docs/uptime/embedding-announcements-into-your-site/) |
 | Incidents | manual status reports with updates, each marking monitors Downtime or Degraded; optionally opened automatically from a monitor's incident | [Status reports and updates](https://betterstack.com/docs/uptime/creating-status-report-and-status-update/) |
 | Incident history | the public JSON carries 90 days of history per monitor; how long the page lists past reports is **not stated** | [JSON API](https://betterstack.com/docs/uptime/status-pages/subscribing-to-status-updates/subscribing-to-api/) |
-| Subscribers | email, Slack, webhook, RSS and JSON; 1,000 subscribers is listed under status pages on the pricing page | [Subscribing](https://betterstack.com/docs/uptime/subscribing-to-status-updates/), [pricing](https://betterstack.com/pricing) |
+| Visitor subscriptions | unavailable on the free plan | [Status page API](https://betterstack.com/docs/uptime/api/create-a-new-status-page/), [free-plan setup record](https://github.com/NoaCG/NoaCG-Studio/issues/810#issuecomment-7874187202) |
 | Badge and widget | an iframe badge (`/badge?theme=dark` or `light`) and `index.json` at the page's address | [Status badge](https://betterstack.com/docs/uptime/working-with-status-pages/embeddable-status-badge/), [JSON API](https://betterstack.com/docs/uptime/status-pages/subscribing-to-status-updates/subscribing-to-api/) |
 
 **The limits we accept.**
 
-- **Notifying subscribers of a hand-written report is paid.** The incident docs mark "Notify
-  subscribers" as "(Small Team plan onward)". On free, people can still follow the page by RSS,
-  JSON or by looking. If e-mail notices matter, that is the one upgrade worth paying for.
+- **The free plan does not allow visitors to subscribe.** Anyone can read the page and its public
+  [JSON status snapshot](https://status.noacg.studio/index.json). The snapshot does not send notifications.
 - **The page shows "Powered by Better Stack".** Removing it costs $250 per page per month
   ([pricing](https://betterstack.com/pricing)). We keep it.
 - **The free plan is labelled "Free for personal projects"** on the pricing page. The
@@ -60,12 +58,15 @@ before relying on a number.
 
 ## What users see: the components
 
+The sections appear in this order. The page lists `contact.noacg@gmail.com` for reports and shows
+the daily update window from 04:45 to 04:50 Helsinki time.
+
 | Component on the page | What it covers for a user | Monitors |
 |---|---|---|
+| **Live playout** | cues from production controls reaching hosted outputs at once | 6 |
 | **Studio** | the website, the studio app, audience and output pages | 1, 2 |
 | **Sign-in** | signing in and staying signed in | 3 |
 | **Library and saved work** | opening and saving designs, productions and their files | 4, 5 |
-| **Realtime playout link** | cues from the control page and phone control reaching hosted outputs at once | 6 |
 | **Bridge downloads** | getting NoaCG Bridge from the Tools page | 7, 8 |
 
 Not on the page as components, and posted as a status report by hand when they fail: **AI
@@ -83,7 +84,7 @@ Every monitor is an HTTP monitor, GET, every 3 minutes (the free minimum), up wh
 | 3 | Sign-in | `https://noacg.studio/api/status?component=auth` |
 | 4 | Library data | `https://noacg.studio/api/status?component=database` |
 | 5 | Library files | `https://noacg.studio/api/status?component=storage` |
-| 6 | Realtime playout link | `https://noacg.studio/api/status?component=realtime` |
+| 6 | Studio to output link | `https://noacg.studio/api/status?component=realtime` |
 | 7 | Bridge release | `https://github.com/NoaCG/NoaCG-Studio/releases/latest` (redirects to the newest Bridge release) |
 | 8 | Tools page | `https://noacg.studio/tools` |
 
@@ -157,5 +158,4 @@ ends.
 4. **After** any outage longer than 30 minutes, add a short cause and what changes so it does not
    happen again, to the report itself.
 
-**The landing page** gets a status indicator once the account exists:
-[issue #810](https://github.com/NoaCG/NoaCG-Studio/issues/810).
+**The landing page** links to the status page beside its update and roadmap links.
