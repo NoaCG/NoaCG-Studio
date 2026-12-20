@@ -94,6 +94,55 @@ test('a fresh visitor can find, save and run all of Baseline Basketball', async 
   await expect(stage).toHaveAttribute('data-plays', '2');
 });
 
+test('only changed score digits move on a press or edit', async ({ page }) => {
+  await page.goto('/app');
+  const pack = await (await page.request.get(file)).json();
+  const graphic = pack.graphics.find((g: { name: string }) => g.name === 'Baseline Scorebug');
+  const frame = await page.evaluateHandle(async graphic => {
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const el = document.createElement('iframe');
+    document.body.appendChild(el);
+    await new Promise<void>(resolve => {
+      el.onload = () => resolve();
+      el.srcdoc = composeDocument(graphic);
+    });
+    await el.contentDocument!.fonts.ready;
+    return el.contentWindow!;
+  }, graphic);
+  const exercise = () => frame.evaluate(win => {
+    const player = win as Window & {
+      play(): void; stop(): void; update(data: string): void;
+      noacgDispatch(name: string, data: Record<string, string>): void;
+      gsap: { getTweensOf(target: Element[]): { progress(n: number): void }[] };
+    };
+    const score = win.document.getElementById('f1')!;
+    const edit = (f1: string) => player.update(JSON.stringify({ f1 }));
+    const moving = () => Array.from(score.children).filter(el => player.gsap.getTweensOf([el]).length).map(el => el.textContent);
+    const settle = () => player.gsap.getTweensOf(Array.from(score.children)).forEach(tween => tween.progress(1));
+    edit('10');
+    player.play();
+    const entry = moving();
+    player.noacgDispatch('home2', { f1: '12' });
+    const press = moving();
+    settle();
+    edit('12');
+    const duplicate = moving();
+    edit('32');
+    const direct = moving();
+    settle();
+    edit('132');
+    const leading = moving();
+    player.stop();
+    player.play();
+    const replay = moving();
+    return { entry, press, duplicate, direct, leading, replay, value: score.textContent };
+  });
+  const still = { entry: [], press: [], duplicate: [], direct: [], leading: [], replay: [], value: '132' };
+  expect(await exercise()).toEqual({ ...still, press: ['2'], direct: ['3'], leading: ['1'] });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await exercise()).toEqual(still);
+});
+
 test('similar team names stay readable without moving the scoring buttons', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const card = await openPicker(page);
