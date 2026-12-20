@@ -162,7 +162,8 @@ tested behaviour (`supabase/migrations/0100_data_api_pause.sql`; its self-check 
 - **An edit inside a deleted branch still airs during Pause.** At Resume, your branch deletion
   still applies unless the operator explicitly restores the branch while paused. For example,
   a press on `board.called` stays live during Pause even after you send `{"board":null}`. The
-  held tree still omits `board`.
+  held tree still omits `board`. To keep the current on-air branch, the operator presses
+  **Restore** next to its path on the Another system card before Resume.
 - **Resume sends exactly the final values once**: one update row per graphic, marked
   `src: "api"`, with what changed since Pause and the held `/update` values laid over it, and your
   tree becomes the production's. Nothing that ended where it started is sent. Resume is never

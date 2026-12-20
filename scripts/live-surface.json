@@ -32,6 +32,8 @@
     "control_data_pause_by_slug",
     "control_data_read",
     "control_data_resolve",
+    "control_data_restore_branch",
+    "control_data_restore_choices",
     "control_data_send",
     "control_data_tick_due",
     "control_data_tick_record",
