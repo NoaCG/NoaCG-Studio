@@ -127,12 +127,23 @@ function addedLines(range, files) {
   const out = new Map();
   if (!files.length) return out;
   let file = null;
-  for (const line of git('diff', '--unified=0', range, '--', ...files).split('\n')) {
-    if (line.startsWith('+++ ')) file = line.slice(6);
-    else if (file && /^[+-][^+-]/.test(line) && line.slice(1).trim().length > 3) {
+  let inHunk = false;
+  const patch = git('diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--unified=0', range, '--', ...files);
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      file = null;
+      inHunk = false;
+    } else if (line.startsWith('@@ ')) {
+      inHunk = true;
+    } else if (!inHunk && (line.startsWith('--- a/') || line.startsWith('+++ b/'))) {
+      // The old path stays available when the new path is /dev/null.
+      file = line.slice(6).trimEnd();
+    } else if (inHunk && file && /^[+-]/.test(line)) {
+      const content = line.slice(1).trim();
+      if (content.length <= 3) continue;
       const k = `${line[0]}${file}`;
       if (!out.has(k)) out.set(k, new Set());
-      out.get(k).add(line.slice(1).trim());
+      out.get(k).add(content);
     }
   }
   return out;
@@ -226,7 +237,8 @@ function derive() {
       created_at: p.created_at, merged_at: p.merged_at, merge_sha: p.merge_sha, head_sha: p.head_sha,
       rounds, findings, reviews_to_pass: rounds + 1, passed_first: rounds === 0, codex_clean: codexClean, codex_requests: requests,
       ready_at: ready, gate_at: gate, m1_from_ready: m1FromReady, mode, shards, bucket, configured_jobs: configured, group: `${bucket}${configured > 0 ? '+cfg' : ''}`,
-      land_failures: landFailures, land_pending: landPending, revert_known: revertKnown, reverted_by: revertedBy,
+      land_failures: landFailures, land_pending: landPending, land_runs: landRuns.length,
+      revert_known: revertKnown, reverted_by: revertedBy,
     });
   }
   writeFileSync(outPath, `${JSON.stringify({ from, until, ruleLandings, records }, null, 1)}\n`);
@@ -293,9 +305,13 @@ function spreadOf(rows, metric, landings) {
   return { whole: round1(whole), clean: round1(clean), clean_n: best.length, spread: round1(Math.max(whole, clean ?? 0)) };
 }
 function share(rows, test) { const hits = rows.filter(test).length; return { hits, n: rows.length, share: rows.length ? +(hits / rows.length).toFixed(2) : null }; }
-// Compares the exact rates; `share` is rounded for display only.
-const higher = (a, b) => a.n > 0 && b.n > 0 && a.hits * b.n > b.hits * a.n;
+function readyToMerge({ ready_at, merged_at }) {
+  const duration = minutes(ready_at, merged_at);
+  return Number.isFinite(duration) && duration >= 0 ? +duration.toFixed(2) : null;
+}
 function sideReport(rows) {
+  // An observed failure counts even if other jobs are pending. Older records lack land_runs.
+  const observedLandings = rows.filter((r) => r.land_failures.length > 0 || (r.land_pending === 0 && r.land_runs !== 0));
   return {
     n: rows.length,
     by_plan: Object.fromEntries([...new Set(rows.map((r) => r.plan))].sort().map((p) => [p, rows.filter((r) => r.plan === p).length])),
@@ -305,8 +321,9 @@ function sideReport(rows) {
     five_or_more_reviews: share(rows, (r) => r.reviews_to_pass >= 5),
     m1_from_ready: stats(rows.map((r) => r.m1_from_ready)),
     m1_from_ready_by_group: Object.fromEntries([...new Set(rows.map((r) => r.group))].sort().map((g) => [g, stats(rows.filter((r) => r.group === g).map((r) => r.m1_from_ready))])),
+    ready_to_merge: stats(rows.map(readyToMerge)),
     reverted: share(rows.filter((r) => r.revert_known), (r) => r.reverted_by.length > 0),
-    post_landing_failure: share(rows, (r) => r.land_failures.length > 0),
+    post_landing_failure: share(observedLandings, (r) => r.land_failures.length > 0),
     post_landing_pending: rows.filter((r) => r.land_pending > 0).length,
   };
 }
@@ -351,14 +368,31 @@ function report() {
     }
     const all = shareTest(before, after); const plan = shareTest(inPlan(before), inPlan(after));
     claim.passed_after_one_round = { all, [dominant]: plan, improved: all.improved && plan.improved };
-    // The guardrail: a rise in reverts or post-landing failures counts against the change.
-    for (const k of ['reverted', 'post_landing_failure']) {
-      const a = out.after[k]; const b = out.before[k];
-      claim[k] = { rise: higher(a, b), p_higher_after: fisherGreater(a.hits, a.n, b.hits, b.n), counts_against_change: higher(a, b) };
-    }
     out.claims = claim;
   }
-  out.rows = records.map((r) => ({ n: r.number, plan: r.plan, phase: r.phase, kind: r.kind, merged_at: r.merged_at, side: before.includes(r) ? 'before' : after.includes(r) ? 'after' : 'neither', rounds: r.rounds, findings: r.findings, m1_from_ready: r.m1_from_ready, group: r.group, reverted_by: r.reverted_by.map((x) => x.sha), land_failures: r.land_failures }));
+  if (cf21) {
+    // Report unknown even with no after rows. The display share is rounded, so compare exact rates.
+    const claim = out.claims ??= {};
+    for (const k of ['reverted', 'post_landing_failure']) {
+      const a = out.after[k];
+      const b = out.before[k];
+      const enough = a.n >= 8 && b.n >= 8;
+      const rise = enough ? a.hits * b.n > b.hits * a.n : null;
+      claim[k] = {
+        enough_rows: enough,
+        rise,
+        p_higher_after: enough ? fisherGreater(a.hits, a.n, b.hits, b.n) : null,
+        counts_against_change: rise,
+      };
+    }
+  }
+  out.rows = records.map((r) => ({
+    n: r.number, plan: r.plan, phase: r.phase, kind: r.kind, merged_at: r.merged_at,
+    side: before.includes(r) ? 'before' : after.includes(r) ? 'after' : 'neither',
+    rounds: r.rounds, findings: r.findings, m1_from_ready: r.m1_from_ready,
+    ready_to_merge: readyToMerge(r), group: r.group,
+    reverted_by: r.reverted_by.map((x) => x.sha), land_failures: r.land_failures,
+  }));
   console.log(JSON.stringify(out, null, 1));
 }
 

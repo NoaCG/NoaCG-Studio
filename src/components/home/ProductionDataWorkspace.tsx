@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { saveAs } from 'file-saver';
 import {
   addDatasetColumn,
@@ -24,7 +24,10 @@ import { datasetMatches } from '../../control/cueData';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { apiDestinations, exampleCurl, examplePatch, receivedWords, senderExample } from '../../control/anotherSystem';
-import { readAnotherSystem, setAnotherSystemPaused, type AnotherSystemState } from '../../control/productionDataApi';
+import {
+  readAnotherSystem, readAnotherSystemRestoreChoices, restoreAnotherSystemBranch, setAnotherSystemPaused,
+  type AnotherSystemState, type RestoreBranchChoice,
+} from '../../control/productionDataApi';
 import { copyLink } from './copyLink';
 import { useDeferredEdits } from './useDeferredEdits';
 
@@ -214,7 +217,7 @@ export default function ProductionDataWorkspace({
         resolved={resolved}
         sourceStatus={sourceStatus}
       />
-      <AnotherSystemCard show={show} dataKey={dataKey} publish={publish} />
+      <AnotherSystemCard key={show.id} show={show} dataKey={dataKey} publish={publish} />
       <div className="pd-data-head">
         <h2>Tables</h2>
         <p className="hint">
@@ -277,9 +280,12 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
   const slug = show.hostedSlug ?? null;
   const [keyShown, setKeyShown] = useState(false);
   const [state, setState] = useState<AnotherSystemState | null>(null);
+  const [restoreChoices, setRestoreChoices] = useState<RestoreBranchChoice[]>([]);
+  const stateVersion = useRef(0);
+  const mutating = useRef(false);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: string; ok: boolean; restoredPath?: string } | null>(null);
   const live = Boolean(slug && dataKey);
 
   // The receipt and the Pause are the row's: read every 2 s while the card is open, so a push
@@ -287,9 +293,41 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
   useEffect(() => {
     if (!live) return;
     let gone = false;
-    const read = () => void readAnotherSystem(show.id).then((next) => !gone && setState(next));
-    read();
-    const poll = setInterval(read, 2000);
+    let reading = false;
+    let readingChoicesVersion: number | null = null;
+    const read = async () => {
+      if (reading) return;
+      reading = true;
+      const version = stateVersion.current;
+      try {
+        const next = await readAnotherSystem(show.id);
+        if (gone || version !== stateVersion.current) return;
+        setState(next);
+        if (!next?.paused) {
+          stateVersion.current += 1;
+          setRestoreChoices([]);
+          setNote((current) => current?.restoredPath ? null : current);
+        } else if (readingChoicesVersion !== version) {
+          readingChoicesVersion = version;
+          void readAnotherSystemRestoreChoices(show.id).then((choices) => {
+            if (gone || version !== stateVersion.current) return;
+            setRestoreChoices(choices);
+            setNote((current) => current?.restoredPath
+              && choices.some(({ path }) => JSON.stringify(path) === current.restoredPath) ? null : current);
+          }).catch(() => {
+            // Keep the last choices until the next poll.
+          }).finally(() => {
+            if (readingChoicesVersion === version) readingChoicesVersion = null;
+          });
+        }
+      } catch {
+        // Keep the last readable status until the next poll.
+      } finally {
+        reading = false;
+      }
+    };
+    void read();
+    const poll = setInterval(() => void read(), 2000);
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       gone = true;
@@ -309,11 +347,14 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
   const curl = exampleCurl(address, examplePatch(destinations));
 
   const togglePause = async () => {
-    if (!slug || !state || busy) return;
+    if (!slug || !state || mutating.current) return;
+    mutating.current = true;
     setBusy(true);
     try {
       const answer = await setAnotherSystemPaused(slug, !state.paused);
-      setState({ ...state, paused: answer.paused });
+      stateVersion.current += 1;
+      setRestoreChoices([]);
+      setState((current) => ({ ...(current ?? state), paused: answer.paused }));
       setNote(
         answer.paused
           ? { text: 'Paused. What it sends is held; your presses still air.', ok: true }
@@ -322,6 +363,26 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
     } catch (error) {
       setNote({ text: `${state.paused ? 'Resume' : 'Pause'} failed: ${error instanceof Error ? error.message : String(error)}`, ok: false });
     } finally {
+      mutating.current = false;
+      setBusy(false);
+    }
+  };
+
+  const restore = async (choice: RestoreBranchChoice, name: string) => {
+    if (!live || !state?.paused || mutating.current) return;
+    mutating.current = true;
+    setBusy(true);
+    try {
+      const restored = await restoreAnotherSystemBranch(show.id, choice);
+      stateVersion.current += 1;
+      setRestoreChoices((choices) => choices.filter((item) => item.token !== choice.token));
+      setNote(restored
+        ? { text: `Restored ${name} for Resume.`, ok: true, restoredPath: JSON.stringify(choice.path) }
+        : { text: `${name} changed and couldn’t be restored.`, ok: false });
+    } catch (error) {
+      setNote({ text: `${name} couldn’t be restored. ${error instanceof Error ? error.message : String(error)}`, ok: false });
+    } finally {
+      mutating.current = false;
       setBusy(false);
     }
   };
@@ -349,6 +410,21 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
         <p className={`${note.ok ? 'status-ok' : 'status-bad'} pd-data-note`} data-testid="data-api-note">
           {note.text}
         </p>
+      )}
+      {live && state?.paused && restoreChoices.length > 0 && (
+        <ul className="hint" aria-label="Branches deleted by the feed">
+          {restoreChoices.map((choice) => {
+            const name = choice.path.map((part) => /^[\w-]+$/.test(part) ? part : JSON.stringify(part)).join('.');
+            return (
+              <li key={choice.token} className="pd-datakey-row">
+                <code>{name}</code>
+                <button type="button" disabled={busy} aria-label={`Restore ${name}`} onClick={() => void restore(choice, name)}>
+                  Restore
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
       {!slug && (
         <div className="pd-datakey" data-testid="data-api-local">

@@ -87,8 +87,13 @@ are seen. No log, signed URL or credential is read or stored.
 - **M1 from ready**, cf03's definition unchanged (phase-cf03.md section 2): from the PR's last
   `ready_for_review` event, or its creation, to the first successful `CI gate` job of the final
   head's ci.yml PR or dispatch runs, any attempt. Each row also gets cf03's group (section 4.1).
+  Ready-to-merge is reported separately for the same rows, using the same start and the merge
+  timestamp. It includes review and queue time after the gate turns green.
 - **Post-landing failure:** a run on the merge commit from the push to main or its deployment whose
   latest attempt failed, timed out or did not start, or that was run again.
+  A known failure counts even while another run is pending. A clean observation needs at least one
+  run and all its runs completed. Earlier records that lack a run count use the pending count to
+  determine whether a clean observation is available.
 - **Revert:** a commit on main within 7 days after the row's merge whose subject starts with
   "Revert" and that names the PR or its merge SHA, or removes lines the PR added to a file both
   changed. A row merged less than 7 days before the read has no revert result yet and is left out
@@ -111,8 +116,9 @@ are seen. No log, signed URL or credential is read or stored.
   - Rounds per PR have a spread of 0 (most rows have none), so cf03's test cannot size them. The
     share passing after one round is compared with cf03's share test instead: one-sided Fisher
     exact, p below 0.05, at least 8 rows a side.
-  - Reverts and post-landing failures: any higher rate on the after side, compared on the exact
-    counts, is reported as counting against the change, with its Fisher p, never as a saving.
+  - Reverts and post-landing failures: with at least eight observations per side, any higher rate
+    on the after side counts against the change, using the exact counts and reporting its Fisher
+    p. With fewer observations on either side, the verdict and p are unknown.
 
 ## 4. The before side
 

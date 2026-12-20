@@ -590,6 +590,8 @@ function settled(sb: Backend, id: string, a: NonNullable<StoreAnswer>, map: Unit
 
 // ── The controller ──────────────────────────────────────────────────────────────────────────────
 
+type TeamNote = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+
 /** What the team surfaces render from: the teams, their members, each production's head, and the
  *  per-production save state. */
 export interface TeamState {
@@ -604,7 +606,7 @@ export interface TeamState {
   /** A production with a local edit on its way up, or one whose last save failed. */
   saving: Record<string, 'pending' | 'failed'>;
   /** One line per production that a teammate's save changed under this operator. */
-  notes: Record<string, string>;
+  notes: Record<string, TeamNote>;
 }
 
 const EMPTY: TeamState = { loaded: false, loadError: null, teams: [], members: [], heads: {}, saving: {}, notes: {} };
@@ -780,6 +782,16 @@ export function teamMemberName(teamId: string, userId: string | null, members: T
   return member?.displayName ?? 'a former member';
 }
 
+/** Use the live page's username read. A join name must not show while that read is pending or unavailable. */
+export function teamNoteText(note: TeamNote | undefined, namedMembers: TeamMember[] = []): string | undefined {
+  if (note === undefined || typeof note === 'string') return note;
+  const member = namedMembers.find((m) => m.teamId === note.teamId && m.userId === note.updatedBy);
+  const author = note.updatedBy && note.updatedBy === running?.userId
+    ? 'Your other window'
+    : member?.username ?? 'A teammate';
+  return `${author} saved a newer version at ${note.at}. ${note.detail}`;
+}
+
 /**
  * Start the controller for this account. Idempotent for the same account; a different account
  * stops the old one first so nothing of theirs is shown or saved under the new session.
@@ -924,7 +936,7 @@ export function teamEditOwed(id: string): boolean {
 export async function flushTeamProduction(id: string): Promise<string | null> {
   const owner = running;
   if (!owner || !canAuthorAccount() || owner.userId !== libraryInUse()) return 'Sign in to refresh this team production. Pending work is preserved.';
-  if (!dirty.has(id) && !inflight.has(id)) return state.saving[id] === 'failed' ? state.notes[id] ?? 'The save failed.' : null;
+  if (!dirty.has(id) && !inflight.has(id)) return state.saving[id] === 'failed' ? teamNoteText(state.notes[id]) ?? 'The save failed.' : null;
   const timer = timers.get(id);
   if (timer) { clearTimeout(timer); timers.delete(id); }
   await pushSave(id);
@@ -939,7 +951,7 @@ export async function flushTeamProduction(id: string): Promise<string | null> {
     });
   }
   if (running !== owner) return 'The account changed while saving. Pending work is preserved.';
-  return state.saving[id] ? state.notes[id] ?? 'Saving is not yet confirmed. Pending work is preserved.' : null;
+  return state.saving[id] ? teamNoteText(state.notes[id]) ?? 'Saving is not yet confirmed. Pending work is preserved.' : null;
 }
 
 async function refreshOnce(): Promise<void> {
@@ -1258,15 +1270,15 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   const guarded = guardMergedCueDrafts(next, theirs, [...continuing, ...latestDrafts, ...applied]);
   if (guarded.length) lost = [...new Set([...lost, ...guarded])];
   if (lost.length > 0 || gathered) {
-    const who = teamMemberName(head.teamId, head.updatedBy);
     const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
     // A restored edit was left unsent, usually by a closed window, and meets a version saved since.
-    const said = [
-      restored ? `An unsaved edit met a newer version saved at ${at}.` : `${who === 'you' ? 'Your other window' : who} saved a newer version at ${at}.`,
+    const detail = [
       ...(lost.length > 0 ? [restored ? `Its change to ${lost.join(' and ')} was replaced by the newer one.` : `Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
       ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
-    ];
-    setState({ notes: { ...state.notes, [id]: said.join(' ') } });
+    ].join(' ');
+    const note = restored ? `An unsaved edit met a newer version saved at ${at}. ${detail}`
+      : { teamId: head.teamId, updatedBy: head.updatedBy, at, detail };
+    setState({ notes: { ...state.notes, [id]: note } });
   }
   // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
   next = separateMergedScenes(next, theirs);
