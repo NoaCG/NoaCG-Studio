@@ -208,7 +208,7 @@ function gate(results = {}) {
   const run = spawnSync(bash, ['--noprofile', '--norc', '-s'], {
     input: gateScript, encoding: 'utf8', timeout: 10_000, windowsHide: true,
     env: { ...process.env, BUILD_RESULT: 'success', PLAN_RESULT: 'success', FACTORY_RESULT: 'success',
-      CATALOG_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped', E2E_RESULT: 'success', RETRY_RESULT: 'skipped',
+      CATALOG_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', TOOLKIT_FLAG: 'false', TOOLKIT_RESULT: 'skipped', SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped', E2E_RESULT: 'success', RETRY_RESULT: 'skipped',
       EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped', ...results },
   });
   assert.ifError(run.error);
@@ -249,4 +249,22 @@ test('the guided mod holds the gate when it ran red, and only a plan that skippe
   }
   const gateNeeds = workflow.match(/\n {2}gate:\n[\s\S]*?\n {4}needs: \[([^\]]*)\]/)?.[1].split(',').map((job) => job.trim());
   assert.ok(gateNeeds?.includes('guided-mod'), 'CI gate needs the guided-mod job');
+});
+
+test('the toolkit verdict must agree with the plan and an E2E retry cannot override it', () => {
+  for (const [flag, result] of [['true', 'success'], ['false', 'skipped']]) {
+    const run = gate({ TOOLKIT_FLAG: flag, TOOLKIT_RESULT: result });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  }
+  for (const [flag, result] of [
+    ['true', 'failure'], ['true', 'cancelled'], ['true', 'skipped'], ['true', ''],
+    ['false', 'failure'], ['false', 'success'], ['', 'skipped'],
+  ]) {
+    const run = gate({ TOOLKIT_FLAG: flag, TOOLKIT_RESULT: result, E2E_RESULT: 'cancelled', RETRY_RESULT: 'success' });
+    assert.notEqual(run.status, 0, `${flag}:${result}`);
+    assert.match(run.stdout, /Toolkit distribution/, `${flag}:${result}`);
+  }
+  const gateNeeds = workflow.match(/\n {2}gate:\n[\s\S]*?\n {4}needs: \[([^\]]*)\]/)?.[1].split(',').map((job) => job.trim());
+  assert.ok(gateNeeds?.includes('toolkit-distribution'), 'CI gate needs the toolkit job');
+  assert.match(workflow, /\n {2}toolkit-distribution:\n {4}needs: plan\n {4}if: \$\{\{ needs\.plan\.outputs\.toolkit == 'true' \}\}\n {4}uses: \.\/\.github\/workflows\/toolkit-distribution\.yml\n/);
 });

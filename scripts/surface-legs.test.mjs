@@ -200,7 +200,7 @@ test('ci.yml: the legs job runs on the flag, reads no hosted secret and takes it
 
 test('ci.yml: the gate needs the legs when the plan asked for them, and only a skip when it did not', () => {
   const gate = step('Require every gate');
-  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '', EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped' };
+  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', TOOLKIT_FLAG: 'false', TOOLKIT_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '', EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped' };
   const run = (env) => bash(gate, { ...green, ...env }).code;
   assert.equal(run({ SURFACE_FLAG: 'true', SURFACE_RESULT: 'success' }), 0);
   assert.equal(run({ SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped' }), 0);
