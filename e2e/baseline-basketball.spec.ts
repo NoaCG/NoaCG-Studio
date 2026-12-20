@@ -94,6 +94,45 @@ test('a fresh visitor can find, save and run all of Baseline Basketball', async 
   await expect(stage).toHaveAttribute('data-plays', '2');
 });
 
+test('similar team names stay readable without moving the scoring buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const card = await openPicker(page);
+  await card.click();
+  await page.getByTestId('create-basketball-go').click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Game clock' }).click();
+  await page.getByTestId('verb-take').click();
+  const home = page.getByTestId('cue-action-home2');
+  const away = page.getByTestId('cue-action-away2');
+  await expect(home).toBeEnabled();
+  const positions = () => Promise.all([home, away].map(button => button.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const panel = el.closest('[data-testid="cue-actions"]')!.getBoundingClientRect();
+    return [r.left - panel.left, r.top - panel.top, r.width, r.height];
+  })));
+  const before = await positions();
+  const names = ['Northview Community Basketball Blue', 'Northview Community Basketball Gold'];
+  await page.getByTestId('cue-field-f0').fill(names[0]);
+  await page.getByTestId('cue-field-f2').fill(names[1]);
+  await page.getByTestId('verb-update').click();
+  await expect(home).toHaveAccessibleName(/\+2 Northview Community Basketball Blue/);
+  await expect(away).toHaveAccessibleName(/\+2 Northview Community Basketball Gold/);
+  const scores = page.getByTestId('cue-actions').first();
+  for (const width of [1280, 900, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    await scores.scrollIntoViewIfNeeded();
+    for (const name of names) {
+      const label = scores.getByText(name, { exact: true });
+      await expect(label).toBeVisible();
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    }
+    if (width === 1280) expect(await positions()).toEqual(before);
+  }
+  await away.click();
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Baseline Scorebug"]');
+  await expect(program.locator('#f3')).toHaveText('2');
+  await expect(program.locator('#f1')).toHaveText('0');
+});
+
 test('back keeps the kit selection and a failed download can be retried', async ({ page }) => {
   const card = await openPicker(page);
   await page.locator('[data-kit="sports"]').click();
