@@ -82,6 +82,29 @@ test(
     await p.reload();
     await click('Open Roster');
     await expect(p.frameLocator('iframe').locator('#f0')).toHaveText('Lumi Järvi');
+    // A fade resets inline props. Assert final logo placement after entrance
+    // and after a replay, with an image larger than the strap itself.
+    await click('Adjust');
+    await p.getByRole('combobox', { name: 'Motion', exact: true }).selectOption('Essential');
+    await click('Review changes');
+    await click('Keep in draft');
+    await click('Add');
+    const chooser = p.waitForEvent('filechooser');
+    await click('Upload files');
+    await (await chooser).setFiles('public/noacg-mark-512.png');
+    await click('Use as logo');
+    await click('Keep in draft');
+    const mark = p.frameLocator('iframe').locator('#creator-mark');
+    await expect(mark).toHaveJSProperty('naturalWidth', 512);
+    await click('Out');
+    await click('In');
+    await expect(p.frameLocator('iframe').locator('.lower-third')).toHaveCSS('opacity', '1');
+    expect(
+      await mark.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height >= 80 && r.height < 110 && r.bottom < el.parentElement.getBoundingClientRect().top;
+      }),
+    ).toBe(true);
     await click('Controls');
     await expect(p.frameLocator('.nc-monitor:first-child iframe').locator('.lower-third')).toHaveCSS(
       'opacity',

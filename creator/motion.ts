@@ -9,7 +9,9 @@ import { writeOutData } from '../src/templates/shared/animRuntime';
 export type MotionMode = 'Static' | 'Essential' | 'Alive' | 'Cinematic';
 
 const glint = '.noacg-creator-glint';
-const rail = '<span aria-hidden="true" style="position:absolute;bottom:0;left:0;width:100%;height:3px;overflow:hidden;pointer-events:none"><span class="noacg-creator-glint" style="display:block;width:34%;height:100%;background:linear-gradient(90deg,transparent,var(--accent,#fff),#fff,transparent)"></span></span>';
+const rail = '<span class="noacg-creator-rail" aria-hidden="true"><span class="noacg-creator-glint"></span></span>';
+// The Studio runtime can clear every inline style on entry and replay.
+const railCss = '\n.noacg-creator-rail{position:absolute;bottom:0;left:0;width:100%;height:3px;overflow:hidden;pointer-events:none}\n.noacg-creator-glint{display:block;width:34%;height:100%;background:linear-gradient(90deg,transparent,var(--accent,#fff),#fff,transparent)}\n';
 const still = '\n/* Creator: reduce timer decoration */\n.game-timer .game-timer-badge,.game-timer .game-timer-dot{animation:none!important}\n';
 
 function ambient(data: AnimData, css: string) {
@@ -60,6 +62,7 @@ export function setMotion(template: SpxTemplate, mode: MotionMode): SpxTemplate 
   let { html, css } = template;
   if (html.includes(rail)) {
     html = html.replace(rail, '');
+    css = css.replace(railCss, '');
     for (const step of data.steps) {
       delete step.layers[glint];
       if (step.loops) {
@@ -85,6 +88,7 @@ export function setMotion(template: SpxTemplate, mode: MotionMode): SpxTemplate 
       data = updated;
     }
     if (!ambient(data, css)) html = addLight(html, data);
+    if (html.includes(rail)) css += railCss;
   } else {
     throw Error('Unsupported motion mode.');
   }

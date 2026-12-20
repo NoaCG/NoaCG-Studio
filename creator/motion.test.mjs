@@ -83,7 +83,7 @@ test('Motion survives Studio validation, Next, interruption, replay and clock ca
     const light = document.querySelector('.noacg-creator-glint');
     const rect = light.getBoundingClientRect();
     const rail = light.parentElement.getBoundingClientRect();
-    return rect.left > rail.left && rect.right < rail.right && getComputedStyle(light).opacity === '1';
+    return rect.height >= 2 && rect.width > 0 && rect.left > rail.left && rect.right < rail.right && getComputedStyle(light).opacity === '1';
   }, null, { timeout: 12000 });
   await waitForLight();
   await steps.waitForFunction(() => {

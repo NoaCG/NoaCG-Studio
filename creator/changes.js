@@ -172,6 +172,9 @@ function placeLogo(g, c, exact) {
   let mark = t.assets.find((a) => a.path === previous?.getAttribute('src'));
   t.assets = t.assets.filter((a) => !/^images\/creator-logo\.(png|webp|jpg)$/.test(a.path));
   previous?.remove();
+  // Studio clears inline styles before replay. Keep the mark's geometry in
+  // its own rule so it works after a cut, fade, wipe or retake.
+  t.css = t.css.replace(/\n#creator-mark\[data-placement\]\{[^{}]*\}/g, '');
   if (c.logoPlacement === 'remove') {
     delete g.logoPlacement;
   } else {
@@ -190,9 +193,11 @@ function placeLogo(g, c, exact) {
     img.id = 'creator-mark';
     img.alt = '';
     img.src = mark.path;
-    img.style.cssText =
-      'position:absolute;width:18vh;height:9vh;object-fit:contain;pointer-events:none;' +
-      locations[placement];
+    img.dataset.placement = placement;
+    t.css +=
+      '\n#creator-mark[data-placement]{position:absolute;width:18vh;height:9vh;object-fit:contain;pointer-events:none;' +
+      locations[placement] +
+      '}';
     el.append(img);
     g.logoPlacement = placement;
     t.assets.push(mark);
