@@ -11,6 +11,7 @@
 // dimmed rather than smaller: it has to be legible enough to read ahead from.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { motionSpeedJs } from '../shared/base';
 import { defineCardVariant, cardLineMasks } from './shared';
 
 export const card51: TemplateVariant = defineCardVariant(
@@ -35,8 +36,8 @@ export const card51: TemplateVariant = defineCardVariant(
     name: 'Lyric Line',
     description:
       'A frosted two-line song card anchored low in frame: the current line bright and large, ' +
-      'the next line dimmed but fully legible so singers can read ahead. Advance it by ' +
-      'updating the two fields — one take per pair of lines.',
+      'the next line dimmed but fully legible so singers can read ahead. Update the lines ' +
+      'on air to advance the verse.',
     uicolor: '2',
   },
   (o) => ({
@@ -54,6 +55,10 @@ ${cardLineMasks(o)}
   -webkit-backdrop-filter: var(--panel-blur);  /* Safari spelling of the same effect */
   border-radius: var(--panel-radius);  /* the family's panel radius */
   box-shadow: var(--panel-keyline), var(--panel-shadow);  /* the family's keyline and lift */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .info-card-box { --lyric-change: cut; }  /* replace the words immediately */
 }
 
 /* THE LINE BEING SUNG. Bright, large, and set in a real singing size — this has to be
@@ -93,6 +98,34 @@ ${cardLineMasks(o)}
   color: var(--label-color);       /* the family's label color */
 }`,
     hasAccent: false,
+    // Let the usual field writer and stage fit finish before the changed lines settle in.
+    runtimeExtraJs: `${motionSpeedJs}
+
+(function () {
+  var write = update;
+  update = function (data) {
+    var lines = document.querySelectorAll('.info-card-mask > span');
+    var before = Array.prototype.map.call(lines, function (line) { return line.textContent; });
+    write(data);
+    var group = noacgMachine.groups[0];
+    if (noacgCurrent[group.id] === group.initial || (noacgLiveTimeline && noacgLiveTimeline.progress() < 1)) return;
+    var box = document.querySelector('.info-card-box');
+    if (!box || getComputedStyle(box).getPropertyValue('--lyric-change').trim() === 'cut') return;
+    for (var i = 0; i < lines.length; i++) {
+      if (before[i] === lines[i].textContent || !lines[i].textContent) continue;
+      settleLine(lines[i].parentNode);
+    }
+  };
+
+  // Only soften the new words. Never overlap verses or replay the panel entrance.
+  function settleLine(mask) {
+    gsap.killTweensOf(mask, 'opacity');
+    gsap.fromTo(mask, { opacity: 0.65 }, {
+      opacity: 1, duration: 0.24 / motionSpeed(), ease: 'sine.out', clearProps: 'opacity',
+      onInterrupt: function () { mask.style.removeProperty('opacity'); }
+    });
+  }
+}());`,
     // The stage: the width this design holds a full-length value at, so the panel
     // stops re-sizing itself between one piece of content and the next.
     stageWidth: 960,

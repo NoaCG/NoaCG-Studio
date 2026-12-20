@@ -505,21 +505,16 @@ export const sponsorRotatorType: GraphicType = {
         {
           id: 'advance',
           name: 'Next sponsor',
-          // The beat: the stage fades out, the next partner takes its place, the stage returns.
+          // Blend the logos on this same beat. The selected partner changes at its midpoint.
           timeline: {
             name: 'Advance',
             duration: SPONSOR_BEAT,
             ease: 'in',
-            calls: [{ time: SPONSOR_BEAT / 2, call: 'sponsorShowNext' }],
-            layers: {
-              stage: {
-                opacity: [
-                  { time: 0, value: 1 },
-                  { time: SPONSOR_BEAT / 2, value: 0 },
-                  { time: SPONSOR_BEAT, value: 1 },
-                ],
-              },
-            },
+            calls: [
+              { time: 0, call: 'sponsorBlend' },
+              { time: SPONSOR_BEAT / 2, call: 'sponsorShowNext' },
+            ],
+            layers: {},
           },
           edges: [
             // On air, hold the first partner, then start cycling — no operator input at all.
