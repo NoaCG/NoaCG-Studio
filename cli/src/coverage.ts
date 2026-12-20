@@ -5,7 +5,8 @@
 //
 //   values   the sample values; text at the brief's long value or 1.7x its sample (a ticker
 //            label stays at its configured value unless the brief replaces it); every
-//            field but the first text empty, numbers included; on a two-sided board the long values on one side
+//            field but the first text empty, or the sole headline or story cleared when
+//            that would repeat the sample; on a two-sided board the long values on one side
 //            at a time; a list (a `lines` field) at the most items a brief allows, a decimal
 //            leader first; the middle logo alone in a three-slot sponsor strip
 //   grounds  the video plate and a light plate (and a busy plate when the brief's background is
@@ -283,7 +284,9 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   // The ticker contract (src/templates/tickers/shared.ts) assigns f0 to the
   // story list and f1 to its category. Titles and sample text are editable.
-  const ticker = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea' && byKey.get('f1')?.ftype === 'textfield';
+  const stories = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea';
+  const ticker = stories && byKey.get('f1')?.ftype === 'textfield';
+  const fixedTicker = stories && byKey.get('f1')?.ftype === 'hidden' && /\bticker-(?:label|masthead)\b/.test(input.html);
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
   // A sponsor rotation has the same fields but a stage instead of a row.
@@ -337,6 +340,10 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const empty = { ...sample };
   const first = ticker ? 'f0' : textKeys[0];
   for (const key of [...textKeys, ...numberKeys, ...imageKeys]) if (key !== first) empty[key] = '';
+  // With only a headline or story and fixed wording, the empty shot would repeat the sample.
+  if ((input.type === 'blank' || stories) && textKeys.length === 1 && dataKeys.every((k) => empty[k] === sample[k])) {
+    empty[first] = '';
+  }
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
   // Rosters and timing towers also use results-board, but have no standings columns.
   const standings = input.type === 'results-board' && byKey.get('f2')?.ftype === 'textarea' &&
@@ -383,7 +390,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
 
   const settled = (values: string) => ({
     values, offsets: [SETTLED_MS],
-    ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
+    // A fixed category can leave with the last story. An editable category still gets its own clear test.
+    ...(ticker || (fixedTicker && valueSets[values].f0?.trim()) ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
     ...(sponsorStrip ? { sponsorStrip: sponsors } : {}),
     ...(standings && (values === 'empty' || values.startsWith('standings-')) ? { standings: true as const }
       : standings && ['sample', 'editorial', 'long'].includes(values) ? { standings: 'headings' as const } : {}),

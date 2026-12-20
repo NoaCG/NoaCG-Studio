@@ -137,6 +137,26 @@ test('standings test the submitted controls, distinct supported live labels and 
   assert.match(standingsProblem(defaults, { columns: ['GD GD', 'Points'] }, true), /headings/);
 });
 
+test('a sole headline or story gets a real blank without clearing the show setting', () => {
+  for (const type of ['blank', 'ticker']) {
+    const fields = [
+      { field: 'f0', ftype: type === 'ticker' ? 'textarea' : 'textfield', title: 'Story', value: 'Harbour opens' },
+      { field: 'f1', ftype: 'hidden', title: 'Category', value: 'Local' },
+    ];
+    const input = { type, fields, defaults: defaultsOf(fields), buttons: [], stepCount: 2, html: '<span class="ticker-label"></span>' };
+    const { valueSets, renders } = coveragePlan(input);
+    assert.deepEqual(valueSets.empty, { f0: '', f1: 'Local' });
+    assert.equal(valueSets.sample.f0, 'Harbour opens');
+    assert.equal(valueSets.long.f1, 'Local');
+    assert.equal(renders.find(r => r.name === 'long-video').tickerLabel, type === 'ticker' ? 'Local' : undefined);
+    assert.equal(renders.find(r => r.name === 'empty-end').tickerLabel, undefined);
+    const custom = coveragePlan({ ...input, html: '<canvas></canvas>' });
+    assert.ok(custom.renders.every(r => r.tickerLabel === undefined));
+    const photo = [...fields, { field: 'f2', ftype: 'filelist', title: 'Photo', value: 'photo.jpg' }];
+    assert.equal(coveragePlan({ ...input, fields: photo, defaults: defaultsOf(photo) }).valueSets.empty.f0, 'Harbour opens');
+  }
+});
+
 test('a sole list field gets an empty input alongside the populated sample', () => {
   const fields = [{ field: 'f0', ftype: 'textarea', title: 'Teams', value: 'Town | 3\nCity | 2' }];
   const { valueSets } = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
