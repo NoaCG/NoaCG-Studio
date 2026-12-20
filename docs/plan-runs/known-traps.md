@@ -69,15 +69,28 @@ and the exact base and head SHAs. It picks its own probes.
 - **Every row that is not Ordinary** keeps one fresh full `/so` on the final head, A or A+; a Risky
   row also has its Rules-first `/so`. A small change after that `/so` met the grade needs only a
   Delta re-review of that change, not a new full `/so`. The receipt names the row's class, and
-  before stamping a row with no `/so` the coordinator checks its diff touches no Risky path.
+  before stamping a row with no `/so` the coordinator confirms that the diff leaves state rules
+  intact and stays outside Risky paths. When the class is in doubt, keep the full review.
 
 | Scenario | When | What to do |
 | --- | --- | --- |
-| Ordinary | copy, docs, contained logic or tooling that sets or changes no state rule, outside every Risky path | `/check` and the Codex review only; no `/so`. |
+| Ordinary | copy, docs, contained logic or tooling that sets or changes no state rule, outside every Risky path. Use this class only when the classification is clear. | `/check` and the Codex review only; no `/so`. |
 | Delta re-review | a finished full `/so` met the grade on an earlier head of this PR, that head is an ancestor of the new one, and every commit since is a small change: it answers confirmed findings (any reviewer) on this PR, touches only the phase's notes or evidence, adds a reviewed exception entry to `scripts/growth-ceilings.json`, or is another small fix inside the files the full `/so` assessed that sets or changes no state rule | A fresh read-only `/so` on `git diff <assessed head>..<new head>` alone, given the earlier verdict, its head and the findings or reason the delta answers. It confirms each answer, the entry matches its recorded review, the notes match the evidence and any other fix does what its commit says, with the same A or A+ bar. A full `/so` instead when an answer touches files outside the findings' area, another small fix touches files outside the assessed diff, the delta touches a Risky path the assessed diff did not, includes a merge from main or a rebase, or the reviewer sees effects beyond the delta. `/check`, CI and the Codex request for the new head stay as they are. |
 | Risky | the change sets or changes state rules: ownership; attempted, accepted and observed operations; unknown outcomes; other tabs or writers; revision-to-content identity; retries; reload and recovery. Always Risky, never Ordinary: `.github/workflows` and CI or landing scripts, migrations and `supabase/`, auth and account code, and any path an owner rule marks sensitive | Before coding, write those rules as observable lines in the phase notes and push them; the PR description repeats them under **Rules**. A fresh read-only `/so` challenges the Rules before any code. When the transitions are the feature, test them against a small reference model or oracle derived from the Rules, never one that repeats the production algorithm. A finding that exposes a product decision the spec never made goes to the coordinator before any patch. Later, list rules found after coding apart from those stated before. A fresh `/so` on the final diff, A or A+, as before. |
 | Repeated family | two successive confirmed rounds (any reviewer) find variants of one missing rule, or a PR reaches the round cap | Stop patching. A fresh reassessment of the rule model or approach, given the Rules (if any) and the findings, comes first: a read-only `/so`, or plan-run's diagnose agent when the rounds are failed checks. Correct the model, then repair if an attempt remains. A warning, not an extra attempt: later findings still count. |
 | Stalled | a request still outstanding 30 minutes after it was made (plan-run's idle threshold), or a reviewer session idle that long | Never clean, and no second request on that head. Report the gate pending in your receipt with its request time and head, and stop as for any pending gate. The coordinator treats it as a review-service wait that spends no attempt: it says on the PR that the request is stalled, which ends it as the outstanding one, then makes one new request or starts a fresh reviewer. No stamp until a real result. |
+
+For the CI and landing path check, these globs are always Risky:
+
+- Workflows and actions: `.github/workflows/**`, `.github/actions/**`.
+- CI scripts: `scripts/ci-*.mjs`, `scripts/gates*.mjs`, `scripts/e2e-*.mjs`,
+  `scripts/configured-*.mjs`, `scripts/surface-legs*.mjs`, `scripts/check-e2e-protection*.mjs`.
+- Landing scripts: `scripts/jobs*.mjs`, `scripts/queue-pr*.mjs`, `scripts/cloud-queue*.mjs`,
+  `scripts/merge-order*.mjs`, `scripts/check-stamp*.mjs`, `scripts/reviewed-status*.mjs`,
+  `scripts/land-*.mjs`, `scripts/landing-*.mjs`, `scripts/candidate-dispatch*.mjs`,
+  `scripts/pr-description*.mjs`, `scripts/db-push*.mjs`.
+
+Other CI and landing scripts and changes to a state rule are still Risky wherever they live.
 
 ## The configured suite
 
