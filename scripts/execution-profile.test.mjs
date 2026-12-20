@@ -11,7 +11,7 @@ function fixture(v2 = true) {
   if (v2) {
     files.set('/proc/self/cgroup', '0::/team/job');
     files.set('/proc/self/mountinfo', '1 0 0:1 / /cg rw - cgroup2 cgroup rw');
-    for (const dir of ['/cg', '/cg/team', '/cg/team/job']) {
+    for (const dir of ['/cg/team', '/cg/team/job']) {
       files.set(`${dir}/cpu.max`, 'max 100000'); files.set(`${dir}/memory.max`, 'max'); files.set(`${dir}/memory.current`, '0');
     }
     files.set('/cg/team/cpu.max', '200000 100000');
@@ -27,7 +27,9 @@ function fixture(v2 = true) {
     files.set('/cpu/team/cpu.cfs_quota_us', '150000');
     files.set('/mem/team/memory.limit_in_bytes', String(3 * GiB)); files.set('/mem/team/memory.usage_in_bytes', String(GiB));
   }
-  return { files, read: (file) => files.get(file) ?? null, affinity: 8, hostMemoryBytes: 64 * GiB, hostFreeBytes: 32 * GiB };
+  return { files, read: (file) => files.get(file) ?? null,
+    readLink: (file) => file === '/proc/self/ns/cgroup' ? 'cgroup:[4026531835]' : null,
+    affinity: 8, hostMemoryBytes: 64 * GiB, hostFreeBytes: 32 * GiB };
 }
 const known = (cpus = 4, free = 12 * GiB) => ({ effectiveCpus: cpus, memoryLimitBytes: 16 * GiB, availableMemoryBytes: free, limitsObserved: true });
 const unread = (cpus = 4, free = 12 * GiB) => ({ ...known(cpus, free), limitsObserved: false });
@@ -38,6 +40,36 @@ test('v2 uses tighter CPU and memory ancestors and ancestor headroom', () => {
   const r = readResources(fixture());
   assert.equal(r.limitsObserved, true); assert.equal(r.effectiveCpus, 2);
   assert.equal(r.memoryLimitBytes, 4 * GiB); assert.equal(r.availableMemoryBytes, 2 * GiB);
+});
+test('v2 with a private or unreadable namespace cannot rule out hidden ancestors', () => {
+  for (const namespace of ['cgroup:[4026532214]', null]) {
+    const f = fixture();
+    f.files.set('/proc/self/cgroup', '0::/');
+    f.files.set('/cg/cpu.max', '200000 100000');
+    f.files.set('/cg/memory.max', String(4 * GiB));
+    f.files.set('/cg/memory.current', String(2 * GiB));
+    const r = readResources({ ...f, readLink: () => namespace });
+    assert.equal(r.limitsObserved, false, String(namespace));
+    assert.match(r.reasons.join(), /hidden ancestors/);
+    assert.deepEqual([r.effectiveCpus, r.memoryLimitBytes, r.availableMemoryBytes], [2, 4 * GiB, 2 * GiB]);
+  }
+});
+test('v2 initial namespace does not require controller files at the hierarchy root', () => {
+  const f = fixture();
+  const child = readResources(f);
+  assert.equal(child.limitsObserved, true);
+  assert.deepEqual([child.effectiveCpus, child.memoryLimitBytes, child.availableMemoryBytes], [2, 4 * GiB, 2 * GiB]);
+  f.files.set('/proc/self/cgroup', '0::/');
+  const root = readResources(f);
+  assert.equal(root.limitsObserved, true);
+  assert.deepEqual([root.effectiveCpus, root.memoryLimitBytes, root.availableMemoryBytes], [8, 64 * GiB, 32 * GiB]);
+  // Keep the existing safety floor if an executor exposes explicit files even at its root.
+  f.files.set('/cg/cpu.max', '200000 100000');
+  f.files.set('/cg/memory.max', String(4 * GiB));
+  f.files.set('/cg/memory.current', String(2 * GiB));
+  const limitedRoot = readResources(f);
+  assert.equal(limitedRoot.limitsObserved, true);
+  assert.deepEqual([limitedRoot.effectiveCpus, limitedRoot.memoryLimitBytes, limitedRoot.availableMemoryBytes], [2, 4 * GiB, 2 * GiB]);
 });
 test('v1 independent controller mounts, unlimited sentinels and fractional ancestor quota', () => {
   const r = readResources(fixture(false));
@@ -71,7 +103,8 @@ test('v1 hybrid ignores a cgroup2 mount that does not carry the controller (#136
     [`${cg}/memory${id}/memory.limit_in_bytes`, '9223372036854771712'], [`${cg}/memory${id}/memory.usage_in_bytes`, String(670 * MiB)],
     [`${cg}/memory${leaf}/memory.limit_in_bytes`, '14343688192'], [`${cg}/memory${leaf}/memory.usage_in_bytes`, String(45 * MiB)],
   ]);
-  const env = { read: (file) => files.get(file) ?? null, affinity: 4, hostMemoryBytes: 16 * GiB, hostFreeBytes: 15 * GiB };
+  const env = { read: (file) => files.get(file) ?? null, readLink: () => 'cgroup:[4026532214]',
+    affinity: 4, hostMemoryBytes: 16 * GiB, hostFreeBytes: 15 * GiB };
   const r = readResources(env);
   assert.equal(r.limitsObserved, true); assert.equal(r.effectiveCpus, 4);
   assert.equal(r.memoryLimitBytes, 14343688192); assert.equal(r.availableMemoryBytes, 14343688192 - 45 * MiB);
@@ -93,7 +126,7 @@ test('a failed reading falls back to the machine totals, never to one worker', (
   // Each failure loses only what it could not read; every other reading still lowers the totals.
   for (const [file, raw, cpus, memory, available] of [
     ['/cg/team/cpu.max', null, 4, 4 * GiB, 2 * GiB],
-    ['/cg/memory.current', null, 2, 4 * GiB, 2 * GiB],
+    ['/cg/team/job/memory.current', null, 2, 4 * GiB, 2 * GiB],
     ['/cg/team/memory.max', 'garbage', 2, 16 * GiB, 16 * GiB],
     // A limit whose usage file is missing still caps memory and headroom at the limit.
     ['/cg/team/memory.current', null, 2, 4 * GiB, 4 * GiB],
