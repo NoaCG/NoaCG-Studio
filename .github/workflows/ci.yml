@@ -279,6 +279,7 @@ jobs:
       quarantined: ${{ steps.plan.outputs.quarantined }}
       # Whether the `guided-mod` job below runs: 'true' or 'false'.
       guidedMod: ${{ steps.guided.outputs.run }}
+      toolkit: ${{ steps.toolkit.outputs.run }}
       # The capacity line's verdict on this change, estimated before the shards run: 'ok', 'warn'
       # or 'refuse' (scripts/e2e-capacity.mjs; docs/work-specs/e2e-suite-budget/spec.md).
       capacity: ${{ steps.capacity.outputs.capacity }}
@@ -336,6 +337,36 @@ jobs:
             RUN=false
           fi
           echo "Guided mod checks: $RUN (base '${BASE}')"
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Does this change touch the toolkit distribution?
+        id: toolkit
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          DISPATCH_BASE: ${{ inputs.diff_base }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            # The PR checkout is a test merge. Its first parent is the base actually tested.
+            pull_request) BASE=HEAD^1 ;;
+            merge_group) BASE="$MERGE_GROUP_BASE" ;;
+            workflow_dispatch) BASE="${DISPATCH_BASE:-}" ;;
+            # The PR and merge group already verified the distribution before it landed.
+            push) echo 'run=false' >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) BASE="" ;;
+          esac
+          RUN=true
+          if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null \
+            && git diff --quiet "$BASE" HEAD -- cli/skill cli/plugin cli/plugin-mcp \
+              cli/scripts/build-skill.mjs cli/scripts/toolkit-distribution.mjs \
+              cli/scripts/plugin-skill.mjs cli/scripts/publish-toolkit-distribution.mjs \
+              cli/package.json cli/package-lock.json cli/LICENSE cli/NOTICE package.json \
+              .claude-plugin/marketplace.json .github/workflows/toolkit-distribution.yml \
+              .github/workflows/ci.yml; then
+            RUN=false
+          fi
+          echo "Toolkit distribution checks: $RUN (base '${BASE}')"
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v5
@@ -1076,6 +1107,11 @@ jobs:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-profile
         run: claude plugin test cli/plugin-guide
 
+  toolkit-distribution:
+    needs: plan
+    if: ${{ needs.plan.outputs.toolkit == 'true' }}
+    uses: ./.github/workflows/toolkit-distribution.yml
+
   factory:
     name: Factory gates
     runs-on: ubuntu-latest
@@ -1569,7 +1605,7 @@ jobs:
     # every code-testing job passed, and both times the gate went red and filed the rolling
     # red-main issue against a commit nothing was wrong with. A gate whose verdict can be
     # flipped by a job with no opinion about the code is reporting on the wrong thing.
-    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, surface-legs, configured, configured-verdict]
+    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, toolkit-distribution, surface-legs, configured, configured-verdict]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1596,6 +1632,8 @@ jobs:
           CATALOG_RESULT: ${{ needs.e2e-catalog.result }}
           FACTORY_RESULT: ${{ needs.factory.result }}
           GUIDED_MOD_RESULT: ${{ needs.guided-mod.result }}
+          TOOLKIT_FLAG: ${{ needs.plan.outputs.toolkit }}
+          TOOLKIT_RESULT: ${{ needs.toolkit-distribution.result }}
           CAPACITY_RESULT: ${{ needs.plan.outputs.capacity }}
           EVENT: ${{ github.event_name }}
           CONFIGURED_FLAG: ${{ needs.plan.outputs.configured }}
@@ -1694,6 +1732,11 @@ jobs:
           optional "E2E shards" "$E2E_RESULT"
           optional "Catalog calibration gate" "$CATALOG_RESULT"
           optional "Guided mod" "$GUIDED_MOD_RESULT"
+          case "$TOOLKIT_FLAG:$TOOLKIT_RESULT" in
+            true:success|false:skipped) ;;
+            true:cancelled) exhaust "Toolkit distribution" cancelled ;;
+            *) fail "Toolkit distribution (plan flag $TOOLKIT_FLAG)" "$TOOLKIT_RESULT" ;;
+          esac
           # THE SELECTED CONFIGURED CHECK (cicd-improvement ci06), read off the plan's flag. 'true':
           # the shards and the manifest verdict must both pass; a cap reads as no verdict, which is
           # still not a pass. 'false': both must be skipped, and a merge group must say 'false' (its
