@@ -4,19 +4,18 @@
 // Pause is the database's alone (supabase/migrations/0100_data_api_pause.sql): `/patch` merges into
 // the tree and skips the resolve-diff-append, `/update` is held per graphic, operator presses and the
 // server tick still air, and Resume sends exactly the final values once. So the cases are answered by
-// the real plpgsql bodies: 0100's self-check runs every case below on a throwaway production, from a
-// literal embedded in the migration, and scripts/data-pause.test.mjs fails the build unless that
-// literal still equals this table's first cases. A case added later is answered by a later
-// migration that runs the whole table on the bodies it replaces: 0152 (lists while paused, #3648),
-// 0154 (a list add or remove while paused, #3662), and 0163 (a repeated list leaf, #3663),
-// whose literal must equal the whole table.
+// the real plpgsql bodies. Each migration embeds the cases it runs on throwaway productions.
+// scripts/data-pause.test.mjs checks the first cases against 0100, then those added by 0152
+// (lists while paused, #3648), 0154 (list add/remove, #3662), 0163 (a repeated list leaf, #3663)
+// and 0164 (feed-deleted branches, #3677), whose literal equals the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
 // (an operator press), `list` (a hosted page's list press, `path` with `add` or `remove`, or a
 // batch of them as `presses`), `leaf` (a hosted leaf press with an optional retry ID), `sheet`
 // (the server tick), `owner` (the owner's Data view), `owner-leaf` (addressed owner writes), `pause`,
 // `resume`, and `data` (the tree operators read at that moment must be `expect`: while paused,
-// what is on air).
+// what is on air). `restore` uses the operator's exact path and the database's deletion token
+// (`choices` can pin the available paths). `restore-stale` tries the last token again after a later deletion.
 // `rows` are the update rows the case appends, in order, as {graphic, src, data}; `data_after` is the
 // final tree.
 
@@ -2371,5 +2370,199 @@ export const PAUSE_CONFORMANCE = [
         }
       ]
     }
-  }
+  },
+  {
+    name: 'a hosted press under a branch the paused feed deleted stays live only until Resume',
+    bindings: { Board: { f0: 'board.called', f1: 'clock' } },
+    data: { board: { called: 'B1' }, clock: 12 },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null, clock: 15 } },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'data', expect: { board: { called: 'Called' }, clock: 12 } },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+      { graphic: 'Board', src: 'api', data: { f1: '15' } },
+    ],
+    data_after: { clock: 15 },
+  },
+  {
+    name: 'a list press under a branch the paused feed deleted does not recreate the branch',
+    bindings: { Board: { f0: 'show.board.called' } },
+    data: { show: { board: { called: [ 'B1' ] }, title: 'The final' } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { show: { board: null } } },
+      { op: 'list', path: 'show.board.called', add: 'G5' },
+      { op: 'data', expect: { show: { board: { called: [ 'B1', 'G5' ] }, title: 'The final' } } },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'B1\nG5' } },
+    ],
+    data_after: { show: { title: 'The final' } },
+  },
+  {
+    name: 'a paused operator can add a branch the feed did not delete',
+    bindings: { Board: { f0: 'board.called' } },
+    data: {},
+    steps: [
+      { op: 'pause' },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+    ],
+    data_after: { board: { called: 'Called' } },
+  },
+  {
+    name: 'a feed that restores its deleted branch lets a later operator edit join it',
+    bindings: { Board: { f0: 'board.called' } },
+    data: { board: { called: 'B1' } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null } },
+      { op: 'patch', patch: { board: { called: 'G5', title: 'The final' } } },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+    ],
+    data_after: { board: { called: 'Called', title: 'The final' } },
+  },
+  {
+    name: 'a branch the feed created and deleted entirely during Pause stays deleted',
+    bindings: { Board: { f0: 'board.called' } },
+    data: {},
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: { called: 'B1' } } },
+      { op: 'patch', patch: { board: null } },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'data', expect: { board: { called: 'Called' } } },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+    ],
+    data_after: {},
+  },
+  {
+    name: 'an explicit restore brings back the on-air branch and leaves held sibling fields alone',
+    bindings: { Board: { f0: 'board.called', f1: 'clock' } },
+    data: { board: { called: 'B1' }, clock: 12 },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null, clock: 15 } },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'update', graphic: 'Board', data: { f0: 'Held name', f1: 'Held clock' } },
+      { op: 'restore', path: [ 'board' ] },
+      { op: 'data', expect: { board: { called: 'Called' }, clock: 12 } },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+      { graphic: 'Board', src: 'api', data: { f1: 'Held clock' } },
+    ],
+    data_after: { board: { called: 'Called' }, clock: 15 },
+  },
+  {
+    name: 'a repeated restore token cannot undo a second deletion',
+    bindings: { Board: { f0: 'board.called' } },
+    data: { board: { called: 'B1' } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null } },
+      { op: 'leaf', path: 'board.called', text: 'Called' },
+      { op: 'restore', path: [ 'board' ] },
+      { op: 'patch', patch: { board: null } },
+      { op: 'restore-stale', path: [ 'board' ] },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+    ],
+    data_after: {},
+  },
+  {
+    name: 'restoring a literal dotted key does not consume a held update for a nested binding',
+    bindings: { Board: { f0: 'board.calls.title' } },
+    data: { 'board.calls': { title: 'Literal' }, board: { calls: { title: 'Nested' } } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { 'board.calls': null } },
+      { op: 'update', graphic: 'Board', data: { f0: 'Held nested title' } },
+      { op: 'restore', path: [ 'board.calls' ] },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'api', data: { f0: 'Held nested title' } },
+    ],
+    data_after: { 'board.calls': { title: 'Literal' }, board: { calls: { title: 'Nested' } } },
+  },
+  {
+    name: 'restoring a nested branch preserves held data elsewhere in the parent object',
+    bindings: { Board: { f0: 'show.board.called', f1: 'show.clock' } },
+    data: { show: { board: { called: 'B1' }, clock: 12 } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { show: { board: null, clock: 15 } } },
+      { op: 'leaf', path: 'show.board.called', text: 'Called' },
+      { op: 'restore', path: [ 'show', 'board' ] },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+      { graphic: 'Board', src: 'api', data: { f1: '15' } },
+    ],
+    data_after: { show: { board: { called: 'Called' }, clock: 15 } },
+  },
+  {
+    name: 'the paused feed deleting a parent subsumes its earlier descendant deletion',
+    bindings: { Board: { f0: 'show.board.called', f1: 'show.clock' } },
+    data: { show: { board: { called: 'B1' }, clock: 12 } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { show: { board: null } } },
+      { op: 'patch', patch: { show: null } },
+      { op: 'restore', path: [ 'show' ], choices: [ [ 'show' ] ] },
+      { op: 'resume' },
+    ],
+    rows: [],
+    data_after: { show: { board: { called: 'B1' }, clock: 12 } },
+  },
+  {
+    name: 'an empty operator merge object is not an explicit branch restore',
+    bindings: { Board: { f0: 'board.called' } },
+    data: { board: { called: 'B1' } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null } },
+      { op: 'press', patch: { board: {} } },
+      { op: 'data', expect: { board: { called: 'B1' } } },
+      { op: 'resume' },
+    ],
+    rows: [],
+    data_after: {},
+  },
+  {
+    name: 'a feed value at the deleted path ends the deletion and takes later merges as before',
+    bindings: { Board: { f0: 'board.match.called' } },
+    data: { board: { match: { called: 'B1' } } },
+    steps: [
+      { op: 'pause' },
+      { op: 'patch', patch: { board: null } },
+      { op: 'patch', patch: { board: 4 } },
+      { op: 'leaf', path: 'board.match.called', text: 'Called' },
+      { op: 'resume' },
+    ],
+    rows: [
+      { graphic: 'Board', src: 'operator', data: { f0: 'Called' } },
+    ],
+    data_after: { board: { match: { called: 'Called' } } },
+  },
 ];

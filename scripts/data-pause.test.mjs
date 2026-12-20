@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0100_data_api_pause.sql, supabase/migrations/0152_paused_list_writes.sql, supabase/migrations/0154_paused_list_presses.sql, supabase/migrations/0163_paused_repeated_leaf.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
+// guards: supabase/migrations/0100_data_api_pause.sql, supabase/migrations/0152_paused_list_writes.sql, supabase/migrations/0154_paused_list_presses.sql, supabase/migrations/0163_paused_repeated_leaf.sql, supabase/migrations/0164_paused_feed_branch_deletion.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
 //
 // ANOTHER SYSTEM AND ITS PAUSE (docs/work-specs/data-sources/spec.md, phase C5; AC-3, AC-7, AC-8).
 //
@@ -34,7 +34,7 @@ const FIXTURES = 'scripts/fixtures/data-sample';
 
 // ── The conformance table and the migration ──────────────────────────────────────────────────
 
-test("Earlier Pause self-checks still run their cases, and 0163's the whole table, case for case", () => {
+test("Earlier Pause self-checks still run their cases, and 0164's the whole table, case for case", () => {
   const embedded = (file) => {
     const block = /\$pause\$([\s\S]*?)\$pause\$/.exec(readFileSync(file, 'utf8'));
     assert.ok(block, `${file} must carry its cases in a $pause$ dollar-quoted literal`);
@@ -46,11 +46,23 @@ test("Earlier Pause self-checks still run their cases, and 0163's the whole tabl
   assert.deepEqual(lists, PAUSE_CONFORMANCE.slice(0, lists.length), "0152's cases are the table's first cases");
   const presses = embedded('supabase/migrations/0154_paused_list_presses.sql');
   assert.deepEqual(presses, PAUSE_CONFORMANCE.slice(0, presses.length), "0154's cases are the table's first cases");
+  const repeatedLeaves = embedded('supabase/migrations/0163_paused_repeated_leaf.sql');
+  assert.deepEqual(repeatedLeaves, PAUSE_CONFORMANCE.slice(0, repeatedLeaves.length), "0163's cases are the table's first cases");
   assert.deepEqual(
-    embedded('supabase/migrations/0163_paused_repeated_leaf.sql'),
+    embedded('supabase/migrations/0164_paused_feed_branch_deletion.sql'),
     PAUSE_CONFORMANCE,
     'the plpgsql Pause no longer answers the table - answer an added case in a new migration that runs the whole table on the bodies',
   );
+});
+
+test('the deletion table only locks the live show table after its behavioral self-check', () => {
+  const migration = readFileSync('supabase/migrations/0164_paused_feed_branch_deletion.sql', 'utf8');
+  const selfCheckEnd = migration.lastIndexOf('end $$;');
+  assert.ok(selfCheckEnd > migration.indexOf('$pause$'), 'the conformance self-check must have an end');
+  assert.doesNotMatch(migration.slice(0, selfCheckEnd), /references\s+public\.control_shows/i);
+  assert.match(migration.slice(selfCheckEnd),
+    /set lock_timeout = '40ms';\s*set statement_timeout = '55ms';\s*revoke all on table public\.control_data_paused_deletions from public, anon, authenticated, service_role;\s*alter table [\s\S]+references public\.control_shows\(id\) on delete cascade not valid;/i);
+  assert.match(migration.trimEnd(), /set statement_timeout = '30ms';$/i);
 });
 
 test('the table covers the C5 matrix: push, Pause, a push with a null, /update while paused, a press while paused, Resume once', () => {
