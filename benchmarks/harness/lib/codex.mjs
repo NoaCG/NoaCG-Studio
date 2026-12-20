@@ -29,14 +29,13 @@ export function inspectedPictures(transcript, { sessionId, work, model, effort }
       pending.push({ file, at: p.started_at_ms });
     }
     if (type === 'response_item' && ['custom_tool_call_output', 'function_call_output'].includes(p.type)) {
-      const images = Array.isArray(p.output) ? p.output.filter((o) => o.type === 'input_image' && o.image_url).length : 0;
-      if (images === pending.length) {
-        for (const { file, at } of pending) {
+      const images = Array.isArray(p.output) ? p.output.filter((o) => o.type === 'input_image' && o.image_url) : [];
+      if (images.length === pending.length) {
+        for (const [index, { file, at }] of pending.entries()) {
           if (!path.isAbsolute(file) || path.relative(folder, path.dirname(file)) !== '') continue;
-          // A single original image can be matched even during a render. Codex may
-          // resize other pictures, so do not equate every output with its input bytes.
-          const image = images === 1 && p.output.find((o) => o.type === 'input_image')?.image_url;
-          const data = image && /^data:image\/[^;]+;base64,(.+)$/.exec(image)?.[1];
+          // Keep the response position even when a sibling view is outside coverage.
+          // During a render each image still has to match its own final file exactly.
+          const data = /^data:image\/[^;]+;base64,(.+)$/.exec(images[index].image_url)?.[1];
           const returned = data ? createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex') : undefined;
           pictures.push({ file: path.basename(file), at, returned });
         }

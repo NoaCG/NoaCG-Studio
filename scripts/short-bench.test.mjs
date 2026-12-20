@@ -280,6 +280,18 @@ test('only completed Codex image views with matching output in the coverage dire
   assert.equal(opened.at, 100);
   assert.match(opened.returned, /^[a-f0-9]{64}$/);
   assert.throws(() => inspectedPictures(log, { ...ctx, effort: 'low' }), /model or effort/);
+
+  // Several views can return in one response while coverage is still writing files.
+  const second = { type: 'input_image', image_url: 'data:image/png;base64,xyz' };
+  const group = { ...result, payload: { ...result.payload, output: [
+    result.payload.output[0], { type: 'output_text', text: 'next' }, second,
+  ] } };
+  const grouped = [{ type: 'turn_context', payload: ctx }, view('a.jpg'), view('b.jpg'), group];
+  const [a, b] = inspectedPictures(grouped.map((e) => JSON.stringify(e)).join('\n'), ctx);
+  assert.deepEqual(a, opened);
+  assert.equal(b.file, 'b.jpg');
+  const { createHash } = await import('node:crypto');
+  assert.equal(b.returned, createHash('sha256').update(Buffer.from('xyz', 'base64')).digest('hex'));
 });
 
 test('Codex counts unchanged images across passes and refuses stale or late views', async () => {
