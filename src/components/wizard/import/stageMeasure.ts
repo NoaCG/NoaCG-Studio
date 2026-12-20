@@ -1133,16 +1133,23 @@ export const WRAP_REPORT_FLOOR = 0.55;
  * The runtime wraps a line into the room drawn below it, and a line with a title drawn right
  * under it has none: there both answers paint the same one line, and offering the choice would
  * be a control that does nothing (`wizard/offer-control-can-change-graphic-front`, review of
- * 2026-11-20). So this mirrors the runtime's ceiling (`svgFitCeiling`): the room's bottom less
- * its top padding, stopped at the drawn bottom of this line by anything drawn under it inside
- * the room, and a block CENTRED in its box may use the box symmetrically, less half a line at
- * each edge. The line can wrap when that height holds two lines at the size where a value starts
- * being reported too long. The room is the line's box, else what is drawn, cut to the frame.
+ * 2026-11-20). A boxed line uses the room already measured for the preview. That ceiling looks
+ * under the whole run the block can fill, even where an obstacle misses the drawn text (#3669).
+ * Without a measured box, the drawn artwork still gives a line somewhere to wrap. In both cases
+ * the room must hold two lines at the size where a value starts being reported too long.
  * Curved text (a textPath) never wraps: the fitter leaves it alone.
  */
-export function lineCanWrap(stage: HTMLElement, lineId: string, boxId: string | null, lineIds: string[]): boolean {
+export function lineCanWrap(stage: HTMLElement, lineId: string, boxId: string | null, lineIds: string[], fit?: BoxFit): boolean {
   const node = markerEl(stage, lineId);
   if (!(node instanceof SVGTextContentElement) || node.querySelector('textPath') || node.closest('textPath')) return false;
+  if (fit?.room) {
+    const first = node.firstElementChild;
+    const line = first instanceof SVGGraphicsElement && first.hasAttribute(SVG_WRAPPED_LINE_ATTR) ? first : node;
+    // Use the line's own units and its drawn leading, as the runtime's `svgLineHeight` does.
+    const leading = drawnStep(node) / fit.type;
+    const step = leading >= 0.8 && leading <= 3 ? leading : SVG_LINE_HEIGHT;
+    return WRAP_REPORT_FLOOR * (fit.type * step + line.getBBox().height) <= fit.room.height + 0.5;
+  }
   const root = stage.querySelector('svg');
   const frame = root?.getBoundingClientRect();
   const r = node.getBoundingClientRect();

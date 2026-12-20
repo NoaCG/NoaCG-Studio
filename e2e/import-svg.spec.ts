@@ -3253,6 +3253,22 @@ test('svg import: a field with room to wrap chooses wrap or one line, and a cent
   // Held to its drawn size, the bar leaves the name no second line: nothing to ask.
   await expect(page.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(0);
 
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <rect id="Board" x="100" y="700" width="1000" height="300" fill="#123"/>
+      <text id="Name" x="130" y="766" font-size="48" fill="#fff">Team name</text>
+      <text id="Score" x="1020" y="845" font-size="36" text-anchor="end" fill="#fff">17</text>
+    </svg>`,
+    'name-beside-score.svg',
+  );
+  await toFields();
+  await boxGrow(page, 0).selectOption('shrink');
+  const nameRow = page.getByTestId('map-svg-fields').locator('[data-testid^="map-svg-row-"]').first();
+  await expect(nameRow.locator('[data-testid^="map-svg-title-"]')).toHaveValue('Name');
+  // The score misses the drawn name, but it blocks the wider run the name can fill.
+  await expect(nameRow.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(0);
+
   // A headline on nothing but a full-frame background wraps into it on air, so it is asked too.
   await dropSvgMarkup(
     page,
