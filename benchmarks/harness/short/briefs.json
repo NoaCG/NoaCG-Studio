@@ -80,6 +80,7 @@
       "type": null,
       "chassis": null,
       "prompt": "thanks to our sponsors, strip at the bottom",
+      "sponsorArtworkSupplied": false,
       "stress": {},
       "expect": {
         "actions": []
