@@ -119,12 +119,11 @@ export default function Controls({ project, onChange, readOnly = false }) {
   );
 }
 
-function mountStage(root, graphics, settled = false) {
+function mountStage(root, graphics) {
   const stage = createOutputStage(
     root,
     { v: 1, resolution: graphics[0].resolution, graphics, cues: [] },
     {
-      settled,
       fit: () => ({ width: root.clientWidth, height: root.clientHeight }),
     },
   );
@@ -147,7 +146,7 @@ function Preview({ spec, cue }) {
   const [ready, setReady] = useState(false);
   const warning = error || overflowNote(overflow, cue.machine.labels);
   useEffect(() => {
-    const monitor = mountStage(box.current, [spec], true);
+    const monitor = mountStage(box.current, [spec]);
     preview.current = monitor.stage;
     monitor.stage.onLoaded(() => setReady(true));
     monitor.stage.onState((_, state, keys) => setOverflow(keys));

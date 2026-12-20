@@ -53,6 +53,28 @@ test('Creator project → Studio installation → isolated operator playout', { 
     ];
     const { project } = await makeDraft(newProject('Creator test'), plan, { exact });
     const { graphics } = project;
+    const replacement = { ext: 'jpg', url: canvas.toDataURL('image/jpeg') };
+    const logoChange = await makeDraft(project, [{ id: graphics[0].id, logo: true }], { exact: replacement });
+    const marks = logoChange.project.graphics[0].template.assets.filter((a) =>
+      a.path.includes('creator-logo'),
+    );
+    if (marks.length !== 1 || marks[0].data !== replacement.url) throw Error('Old logo still in delivery');
+    for (const change of [
+      { id: graphics[2].id, values: { f1: 'unknown' } },
+      { id: graphics[1].id, values: { f5: 'Z' } },
+      { create: 'countdown', values: { minutes: 'unknown' } },
+      {
+        id: graphics[0].id,
+        styles: [{ selector: '.lower-third-extra', declarations: { fontSize: '25px' } }],
+      },
+    ]) {
+      const error = await makeDraft(project, [change]).then(
+        () => '',
+        (e) => e.message,
+      );
+      if (!/Invalid value|existing graphic element/.test(error))
+        throw Error('Accepted an invalid field or missing element');
+    }
     const tables = [
       {
         id: 'roster',
@@ -98,7 +120,8 @@ test('Creator project → Studio installation → isolated operator playout', { 
       if (!reason.test(failure)) throw Error('Unexpected pack validation result: ' + failure);
     }
     const basic = await buildPack({ title: 'Simple', graphics: [guest] });
-    if (basic.version !== 1 || basic.bindings) throw Error('Unbound graphics must install without production data.');
+    if (basic.version !== 1 || basic.bindings)
+      throw Error('Unbound graphics must install without production data.');
     return buildPack({ ...project, tables });
   });
   expect(pack.version).toBe(3);
@@ -180,7 +203,8 @@ test('Creator project → Studio installation → isolated operator playout', { 
     if (event === 'select') expect(cap.options.map((o) => o.value)).toContain('B');
   }
 
-  const select = (label) => list.locator('.pd-cue').filter({ hasText: label }).first().locator('.pd-cue-label').click();
+  const select = (label) =>
+    list.locator('.pd-cue').filter({ hasText: label }).first().locator('.pd-cue-label').click();
   const program = (name) => page.frameLocator('[data-testid="program-stage"] iframe[title="' + name + '"]');
   const take = () => page.getByTestId('verb-take').click();
   const out = () => page.getByTestId('verb-out').click();

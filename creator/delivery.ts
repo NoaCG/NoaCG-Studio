@@ -1,6 +1,7 @@
 // The handoff is a Studio package, built entirely in the browser. No project
 // files, authoring history, remote source addresses or credentials are copied.
 import type { SpxTemplate } from '../src/model/types';
+import { setFieldDefault } from '../src/blocks/edit';
 import { replaceDefinitionInHtml } from '../src/model/spxDefinition';
 import { packGraphicEntry, parsePack, validatePack } from '../src/packs/graphicsPack';
 import { publishGate } from '../src/validation/publishGate';
@@ -32,6 +33,21 @@ export async function validateGraphic(template: SpxTemplate) {
   };
 }
 
+// Update static pre-play text as well as the SPX fields on delivery. This
+// matters when a name was changed or linked to a new roster after creation.
+// Keep this out of rehearsals, where a markup change restarts the output stage.
+export function forDelivery(template: SpxTemplate): SpxTemplate {
+  let result = template;
+  const doc = new DOMParser().parseFromString(template.html, 'text/html');
+  for (const f of template.fields) {
+    if (!/^f\d+$/.test(f.field) || !['textfield', 'textarea', 'number'].includes(f.ftype)) continue;
+    const node = doc.getElementById(f.field);
+    if (!node || node.children.length || node.textContent === String(f.value ?? '')) continue;
+    result = setFieldDefault(result, f.field, String(f.value ?? ''));
+  }
+  return { ...result, html: replaceDefinitionInHtml(result.html, result.settings, result.fields) };
+}
+
 export async function buildPack(project: Project) {
   const graphics = [];
   const pins = [];
@@ -45,8 +61,7 @@ export async function buildPack(project: Project) {
     // Avoid replacing empty HTML with nothing but a definition script.
     if (!template.html.trim()) throw new Error(`“${name}” has no HTML.`);
     // Fields only travel inside the SPX definition. Bake accepted edits there.
-    const html = replaceDefinitionInHtml(template.html, template.settings, template.fields);
-    graphics.push(await packGraphicEntry({ ...template, html }, { name, layer }));
+    graphics.push(await packGraphicEntry(forDelivery(template), { name, layer }));
     // Studio seeds each Off cue from that definition. Only explicit overrides
     // belong in the rundown, never the temporary state from operating Controls.
     cues.push({ graphic: name, label: name, values: { ...values } });
