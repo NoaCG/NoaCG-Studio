@@ -20,7 +20,12 @@ export function rotationStageCss(width: number, height: number): string {
   height: calc(${height}px * var(--scale));  /* stage height */
 }
 
-/* Rotation stacking: every sponsor slot fills the stage, and only the showing one renders. */
+/* Keep the motion preference inside this graphic, including when a host embeds it. */
+@media (prefers-reduced-motion: reduce) {
+  .corner-bug-stage { --sponsor-change: cut; }
+}
+
+/* Stack partners in one box. The rotation briefly displays both during a blend. */
 .corner-bug-stage .corner-bug-media {
   position: absolute;              /* all slots share the stage's box */
   inset: 0;                        /* all four edges */

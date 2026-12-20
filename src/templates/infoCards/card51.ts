@@ -57,6 +57,10 @@ ${cardLineMasks(o)}
   box-shadow: var(--panel-keyline), var(--panel-shadow);  /* the family's keyline and lift */
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .info-card-box { --lyric-change: cut; }  /* replace the words immediately */
+}
+
 /* THE LINE BEING SUNG. Bright, large, and set in a real singing size — this has to be
    readable from the back of a room, on a phone, and on a stream, all at once. */
 .info-card-name {
@@ -105,7 +109,8 @@ ${cardLineMasks(o)}
     write(data);
     var group = noacgMachine.groups[0];
     if (noacgCurrent[group.id] === group.initial || (noacgLiveTimeline && noacgLiveTimeline.progress() < 1)) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var box = document.querySelector('.info-card-box');
+    if (!box || getComputedStyle(box).getPropertyValue('--lyric-change').trim() === 'cut') return;
     for (var i = 0; i < lines.length; i++) {
       if (before[i] === lines[i].textContent || !lines[i].textContent) continue;
       settleLine(lines[i].parentNode);

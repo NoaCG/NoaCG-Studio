@@ -201,9 +201,11 @@ function sponsorShowNext() {
 function sponsorBlend() {
   var group = noacgMachine.groups[0].id;
   var beat = noacgGroupTl[group];
-  if (!beat || noacgCurrent[group] !== 'advance' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!beat || noacgCurrent[group] !== 'advance') return;
+  var stage = document.querySelector('.corner-bug-stage');
+  if (!stage || getComputedStyle(stage).getPropertyValue('--sponsor-change').trim() === 'cut') return;
   var slots = sponsorSlots();
-  var current = document.querySelector('.corner-bug-media.is-showing');
+  var current = stage.querySelector('.is-showing');
   var next = slots[sponsorNextIndex() % slots.length];
   if (!current || !next || current === next) return;
   beat.fromTo([current, next], {
