@@ -160,6 +160,23 @@ test('a typed graphic no report banks comes back with its values, types and step
   expect(report.seq).toBe(1204);
 });
 
+test('boot reads below the bank for a native direct Take with no report or published cue (#1771)', async ({ page }) => {
+  const rows = [
+    row(1, 'Strap', { t: 'update', data: { f0: 'Direct name' } }),
+    row(2, 'Strap', { t: 'play' }),
+    row(3, 'Strap', { t: 'cue', cue: 'direct-strap', direct: true }),
+  ];
+  for (let seq = 4; seq <= 501; seq += 1) rows.push(row(seq, 'Bug', { t: 'update', data: { f0: 'Banked' } }));
+  const live = { Bug: { data: { f0: 'Banked' }, event: 1501, seq: 501 } };
+  const backend = await standInBackend(page, live, rows, ['Strap', 'Bug']);
+  await page.goto('/output?production=typed-probe&debug=1');
+
+  await expect(page.locator('pre')).toContainText('back on air');
+  expect(backend.tails.slice(0, 3), 'the boot reads above the bank, then the two pages below it').toEqual([501, 0, 500]);
+  await expect(doc(page, 'Strap').locator('#v')).toHaveText('f0=string:"Direct name"');
+  await expect(doc(page, 'Strap').locator('#s')).toHaveText('step 0');
+});
+
 test('a typed report is the baseline: its envelope, steps and place come back exactly, the rows after it on top, a native graphic beside it as before', async ({ page }) => {
   const live = {
     Strap: { data: {}, state: { appearance: LOOK, typed: TYPED, steps: 2 }, event: 1010, seq: 10 },
@@ -213,6 +230,23 @@ test('an envelope this output cannot read is refused with its reason, last good 
   await expect.poll(() => readyOf(page), { timeout: 15_000 }).toContain('cannot read this command');
   expect(await readyOf(page)).toContain('Strap');
   await expect(page.locator('body')).toHaveAttribute('data-plays', '1');
+});
+
+test('boot keeps an unreadable held graphic off even when the head says it was on air (#1771)', async ({ page }) => {
+  const live = {
+    Strap: { data: {}, state: { typed: envelope({ f0: 'Later' }, 2), steps: 0, on: true }, event: 1010, seq: 10 },
+    Bug: { data: { f0: 'Banked' }, event: 1010, seq: 10 },
+  };
+  const rows = [row(10, 'Bug', { t: 'update', data: { f0: 'Banked' } })];
+  await standInBackend(page, live, rows, ['Strap', 'Bug']);
+  await page.goto('/output?production=typed-probe&debug=1');
+
+  await expect(page.locator('pre')).toContainText('back on air');
+  await expect(doc(page, 'Bug').locator('#s')).toHaveText('step 0');
+  const ready = await readyOf(page);
+  expect(ready).toContain('cannot read this command');
+  expect(ready).toContain('Strap');
+  await expect(doc(page, 'Strap').locator('#s')).toHaveText('off');
 });
 
 test('by row id (protocol 1, no log head), a typed report puts its graphic back on air at its step', async ({ page }) => {
