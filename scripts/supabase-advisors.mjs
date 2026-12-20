@@ -93,6 +93,9 @@ const ACCEPTED_CLASSES = {
     'control_data_presses (0125, #2617) holds the ids of the operator presses control_data_adjust_by_slug ' +
     'applied, so a resend counts once; only that function reads or writes it, with every client ' +
     'privilege revoked and the absence asserted by 0125\'s self-check. ' +
+    'control_data_paused_deletions (0164, #3677) records only the branches a paused feed deleted ' +
+    'and their restore tokens. Access is confined to the database functions, with no table grants ' +
+    'to clients or the service role. ' +
     'control_output_sessions (0140, one row per connection of an output page) is written only by ' +
     'control_output_checkin and usage_daily (0140, per-day usage counts) only by the nightly counts; ' +
     'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
@@ -224,6 +227,9 @@ const ACCEPTED_CLASSES = {
     'nothing the owner\'s row policy and the control slug do not already allow. ' +
     'control_data_owner_set (0149, the same edit with its list leaves addressed by path, #885) makes ' +
     'control_data_owner_patch\'s own check, word for word, and ends in the same apply. ' +
+    'control_data_restore_choices and control_data_restore_branch (0164, #3677) use control_may_publish ' +
+    'to restrict access to the production\'s editors. They expose only eligible paths and their tokens ' +
+    'and restore only the explicitly selected on-air branch to the held tree. ' +
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +
     'doors above, reached by a signed-in operator; audience_submit and audience_vote (0111) are the ' +
     'join-slug phone doors, reached by a viewer who happens to be signed in. ' +

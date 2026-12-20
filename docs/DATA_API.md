@@ -159,6 +159,10 @@ tested behaviour (`supabase/migrations/0100_data_api_pause.sql`; its self-check 
   go on air at once while you are paused. The last write wins at Resume: a press after your value
   wins, and a value you send after a press wins. A held `/update` field is dropped when a later
   press or `/patch` moves that field.
+- **An edit inside a deleted branch still airs during Pause.** At Resume, your branch deletion
+  still applies unless the operator explicitly restores the branch while paused. For example,
+  a press on `board.called` stays live during Pause even after you send `{"board":null}`. The
+  held tree still omits `board`.
 - **Resume sends exactly the final values once**: one update row per graphic, marked
   `src: "api"`, with what changed since Pause and the held `/update` values laid over it, and your
   tree becomes the production's. Nothing that ended where it started is sent. Resume is never
