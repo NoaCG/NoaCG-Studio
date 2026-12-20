@@ -49,7 +49,7 @@ import {
   pictureLabel,
 } from '../../templates/picture';
 import { pictureUploadTarget } from '../../templates/pictureTarget';
-import { flushTeamProduction, refreshTeams, getTeamState } from '../../backend/teamProductions';
+import { flushTeamProduction, refreshTeams, getTeamState, teamNoteText } from '../../backend/teamProductions';
 import { syncNow, getSyncState } from '../../backend/syncController';
 import { revealCue, stepSelection, type PlayoutVerb } from '../playoutKeys';
 import type { AuthUiState } from '../auth/useAuthState';
@@ -155,7 +155,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         if (saveError) throw new Error(saveError);
         await refreshTeams();
         const fresh = getTeamState();
-        if (fresh.loadError || fresh.saving[id]) throw new Error(fresh.loadError ?? fresh.notes[id] ?? 'Saving is not yet confirmed.');
+        if (fresh.loadError || fresh.saving[id]) throw new Error(fresh.loadError ?? teamNoteText(fresh.notes[id]) ?? 'Saving is not yet confirmed.');
         if (!fresh.heads[id]) throw new Error('This production is no longer available to your account.');
       } else {
         // Applying a cloud pull announces a durable change and schedules a confirmation
