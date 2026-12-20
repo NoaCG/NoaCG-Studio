@@ -57,8 +57,41 @@ test('a fresh visitor can find, save and run all of Baseline Basketball', async 
   await expect(program.locator('#f5')).toHaveText('8:00');
   await page.getByTestId('cue-action-home2').click();
   await expect(program.locator('#f1')).toHaveText('2');
+  for (const [action, score] of [['home3', '5'], ['home3', '8'], ['home2', '10']]) {
+    await page.getByTestId('cue-action-' + action).click();
+    await expect(program.locator('#f1')).toHaveText(score);
+  }
   await page.getByTestId('cue-action-clockStart').click();
   await expect(program.locator('#f5')).toHaveText(/^7:5\d/);
+
+  // The same picture can hide a second entrance. Count plays and check the
+  // running clock's start instant in the pack as well as the visible time.
+  const stage = page.getByTestId('program-stage');
+  const clock = program.locator('#f5');
+  const started = () => clock.evaluate(() => (window as Window & { at?: number }).at);
+  const start = await started();
+  expect(start).toBeGreaterThan(0);
+  const secondsLeft = async () => {
+    const [minutes, seconds] = (await clock.innerText()).split(':').map(Number);
+    return minutes * 60 + seconds;
+  };
+  // Add two points, then resend the same values. Only the first changes the score.
+  for (const button of ['cue-action-home2', 'verb-update']) {
+    const before = await secondsLeft();
+    await page.getByTestId(button).click();
+    await expect.poll(secondsLeft).toBeLessThan(before);
+    await expect(program.locator('#f1')).toHaveText('12');
+    expect(await started()).toBe(start);
+    await expect(stage).toHaveAttribute('data-plays', '1');
+  }
+
+  await page.getByTestId('verb-out').click();
+  await expect(program.locator('.scoreboard')).toHaveCSS('opacity', '0');
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('.scoreboard')).toHaveCSS('opacity', '1');
+  await expect(program.locator('.scoreboard-box')).toHaveCSS('opacity', '1');
+  await expect(program.locator('#f1')).toHaveText('12');
+  await expect(stage).toHaveAttribute('data-plays', '2');
 });
 
 test('back keeps the kit selection and a failed download can be retried', async ({ page }) => {
