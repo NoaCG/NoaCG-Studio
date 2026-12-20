@@ -10,6 +10,7 @@
 // covers: api/data/**, scripts/dataDevPlugin.mjs
 // covers: src/control/productionDataSession.ts
 // covers: src/components/home/ProductionDataWorkspace.tsx, src/control/anotherSystem.ts, supabase/migrations/0100_data_api_pause.sql
+// covers: supabase/migrations/0164_paused_feed_branch_deletion.sql
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
@@ -195,6 +196,31 @@ test('Another system: the card key pushes a connected graphic, Pause holds every
   expect(resumed).toEqual([{ id: expect.any(Number), src: 'api', data: { f0: 'Third' } }]);
   // A second Resume press is a Pause; the card is back to receiving.
   await expect(card.getByTestId('data-api-pause')).toHaveText('Pause');
+
+  // A feed-deleted branch can stay on air while paused and come back explicitly for Resume.
+  const restore = card.getByRole('button', { name: 'Restore api.hairline' });
+  await expect(restore).toHaveCount(0);
+  await card.getByTestId('data-api-pause').click();
+  await expect(card.getByTestId('data-api-pause')).toHaveText('Resume');
+  expect(await push({ api: { hairline: null } })).toMatchObject({ paused: true, writes: [] });
+  await expect(restore).toBeVisible();
+  await data.getByTestId('data-advanced-toggle').click();
+  const liveField = data.getByTestId(`data-value-${paths.f0}`);
+  await liveField.fill('Restored name');
+  await liveField.press('Tab');
+  await expect.poll(async () => {
+    const response = await data.request.get('/api/data/state', { headers: auth });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()).data.api?.hairline?.[leaf(paths.f0)];
+  }).toBe('Restored name');
+  await restore.click();
+  await expect(card.getByTestId('data-api-note')).toHaveText('Restored api.hairline for Resume.');
+  await expect(restore).toHaveCount(0);
+  await card.getByTestId('data-api-pause').click();
+  await expect(card.getByTestId('data-api-pause')).toHaveText('Pause');
+  const final = await data.request.get('/api/data/state', { headers: auth });
+  expect(final.ok(), await final.text()).toBe(true);
+  expect((await final.json()).data.api.hairline[leaf(paths.f0)]).toBe('Restored name');
   await data.close();
   await clearShows(page);
 });
