@@ -245,7 +245,7 @@ function App() {
         exact: file,
       });
       const n = result.affected;
-      review({ ...result, chatPair, message });
+      review({ ...result, chatPair, message, usedFile: changes.some((c) => c.logo) });
       compare(false);
       if (!controls || changes.some((c) => c.create)) {
         switchView('Canvas');
@@ -279,7 +279,7 @@ function App() {
       review(null);
       post(null);
       compare(false);
-      if (proposal.chatPair.length) attach(null);
+      if (proposal.chatPair.length || proposal.usedFile) attach(null);
       if (focused && !p.graphics.find((g) => g.id === focused)) open(null);
     }
   }
@@ -636,6 +636,15 @@ function App() {
                     <Icon id="close" size={12} />
                   </button>
                 ))}
+                {file && selected.length === 1 && !text && !controls && !readOnly && (
+                  <button
+                    onClick={() =>
+                      stage([{ id: selected[0], logo: true }], 'Place this logo on the selected graphic.')
+                    }
+                  >
+                    Use as logo
+                  </button>
+                )}
                 {file && (
                   <button onClick={() => attach(null)}>
                     <img alt="" src={file.url} />

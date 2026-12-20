@@ -153,6 +153,52 @@ function nameFor(p, s, id) {
     name = base + ' ' + ++n;
   return name;
 }
+// Anchors are relative to the animated artwork. Size the mark against the
+// output resolution, since straps can be just a few percent of its height.
+const locations = {
+  above: 'bottom:calc(100% + 1vh);left:0;object-position:left bottom',
+  below: 'top:calc(100% + 1vh);left:0;object-position:left top',
+  right: 'left:calc(100% + 1vh);top:50%;transform:translateY(-50%);object-position:left center',
+  left: 'right:calc(100% + 1vh);top:50%;transform:translateY(-50%);object-position:right center',
+  corner: 'top:4vh;right:4vw;object-position:right top',
+};
+function placeLogo(g, c, exact) {
+  const t = g.template;
+  const doc = new DOMParser().parseFromString(t.html, 'text/html');
+  const previous = doc.getElementById('creator-mark');
+  const root = readRootSelector(t.js);
+  const el = root && doc.querySelector(root);
+  if (!el) throw Error('Choose a graphic with a supported root for this logo.');
+  let mark = t.assets.find((a) => a.path === previous?.getAttribute('src'));
+  t.assets = t.assets.filter((a) => !/^images\/creator-logo\.(png|webp|jpg)$/.test(a.path));
+  previous?.remove();
+  if (c.logoPlacement === 'remove') {
+    delete g.logoPlacement;
+  } else {
+    if (c.logo === true && exact) mark = { path: 'images/creator-logo.' + exact.ext, data: exact.url };
+    if (!mark) throw Error('Upload an image to place a logo.');
+    const placement =
+      c.logoPlacement ||
+      g.logoPlacement ||
+      (g.kind === 'scoreboard'
+        ? 'right'
+        : ['holding-screen', 'title-card', 'winner-card'].includes(g.kind)
+          ? 'corner'
+          : 'above');
+    if (!Object.hasOwn(locations, placement)) throw Error('Choose a logo position in Adjust.');
+    const img = doc.createElement('img');
+    img.id = 'creator-mark';
+    img.alt = '';
+    img.src = mark.path;
+    img.style.cssText =
+      'position:absolute;width:18vh;height:9vh;object-fit:contain;pointer-events:none;' +
+      locations[placement];
+    el.append(img);
+    g.logoPlacement = placement;
+    t.assets.push(mark);
+  }
+  t.html = '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
 export async function makeDraft(
   project,
   changes,
@@ -259,28 +305,7 @@ export async function makeDraft(
       style(t, selection.selector, c.selectedStyle, selection);
     }
     for (const rule of c.styles || []) style(t, rule.selector, rule.declarations);
-    if (exact && c.logo === true) {
-      const filename = 'images/creator-logo.' + exact.ext;
-      t.assets = [
-        ...t.assets.filter((a) => !/^images\/creator-logo\.(png|webp|jpg)$/.test(a.path)),
-        { path: filename, data: exact.url },
-      ];
-      t.css +=
-        '\n#creator-mark{position:absolute;top:6%;right:5%;height:9%;width:13%;object-fit:contain;pointer-events:none;}';
-      // Keep the mark inside the graphic's root so Out clears it with the graphic.
-      const root = readRootSelector(t.js);
-      if (!root) throw Error('Choose a graphic with a supported root for this logo.');
-      const doc = new DOMParser().parseFromString(t.html, 'text/html');
-      const el = doc.querySelector(root);
-      if (!el) throw Error('This graphic has no safe logo slot.');
-      doc.querySelector('#creator-mark')?.remove();
-      const img = doc.createElement('img');
-      img.id = 'creator-mark';
-      img.alt = '';
-      img.src = filename;
-      el.append(img);
-      t.html = '<!doctype html>\n' + doc.documentElement.outerHTML;
-    }
+    if (c.logo === true || c.logoPlacement) placeLogo(g, c, exact);
     const m = c.motion || (c.create ? motion : null);
     if (m) {
       if (!motions.includes(m)) throw Error('Unknown motion setting.');
@@ -327,6 +352,7 @@ export function contextFor(project, selected, selection, { mode, motion, look, a
       pinned: g.pinned,
       segment: g.segment,
       actionLabels: actionLabels(g.template),
+      logoPlacement: g.logoPlacement,
     };
     if (selected.length && !selected.includes(g.id)) return brief;
     const doc = new DOMParser().parseFromString(g.template.html, 'text/html');

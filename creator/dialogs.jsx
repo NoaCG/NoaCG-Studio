@@ -350,6 +350,25 @@ function Edit({ project, graphic: g, selection, stage, remove }) {
           <input maxLength={66} defaultValue={t.name} onChange={(e) => add({ name: e.target.value })} />
         </label>
         <div className="flex wrap">
+          {g.logoPlacement && (
+            <label>
+              Logo position
+              <select defaultValue={g.logoPlacement} onChange={(e) => add({ logoPlacement: e.target.value })}>
+                {Object.entries({
+                  above: 'Above',
+                  below: 'Below',
+                  left: 'Left',
+                  right: 'Right',
+                  corner: 'Inside top right',
+                  remove: 'Remove logo',
+                }).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {font && (
             <label>
               Typeface

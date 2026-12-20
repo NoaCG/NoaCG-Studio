@@ -213,7 +213,17 @@ test('Creator project → Studio installation → isolated operator playout', { 
   await select('Guest');
   await take();
   await expect(program('Guest').locator('#f0')).toHaveText('Mira Koski');
-  await expect(program('Guest').locator('#creator-mark')).toHaveJSProperty('naturalWidth', 12);
+  const mark = program('Guest').locator('#creator-mark');
+  await expect(mark).toHaveJSProperty('naturalWidth', 12);
+  await expect
+    .poll(() =>
+      mark.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const strap = el.parentElement.getBoundingClientRect();
+        return box.height >= 80 && box.top >= 0 && box.bottom < strap.top;
+      }),
+    )
+    .toBe(true);
   await out();
   await select('Quiz');
   const pick = page.getByTestId('cue-pick-select-B');
