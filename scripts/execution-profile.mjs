@@ -1,6 +1,6 @@
 // Execution-site resources and the cloud verification policy (#1301; resources by the owner's
 // decision of 2026-10-17). Read this worker's kernel/runtime, never a coordinator-supplied profile.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import path from 'node:path';
@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const MiB = 2 ** 20;
 const readText = (file) => { try { return readFileSync(file, 'utf8').trim(); } catch { return null; } };
+const readSymlink = (file) => { try { return readlinkSync(file); } catch { return null; } };
+// Linux assigns the initial cgroup namespace the reserved PROC_CGROUP_INIT_INO (0xEFFFFFFB).
+const INITIAL_CGROUP_NAMESPACE = 'cgroup:[4026531835]';
 const unescapeMount = (s) => s.replace(/\\([0-7]{3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
 const number = (s) => s !== null && s !== '' && Number.isFinite(Number(s)) ? Number(s) : null;
 
@@ -32,7 +35,7 @@ export function cgroupDirectories(mount, membership) {
 
 // `child` names a memory cgroup below this process's own that its caller speaks for: a Claude
 // cloud SessionStart hook runs in the parent of claude-code-bash, where the session's commands run.
-export function readResources({ read = readText, affinity = availableParallelism(), hostMemoryBytes = totalmem(), hostFreeBytes = freemem(), child } = {}) {
+export function readResources({ read = readText, readLink = readSymlink, affinity = availableParallelism(), hostMemoryBytes = totalmem(), hostFreeBytes = freemem(), child } = {}) {
   const memberships = (read('/proc/self/cgroup') ?? '').split('\n').flatMap((line) => {
     const m = /^(\d+):([^:]*):(\/.*)$/.exec(line);
     return m ? [{ controllers: m[2].split(','), member: m[3] }] : [];
@@ -44,6 +47,7 @@ export function readResources({ read = readText, affinity = availableParallelism
     if (!['cgroup', 'cgroup2'].includes(fs[0])) return [];
     return [{ root: unescapeMount(fields[3]), point: unescapeMount(fields[4]), v2: fs[0] === 'cgroup2', controllers: fs.slice(1).join(',').split(',') }];
   });
+  const initialCgroupNamespace = readLink('/proc/self/ns/cgroup') === INITIAL_CGROUP_NAMESPACE;
   // The machine's own totals stand in for any reading that fails, so a cloud worker is never
   // sized below what it has. A cgroup reading only ever lowers them; an unlimited one is no cap.
   const reasons = [];
@@ -63,20 +67,31 @@ export function readResources({ read = readText, affinity = availableParallelism
       seen = true;
       const limitFile = mount.v2 ? 'memory.max' : 'memory.limit_in_bytes';
       if (controller === 'memory' && child && read(`${dirs[0]}/${child}/${limitFile}`) !== null) dirs.unshift(`${dirs[0]}/${child}`);
+      // Only a proven v2 hierarchy root is exempt from resource control.
+      const v2Root = mount.v2 && mount.root === '/' && initialCgroupNamespace ? dirs.at(-1) : null;
       // Hidden ancestors may impose a lower limit than any visible file; the profile says it
       // could not see them, and the machine's totals stand in for them.
-      if (mount.root !== '/') { valid = false; reasons.push(`${controller}: hidden ancestors above ${mount.root}`); }
+      if (mount.root !== '/') {
+        valid = false;
+        reasons.push(`${controller}: hidden ancestors above ${mount.root}`);
+      } else if (mount.v2 && !initialCgroupNamespace) {
+        // A private namespace can show the same mount root and membership as the host.
+        valid = false;
+        reasons.push(`${controller}: cannot rule out hidden ancestors in this cgroup v2 namespace`);
+      }
       for (const dir of dirs) {
         if (controller === 'cpu') {
           const raw = mount.v2 ? read(`${dir}/cpu.max`) : read(`${dir}/cpu.cfs_quota_us`);
+          if (dir === v2Root && raw === null) continue;
           const [q, p] = mount.v2 ? (raw ?? '').split(/\s+/) : [raw, read(`${dir}/cpu.cfs_period_us`)];
           const quota = number(q), period = number(p);
           if (raw === null || !(period > 0) || !(q === 'max' || (!mount.v2 && quota === -1) || quota > 0)) valid = false;
           else if (quota > 0) cpus = Math.min(cpus, quota / period);
         } else {
           const raw = read(`${dir}/${limitFile}`);
-          const used = number(read(`${dir}/${mount.v2 ? 'memory.current' : 'memory.usage_in_bytes'}`));
-          const limit = number(raw), usedOk = used !== null && used >= 0;
+          const current = read(`${dir}/${mount.v2 ? 'memory.current' : 'memory.usage_in_bytes'}`);
+          if (dir === v2Root && raw === null && current === null) continue;
+          const limit = number(raw), used = number(current), usedOk = used !== null && used >= 0;
           const unlimited = raw === 'max' || (!mount.v2 && limit >= 2 ** 60);
           if (raw === null || !(unlimited || limit > 0) || !usedOk) valid = false;
           // Without the usage beside it, the limit still holds; only the headroom is unknown.
