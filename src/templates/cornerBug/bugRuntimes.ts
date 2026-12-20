@@ -10,6 +10,8 @@
 // interpreter fires through window[name] (blocks/animData.ts), never eval'd code. So the
 // function names below are the contract the types in templates/types/identityBugs.ts declare.
 
+import { motionSpeedJs } from '../shared/base';
+
 /**
  * The live-status runtime. The machine calls one of the three entry points; each reads its own
  * operator-editable label field and paints it into the visible status element, then re-tags the
@@ -111,9 +113,8 @@ function bugStatusRest() {
 }
 
 /**
- * The sponsor-rotation runtime. One slot shows at a time; the machine's timer calls
- * `sponsorShowNext` at the midpoint of a crossfade, so the swap happens while nothing is
- * visible.
+ * The sponsor rotation blends the outgoing and incoming slots on the machine timeline.
+ * `sponsorShowNext` commits the selection halfway through, including on an instant snap.
  *
  * EMPTY SLOTS ARE SKIPPED. A sponsor bug is usually filled in one at a time, and rotating
  * onto an unfilled slot would blank the strip for a beat. Until any file is picked, the
@@ -129,6 +130,8 @@ function bugStatusRest() {
  * hidden rejoins on its first read.
  */
 export const SPONSOR_ROTATION_JS = `// ── Sponsor rotation ────────────────────────────────────────────────────────
+${motionSpeedJs}
+
 // The slots that actually carry a logo, in document order. setFieldValue puts .has-image on
 // a slot the moment the operator picks a file, so this list is always current — no state to
 // keep in step, and an empty slot is never rotated onto.
@@ -146,7 +149,7 @@ var sponsorIndex = 0;              // which slot is on screen
 var sponsorCycle = null;           // the wall-clock cycle the live rotation is in
 var sponsorBeatFor = null;         // the cycle a crossfade the runtime started is bringing in
 
-// Show exactly one slot. The index wraps, so the rotation is endless by construction.
+// Select one slot. During a blend the timeline briefly draws both partners.
 function sponsorShow(index) {
   var slots = sponsorSlots();
   if (slots.length === 0) return;
@@ -173,23 +176,56 @@ function sponsorTiming() {
       if (t.from === 'advance' && t.trigger === 'timer') hold = t.after;
     }
   } catch (e) {}
-  var speed = (typeof motionSpeed === 'function' ? motionSpeed() : 1) || 1;
+  var speed = motionSpeed();
   sponsorTimingCache = { period: Math.max(0.5, hold + beat) * 1000 / speed, mid: beat * 500 / speed };
   return sponsorTimingCache;
 }
 
-// The machine's beat, at the midpoint of the crossfade. A crossfade the runtime started shows the
-// wall clock's partner: its cycle's, or a later one's when the crossfade stalled across boundaries
+// A timed crossfade shows the wall clock's partner, or a later one if it stalled across boundaries
 // (drawing stopped in a hidden page while reads went on). Any other crossfade (Next sponsor,
 // Resume, a snap into it) advances one, as it always did, and the next boundary rejoins the wall.
-function sponsorShowNext() {
-  if (sponsorBeatFor !== null) {
-    sponsorShow(Math.max(sponsorBeatFor, Math.floor(Date.now() / sponsorTiming().period)));
-    sponsorBeatFor = null;
-  } else {
-    sponsorShow(sponsorIndex + 1);
-  }
+function sponsorNextIndex() {
+  return sponsorBeatFor === null ? sponsorIndex + 1
+    : Math.max(sponsorBeatFor, Math.floor(Date.now() / sponsorTiming().period));
 }
+
+function sponsorShowNext() {
+  // Out can cancel the logo tweens just before the midpoint call falls due.
+  if (noacgCurrent[noacgMachine.groups[0].id] !== 'advance') return;
+  sponsorShow(sponsorNextIndex());
+  sponsorBeatFor = null;
+}
+
+// The beat has a fixed length. Put both fades on its clock so Hold settles them together.
+// An instant snap has no running beat and only needs the selection at the midpoint.
+function sponsorBlend() {
+  var group = noacgMachine.groups[0].id;
+  var beat = noacgGroupTl[group];
+  if (!beat || noacgCurrent[group] !== 'advance' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var slots = sponsorSlots();
+  var current = document.querySelector('.corner-bug-media.is-showing');
+  var next = slots[sponsorNextIndex() % slots.length];
+  if (!current || !next || current === next) return;
+  beat.fromTo([current, next], {
+    display: 'block', opacity: function (i) { return 1 - i; }
+  }, {
+    opacity: function (i) { return i; },
+    duration: beat.duration(), ease: 'sine.inOut',
+    clearProps: 'display,opacity'
+  }, 0);
+}
+
+// Out holds the exact mix it interrupted. On the next Take, return to one filled slot.
+(function () {
+  var take = buildInTimeline;
+  buildInTimeline = function () {
+    sponsorBeatFor = null;
+    gsap.set('.corner-bug-stage .corner-bug-media', { clearProps: 'display,opacity' });
+    var selected = sponsorSlots().indexOf(document.querySelector('.corner-bug-media.is-showing'));
+    sponsorShow(Math.max(0, selected));
+    return take.apply(this, arguments);
+  };
+}());
 
 // Five times a second. Only while the rotation's group has
 // a timer armed - on air, entrance done, not held, not parked - and then the wall clock owns the
