@@ -23,35 +23,43 @@ model performance or certify a hardware or broadcast setup.
 
 ## Template audit
 
-These are capabilities in the source. Use the same live document to check
-the behavior in the right column. A family can have other designs.
+One design per family ran in local Chromium 149 at 1920 by 1080 with a
+controlled clock. Each used the Studio document composer and the template's
+own commands. After a normal exit and a second Take and Out, a third Take
+was interrupted at 128 ms. All 35 clear samples had zero visible pixels,
+including the late samples after interruption. The check recorded 149 images
+and 7,937 animation frame observations. Sampling cannot rule out every flash.
 
-| Design | Current behavior in source | What to watch |
+| Design | Observed behavior | Assessment at 640 by 360 |
 | --- | --- | --- |
-| Hairline (`lt01`) | The line reveals the lower third. The standard field writer replaces the name in place. | Look for a clean edge and a steady name. A sheen confined to the accent would need authoring. |
-| Baseline basketball scorebug | The pack's +2 action changes the home score. A changed value scales the entire points slot for 250 ms. | Change 10 to 12 with the clock running. The tens digit should stay still for a digit-only effect. |
-| Clean Quiz (`qz04`) | All four choices are public. Continue marks the correct row. Play clears that mark. | Check for a tell before Reveal and on re-entry. A free-response answer needs a separate hidden field. |
-| News Strip (`tk01`) | The marquee repeats after half the doubled track width. An edit hands travel to a new tween. | Watch both sides of the join, then edit a story while the track moves. |
-| Quiet Sponsor Rotation (`bug24`) | The stage fades to zero, switches slots and fades up. Only one slot shows at a time. | Watch two rotations. A true crossfade needs outgoing and incoming marks visible together during the blend. |
-| Lyric Line (`card51`) | The card fades on Take. The standard writer replaces Now and Next directly. | A verse change needs its own transition if the card stays on air. Both lines should settle for singing. |
-| Champion Card (`wn01`) | Take introduces the champion. Continue reveals the score and runner-up. | Correct the score before the reveal. Check the result stays hidden on the next Take. |
+| Hairline (`lt01`) | The line entered first. Editing the name kept the lower third on air. | Clear name, small role text. No accent sheen. |
+| Baseline basketball scorebug | +2 changed 10 to 12 with the clock running. The unchanged update kept 12. | The score stayed legible. No digit pulse was visible. |
+| Clean Quiz (`qz04`) | All four choices stayed neutral until Continue. The next Take removed the correct mark. | The answer key stayed concealed. A free-response question still needs a hidden answer. |
+| News Strip (`tk01`) | The track moved 2.24 pixels per 16 ms across its 1,875 pixel join and kept moving through an edit. | No jump at this join. Check reading time again with the actual stories. |
+| Quiet Sponsor Rotation (`bug24`) | Two sample marks used the same slot. The stage faded through a gap. | Small marks and a tiny heading. A true crossfade needs both marks visible during the blend. |
+| Lyric Line (`card51`) | The card faded in. Editing Now and Next replaced both lines immediately. | A steady, readable hold. No verse transition. |
+| Champion Card (`wn01`) | Continue revealed the corrected 64 to 58 result. The next Take hid it again. | Strong winner and score. The secondary text was small and the score caption appeared before the result. |
 
 The standard writer is in `src/model/graphicSourceContract.ts`. See also
 `public/packs/baseline-basketball.noacgpack.json` and the runtimes under
 `src/templates/` in `quiz/shared.ts`, `tickers/tickerMotion.ts`,
 `types/identityBugs.ts` and `competition/reveal/shared.ts`.
 
-## Smallest next change
+## Dashboard check and smallest next change
 
-Start with one dashboard test on the existing basketball scorebug. Take,
-start the clock and press +2 once. Assert that the same layer stays live,
-the score changes exactly once from 10 to 12 and the clock keeps counting
-from the same start time. Send the unchanged value again and require no
-second emphasis. Check Out, a fresh Take and Out during entry.
+The offline dashboard check in `e2e/baseline-basketball.spec.ts` counted
+one entrance through +2 and Update. The clock kept counting from its
+original start. Out cleared the graphic and the next Take restored 12.
 
-Once that path is reliable, try a short emphasis on the changed digit in
-its existing slot. Preserve the actual score as one editable value. Skip
-the effect for reduced motion. No extra operator button is needed.
+The pack's `update()` contains a 250 ms scale effect on the entire score
+slot. The button's event payload can write the value directly through
+`noacgApplyPayload`. In the dashboard observation, neither +2 nor the
+unchanged Update scaled the slot.
+
+Try a short emphasis on only the changed digit when the displayed value
+changes through either path. Keep one editable score and no extra button.
+Test 10 to 12 with the clock running. Require one emphasis on the 2, none
+on the 1 and none on an unchanged update or with reduced motion.
 
 ## What each output path can show
 
