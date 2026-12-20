@@ -84,6 +84,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 import { EMPTY as NO_CLIENT, liveSurface } from './live-surface.mjs';
 import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
@@ -1072,8 +1073,9 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
       tailStatements.push(s.raw);
     }
   }
+  const ledgerInTail = livePath && tail !== null;
   if (livePath) closeTail(true);
-  return { problems, tail: tailStatements };
+  return { problems, tail: tailStatements, ledgerInTail };
 }
 
 // ── The live-path kinds (L2, AC-2) ───────────────────────────────────────────────────────────────
@@ -1690,12 +1692,16 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   // there, since a locking read of a live table does not make a file live-path by itself.
   const gated = /^[0-9]+$/.test(version) && version >= FIRST_LIVE_SAFE_MIGRATION;
   let tail = [];
+  let ledgerInTail = false;
   if (gated) {
     const budgetMs = liveTailBudget(lockFloorMs ?? checkoutLockFloor());
     const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier: earlierTables ?? checkoutTablesBefore(version) });
     // A file the gate refused (applied with --allow) may hold slow work in its tail, so its 57014 is
     // not read as a lock wait.
-    if (!gate.problems.length) tail = gate.tail;
+    if (!gate.problems.length) {
+      tail = gate.tail;
+      ledgerInTail = gate.ledgerInTail;
+    }
     for (const p of gate.problems) {
       findings.push({
         verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
@@ -1727,7 +1733,11 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
       });
     }
   }
-  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath, liveTail: gated && livePath.is && tail.length ? tail : null };
+  return {
+    version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath,
+    liveTail: gated && livePath.is && tail.length ? tail : null,
+    liveLedgerIndex: ledgerInTail && !findings.length ? statements.length : null,
+  };
 }
 
 /**
@@ -2404,10 +2414,31 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   return { status: result.status ?? 1, output: `${result.stdout || ''}\n${result.stderr || ''}` };
 }
 
+const STATEMENT_TIMEOUT_ERROR = 'canceling statement due to statement timeout (SQLSTATE 57014)';
+// Supabase CLI 2.111.0 appends this SQL at the zero-based index after all file statements.
+const MIGRATION_LEDGER_INSERT = 'INSERT INTO supabase_migrations.schema_migrations(version, name, statements) VALUES($1, $2, $3)';
+
+function ledgerStatementTimedOut(output, ledgerIndex) {
+  if (!Number.isInteger(ledgerIndex)) return false;
+  const lines = stripVTControlCharacters(output).split(/\r?\n/).map((line) => line.trim());
+  const start = lines.findIndex((line) => line.startsWith('ERROR: ') || line.startsWith('{"error"'));
+  if (start < 0) return false;
+  let detail = lines.slice(start, start + 3);
+  if (lines[start].startsWith('{')) {
+    try {
+      const message = JSON.parse(lines[start]).error?.message;
+      if (typeof message !== 'string') return false;
+      detail = message.split(/\r?\n/).map((line) => line.trim());
+    } catch { return false; }
+  }
+  const [error, at, statement] = detail;
+  return error === `ERROR: ${STATEMENT_TIMEOUT_ERROR}`
+    && at === `At statement: ${ledgerIndex}` && statement === MIGRATION_LEDGER_INSERT;
+}
+
 /**
- * Did the push fail because a migration could not get its lock in time (SQLSTATE 55P03)? Returns
- * the file the CLI was applying, or null for any other outcome. Pure, so it is tested on the CLI's
- * real words (scripts/db-push.test.mjs).
+ * Find the file the CLI was applying if it hit a lock timeout or a gate-accepted tail timeout.
+ * The final ledger insert gets the same bounded retry when the CLI identifies that exact statement.
  *
  * That failure is not a broken migration. The file runs in one transaction, so none of it applied;
  * the files before it did, with their ledger rows. Running the same push again later is the fix.
@@ -2416,20 +2447,25 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
  */
 export function lockTimeoutFailure(output, gated = new Map()) {
   const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
-  const file = applying.length ? applying[applying.length - 1][1] : null;
+  const application = applying.at(-1);
+  const file = application?.[1] ?? null;
   // The server's words only: the CLI also echoes the failing statement, and a migration's own text
   // may mention a lock timeout.
   if (/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return { file: file || 'a pending migration' };
+  if (!application) return null;
   // A statement timeout (57014) on a TAIL statement of a file the live-path lock gate passed is a
   // lock wait too (L3): a tail holds only catalog statements, and its first statement's
   // statement_timeout is above its lock_timeout, so only a wait can run it out. Anywhere else it
   // may be slow work, or an operator's cancel, which a retry would only repeat.
-  const tail = gated.get(file && /^([0-9]+)_/.exec(file)?.[1]);
-  if (!tail || !/canceling statement due to statement timeout \(SQLSTATE 57014\)/.test(output)) return null;
+  const tail = gated.get(/^([0-9]+)_/.exec(file)?.[1]);
+  if (!tail || !output.includes(STATEMENT_TIMEOUT_ERROR)) return null;
+  const { statements, ledgerIndex } = Array.isArray(tail) ? { statements: tail } : tail;
+  if (!Array.isArray(statements) || !statements.length) return null;
+  if (ledgerStatementTimedOut(output.slice(application.index), ledgerIndex)) return { file, ledger: true };
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
   // The CLI echoes the statement JSON-escaped, after the error.
   const echoed = flat(output.slice(output.indexOf('SQLSTATE 57014')).replace(/\\[nt]/g, ' '));
-  return tail.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
+  return statements.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
 }
 
 /** Waits before the second and third attempt after a lock timeout. A reader that holds a table
@@ -2438,7 +2474,7 @@ export function lockTimeoutFailure(output, gated = new Map()) {
 export const LOCK_RETRY_WAITS_MS = [10_000, 30_000];
 
 /**
- * Push, and push again after a lock wait, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
+ * Push, and push again after a retryable timeout, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
  * answers `{ status, output }`; `sleep` waits. Both are injected so the test can hold a lock.
  * Returns the last status and the lock failure that ended it, or null.
  */
@@ -2447,7 +2483,10 @@ export async function pushWithLockRetries(runOnce, { waits = LOCK_RETRY_WAITS_MS
     const run = await runOnce();
     const locked = run.status === 0 ? null : lockTimeoutFailure(run.output, gated);
     if (!locked || attempt >= waits.length) return { status: run.status, locked, attempts: attempt + 1 };
-    say(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${waits[attempt] / 1000}s…\n`);
+    const reason = locked.ledger
+      ? `${locked.file}'s final ledger write timed out.`
+      : `${locked.file} could not get a lock in time; nothing in it was applied.`;
+    say(`\n${reason} Trying again in ${waits[attempt] / 1000}s…\n`);
     await sleep(waits[attempt]);
   }
 }
@@ -2592,6 +2631,10 @@ function windowLine(ref, quiet) {
  *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */
 export function retryNotice({ ref, why, held = [], alarm = null }) {
   return `::notice title=${RETRY_TITLE}::${JSON.stringify({ ref, why, held, alarm })}`;
+}
+
+export function timeoutRetryDetails(ref, { file }) {
+  return { ref, why: 'lock', held: [/([0-9]+)_/.exec(file)?.[1]].filter(Boolean) };
 }
 
 /** Whether this process leaves notices (in Actions, not with --json or --dry-run), and whether it
@@ -2831,14 +2874,17 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
     sayRetry({ ref, why: 'unreachable' });
     return linked;
   }
-  // A LOCK TIMEOUT IS RETRIED, anything else is not. Every migration from 0068 on gives up on a
+  // A LOCK OR ACCEPTED TAIL TIMEOUT IS RETRIED. Every migration from 0068 on gives up on a
   // lock after a couple of seconds rather than queueing Takes behind it, so "could not get the
   // lock" is an expected, harmless outcome at a busy moment, and pushing again picks up exactly
   // the files still pending.
   const { status: pushed, locked } = await pushWithLockRetries(
     () => runSupabase(PUSH_ARGS, token, { capture: true, cwd }),
     {
-      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, m.liveTail])),
+      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, {
+        statements: m.liveTail,
+        ledgerIndex: m.liveLedgerIndex,
+      }])),
       say: (text) => console.error(text),
     },
   );
@@ -2860,7 +2906,11 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   }
 
   if (locked) {
-    console.error(
+    if (locked.ledger) console.error(
+      `\nLEDGER TIMEOUT: ${locked.file}'s final ledger write timed out ${LOCK_RETRY_WAITS_MS.length + 1} times. ` +
+        'The final transaction rolled back. The next landing or the 30-minute retry tries again.',
+    );
+    else console.error(
       `\nLOCK TIMEOUT: ${locked.file} could not get a lock within its lock_timeout, ` +
         `${LOCK_RETRY_WAITS_MS.length + 1} times. Nothing in that file was applied (unless it builds an ` +
         'index concurrently: then the statements before the build were, and a failed build leaves an ' +
@@ -2869,7 +2919,7 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
         'migration may wait, which is the guard working, not a broken migration. The next landing ' +
         'or the 30-minute retry tries again, or re-run this job.',
     );
-    sayRetry({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) });
+    sayRetry(timeoutRetryDetails(ref, locked));
     return pushed;
   }
   if (pushed !== 0) {

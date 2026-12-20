@@ -65,13 +65,16 @@ import {
   pushWithLockRetries,
   normalize,
   readQuietWindow,
+  retryNotice,
   QUIET_WINDOW_SQL,
   splitStatements,
   stagedWorkdir,
+  timeoutRetryDetails,
   timeoutMs,
   unknownArgs,
   unreachable,
 } from './db-push.mjs';
+import { decide, stateOf } from './held-retry.mjs';
 
 // ── The arguments: an unknown one stops the run before it contacts anything ─────────────────────
 
@@ -1206,6 +1209,93 @@ test('a statement timeout on a tail statement of a gated file is a lock wait; an
   assert.equal(lockTimeoutFailure(output), null);
   assert.equal(lockTimeoutFailure(output, new Map([['0136', ['create policy p on public.control_shows for select using (true)']]])), null);
   assert.equal(lockTimeoutFailure(output.replace('statement timeout', 'user request'), gated), null);
+});
+
+const LEDGER_INSERT = 'INSERT INTO supabase_migrations.schema_migrations(version, name, statements) VALUES($1, $2, $3)';
+const ledgerError = (index, statement = LEDGER_INSERT) =>
+  `ERROR: canceling statement due to statement timeout (SQLSTATE 57014)\nAt statement: ${index}\n${statement}`;
+
+test('0164 retries only the pinned CLI ledger timeout at its accepted final tail index', () => {
+  const file = '0164_paused_feed_branch_deletion.sql';
+  const migration = classifyMigration('0164', file, readFileSync(new URL(file, dir), 'utf8'));
+  const gated = new Map([['0164', { statements: migration.liveTail, ledgerIndex: migration.liveLedgerIndex }]]);
+  const prefix = `Applying migration ${file}...\n`;
+  const expected = { file, ledger: true };
+  assert.equal(migration.liveLedgerIndex, 28);
+  assert.deepEqual(lockTimeoutFailure(prefix + ledgerError(28), gated), expected);
+  assert.deepEqual(lockTimeoutFailure(prefix + `\u001b[31m${ledgerError(28)}\u001b[39m`, gated), expected);
+  assert.deepEqual(lockTimeoutFailure(prefix + JSON.stringify({ error: { message: ledgerError(28) } }), gated), expected);
+
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(28), new Map()), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(28), new Map([['0164', migration.liveTail]])), null);
+  assert.equal(lockTimeoutFailure(ledgerError(28), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(2), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(28, 'INSERT INTO public.other VALUES ($1)'), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(28, `${LEDGER_INSERT} RETURNING version`), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(28).replace('statement timeout', 'user request'), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + 'ERROR: syntax error (SQLSTATE 42601)\n' + ledgerError(28), gated), null);
+});
+
+test('a concurrent split retains earlier DDL retries and qualifies its ledger only with a final tail', () => {
+  const sql = [
+    '-- live-path change: replace a live events index',
+    "set lock_timeout = '50ms';", "set statement_timeout = '80ms';",
+    'drop index if exists public.control_events_x_idx;',
+    "set lock_timeout = '2s';", "set statement_timeout = '5min';",
+    'create index concurrently control_events_x_idx on public.control_events (seq);',
+    "set lock_timeout = '50ms';", "set statement_timeout = '1s';",
+    "do $$ begin if to_regclass('public.control_events_x_idx') is null then raise exception 'missing'; end if; end $$;",
+    "set statement_timeout = '30ms';",
+  ].join('\n');
+  const file = '0136_split.sql';
+  const prefix = `Applying migration ${file}...\n`;
+  const before = classifyMigration('0136', file, sql, { lockFloorMs: 250 });
+  const after = classifyMigration('0136', file, sql + [
+    '', "set lock_timeout = '40ms';", "set statement_timeout = '55ms';",
+    'create policy control_x_read on public.control_shows for select to authenticated using (true);',
+    "set statement_timeout = '30ms';",
+  ].join('\n'), { lockFloorMs: 250 });
+  const gates = (result) => new Map([['0136', { statements: result.liveTail, ledgerIndex: result.liveLedgerIndex }]]);
+
+  assert.deepEqual(before.findings, []);
+  assert.deepEqual(after.findings, []);
+  assert.equal(before.liveLedgerIndex, null);
+  assert.equal(after.liveLedgerIndex, after.statements);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(before.statements), gates(before)), null);
+  assert.deepEqual(lockTimeoutFailure(prefix + ledgerError(2, before.liveTail[0].trim()), gates(before)), { file });
+  assert.deepEqual(lockTimeoutFailure(prefix + ledgerError(after.statements), gates(after)), { file, ledger: true });
+
+  const refused = classifyMigration('0136', file, sql.replace("'80ms'", "'500ms'"), { lockFloorMs: 250 });
+  assert.equal(refused.blocked, true);
+  assert.equal(refused.liveLedgerIndex, null);
+});
+
+test('a ledger timeout keeps the existing bounded waits and yields a held failure after exhaustion', async () => {
+  const file = '0136_fixture.sql';
+  const migration = classifyMigration('0136', file, LIVE_HEADER + GOOD, { lockFloorMs: 250 });
+  const gated = new Map([['0136', { statements: migration.liveTail, ledgerIndex: migration.liveLedgerIndex }]]);
+  const failure = { status: 1, output: `Applying migration ${file}...\n` + ledgerError(migration.statements) };
+  const success = { status: 0, output: 'Finished supabase db push.' };
+  const waited = [];
+  const messages = [];
+  const options = { gated, sleep: async (ms) => waited.push(ms), say: (message) => messages.push(message) };
+  const results = [failure, success];
+  assert.deepEqual(await pushWithLockRetries(async () => results.shift(), options), { status: 0, locked: null, attempts: 2 });
+  assert.deepEqual(waited.splice(0), [10_000]);
+  assert.match(messages.shift(), /ledger write.*timed out/);
+  const held = await pushWithLockRetries(async () => failure, options);
+  assert.deepEqual(held, { status: 1, locked: { file, ledger: true }, attempts: 3 });
+  assert.deepEqual(waited, [10_000, 30_000]);
+  const retry = timeoutRetryDetails('fixture-project', held.locked);
+  assert.deepEqual(retry, {
+    ref: 'fixture-project', why: 'lock', held: ['0136'],
+  });
+  const [title, message] = retryNotice(retry).slice('::notice title='.length).split('::');
+  const state = stateOf({ conclusion: 'failure', annotations: [{ title, message }] });
+  assert.deepEqual(decide({ state, landingBusy: false }), {
+    run: true, reason: 'pending', standing: [],
+    why: 'the last push left work to retry (fixture-project: lock 0136)',
+  });
 });
 
 // ── The live-path kinds (L2, AC-2), from 0136 on ─────────────────────────────────────────────────
