@@ -1,0 +1,65 @@
+# NoaCG Creator
+
+A local, Windows-first workspace for designing and testing graphics with a coding agent. Creator runs in your browser. The Windows ZIP includes its own Node.js runtime. Your agent is installed and signed in separately.
+
+## Start on Windows x64
+
+1. Extract the **entire** ZIP to a local folder. Open **NoaCG Creator** and double-click **Start-Creator.cmd**. This is an unsigned development build. Keep the console window open while working.
+2. Open [Creator](http://127.0.0.1:4388/) in Chrome or Edge if your browser doesn't open automatically. If that port is in use, check whether Creator is already running. A different port creates a different browser origin for file permissions.
+3. Choose **Projects → Create project** after entering a name. You can also start in the empty show. **Browse templates and packages** works offline.
+4. Choose **Connect agent**. Open **Setup** for the provider. When installation changes your PATH, restart Creator. Use **Check again** after signing in. The first successful chat response confirms access.
+5. Press Ctrl+C in the console when finished. Reopen with the same launcher. If you kept a tab open across restarts, refresh it.
+
+### Connect a coding agent
+
+| Choice | Requirements and billing |
+| --- | --- |
+| Codex · ChatGPT | Install the current [Codex CLI](https://developers.openai.com/codex/cli/). Run `codex login` and choose ChatGPT. Confirm `codex login status` in a terminal under the same Windows account. Uses eligible plan access and limits. Requires a writable CLI profile. |
+| Codex · OpenAI API | Same Codex CLI plus `OPENAI_API_KEY` set in the environment launching Creator. Select **Review billing → Use paid API for this session**. Each send uses GPT-5.4 mini with separate API billing. This is the path verified in the development environment. |
+| Claude Code | Experimental. Install the current Claude Code CLI, run `claude auth login`, and verify `claude auth status` reports personal Claude access. Requires support for restricted noninteractive mode. |
+| Antigravity CLI | Experimental. Requires `agy` on PATH and `agy login`. Use a trusted profile without custom hooks. Check your CLI's account and billing first. |
+
+For a Windows npm installation of Codex, install [Node.js LTS](https://nodejs.org/) with npm, then run `npm install -g @openai/codex`. Creator's bundled runtime runs Creator itself. It does not install npm, other agents or accounts. A desktop app login alone may not sign in the CLI.
+
+There is no automatic paid fallback. Use the agent menu to disconnect or reload to clear the session choice. Provider plans, limits and billing apply, including to cancelled requests that have already started. This build has no spending limit or managed credit system. Never paste credentials into chat.
+
+## Try a show
+
+1. Type or dictate “Create a teal sports lower third for Lumi Järvinen, tournament director.” The microphone puts text into the composer. Review and send it. Browser recognition depends on browser, language and OS support and can use a remote speech service. With an OpenAI API key, the alternative recording option sends up to 45 seconds for separately billed transcription only after confirmation. Windows dictation (Win+H) also works in a text box.
+2. Review on Canvas or test in **Controls**. Choose **Keep in draft** to save. **Discard** leaves the saved project unchanged. To change one detail, click the name on the canvas, then type “Make only this name gold.” For a manual change use **Adjust → Review changes**. Compare **Before** and **View changes**.
+3. Ask for “A North vs South scoreboard, ring countdown, geography quiz board and a four-step registration graphic with Next. Give each a different layer.” Open a graphic by double-clicking its thumbnail. Use Shift-click to group selections and hold Space while dragging to pan. In focus view you can play In, any declared Next steps and Out. Set the motion menu to Alive for ambient movement or Cinematic for larger transitions. Static and Essential retain functional motion such as counting down. Use the separate creative intensity menu for new designs.
+4. In **Controls**, try “Keep the scoreboard pinned. Put the scoreboard and quiz in Game and everything else in Opening. Rename goalA and goalB to +1 North and +1 South.” Test buttons in the proposal before keeping. Labels change the wording of declared events. Existing Studio profile overrides take precedence. Always check that wording matches the action.
+5. Click a title to preview. **Take** runs the actual Studio graphic in local test output. **Fields** opens test inputs and segment assignment. Use arrows to select, Space for Take or Out, N for Next, U for Update and R for Retake when focus is outside text controls. Pin common cues across segments. Try **Rundown** for list operation. Leaving Controls clears test state. Pins and segment edits save. Test scores and temporary field changes stay out of the deliverable.
+6. In **+ → Connect data**, create a table from a graphic or import CSV, TSV or XLSX with a header row. Use matching headers like Name and Title. Review column mappings and the selected row, then choose **Save data**. One column can drive several graphics. **Link local file** in a supporting browser stores a device-specific handle. **Refresh** reads changes on demand. Reconnect if access has expired. After a refresh, verify and reselect the row. Public Google Sheets is read-only and requires network access. No automatic external writes or live polling.
+7. Choose **Studio pack → Run Studio checks**. Resolve warnings, inspect output and test each interactive state. Download the pack. In Studio open the full **Productions → Import a package → Import a package file…** view. Install into a new production, confirm cues start off, and test again before publishing. The individual ZIP option exports a single graphic without the production.
+
+### Other starting points
+
+- **+ → Interview me** builds an editable brief. Controls has different questions. You can always type a brief directly.
+- **+ → Start from template** offers Studio graphic types, designs and three starter packages. A package is a starting point for rehearsal. Test it with your content.
+- **+ → Choose brand** saves a project accent and typeface. Preview on existing graphics separately.
+- **+ → Upload files** takes one PNG, JPEG or WebP under 2 MB. Describe whether to place the logo unchanged or use the sampled color as a reference. With one graphic selected and an empty message, **Use as logo** works locally. After keeping it, use **Adjust → Logo position** to move or remove the mark. Check placement for your artwork. The agent sees the filename and color. The image stays local, and a placed logo travels in the graphic. Visual reference interpretation, custom font uploads and shared brand libraries are future work.
+
+## Storage and boundaries
+
+Accepted revisions are local JSON files in `%USERPROFILE%\NoaCG Creator\Projects`. Back up this folder. Each save keeps a full revision, including embedded assets and table rows. Files are unencrypted and accumulate until you archive them. The 100-step undo history survives restart. Concurrent saves are rejected if someone else saved first. Reopen the project to read their latest revision. Unsent messages, discarded proposals and temporary controls are not restored.
+
+Use a local NTFS drive with hard-link support. To relocate storage, set `NOACG_CREATOR_HOME` before launch. The project limit is 32 MB per request and 100 graphics. The agent can propose up to eight changes per turn. Use a selection for a large project. Up to 50 messages stay in a revision. The provider receives your new message, up to six recent messages, graphic metadata, field values for the active scope, selected elements, style settings and any attachment name and sampled color. Keep sensitive data out of prompts and mapped fields. File handles live in the browser.
+
+The local process binds to 127.0.0.1. Use it under your own trusted account. Never expose the port to other machines. There is no remote MCP server, shared account, cloud sync, direct queue insertion or publish operation. Studio receives graphic sources, layers, actions, cue pins, folders, selected mapped values and production bindings. The original source connection, remaining table rows, temporary state and exact dashboard layout stay in Creator. Configure production feeds and pair Companion in Studio. Installation and taking a cue to air require separate operator actions.
+
+## Building from the Studio repository
+
+Use Node.js 24 LTS and the root lockfile. In the Studio checkout run the following.
+
+```sh
+npm ci
+npm ci --prefix cli
+npm run build --prefix cli
+node creator/build.mjs
+node creator/server.mjs --no-open
+```
+
+The optional `CREATOR_PORT` environment variable selects a fixed alternative port. The production client is a static build. No project-specific development server is needed. The source checkout includes the standalone Windows packager. Run `node creator/package-windows.mjs` after building to create a fresh ZIP. It verifies the pinned official Windows Node archive and refuses to overwrite an existing output.
+
+From the development checkout with Playwright Chromium installed, run `node --test --test-concurrency=1 creator/*.test.mjs` after building. You can set `CHROMIUM` to an installed browser executable. The automated tests do not send prompts to real providers. See the accompanying verification report for the separate live trials.
