@@ -55,6 +55,23 @@ function MarkedLabel({ marks, event, label }: { marks: ActionContext['marks']; e
   );
 }
 
+// A run of "+2 {team|A}" adjustments can share one readable team name. Group by
+// the declared field, never by the live text. Keep mixed or reordered rows intact.
+function scoreRows(controls: ArrangedControl[]) {
+  const rows: { field: string; name: string; actions: { control: ArrangedControl; delta: string }[] }[] = [];
+  for (const control of controls) {
+    const { button, named, label } = control;
+    const match = named && button.labelTemplate?.match(/^([+−-]\d{1,2})\s+(\{[^{}]+\})$/);
+    if (!match || control.options || !button.adjust || !label.startsWith(match[1] + ' ')) return null;
+    const [, delta, field] = match;
+    const name = label.slice(delta.length + 1);
+    const last = rows[rows.length - 1];
+    if (last?.field === field) last.actions.push({ control, delta });
+    else rows.push({ field, name, actions: [{ control, delta }] });
+  }
+  return rows.length >= 2 && rows.every(row => row.actions.length >= 2) ? rows : null;
+}
+
 /** One graphic's ⚡ button, drawn the same in its three places (pinned above the fold, inside its
  *  section, under "More"). The DECLARATION decides everything the press does; the arrangement
  *  decides only the word and where it sits. `section` is the heading drawn over the button, which
@@ -64,7 +81,7 @@ function MarkedLabel({ marks, event, label }: { marks: ActionContext['marks']; e
  *  label and one button per option: a press sets the field to that option and fires the event in
  *  one send, and the option the layer was last sent reads active. */
 export function actionButtonFor(ctx: ActionContext) {
-  return (control: ArrangedControl, section?: string): ReactNode => {
+  return (control: ArrangedControl, section?: string, delta?: string): ReactNode => {
     // Title, greying, the mark and each pick option are worked out once, for this page and the
     // exported controller alike (control/actionButtons.ts).
     const m = actionButtons.buttonFor(control, section, ctx);
@@ -94,8 +111,7 @@ export function actionButtonFor(ctx: ActionContext) {
         key={m.event}
         marks={ctx.marks}
         event={m.event}
-        // A label that names a player holds a FIXED slot, so a name sent mid-show never moves the
-        // buttons under the operator's finger; a long one truncates and the hover has it whole.
+        aria-label={delta ? m.label : undefined}
         className={`pd-action${m.destructive ? ' destructive' : ''}${m.named ? ' named' : ''}${m.showing ? ' active' : ''}`}
         aria-pressed={m.showing || undefined}
         disabled={m.disabled}
@@ -106,7 +122,7 @@ export function actionButtonFor(ctx: ActionContext) {
         data-testid={`cue-action-${m.event}`}
         data-sends-first
       >
-        ⚡ {m.label}
+        {delta ?? `⚡ ${m.label}`}
       </MarkedButton>
     );
   };
@@ -159,7 +175,7 @@ export default function CueActions({
   writeArrange: (graphic: string, entries: Record<string, ArrangeEntry>) => void;
   clearAllArrangements: () => void;
   arranged: ArrangedControls;
-  actionButton: (control: ArrangedControl, section?: string) => ReactNode;
+  actionButton: ReturnType<typeof actionButtonFor>;
   liveNumberFields: FieldDescriptor[];
   editingIsLive: boolean;
   bumpLive: (fieldKey: string, delta: number) => Promise<unknown>;
@@ -301,10 +317,20 @@ export default function CueActions({
                   // ONE expression decides both whether the heading is drawn and whether the hover
                   // borrows it, so a hover can never name a word that is not on screen.
                   const heading = arranged.sections.length > 1 || section !== 'Actions' ? section : undefined;
+                  const rows = scoreRows(controls);
                   return (
-                    <div key={section} className="pd-actions-section">
+                    <div key={section} className={rows ? 'pd-actions-section pd-score-section' : 'pd-actions-section'}>
                       {heading && <h4>{heading}</h4>}
-                      <div className="pd-actions-row">{controls.map((c) => actionButton(c, heading))}</div>
+                      {rows ? (
+                        <div className="pd-score-rows">
+                          {rows.map(({ name, actions }) => (
+                            <div key={actions[0].control.button.event} className="pd-score-row" role="group" aria-label={name}>
+                              <span title={name}><bdi>{name}</bdi></span>
+                              <div>{actions.map(({ control, delta }) => actionButton(control, heading, delta))}</div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : <div className="pd-actions-row">{controls.map((c) => actionButton(c, heading))}</div>}
                     </div>
                   );
                 })}

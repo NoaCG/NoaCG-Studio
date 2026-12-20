@@ -18,8 +18,23 @@ able to run the show without coordinating animation cues.
   unverified. Separate observed behavior from the desired motion. Recommend
   one small recipe and regression test.
 
-This work does not change template playback, ship a new preset, benchmark
-model performance or certify a hardware or broadcast setup.
+The initial audit left playback unchanged. The follow-up below uses the
+existing templates and controls. It adds no preset, model benchmark or
+certification of a hardware or broadcast setup.
+
+## Follow-up acceptance
+
+1. Keep the scoring buttons still when names change. Show long, similar team
+   names beside their actions at laptop and narrow widths. Retain the full
+   accessible name on each button, the arranged order and each press target.
+2. In the Baseline scorebug, respond to a button or field update by briefly
+   emphasizing only digits that changed. Keep the score editable as one
+   value. Preserve the running clock, duplicate updates and Take and Out.
+3. Blend two filled sponsor slots through their handover. Skip empty slots.
+   Transition the Lyric Line text on a verse change and keep the hold still.
+   Avoid stale content through interruption and another Take.
+
+Respect reduced motion. Check each change in a browser before landing it.
 
 ## Template audit
 
