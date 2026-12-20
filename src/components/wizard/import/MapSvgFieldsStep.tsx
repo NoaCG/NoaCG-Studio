@@ -594,16 +594,13 @@ export default function MapSvgFieldsStep({
       return !!id && gone.has(id);
     };
     setRoomBoxOfRow(holders);
-    setBoxFits(
-      boxFitsOf(stage, Object.entries(holders), boundMarkerIds, {
-        skip,
-        said: Object.fromEntries(JSON.parse(saidAlignKey) as [string, SaidAlign][]),
-        setBoxes: new Set(said.keys()),
-      }),
-    );
-    // Asked with the line's HOLDER, a backplate included: that is the room the runtime wraps into,
-    // even though the checklist does not group by a backplate.
-    setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds))));
+    const fits = boxFitsOf(stage, Object.entries(holders), boundMarkerIds, {
+      skip,
+      said: Object.fromEntries(JSON.parse(saidAlignKey) as [string, SaidAlign][]),
+      setBoxes: new Set(said.keys()),
+    });
+    setBoxFits(fits);
+    setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds, fits[id]))));
   }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup, goneKey, saidAlignKey]);
 
   // ── WHERE EVERY LAYER SITS, FOR THE UNMATCHED COUNT (fieldAutoMap.ts, `isPlate`) ──
