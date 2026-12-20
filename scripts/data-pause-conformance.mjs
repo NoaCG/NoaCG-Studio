@@ -8,11 +8,13 @@
 // literal embedded in the migration, and scripts/data-pause.test.mjs fails the build unless that
 // literal still equals this table's first cases. A case added later is answered by a later
 // migration that runs the whole table on the bodies it replaces: 0152 (lists while paused, #3648),
-// then 0154 (a list add or remove while paused, #3662), whose literal must equal the whole table.
+// 0154 (a list add or remove while paused, #3662), and 0163 (a repeated list leaf, #3663),
+// whose literal must equal the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
 // (an operator press), `list` (a hosted page's list press, `path` with `add` or `remove`, or a
-// batch of them as `presses`), `sheet` (the server tick), `owner` (the owner's Data view), `pause`,
+// batch of them as `presses`), `leaf` (a hosted leaf press with an optional retry ID), `sheet`
+// (the server tick), `owner` (the owner's Data view), `owner-leaf` (addressed owner writes), `pause`,
 // `resume`, and `data` (the tree operators read at that moment must be `expect`: while paused,
 // what is on air).
 // `rows` are the update rows the case appends, in order, as {graphic, src, data}; `data_after` is the
@@ -2058,6 +2060,315 @@ export const PAUSE_CONFORMANCE = [
       "called": [
         "B1",
         "G5"
+      ]
+    }
+  },
+  {
+    "name": "a hosted press of the on-air list leaf wins over held values for that leaf",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f1": "drivers.1.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 3
+            },
+            {
+              "gap": 4
+            }
+          ]
+        }
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f0": "9",
+          "f1": "8"
+        }
+      },
+      {
+        "op": "leaf",
+        "path": "drivers.0.gap",
+        "text": "1"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f1": "8"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 4
+        }
+      ]
+    }
+  },
+  {
+    "name": "an owner path write of the on-air list leaf wins over held values for that leaf",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f1": "drivers.1.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 3
+            },
+            {
+              "gap": 4
+            }
+          ]
+        }
+      },
+      {
+        "op": "update",
+        "graphic": "Grid",
+        "data": {
+          "f0": "9"
+        }
+      },
+      {
+        "op": "owner-leaf",
+        "writes": [
+          {
+            "path": "drivers.0.gap",
+            "value": 1
+          }
+        ]
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f1": "4"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 4
+        }
+      ]
+    }
+  },
+  {
+    "name": "a later feed write wins over a same-leaf press even when its ID is retried",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f1": "drivers.1.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 3
+            },
+            {
+              "gap": 4
+            }
+          ]
+        }
+      },
+      {
+        "op": "leaf",
+        "id": "088fd8ac-245d-468e-852d-e2c154ba289d",
+        "path": "drivers.0.gap",
+        "text": "1"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": [
+            {
+              "gap": 5
+            },
+            {
+              "gap": 4
+            }
+          ]
+        }
+      },
+      {
+        "op": "leaf",
+        "id": "088fd8ac-245d-468e-852d-e2c154ba289d",
+        "path": "drivers.0.gap",
+        "text": "1"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [
+      {
+        "graphic": "Grid",
+        "src": "api",
+        "data": {
+          "f0": "5",
+          "f1": "4"
+        }
+      }
+    ],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 5
+        },
+        {
+          "gap": 4
+        }
+      ]
+    }
+  },
+  {
+    "name": "a same-leaf press never restores a list the paused feed removed",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f1": "drivers.1.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "pause"
+      },
+      {
+        "op": "patch",
+        "patch": {
+          "drivers": null
+        }
+      },
+      {
+        "op": "leaf",
+        "path": "drivers.0.gap",
+        "text": "1"
+      },
+      {
+        "op": "resume"
+      }
+    ],
+    "rows": [],
+    "data_after": {}
+  },
+  {
+    "name": "an unpaused repeat on an indexed leaf still emits no row",
+    "bindings": {
+      "Grid": {
+        "f0": "drivers.0.gap",
+        "f1": "drivers.1.gap"
+      }
+    },
+    "data": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "leaf",
+        "path": "drivers.0.gap",
+        "text": "1"
+      }
+    ],
+    "rows": [],
+    "data_after": {
+      "drivers": [
+        {
+          "gap": 1
+        },
+        {
+          "gap": 2
+        }
       ]
     }
   }
