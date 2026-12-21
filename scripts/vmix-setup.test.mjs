@@ -85,6 +85,52 @@ test('vMix player state is complete, paired and strict before any row can be adm
   assert.deepEqual((await readVmixPlayers(settings, 'current')).reply?.players, [completed, confirmedEmpty]);
 });
 
+test('only a Bridge that times vMix clips gets a trimmed reading, a new ending or a faded Out', async t => {
+  const sent = [];
+  let features = ['vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard'];
+  const slot = { adapter: 'vmix', player: 'clips' };
+  const item = { kind: 'media', name: 'Roll.mp4' };
+  const guard = { slot, item, expectedPlayerInstance: 'fixture.held' };
+  const trimmed = { player: 'clips', layer: 0, generation: 1, producer: 'video', paused: false, loop: false, file: 'Roll.mp4',
+    playerSource: 'Roll.mp4', instance: 'fixture.held', segment: { start: 2, length: 3 }, position: 1 };
+  const empty = { player: 'audio', layer: 0, generation: 0, producer: 'empty', playerOccupied: false, paused: false, loop: false };
+  let row = trimmed;
+  forgetBridges();
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    switch (new URL(url).pathname) {
+      case '/health': return Response.json({ ...health, features });
+      case '/status': return Response.json(status);
+      case '/state': return Response.json({ ...scoped(), players: [row, empty], overlays: scoped().overlays.map(({ overlay }) => ({ overlay })) });
+    }
+    const { action } = JSON.parse(request.body);
+    sent.push(action);
+    return Response.json(action.verb.startsWith('out') && action.fadeOut === undefined ? acted : { ...acted, instance: 'fixture.held' });
+  });
+  const act = action => actVmixMedia(settings, action, () => true, true);
+
+  await testVmix(settings);
+  assert.equal((await readVmixPlayers(settings, 'current')).reply, undefined, 'an older Bridge plays whole files');
+  assert.equal((await act({ verb: 'ending', ...guard })).state, 'outdated');
+  assert.deepEqual(sent, []);
+  assert.equal((await act({ verb: 'out', fadeOut: 1, ...guard })).state, 'ok');
+  assert.deepEqual(sent.splice(0), [{ verb: 'out-player-held', ...guard }], 'it still takes the clip off, as a cut');
+
+  features = [...features, 'vmix-player-timed'];
+  await testVmix(settings);
+  assert.deepEqual((await readVmixPlayers(settings, 'timed')).reply?.players[0], trimmed);
+  for (const bad of [{ ...trimmed, instance: undefined, playerSource: undefined }, { ...trimmed, segment: { start: -1, length: 3 } }, { ...trimmed, position: 3.1 }]) {
+    row = bad;
+    assert.equal((await readVmixPlayers(settings, 'timed')).reply, undefined, JSON.stringify(bad));
+  }
+  assert.equal((await act({ verb: 'ending', slot, item })).state, 'config', 'an ending names its playback');
+  assert.equal((await act({ verb: 'ending', playback: { end: 'loop' }, ...guard })).state, 'ok');
+  assert.equal((await act({ verb: 'out', fadeOut: 1, ...guard })).state, 'ok');
+  assert.deepEqual(sent, [
+    { verb: 'ending-player-held', playback: { end: 'loop' }, ...guard },
+    { verb: 'out-player-held', fadeOut: 1, ...guard },
+  ]);
+});
+
 test('vMix held player replies use the same ordered capability witness through fold', async t => {
   const empty = player => ({ player, layer: 0, generation: 0, producer: 'empty', playerOccupied: false, paused: false, loop: false });
   const initial = { ...scoped(), players: [empty('clips'), empty('audio')],

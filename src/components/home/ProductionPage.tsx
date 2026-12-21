@@ -125,7 +125,7 @@ import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
-import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
@@ -1578,6 +1578,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       || (pairing?.key ?? null) !== (bridgePaired(settings) ? key : null)
       || vmixPairing(loadPlayoutSettings()) !== key) return null;
     return currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'vmix');
+  };
+  /** The cue still plays this file on this player, in a production still on this vMix pairing. */
+  const currentVmixCue = (cue: ShowCue, item: PlayoutItem, settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>, acceptedCut = false) => {
+    const current = currentVmixShow(settings, pairing, acceptedCut);
+    const saved = vmixCueItem(current?.cues?.find(row => row.id === cue.id), current?.playoutItems ?? []);
+    return !!saved && saved.id === item.id && saved.name === item.name
+      && slotAddress(itemSlot(settings, saved)) === slotAddress(itemSlot(settings, item));
   };
   const vmixReadinessKey = (record: Show | null | undefined) =>
     record ? serverFilesKey(record.id, null, record.cues ?? [], record.playoutItems ?? [], true, 0) : null;
@@ -4207,10 +4214,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const pairing = vmixCut?.pairing ?? serverPlayout.vmixBinding();
     const currentVmix = () => {
       if (!vmixSettings || !pairing || (vmixCut && !vmixCut.current())) return false;
-      const current = currentVmixShow(vmixSettings, pairing, !!vmixCut);
-      const saved = vmixCueItem(current?.cues?.find(row => row.id === cue.id), current?.playoutItems ?? []);
-      return !!saved && saved.id === item.id && saved.name === item.name
-        && slotAddress(itemSlot(vmixSettings, saved)) === slotAddress(itemSlot(vmixSettings, item));
+      return currentVmixCue(cue, item, vmixSettings, pairing, !!vmixCut);
     };
     const canSendVmix = () => currentVmix() && (!vmixCut || vmixCut.owns());
     if (obs ? !canSendObs() : vmix ? !canSendVmix() : !(acceptedAllOut ? casparAllowed() : canSendCaspar())) return null;
@@ -4255,20 +4259,28 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     return outcome;
   };
   /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
-   *  to a CasparCG Bridge that can change it, through the page's one `act`. */
+   *  to a Bridge that can change it: CasparCG through the page's one `act`, vMix on its own player. */
   const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
     const item = playoutItemFor(cue);
-    if (!item || !canSendCaspar()) return;
-    const outcome = await changeEnding(
-      serverPlayout,
-      {
-        act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
-        loadSettings: loadPlayoutSettings,
-        now: () => performance.now(),
-        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
-      },
-      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility },
-    );
+    const vmix = item?.adapter === 'vmix';
+    if (!item || !(vmix ? pageCanDispatch() : canSendCaspar())) return;
+    const io = {
+      loadSettings: loadPlayoutSettings,
+      now: () => performance.now(),
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    };
+    const intent = { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility };
+    const pairing = serverPlayout.vmixBinding();
+    const vmixSettings = loadPlayoutSettings();
+    const outcome = vmix
+      ? await changeVmixEnding(serverPlayout, {
+          ...io,
+          act: async (settings, action, current = () => true) => (await actVmixMedia(settings, action, current, true)) ?? { state: 'config', detail: 'The vMix action was cancelled.' },
+        }, intent, () => currentVmixCue(cue, item, vmixSettings, pairing))
+      : await changeEnding(serverPlayout, {
+          ...io,
+          act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
+        }, intent);
     if (outcome && pageCanDispatch()) setNote(outcome.note);
   };
   /** One verb on the playout server, and the note line says how it went, whichever way that was. */

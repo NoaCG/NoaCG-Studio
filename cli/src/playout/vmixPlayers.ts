@@ -654,10 +654,12 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
   /** Where a clip is, in seconds: inside its trimmed part when this Bridge trimmed it. */
   function played(list: VmixVideoList, timing: Timing | undefined): Pick<SlotState, 'position' | 'segment'> {
     const inMs = timing?.inMs ?? 0;
-    const outMs = timing?.outMs ?? list.durationMs;
+    const lengthMs = Math.max(0, (timing?.outMs ?? list.durationMs) - inMs);
+    const positionMs = Math.max(0, list.positionMs - inMs);
     return {
-      position: Math.max(0, list.positionMs - inMs) / 1000,
-      segment: { start: inMs / 1000, length: Math.max(0, outMs - inMs) / 1000 },
+      // The Bridge stops a trimmed clip a frame or two past its out point.
+      position: (timing?.trimmed ? Math.min(lengthMs, positionMs) : positionMs) / 1000,
+      segment: { start: inMs / 1000, length: lengthMs / 1000 },
     };
   }
 
@@ -684,15 +686,17 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       const saved = reconcile(port, player, current);
       // A take this Bridge times counts its own part of the file.
       const owned = saved.take && playerSource ? saved.take : undefined;
+      // Paused by this Bridge at its out point: the clip has ended, nobody paused it.
+      const ended = list?.state === 'Completed' || (list?.state === 'Paused' && !!owned?.timing.held);
       const producer: SlotState['producer'] = selected ? (file ? (vmixMediaKind(file) === 'still' ? 'still' : 'video') : 'other') : match ? (current ? 'empty' : 'other') : 'empty';
       return {
         player, layer: 0, producer, generation: saved.generation,
         ...(producer === 'other' || producer === 'empty' ? { playerOccupied: producer === 'other' } : {}),
-        paused: !!file && list?.state === 'Paused',
+        paused: !!file && list?.state === 'Paused' && !ended,
         loop: !!file && ((list?.loop ?? false) || (!!owned && owned.timing.end === 'loop')),
         ...(file && list ? {
           file, ...played(list, owned?.timing),
-          ...(list.state === 'Completed' ? { playerCompleted: true as const } : {}),
+          ...(ended ? { playerCompleted: true as const } : {}),
           ...(saved.take && playerSource ? { playerSource, instance: saved.take.id, ...(saved.take.cueId ? { cueId: saved.take.cueId } : {}) } : {}),
           ...(owned?.sequence ? { sequence: comingUp(owned.sequence) } : {}),
         } : {}),

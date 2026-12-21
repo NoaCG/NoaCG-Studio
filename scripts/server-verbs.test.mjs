@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { changeEnding, finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -513,6 +513,86 @@ test('a guarded All out reports the Bridge deadline after retiring local ownersh
   assert.equal(outcome.ok, false);
   assert.ok(outcome.note.includes(detail), outcome.note);
   assert.equal(r.h.store.ownership.get().onAir[r.clips.id], undefined);
+});
+
+const TIMED = { adapter: 'vmix', state: 'ok', features: ['vmix-media', 'vmix-player-timed'], capabilities: ['state', 'end', 'fade', 'trim', 'level'] };
+
+/** `clip` on air through the rig, with the verb that changes its ending. */
+async function vmixOnAir() {
+  const r = vmixRig();
+  await r.press(r.a, 'take');
+  const instance = r.h.store.ownership.get().onAir[r.clips.id].instance;
+  const actions = [];
+  let count = 10;
+  r.h.io.act = async (_, action) => {
+    actions.push(action);
+    return { state: 'ok', detail: 'accepted', generation: ++count, session: 'mix', ...(action.verb === 'out' && action.fadeOut === undefined ? {} : { instance: action.expectedPlayerInstance ?? 'mix.' + count }) };
+  };
+  const ending = (end, extra = {}, current = () => true) => changeVmixEnding(r.h.store, r.h.io,
+    { cue: { ...r.a, playback: { end, ...extra } }, item: r.clips, label: 'CLIP', rundown: r.rundown, ability: TIMED }, current);
+  const live = () => r.h.store.ownership.get().onAir[r.clips.id];
+  return { r, instance, actions, ending, live };
+}
+
+test('a vMix clip\'s ending changes on air on the playback it was pressed for, and Out still reaches it', async () => {
+  const { r, instance, actions, ending, live } = await vmixOnAir();
+  const queued = [ending('clear', { fadeOut: 'short' }), ending('loop'), r.press(r.a, 'out')];
+  const outcomes = await Promise.all(queued);
+  assert.deepEqual(outcomes.map(o => o.ok), [true, true, true], JSON.stringify(outcomes));
+  assert.equal(outcomes[0].note, '✓ CLIP clears at its end');
+  const item = { kind: 'media', name: 'clip.mov' };
+  assert.deepEqual(actions, [
+    { verb: 'ending', slot: vmixSlot('clips'), item, playback: { end: 'clear', fadeOut: 0.5 }, expectedPlayerInstance: instance },
+    { verb: 'ending', slot: vmixSlot('clips'), item, playback: { end: 'loop' }, expectedPlayerInstance: instance },
+    { verb: 'out', slot: vmixSlot('clips'), item, expectedPlayerInstance: instance },
+  ]);
+  assert.equal(live(), undefined);
+});
+
+test('a vMix ending keeps its clip and says its new end; the same one again sends nothing', async () => {
+  const { instance, actions, ending, live } = await vmixOnAir();
+  await ending('loop');
+  assert.deepEqual([live().instance, live().end], [instance, 'loop']);
+  assert.equal(await ending('loop'), null);
+  assert.equal(actions.length, 1);
+});
+
+test('a vMix ending sends nothing once its clip was replaced or its production moved on', async () => {
+  for (const change of ['replaced', 'moved on', 'paired anew']) {
+    const { r, actions, ending } = await vmixOnAir();
+    const replacing = change === 'replaced' ? r.press(r.b, 'take') : undefined;
+    const pending = ending('clear', {}, () => change !== 'moved on');
+    if (change === 'paired anew') r.h.store.bindVmix('another');
+    await replacing;
+    assert.equal((await pending).ok, false, change);
+    assert.deepEqual(actions.filter(a => a.verb === 'ending'), [], change);
+  }
+});
+
+test('a vMix ending with no clear answer is never said as unchanged, and the player is read again', async () => {
+  const { r, ending, live } = await vmixOnAir();
+  r.h.io.act = async () => ({ state: 'bridge', detail: 'The vMix action result is unknown.', unknownAction: true, playerUncertain: true });
+  const outcome = await ending('clear');
+  assert.equal(outcome.uncertain, true);
+  assert.match(outcome.note, /sent but not confirmed/);
+  assert.equal(live(), undefined);
+  assert.ok(r.h.log.includes('wake'));
+});
+
+test('a faded vMix Out keeps its cue on air until the player is read empty', async () => {
+  const { r, instance, actions, live } = await vmixOnAir();
+  r.a.playback = { fadeOut: 'long' };
+  assert.equal((await r.press(r.a, 'out')).ok, true);
+  assert.equal(actions[0].fadeOut, 1);
+  assert.equal(live().instance, instance);
+});
+
+test('a vMix clip offers a live ending only through a Bridge that times clips on a vMix that ends them', () => {
+  const clip = { kind: 'media', adapter: 'vmix', mediaKind: 'movie' };
+  assert.equal(changesEndingOnAir(TIMED, clip), true);
+  assert.equal(changesEndingOnAir({ ...TIMED, features: ['ending', 'vmix-media'] }, clip), false);
+  assert.equal(changesEndingOnAir({ ...TIMED, capabilities: ['state'] }, clip), false);
+  assert.equal(changesEndingOnAir(TIMED, { ...clip, mediaKind: 'still' }), false);
 });
 
 // ── AN ENDING CHANGED WHILE THE CLIP PLAYS (issue #763) ──

@@ -2090,6 +2090,79 @@ test('vMix media browses the selected folder and plays on separate clip and audi
   await expect(page.getByTestId('verb-take')).toBeDisabled();
 });
 
+test('a vMix clip takes its trim, fades and level, changes its ending on air, and fades out', async ({ page }, info) => {
+  const movie = 'Opening.mp4';
+  const still = 'Hold.png';
+  const vmix = fakeVmix(8, {
+    folder: 'C:\\Videos',
+    files: { 'C:\\Videos': { '': [{ name: movie, kind: 'movie', frames: 1500, fps: 25 }, { name: still, kind: 'still' }] } },
+    timed: true,
+  });
+  const media = vmix.media!;
+  await slotBridge(page.context(), { vmix });
+  await seedSettings(page);
+  await productionPage(page);
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('vmix-switch').click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-from-vmix').click();
+  for (const name of [movie, still]) {
+    await page.getByTestId('picker-row').filter({ hasText: name }).getByTestId('picker-add').click();
+    await expect(page.getByTestId('picker-added')).toHaveText('Added 1 cue');
+  }
+  await page.getByTestId('picker-done').click();
+
+  // A still has no fade in or level on vMix, and says so where they would be set.
+  const row = (name: string) => page.locator('.pd-cue', { hasText: name });
+  await row('Hold').getByTestId('select-cue').click();
+  await expect(page.getByTestId('clip-fade-in-short')).toBeDisabled();
+  await expect(page.getByTestId('clip-fade-in-short')).toHaveAttribute('title', 'A still on vMix has no fade in or level.');
+  await expect(page.getByTestId('clip-level')).toBeDisabled();
+  await expect(page.getByTestId('clip-fade-out-short')).toBeEnabled();
+
+  const clip = row('Opening');
+  await clip.getByTestId('select-cue').click();
+  await page.getByTestId('clip-trim-in').fill('0:10');
+  await page.getByTestId('clip-trim-out').fill('0:50');
+  await page.getByTestId('clip-trim-out').press('Enter');
+  await page.getByTestId('clip-fade-in-short').click();
+  await page.getByTestId('clip-fade-out-long').click();
+  await page.getByTestId('clip-level').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('−1 dB');
+  await page.getByTestId('clip-end-clear').click();
+  await expect(page.getByTestId('clip-end-hint')).toContainText('Clears the player at its end, fading out over its last 1 s');
+  // Play next is not vMix's yet.
+  await expect(page.getByTestId('clip-end-next')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('vmix-clip-settings.png') });
+  await page.getByTestId('verb-take').click();
+  await expect(clip).toContainText('ON AIR');
+  const instance = vmix.players.clips.instance!;
+  expect(media.actions[0].action).toMatchObject({
+    verb: 'take', item: { name: movie }, playback: { end: 'clear', fadeIn: 0.5, fadeOut: 1, trim: { in: 10, out: 50 } },
+  });
+  expect(media.actions[0].action!.playback!.gain).toBeCloseTo(10 ** (-1 / 20));
+
+  // The ending reaches the clip that is playing, and the hint stops deferring to the next Take.
+  await expect(page.getByTestId('clip-end-hint')).not.toContainText('next Take');
+  await page.getByTestId('clip-end-loop').click();
+  await expect.poll(() => media.actions.at(-1)?.action).toEqual({
+    verb: 'ending-player-held', slot: { adapter: 'vmix', player: 'clips' }, item: { kind: 'media', name: movie },
+    playback: { end: 'loop' }, expectedPlayerInstance: instance,
+  });
+  await expect(clip).toContainText('ON AIR');
+  await page.screenshot({ path: info.outputPath('vmix-clip-live-ending.png') });
+
+  // A faded Out leaves the cue on air until the player is empty.
+  const sent = media.actions.length;
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => media.actions.length).toBe(sent + 1);
+  expect(media.actions.at(-1)!.action).toMatchObject({ verb: 'out-player-held', fadeOut: 1, expectedPlayerInstance: instance });
+  await expect(clip).not.toContainText('ON AIR');
+  expect(vmix.players.clips.producer).toBe('empty');
+});
+
 test('an accepted vMix All out finishes both original players after leaving the production', async ({ page }) => {
   const folder = 'C:/Videos';
   const vmix = fakeVmix(8, { folder, files: { [folder]: { '': [

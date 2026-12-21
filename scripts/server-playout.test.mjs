@@ -702,6 +702,16 @@ test('a cue the running Bridge or server cannot honour is not taken, and says wh
   assert.equal(playback.offerBlocked({ ...ok, capabilities: [] }, playback.NEEDS.next), 'CasparCG 2.5.0 cannot do this.');
 });
 
+test('a still on vMix is held up by a fade in, level or trim, and never by its fade out', () => {
+  const still = { ...clip, id: 'a', name: 'Hold.png', adapter: 'vmix', mediaKind: 'still' };
+  const ability = { adapter: 'vmix', state: 'ok', features: ['playback', 'vmix-media', 'vmix-player-timed'], capabilities: ['state', 'end', 'fade', 'trim', 'level'] };
+  const why = (p, item = still) => takeBlocker(withPlayback(cue('1', 'a'), p), [], [item], address, ability);
+  assert.equal(why({ fadeOut: 'short' }), null);
+  assert.equal(why({ fadeIn: 'short', levelDb: -3 }), 'A still on vMix has no fade in or level. To take it, set its fade in to Cut and reset its level.');
+  assert.match(why({ trimIn: 1 }), /clear its start and end/);
+  assert.equal(why({ fadeIn: 'short', levelDb: -3, trimIn: 1 }, { ...still, name: 'Roll.mp4', mediaKind: 'movie' }), null);
+});
+
 test('a Take is held up by a setting nobody here can honour, and by a Play next that cannot be played', () => {
   const a = vt('a', 10);
   const b = vt('b', 10);

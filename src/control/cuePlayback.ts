@@ -280,6 +280,22 @@ export function vmixMediaBlocker(ability: PlaybackAbility | null): string | null
   return ability.features?.includes('vmix-media') ? null : 'Update NoaCG Bridge to play vMix media.';
 }
 
+/** A still on vMix cuts in at the picture's own look: the Bridge plays none of a clip's settings on
+ *  it. Its Out may still fade. */
+export const VMIX_STILL = 'A still on vMix has no fade in or level.';
+
+/** Why a still cannot be taken to vMix with the settings it carries, or null. */
+export function vmixStillBlocker(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'adapter' | 'mediaKind'>): string | null {
+  if (item.adapter !== 'vmix' || item.mediaKind !== 'still') return null;
+  const { fadeIn, levelDb, trimIn, trimOut } = cue.playback ?? {};
+  const undo = [
+    ...(fadeSeconds(fadeIn) !== undefined ? ['set its fade in to Cut'] : []),
+    ...(levelDb ? ['reset its level'] : []),
+    ...(trimIn !== undefined || trimOut !== undefined ? ['clear its start and end'] : []),
+  ];
+  return undo.length ? `${VMIX_STILL} To take it, ${listed(undo)}.` : null;
+}
+
 const serverName = (ability: PlaybackAbility) => ability.adapter === 'vmix' ? 'vMix'
   : ability.version ? `CasparCG ${ability.version.split(' ')[0]}` : 'this playout server';
 

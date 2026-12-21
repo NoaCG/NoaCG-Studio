@@ -75,7 +75,7 @@ import {
   type ObsSlotState,
 } from './playoutProtocol';
 
-import { vmixPairing } from './playoutStatus';
+import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
 
 export { vmixPairing } from './playoutStatus';
 
@@ -438,6 +438,8 @@ export interface PlayoutResult {
   warning?: string;
   /** A dispatched vMix player action may have changed the player's selection. */
   playerUncertain?: true;
+  /** vMix may have carried out the action: its answer never came, or did not say. */
+  unknownAction?: true;
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
@@ -627,7 +629,7 @@ export async function reachBridge(bridgeUrl: string): Promise<PlayoutResult | nu
  *  current Bridge's (in memory, this page load only). A server action to an address here does not
  *  ask `/health` first (live-publishing W1); its failure asks again (`through`). */
 const currentBridges = new Map<string, BridgeFeature[]>();
-export type VmixPlayerReadContract = 'current' | 'staged';
+export type { VmixPlayerReadContract };
 
 interface VmixMediaEvidence {
   requested: number;
@@ -1392,7 +1394,7 @@ async function probeVmix(bridgeUrl: string): Promise<VmixHealth> {
         hasOnlyPayloadFields(body, ['agent', 'version', 'adapters', 'features']) &&
         Array.isArray(adapters) && adapters.every(adapter => typeof adapter === 'string') &&
         (features === undefined || (Array.isArray(features) && features.every(feature => typeof feature === 'string'))) &&
-        (adapters.includes('vmix') || !features?.some(feature => feature === 'vmix-output-key' || feature === 'vmix-media' || feature === 'vmix-player-out-guard' || feature === 'vmix-player-transport-guard'))) {
+        (adapters.includes('vmix') || !features?.some(feature => feature === 'vmix-output-key' || feature === 'vmix-media' || feature === 'vmix-player-out-guard' || feature === 'vmix-player-transport-guard' || feature === 'vmix-player-timed'))) {
         return { kind: 'current', adapters, features: features ?? [] };
       }
     }
@@ -1416,7 +1418,7 @@ async function probeVmixMediaPairing(settings: PlayoutSettings): Promise<VmixHea
   if (currentVmixMediaPairings.get(pairing) === evidence && request > (evidence.latest?.request ?? 0)) {
     evidence.latest = { request, health };
     const contract = health.kind === 'current' && health.adapters.includes('vmix') && health.features.includes('vmix-media')
-      ? (health.features.includes('vmix-player-transport-guard') ? 'current' : 'staged')
+      ? vmixPlayerReadContract(health.features)
       : undefined;
     if (evidence.playerReading?.contract !== contract) evidence.playerReading = contract ? { contract } : undefined;
   }
@@ -1531,7 +1533,7 @@ const vmixReplyFields = {
 } as const satisfies Record<string, readonly BridgePayloadField[]>;
 
 type VmixRoute = keyof typeof vmixReplyFields;
-type VmixActionResult = PlayoutResult & { unknownAction?: true; browserAdded?: true };
+type VmixActionResult = PlayoutResult & { browserAdded?: true };
 
 /** vMix output controls depend on an observed result, so validate this adapter's wire replies. */
 function readVmixReply(
@@ -1648,8 +1650,10 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
   const kind = vmixMediaKind(row.file);
   if (!kind || row.producer !== (kind === 'still' ? 'still' : 'video') ||
     row.player !== (kind === 'audio' ? 'audio' : 'clips') ||
-    !row.segment || row.segment.start !== 0 || !Number.isFinite(row.segment.length) || row.segment.length < 0 ||
+    !row.segment || !Number.isFinite(row.segment.start) || row.segment.start < 0 || !Number.isFinite(row.segment.length) || row.segment.length < 0 ||
     row.position === undefined || !Number.isFinite(row.position) || row.position < 0 || row.position > row.segment.length) return false;
+  // Only a take this Bridge trimmed starts inside its file.
+  if (row.segment.start > 0 && (contract !== 'timed' || kind === 'still' || row.instance === undefined)) return false;
   if (row.instance === undefined) return row.cueId === undefined && row.playerSource === undefined;
   return row.generation > 0 && vmixInstance(row.instance, session) &&
     (row.cueId === undefined || (nonblank(row.cueId) && row.cueId.length <= 200)) &&
@@ -1788,7 +1792,9 @@ function validVmixTransportSuccess(result: PlayoutResult, action: PlayoutAction)
   if (!session || !vmixIdentityPart.test(session) || !whole(generation, 1)) return false;
   if (action.verb === 'take') return vmixInstance(instance, session);
   const expected = 'expectedPlayerInstance' in action ? action.expectedPlayerInstance : undefined;
-  return vmixInstance(expected, session) && (action.verb === 'out' ? instance === undefined : instance === expected);
+  // A faded Out answers as the fade starts, while its clip still plays.
+  const fading = action.verb === 'out' && action.fadeOut !== undefined && instance === expected;
+  return vmixInstance(expected, session) && (action.verb === 'out' ? instance === undefined || fading : instance === expected);
 }
 
 /** A player uses the paired token and rechecks dispatch after any capability probe. */
@@ -1818,19 +1824,25 @@ export async function actVmixMedia(
   const transport = guardedTransport && (action.verb === 'out' || action.verb === 'pause' || action.verb === 'resume');
   if (transport && !guarded) return { state: 'config', detail: 'This cue has no confirmed vMix playback instance.' };
   const guardedOut = guarded && action.verb === 'out' && !transport;
+  const timed = vmixPlayerReadContract(health.features) === 'timed';
+  const ending = action.verb === 'ending';
+  if (ending && !guarded) return { state: 'config', detail: 'This cue has no confirmed vMix playback instance.' };
+  if (ending && !timed) return { state: 'outdated', detail: 'Update NoaCG Bridge to change how a playing vMix clip ends.' };
   if ((transport && !health.features.includes('vmix-player-transport-guard')) ||
     (guardedOut && !health.features.includes('vmix-player-out-guard'))) {
     return { state: 'outdated', detail: 'Update NoaCG Bridge to safely control the vMix player.' };
   }
   if (!canSend()) return null;
   // A Bridge that lost this capability since health rejects the distinct wire verb outright.
-  const request = transport ? { ...action, verb: action.verb + '-player-held' }
-    : guardedOut ? { ...action, verb: 'out-player-instance' } : action;
+  // One that cannot fade a player gets the cut: an Out always takes the clip off.
+  const sent = action.verb === 'out' && !(timed && transport) ? { ...action, fadeOut: undefined } : action;
+  const request = transport || ending ? { ...sent, verb: action.verb + '-player-held' }
+    : guardedOut ? { ...sent, verb: 'out-player-instance' } : sent;
   const call = await counted(() => callBridge(
     settings.agentUrl, '/act', { target: vmixTarget, action: request }, ACT_TIMEOUT_MS, settings.agentToken, 'vmix',
   ));
   const { result: reply } = readVmixReply(settings, call, '/act', action.verb === 'take', true);
-  const inconsistent = (transport || (guardedTransport && action.verb === 'take'))
+  const inconsistent = (transport || ending || (guardedTransport && action.verb === 'take'))
     && reply.state === 'ok' && !validVmixTransportSuccess(reply, action);
   const result: VmixActionResult = inconsistent
     ? { state: 'bridge', detail: 'The vMix action result is unknown. Check the player before trying again.', unknownAction: true }

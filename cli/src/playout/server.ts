@@ -391,7 +391,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
   }
   const expectedPlayer = a.expectedPlayerInstance;
   const guardedPlayer = a.verb === 'out-player-instance' || a.verb === 'out-player-held' ||
-    a.verb === 'pause-player-held' || a.verb === 'resume-player-held';
+    a.verb === 'pause-player-held' || a.verb === 'resume-player-held' || a.verb === 'ending-player-held';
   if ((guardedPlayer || expectedPlayer !== undefined) && (!guardedPlayer || slot.adapter !== 'vmix' || !('player' in slot) ||
     typeof expectedPlayer !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(expectedPlayer))) {
     throw new UsageError('A guarded vMix player action requires its expected playback instance.');
@@ -399,8 +399,8 @@ export function readAction(body: Record<string, unknown>): VmixAction {
   if (a.imageFit !== undefined && (a.verb !== 'take' || (a.imageFit !== 'fit' && a.imageFit !== 'stretch') || slot.adapter !== 'casparcg')) throw new UsageError('imageFit is Fit or Stretch on a CasparCG media Take.');
   // A field on the wrong verb is refused rather than dropped: a level on an update would otherwise
   // look applied and change nothing (docs/CLIP_PLAYBACK_PLAN.md §6.6, a level applies at the next Take).
-  if (a.playback !== undefined && a.verb !== 'take' && a.verb !== 'ending') throw new UsageError(`A ${String(a.verb)} carries no playback: a clip's ending, fades, level and trim go with its Take.`);
-  if (a.fadeOut !== undefined && a.verb !== 'out') throw new UsageError(`A ${String(a.verb)} carries no fadeOut: only Out fades a clip away.`);
+  if (a.playback !== undefined && a.verb !== 'take' && a.verb !== 'ending' && a.verb !== 'ending-player-held') throw new UsageError(`A ${String(a.verb)} carries no playback: a clip's ending, fades, level and trim go with its Take.`);
+  if (a.fadeOut !== undefined && a.verb !== 'out' && a.verb !== 'out-player-held') throw new UsageError(`A ${String(a.verb)} carries no fadeOut: only Out fades a clip away.`);
   // A take's `loop` is the server's own LOOP on one file; only a sequence's plays its files again.
   if (a.loop !== undefined && a.loop !== false && a.verb !== 'take' && a.verb !== 'sequence') throw new UsageError(`A ${String(a.verb)} carries no loop.`);
   switch (a.verb) {
@@ -460,6 +460,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
       const loop = a.loop === true;
       return { verb: 'sequence', slot, entries: entries.map((e, i) => readEntry(e, i, entries.length, loop)), ...(loop ? { loop: true } : {}) };
     }
+    case 'ending-player-held':
     case 'ending': {
       const item = readItem(a.item);
       if (item.kind !== 'media') throw new UsageError(`Only a clip has an ending; this is a ${item.kind}.`);
@@ -468,13 +469,14 @@ export function readAction(body: Record<string, unknown>): VmixAction {
         throw new UsageError('A changed ending carries only the end and the fade out it clears on: fades in, level and trim apply at the next Take.');
       }
       if (playback?.fadeOut !== undefined && playback.end !== 'clear') throw new UsageError('A fade out goes with a Clear at the end.');
-      if (a.then === undefined) return { verb: 'ending', slot, item, ...playbackField(playback) };
+      const guard = a.verb === 'ending-player-held' ? { expectedPlayerInstance: expectedPlayer as string, requireMeasuredPlayer: true as const } : {};
+      if (a.then === undefined) return { verb: 'ending', slot, item, ...playbackField(playback), ...guard };
       if (playback) throw new UsageError('A clip that plays the next file has no ending of its own: send the playback or the files after it, not both.');
       const then = a.then;
       if (!Array.isArray(then) || then.length < 1) throw new UsageError('Then plays at least one file after the clip on air.');
       if (then.length + 1 > MAX_SEQUENCE_ENTRIES) throw new UsageError(`A sequence plays at most ${MAX_SEQUENCE_ENTRIES} files.`);
       // Numbered as the sequence they make, the clip on air first.
-      return { verb: 'ending', slot, item, then: then.map((e, i) => readEntry(e, i + 1, then.length + 1, false)) };
+      return { verb: 'ending', slot, item, then: then.map((e, i) => readEntry(e, i + 1, then.length + 1, false)), ...guard };
     }
     default:
       throw new UsageError(`Unknown verb "${String(a.verb)}".`);
@@ -588,7 +590,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );

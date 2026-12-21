@@ -459,6 +459,8 @@ export function applyAccepted(
       source: 'estimate',
       ...(a.readable ? { provisional: true } : {}),
     };
+  } else if (a.verb === 'out' && a.slot.adapter === 'vmix' && a.instance) {
+    // A faded Out on vMix: the clip is on air until the Bridge reads its player empty.
   } else if (a.verb === 'out') {
     onAir = withoutItem(onAir, a.itemId);
     delete nextTiming[at];
