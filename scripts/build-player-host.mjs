@@ -1,6 +1,6 @@
 // Build the Remotion Player host (player-host/) into public/player-host/ so the app can
-// serve it as a plain static asset in dev, preview, and production. Hash-guarded: a no-op
-// when neither the host sources nor its lockfile changed, so postinstall stays fast.
+// serve it as a plain static asset in dev, preview, and production. Outside Vercel, a no-op
+// when neither the host sources nor its lockfile changed keeps postinstall fast.
 //
 // The host is its own npm package (like render-worker/) so the Remotion dependency never
 // enters the AGPL app bundle - see player-host/package.json. Run with --force to rebuild
@@ -18,6 +18,7 @@ const outDir = join(root, 'public', 'player-host');
 const fontsDir = join(root, 'public', 'fonts');
 const hashFile = join(outDir, '.build-hash');
 const force = process.argv.includes('--force');
+const vercelBuild = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_DEPLOYMENT_ID);
 
 // The bundled video fonts, as data-URL @font-face rules inlined into the host page. The
 // host iframe runs with an opaque origin (sandbox without allow-same-origin), so a served
@@ -76,7 +77,7 @@ const hash = sourceHash();
 const built = existsSync(join(outDir, 'index.html'));
 const prev = existsSync(hashFile) ? readFileSync(hashFile, 'utf8').trim() : null;
 
-if (!force && built && prev === hash) {
+if (!force && !vercelBuild && built && prev === hash) {
   console.log('[player-host] up to date');
   process.exit(0);
 }
@@ -86,10 +87,12 @@ const run = (cmd) => {
   execSync(cmd, { cwd: hostDir, stdio: 'inherit', windowsHide: true });
 };
 
-// npm ci needs a lockfile; the first-ever build (or a dep change) falls back to install.
+// Vercel restores build caches across lockfile changes. Reinstall and rebuild the host for
+// each Vercel deployment so cached dependencies or output cannot outlive the lockfile. GitHub
+// Actions keys its node_modules cache on both host manifests, so its reuse remains fast.
 const hasLock = existsSync(join(hostDir, 'package-lock.json'));
 const hasModules = existsSync(join(hostDir, 'node_modules'));
-if (!hasModules) run(hasLock ? 'npm ci' : 'npm install');
+if (vercelBuild || !hasModules) run(hasLock ? 'npm ci' : 'npm install');
 run('npm run build');
 
 if (!statSync(join(outDir, 'index.html')).isFile()) {
