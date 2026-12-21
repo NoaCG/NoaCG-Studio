@@ -240,8 +240,12 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
         const { cueId, fields, lang } = last;
         const tally = await io.tally(closed.id).catch(() => null);
         const values = alive && tally ? followValues(closed, tally, fields, true, lang) : null;
-        if (values) figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
-        return true;
+        if (!values) return true;
+        // An answer board's cue has no word for closed: its final shares are the sign.
+        if (!resultCueSaysClosed(io.show(), cueId, values)) {
+          figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
+          return true;
+        }
       }
       // Nothing follows: the saved cue (the sweep's final counts, or the operator's last press) shows.
       last = null;

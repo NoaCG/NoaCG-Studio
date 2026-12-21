@@ -338,11 +338,16 @@ export function resultCueSaysOpen(show: Pick<Show, 'graphics' | 'cues' | 'result
   return found ? cueSays(found, 'open') : false;
 }
 
-/** Whether a result cue says its vote closed, as the closing sweep writes it with the final counts.
- *  True for a cue that is gone or no longer on a result graphic: there is nothing to wait for. */
-export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string): boolean {
+/** Whether a result cue carries its closed vote's result, as the closing sweep writes it with the
+ *  final counts: a vote board says so, and a catalog answer board, which has no words for it, holds
+ *  the shares in `finals` (null: not read yet, so not known). True for a cue that is gone or no
+ *  longer on a result graphic: there is nothing to wait for. */
+export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string, finals: Record<string, string> | null = null): boolean {
   const found = show ? resultCueMap(show, cueId) : null;
-  return found ? cueSays(found, 'closed') : true;
+  if (found) return cueSays(found, 'closed');
+  const cue = show?.cues?.find((c) => c.id === cueId);
+  const audience = cue && quizBoardMap(show?.graphics.find((g) => g.id === cue.sourceId)?.template.fields ?? [])?.audience;
+  return !audience || (finals !== null && cue.values[audience] === finals[audience]);
 }
 
 /**
