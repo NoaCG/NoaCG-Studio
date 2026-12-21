@@ -1635,40 +1635,46 @@ function svgTilted(el) {
   return !!m && Math.abs(m.b) > Math.abs(m.a) * 0.001 && !svgTurned(el);
 }
 
-/** A drawn thing's outline in its own units, as points: a polygon's own, a path sampled along its
- *  length, a box's corners for the rest. A stripe drawn on a slant has a box that covers far more
- *  than the stripe. */
-function svgOutlinePoints(o) {
+/** A drawn thing's outline in its own units, as closed contours of points: a polygon's own, a path
+ *  sampled along its length, a box's corners for the rest. A stripe drawn on a slant has a box that
+ *  covers far more than the stripe. A compound path keeps its contours apart: two samples further
+ *  from each other than the path runs between them stand on either side of a jump, where nothing is
+ *  drawn. */
+function svgOutline(o) {
   var pts = [];
   var i;
   if (o.points && o.points.numberOfItems) {
     for (i = 0; i < o.points.numberOfItems; i++) pts.push([o.points.getItem(i).x, o.points.getItem(i).y]);
-    return pts;
+    return [pts];
   }
   if ((o.tagName || '').toLowerCase() === 'path') {
-    var length = o.getTotalLength();
-    for (i = 0; i < 64; i++) {
-      var at = o.getPointAtLength((length * i) / 64);
+    var contours = [];
+    var count = 64 * Math.min(8, ((o.getAttribute('d') || '').match(/m/gi) || []).length || 1);
+    var step = o.getTotalLength() / count;
+    for (i = 0; i < count; i++) {
+      var at = o.getPointAtLength(step * i);
+      var last = pts[pts.length - 1];
+      if (!last || Math.sqrt(Math.pow(at.x - last[0], 2) + Math.pow(at.y - last[1], 2)) > step * 1.01) contours.push(pts = []);
       pts.push([at.x, at.y]);
     }
-    return pts;
+    return contours;
   }
   var bb = o.getBBox();
   return svgCorners(bb.x, bb.x + bb.width, bb.y, bb.y + bb.height);
 }
 
 function svgCorners(left, right, top, bottom) {
-  return [[left, top], [right, top], [right, bottom], [left, bottom]];
+  return [[[left, top], [right, top], [right, bottom], [left, bottom]]];
 }
 
 /** How far an outline reaches onto the rows [top, bottom] of a line's own frame, as { left, right }
  *  along the line, or null where it stays off them. `m` maps the outline's units into the line's. */
-function svgOnRows(m, pts, top, bottom) {
+function svgOnRows(m, contours, top, bottom) {
   var rows = [top, bottom];
   var xs = [];
-  for (var i = 0; i < pts.length; i++) {
-    var p = pts[i];
-    var q = pts[(i + 1) % pts.length];
+  for (var c = 0; c < contours.length; c++) for (var i = 0; i < contours[c].length; i++) {
+    var p = contours[c][i];
+    var q = contours[c][(i + 1) % contours[c].length];
     var px = m.a * p[0] + m.c * p[1] + m.e;
     var py = m.b * p[0] + m.d * p[1] + m.f;
     var qx = m.a * q[0] + m.c * q[1] + m.e;
@@ -1725,7 +1731,7 @@ function svgSlopeRoom(p, pending) {
     if (!local) continue;
     var m = to.multiply(o.getScreenCTM());
     // The outline is only walked where its box reaches the rows at all.
-    var hit = local.bottom < top || local.top > bottom ? null : svgOnRows(m, svgOutlinePoints(o), top, bottom);
+    var hit = local.bottom < top || local.top > bottom ? null : svgOnRows(m, svgOutline(o), top, bottom);
     var run = null;
     for (var k = 0; k < pending.length; k++) {
       if (pending[k].el !== o || !pending[k].run) continue;

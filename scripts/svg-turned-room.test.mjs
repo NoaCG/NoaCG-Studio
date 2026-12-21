@@ -182,11 +182,13 @@ test('a tilted line stops at what its slope runs into, and a straight one is unc
 });
 
 // What pens a tilted line follows what pens a straight one: a slanted stripe beside it takes nothing
-// though its upright box crosses the slope, an end cap bounds the line without penning it, and a mark
+// though its upright box crosses the slope, nor do the parts of one path on either side of it, an end cap bounds the line without penning it, and a mark
 // on the left of an end-anchored line leaves it the growth to its right.
 test('a tilted line reads a stripe, an end cap and a mark on its left as a straight line does', async () => {
   const free = await roomOf(false, '', PLATE, TILT);
-  for (const stripe of ['<polygon points="100,352 900,282 900,290 100,360"/>', '<path d="M100 352L900 282V290L100 360Z"/>']) {
+  for (const stripe of ['<polygon points="100,352 900,282 900,290 100,360"/>', '<path d="M100 352L900 282V290L100 360Z"/>',
+    // Two boxes of one path, one above the slope and one below it, with nothing drawn between them.
+    '<path d="M500 250h20v20h-20zM900 342h20v6h-20z"/>']) {
     assert.equal((await roomOf(false, stripe, PLATE, TILT)).width, free.width, stripe);
   }
   const banner = (x, width) => `<g transform="rotate(-5 100 400)"><rect x="100" y="350" width="800" height="100" fill="#123"/><rect x="${x}" y="350" width="${width}" height="100"/></g>`;

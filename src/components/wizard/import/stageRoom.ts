@@ -321,27 +321,33 @@ function tilted(el: SVGGraphicsElement): boolean {
 }
 
 type Point = [number, number];
-const corners = (left: number, right: number, top: number, bottom: number): Point[] => [[left, top], [right, top], [right, bottom], [left, bottom]];
+const corners = (left: number, right: number, top: number, bottom: number): Point[][] => [[[left, top], [right, top], [right, bottom], [left, bottom]]];
 
-/** `svgOutlinePoints`: a drawn thing's outline in its own units. */
-function outlinePoints(o: SVGGraphicsElement): Point[] {
-  if (o instanceof SVGPolygonElement && o.points.numberOfItems) return [...o.points].map((p) => [p.x, p.y]);
+/** `svgOutline`: a drawn thing's outline in its own units, a compound path's contours kept apart. */
+function outline(o: SVGGraphicsElement): Point[][] {
+  if (o instanceof SVGPolygonElement && o.points.numberOfItems) return [[...o.points].map((p): Point => [p.x, p.y])];
   if (o instanceof SVGPathElement) {
-    const length = o.getTotalLength();
-    return Array.from({ length: 64 }, (_, i) => {
-      const at = o.getPointAtLength((length * i) / 64);
-      return [at.x, at.y];
-    });
+    const contours: Point[][] = [];
+    const count = 64 * Math.min(8, (o.getAttribute('d') ?? '').match(/m/gi)?.length || 1);
+    const step = o.getTotalLength() / count;
+    let last: DOMPoint | null = null;
+    for (let i = 0; i < count; i++) {
+      const at = o.getPointAtLength(step * i);
+      if (!last || Math.hypot(at.x - last.x, at.y - last.y) > step * 1.01) contours.push([]);
+      contours[contours.length - 1].push([at.x, at.y]);
+      last = at;
+    }
+    return contours;
   }
   const bb = o.getBBox();
   return corners(bb.x, bb.x + bb.width, bb.y, bb.y + bb.height);
 }
 
 /** `svgOnRows`: how far an outline reaches onto the rows of a line's own frame, or null. */
-function onRows(m: DOMMatrix, outline: Point[], top: number, bottom: number): Span | null {
-  const pts = outline.map(([x, y]) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f }));
+function onRows(m: DOMMatrix, contours: Point[][], top: number, bottom: number): Span | null {
   const xs: number[] = [];
-  pts.forEach((p, i) => {
+  const mapped = contours.map((pts) => pts.map(([x, y]) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f })));
+  for (const pts of mapped) pts.forEach((p, i) => {
     const q = pts[(i + 1) % pts.length];
     if (p.y >= top && p.y <= bottom) xs.push(p.x);
     for (const row of [top, bottom]) {
@@ -385,7 +391,7 @@ function slopeRoom(drawn: Drawn, p: Pending, pending: Pending[], bound: Set<Elem
     if (!local || !from) continue;
     const m = inverse.multiply(from);
     // The outline is only walked where its box reaches the rows at all.
-    const hit = local.bottom < top || local.top > bottom ? null : onRows(m, outlinePoints(g), top, bottom);
+    const hit = local.bottom < top || local.top > bottom ? null : onRows(m, outline(g), top, bottom);
     const line = bound.has(o) ? pending.find((q) => q.el === o) : undefined;
     const run = line?.run ? onRows(m, corners(line.run.left, line.run.right, line.own.y, line.own.y + line.own.height), top, bottom) : null;
     const cap = (dir: 1 | -1) => !!localPanel && isEndCap(o, local, localPanel, dir);
