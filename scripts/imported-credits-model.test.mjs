@@ -700,7 +700,8 @@ const sha = (o) => hash(JSON.stringify(o));
 // to their previous values.
 // Re-taken for the turned strip label's room (#3598), and for a turned line on no panel and a
 // line under another of its stack (#3640, #3641), and for the room below a wrapped line searched
-// under the run its block fills (#3652): only the fit runtime (svgFit.js) in each build's js
+// under the run its block fills (#3652), and for a tilted line that stops at what its slope runs
+// into (#3667): only the fit runtime (svgFit.js) in each build's js
 // moved; with main's svgFit.js put back, every pin here, the role-above and the faced pins below
 // hash to their previous values.
 const PINS = {
