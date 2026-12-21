@@ -59,7 +59,7 @@ async function roomOf(defs, extra, strip, turn, tall = 1000, anchor = '') {
     const el = document.getElementById('f1');
     window.svgRestAndMeasure();
     const room = window.svgFitRoom.f1;
-    return { turned: window.svgTurned(el), height: room.height, width: room.width, penned: room.penned, own: el.getBBox().height, drawn: el.getBBox().width };
+    return { turned: window.svgTurned(el), height: room.height, width: room.width, penned: room.penned, widens: !!room.widens, other: window.svgFitRoom.f2?.width, own: el.getBBox().height, drawn: el.getBBox().width };
   });
   await p.close();
   return out;
@@ -179,6 +179,28 @@ test('a tilted line stops at what its slope runs into, and a straight one is unc
   // Off the slope, the same mark takes nothing.
   assert.equal((await roomOf(false, mark(120), PLATE, TILT)).penned, false);
   assert.equal((await roomOf(false, mark(300), PLATE, 'translate(100 400)')).penned, false);
+});
+
+// What pens a tilted line follows what pens a straight one: a slanted stripe beside it takes nothing
+// though its upright box crosses the slope, an end cap bounds the line without penning it, and a mark
+// on the left of an end-anchored line leaves it the growth to its right.
+test('a tilted line reads a stripe, an end cap and a mark on its left as a straight line does', async () => {
+  const free = await roomOf(false, '', PLATE, TILT);
+  for (const stripe of ['<polygon points="100,352 900,282 900,290 100,360"/>', '<path d="M100 352L900 282V290L100 360Z"/>']) {
+    assert.equal((await roomOf(false, stripe, PLATE, TILT)).width, free.width, stripe);
+  }
+  const banner = (x, width) => `<g transform="rotate(-5 100 400)"><rect x="100" y="350" width="800" height="100" fill="#123"/><rect x="${x}" y="350" width="${width}" height="100"/></g>`;
+  const cap = await roomOf(false, '', banner(885, 15), 'rotate(-5 100 400) translate(112 410)');
+  assert.equal(cap.penned, false);
+  const left = await roomOf(false, '', banner(130, 50).replace('width="50" height="100"', 'width="50" height="50"').replace(/y="350" width="50"/, 'y="375" width="50"'), 'rotate(-5 100 400) translate(870 410)', 1000, 'end');
+  assert.deepEqual([left.penned, left.widens], [true, true]);
+  assert.ok(Math.abs(left.width - (870 - 180 - 15)) < 2, `room ${left.width} stops half its type short of the mark`);
+});
+
+test('two tilted lines growing towards each other share the gap', async () => {
+  const source = '<text id="f2" transform="translate(100 400) rotate(-10) translate(800 0)" font-size="30" text-anchor="end">SOURCE</text>';
+  const r = await roomOf(false, source, PLATE, 'translate(100 400) rotate(-10)');
+  assert.ok(Math.abs(r.width + r.other - 770) < 2, `rooms ${r.width} and ${r.other} fill the 800 between their anchors, less half a type each`);
 });
 
 // Upside down with nothing under it: its room below runs up the screen, and with nothing drawn
