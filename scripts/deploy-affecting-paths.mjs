@@ -59,16 +59,18 @@ export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template
 export const NEVER_DEPLOYED_FILES = ['LICENSE'];
 
 /**
- * `scripts/` is denied wholesale EXCEPT these, which vercel.json's buildCommand actually runs (or
- * is imported by one that does, vite.config.ts included). Keep this in step with the `build:vercel` line in package.json:
+ * `scripts/` is denied wholesale EXCEPT these, which the Vercel install or build actually runs (or
+ * is imported by one that does, vite.config.ts included). Keep this in step with `postinstall` and `build:vercel` in package.json:
  * a check added there and not named here would stop triggering the build that runs it.
  */
 export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   'scripts/apiRouteTable.mjs', // imported by check-api-route-depth.mjs
+  'scripts/build-player-host.mjs', // postinstall builds the served player iframe
   'scripts/build-production-pack.mjs',
   'scripts/check-api-route-depth.mjs',
   'scripts/check-client-secrets.mjs',
   'scripts/check-vercel-config.mjs',
+  'scripts/gen-video-font-css.mjs', // postinstall and the renderer bundle embed these fonts
   'scripts/prerender.mjs',
   'scripts/report-function-count.mjs',
   'scripts/write-version.mjs',

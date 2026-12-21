@@ -119,7 +119,7 @@ test('scripts/ is denied except the ones build:vercel runs', () => {
   }
 });
 
-test('every script the buildCommand runs is named in the allow list', () => {
+test('every artifact-producing script the install and build commands run is named in the allow list', () => {
   // The trap this closes: adding a check to `build:vercel` without naming it here means changing
   // that check no longer triggers the build that runs it.
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -127,7 +127,10 @@ test('every script the buildCommand runs is named in the allow list', () => {
   const line = `${pkg.scripts['build:vercel']} ${vercelJson.buildCommand ?? ''}`;
   const referenced = [...line.matchAll(/scripts\/[\w-]+\.mjs/g)].map((m) => m[0]);
   assert.ok(referenced.length > 0, 'expected build:vercel to name at least one script');
-  for (const script of new Set(referenced)) {
+  const postinstall = [...pkg.scripts.postinstall.matchAll(/scripts\/[\w-]+\.mjs/g)]
+    .map((m) => m[0]).filter((script) => !VITE_SERVE_ONLY_SCRIPTS.has(script));
+  assert.ok(postinstall.includes('scripts/build-player-host.mjs'), 'expected postinstall to build the player host');
+  for (const script of new Set([...referenced, ...postinstall])) {
     assert.equal(
       DEPLOY_AFFECTING_SCRIPTS.has(script),
       true,
