@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import { claimDevPorts, reservesPorts, writeLaunchConfig } from './scripts/dev-port.mjs';
 import { assertConfiguredTarget, MEASURE_BACKEND_FILE } from './scripts/configured-target.mjs';
 import { panelBackendPlugin } from './scripts/panelBackendPlugin.mjs';
-import { catalogIndexPlugin, withSsrServer } from './scripts/catalogIndexPlugin.mjs';
+import { catalogIndexJson, catalogIndexPlugin, withSsrServer } from './scripts/catalogIndexPlugin.mjs';
 import { skewProtectionPlugin } from './scripts/skewProtectionPlugin.mjs';
 import { renderApiPlugin } from './scripts/renderDevPlugin.mjs';
 import { aiApiPlugin } from './scripts/aiDevPlugin.mjs';
@@ -97,10 +97,10 @@ function templateLibraryDownloads(): Plugin {
   };
 }
 
-function generatedPages(): Plugin {
+function generatedPages(loadBuildHub: () => Promise<string>): Plugin {
   // The templates hub's list comes from the catalog, which only an SSR loader can read: the dev
-  // server's own, on each request, and in the build a middleware-mode server of its own, once
-  // (the way /catalog-index.json is made, scripts/catalogIndexPlugin.mjs).
+  // server's own, on each request, and in the build a middleware-mode server shared with
+  // /catalog-index.json (scripts/catalogIndexPlugin.mjs).
   let dev: ViteDevServer | null = null;
   let hub: string | null = null;
   let building = false;
@@ -115,7 +115,7 @@ function generatedPages(): Plugin {
     async buildStart() {
       // A server runs buildStart too, and the loader below is a server: only a real build asks.
       if (!building || (this.environment && this.environment.name !== 'client')) return;
-      hub = renderTemplatesHub(await withSsrServer(catalogEntries));
+      hub = await loadBuildHub();
     },
     transformIndexHtml: {
       order: 'pre',
@@ -217,6 +217,21 @@ export default defineConfig(({ command, mode }) => {
   // the environment or a .env file can never turn the registry or the seams on in a production
   // build (scripts/check-no-e2e-in-dist.mjs proves the built dist carries neither).
   const e2e = mode === 'e2e';
+  // Both outputs read the same catalog graph. Share one middleware server per client build,
+  // including each watch rebuild. Dev requests still use the live dev server.
+  let builtCatalogIndex: string | null = null;
+  const loadBuildHub = () => {
+    builtCatalogIndex = null;
+    return withSsrServer(async (server: ViteDevServer) => {
+      const hub = renderTemplatesHub(await catalogEntries(server));
+      builtCatalogIndex = await catalogIndexJson(server);
+      return hub;
+    });
+  };
+  const loadBuildIndex = () => {
+    if (builtCatalogIndex === null) throw new Error('catalog index: the client build did not load the catalog');
+    return builtCatalogIndex;
+  };
   return {
     define: {
       __NOACG_BUILD__: JSON.stringify(buildStamp()),
@@ -231,7 +246,7 @@ export default defineConfig(({ command, mode }) => {
       devPortReservation(),
       react(),
       appCleanUrl(),
-      generatedPages(),
+      generatedPages(loadBuildHub),
       templateLibraryDownloads(),
       renderApiPlugin(),
       aiApiPlugin(),
@@ -241,7 +256,7 @@ export default defineConfig(({ command, mode }) => {
       // /panel.json: where the Companion module finds this app's backend (scripts/panelBackendPlugin.mjs).
       panelBackendPlugin(),
       // /catalog-index.json: the catalog the remote MCP connector reads (scripts/catalogIndexPlugin.mjs).
-      catalogIndexPlugin(),
+      catalogIndexPlugin(loadBuildIndex),
       // ?dpl=<deployment id> on every built file reference, on a Vercel build with Skew Protection
       // on, so an open page keeps loading its own deploy (scripts/skewProtectionPlugin.mjs).
       skewProtectionPlugin(),

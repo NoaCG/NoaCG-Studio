@@ -4,8 +4,8 @@
 // Generated from the live type registry through Vite's SSR loader - the same loader the build's
 // prerender uses, because the registry is TypeScript that only Vite resolves. The dev server
 // answers it from the module graph it already holds (so an edited design is in the next answer),
-// the preview server serves the built file, and `vite build` writes it into dist/ with a
-// middleware-mode server of its own, which binds no port.
+// the preview server serves the built file, and `vite build` shares a middleware-mode server
+// with the template hub generation. That server binds no port.
 
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -51,8 +51,9 @@ export async function catalogIndexJson(server) {
   return JSON.stringify(index);
 }
 
-/** @returns {import('vite').Plugin} */
-export function catalogIndexPlugin() {
+/** @param {() => string} loadBuildIndex
+ * @returns {import('vite').Plugin} */
+export function catalogIndexPlugin(loadBuildIndex) {
   /** Set only by `vite build`: Vite also calls closeBundle when a dev server closes. */
   let outDir = null;
   return {
@@ -74,11 +75,10 @@ export function catalogIndexPlugin() {
     configResolved(config) {
       if (config.command === 'build') outDir = path.resolve(config.root, config.build.outDir);
     },
-    // After the bundle, not inside it: the registry loads in its own server, which is not part of
-    // the bundle's work (and would be reported as a slow bundling plugin there).
+    // Write after the bundle, reusing the index calculated with the template hub.
     async closeBundle() {
       if (!outDir) return;
-      await writeFile(path.join(outDir, INDEX_PATH.slice(1)), await withSsrServer(catalogIndexJson));
+      await writeFile(path.join(outDir, INDEX_PATH.slice(1)), loadBuildIndex());
     },
   };
 }
