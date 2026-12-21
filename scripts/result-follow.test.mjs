@@ -384,6 +384,42 @@ test('a closed vote stops going on air; its final counts stay over the cue until
   follow.dispose();
 });
 
+test('a reopened vote keeps its final counts over the cue after its second Stop until they are saved, not the first stop\u2019s (#3805)', async () => {
+  const closedCue = (a, b) => {
+    const s = show();
+    s.cues[0].values = { f0: 'Who wins?', f1: `Home | ${a}\nAway | ${b}`, f2: `${a + b} votes · voting closed`, f3: 'closed' };
+    return s;
+  };
+  // The first stop saved 3 and 1. [what is saved after the second stop, whether it is let go]
+  for (const [saved, why] of [
+    [closedCue(10, 2), 'the final counts are saved'],
+    [closedCue(8, 4), 'a correction by hand is saved instead'],
+  ]) {
+    const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(9, 2), record: closedCue(3, 1) });
+    await settle();
+    state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+    state.counts = new Error('offline');
+    await tick();
+    assert.equal(follow.figures.get().c1?.f1, 'Home | 9\nAway | 2', 'the last counts stay while the final ones cannot be read');
+    state.counts = tally(10, 2);
+    assert.equal(await tick(), FOLLOW_LIVE_MS);
+    assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 10\nAway | 2', f2: '12 votes · voting closed' } });
+    assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+    state.record = saved;
+    await tick();
+    assert.deepEqual(follow.figures.get(), {}, why);
+    assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+    follow.dispose();
+  }
+  // Reopened and stopped with no new votes: the first stop's counts are the final ones.
+  const { follow, state, settle, tick } = rig({ counts: tally(3, 1), record: closedCue(3, 1) });
+  await settle();
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  follow.dispose();
+});
+
 test('a catalog answer board keeps its final shares over the cue until the final write lands, however late it is (#3697)', async () => {
   const record = (audience) => {
     const s = show();
