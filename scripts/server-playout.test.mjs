@@ -50,6 +50,9 @@ test('vMix observations recover an exact production, cue and full selected file'
   const stagedTiming = read(next, staged);
   assert.equal(stagedTiming.ownership, next.ownership, 'staged timing can still update an accepted instance');
   assert.equal(stagedTiming.timing['NoaCG Clips'].position, 5);
+  const leaving = read(next, { ...row, playerLeaving: true });
+  assert.deepEqual([leaving.ownership.onAir, leaving.timing], [{}, {}], 'a fading Out is off air, as on CasparCG');
+  assert.equal(read(leaving, row).ownership.onAir.media.instance, 'b1.first', 'a fade given up shows the cue again');
   const foreign = read(next, { ...row, playerSource: undefined, instance: undefined, cueId: undefined });
   assert.equal(foreign.ownership.onAir.media, undefined);
   assert.equal(foreign.ownership.replaced.media.cueId, opening.id);
@@ -700,6 +703,16 @@ test('a cue the running Bridge or server cannot honour is not taken, and says wh
   assert.equal(playback.offerBlocked(ok, playback.NEEDS.fade), null);
   assert.equal(playback.offerBlocked({ state: 'ok', capabilities: ok.capabilities }, playback.NEEDS.fade), 'Update NoaCG Bridge to set this.');
   assert.equal(playback.offerBlocked({ ...ok, capabilities: [] }, playback.NEEDS.next), 'CasparCG 2.5.0 cannot do this.');
+});
+
+test('a still on vMix is held up by a fade in, level or trim, and never by its fade out', () => {
+  const still = { ...clip, id: 'a', name: 'Hold.png', adapter: 'vmix', mediaKind: 'still' };
+  const ability = { adapter: 'vmix', state: 'ok', features: ['playback', 'vmix-media', 'vmix-player-timed'], capabilities: ['state', 'end', 'fade', 'trim', 'level'] };
+  const why = (p, item = still) => takeBlocker(withPlayback(cue('1', 'a'), p), [], [item], address, ability);
+  assert.equal(why({ fadeOut: 'short' }), null);
+  assert.equal(why({ fadeIn: 'short', levelDb: -3 }), 'A still on vMix has no fade in or level. To take it, set its fade in to Cut and reset its level.');
+  assert.match(why({ trimIn: 1 }), /clear its start and end/);
+  assert.equal(why({ fadeIn: 'short', levelDb: -3, trimIn: 1 }, { ...still, name: 'Roll.mp4', mediaKind: 'movie' }), null);
 });
 
 test('a Take is held up by a setting nobody here can honour, and by a Play next that cannot be played', () => {

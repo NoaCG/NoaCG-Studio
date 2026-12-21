@@ -593,6 +593,16 @@ Bridge's data folder and use the same port when reopening presets. On another po
 the Bridge reports the original port. A present kept key blocks Load even on the original port.
 Unload still uses the key when the selected overlay holds the matched Browser.
 
+The `vmix-player-timed` feature marks Bridges whose player readings and verbs cover trimmed and
+faded clips. `ending-player-held` changes how a playing clip ends, and needs the clip's
+`expectedPlayerInstance` as the other `-player-held` verbs do. `out-player-held` may carry
+`fadeOut`: it answers as the fade starts, with the instance that is still playing. `/state` reads
+`playerLeaving` until the player is empty, or until the Bridge gives the fade up. A clip the Bridge paused at its out point reads
+`playerCompleted`, not `paused`. A Bridge without the feature gets a cut instead of a faded Out and
+no live ending. Which clip settings the page offers follows `/status` `capabilities`, which still
+list only `state` for vMix: `end`, `fade`, `trim` and `level` are added with the release that offers
+them to operators (issue #760).
+
 If another Bridge already owns the vMix data folder, the second can still detect vMix and
 run CasparCG or OGraf. To control vMix, pair with the first Bridge or close it and start
 the second again. vMix output control runs on the same Windows computer as vMix.

@@ -34,6 +34,15 @@ export function vmixPairing(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentT
   return JSON.stringify([settings.agentUrl, settings.agentToken]);
 }
 
+/** What the Bridge's vMix player readings and verbs promise, by its features: `staged` (no transport
+ *  guard yet), `current`, or `timed`: trims, fades and a playing clip's new ending as well. */
+export type VmixPlayerReadContract = 'staged' | 'current' | 'timed';
+
+export function vmixPlayerReadContract(features: readonly string[]): VmixPlayerReadContract {
+  if (!features.includes('vmix-player-transport-guard')) return 'staged';
+  return features.includes('vmix-player-timed') ? 'timed' : 'current';
+}
+
 /** READY's four, in the same colours. */
 export type StatusTone = ReadyTone;
 

@@ -31,6 +31,7 @@ import {
   segmentSeconds,
   takePlayback,
   vmixMediaBlocker,
+  vmixStillBlocker,
   type ClipEnd,
   type MemberProblem,
   type PlaybackAbility,
@@ -137,7 +138,7 @@ export function serverAction(verb: ServerVerb, item: PlayoutItem, slot: Slot, va
     };
   }
   if (verb === 'update') return { verb, slot, data: values };
-  const fade = verb === 'out' && slot.adapter !== 'vmix' && item.kind === 'media' ? outFade(cue) : undefined;
+  const fade = verb === 'out' && item.kind === 'media' ? outFade(cue) : undefined;
   return { verb, slot, item: itemRef, ...(fade !== undefined ? { fadeOut: fade } : {}) } as PlayoutAction;
 }
 
@@ -289,6 +290,8 @@ export function takeBlocker(
     const blocked = vmixMediaBlocker(ability);
     if (blocked) return blocked;
     if (item.kind !== 'media') return 'vMix cues play media files.';
+    const still = vmixStillBlocker(cue, item);
+    if (still) return still;
   }
   if (item?.kind !== 'media') return null;
   // A clip of a Play-through folder plays by the folder's rules: from itself to the folder's end.

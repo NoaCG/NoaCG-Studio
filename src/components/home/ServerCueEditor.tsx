@@ -34,6 +34,7 @@ import {
   parseClock,
   trimClock,
   trimProblem,
+  VMIX_STILL,
   type ClipEnd,
   type PlaybackAbility,
 } from '../../control/cuePlayback';
@@ -122,7 +123,7 @@ export default function ServerCueEditor({
   onTransport: (verb: 'pause' | 'resume') => void;
   /** Present while the clip is on air through a Bridge that can change its ending as it plays: an
    *  At the end choice is then sent at once (issue #763) as well as saved. */
-  onEnding?: (end: ClipEnd) => void;
+  onEnding?: (end: ClipEnd, fade?: Pick<CuePlayback, 'fadeOut'>) => void;
   setShows: (shows: Show[]) => void;
   /** What keeping this trim would stop from being taken (control/trimEffects.ts), or null. */
   trimBreaks?: (trim: TrimCandidate) => string | null;
@@ -394,7 +395,7 @@ function ClipSettings({
   ability: PlaybackAbility | null;
   playNext: PlayNext | null;
   through: ThroughPlace | null;
-  onEnding?: (end: ClipEnd) => void;
+  onEnding?: (end: ClipEnd, fade?: Pick<CuePlayback, 'fadeOut'>) => void;
   set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
   /** Where Normalize reads the file and the target it sets; null where it is not offered. */
   normalize: { settings: PlayoutSettings; target?: number } | null;
@@ -419,6 +420,11 @@ function ClipSettings({
     set({ levelDb: dragDb === 0 ? null : dragDb });
     setDragDb(null);
   };
+  /** A clip that clears at its end is told its new fade out as it plays. */
+  const setFade: typeof set = (patch) => {
+    set(patch);
+    if (patch.fadeOut !== undefined && end === 'clear') onEnding?.(end, { fadeOut: patch.fadeOut ?? undefined });
+  };
   const nextApplies = live && !onEnding ? ' · applies at the next Take' : '';
   const offEnd = (e: ClipEnd): string | null => {
     if (e === 'hold' || e === end) return null;
@@ -427,14 +433,16 @@ function ClipSettings({
     return offerBlocked(ability, NEEDS.next) ?? (playNext && !playNext.ok ? `Play next is off: ${playNext.reason}.` : null);
   };
   const fadeOff = offerBlocked(ability, NEEDS.fade);
-  const levelOff = offerBlocked(ability, NEEDS.level);
+  const vmixStill = still && item.adapter === 'vmix' ? VMIX_STILL : null;
+  const fadeInOff = vmixStill ?? fadeOff;
+  const levelOff = vmixStill ?? offerBlocked(ability, NEEDS.level);
   const fadeOutS = clearFade(cue, item);
   const fadeOutWords = fadeOutS !== undefined ? `, fading out over its last ${fadeOutS} s` : '';
   const hint =
     end === 'hold'
       ? 'Holds its last frame until Out'
       : end === 'clear'
-        ? `Clears the layer at its end${fadeOutWords}`
+        ? `Clears the ${item.adapter === 'vmix' ? 'player' : 'layer'} at its end${fadeOutWords}`
         : end === 'loop'
           ? 'Repeats until Out'
           : playNext?.ok
@@ -502,7 +510,7 @@ function ClipSettings({
               {FADE_WORDS.map((f) => {
                 const on = fadeSeconds(p[which]) === (f.value ? FADE_SECONDS[f.value] : undefined);
                 // Cut is always there: it is how a fade this Bridge cannot play is taken off.
-                const off = f.value && !on ? fadeOff : null;
+                const off = f.value && !on ? (which === 'fadeIn' ? fadeInOff : fadeOff) : null;
                 return (
                   <button
                     key={f.word}
@@ -512,7 +520,7 @@ function ClipSettings({
                     className={on ? 'on' : ''}
                     disabled={!!off}
                     title={off ?? (f.value ? `${FADE_SECONDS[f.value]} s` : 'No fade')}
-                    onClick={() => set({ [which]: f.value ?? null })}
+                    onClick={() => setFade({ [which]: f.value ?? null })}
                     data-testid={`clip-${which === 'fadeIn' ? 'fade-in' : 'fade-out'}-${f.word.toLowerCase()}`}
                   >
                     {f.word}
@@ -520,7 +528,7 @@ function ClipSettings({
                 );
               })}
             </span>
-            <FadeBox which={which} cue={cue} item={item} blocked={fadeOff} set={set} />
+            <FadeBox which={which} cue={cue} item={item} blocked={which === 'fadeIn' ? fadeInOff : fadeOff} set={setFade} />
           </span>
         ))}
         {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}

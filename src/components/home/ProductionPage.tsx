@@ -125,7 +125,7 @@ import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
-import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
@@ -205,7 +205,7 @@ import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/live
 import { canonical } from '../../model/publishedRecord';
 import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
 import { dropsSentence } from '../../control/addAgainDrops';
-import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds } from '../../model/shows';
+import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, type CuePlayback } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
 import { soundTopology } from '../../assets/productionSounds';
@@ -1578,6 +1578,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       || (pairing?.key ?? null) !== (bridgePaired(settings) ? key : null)
       || vmixPairing(loadPlayoutSettings()) !== key) return null;
     return currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'vmix');
+  };
+  /** The cue still plays this file on this player, in a production still on this vMix pairing. */
+  const currentVmixCue = (cue: ShowCue, item: PlayoutItem, settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>, acceptedCut = false) => {
+    const current = currentVmixShow(settings, pairing, acceptedCut);
+    const saved = vmixCueItem(current?.cues?.find(row => row.id === cue.id), current?.playoutItems ?? []);
+    return !!saved && saved.id === item.id && saved.name === item.name
+      && slotAddress(itemSlot(settings, saved)) === slotAddress(itemSlot(settings, item));
   };
   const vmixReadinessKey = (record: Show | null | undefined) =>
     record ? serverFilesKey(record.id, null, record.cues ?? [], record.playoutItems ?? [], true, 0) : null;
@@ -4207,10 +4214,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const pairing = vmixCut?.pairing ?? serverPlayout.vmixBinding();
     const currentVmix = () => {
       if (!vmixSettings || !pairing || (vmixCut && !vmixCut.current())) return false;
-      const current = currentVmixShow(vmixSettings, pairing, !!vmixCut);
-      const saved = vmixCueItem(current?.cues?.find(row => row.id === cue.id), current?.playoutItems ?? []);
-      return !!saved && saved.id === item.id && saved.name === item.name
-        && slotAddress(itemSlot(vmixSettings, saved)) === slotAddress(itemSlot(vmixSettings, item));
+      return currentVmixCue(cue, item, vmixSettings, pairing, !!vmixCut);
     };
     const canSendVmix = () => currentVmix() && (!vmixCut || vmixCut.owns());
     if (obs ? !canSendObs() : vmix ? !canSendVmix() : !(acceptedAllOut ? casparAllowed() : canSendCaspar())) return null;
@@ -4255,20 +4259,28 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     return outcome;
   };
   /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
-   *  to a CasparCG Bridge that can change it, through the page's one `act`. */
-  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
+   *  to a Bridge that can change it: CasparCG through the page's one `act`, vMix on its own player. */
+  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd, fade: Pick<CuePlayback, 'fadeOut'> = {}) => {
     const item = playoutItemFor(cue);
-    if (!item || !canSendCaspar()) return;
-    const outcome = await changeEnding(
-      serverPlayout,
-      {
-        act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
-        loadSettings: loadPlayoutSettings,
-        now: () => performance.now(),
-        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
-      },
-      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility },
-    );
+    const vmix = item?.adapter === 'vmix';
+    if (!item || !(vmix ? pageCanDispatch() : canSendCaspar())) return;
+    const io = {
+      loadSettings: loadPlayoutSettings,
+      now: () => performance.now(),
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    };
+    const intent = { cue: { ...cue, playback: { ...(cue.playback ?? {}), ...fade, end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility };
+    const pairing = serverPlayout.vmixBinding();
+    const vmixSettings = loadPlayoutSettings();
+    const outcome = vmix
+      ? await changeVmixEnding(serverPlayout, {
+          ...io,
+          act: async (settings, action, current = () => true) => (await actVmixMedia(settings, action, current, true)) ?? { state: 'config', detail: 'The vMix action was cancelled.' },
+        }, intent, () => currentVmixCue(cue, item, vmixSettings, pairing))
+      : await changeEnding(serverPlayout, {
+          ...io,
+          act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
+        }, intent);
     if (outcome && pageCanDispatch()) setNote(outcome.note);
   };
   /** One verb on the playout server, and the note line says how it went, whichever way that was. */
@@ -4725,7 +4737,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
-    serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
+    // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade
+    // could still be given up with no row left to stop the clip from.
+    serverOut: async (cue) => {
+      if (playoutItemFor(cue)?.adapter !== 'vmix') return (await playoutVerb(cue, 'out', 'Out')) === true;
+      const outcome = await serverVerb(cue, 'out', 'Out', { cut: true });
+      if (outcome && pageCanDispatch()) setNote(outcome.note);
+      return !!outcome?.ok;
+    },
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
@@ -6365,7 +6384,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             onEnding={
               // A Play-through folder sets its clips' endings, the last one's too: it applies at the next Take.
               editingIsLive && !throughRoleOf(editingCue) && changesEndingOnAir(playbackAbility, selectedPlayoutItem)
-                ? (end) => void changeLiveEnding(editingCue, end)
+                ? (end, fade) => void changeLiveEnding(editingCue, end, fade)
                 : undefined
             }
             setShows={setShows}

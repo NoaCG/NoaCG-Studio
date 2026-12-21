@@ -357,7 +357,8 @@ export function applyVmixReading(
   const address = slotAddress(slot);
   const { ownership, timing } = parts;
   const mine = Object.entries(ownership.onAir).find(([, live]) => slotAddress(live.slot) === address);
-  if (!holdsSomething(reading)) return applyClearedSlot(parts, { slot });
+  // An Out's fade is off air here as on CasparCG. Given up, the next reading shows the cue again.
+  if (!holdsSomething(reading) || reading.playerLeaving) return applyClearedSlot(parts, { slot });
 
   const cue = reading.instance && reading.cueId
     ? ctx.cues.find(c => vmixCueIdentity(ctx.showId, c.id, c.sourceId) === reading.cueId)

@@ -199,7 +199,7 @@ export type PlayoutAction =
    *  new ending and the fade a Clear ends on (absent = hold its last frame); `then` instead plays
    *  these files after it, run as a sequence whose first entry is the clip already on air. Needs the
    *  `ending` feature: a Bridge without it refuses the verb. */
-  | { verb: 'ending'; slot: Slot; item: ItemRef; playback?: Pick<MediaPlayback, 'end' | 'fadeOut'>; then?: SequenceEntry[] };
+  | { verb: 'ending'; slot: Slot; item: ItemRef; playback?: Pick<MediaPlayback, 'end' | 'fadeOut'>; then?: SequenceEntry[]; expectedPlayerInstance?: string };
 
 export type PlayoutVerb = PlayoutAction['verb'];
 
@@ -268,7 +268,7 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
  *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http';
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -643,6 +643,9 @@ export interface SlotState {
   playerOccupied?: boolean;
   /** vMix reported the selected file as Completed. The position and Loop setting remain native. */
   playerCompleted?: true;
+  /** A faded Out is taking the file off: it is off air as far as any cue goes, unless the fade is
+   *  given up and a later reading no longer says so. */
+  playerLeaving?: true;
   /** The slot's layer; the channel is the request's. */
   layer: number;
   /** `empty` after a STOP, `colour` after `PLAY … EMPTY`; nothing is on air in either. */

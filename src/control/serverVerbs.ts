@@ -14,7 +14,7 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
-import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
+import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
@@ -59,6 +59,10 @@ export interface VmixAllOutCut {
   owns: () => boolean;
 }
 
+/** The same playback on the same player, though a fold may have written its record anew. */
+const sameVmixPlayback = (now: ServerLive | undefined, held: ServerLive): boolean =>
+  !!held.instance && now?.instance === held.instance && now.cueId === held.cueId && slotAddress(now.slot) === slotAddress(held.slot);
+
 /** Keep the accepted player instances and their pairing until the last cut settles, including
  *  after the production unmounts. An intervening pairing change revokes every remaining cut. */
 export async function finishVmixAllOut(
@@ -76,7 +80,7 @@ export async function finishVmixAllOut(
     await allOut(async cue => {
       const owner = original[cue.sourceId];
       if (!pairing || !owner?.instance || owner.cueId !== cue.id || owner.slot.adapter !== 'vmix') return null;
-      const owns = () => store.ownership.get().onAir[cue.sourceId] === owner;
+      const owns = () => sameVmixPlayback(store.ownership.get().onAir[cue.sourceId], owner);
       const result = await cut(cue, { settings, pairing, instance: owner.instance, current: () => paired, owns });
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
     });
@@ -107,7 +111,7 @@ export function runVmixAndRecord(
     const live = store.ownership.get().onAir[item.id];
     return verb === 'take' && live && slotAddress(live.slot) !== slotAddress(slot);
   };
-  const owns = () => verb === 'take' || (!!expected?.instance && expected.cueId === cue.id && store.ownership.get().onAir[item.id] === expected);
+  const owns = () => verb === 'take' || (!!expected && expected.cueId === cue.id && sameVmixPlayback(store.ownership.get().onAir[item.id], expected));
   let wake = false;
   return store.runVmix(slot.player, (accept, sessionUnchanged) => {
     if (!current()) return Promise.resolve(refused('The vMix connection changed. Check the selected cue.'));
@@ -266,9 +270,11 @@ export interface EndingIntent {
 }
 
 /** The Bridge changes this clip's ending as it plays (issue #763): a CasparCG Bridge with the
- *  `ending` feature. vMix's ending takes no Play next or fade, so a vMix clip's waits for its Take. */
+ *  `ending` feature, or a vMix one that times clips and checks the playback it changes. */
 export function changesEndingOnAir(ability: PlaybackAbility | null, item: PlayoutItem): boolean {
-  return item.kind === 'media' && item.adapter !== 'vmix' && ability?.state === 'ok' && !!ability.features?.includes('ending');
+  if (item.kind !== 'media' || ability?.state !== 'ok') return false;
+  if (item.adapter === 'vmix') return item.mediaKind !== 'still' && !!ability.features?.includes('vmix-player-timed') && !!ability.capabilities?.includes('end');
+  return !!ability.features?.includes('ending');
 }
 
 /**
@@ -308,6 +314,42 @@ export function changeEnding(
   return run;
 }
 
+/** `changeEnding` on a vMix player: in the player's own turn, on the exact playback on air at the
+ *  press. A clip replaced, or a Bridge paired anew, while it waits gets nothing. */
+export function changeVmixEnding(
+  store: ServerPlayoutStore,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+  current: () => boolean,
+): Promise<ServerVerbOutcome | null> {
+  const { cue, item, label } = intent;
+  const held = store.ownership.get().onAir[item.id];
+  if (!held?.instance || held.cueId !== cue.id || held.slot.adapter !== 'vmix' || !('player' in held.slot)) return Promise.resolve(null);
+  const { slot } = held;
+  const binding = store.vmixBinding();
+  const settings = io.loadSettings();
+  const owns = () => current() && store.vmixBinding() === binding && sameVmixPlayback(store.ownership.get().onAir[item.id], held);
+  const lost: ServerVerbOutcome = { ok: false, note: `${label}: the clip or the vMix connection changed, so the new ending applies at the next Take.`, accepted: [] };
+  let wake = false;
+  return store.runVmix(held.slot.player, async (accept, sessionUnchanged) => {
+    if (!owns()) return lost;
+    return sendEnding(store, {
+      ...io,
+      loadSettings: () => settings,
+      wake: () => { wake = true; },
+      act: async (sendSettings, action) => {
+        const result = await io.act(sendSettings, { ...action, expectedPlayerInstance: held.instance } as PlayoutAction, owns);
+        const admitted = result.state !== 'ok' || (owns() && !!result.session && result.generation !== undefined && accept(result.session, result.generation));
+        if ((result.playerUncertain || !admitted) && sessionUnchanged() && store.vmixBinding() === binding) {
+          store.apply(parts => applyClearedSlot(parts, { slot }));
+          wake = true;
+        }
+        return admitted ? result : { state: 'bridge', detail: 'vMix player state changed before the reply.', unknownAction: true };
+      },
+    }, intent);
+  }).finally(() => { if (wake) io.wake(); });
+}
+
 /** The last ending change sent or waiting on each slot, per store's ownership part: true when an
  *  answer in its turns never came. */
 const endingTurns = new WeakMap<object, Map<string, Promise<boolean>>>();
@@ -331,7 +373,8 @@ async function sendEnding(
   const refused = (why: string): ServerVerbOutcome => ({ ok: false, note: `${label}: the ending on air was not changed, it applies at the next Take: ${why}`, accepted: [] });
   const end = effectiveEnd(cue, item);
   // A clip a Play next run reached reads as Hold, though the run's next file still follows it.
-  if (live.end === end && end !== 'next' && !ownership.sequences[at]?.next.length) return null;
+  // A vMix clip is told again: its fade out may be new, or another page may have changed its ending.
+  if (live.slot.adapter !== 'vmix' && live.end === end && end !== 'next' && !ownership.sequences[at]?.next.length) return null;
   const settings = io.loadSettings();
   let members: SequenceMember[] | undefined;
   if (end === 'next') {
@@ -344,7 +387,7 @@ async function sendEnding(
   const action = endingAction(cue, item, live.slot, members);
   if (!action) return null;
   const result = await io.act(settings, action);
-  if (result.uncertain) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
+  if (result.uncertain || result.unknownAction) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
   if (result.state !== 'ok') return refused(result.detail);
   // A warning means a line after the first did not go. Loop's first line turns the loop on, so the
   // clip loops; every other ending's last line turns it off, so the clip still loops.
