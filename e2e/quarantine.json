@@ -7,6 +7,11 @@
       "count": 17,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/50586502625"
     },
+    "e2e/configured/publish-guard.spec.ts": {
+      "since": "2026-12-21",
+      "count": 4,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/50562578660"
+    },
     "e2e/configured/teams.spec.ts": {
       "since": "2026-12-20",
       "count": 4,
@@ -93,10 +98,6 @@
     "e2e/configured/production-data-key.spec.ts": {
       "count": 5,
       "last": "2026-10-25"
-    },
-    "e2e/configured/publish-guard.spec.ts": {
-      "count": 3,
-      "last": "2026-12-15"
     },
     "e2e/configured/publish-output-default.spec.ts": {
       "count": 1,
