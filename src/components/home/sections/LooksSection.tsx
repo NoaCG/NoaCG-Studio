@@ -14,6 +14,7 @@ import { useAccountProfile } from '../../profile/useAccountProfile';
 import { slug } from '../../../model/slug';
 import { IconDownload, IconPalette, IconUpload } from '../../icons';
 import BrandEditor from '../../brand/BrandEditor';
+import { activeEditorSession } from '../../editorFoundation/documentAdapter';
 
 /** Shared brand library: create independently or capture the open graphic's look. */
 export default function LooksSection({ looks, onChanged, onDone }: { looks: SavedLook[]; onChanged: () => void; onDone: () => void }) {
@@ -104,13 +105,15 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
           <button onClick={() => setEditing(look)}>Edit</button>
           <button
             onClick={() => {
-              void import('../../editorFoundation/documentAdapter').then(({ activeEditorSession }) => {
+              try {
                 const session = activeEditorSession();
                 session.cancel();
                 session.execute({ documentId: session.documentId, expected: session.version(), transactionId: crypto.randomUUID(), operations: [{ kind: 'brand.apply', look }] });
                 setNote(`✓ Applied "${look.name}" to the open graphic. Back in the editor now.`);
                 onDone();
-              }).catch(error => setNote(error instanceof Error ? error.message : String(error)));
+              } catch (error) {
+                setNote(error instanceof Error ? error.message : String(error));
+              }
             }}
             title="Retint the graphic open in the editor"
           >
