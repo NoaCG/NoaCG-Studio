@@ -1524,7 +1524,22 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const oldServed = await served(showId);
       expect(oldServed?.ver?.n, 'the old page\'s write is served').toBe(stale.ver.n);
       expect(JSON.stringify(oldServed?.graphics), 'a stale head is not served').toContain(marker);
-      // The Publish press, automatic updates off, goes in parts too (R21).
+      // The Publish press, automatic updates off, goes in parts too (R21). It writes whole, with no
+      // word on the page, when the switch read or a read before the parts call fails, so a failure
+      // here names what the page was answered from the reload on (#3800; the first attempt keeps no trace).
+      const answers: string[] = [];
+      const onResponse = (r: import('@playwright/test').Response) => {
+        const path = r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160);
+        if (path.includes('/rpc/partial_writes_state')) void r.text().catch(() => 'no body').then((body) => answers.push(`${r.status()} ${path} ${body.slice(0, 160)}`));
+        else if (r.status() >= 400) answers.push(`${r.status()} ${path}`);
+      };
+      const onFailed = (r: import('@playwright/test').Request) => answers.push(`${r.failure()?.errorText} ${r.url().slice(0, 160)}`);
+      const onConsole = (m: import('@playwright/test').ConsoleMessage) => {
+        if (m.text().includes('went whole')) answers.push(m.text());
+      };
+      page.on('response', onResponse);
+      page.on('requestfailed', onFailed);
+      page.on('console', onConsole);
       await page.reload();
       await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
       const press = watch(page.context());
@@ -1532,7 +1547,10 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       await pressPublishChanges(page);
       await expect.poll(async () => (await server(showId)).labels.includes('Pressed'), { timeout: 60_000 }).toBe(true);
       press.stop();
-      expect(rpcs(press.seen, 'control_publish_parts').length, 'the press went in parts').toBeGreaterThan(0);
+      page.off('response', onResponse);
+      page.off('requestfailed', onFailed);
+      page.off('console', onConsole);
+      expect(rpcs(press.seen, 'control_publish_parts').length, `the press went in parts; answered: ${answers.join(' | ')}`).toBeGreaterThan(0);
       // The press path's bytes, reported beside AC-5 (coordinator, #2361): this press follows a reload
       // and a stale head, so it reads the stored stamp.
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
