@@ -596,8 +596,8 @@ Unload still uses the key when the selected overlay holds the matched Browser.
 The `vmix-player-timed` feature marks Bridges whose player readings and verbs cover trimmed and
 faded clips. `ending-player-held` changes how a playing clip ends, and needs the clip's
 `expectedPlayerInstance` as the other `-player-held` verbs do. `out-player-held` may carry
-`fadeOut`: it answers as the fade starts, with the instance that is still playing, and `/state`
-reads the player empty once the fade has ended. A clip the Bridge paused at its out point reads
+`fadeOut`: it answers as the fade starts, with the instance that is still playing. `/state` reads
+`playerLeaving` until the player is empty, or until the Bridge gives the fade up. A clip the Bridge paused at its out point reads
 `playerCompleted`, not `paused`. A Bridge without the feature gets a cut instead of a faded Out and
 no live ending. Which clip settings the page offers follows `/status` `capabilities`, which still
 list only `state` for vMix: `end`, `fade`, `trim` and `level` are added with the release that offers

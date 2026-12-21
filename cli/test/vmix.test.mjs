@@ -3622,6 +3622,40 @@ test('vMix guarded ending changes only the playback instance it names', async t 
   assert.throws(() => guarded(second.instance, { verb: 'ending' }), /expected playback instance/);
 });
 
+test('vMix a changed ending is refused once the file has played to its end', async t => {
+  const f = await timedFixture(t);
+  const taken = await f.take('clip A.mp4');
+  f.clips().state = 'Completed';
+  f.sent();
+  for (const end of ['clear', 'loop']) {
+    const late = await f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { end } });
+    assert.equal(late.ok, false, end);
+    assert.match(late.error.detail, /has played clip A\.mp4 to its end/);
+  }
+  assert.deepEqual(f.sent(), []);
+  assert.equal((await f.state()).instance, taken.instance);
+});
+
+test('vMix a faded Out reads as leaving until the fade is given up', async t => {
+  let drop = false;
+  const f = await timedFixture(t, {
+    afterFunction(name, params, socket) {
+      if (!drop || name !== 'SetAlpha') return false;
+      socket.destroy();
+      return true;
+    },
+  });
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  assert.equal((await f.state()).playerLeaving, undefined);
+  assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player(), fadeOut: 0.24 })).ok, true);
+  assert.equal((await f.state()).playerLeaving, true);
+  // The connection drops at the next step: the clip stays, and so does its cue.
+  drop = true;
+  await f.advance(400);
+  const row = await f.state();
+  assert.deepEqual([row.producer, row.playerLeaving], ['video', undefined]);
+});
+
 test('the Studio reads and controls a timed vMix clip through the Bridge from Take to a faded Out', async t => {
   await import('../../scripts/lib/tsResolve.mjs');
   const { PLAYOUT_DEFAULTS, actVmixMedia, readVmixPlayers, testVmix } = await import('../../src/control/playoutLink.ts');
@@ -3656,7 +3690,8 @@ test('the Studio reads and controls a timed vMix clip through the Bridge from Ta
     f.sent();
     const out = await act({ verb: 'out', fadeOut: 0.24, ...guard });
     assert.deepEqual([out.state, out.instance], ['ok', taken.instance], out.detail);
-    assert.equal((await read()).instance, taken.instance, 'on air until the fade ends');
+    const fading = await read();
+    assert.deepEqual([fading.instance, fading.playerLeaving], [taken.instance, true]);
     await f.advance(240);
     assert.equal((await read()).producer, 'empty');
   });

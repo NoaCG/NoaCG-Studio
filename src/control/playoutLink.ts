@@ -1639,6 +1639,7 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
     !whole(row.generation, 0) || typeof row.paused !== 'boolean' || typeof row.loop !== 'boolean' ||
     row.arriving !== undefined || row.queued !== undefined || row.transition !== undefined || row.sequence !== undefined) return false;
   if (row.playerCompleted !== undefined && (row.playerCompleted !== true || row.paused)) return false;
+  if (row.playerLeaving !== undefined && (row.playerLeaving !== true || contract !== 'timed' || row.instance === undefined)) return false;
   if (row.producer === 'empty' || row.producer === 'other') {
     const occupied = row.producer === 'other';
     const confirmed = row.playerOccupied === occupied && !row.paused && !row.loop;
@@ -1849,7 +1850,8 @@ export async function actVmixMedia(
     : reply;
   // vMix can refuse cleanup after the requested clip has started. A failed dispatched action
   // cannot authorize transport on the previous cue without a fresh accepted Take.
-  const refusedBeforeDispatch = 'http' in call && (call.http === 401 || call.http === 403) && !result.unknownAction;
+  // A refused ending leaves the same clip playing, whatever the reason.
+  const refusedBeforeDispatch = 'http' in call && (ending || call.http === 401 || call.http === 403) && !result.unknownAction && !result.uncertain;
   if (result.state !== 'ok' && !refusedBeforeDispatch) {
     if (currentVmixMediaPairings.get(pairing) === evidence) currentVmixMediaPairings.delete(pairing);
     if (known && !('http' in call) && canSend()) {

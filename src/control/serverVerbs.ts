@@ -373,7 +373,8 @@ async function sendEnding(
   const refused = (why: string): ServerVerbOutcome => ({ ok: false, note: `${label}: the ending on air was not changed, it applies at the next Take: ${why}`, accepted: [] });
   const end = effectiveEnd(cue, item);
   // A clip a Play next run reached reads as Hold, though the run's next file still follows it.
-  if (live.end === end && end !== 'next' && !ownership.sequences[at]?.next.length) return null;
+  // A vMix clip is told again: its fade out may be new, or another page may have changed its ending.
+  if (live.slot.adapter !== 'vmix' && live.end === end && end !== 'next' && !ownership.sequences[at]?.next.length) return null;
   const settings = io.loadSettings();
   let members: SequenceMember[] | undefined;
   if (end === 'next') {

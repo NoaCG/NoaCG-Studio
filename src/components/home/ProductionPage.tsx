@@ -205,6 +205,7 @@ import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/live
 import { canonical } from '../../model/publishedRecord';
 import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
 import { dropsSentence } from '../../control/addAgainDrops';
+import type { CuePlayback } from '../../model/shows';
 import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
@@ -4260,7 +4261,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   };
   /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
    *  to a Bridge that can change it: CasparCG through the page's one `act`, vMix on its own player. */
-  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
+  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd, fade: Pick<CuePlayback, 'fadeOut'> = {}) => {
     const item = playoutItemFor(cue);
     const vmix = item?.adapter === 'vmix';
     if (!item || !(vmix ? pageCanDispatch() : canSendCaspar())) return;
@@ -4269,7 +4270,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       now: () => performance.now(),
       wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
     };
-    const intent = { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility };
+    const intent = { cue: { ...cue, playback: { ...(cue.playback ?? {}), ...fade, end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility };
     const pairing = serverPlayout.vmixBinding();
     const vmixSettings = loadPlayoutSettings();
     const outcome = vmix
@@ -4737,7 +4738,14 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
-    serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
+    // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade
+    // could still be given up with no row left to stop the clip from.
+    serverOut: async (cue) => {
+      if (playoutItemFor(cue)?.adapter !== 'vmix') return (await playoutVerb(cue, 'out', 'Out')) === true;
+      const outcome = await serverVerb(cue, 'out', 'Out', { cut: true });
+      if (outcome && pageCanDispatch()) setNote(outcome.note);
+      return !!outcome?.ok;
+    },
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
@@ -6377,7 +6385,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             onEnding={
               // A Play-through folder sets its clips' endings, the last one's too: it applies at the next Take.
               editingIsLive && !throughRoleOf(editingCue) && changesEndingOnAir(playbackAbility, selectedPlayoutItem)
-                ? (end) => void changeLiveEnding(editingCue, end)
+                ? (end, fade) => void changeLiveEnding(editingCue, end, fade)
                 : undefined
             }
             setShows={setShows}

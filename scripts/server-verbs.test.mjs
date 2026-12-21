@@ -549,12 +549,12 @@ test('a vMix clip\'s ending changes on air on the playback it was pressed for, a
   assert.equal(live(), undefined);
 });
 
-test('a vMix ending keeps its clip and says its new end; the same one again sends nothing', async () => {
+test('a vMix ending keeps its clip and says its new end; the same one again carries its new fade', async () => {
   const { instance, actions, ending, live } = await vmixOnAir();
-  await ending('loop');
-  assert.deepEqual([live().instance, live().end], [instance, 'loop']);
-  assert.equal(await ending('loop'), null);
-  assert.equal(actions.length, 1);
+  await ending('clear');
+  assert.deepEqual([live().instance, live().end], [instance, 'clear']);
+  await ending('clear', { fadeOut: 'long' });
+  assert.deepEqual(actions.map(a => a.playback), [{ end: 'clear' }, { end: 'clear', fadeOut: 1 }]);
 });
 
 test('a vMix ending sends nothing once its clip was replaced or its production moved on', async () => {
@@ -579,12 +579,12 @@ test('a vMix ending with no clear answer is never said as unchanged, and the pla
   assert.ok(r.h.log.includes('wake'));
 });
 
-test('a faded vMix Out keeps its cue on air until the player is read empty', async () => {
-  const { r, instance, actions, live } = await vmixOnAir();
+test('a faded vMix Out takes its cue off air at once', async () => {
+  const { r, actions, live } = await vmixOnAir();
   r.a.playback = { fadeOut: 'long' };
   assert.equal((await r.press(r.a, 'out')).ok, true);
   assert.equal(actions[0].fadeOut, 1);
-  assert.equal(live().instance, instance);
+  assert.equal(live(), undefined);
 });
 
 test('a vMix clip offers a live ending only through a Bridge that times clips on a vMix that ends them', () => {

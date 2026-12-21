@@ -50,6 +50,9 @@ test('vMix observations recover an exact production, cue and full selected file'
   const stagedTiming = read(next, staged);
   assert.equal(stagedTiming.ownership, next.ownership, 'staged timing can still update an accepted instance');
   assert.equal(stagedTiming.timing['NoaCG Clips'].position, 5);
+  const leaving = read(next, { ...row, playerLeaving: true });
+  assert.deepEqual([leaving.ownership.onAir, leaving.timing], [{}, {}], 'a fading Out is off air, as on CasparCG');
+  assert.equal(read(leaving, row).ownership.onAir.media.instance, 'b1.first', 'a fade given up shows the cue again');
   const foreign = read(next, { ...row, playerSource: undefined, instance: undefined, cueId: undefined });
   assert.equal(foreign.ownership.onAir.media, undefined);
   assert.equal(foreign.ownership.replaced.media.cueId, opening.id);

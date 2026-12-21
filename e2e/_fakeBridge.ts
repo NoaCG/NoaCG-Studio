@@ -164,7 +164,7 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
           file, playerSource: file, position: 0, segment: { start: trim?.in ?? 0, length }, cueId: playerAction.cueId, instance: `test.media-${generation}`,
         };
       } else if (verb.startsWith('out') && playerAction.fadeOut) {
-        players[player] = { ...before, generation };
+        players[player] = { ...before, generation, playerLeaving: true };
         fadesOutAt[player] = performance.now() + playerAction.fadeOut * 1000;
       } else if (verb.startsWith('out')) {
         players[player] = emptyPlayer(player);

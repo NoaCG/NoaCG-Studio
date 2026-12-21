@@ -643,6 +643,9 @@ export interface SlotState {
   playerOccupied?: boolean;
   /** vMix reported the selected file as Completed. The position and Loop setting remain native. */
   playerCompleted?: true;
+  /** A faded Out is taking the file off: it is off air as far as any cue goes, unless the fade is
+   *  given up and a later reading no longer says so. */
+  playerLeaving?: true;
   /** The slot's layer; the channel is the request's. */
   layer: number;
   /** `empty` after a STOP, `colour` after `PLAY … EMPTY`; nothing is on air in either. */

@@ -123,7 +123,7 @@ export default function ServerCueEditor({
   onTransport: (verb: 'pause' | 'resume') => void;
   /** Present while the clip is on air through a Bridge that can change its ending as it plays: an
    *  At the end choice is then sent at once (issue #763) as well as saved. */
-  onEnding?: (end: ClipEnd) => void;
+  onEnding?: (end: ClipEnd, fade?: Pick<CuePlayback, 'fadeOut'>) => void;
   setShows: (shows: Show[]) => void;
   /** What keeping this trim would stop from being taken (control/trimEffects.ts), or null. */
   trimBreaks?: (trim: TrimCandidate) => string | null;
@@ -395,7 +395,7 @@ function ClipSettings({
   ability: PlaybackAbility | null;
   playNext: PlayNext | null;
   through: ThroughPlace | null;
-  onEnding?: (end: ClipEnd) => void;
+  onEnding?: (end: ClipEnd, fade?: Pick<CuePlayback, 'fadeOut'>) => void;
   set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
   /** Where Normalize reads the file and the target it sets; null where it is not offered. */
   normalize: { settings: PlayoutSettings; target?: number } | null;
@@ -419,6 +419,11 @@ function ClipSettings({
     if (dragDb === null) return;
     set({ levelDb: dragDb === 0 ? null : dragDb });
     setDragDb(null);
+  };
+  /** A clip that clears at its end is told its new fade out as it plays. */
+  const setFade: typeof set = (patch) => {
+    set(patch);
+    if (patch.fadeOut !== undefined && end === 'clear') onEnding?.(end, { fadeOut: patch.fadeOut ?? undefined });
   };
   const nextApplies = live && !onEnding ? ' · applies at the next Take' : '';
   const offEnd = (e: ClipEnd): string | null => {
@@ -514,7 +519,7 @@ function ClipSettings({
                     className={on ? 'on' : ''}
                     disabled={!!off}
                     title={off ?? (f.value ? `${FADE_SECONDS[f.value]} s` : 'No fade')}
-                    onClick={() => set({ [which]: f.value ?? null })}
+                    onClick={() => setFade({ [which]: f.value ?? null })}
                     data-testid={`clip-${which === 'fadeIn' ? 'fade-in' : 'fade-out'}-${f.word.toLowerCase()}`}
                   >
                     {f.word}
@@ -522,7 +527,7 @@ function ClipSettings({
                 );
               })}
             </span>
-            <FadeBox which={which} cue={cue} item={item} blocked={(which === 'fadeIn' ? vmixStill : null) ?? fadeOff} set={set} />
+            <FadeBox which={which} cue={cue} item={item} blocked={(which === 'fadeIn' ? vmixStill : null) ?? fadeOff} set={setFade} />
           </span>
         ))}
         {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}

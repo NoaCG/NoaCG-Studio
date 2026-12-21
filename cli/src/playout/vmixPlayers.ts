@@ -45,6 +45,8 @@ interface Timing {
   alpha: number;
   /** A running alpha fade; `clear` empties the player at its end. */
   ramp?: AlphaRamp & { clear?: true };
+  /** An accepted Out is fading the file off, until the player is empty or the fade is given up. */
+  leaving?: true;
   /** Each restart of a timed loop takes a new number; an older loop stops at its next step. */
   endWatch: number;
   rampWatch: number;
@@ -369,6 +371,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     timing.endWatch += 1;
     timing.rampWatch += 1;
     delete timing.ramp;
+    delete timing.leaving;
   }
 
   function stopped(player: VmixPlayer, take: TakeIdentity, detail: string): void {
@@ -697,6 +700,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
         ...(file && list ? {
           file, ...played(list, owned?.timing),
           ...(ended ? { playerCompleted: true as const } : {}),
+          ...(owned?.timing.leaving ? { playerLeaving: true as const } : {}),
           ...(saved.take && playerSource ? { playerSource, instance: saved.take.id, ...(saved.take.cueId ? { cueId: saved.take.cueId } : {}) } : {}),
           ...(owned?.sequence ? { sequence: comingUp(owned.sequence) } : {}),
         } : {}),
@@ -1014,6 +1018,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     if ((action.verb === 'resume' || action.verb === 'ending') && timing?.held) {
       return refused(title + ' is held at the out point of ' + saved.take!.sourceName + '. Take the cue again to play it.');
     }
+    if (action.verb === 'ending' && current?.list.state === 'Completed') return refused(title + ' has played ' + saved.take!.sourceName + ' to its end. Take the cue again to play it.');
     if (action.verb === 'ending' && timing?.ramp?.clear) return refused(title + ' is already fading out.');
     const fadeOutMs = action.verb === 'out' ? Math.round((action.fadeOut ?? 0) * 1000) : 0;
     if (fadeOutMs > 0 && current?.list.items.length && !saved.take) {
@@ -1027,6 +1032,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     if (fadeOutMs > 0 && saved.take && current) {
       const faded = await fadeToClear(port, player, saved.take, mixer, fadeOutMs);
       if (!faded.ok) return faded;
+      saved.take.timing.leaving = true;
       return { ...unchanged('vMix is fading ' + title + ' out. Bridge empties it at the end of the fade.'), generation: saved.generation, instance: saved.take.id };
     }
     if (action.verb === 'take') return take(port, player, current, setup, mixer, action, saved);

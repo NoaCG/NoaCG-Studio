@@ -95,6 +95,7 @@ test('only a Bridge that times vMix clips gets a trimmed reading, a new ending o
     playerSource: 'Roll.mp4', instance: 'fixture.held', segment: { start: 2, length: 3 }, position: 1 };
   const empty = { player: 'audio', layer: 0, generation: 0, producer: 'empty', playerOccupied: false, paused: false, loop: false };
   let row = trimmed;
+  let refusal;
   forgetBridges();
   t.mock.method(globalThis, 'fetch', async (url, request) => {
     switch (new URL(url).pathname) {
@@ -104,6 +105,7 @@ test('only a Bridge that times vMix clips gets a trimmed reading, a new ending o
     }
     const { action } = JSON.parse(request.body);
     sent.push(action);
+    if (refusal) return Response.json(refusal);
     return Response.json(action.verb.startsWith('out') && action.fadeOut === undefined ? acted : { ...acted, instance: 'fixture.held' });
   });
   const act = action => actVmixMedia(settings, action, () => true, true);
@@ -118,11 +120,18 @@ test('only a Bridge that times vMix clips gets a trimmed reading, a new ending o
   features = [...features, 'vmix-player-timed'];
   await testVmix(settings);
   assert.deepEqual((await readVmixPlayers(settings, 'timed')).reply?.players[0], trimmed);
-  for (const bad of [{ ...trimmed, instance: undefined, playerSource: undefined }, { ...trimmed, segment: { start: -1, length: 3 } }, { ...trimmed, position: 3.1 }]) {
+  for (const bad of [{ ...trimmed, instance: undefined, playerSource: undefined }, { ...trimmed, segment: { start: -1, length: 3 } }, { ...trimmed, position: 3.1 }, { ...trimmed, playerLeaving: false }]) {
     row = bad;
     assert.equal((await readVmixPlayers(settings, 'timed')).reply, undefined, JSON.stringify(bad));
   }
   assert.equal((await act({ verb: 'ending', slot, item })).state, 'config', 'an ending names its playback');
+  refusal = { ok: false, v: health.v, error: { hop: 'target', code: 'refused', detail: 'NoaCG Clips has played Roll.mp4 to its end.' } };
+  const refused = await act({ verb: 'ending', ...guard });
+  assert.deepEqual([refused.state === 'ok', refused.playerUncertain], [false, undefined], 'a refused ending leaves the clip as it was');
+  row = trimmed;
+  assert.ok((await readVmixPlayers(settings, 'timed')).reply, 'and the player is still read');
+  refusal = undefined;
+  sent.length = 0;
   assert.equal((await act({ verb: 'ending', playback: { end: 'loop' }, ...guard })).state, 'ok');
   assert.equal((await act({ verb: 'out', fadeOut: 1, ...guard })).state, 'ok');
   assert.deepEqual(sent, [
