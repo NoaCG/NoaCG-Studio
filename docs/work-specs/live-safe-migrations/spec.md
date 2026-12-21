@@ -220,7 +220,10 @@ show." So:
   and after the branch's migrations must match the declared kind, and the live-path end-to-end
   subset runs against the new schema with the build production serves (its `version.json`
   commit) and with each other distinct build L5's floor read lists for the window, and the
-  branch's build runs against the old schema. The old-build leg includes the Companion module and
+  branch's build runs against the old schema. A call to a function the old schema lacks passes
+  that last leg only when every old build checked already makes it with the same argument names:
+  production runs that code against that schema today, so the branch adds no risk and may be the
+  one bringing the function. The old-build leg includes the Companion module and
   Bridge versions the floor read lists, sends the old build's `/api` requests to the branch's
   routes (L11), and joins and broadcasts on each topic prefix as an old client. After landing, a
   surface file goes to staging first; db-push compares staging's real surface diff with the
@@ -498,9 +501,10 @@ leg holds: a fixture *add* that is really an overload fails the snapshot compari
 *change* that drops a result column the production build reads fails the old-build leg; a fixture
 that narrows `panel_hello`'s answer fails the released Companion leg; a fixture policy that
 refuses an old client's join on `log-` fails the join check; branch code that needs its own new
-RPC to exist fails the old-schema leg; a fixture *change* that an older build listed by the floor
-read cannot use, but the production build can, fails the old-build leg for that build. A branch
-with no surface migration does not run the legs.
+RPC to exist fails the old-schema leg, unless the old builds already make the same call; a
+fixture *change* that an older build listed by the floor read cannot use, but the production
+build can, fails the old-build leg for that build. A branch with no surface migration does not
+run the legs.
 
 ### AC-5: Staging goes first for a surface file, and a failure there holds production
 

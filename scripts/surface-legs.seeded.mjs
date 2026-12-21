@@ -125,6 +125,9 @@ test('old-schema leg: branch code that needs its own new RPC fails', () => {
   const file = '0905_legs_branch_rpc.sql';
   const branch = buildCalls(tree({ 'src/output/main.ts': "await sb.rpc('control_output_legs_status', { p_output_slug: slug });\n" }, [file]));
   assert.deepEqual(callProblems(branch, s0, s0, { label: 'the branch', onlyAfter: true }), ['the branch calls control_output_legs_status, which the old schema lacks']);
+  // Production's own build does not make the call, so it stays the branch's; a build that does is allowed it.
+  assert.equal(callProblems(branch, s0, s0, { label: 'the branch', onlyAfter: true, live: [buildCalls(production)] }).length, 1);
+  assert.deepEqual(callProblems(branch, s0, s0, { label: 'the branch', onlyAfter: true, live: [branch] }), []);
   // Against the schema with its migration, the same code is fine: the leg is about the old one.
   const s1 = snapshotWith(stack.db, fixture(file));
   assert.deepEqual(callProblems(branch, s1, s1, { label: 'the branch', onlyAfter: true }), []);
