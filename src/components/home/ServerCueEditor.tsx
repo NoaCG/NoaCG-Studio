@@ -434,6 +434,7 @@ function ClipSettings({
   };
   const fadeOff = offerBlocked(ability, NEEDS.fade);
   const vmixStill = still && item.adapter === 'vmix' ? VMIX_STILL : null;
+  const fadeInOff = vmixStill ?? fadeOff;
   const levelOff = vmixStill ?? offerBlocked(ability, NEEDS.level);
   const fadeOutS = clearFade(cue, item);
   const fadeOutWords = fadeOutS !== undefined ? `, fading out over its last ${fadeOutS} s` : '';
@@ -509,7 +510,7 @@ function ClipSettings({
               {FADE_WORDS.map((f) => {
                 const on = fadeSeconds(p[which]) === (f.value ? FADE_SECONDS[f.value] : undefined);
                 // Cut is always there: it is how a fade this Bridge cannot play is taken off.
-                const off = f.value && !on ? ((which === 'fadeIn' ? vmixStill : null) ?? fadeOff) : null;
+                const off = f.value && !on ? (which === 'fadeIn' ? fadeInOff : fadeOff) : null;
                 return (
                   <button
                     key={f.word}
@@ -527,7 +528,7 @@ function ClipSettings({
                 );
               })}
             </span>
-            <FadeBox which={which} cue={cue} item={item} blocked={(which === 'fadeIn' ? vmixStill : null) ?? fadeOff} set={setFade} />
+            <FadeBox which={which} cue={cue} item={item} blocked={which === 'fadeIn' ? fadeInOff : fadeOff} set={setFade} />
           </span>
         ))}
         {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}

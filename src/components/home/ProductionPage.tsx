@@ -205,8 +205,7 @@ import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/live
 import { canonical } from '../../model/publishedRecord';
 import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
 import { dropsSentence } from '../../control/addAgainDrops';
-import type { CuePlayback } from '../../model/shows';
-import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds } from '../../model/shows';
+import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, type CuePlayback } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
 import { soundTopology } from '../../assets/productionSounds';

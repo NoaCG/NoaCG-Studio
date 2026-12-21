@@ -2154,13 +2154,23 @@ test('a vMix clip takes its trim, fades and level, changes its ending on air, an
   await expect(clip).toContainText('ON AIR');
   await page.screenshot({ path: info.outputPath('vmix-clip-live-ending.png') });
 
-  // A faded Out leaves the cue on air until the player is empty.
+  // A clip that clears at its end hears a new fade out as it plays.
+  await page.getByTestId('clip-end-clear').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 1 });
+  await page.getByTestId('clip-fade-out-short').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 0.5 });
+  await page.getByTestId('clip-fade-out-long').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 1 });
+
+  // A faded Out takes the cue off air at once, and the readings while it fades do not bring it back.
   const sent = media.actions.length;
   await page.getByTestId('verb-out').click();
   await expect.poll(() => media.actions.length).toBe(sent + 1);
   expect(media.actions.at(-1)!.action).toMatchObject({ verb: 'out-player-held', fadeOut: 1, expectedPlayerInstance: instance });
   await expect(clip).not.toContainText('ON AIR');
-  expect(vmix.players.clips.producer).toBe('empty');
+  expect(vmix.players.clips.playerLeaving).toBe(true);
+  await expect.poll(() => vmix.players.clips.producer).toBe('empty');
+  await expect(clip).not.toContainText('ON AIR');
 });
 
 test('an accepted vMix All out finishes both original players after leaving the production', async ({ page }) => {
