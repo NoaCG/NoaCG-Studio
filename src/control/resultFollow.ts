@@ -236,13 +236,13 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
       // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
       const closed = last && rounds.find((r) => r.id === last!.round.id && r.closedAt);
-      if (last && closed && !resultCueSaysClosed(show, last.cueId)) {
+      if (last && closed && !resultCueSaysClosed(show, last.cueId, closed.options.length, null)) {
         const { cueId, fields, lang } = last;
         const tally = await io.tally(closed.id).catch(() => null);
         const values = alive && tally ? followValues(closed, tally, fields, true, lang) : null;
         if (!values) return true;
         // An answer board's cue has no word for closed: its final shares are the sign.
-        if (!resultCueSaysClosed(io.show(), cueId, values)) {
+        if (!resultCueSaysClosed(io.show(), cueId, closed.options.length, values)) {
           figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
           return true;
         }

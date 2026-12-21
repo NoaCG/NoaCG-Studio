@@ -419,18 +419,25 @@ test('a catalog answer board keeps its final shares over the cue until the final
   follow.dispose();
 });
 
-test('a closed answer board whose cue is deleted before the final write has nothing left to follow (#3697)', async () => {
-  const record = show();
-  record.graphics[0].template.fields = [f('f0', 'Question'), f('f1', 'Answer A'), f('f2', 'Answer B'), f('f3', 'Correct answer'), f('f4', 'Audience results')];
-  record.cues[0].values = { f4: '0 | 0' };
-  const { follow, state, settle, tick } = rig({ counts: tally(3, 1), record });
-  await settle();
-  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
-  state.record = { ...record, cues: [] };
-  await tick();
-  assert.deepEqual(follow.figures.get(), {});
-  assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
-  follow.dispose();
+test('a closed answer board that no final write can reach is let go: its cue deleted, or its rows not fitting the quiz (#3697)', async () => {
+  const answerBoard = (...answers) => {
+    const s = show();
+    s.graphics[0].template.fields = [f('f0', 'Question'), ...answers.map((a, i) => f(`a${i}`, `Answer ${a}`)), f('f3', 'Correct answer'), f('f4', 'Audience results')];
+    s.cues[0].values = { f4: '0 | 0' };
+    return s;
+  };
+  const gone = { ...answerBoard('A', 'B'), cues: [] };
+  for (const [before, after] of [[answerBoard('A', 'B'), gone], [answerBoard('A', 'B', 'C'), answerBoard('A', 'B', 'C')]]) {
+    const { follow, state, settle, tick } = rig({ counts: tally(3, 1), record: before });
+    await settle();
+    assert.deepEqual(follow.figures.get(), { c1: { f4: '75 | 25' } });
+    state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+    state.record = after;
+    await tick();
+    assert.deepEqual(follow.figures.get(), {});
+    assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+    follow.dispose();
+  }
 });
 
 test('a Finnish graphic follows in Finnish, open and then closed, as its saved cue is worded (#3419)', async () => {
