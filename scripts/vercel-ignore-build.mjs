@@ -22,6 +22,11 @@
 // re-considered rather than forgotten. Vercel clones shallowly, so the diff can be unreadable;
 // we deepen once, and if it still cannot be read we build. Every unknown here builds.
 //
+// AND THE LAST DEPLOYMENT MAY NEVER HAVE GONE LIVE. Deploy on green keeps a build off the site when
+// main's run on it is red or was cancelled by the next landing, yet it still counts as successful
+// here. Measured from it alone, a docs-only landing after it is skipped and the change waits for the
+// next product change. So main is also measured from the commit the site serves.
+//
 // Behavior documented in docs/DEPLOYMENT.md.
 import { execFileSync } from 'node:child_process';
 
@@ -54,26 +59,42 @@ if (ref !== 'main') {
 // main from here down.
 if (!previous) build('main, and no VERCEL_GIT_PREVIOUS_SHA to measure against');
 
-let files = changedFiles(previous, sha);
-if (files === null) {
-  // Shallow clone: pull down enough history for the diff, then ask once more.
-  try {
-    execFileSync('git', ['fetch', '--deepen=100'], { stdio: 'ignore', windowsHide: true });
-  } catch {
-    // Nothing to do - the retry below decides.
+const live = await liveCommit();
+if (!live) build('main, and the commit production serves cannot be read');
+
+for (const [base, since] of [[previous, 'the last deployment'], [live, 'the live commit']]) {
+  let files = changedFiles(base, sha);
+  if (files === null) {
+    // Shallow clone: pull down enough history for the diff, then ask once more.
+    try {
+      execFileSync('git', ['fetch', '--deepen=100'], { stdio: 'ignore', windowsHide: true });
+    } catch {
+      // Nothing to do - the retry below decides.
+    }
+    files = changedFiles(base, sha);
   }
-  files = changedFiles(previous, sha);
-}
 
-if (files === null) build(`main, and ${previous.slice(0, 7)}..${sha.slice(0, 7)} is unreadable here`);
-if (files.length === 0) build(`main, and the range is empty (redeploy of ${sha.slice(0, 7)})`);
+  if (files === null) build(`main, and ${base.slice(0, 7)}..${sha.slice(0, 7)} is unreadable here`);
+  if (files.length === 0) build(`main, and the range is empty (redeploy of ${sha.slice(0, 7)})`);
 
-const affecting = files.filter((f) => affectsDeployment(f));
-if (affecting.length > 0) {
-  build(
-    `main, ${affecting.length} of ${files.length} file(s) since the last deployment are deploy-affecting (${affecting.slice(0, 5).join(', ')}${affecting.length > 5 ? ', …' : ''})`,
-  );
+  const affecting = files.filter((f) => affectsDeployment(f));
+  if (affecting.length > 0) {
+    build(
+      `main, ${affecting.length} of ${files.length} file(s) since ${since} are deploy-affecting (${affecting.slice(0, 5).join(', ')}${affecting.length > 5 ? ', …' : ''})`,
+    );
+  }
 }
 skip(
-  `main at ${sha.slice(0, 7)} - all ${files.length} file(s) since the last deployment are docs, contracts, tooling or tests, so production already serves this artifact`,
+  `main at ${sha.slice(0, 7)} - every file since the last deployment and since the live commit is docs, contracts, tooling or tests, so production already serves this artifact`,
 );
+
+/** The commit production serves (dist/version.json, scripts/write-version.mjs), or null. */
+async function liveCommit() {
+  const url = process.env.NOACG_LIVE_VERSION_URL || 'https://noacg.studio/version.json';
+  try {
+    const { commit } = await (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
+    return /^[0-9a-f]{40}$/i.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}

@@ -1805,8 +1805,12 @@ jobs:
   # production build of main goes live. Its own name, because `CI gate` is also on the same commit
   # from the merge queue's run, already green when the commit lands; only main's push run, the full
   # suite, makes this one. It passes exactly when this run's gate passed.
+  #
+  # The name depends on the event because a skipped job still leaves a check under its name, and
+  # Vercel, like GitHub, counts a skipped check as passed: the merge queue's skip sat on every
+  # commit before it landed, so production switched as soon as the build was ready (#3814).
   main-green:
-    name: Main green
+    name: ${{ github.event_name == 'push' && 'Main green' || 'Main verdict (push to main only)' }}
     needs: [gate]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     runs-on: ubuntu-latest
