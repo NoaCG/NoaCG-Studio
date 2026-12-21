@@ -328,22 +328,22 @@ export function kindProblems(file, text, changes) {
 /**
  * What a build's live clients use: its client surface, the words its live code holds, and the
  * argument names each of its `rpc('name', { ... })` calls passes (where the object is literal).
- * `unread` names the functions with a call whose argument names cannot be read.
+ * `mentions` counts how often its live strings name a function, so a call through a helper shows.
  */
 export function buildCalls(tree, entries = LIVE_CLIENTS) {
   if (!entries.some((e) => tree.read(e) !== null)) throw new Error(`none of ${entries.join(', ')} is in this build: nothing to check it by`);
   const { surface, reach } = clientSurface(tree, entries);
   const args = new Map();
-  const unread = new Set();
   for (const text of reach.texts) {
     const { masked } = scanSource(text);
-    for (const m of text.matchAll(/\brpc\s*(?:<[^>]*>)?\(\s*['"`]([a-z_][a-z0-9_]*)['"`]\s*,\s*(\{)?/g)) {
-      const names = m[2] ? topLevelKeys(masked, m.index + m[0].length) : null;
+    for (const m of text.matchAll(/\brpc\s*(?:<[^>]*>)?\(\s*['"`]([a-z_][a-z0-9_]*)['"`]\s*,\s*\{/g)) {
+      const names = topLevelKeys(masked, m.index + m[0].length);
       if (names) args.set(m[1], [...(args.get(m[1]) ?? []), names]);
-      else unread.add(m[1]);
     }
   }
-  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args, unread };
+  const mentions = new Map();
+  for (const s of reach.strings) for (const w of s.value.match(/[a-z_][a-z0-9_]*/g) ?? []) mentions.set(w, (mentions.get(w) ?? 0) + 1);
+  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args, mentions };
 }
 
 /** The keys of an object literal whose body starts at `from` in masked source (strings blanked),
@@ -377,13 +377,12 @@ const accepts = (fns, names) => fns.some((f) => {
   return names.every((n) => ins.some((a) => a.name === n)) && ins.every((a) => a.defaulted || names.includes(a.name));
 });
 
-/** Whether every build in `live` already makes each of this build's calls to `name`, with the same
- *  argument names. A call whose names cannot be read is never taken as the same. */
+/** Whether every build in `live` calls `name` exactly as this build does: the same argument names in
+ *  the calls that can be read, and the name in as many strings, so an added call that cannot be
+ *  read (through a helper, or with a spread) is not taken as theirs. */
 const alreadyLive = (calls, live, name) => {
-  const shapes = (c) => (c.args.get(name) ?? []).map((names) => [...names].sort().join());
-  const mine = shapes(calls);
-  return live.length > 0 && mine.length > 0 && !calls.unread?.has(name)
-    && live.every((b) => mine.every((shape) => shapes(b).includes(shape)));
+  const use = (c) => [c.mentions?.get(name) ?? 0, ...(c.args.get(name) ?? []).map((names) => [...names].sort().join()).sort()].join(' ');
+  return live.length > 0 && calls.args.has(name) && live.every((b) => use(b) === use(calls));
 };
 
 /**

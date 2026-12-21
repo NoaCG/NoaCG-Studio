@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  answerKeys, answerProblems, assertLocal, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
+  answerKeys, answerProblems, assertLocal, buildCalls, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
   resultColumns, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
 import { scanSource } from './live-surface.mjs';
@@ -119,7 +119,7 @@ test('the old-schema leg allows a missing function only when every old build alr
   assert.deepEqual(run(branch, [call(['p_show'])]), lacks, 'other argument names');
   assert.deepEqual(run(call(['p_show'], ['p_show', 'p_x']), [call(['p_show'])]), lacks, 'a second call with new names');
   assert.deepEqual(run(branch, [branch, calls(['control_send'], [])]), lacks, 'one old build does not make it');
-  assert.deepEqual(run({ ...branch, unread: new Set(['control_new']) }, [branch]), lacks, 'a call whose names cannot be read');
+  assert.deepEqual(run({ ...branch, mentions: new Map([['control_new', 2]]) }, [{ ...branch, mentions: new Map([['control_new', 1]]) }]), lacks, 'a call that cannot be read');
   assert.deepEqual(run(calls(['control_new'], []), [calls(['control_new'], [])]), lacks, 'a name with no readable call');
   // Only a missing function is allowed: wrong names on one that exists, or a missing column, still fail.
   const wrong = calls(['control_send'], [], new Map([['control_send', [['p_show']]]]), ['control_shows'], { control_shows: ['brand_new'] });
@@ -129,6 +129,21 @@ test('the old-schema leg allows a missing function only when every old build alr
   ]);
   // The other legs never take the allowance.
   assert.deepEqual(callProblems(call(['p_show']), snap([fn('control_new')]), snap([]), { label: 'b', live: [call(['p_show'])] }), ['b calls control_new, which the new schema drops']);
+});
+
+test('a build\'s use of a function: a call through a helper is counted, a commented-out one is not', () => {
+  const build = (src) => buildCalls({
+    read: (p) => ({ 'src/output/main.ts': src, 'supabase/migrations/0001_new.sql': 'create function public.control_new(p_show uuid) returns void language sql as $$ select 1 $$;' })[p] ?? null,
+    list: () => ['supabase/migrations/0001_new.sql'],
+  });
+  const none = snap();
+  const run = (src, live) => callProblems(build(src), none, none, { label: 'the branch', onlyAfter: true, live: [build(live)] });
+  const literal = "await sb.rpc('control_new', { p_show: id });\n";
+  const lacks = ['the branch calls control_new, which the old schema lacks'];
+  assert.deepEqual(run(`${literal}later();\n`, literal), []);
+  assert.deepEqual(run(`${literal}await call('control_new', { p_show: id, p_x: 1 });\n`, literal), lacks);
+  assert.deepEqual(run(`${literal}await sb.rpc('control_new', { ...rest });\n`, literal), lacks);
+  assert.deepEqual(run(literal, `start(); // ${literal}`), lacks);
 });
 
 test('answers: a call that fails now, or a key path the client reads that went', () => {
