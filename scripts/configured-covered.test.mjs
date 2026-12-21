@@ -61,6 +61,9 @@ test('the workflow asks on the cron only, and skips the suite only on an answer'
   assert.ok(plan.includes('run: node scripts/configured-covered.mjs'));
   const cap = Number(plan.match(/timeout-minutes: \$\{\{ github\.event_name == 'schedule' && (\d+) \|\| 5 \}\}/)?.[1]);
   assert.ok(cap >= WAIT_MINUTES + 5, `the plan job's cap (${cap}) leaves no room after the wait`);
+  const title = 'TITLE="Configured (authenticated) E2E suite is red"';
+  assert.ok(plan.includes(title), 'a covered night still closes the rolling issue');
+  assert.equal(text.split(title).length - 1, 3, 'the three steps name one issue');
   assert.match(job('shard'), /\n {4}if: \$\{\{ needs\.plan\.outputs\.covered == '' \}\}\n/);
   assert.match(job('configured'), /\n {4}if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.covered == '' \}\}\n/);
   assert.match(job('quarantine'), /\n {4}if: \$\{\{ always\(\) && needs\.configured\.result != 'skipped' && /);

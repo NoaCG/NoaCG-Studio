@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// gate: workflow configured-suite.yml
 // IS TONIGHT'S CONFIGURED RUN ALREADY DONE? configured-suite.yml runs the whole suite on every
 // landing and again on a daily cron. The cron tests main's newest commit, so on most nights it
 // repeats the landing's run on the same commit. This says when that run stands for the cron's.
@@ -47,23 +46,21 @@ export function decide({ run, jobs, now }) {
 export async function settle({ read, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const deadline = now() + WAIT_MINUTES * 60_000;
   for (;;) {
-    let answer;
-    let run = null;
+    let got;
     try {
-      const got = read();
-      run = got.run;
-      answer = decide({ ...got, now: now() });
+      got = read();
     } catch (error) {
       return { state: 'run', why: `GitHub could not be read (${String(error.message).split('\n')[0]})` };
     }
-    if (answer.state !== 'wait') return { ...answer, ...(answer.state === 'covered' ? { id: run.id } : {}) };
+    const answer = decide({ ...got, now: now() });
+    if (answer.state !== 'wait') return { ...answer, id: got.run?.id };
     if (now() >= deadline) return { state: 'run', why: `${answer.why} after ${WAIT_MINUTES} minutes` };
     await sleep(60_000);
   }
 }
 
 function readPushRun({ repo, sha }) {
-  const get = (route) => JSON.parse(execFileSync('gh', ['api', '-X', 'GET', `repos/${repo}/actions/${route}`], { encoding: 'utf8', timeout: 60_000, maxBuffer: 64 << 20 }));
+  const get = (route) => JSON.parse(execFileSync('gh', ['api', '-X', 'GET', `repos/${repo}/actions/${route}`], { encoding: 'utf8', timeout: 60_000, maxBuffer: 64 << 20, windowsHide: true }));
   const { workflow_runs: runs } = get(`workflows/configured-suite.yml/runs?branch=main&event=push&head_sha=${sha}&per_page=10`);
   const run = [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
   return { run, jobs: run?.status === 'completed' ? get(`runs/${run.id}/jobs?per_page=100`).jobs : null };

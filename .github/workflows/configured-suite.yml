@@ -148,6 +148,7 @@ jobs:
     permissions:
       contents: read
       actions: read # earlier runs' report artifacts, and main's push run on this commit
+      issues: write # closes the rolling issue when that run is green
     outputs:
       covered: ${{ steps.covered.outputs.covered }}
       shardSpecs: ${{ steps.plan.outputs.shardspecs }}
@@ -167,6 +168,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/configured-covered.mjs
+
+      # The verdict job's own close, for the night it does not run: a red landing that finished after
+      # a newer green one leaves the issue open, and this run is what clears it.
+      - name: Close the rolling issue
+        if: ${{ steps.covered.outputs.covered != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COVERED: ${{ steps.covered.outputs.covered }}
+        run: |
+          TITLE="Configured (authenticated) E2E suite is red"
+          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Configured suite green at ${{ github.sha }}, main's newest commit: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${COVERED}"
+          fi
 
       - name: Pack the suite into shards
         id: plan
