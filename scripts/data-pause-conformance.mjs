@@ -7,7 +7,7 @@
 // the real plpgsql bodies. Each migration embeds the cases it runs on throwaway productions.
 // scripts/data-pause.test.mjs checks the first cases against 0100, then those added by 0152
 // (lists while paused, #3648), 0154 (list add/remove, #3662), 0163 (a repeated list leaf, #3663)
-// and 0164 (feed-deleted branches, #3677), whose literal equals the whole table.
+// and 0165 (feed-deleted branches, #3677), whose literal equals the whole table.
 //
 // Steps: `patch` (/patch with the data key), `update` (/update: one graphic's field values), `press`
 // (an operator press), `list` (a hosted page's list press, `path` with `add` or `remove`, or a

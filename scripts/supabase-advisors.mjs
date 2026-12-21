@@ -227,7 +227,7 @@ const ACCEPTED_CLASSES = {
     'nothing the owner\'s row policy and the control slug do not already allow. ' +
     'control_data_owner_set (0149, the same edit with its list leaves addressed by path, #885) makes ' +
     'control_data_owner_patch\'s own check, word for word, and ends in the same apply. ' +
-    'control_data_restore_choices and control_data_restore_branch (0164, #3677) use control_may_publish ' +
+    'control_data_restore_choices and control_data_restore_branch (0165, #3677) use control_may_publish ' +
     'to restrict access to the production\'s editors. They expose only eligible paths and their tokens ' +
     'and restore only the explicitly selected on-air branch to the held tree. ' +
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +

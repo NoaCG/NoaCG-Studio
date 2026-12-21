@@ -1,4 +1,4 @@
--- live-path change: control_data_apply and control_data_pause_by_slug preserve paused feed deletions in the held tree; private marker storage and authenticated restore RPCs
+-- live-path change: control_data_apply and control_data_pause_by_slug preserve paused feed deletions in the held tree; authenticated restore RPCs
 --
 -- An operator edit under a branch the feed deletes while paused still airs immediately. It
 -- cannot implicitly recreate the branch in the held tree. A restore at the exact branch path
@@ -10,18 +10,13 @@
 -- a deleted field's own path keeps its semantics.
 --
 -- Revert in a later migration by restoring the 0152 apply and 0100 Pause bodies, then removing
--- the two restore RPCs, their internal helpers and the private marker table.
+-- the two restore RPCs and their internal helpers.
 
 set lock_timeout = '100ms';
 set statement_timeout = '10s';
 
-create table public.control_data_paused_deletions (
-  show_id uuid primary key,
-  branches jsonb not null
-);
-alter table public.control_data_paused_deletions enable row level security;
-
--- The keys of this private map are JSON arrays of path segments (dotted keys stay literal).
+-- The keys of a control_data_paused_deletions.branches map (0164) are JSON arrays of path
+-- segments (dotted keys stay literal).
 -- Every token identifies one feed deletion of an existing object or list, including a branch
 -- that only existed in the paused feed. Keep a marker while its parent still exists and the
 -- exact path remains absent. A new deletion of a parent subsumes all markers within it.
@@ -467,12 +462,12 @@ declare
   v_restore_token uuid;
 begin
   if not (select relrowsecurity from pg_class where oid = 'public.control_data_paused_deletions'::regclass) then
-    raise exception '0164 self-check failed: the deletion state has no row level security';
+    raise exception '0165 self-check failed: the deletion state has no row level security';
   end if;
   foreach v_fn in array array['control_data_restore_choices(uuid)', 'control_data_restore_branch(uuid,text[],uuid)'] loop
     if has_function_privilege('anon', 'public.' || v_fn, 'execute')
        or not has_function_privilege('authenticated', 'public.' || v_fn, 'execute') then
-      raise exception '0164 self-check failed: % has the wrong grants', v_fn;
+      raise exception '0165 self-check failed: % has the wrong grants', v_fn;
     end if;
   end loop;
   foreach v_fn in array array['production_data_pressed(jsonb,jsonb)', 'production_data_holds(jsonb,text[])',
@@ -483,27 +478,27 @@ begin
                               'production_data_restorable_branch(jsonb,jsonb,text[])'] loop
     if has_function_privilege('anon', 'public.' || v_fn, 'execute')
        or has_function_privilege('authenticated', 'public.' || v_fn, 'execute') then
-      raise exception '0164 self-check failed: a client can reach %', v_fn;
+      raise exception '0165 self-check failed: a client can reach %', v_fn;
     end if;
   end loop;
   if not has_function_privilege('anon', 'public.control_data_adjust_by_slug(text,jsonb)', 'execute')
      or not has_function_privilege('authenticated', 'public.control_data_adjust_by_slug(text,jsonb)', 'execute')
      or not has_function_privilege('service_role', 'public.control_data_adjust_by_slug(text,jsonb)', 'execute') then
-    raise exception '0164 self-check failed: control_data_adjust_by_slug lost a grant';
+    raise exception '0165 self-check failed: control_data_adjust_by_slug lost a grant';
   end if;
   if has_function_privilege('anon', 'public.control_data_owner_set(uuid,jsonb,jsonb)', 'execute')
      or not has_function_privilege('authenticated', 'public.control_data_owner_set(uuid,jsonb,jsonb)', 'execute')
      or not has_function_privilege('service_role', 'public.control_data_owner_set(uuid,jsonb,jsonb)', 'execute') then
-    raise exception '0164 self-check failed: control_data_owner_set has the wrong grants';
+    raise exception '0165 self-check failed: control_data_owner_set has the wrong grants';
   end if;
 
   begin
     begin
       insert into auth.users (id, instance_id, aud, role, email)
       values (v_user, '00000000-0000-0000-0000-000000000000',
-              'authenticated', 'authenticated', '0164-self-check@noacg.invalid');
+              'authenticated', 'authenticated', '0165-self-check@noacg.invalid');
     exception when others then
-      raise notice '0164 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
+      raise notice '0165 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
       return;
     end;
 
@@ -512,12 +507,12 @@ begin
       v_n := v_n + 1;
       v_show := gen_random_uuid();
       insert into public.control_shows (id, owner_id, title, data, bindings)
-        values (v_show, v_user, '0164 self-check ' || v_n, v_case->'data', v_case->'bindings')
+        values (v_show, v_user, '0165 self-check ' || v_n, v_case->'data', v_case->'bindings')
         returning slug, data_key into v_slug, v_key;
       -- Asked once a throwaway production exists, so the file calls nothing on clients' rows.
       if v_n = 1 and public.feature_denied_for(v_user, 'control.hosted') then
-        raise notice '0164 self-check: hosted control is switched off on this instance, skipping the behavioural half';
-        raise exception '0164 self-check passed';
+        raise notice '0165 self-check: hosted control is switched off on this instance, skipping the behavioural half';
+        raise exception '0165 self-check passed';
       end if;
       v_paused := false;
       v_restore_token := null;
@@ -526,12 +521,12 @@ begin
           when 'patch' then
             v_ans := public.control_data_patch(v_key, v_step->'patch');
             if v_paused and ((v_ans->>'paused')::boolean is not true or jsonb_array_length(v_ans->'writes') <> 0) then
-              raise exception '0164 self-check failed: %: a paused patch did not say so or wrote (%)', v_case->>'name', v_ans;
+              raise exception '0165 self-check failed: %: a paused patch did not say so or wrote (%)', v_case->>'name', v_ans;
             end if;
           when 'update' then
             v_event := public.control_data_send(v_key, v_step->>'graphic', v_step->'data');
             if v_paused is distinct from (v_event is null) then
-              raise exception '0164 self-check failed: %: an /update answered % while paused=%', v_case->>'name', v_event, v_paused;
+              raise exception '0165 self-check failed: %: an /update answered % while paused=%', v_case->>'name', v_event, v_paused;
             end if;
           when 'press' then perform public.control_data_apply(v_show, v_step->'patch', 'operator');
           when 'owner' then
@@ -541,7 +536,7 @@ begin
           when 'data' then
             select s.data into v_got from public.control_shows s where s.id = v_show;
             if v_got is distinct from (v_step->'expect') then
-              raise exception '0164 self-check failed: % - operators read %, expected %', v_case->>'name', v_got, v_step->'expect';
+              raise exception '0165 self-check failed: % - operators read %, expected %', v_case->>'name', v_got, v_step->'expect';
             end if;
           when 'list' then
             set local role anon;
@@ -551,7 +546,7 @@ begin
             v_ans := public.control_data_adjust_by_slug(v_slug, v_got);
             execute format('set local role %I', v_role);
             if jsonb_array_length(v_ans->'landed') <> jsonb_array_length(v_got) then
-              raise exception '0164 self-check failed: %: the list press did not land (%)', v_case->>'name', v_ans;
+              raise exception '0165 self-check failed: %: the list press did not land (%)', v_case->>'name', v_ans;
             end if;
           when 'leaf' then
             set local role anon;
@@ -559,7 +554,7 @@ begin
             v_ans := public.control_data_adjust_by_slug(v_slug, v_got);
             execute format('set local role %I', v_role);
             if jsonb_array_length(v_ans->'landed') <> 1 then
-              raise exception '0164 self-check failed: %: the leaf press did not land (%)', v_case->>'name', v_ans;
+              raise exception '0165 self-check failed: %: the leaf press did not land (%)', v_case->>'name', v_ans;
             end if;
           when 'owner-leaf' then
             perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
@@ -581,16 +576,16 @@ begin
             if v_restore_token is null or (v_step ? 'choices' and
               (select jsonb_agg(c.value->'path' order by c.ordinality) from jsonb_array_elements(v_ans) with ordinality c)
               is distinct from v_step->'choices') then
-              raise exception '0164 self-check failed: % - restore choices %', v_case->>'name', v_ans;
+              raise exception '0165 self-check failed: % - restore choices %', v_case->>'name', v_ans;
             end if;
             perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
             if public.control_data_restore_choices(v_show) <> '[]'::jsonb
                or public.control_data_restore_branch(v_show, v_restore_path, v_restore_token) then
-              raise exception '0164 self-check failed: a different account could see or restore the branch';
+              raise exception '0165 self-check failed: a different account could see or restore the branch';
             end if;
             perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
             if not public.control_data_restore_branch(v_show, v_restore_path, v_restore_token) then
-              raise exception '0164 self-check failed: % - the owner could not restore the branch', v_case->>'name';
+              raise exception '0165 self-check failed: % - the owner could not restore the branch', v_case->>'name';
             end if;
             execute format('set local role %I', v_role);
             perform set_config('request.jwt.claims', '', true);
@@ -599,14 +594,14 @@ begin
             set local role authenticated;
             if v_restore_token is null or public.control_data_restore_branch(v_show,
                   array(select jsonb_array_elements_text(v_step->'path')), v_restore_token) then
-              raise exception '0164 self-check failed: % - a stale token restored the branch', v_case->>'name';
+              raise exception '0165 self-check failed: % - a stale token restored the branch', v_case->>'name';
             end if;
             execute format('set local role %I', v_role);
             perform set_config('request.jwt.claims', '', true);
           when 'resume' then
             v_ans := public.control_data_pause_by_slug(v_slug, false);
             v_paused := false;
-          else raise exception '0164 self-check: unknown step %', v_step;
+          else raise exception '0165 self-check: unknown step %', v_step;
         end case;
       end loop;
       select coalesce(jsonb_agg(jsonb_build_object('graphic', e.graphic, 'src', e.msg->>'src', 'data', e.msg->'data') order by e.id), '[]'::jsonb)
@@ -614,34 +609,24 @@ begin
         from public.control_events e
         where e.show_id = v_show and e.msg->>'t' = 'update';
       if v_rows is distinct from (v_case->'rows') then
-        raise exception '0164 self-check failed: % - rows %, expected %', v_case->>'name', v_rows, v_case->'rows';
+        raise exception '0165 self-check failed: % - rows %, expected %', v_case->>'name', v_rows, v_case->'rows';
       end if;
       select s.data into v_got from public.control_shows s where s.id = v_show;
       if v_got is distinct from (v_case->'data_after') then
-        raise exception '0164 self-check failed: % - data %, expected %', v_case->>'name', v_got, v_case->'data_after';
+        raise exception '0165 self-check failed: % - data %, expected %', v_case->>'name', v_got, v_case->'data_after';
       end if;
       if exists (select 1 from public.control_data_paused_deletions d where d.show_id = v_show)
          or (select s.data_paused or s.data_pending is not null or s.data_held is not null
                  or (s.data_received_at is null) = exists (
                       select 1 from jsonb_array_elements(v_case->'steps') x where x.value->>'op' in ('patch', 'update'))
             from public.control_shows s where s.id = v_show) is distinct from false then
-        raise exception '0164 self-check failed: % - the row was not left unpaused, empty and with an honest receipt', v_case->>'name';
+        raise exception '0165 self-check failed: % - the row was not left unpaused, empty and with an honest receipt', v_case->>'name';
       end if;
     end loop;
 
-    raise exception '0164 self-check passed';
+    raise exception '0165 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
-    if sqlerrm <> '0164 self-check passed' then raise; end if;
+    if sqlerrm <> '0165 self-check passed' then raise; end if;
   end;
 end $$;
-
--- Attaching the foreign key locks control_shows against writers. Do it only after the
--- conformance fixtures have rolled back. The empty child table needs no validation scan.
-set lock_timeout = '40ms';
-set statement_timeout = '55ms';
-revoke all on table public.control_data_paused_deletions from public, anon, authenticated, service_role;
-alter table public.control_data_paused_deletions add constraint control_data_paused_deletions_show_fk
-  foreign key (show_id) references public.control_shows(id) on delete cascade not valid;
--- The CLI's ledger insert runs under the last setting.
-set statement_timeout = '30ms';

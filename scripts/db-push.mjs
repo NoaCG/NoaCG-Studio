@@ -628,6 +628,43 @@ function missingTimeouts(version, statements) {
   };
 }
 
+/**
+ * FROM THIS VERSION ON, A LARGE FILE LEAVES THE LEDGER INSERT ROOM TO ARRIVE. After a file's last
+ * statement the CLI sends an insert that carries the whole file's text into its ledger. The insert
+ * runs under the file's last `statement_timeout`, and Postgres starts that clock at the insert's
+ * first bytes. A TCP connection that sat idle through a self-check sends about 14.5 KB (ten segments)
+ * and then waits a network round trip before it sends the rest, so a larger insert under 30 ms fails
+ * whenever the database is further away than that, and a retry meets the same wait. 0164 first
+ * shipped at 55 KB with a 30 ms ending and failed every production push (#3677). Measured with CLI
+ * 2.111.0 and 100 ms of delay: 8 KB applied, 16 KB and up did not.
+ */
+export const FIRST_LEDGER_ROOM_MIGRATION = '0164';
+/** The largest file that may end under a statement_timeout shorter than LEDGER_ROOM_MS: it fits that
+ *  first send, with room for the quoting the insert adds. */
+export const LEDGER_SHORT_MAX_BYTES = 12_000;
+/** The shortest last statement_timeout that leaves a larger file's ledger insert room. */
+export const LEDGER_ROOM_MS = 1000;
+
+/** The refusal for a large file that ends under a short statement_timeout, or null. */
+function missingLedgerRoom(version, statements, text) {
+  if (!/^[0-9]+$/.test(version) || version < FIRST_LEDGER_ROOM_MIGRATION) return null;
+  const bytes = Buffer.byteLength(text);
+  if (bytes <= LEDGER_SHORT_MAX_BYTES) return null;
+  let last = Infinity;
+  for (const { raw, code } of statements) {
+    for (const [name, ms] of timeoutSettings(raw, code) ?? []) if (name === 'statement_timeout') last = ms;
+  }
+  if (last >= LEDGER_ROOM_MS) return null;
+  return {
+    id: 'ledger-room',
+    why:
+      `ends under statement_timeout = ${last} ms, and the CLI's ledger insert, which carries all ${bytes} bytes of ` +
+      `this file over the network, runs under it. Above ${LEDGER_SHORT_MAX_BYTES} bytes the last statement_timeout is at ` +
+      `least ${LEDGER_ROOM_MS / 1000}s; if the file locks a live-path table, put that lock in its own small file. ` +
+      'supabase/AGENTS.md, "A large file leaves the ledger insert room"',
+  };
+}
+
 // ── The live-path class ──────────────────────────────────────────────────────────────────────────
 
 /**
@@ -1687,6 +1724,11 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   const timeouts = missingTimeouts(version, statements);
   if (timeouts) {
     findings.push({ verdict: 'dangerous', line: statements[0]?.line ?? 1, index: 1, excerpt: statements[0]?.code.slice(0, 140) ?? '', reasons: [timeouts] });
+  }
+  const room = missingLedgerRoom(version, statements, text);
+  if (room) {
+    const end = statements.at(-1);
+    findings.push({ verdict: 'dangerous', line: end.line, index: end.index, excerpt: end.code.slice(0, 140), reasons: [room] });
   }
   // The live-path lock gate, from FIRST_LIVE_SAFE_MIGRATION on. Its row rule reads every file
   // there, since a locking read of a live table does not make a file live-path by itself.

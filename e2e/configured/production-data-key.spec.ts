@@ -10,7 +10,7 @@
 // covers: api/data/**, scripts/dataDevPlugin.mjs
 // covers: src/control/productionDataSession.ts
 // covers: src/components/home/ProductionDataWorkspace.tsx, src/control/anotherSystem.ts, supabase/migrations/0100_data_api_pause.sql
-// covers: supabase/migrations/0164_paused_feed_branch_deletion.sql
+// covers: supabase/migrations/0164_paused_feed_deletion_markers.sql, supabase/migrations/0165_paused_feed_branch_deletion.sql
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';

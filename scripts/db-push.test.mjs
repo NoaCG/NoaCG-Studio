@@ -27,6 +27,7 @@ import {
   isPinnedCli,
   pickCli,
   FIRST_LIVE_PATH_MIGRATION,
+  FIRST_LEDGER_ROOM_MIGRATION,
   FIRST_LIVE_SAFE_MIGRATION,
   FIRST_TIMED_MIGRATION,
   HOLD_ALARM_HOURS,
@@ -532,6 +533,30 @@ test('every shipped migration from 0068 on sets its own lock_timeout and stateme
     }
   }
   assert.deepEqual(missing, [], `db-push would refuse these after the landing:\n  ${missing.join('\n  ')}`);
+});
+
+test('a large file that ends under a short statement_timeout is refused: its ledger insert cannot arrive in time', () => {
+  const room = (version, bytes, ending) => {
+    const sql = [
+      "set lock_timeout = '100ms';", "set statement_timeout = '10s';",
+      `create function public.big() returns int language sql as $$ select 1 /* ${'x'.repeat(bytes)} */ $$;`, ending,
+    ].join('\n');
+    return classifyMigration(version, 'fixture', sql).findings.filter((f) => f.reasons[0].id === 'ledger-room').length;
+  };
+  const short = "set statement_timeout = '30ms';";
+  // 0164 as it first shipped: 55 KB ending at 30 ms, refused by every production push.
+  assert.equal(room('0164', 55_000, short), 1);
+  assert.equal(room('0164', 1_000, short), 0, 'a small file may end short, so a lock tail stays possible');
+  assert.equal(room('0164', 55_000, "set statement_timeout = '1s';"), 0);
+  assert.equal(room('0164', 55_000, ''), 0, 'the leading 10s is still in force');
+  assert.equal(room('0163', 55_000, short), 0, 'older files are applied already');
+});
+
+test('every shipped migration from 0164 on leaves its ledger insert room', async () => {
+  for (const file of files.filter((f) => f >= FIRST_LEDGER_ROOM_MIGRATION)) {
+    const { findings } = classifyMigration(file.slice(0, 4), file, await readFile(new URL(file, dir), 'utf8'));
+    assert.deepEqual(findings.filter((f) => f.reasons[0].id === 'ledger-room').map((f) => f.reasons[0].why), [], file);
+  }
 });
 
 test('the migrations that reshape a live security record are the ones flagged', async () => {
@@ -1216,24 +1241,24 @@ const ledgerError = (index, statement = LEDGER_INSERT) =>
   `ERROR: canceling statement due to statement timeout (SQLSTATE 57014)\nAt statement: ${index}\n${statement}`;
 
 test('0164 retries only the pinned CLI ledger timeout at its accepted final tail index', () => {
-  const file = '0164_paused_feed_branch_deletion.sql';
+  const file = '0164_paused_feed_deletion_markers.sql';
   const migration = classifyMigration('0164', file, readFileSync(new URL(file, dir), 'utf8'));
   const gated = new Map([['0164', { statements: migration.liveTail, ledgerIndex: migration.liveLedgerIndex }]]);
   const prefix = `Applying migration ${file}...\n`;
   const expected = { file, ledger: true };
-  assert.equal(migration.liveLedgerIndex, 28);
-  assert.deepEqual(lockTimeoutFailure(prefix + ledgerError(28), gated), expected);
-  assert.deepEqual(lockTimeoutFailure(prefix + `\u001b[31m${ledgerError(28)}\u001b[39m`, gated), expected);
-  assert.deepEqual(lockTimeoutFailure(prefix + JSON.stringify({ error: { message: ledgerError(28) } }), gated), expected);
+  assert.equal(migration.liveLedgerIndex, 9);
+  assert.deepEqual(lockTimeoutFailure(prefix + ledgerError(9), gated), expected);
+  assert.deepEqual(lockTimeoutFailure(prefix + `\u001b[31m${ledgerError(9)}\u001b[39m`, gated), expected);
+  assert.deepEqual(lockTimeoutFailure(prefix + JSON.stringify({ error: { message: ledgerError(9) } }), gated), expected);
 
-  assert.equal(lockTimeoutFailure(prefix + ledgerError(28), new Map()), null);
-  assert.equal(lockTimeoutFailure(prefix + ledgerError(28), new Map([['0164', migration.liveTail]])), null);
-  assert.equal(lockTimeoutFailure(ledgerError(28), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(9), new Map()), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(9), new Map([['0164', migration.liveTail]])), null);
+  assert.equal(lockTimeoutFailure(ledgerError(9), gated), null);
   assert.equal(lockTimeoutFailure(prefix + ledgerError(2), gated), null);
-  assert.equal(lockTimeoutFailure(prefix + ledgerError(28, 'INSERT INTO public.other VALUES ($1)'), gated), null);
-  assert.equal(lockTimeoutFailure(prefix + ledgerError(28, `${LEDGER_INSERT} RETURNING version`), gated), null);
-  assert.equal(lockTimeoutFailure(prefix + ledgerError(28).replace('statement timeout', 'user request'), gated), null);
-  assert.equal(lockTimeoutFailure(prefix + 'ERROR: syntax error (SQLSTATE 42601)\n' + ledgerError(28), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(9, 'INSERT INTO public.other VALUES ($1)'), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(9, `${LEDGER_INSERT} RETURNING version`), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + ledgerError(9).replace('statement timeout', 'user request'), gated), null);
+  assert.equal(lockTimeoutFailure(prefix + 'ERROR: syntax error (SQLSTATE 42601)\n' + ledgerError(9), gated), null);
 });
 
 test('a concurrent split retains earlier DDL retries and qualifies its ledger only with a final tail', () => {
