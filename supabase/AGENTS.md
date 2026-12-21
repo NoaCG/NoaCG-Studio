@@ -195,6 +195,16 @@ applied, the files before it did (each with its ledger row), and the next landin
 the post-land job, pushes it again. Post-land still goes red, because the app that landed may need
 the migration.
 
+## A large file leaves the ledger insert room
+
+The CLI's ledger insert carries the whole file's text over the network and runs under the file's
+last `statement_timeout`, whose clock runs while the bytes arrive. A small insert arrives in one
+send; a larger one waits for at least one network round trip. So a file above
+`LEDGER_SHORT_MAX_BYTES` ends at `LEDGER_ROOM_MS` or longer (both in `scripts/db-push.mjs`; the
+build and `db:push` refuse it otherwise). A file that locks a live-path table must end short, so
+keep it small: put the lock in its own file and the function bodies and self-checks in the next
+one, as `0164` and `0165` do. A retry does not help: it meets the same round trip.
+
 ## A live-path file holds a Take for a fifth of a second at most
 
 From `FIRST_LIVE_SAFE_MIGRATION` on, a live-path file is held to L3 of
