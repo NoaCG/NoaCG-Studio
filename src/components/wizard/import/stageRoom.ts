@@ -314,6 +314,78 @@ function turnedMost(el: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'
   return h === 'middle' ? 2 * Math.min(ahead, behind) : h === 'end' ? behind : ahead;
 }
 
+/** `svgTilted`: the line is drawn on a slope, short of turned. */
+function tilted(el: SVGGraphicsElement): boolean {
+  const m = el.getScreenCTM?.();
+  return !!m && Math.abs(m.b) > Math.abs(m.a) * 0.001 && !turned(el);
+}
+
+/** `svgOnRows`: how far a drawn thing reaches onto the rows of a line's own frame, its corners cut
+ *  to those rows, or null where it stays off them. */
+function onRows(m: DOMMatrix, b: { left: number; right: number; top: number; bottom: number }, top: number, bottom: number): Span | null {
+  const pts = [[b.left, b.top], [b.right, b.top], [b.right, b.bottom], [b.left, b.bottom]]
+    .map(([x, y]) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f }));
+  const xs: number[] = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % 4];
+    if (p.y >= top && p.y <= bottom) xs.push(p.x);
+    for (const row of [top, bottom]) {
+      if ((p.y < row) !== (q.y < row)) xs.push(p.x + (q.x - p.x) * (row - p.y) / (q.y - p.y));
+    }
+  });
+  return xs.length ? { left: Math.min(...xs), right: Math.max(...xs) } : null;
+}
+
+/** `svgSlopeRoom`: a tilted line stops half its type short of what its slope runs into (#3667). */
+function slopeRoom(drawn: Drawn, p: Pending, pending: Pending[], textW: number) {
+  const { el, own, panel, align, room } = p;
+  const toText = el.getScreenCTM?.();
+  if (!toText || p.at == null) return;
+  const inverse = toText.inverse();
+  const gap = p.size * 0.5;
+  const top = own.y + 1;
+  const bottom = own.y + own.height - 1;
+  let ahead = Infinity;
+  let behind = -Infinity;
+  for (const { o, r } of drawn) {
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    if (r.width * r.height >= panel.width * panel.height) continue;
+    if (!insidePanel(r, panel, align.loose ? o : null)) continue;
+    const g = o as SVGGraphicsElement;
+    const from = g.getScreenCTM?.();
+    if (!from) continue;
+    const m = inverse.multiply(from);
+    const bb = g.getBBox();
+    const box = { left: bb.x, right: bb.x + bb.width, top: bb.y, bottom: bb.y + bb.height };
+    const reaches = [onRows(m, box, top, bottom)];
+    const run = pending.find((q) => q.el === o)?.run;
+    if (run) reaches.push(onRows(m, { ...box, ...run }, top, bottom));
+    for (const hit of reaches) {
+      if (!hit) continue;
+      if (hit.left >= own.x + own.width - 1) ahead = Math.min(ahead, hit.left);
+      else if (hit.right <= own.x + 1) behind = Math.max(behind, hit.right);
+    }
+  }
+  const forth = ahead - gap - p.at;
+  const back = p.at - behind - gap;
+  const most = Math.max(textW, p.h === 'middle' ? 2 * Math.min(forth, back) : p.h === 'end' ? back : forth);
+  if (!(most < room.width)) return;
+  room.width = most;
+  room.penned = true;
+}
+
+/** `svgFillSpans`: the run each line's block may fill, on the screen, and each line's own `run`. */
+function fillSpans(pending: Pending[]): Map<Element, Span> {
+  const spans = new Map<Element, Span>();
+  for (const p of pending) {
+    const w = p.room.width;
+    p.at = p.lx ?? (p.ax != null ? p.own.x + (p.ax - p.box.left) * p.scale : null);
+    if (p.at != null) p.run = spanFrom(p.h, p.at, w, p.own.x, p.own.x + p.own.width);
+    if (p.lx == null && p.ax != null) spans.set(p.el, spanFrom(p.h, p.ax, w / p.scale, p.box.left, p.box.right));
+  }
+  return spans;
+}
+
 function cut(out: Omit<Rect, 'width' | 'height'>, r: Omit<Rect, 'width' | 'height'>) {
   if (r.left > out.left) out.left = r.left;
   if (r.right < out.right) out.right = r.right;
@@ -447,7 +519,7 @@ export function roomsOf(
         }
       }
     }
-    const entry: Pending = { el, boxEl, align, box, scale, panel, own, size, room, h: align.h, ax: null, lx: null };
+    const entry: Pending = { el, boxEl, align, box, scale, panel, own, size, room, h: align.h, ax: null, lx: null, at: null };
     pending.push(entry);
     // Never past the frame (a turned start line was cut along its own length; any other turned
     // line is cut along its own length here, `svgTurnedMost`).
@@ -487,15 +559,11 @@ export function roomsOf(
   }
   // THE ROOM BELOW EACH LINE, once every width is settled (#3652): `svgFillSpans`, then the
   // heights `svgRoomHeight` measures, searched under the run each block fills.
-  const spans = new Map<Element, Span>();
-  for (const p of pending) {
-    const w = p.room.width;
-    if (p.lx != null) p.run = spanFrom(p.h, p.lx, w, p.own.x, p.own.x + p.own.width);
-    else if (p.ax != null) {
-      spans.set(p.el, spanFrom(p.h, p.ax, w / p.scale, p.box.left, p.box.right));
-      p.run = spanFrom(p.h, p.own.x + (p.ax - p.box.left) * p.scale, w, p.own.x, p.own.x + p.own.width);
-    }
-  }
+  let spans = fillSpans(pending);
+  // A tilted line's width is settled last, against the runs the others fill (#3667).
+  const sloped = pending.filter((p) => p.run && tilted(p.el));
+  for (const p of sloped) slopeRoom(drawn, p, pending, widths.get(p.el) ?? 0);
+  if (sloped.length) spans = fillSpans(pending);
   // A bound line the step finds no box for has no run here, where the runtime gives it one: such a
   // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
   for (const { el, boxEl, align, box, scale, panel, own, size, room, run, lx } of pending) {
@@ -546,6 +614,8 @@ interface Pending {
   /** Where the block grows from: on the screen, or in its own units for a turned line. */
   ax: number | null;
   lx: number | null;
+  /** The same, always in its own units. */
+  at: number | null;
   /** The run the block fills, in the line's own units. */
   run?: Span;
 }

@@ -162,6 +162,25 @@ test('a line turned off the quarter stops where its own length leaves the frame'
   assert.ok(r.width <= 401 && r.width > 300, `room ${r.width} stops at the frame, about 400 along the line`);
 });
 
+// A LINE TILTED A FEW DEGREES STOPS AT WHAT ITS SLOPE RUNS INTO (#3667). Drawn from (100, 400) and
+// rising 5 degrees across a full plate: the mark sits above every row the line covers at rest, and
+// about 420 units along its slope.
+const TILT = 'translate(100 400) rotate(-5)';
+const PLATE = '<rect x="0" y="0" width="1000" height="1000" fill="#123"/>';
+const mark = (y) => `<rect x="520" y="${y}" width="60" height="40" fill="#f60"/>`;
+test('a tilted line stops at what its slope runs into, and a straight one is unchanged', async () => {
+  const free = await roomOf(false, '', PLATE, TILT);
+  const met = await roomOf(false, mark(300), PLATE, TILT);
+  assert.equal(met.turned, false);
+  assert.equal(met.penned, true);
+  assert.ok(met.width < free.width - 100, `room ${met.width} against ${free.width} with nothing drawn`);
+  // Its near side is 420 units off, less half the type.
+  assert.ok(Math.abs(met.width - 405) < 6, `room ${met.width} stops half its type before the mark`);
+  // Off the slope, the same mark takes nothing.
+  assert.equal((await roomOf(false, mark(120), PLATE, TILT)).penned, false);
+  assert.equal((await roomOf(false, mark(300), PLATE, 'translate(100 400)')).penned, false);
+});
+
 // Upside down with nothing under it: its room below runs up the screen, and with nothing drawn
 // round it but itself it is the line's own height, never what the screen has below it.
 test('an upside-down line on nothing wraps only into what is drawn round it', async () => {
