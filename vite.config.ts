@@ -15,7 +15,7 @@ import { renderLatestHtml, renderUpdatesHtml } from './scripts/whats-new.mjs';
 import { renderNowHtml, renderRoadmapHtml } from './scripts/roadmap.mjs';
 import { renderSiteChrome } from './scripts/site-nav.mjs';
 import { CLI_VERSION, renderAgentPrompt } from './scripts/agent-prompt.mjs';
-import { AGENT_ROUTES_MARKER, renderAgentRoutes } from './src/docs/agentRoutes';
+import { AGENT_ROUTES_MARKER, renderAgentRoutes } from './src/docs/agentRoutes.ts';
 import { SVG_GALLERY_MARKER, contentType, libraryDownload, libraryDownloads, renderSvgGallery } from './scripts/svg-files.mjs';
 import { appCleanUrl } from './scripts/app-clean-url.mjs';
 import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
