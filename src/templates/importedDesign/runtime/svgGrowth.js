@@ -1252,10 +1252,19 @@ function growSvgHeights() {
     var rest = svgGrowRest[r];
     if (!el || !rest) continue;
     var extras = svgBlockExtras(rest);
+    // A LINE ON A TILE THAT RUNS THE PANEL'S WHOLE HEIGHT is beside the stack, not in it (#3812):
+    // the tile grows with the panel, so the panel has to hold the taller of the two, and what the
+    // tile's word took may not push the lines beside it apart.
+    var beside = [];
     var total = 0;
-    for (var e = 0; e < extras.length; e++) total += extras[e];
+    var tallest = 0;
+    for (var e = 0; e < extras.length; e++) {
+      beside.push(svgBoxedApart({ axis: 'x' }, el, rest.texts[e]));
+      if (beside[e]) tallest = Math.max(tallest, extras[e]);
+      else total += extras[e];
+    }
     var most = svgGrowRoom(rule, el, frame, rest.dir, rest);
-    var grant = Math.min(total, most);
+    var grant = Math.min(Math.max(total, tallest), most);
     if (!(grant > 0)) continue;
 
     // THE STACK STAYS AGAINST THE EDGE THE PANEL IS ANCHORED TO. A wrapped block grows
@@ -1276,17 +1285,18 @@ function growSvgHeights() {
     // its own extra, so the stack keeps its shape inside a panel that grew less than it needed
     // and the ladder's shrink answers the rest - the alternative moved the first block by the
     // whole grant and stood the ones under it on top of each other.
-    var share = total > 0 ? grant / total : 0;
+    var share = total > 0 ? Math.min(1, grant / total) : 0;
     var running = 0;
     for (var k = 0; k < rest.texts.length; k++) {
       var idx = rest.dir < 0 ? rest.texts.length - 1 - k : k;
       var line = rest.texts[idx];
       var got = extras[idx] * share;
-      var travel = running + svgGrowShare(svgFitRoom[line.id], rest.dir) * got;
+      if (beside[idx]) got = grant;               // its tile takes the panel's whole growth
+      var travel = (beside[idx] ? 0 : running) + svgGrowShare(svgFitRoom[line.id], rest.dir) * got;
       if (!svgFitPlaced(line) && travel > 0) {
         svgTravel(line, 'y', (rest.dir * travel) / svgUserScale(line), rest.textBase[idx].base);
       }
-      running += got;
+      if (!beside[idx]) running += got;
     }
     svgApplyGrowth(rule, el, rest, grant);
   }
