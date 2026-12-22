@@ -32,7 +32,7 @@ export async function publishedRows(ids: string[]): Promise<Map<string, Publishe
 /** What a person pressed, as usage_daily (migration 0140) counts it: a play, stop, update, step or
  *  graphic button from a sending page (`snd`), never a data source's update (`src`), a ping or an
  *  output's own report. */
-const OPERATOR_COMMANDS = ['play', 'stop', 'update', 'next', 'event', 'snap'];
+const OPERATOR_COMMANDS = ['play', 'stop', 'update', 'next', 'step', 'event', 'snap'];
 
 /** When somebody last sent this production a command, or null when its log holds none. The log
  *  keeps about a week (every publish prunes older rows), so beyond that the heartbeat and the

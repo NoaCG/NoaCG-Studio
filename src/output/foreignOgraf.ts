@@ -311,9 +311,21 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     gone = true;
     for (const out of [...pending.values()]) out.settle({ status: 'gone' });
   };
+  const step = (op: OgrafStepOp): Promise<OgrafAnswer> => {
+    const judged = ografStepFor(op, { declared: manifest.stepCount, at });
+    if (judged.ok) return post('play', [judged.params]);
+    const answer: OgrafAnswer = { status: 'refused', reason: judged.refusal };
+    // Said like any answer, and after the caller's own bookkeeping, as a posted call's is.
+    return Promise.resolve(answer).then(() => {
+      if (!gone) for (const cb of answerCbs) cb('play', answer, false);
+      return answer;
+    });
+  };
   const call = (msg: ControlMessage, skip = false): Promise<OgrafAnswer> | null => {
     const mapped = ografCallFor(msg);
     if (!mapped) return null;
+    // A step the operator pressed is judged first: one out of range never reaches the Graphic.
+    if (msg.t === 'step') return step(skip ? { ...msg.step, skipAnimation: true } : msg.step);
     if (skip && mapped.call === 'play') return post('play', [{ ...mapped.args[0], skipAnimation: true }]);
     return post(mapped.call, mapped.args);
   };
@@ -346,11 +358,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     onAnswer: (cb) => void answerCbs.push(cb),
     send: (msg, skip) => void call(msg, skip),
     call,
-    step: (op) => {
-      const judged = ografStepFor(op, { declared: manifest.stepCount, at });
-      if (!judged.ok) return Promise.resolve({ status: 'refused', reason: judged.refusal });
-      return post('play', [judged.params]);
-    },
+    step,
     position: () => ({ at, declared: manifest.stepCount }),
     settled: () => Promise.all([...outstanding]).then(() => undefined),
     setOffAir: (off) => void post('offair', [off]),

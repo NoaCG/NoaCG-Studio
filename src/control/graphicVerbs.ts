@@ -65,6 +65,7 @@ import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
+import type { OgrafStepOp } from './ografSteps.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
@@ -232,6 +233,8 @@ export interface GraphicPage {
    *  the outputs' capability for typed actions asked (model/ografTyped.ts `typedActionFor`; E2.1),
    *  or from `args` when a panel key carries its own (E6.2). Absent: this page sends no typed action. */
   typedActionFor?: (cue: ShowCue, graphic: string, action: string, args?: Record<string, unknown>) => TypedActionSend;
+  /** Why a step may not go now: an output this page sees that does not take one (#1775). */
+  stepOutputs?: () => string | null;
   /** The graphic airs typed data now, by what was last applied to it (control/airState.ts
    *  `typedAired`), whatever its cue's switch says since. */
   typedAiring?: (graphic: string) => boolean;
@@ -342,6 +345,9 @@ export interface GraphicVerbs {
    *  page's own buttons ignore it, since the note line already says it. */
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
   next: (sel: VerbSelection) => Promise<void>;
+  /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
+   *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
+  step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }) => Promise<void>;
@@ -1151,6 +1157,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
   };
 
+  const step = async (sel: VerbSelection, op: OgrafStepOp) => {
+    const s = sender();
+    const graphic = sel.selectedGraphic;
+    if (!graphic || !sel.selectedLayerLive) return;
+    const outputs = page().stepOutputs?.() ?? null;
+    if (outputs) return s.note(outputs);
+    const sent = await sendWith(s, [[{ graphic, msg: { t: 'step', step: op } }]], 'Step');
+    if (sent.ok) return;
+    // Migration 0166 waits for a quiet moment on the live database, so a page can be ahead of it.
+    s.note(sent.note.includes('not a control command') ? 'Step controls are not available yet: the server has not been updated.' : sent.note);
+  };
+
   /** One graphic off; the sender moves its marker from the answer. */
   const clearOne = (s: VerbSender, graphic: string) => behind([graphic], clearOn(s, graphic));
   const clearOn = async (s: VerbSender, graphic: string): Promise<DockOutcome> => {
@@ -1529,5 +1547,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
 }

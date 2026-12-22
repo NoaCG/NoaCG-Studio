@@ -75,3 +75,13 @@ test('an answer moves the position only as far as it says', () => {
   assert.equal(ografStepAfter(1, { statusCode: 500 }), null);
   assert.equal(ografStepAfter(1, null), null);
 });
+
+test('a step off the wire is read whole or not at all, and the log says it in the operator\'s words', () => {
+  const { readOgrafStep, ografStepWords } = steps;
+  assert.deepEqual(readOgrafStep({ goto: 2, skipAnimation: true, other: 1 }), { goto: 2, skipAnimation: true });
+  assert.deepEqual(readOgrafStep({ delta: -1, skipAnimation: 'yes' }), { delta: -1 });
+  for (const bad of [null, undefined, 2, 'goto', {}, { goto: '2' }, { goto: 1, delta: 1 }]) assert.equal(readOgrafStep(bad), null, JSON.stringify(bad));
+  assert.equal(ografStepWords({ goto: 2 }), 'Went to step 3');
+  assert.equal(ografStepWords({ delta: -1, skipAnimation: true }), 'Back one step, no animation');
+  assert.equal(ografStepWords({ delta: 1, skipAnimation: true }), 'Next step, no animation');
+});

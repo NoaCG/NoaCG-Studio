@@ -31,7 +31,7 @@ import type { ControlButton } from '../blocks/animMachine';
 import type { ControlMessage } from './controlModel';
 import type { JsonValue } from '../model/productionData';
 import { readOgrafDeclared, readTypedWire, type TypedValues } from '../model/ografTyped.ts';
-import type { OgrafStepParams } from './ografSteps';
+import { readOgrafStep, type OgrafStepParams } from './ografSteps.ts';
 
 /** The operator surface one manifest describes. */
 export interface OgrafControlContract {
@@ -296,6 +296,11 @@ export function ografCallFor(msg: ControlMessage): OgrafLifecycleCall | null {
       return { call: 'play', args: [msg.settled ? { goto: 0, skipAnimation: true } : { goto: 0 }] };
     case 'next':
       return { call: 'play', args: [{ delta: 1 }] };
+    case 'step': {
+      // As asked: the output judges it against the Graphic's last answer first (output/foreignOgraf.ts).
+      const op = readOgrafStep(msg.step);
+      return op && { call: 'play', args: [op] };
+    }
     case 'stop':
       return { call: 'stop', args: [{}] };
     case 'update': {

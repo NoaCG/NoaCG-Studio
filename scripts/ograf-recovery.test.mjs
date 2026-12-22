@@ -141,6 +141,27 @@ test('a package the boot did not take is not stepped: its steps are read past un
   assert.equal(bootGap(false, new Set(['Board']), [], 4, () => false, ['Board']).batch([row('next')], true).readPast.size, 0);
 });
 
+test('after a restart a Goto replays and a relative step does not: its place is said not to be known', async () => {
+  const { heldMoves, heldSteps } = await import('../src/control/ografRecovery.ts');
+  const step = (op, graphic = 'Board') => ({ graphic, msg: { t: 'step', step: op } });
+  const back = step({ delta: -1 });
+  const goto = step({ goto: 2 });
+  assert.deepEqual(ografRestore(report(up), true, [goto]), { play: true, steps: 1, unknown: null });
+  assert.deepEqual(ografRestore(report(up), true, [back]), { play: true, steps: 1, unknown: UNKNOWN_STEP });
+  assert.deepEqual(ografRestore(report(up), true, [goto, back, row('next')]), { play: true, steps: 1, unknown: UNKNOWN_STEP });
+  // A Goto, a Take or an Out after it says where it is again.
+  assert.deepEqual(ografRestore(report(up), true, [back, goto]), { play: true, steps: 1, unknown: null });
+  assert.deepEqual(ografRestore(report(up), true, [back, row('play')]), { play: false, steps: 0, unknown: null });
+  assert.deepEqual(ografRestore(report(up), true, [row('play'), back]), { play: false, steps: 0, unknown: UNKNOWN_STEP });
+  assert.deepEqual(ografRestore(report(up), true, [back, row('stop')]), { play: false, steps: 0, unknown: null });
+  // An action not repeated is the graver word, and stays.
+  assert.deepEqual(ografRestore(report(up), true, [row('event'), back]), { play: true, steps: 1, unknown: UNKNOWN_ACTED });
+  const rows = [goto, back, row('next'), step({ delta: -1 }, 'Strap')];
+  assert.deepEqual([...heldMoves(rows, new Set(['Board']))], [back], 'only a package\'s relative step is read past');
+  // A package not taken again takes no step of either kind until its next Take.
+  assert.deepEqual([...heldSteps([goto, back, row('play'), goto], new Set(['Board'])).held], [goto, back]);
+});
+
 test('a report from an instance the output replaced is refused, and only from then on', () => {
   const old = readOgrafOutcome(stateOf(up));
   const fresh = readOgrafOutcome(stateOf({ ...up, i: 'ffee0011', was: '0a1b2c3d', step: 0 }));

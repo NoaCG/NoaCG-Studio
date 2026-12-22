@@ -567,6 +567,23 @@ test.describe('a foreign OGraf package on the output stage', () => {
     // call, whether it is up and where.
     await expect.poll(() => outcome('walk')).toEqual({ i: instance, call: 'play', status: 'done', code: 200, step: 0, on: true });
 
+    // STEPS OFF THE WIRE (#1775): Goto and Back reach the Graphic with their animation choice, one out
+    // of range is said and not sent, and a NoaCG graphic reads past a step.
+    await apply(page, 'walk', { t: 'step', step: { goto: 2, skipAnimation: true } });
+    await expect(walk).toHaveAttribute('data-step', '2');
+    await expect(walk).toHaveAttribute('data-skip', 'true');
+    await expect.poll(async () => ((await outcome('walk')) as { step: unknown }).step).toBe(2);
+    await apply(page, 'walk', { t: 'step', step: { delta: -1 } });
+    await expect(walk).toHaveAttribute('data-step', '1');
+    await expect(walk).toHaveAttribute('data-skip', 'false');
+    await expect.poll(async () => ((await outcome('walk')) as { step: unknown }).step).toBe(1);
+    const answered = (await returnsOf(page, 'walk')).length;
+    await apply(page, 'walk', { t: 'step', step: { delta: -5 } });
+    await expect.poll(() => outcome('walk')).toEqual({ i: instance, call: 'play', status: 'refused', msg: 'It is on step 2; there is no step before the first.', step: 1, on: true });
+    expect((await returnsOf(page, 'walk')).length, 'a refused step never reached the Graphic').toBe(answered);
+    await apply(page, 'lt0', { t: 'step', step: { delta: -1 } });
+    expect(await freshState(page, 'lt0'), 'a NoaCG graphic has no OGraf steps').toBe(upState);
+
     // Typed data reaches it as typed values; an Out takes it down.
     await apply(page, 'walk', { t: 'update', data: {}, typed: { v: 1, kind: 'values', standard: STANDARD, schema: 's', values: { count: 6 } } });
     await expect(walk).toHaveAttribute('data-count', '6');
