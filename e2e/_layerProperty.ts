@@ -1,6 +1,7 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import type { SpxTemplate } from '../src/model/types';
 import { settleDurableWrites } from './_durable';
+import { posed } from './_editorPose';
 
 export const source = (page: Page): Promise<SpxTemplate> => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template);
 export const selected = (page: Page) => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts);
@@ -13,11 +14,7 @@ export const number = (page: Page, name: string | RegExp) => page.locator('.ef-a
 export async function frame(page: Page) { return (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!; }
 export async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const node = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(node.getAttribute('data-pose-time')) - view.time) < .00001 && node.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
   await expect(page.locator('.ef-stage-error')).toHaveCount(0);
 }
 export async function open(page: Page) {
