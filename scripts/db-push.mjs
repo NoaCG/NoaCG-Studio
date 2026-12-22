@@ -639,7 +639,7 @@ function missingTimeouts(version, statements) {
  * 2.111.0 and 100 ms of delay: 8 KB applied, 16 KB and up did not. A local stack on Docker Desktop
  * for Windows has no distance and still waits about 40 ms there: 13 KB took 1 ms, 16 KB 43 ms. The
  * older files that end short (0075, 0139, 0140, 0142, 0143) are applied and never edited, so a
- * local stack applies copies with room added (withLedgerRoom, scripts/local-stack.mjs).
+ * local stack and a new hosted project apply copies with room added (withLedgerRoom).
  */
 export const FIRST_LEDGER_ROOM_MIGRATION = '0164';
 /** The largest file that may end under a statement_timeout shorter than LEDGER_ROOM_MS: it fits that
@@ -659,9 +659,10 @@ function shortLedger(statements, text) {
   return last >= LEDGER_ROOM_MS ? null : { bytes, last };
 }
 
-/** The text a LOCAL stack applies: a file whose ledger insert has no room gets a last
- *  statement_timeout that covers only that insert; any other file is returned as it is. Never for a
- *  hosted push: there the short ending bounds how long a live table stays locked. */
+/** The text a local stack or a new hosted project (scripts/new-project.mjs) applies: a file whose
+ *  ledger insert has no room gets a last statement_timeout that covers only that insert; any other
+ *  file is returned as it is. Never for a project in use: there the short ending bounds how long a
+ *  live table stays locked. */
 export function withLedgerRoom(text) {
   return shortLedger(splitStatements(text), text) ? `${text}\nset statement_timeout = '${LEDGER_ROOM_MS}ms';\n` : text;
 }
@@ -2319,7 +2320,7 @@ export function unreachable(error) {
 /** One Management API query. An explicit AbortController with a timer this CLEARS, rather than
  *  `AbortSignal.timeout()`: that helper leaves a live libuv handle behind and exiting while it is
  *  closing aborts the process on Windows (the trap scripts/migration-drift.mjs hit first). */
-async function query(ref, token, sql) {
+export async function query(ref, token, sql) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {

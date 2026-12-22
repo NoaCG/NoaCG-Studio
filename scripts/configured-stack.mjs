@@ -311,8 +311,8 @@ async function up(args) {
   const { slot, projectId, ports: p, workdir } = state;
   // Imported here only: it loads db-push.mjs, whose import scans the app's source, and `down` must
   // work whatever state that source is in.
-  const { copyForLocalStack } = await import('./local-stack.mjs');
-  copyForLocalStack(source, join(workdir, 'supabase'));
+  const { copyWithLedgerRoom } = await import('./local-stack.mjs');
+  copyWithLedgerRoom(source, join(workdir, 'supabase'));
   writeFileSync(join(workdir, 'supabase', 'config.toml'), slotConfig(readFileSync(join(source, 'config.toml'), 'utf8'), slot));
   pinImages(join(workdir, 'supabase'));
   // Before the start, so a later step (and `down`) reaches this stack even if the start fails.
