@@ -51,7 +51,7 @@ const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
 export const LEGS_FILES = [
   'scripts/surface-legs.mjs', 'scripts/surface-legs.seeded.mjs', 'scripts/surface-legs-fixtures/',
   // What the legs stand on: the surface, the kinds, the stack and the job itself.
-  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
+  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', 'scripts/local-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
 ];
 export const COMPANION_ENTRY = 'companion-module/src/main.ts';
 export const KINDS = ['add', 'change', 'cleanup'];

@@ -194,6 +194,7 @@
     "build:packs": "node scripts/build-production-pack.mjs",
     "check:migration-drift": "node scripts/migration-drift.mjs",
     "db:push": "node scripts/db-push.mjs",
+    "db:start": "node scripts/local-stack.mjs",
     "test:db-push": "node --test scripts/db-push.test.mjs",
     "test:feedback-digest": "node --test scripts/feedback-digest.test.mjs",
     "feedback:digest:dry": "node scripts/feedback-digest.mjs --dry-run",

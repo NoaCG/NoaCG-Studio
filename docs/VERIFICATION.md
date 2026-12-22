@@ -128,7 +128,7 @@ it against the local production `.env`.
 and holds an admin key, so the backend is a checked precondition, not a convention: the run starts
 only against `127.0.0.1`, `localhost` or `[::1]` with a port - and the dev server it drives must
 serve that same stack, which `e2e/_configured-guard.ts` reads from the page, so a server left
-running on the live port cannot smuggle another backend in. `supabase start`, then take the
+running on the live port cannot smuggle another backend in. `npm run db:start`, then take the
 settings from `supabase status` (`scripts/configured-trial.mjs` does exactly that, and
 `.github/actions/configured-stack` is CI's copy). The one hosted exception is the staging project,
 and a run must say so with `NOACG_CONFIGURED_TARGET=hosted-staging`. No workflow declares it while
