@@ -136,10 +136,13 @@ test('a WMV or MP3 that does not fit its cue is refused before the clip on air i
     const take = (name, playback) => adapter.act({ adapter: 'vmix', port: fake.port },
       { verb: 'take', slot: { adapter: 'vmix', player }, item: { kind: 'media', name: name + '.' + type }, playback });
     assert.equal((await take('on air')).ok, true);
-    const sent = fake.functions.length;
+    // The other player's fade may still be running.
+    const input = fake.inputs.find(row => row.title === 'NoaCG ' + (player === 'clips' ? 'Clips' : 'Audio')).key;
+    const sent = () => fake.functions.filter(fn => fn.params.Input === input).map(fn => fn.name);
+    const before = sent();
     const refused = await take('next', { trim: { in: 4 } });
     assert.equal(refused.error?.detail, 'The trim in point is at or past the end of next.' + type + '. Nothing changed in vMix.');
-    assert.equal(fake.functions.length, sent);
+    assert.deepEqual(sent(), before);
     assert.equal((await take('next', { trim: { in: 2 }, fadeIn: 0.5 })).ok, true);
   }
 });
