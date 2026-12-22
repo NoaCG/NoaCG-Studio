@@ -10,6 +10,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { evaluateInPage } from './_evaluate';
+import { posed } from './_editorPose';
 import { settleDurableWrites } from './_durable';
 import { installDoor } from './_door';
 
@@ -27,11 +28,7 @@ async function open(page: Page) {
 }
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
 }
 async function source(page: Page) { return page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template) as Promise<Template>; }
 async function history(page: Page) { return page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().history.length); }

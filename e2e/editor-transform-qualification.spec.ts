@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { evaluateInPage } from './_evaluate';
+import { posed } from './_editorPose';
 import { settleDurableWrites } from './_durable';
 type Point = { x: number; y: number };
 const source = (p: Page) => p.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template);
@@ -10,10 +11,7 @@ const history = (p: Page) => p.evaluate(async () => (await __noacgImport('/src/s
 const base = (p: Page, s: string) => p.evaluate(async s => (await __noacgImport('/src/blocks/baseEdits.ts')).baseValues((await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template, s), s);
 async function ready(p: Page) {
   await expect(p.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
-  await expect.poll(() => p.evaluate(async () => {
-    const v = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view(), c = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(c.getAttribute('data-pose-time')) - v.time) < .00001 && c.getAttribute('data-pose-cue') === String(v.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(p);
 }
 async function setup(p: Page, box = false) {
   await p.goto('/app?editor=foundation#/editor-foundation'); await expect(p.getByTestId('editor-foundation')).toBeVisible();

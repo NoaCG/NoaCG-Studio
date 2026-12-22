@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dropSvg, untickTextRow, rowLabelled } from './_svg-import';
 import { settleDurableWrites } from './_durable';
+import { posed } from './_editorPose';
 
 // This run's pictures, parity records and captured requests go to the test's own output folder (ignored), never into docs/.
 const evidence = (name: string) => test.info().outputPath(name);
@@ -44,11 +45,7 @@ const selection = (page: Page) => page.evaluate(async () => (await __noacgImport
 async function frame(page: Page) { return (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!; }
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
   await expect(page.locator('.ef-stage-error')).toHaveCount(0);
 }
 async function choose(page: Page, name: string) { await page.getByRole('button', { name: name + ' tool', exact: true }).click(); }
