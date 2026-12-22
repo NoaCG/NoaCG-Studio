@@ -61,6 +61,7 @@ export const PRODUCTION_TOOLS = [
   'scripts/feedback-digest.mjs',
   'scripts/lite-eval-token.mjs',
   'scripts/migration-drift.mjs',
+  'scripts/new-project.mjs',
   'scripts/ograf-walk-common.mjs',
   'scripts/owner-preflight.mjs',
   'scripts/production-load.mjs',
