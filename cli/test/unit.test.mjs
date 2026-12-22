@@ -2179,6 +2179,14 @@ test('validate names the line behind an engine requirement, not only the engines
   assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
 });
 
+test('validate says how much text each line takes, and nothing where the deployment does not measure it', async () => {
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const base = { ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engineHeadline: '', engines: [] };
+  const lines = describeValidation({ ...base, textRoomLines: ['Name: 120 characters or more', 'Title: up to about 24 characters'] }).split('\n');
+  assert.deepEqual(lines.filter((l) => l.includes('characters')), ['Text:      Name: 120 characters or more', '           Title: up to about 24 characters']);
+  assert.doesNotMatch(describeValidation(base), /Text:/);
+});
+
 test('save --replace sends one new version to its own door, says where it shows, and never falls back to a copy (#3432)', async (t) => {
   const { savePackages, describeSave, saveArgsProblem } = await import('../dist/commands/save.js');
   const GRAPHIC = '2d9e5f60-7182-4c93-8db4-c5d6e7f8091a';

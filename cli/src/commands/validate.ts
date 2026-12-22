@@ -44,6 +44,7 @@ export function describeValidation(v: BridgeValidation): string {
       lines.push(`           ${f.feature.label} (Chromium ${f.feature.since}) in the ${f.feature.where === 'js' ? 'script' : 'CSS'}: ${f.source.slice(0, 80)}`);
     }
   }
+  for (const [i, line] of (v.textRoomLines ?? []).entries()) lines.push(`${i === 0 ? 'Text:      ' : '           '}${line}`);
   if (v.benchSkipped) lines.push(`Bench:     skipped - ${v.benchSkipped}`);
   if (v.unclaimed.length) lines.push(`Other:     ${v.unclaimed.map((u) => `${u.rule}: ${u.message}`).join('; ')}`);
   return lines.join('\n');

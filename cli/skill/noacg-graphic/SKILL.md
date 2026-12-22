@@ -105,6 +105,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
 3. **Validate and look.** `noacg validate ./my-graphic --screenshots ./shots`. Fix every ERROR
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
+   hold each `Text:` line against what the user asked for: whether longer text should widen the
+   panel, wrap or shrink, and by when, is a design choice, so change it if they meant another;
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
    doubles every text, gives a field titled as a name or team a long real name
    (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`) when its doubled default
