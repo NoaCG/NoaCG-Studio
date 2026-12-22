@@ -16,8 +16,8 @@
 // and blob report. Inside a lane the suite runs as it always did: one worker, files in order.
 //
 // BINS. The plan (configured-shards.mjs) lists one bin of files per lane. Runner i of n runs bin i
-// and, when there is one, bin i + n beside it. A bin after those (the plan's ALONE specs) runs on
-// the first lane's stack once both have ended, with nothing beside it. A blob report is named for its BIN, so the verdict misses a
+// and, when there is one, bin i + n beside it. A bin after those holds the plan's
+// ALONE tests: it runs on the first lane's stack once both have ended, and the others skip them. A blob report is named for its BIN, so the verdict misses a
 // lane that sent none exactly as it misses a runner.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { isLocalStackUrl, KEY_VARS } from './configured-target.mjs';
+import { ALONE } from './configured-shards.mjs';
 import { specFilterArg } from './e2e-spec-names.mjs';
 
 /** What the configured-stack action exports for one stack beside its admin key (KEY_VARS), and so
@@ -51,6 +52,11 @@ export function lanesOf(bins, index, total) {
     throw new Error(`shard ${index}/${total} has no spec files in the plan`);
   }
   return lanes;
+}
+
+/** Which tests of its files a bin runs, when the plan has a bin for the tests that run alone. */
+export function testFilter(bins, total, { alone }) {
+  return bins.length > 2 * total ? [alone ? '--grep' : '--grep-invert', ALONE.title] : [];
 }
 
 /** A lane's own environment over the job's: its stack, and everything two runs would fight over. */
@@ -115,7 +121,9 @@ async function main([command, ...args]) {
     writeFileSync(stackFile(lane), JSON.stringify(Object.fromEntries([...STACK_ENV, ...KEY_VARS].filter((k) => process.env[k]).map((k) => [k, process.env[k]]))), { mode: 0o600 });
     return;
   }
-  const lanes = lanesOf(JSON.parse(process.env.SHARD_SPECS || '[]'), Number(process.env.SHARD_INDEX), Number(process.env.SHARD_TOTAL));
+  const bins = JSON.parse(process.env.SHARD_SPECS || '[]');
+  const total = Number(process.env.SHARD_TOTAL);
+  const lanes = lanesOf(bins, Number(process.env.SHARD_INDEX), total);
   if (command === 'count') return output(`lanes=${lanes.filter((l) => !l.alone).length}`);
   if (command !== 'run') throw new Error('usage: configured-lanes.mjs count | save <lane> | run [playwright args]');
   // Every lane's environment before any lane starts, so a stack that was never saved runs nothing.
@@ -124,7 +132,7 @@ async function main([command, ...args]) {
   const running = [];
   for (const { lane, env } of runs) {
     if (lane.alone) await Promise.all(running);
-    const { done, started } = runLane(lane, env, args, lanes.length > 1 ? `[${lane.bin}] ` : '');
+    const { done, started } = runLane(lane, env, [...args, ...testFilter(bins, total, lane)], lanes.length > 1 ? `[${lane.bin}] ` : '');
     running.push(done);
     await started;
   }
