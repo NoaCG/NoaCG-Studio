@@ -70,15 +70,15 @@ quick scan, not an audit.
 
 ## Output
 
-**Write the whole response telegram-short: bullets and fragments, no prose paragraphs, no
-headers, phone-glanceable.** Terse wording never excuses vague content - every fact below
-still lands, in fewer words.
+**Keep the whole response short enough to read at a glance on a phone.** Use bullets, one fact or
+option each, in plain, complete sentences, with no headers. Cut what the reader does not need
+rather than the words that make a sentence clear; every fact below still lands.
 
 ### 0. Pending question / obvious next step comes first
 
 The user may have missed that the conversation already contains an unanswered question, a
 choice waiting on them, or one obvious next action. Check for that before anything else. If it
-exists, restate it in 1-2 compact lines at the very top and make it option 1 (or the whole
+exists, restate it in 1-2 lines at the very top and make it option 1 (or the whole
 answer) - never bury it under new options, and never invent new work while it is open.
 
 ### 1. Where this session stands
@@ -88,7 +88,7 @@ ONE line: what the session set out to do; done/verified/committed or not.
 ### 2. The options
 
 **Numbered 1..N (max 5), best first**, so the user can answer "1" or "do option 2" from a
-phone. Each option 1-2 lines, fragment style:
+phone. Each option is 1-2 lines of plain sentences:
 
 - **`N. Imperative title`** - what + size (must fit rest of session; bigger item = its first
   well-defined slice, said so). Why now + evidence citing something specific in THIS repo (a
@@ -116,7 +116,7 @@ section 2 of the queue-merge workflow:
 
 - **no collision** - offer it normally, no caveat.
 - **conflicted files with an unqueued branch** - still offerable and still recommendable; append
-  the cost in a fragment (`costs <branch> N conflicted files`). Whichever lands second integrates
+  the cost briefly (`costs <branch> N conflicted files`). Whichever lands second integrates
   `main` - the queue bounces a conflicting pull request to its session, it never holds it.
 - **this branch contains another branch that has not landed** (the tool exits 3) - do NOT offer
   queueing: the pull request would carry that session's commits without its declaration. The

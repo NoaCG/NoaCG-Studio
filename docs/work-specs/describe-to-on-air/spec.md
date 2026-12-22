@@ -143,11 +143,11 @@ CLI 0.13.0 against this checkout's dev server on a local Supabase stack (cloud c
 | App, template | 5 clicks, 3 typed fields (the search and two names), 3.3 s | 4 actions, 5.1 s |
 | Agent | 4 commands, 1 click, 12.0 s | **5 actions**, 7.2 s |
 
-AC-1 holds. AC-3 does not yet: after Publish the playout panel opens with the output link, and at
-1440 x 900 it lies over Take, so a person has to close it first
-([#3829](https://github.com/NoaCG/NoaCG-Studio/issues/3829)). The seconds are a dev server's and
-leave out thinking, reading and the agent's design rounds. A second Take with the output open took
-1.0 s to a readable frame.
+The playout panel that opens after Publish lay over Take at 1440 x 900, so a person had to close it
+first ([#3829](https://github.com/NoaCG/NoaCG-Studio/issues/3829)). It now opens clear of Take, and
+the same walk takes 3 actions (4.7 s) from the app and 4 (6.4 s) from the CLI. AC-1 and AC-3 hold.
+The seconds are a dev server's and leave out thinking, reading and the agent's design rounds. A
+second Take with the output open took 1.0 s to a readable frame.
 
 ## Steps
 
