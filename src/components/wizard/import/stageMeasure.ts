@@ -749,15 +749,21 @@ function ownBandOf(
   return band;
 }
 
+/** The left end of a line's letters as they are set, through a matrix (the runtime's `svgTextEdge`). */
+function textEdge(o: SVGTextContentElement, m: DOMMatrix): number {
+  const last = o.getEndPositionOfChar(o.getNumberOfChars() - 1).matrixTransform(m).x;
+  return Math.min(o.getStartPositionOfChar(0).matrixTransform(m).x, last);
+}
+
 /** DOES ANOTHER LINE IN THE SAME BOX START WHERE THIS ONE DOES - the runtime's
  *  `svgStartsWithAnother` (runtime/svgFit.js), which says why it reads as set from the left. */
 function startsWithAnother(textEl: SVGGraphicsElement, boxEl: SVGGraphicsElement, own: DOMRect): boolean {
   const toText = textEl.getScreenCTM();
   if (!toText || !(textEl instanceof SVGTextContentElement) || !textEl.getNumberOfChars() || getComputedStyle(textEl).textAnchor !== 'start') return false;
-  const starts = textEl.getStartPositionOfChar(0).x;
-  const near = (parseFloat(getComputedStyle(textEl).fontSize) || own.height) * 0.02;
+  const edge = textEdge(textEl, toText.inverse().multiply(toText));
   const panel = boxEl.getBoundingClientRect();
-  return [...(boxEl.ownerSVGElement?.querySelectorAll('text') ?? [])].some((o) => {
+  const others = boxEl.ownerSVGElement?.querySelectorAll<SVGTextContentElement>('text, tspan[id], tspan[data-noacg-candidate]') ?? [];
+  return [...others].some((o) => {
     if (o === textEl || o.contains(textEl) || textEl.contains(o) || !o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') return false;
     const r = o.getBoundingClientRect();
     if (!(r.width > 0) || !(r.height > 0)) return false;
@@ -768,7 +774,8 @@ function startsWithAnother(textEl: SVGGraphicsElement, boxEl: SVGGraphicsElement
     if (!ctm) return false;
     const intoText = toText.inverse().multiply(ctm);
     const at = transformedBox(o.getBBox(), intoText);
-    return Math.abs(o.getStartPositionOfChar(0).matrixTransform(intoText).x - starts) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10;
+    const near = Math.min(own.height, at.height) * 0.015;
+    return Math.abs(textEdge(o, intoText) - edge) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10;
   });
 }
 

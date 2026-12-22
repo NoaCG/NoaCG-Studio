@@ -33,6 +33,12 @@ const BOARDS = {
   stated: board(line('A', 390, 130, 40, 'Aino Mäkelä') + line('B', 440, 200, 20, 'Presenter', 'text-anchor="middle"')),
   // Two lines of one width start together however they were set.
   sameWidth: board(line('A', 390, 130, 40, 'Aino Mäkelä') + line('B', 390, 200, 40, 'Aino Mäkelä')),
+  // Lines of one text layer that bind apart, because one of them holds two labels.
+  spans: board(`<text ${FACES}><tspan id="A" x="390" y="130" font-size="40">Aino Mäkelä</tspan><tspan id="B" x="390" y="200" font-size="20">Presenter</tspan><tspan id="C" x="700" y="200" font-size="20">22:40</tspan></text>`),
+  // Both near the middle, in sizes and widths that are close: the pair gets one answer.
+  pair: board(line('A', 400, 130, 44, 'Presenter') + line('B', 400, 200, 40, 'Presenter A')),
+  // Hebrew letters set from the right: the edge is the left one.
+  hebrew: board(line('A', 390, 130, 40, 'שלום לכולם כאן') + line('B', 390, 200, 20, 'מגישה')),
   // A line on the same edge in another box.
   otherBox: board(line('A', 390, 130, 40, 'Aino Mäkelä') + '<rect x="100" y="260" width="800" height="36" fill="#333"/>' + line('B', 390, 285, 20, 'Presenter')),
 };
@@ -91,7 +97,11 @@ const seen = await withBundledPage(entries, async (page) => {
       const longer = drawn();
       f0.textContent = was;
       window.refitSvgText();
-      return { first, longer, back: drawn() };
+      const back = drawn();
+      // What a behaviour does to a readout beside the line.
+      for (const o of document.querySelectorAll('.imported-design-art text')) if (o !== f0) o.setAttribute('text-anchor', 'middle');
+      window.refitSvgText();
+      return { first, longer, back, rewritten: drawn().f0 };
     });
   }
   await context.close();
@@ -110,6 +120,18 @@ test('two lines drawn from one left edge both stay on it, whatever is typed', ()
 test('an Illustrator line that starts where the one under it does stays there', () => {
   assert.equal(seen.mixedOutlines.first.f0.h, 'start');
   assert.equal(seen.mixedOutlines.first.f0.x, 0);
+});
+
+for (const [name, what] of [
+  ['spans', 'two lines of one text layer'],
+  ['pair', 'two lines of near sizes, both near the middle,'],
+  ['hebrew', 'two lines of Hebrew'],
+]) test(`${what} on one left edge stay on it`, () => {
+  assert.deepEqual(['f0', 'f1'].map((id) => seen[name].first[id].h), ['start', 'start']);
+});
+
+test('a line stays on its edge when the text beside it is rewritten on air', () => {
+  assert.equal(seen.issue.rewritten.h, 'start');
 });
 
 for (const [name, why] of [
