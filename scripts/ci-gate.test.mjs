@@ -64,4 +64,12 @@ test('deploy-verify reports a commit that went live without a green gate, before
   const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
   const early = workflow.indexOf('title=Live before green');
   assert.ok(early > 0 && early < workflow.indexOf('--wait 45'));
+  assert.match(workflow, /if \[ "\$\(live_commit\)" = "\$DEPLOY_SHA" \]; then live_before_green "\$GATE"; fi\n\s+echo "::notice title=Held on red/, 'and again before it calls a red commit held');
+});
+
+test('the browser check on a deployment waits until that commit is live', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
+  const job = workflow.slice(workflow.indexOf('  deep-link:'), workflow.indexOf('  drift:'));
+  assert.match(job, /needs: \[verify\]/);
+  assert.match(job, /needs\.verify\.result == 'success' &&\s+needs\.verify\.outputs\.held != 'true'/);
 });

@@ -91,6 +91,8 @@ jobs:
       (github.event.deployment_status.creator.login == 'vercel[bot]' ||
        github.event.deployment_status.environment_url != '') &&
       contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state)
+    outputs:
+      held: ${{ steps.live.outputs.held }}
     runs-on: ubuntu-latest
     # Up to 45 minutes for main's CI verdict (deploy on green, below), then the live check.
     timeout-minutes: 60
@@ -142,14 +144,18 @@ jobs:
           #
           # Production already serving this commit without that verdict means Vercel did not wait, which
           # is what this looks for first: after the wait it looks the same as a normal deploy (#3814).
-          LIVE_NOW="$(curl -sf "$PRODUCTION_URL/version.json" | jq -r '.commit // empty' || true)"
+          live_commit() {
+            curl -sf --retry 3 --retry-all-errors "$PRODUCTION_URL/version.json" | jq -r '.commit // empty' || true
+          }
+          live_before_green() {
+            echo "::error title=Live before green::Production serves $DEPLOY_SHA while main's CI gate on it reads '$1'. Vercel's Deployment Checks did not hold it, or someone promoted it by hand (docs/DEPLOYMENT.md, Deploy on green)."
+            echo "reason=It went live before main's checks passed on it (gate: $1)." >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          LIVE_NOW="$(live_commit)"
           if [ "$LIVE_NOW" = "$DEPLOY_SHA" ]; then
             GATE="$(node scripts/ci-gate.mjs "$DEPLOY_SHA" || echo unknown)"
-            if [ "$GATE" != "success" ] && [ "$GATE" != "unknown" ]; then
-              echo "::error title=Live before green::Production serves $DEPLOY_SHA while main's CI gate on it reads '$GATE'. Vercel's Deployment Checks did not hold it, or someone promoted it by hand (docs/DEPLOYMENT.md, Deploy on green)."
-              echo "reason=It went live before main's checks passed on it (gate: $GATE)." >> "$GITHUB_OUTPUT"
-              exit 1
-            fi
+            if [ "$GATE" != "success" ] && [ "$GATE" != "unknown" ]; then live_before_green "$GATE"; fi
           fi
           # A commit that changes nothing served is still built when an earlier change never went live
           # (scripts/vercel-ignore-build.mjs); that build waits for its own verdict too.
@@ -157,6 +163,7 @@ jobs:
             GATE="$(node scripts/ci-gate.mjs "$DEPLOY_SHA" --wait 45 || echo unknown)"
             echo "Main's CI gate on $DEPLOY_SHA: $GATE"
             if [ "$GATE" = "failure" ] || [ "$GATE" = "pending" ]; then
+              if [ "$(live_commit)" = "$DEPLOY_SHA" ]; then live_before_green "$GATE"; fi
               echo "::notice title=Held on red::Main's CI gate on $DEPLOY_SHA reads '$GATE', so production stays on the last green build. CI's own alarm covers a red main."
               echo "held=true" >> "$GITHUB_OUTPUT"
               exit 0
@@ -261,14 +268,18 @@ jobs:
     # A failure here is a red run on the commit and nothing more. The rolling issue beside it
     # says "Production is not running the latest main commit", which this is not: the deployment
     # took, and the app it deployed is wrong.
+    #
+    # On a deployment it runs after `verify` has seen the commit live. Vercel reports the build ready
+    # while main's checks still run, and until they pass the site serves the previous bundle.
+    # `!cancelled()` because `verify` is skipped on the schedule and by hand.
+    needs: [verify]
     if: >-
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'deployment_status' &&
-       github.event.deployment_status.state == 'success' &&
-       github.event.deployment_status.environment == 'Production' &&
-       (github.event.deployment_status.creator.login == 'vercel[bot]' ||
-        github.event.deployment_status.environment_url != ''))
+      !cancelled() &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.deployment_status.state == 'success' &&
+        needs.verify.result == 'success' &&
+        needs.verify.outputs.held != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
