@@ -15,6 +15,7 @@ const cases = [
   ['a family with a file', { css: `${face('Brand Sans')}.a { font-family: "Brand Sans", Arial; }` }, []],
   ['a family without one, as written and once', { css: '.a { font-family: "Brand Sans"; } @media screen { .b { font-family: brand  sans, Arial; } }' }, ['Brand Sans']],
   ['a face with only a local source', { css: `${face('Brand Sans', 'local("Brand Sans")')}.a { font-family: "Brand Sans"; }` }, ['Brand Sans']],
+  ['a stylesheet import whose address holds a semicolon', { css: `@import "https://probe.invalid/a?wght@400;700"; .a { font-family: One; } @page :first { font-family: Two; }` }, ['One']],
   ['generic names', { css: '.a { font-family: sans-serif; } .b { font-family: system-ui, Arial; } .c { font-family: inherit; } .d { font: 700 20px/1 ui-monospace; }' }, []],
   ['the font shorthand', { css: '.a { font: 700 20px/1.2 "Brand Sans", serif; }' }, ['Brand Sans']],
   ['a shorthand sized by a variable', { css: ':root { --scale: 1; --size: 20px; } .a { font: 700 calc(20px * var(--scale)) / 1.1 "Brand Sans", serif; } .b { font: 700 var(--size) Other Face; }' }, ['Brand Sans', 'Other Face']],

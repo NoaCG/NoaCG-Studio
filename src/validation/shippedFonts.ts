@@ -43,7 +43,7 @@ export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): str
     for (const css of [':root { font-family: sans-serif; }', ...styles]) {
       const el = doc.createElement('style');
       // An address keeps its place, which is what says a face has a file, and is never requested.
-      el.textContent = css.replace(/@import[^;]*;?/gi, '').replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, 'url(data:,)');
+      el.textContent = css.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, 'url(data:,)').replace(/@import\s*(?:"[^"]*"|'[^']*')?[^;]*;?/gi, '');
       doc.head.append(el);
     }
 
@@ -64,7 +64,7 @@ export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): str
           if (family && /url\(/i.test(rule.style.getPropertyValue('src'))) shipped.add(family.toLowerCase());
           continue;
         }
-        if (rule instanceof view.CSSKeyframesRule) continue;
+        if (rule instanceof view.CSSKeyframesRule || rule instanceof view.CSSPageRule) continue;
         const { style, selectorText } = rule as CSSStyleRule;
         if (style && (style.getPropertyValue('font-family') || style.getPropertyValue('font'))) {
           const matched = selectorText ? Array.from(doc.querySelectorAll(selectorText)) : [];
