@@ -104,6 +104,8 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
       if (gate.ran) gate.ran.push(fn);
       return false;
     },
+    // Read the relay now, not at the next poll: the package's controller asks its own monitors.
+    poll: poll,
     // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
     took: function (m) {
       if (!gate.answered) gate.early = true;${looks ? `

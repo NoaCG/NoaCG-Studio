@@ -548,6 +548,7 @@ function send(items, at, then) {
   };
   var reply = function (ok) {
     answer(ok);
+    if (ok) monitorsRead(items);
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (then) then(ok, noted.stamp);
   };
@@ -695,6 +696,47 @@ function readOverflow() {
   if (moved) paintOverflow();
 }
 setInterval(readOverflow, 1000);
+
+// ── WHERE EACH LIVE GRAPHIC STANDS (#1727), asked of the PROGRAM monitor the same way: it runs the
+// relay's log as the output does, so its state machine is where air's is. A ⚡ button the machine
+// would ignore there is greyed (buttonContext). A graphic whose monitor has not answered, or has
+// not taken the cue in yet (still off), greys nothing: the graphic's own guard decides. ──
+var airStates = {};  // graphic -> its machine's groups on PROGRAM, or null while not known
+function groupsOnAir(groups) {
+  if (groups.main !== undefined) return groups.main !== 'off';
+  for (var id in groups) if (groups[id] !== 'off') return true;
+  return false;
+}
+function readAirStates() {
+  var moved = false;
+  for (var name in stageFrames.program) {
+    var groups = null;
+    try {
+      var w = stageFrames.program[name].contentWindow;
+      var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
+      if (state && state.groups && groupsOnAir(state.groups)) groups = state.groups;
+    } catch (e) { groups = null; }
+    if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
+  }
+  if (moved) paintButtons();
+}
+setInterval(readAirStates, 100);
+// The relay has this page's rows: the monitors read them now, not at their next poll, so a button
+// the last press made possible is not still grey when the next press comes.
+function monitorsRead(items) {
+  items.forEach(function (it) {
+    if (it.stream !== 'program') return;
+    try { stageFrames.program[it.graphic].contentWindow.noacgRelay.poll(); } catch (e) { /* its own poll reads them */ }
+  });
+}
+// controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
+function legalNow(g, event) {
+  var groups = airStates[g.name];
+  if (!groups) return true;
+  var from = has(g.legal, event) ? g.legal[event] : {};
+  for (var id in from) if (from[id].indexOf(groups[id]) !== -1) return true;
+  return false;
+}
 
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
 var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
@@ -1047,9 +1089,9 @@ function bumpLive(g, cue, c, dir) {
 
 // WHAT A ⚡ CONTROL SAYS AND WHETHER IT PRESSES, worked out by the production page's own module
 // (control/actionButtons.ts, carried above as actionButtons): the hover, the greying, the pick's
-// options and the option that reads active. This page owes it only what it knows. It reads no
-// machine state, so the machine never greys a button here. The cue passed is the editor's cue, whose press
-// also goes with nothing on its layer (#2117); a pinned block passes none and presses the cue on air.
+// options and the option that reads active. This page owes it only what it knows. The cue passed is
+// the editor's cue, whose press also goes with nothing on its layer (#2117), where no machine state
+// greys it; a pinned block passes none and presses the cue on air.
 function buttonContext(g, cue) {
   var on = pgmLive[g.name] || null;
   var labels = {};
@@ -1059,7 +1101,7 @@ function buttonContext(g, cue) {
     live: cue ? on === cue.id : !!on,
     offAir: !!cue && !on,
     otherCue: !!cue && !!on && on !== cue.id,
-    legal: function () { return true; },
+    legal: function (event) { return !on || legalNow(g, event); },
     labelOf: function (key) { return has(labels, key) ? labels[key] : undefined; },
     aired: on ? (airedVals[g.name] || {}) : null,
     airLabel: air ? air.label : undefined
@@ -1234,7 +1276,10 @@ function paintStack() {
     var steps = b.el.querySelectorAll('button.step');
     for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
   });
-  // Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+  paintButtons();
+}
+// Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+function paintButtons() {
   buttonPaints.stack.concat(buttonPaints.editor).forEach(function (repaint) { repaint(); });
 }
 
