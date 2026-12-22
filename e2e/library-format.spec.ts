@@ -61,12 +61,15 @@ const library = (page: Page) => page.evaluate(async () => {
   return JSON.stringify({ graphics: loadAllGraphics(), shows: loadAllShows() });
 });
 const label = (page: Page, show: string, cue: number, text: string, guarded = false) => page.evaluate(async (edit) => {
+  const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
   const { loadShows, updateShowCue, updateShowCueChecked } = await __noacgImport('/src/model/shows.ts');
   const { cueTextKey } = await __noacgImport('/src/model/rundownHistory.ts');
   const own = loadShows().find((s) => s.name === edit.show)!, cue = own.cues![edit.cue];
-  if (!edit.guarded) { updateShowCue(own.id, cue.id, { label: edit.text }); return; }
+  if (!edit.guarded) { updateShowCue(own.id, cue.id, { label: edit.text }); return null; }
   const r = updateShowCueChecked(own.id, cue.id, { label: edit.text, note: null, values: cue.values }, cueTextKey(own, cue.id));
   if (r.error) throw new Error(r.error);
+  // Asked at once: a refusal nobody asks for is announced on the page a moment later instead.
+  return commitDurableWrites();
 }, { show, cue, text, guarded });
 const rename = (page: Page, from: string, to: string) => page.evaluate(async ([was, name]) => {
   const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
@@ -167,8 +170,7 @@ test('a guarded write that is refused takes its record back', async ({ page }) =
   await convert(page);
   const before = await library(page);
   await fillStorage(page);
-  await label(page, 'Friday', 0, 'Refused', true);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites())).toMatch(/storage is full/i);
+  expect(await label(page, 'Friday', 0, 'Refused', true)).toMatch(/storage is full/i);
   expect(await library(page)).toBe(before);
 });
 
