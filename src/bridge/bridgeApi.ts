@@ -46,6 +46,7 @@ import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validati
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
 import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
+import { supplyFont, unshippedFonts, unshippedFontWarnings } from '../validation/shippedFonts';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
 import { checkPack, checkPackRequests, type PackCandidate, type PackFinding } from '../community/packChecks';
@@ -313,6 +314,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
           ]
         : []),
       ...(pictures.note ? [`${describePictureShrink(pictures.note)}.`] : []),
+      ...unshippedFonts(template).map((family) => `The font "${family}" is not in this package. ${supplyFont(family)}`),
       'What the studio asks by hand (a lower third\'s measured growth, picked pictures, outlined text) is not applied; to change the drawing, change the SVG and scaffold again.',
     ];
     const name = req.name || graphicNameFromFile(req.fileName ?? '');
@@ -509,7 +511,8 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   // Not in validateTemplate: the editor would warn on every imported SVG, which paints none of
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
-  const merged = unpainted ? { ...benched, warnings: [...benched.warnings, unpainted] } : benched;
+  // Nor this: in the editor the import's own font step says it, and offers the file.
+  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...unshippedFontWarnings(template)] };
   // The package regeneration writes, not the source it read (#3199).
   const support = scanPackagedEngineSupport(template);
   const lines = [

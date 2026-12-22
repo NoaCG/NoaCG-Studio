@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- A graphic whose text names a font that is not in its package is now pointed out. Before, the text
+  was drawn in another font on any machine without that font installed, and nothing said so.
+  `noacg scaffold --svg` lists each missing font and `noacg validate` warns about it, both with how
+  to supply it. It is a warning, so a package that passed still passes. If you see it, add the font
+  and validate again, because the text widths change with it.
+
 - In `noacg preview`, a number typed in the Tune panel straight after another change could come out
   wrong: typing 2 over 1 could give 12, because the panel redrew itself as the earlier change was
   saved. What you type now stays as you typed it. Nothing to do.
