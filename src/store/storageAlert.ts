@@ -16,6 +16,8 @@ export interface StorageAlert {
   error: string;
   /** What actually happened to the work, so the user knows where it is. */
   outcome?: string;
+  /** The graphic failed its checks and nothing was written, so storage is not what to look at. */
+  refused?: boolean;
 }
 
 interface StorageAlertState {

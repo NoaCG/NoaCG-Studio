@@ -384,7 +384,7 @@ export default function GraphicsSection({
   const poolAll = async (showId: string, showName: string, list: GraphicDoc[]): Promise<number> => {
     let added = 0;
     for (const g of list) {
-      const { error: written } = addGraphicToShow(showId, g.template, { graphicId: g.id });
+      const { error: written, refused } = addGraphicToShow(showId, g.template, { graphicId: g.id });
       // Confirmed per graphic (model/durableStore.ts's claim protocol): "stop at the first
       // failure and say how far it got" only means anything if each add is actually known to
       // have landed before the next one is attempted.
@@ -393,10 +393,11 @@ export default function GraphicsSection({
         raiseStorageAlert({
           action: `Adding ${list.length} graphics to “${showName}”`,
           error,
+          refused,
           outcome:
             added === 0
               ? 'Nothing was added. Your graphics are unchanged in the library.'
-              : `${added} of ${list.length} were added before storage ran out; the rest are unchanged in your library.`,
+              : `${added} of ${list.length} were added before ${refused ? 'this' : 'storage ran out'}; the rest are unchanged in your library.`,
         });
         return added;
       }

@@ -604,12 +604,13 @@ export default function GraphicControlPage({ id }: { id: string }) {
    *  row's: a production holds a COPY with a graphicId back-link (docs/SAVED_CONTENT_MODEL.md §1),
    *  so adding from here is the same operation, not a second one. */
   const addToProduction = async (showId: string, showName: string): Promise<boolean> => {
-    const { error: written } = addGraphicToShow(showId, doc.template, { graphicId: doc.id });
+    const { error: written, refused } = addGraphicToShow(showId, doc.template, { graphicId: doc.id });
     const error = written ?? (await commitDurableWrites());
     if (error) {
       raiseStorageAlert({
         action: `Adding “${doc.name}” to “${showName}”`,
         error,
+        refused,
         outcome: 'The graphic itself is unchanged in your library.',
       });
       return false;

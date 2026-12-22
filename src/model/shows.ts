@@ -1463,7 +1463,7 @@ function patchShowChecked(
     return { shows: visible(), error: RUNDOWN_CHANGED };
   }
   if (draft && cueTextKey(show, draft.cueId) !== draft.before) return { shows: visible(), error: RUNDOWN_CHANGED };
-  const at = nowIso();
+  const at = nowIso(), from = show.updatedAt;
   const scenes = sceneSnapshot(show);
   const kept = selectionKeep(show);
   const control = controlKeep(show);
@@ -1498,7 +1498,7 @@ function patchShowChecked(
     const mutate = draftText && previousCommit && cueFieldsKey(previousCommit.text) === expected
       ? draftText.apply(followCueCommit(draftText.submitted, previousCommit.submitted, previousCommit.text))
       : mutateOptimistic;
-    const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at);
+    const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at, from);
     if (refusal) return { refused: refusal };
     return { value: writeHeld(SHOWS_KEY, list) };
   }, {
@@ -1515,6 +1515,18 @@ function patchShowChecked(
   return { shows: visible(), error: null };
 }
 
+/**
+ * When an edit made at `edited`, on the version of `from`, is dated as it is stored on the version of
+ * `stored`. The sync tells versions apart by their time, so two contents may never share one: the edit
+ * is later than the version it is stored on, or the sync would leave it out of the account or put that
+ * version back over it. Where another tab saved meanwhile it is also later than the edit as this tab
+ * shows it, which lacks that save and may already be on its way to the account.
+ */
+export function editTime(edited: string, stored: string, from: string): string {
+  const taken = Math.max(Date.parse(stored) || 0, stored === from ? 0 : Date.parse(edited));
+  return taken >= Date.parse(edited) ? new Date(taken + 1).toISOString() : edited;
+}
+
 /** Apply the same checked mutation on a stored show for a rebase or a recovery. */
 function storedPatch(
   mutate: (show: Show, at: string) => boolean | string,
@@ -1522,7 +1534,8 @@ function storedPatch(
   typedWrite?: ReadonlyMap<string, string | null>,
   controlWrite?: ReadonlyMap<string, string>,
 ) {
-  return (fresh: Show, at: string): string | null => {
+  return (fresh: Show, edited: string, from = fresh.updatedAt): string | null => {
+    const at = editTime(edited, fresh.updatedAt, from);
     const scenesFresh = sceneSnapshot(fresh);
     const keptFresh = selectionKeep(fresh);
     const controlFresh = controlKeep(fresh);

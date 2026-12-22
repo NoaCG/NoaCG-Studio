@@ -401,6 +401,41 @@ test('import graphic: the production door goes straight to the rundown, never th
   expect(routes[0]).toMatch(/^#\/production\//);
 });
 
+test('import graphic: a picture written into the file does not keep it out of a production; too much code does, and says so', async ({ page }) => {
+  // A full-screen design's one 161 KB picture put its file over the 512 KB code limit (566 KB), and
+  // the refusal listed the biggest saved items as if browser storage were the trouble.
+  const heavy = (extra: string) => ({
+    name: 'energy-price.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(FINISHED_TEMPLATE.replace('</body>', () => `${extra}</body>`), 'utf8'),
+  });
+  const drop = async (extra: string) => {
+    await expect(page.locator('.wz-modal')).toBeVisible();
+    await page.locator('[data-entry="import-graphic"]').click();
+    await page.locator('.wz-drop input[type="file"]').setInputFiles(heavy(extra));
+    await page.locator('.wz-next').click();
+    await addToProductionFromFinish(page);
+  };
+
+  await page.goto('/app');
+  await drop(`<!-- ${'x'.repeat(600 * 1024)} -->`);
+  const alert = page.getByRole('dialog', { name: 'Not added' });
+  await expect(alert).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('storage-alert-error')).toContainText('over the 512 KB limit');
+  await expect(page.getByTestId('storage-alert-total')).toHaveCount(0);
+  await expect(page.getByTestId('storage-alert-items')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('not-added.png') });
+  await page.getByTestId('storage-alert-close').click();
+  await settleDurableWrites(page);
+
+  // The refused graphic is in the library, so the app opens on Home now.
+  await page.goto('/app');
+  await page.getByRole('button', { name: '+ New graphic' }).click();
+  const picture = `data:image/png;base64,${lowerThirdPng(64, 64).toString('base64')}`;
+  await drop(`<img alt="" src="${picture.padEnd(600 * 1024, 'A')}">`);
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+});
+
 test('import graphic: the imported template exports as the code that was dropped', async ({ page }) => {
   await page.goto('/app');
   await page.locator('[data-entry="import-graphic"]').click();

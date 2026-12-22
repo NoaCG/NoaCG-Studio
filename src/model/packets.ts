@@ -335,7 +335,8 @@ export function captureLookFromTemplate(template: SpxTemplate): ProjectBrand {
 
   // The font: match the css font-family against the bundled registry, else treat it as
   // an imported font whose file lives in the template's assets.
-  const family = (css.match(/font-family:\s*"([^"]+)"/) || [])[1];
+  // Its own block first: a label or number face may be declared before it.
+  const family = ((css.match(FONT_BLOCK_RE)?.[0] ?? css).match(/font-family:\s*"([^"]+)"/) || [])[1];
   const bundled = FONTS.find((f) => f.family === family);
   let customFont: CustomFont | null = null;
   if (!bundled && family) {
