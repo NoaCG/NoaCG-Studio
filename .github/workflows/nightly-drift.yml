@@ -1,7 +1,7 @@
 # NIGHTLY DRIFT - the belt against a SCHEDULED SWEEP THAT NEVER RUNS.
 #
-# Three schedules are watched here, from one matrixed job: nightly.yml, configured-suite.yml and
-# catalog-gates.yml. One workflow because the question is identical - "did the thing that is
+# Four schedules are watched here, from one matrixed job: nightly.yml, configured-suite.yml,
+# catalog-gates.yml and fit-sweep.yml. One workflow because the question is identical - "did the thing that is
 # supposed to happen on its own actually happen" - and because an alarm living inside any of them
 # could not fire on the night that one did not run.
 #
@@ -58,9 +58,8 @@ permissions:
   issues: write # the failure step files/updates the rolling issue
   actions: read # the landing-coverage report reads the nightly's runs and their jobs
 
-# Shared: every watched schedule is DAILY, so they all tolerate the same drift.
-env:
-  WINDOW_HOURS: '26'
+# Shared: every watched schedule is DAILY, so they tolerate the same drift unless an entry says
+# otherwise (`window`, read where the job sets WINDOW_HOURS).
 
 jobs:
   # ONE JOB PER WATCHED SCHEDULE, from one implementation. The question is identical for every
@@ -154,8 +153,25 @@ jobs:
               check: `gh api repos/:owner/:repo/actions/workflows` for a disabled state, then that
               .github/workflows/catalog-gates.yml is still on the default branch. The nightly
               remains the guaranteed tier for the catalog either way.
+
+          # fit-sweep.yml files its own issue when it is red. SCHEDULE RUNS ONLY: a dispatch with
+          # `accept` is not judged, so it cannot stand in for a night.
+          - label: the fit sweep, on its schedule
+            workflow: fit-sweep.yml
+            events: '--event=schedule'
+            title: Fit sweep is not running on its schedule
+            marker: fit-sweep-schedule-state
+            # GitHub has started this cron anywhere from 1 to 22 hours late, so two healthy nights
+            # can stand more than 26 hours apart (28.5 on 2026-12-15).
+            window: '48'
+            schedule: '01:35 UTC'
+            detail: >-
+              Without it nothing tries imported SVG text at every length and option. What to check:
+              `gh api repos/:owner/:repo/actions/workflows` for a disabled state, then that
+              .github/workflows/fit-sweep.yml is still on the default branch.
     env:
       ISSUE_TITLE: ${{ matrix.title }}
+      WINDOW_HOURS: ${{ matrix.window || '26' }}
     steps:
       - name: Look for a run inside the window
         id: check

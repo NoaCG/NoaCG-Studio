@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, slim, summary, defectOf } from './fit-sweep-verdict.mjs';
+import { judge, slim, summary, defectOf, issueBody } from './fit-sweep-verdict.mjs';
 
 const file = (name, findings, extra = {}) => ({ name, family: 'f', fields: 1, skipped: null, findings, readings: [{}, {}], ...extra });
 const finding = (field, problem, mode = 'grow-x', length = 'over3') => ({ field, problem, mode, length });
@@ -80,4 +80,21 @@ test('a file known to flip is reported, never judged', () => {
   const v = judge(tonight, [baseline]);
   assert.deepEqual(v.regressions, []);
   assert.equal(v.unjudged.length, 1);
+});
+
+test('the issue names every cause of a red night, and its marker moves only when a cause does', () => {
+  const baseline = [file('a', []), file('b', [])];
+  const night = (files, missing = 0, accepted = false) => issueBody({ current: files, verdict: judge(files, [baseline]), missing, accepted });
+  const marker = (body) => /fit-sweep-set: (\w+)/.exec(body)[1];
+  const wide = (field, n) => [file('a', [finding(field, `block ${n} wider than budget 3`)]), file('b', [])];
+  assert.equal(night([file('a', []), file('b', [])]), null, 'a green night has nothing to say');
+  assert.equal(marker(night(wide('f1', 5))), marker(night(wide('f1', 9))), 'a measurement that moved is the same defect');
+  assert.notEqual(marker(night(wide('f1', 5))), marker(night(wide('f2', 5))), 'another line is another defect');
+  // A file that is no longer swept, a missing shard and no results at all are three causes.
+  const lost = night([file('a', []), file('b', [], { skipped: 'the door did not accept it' })]);
+  assert.match(lost, /No longer swept: b \(the door did not accept it\)/);
+  const short = night([file('a', []), file('b', [])], 1);
+  assert.match(short, /Shards that sent no results: 1/);
+  assert.equal(new Set([lost, short, night([], 4), night(wide('f1', 5))].map(marker)).size, 4);
+  assert.equal(night(wide('f1', 5), 0, true), null, 'an accepted night is not judged');
 });
