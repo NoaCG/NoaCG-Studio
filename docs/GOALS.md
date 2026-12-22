@@ -34,9 +34,9 @@ expected. What NoaCG adds is what standards leave open: graphics that expose the
 controls a production needs, one consistent control model, the agent door, a catalog that looks
 paid-for, and free self-hosting.
 
-**Posture.** NoaCG is free and open source. Everything is free: creating, editing, exporting,
-controlling, self-hosting, and the built-in AI. There is no paid surface and none is planned; product architecture is not built
-around monetization. The goal is to be useful, excellent and widely used.
+**Posture.** NoaCG is free and open source, including creation, editing, export, control and self-hosting.
+Users can bring their own agent under their provider’s terms. Optional services such as tokens NoaCG
+buys may recover costs with upfront pricing and explicit opt-in. Never silently switch to metered usage.
 
 **Standing non-goals.**
 - Native SDI/NDI playout, until it can come through an OGraf-compatible runtime or server.
@@ -101,7 +101,7 @@ control (4); 6 OGraf and EBU (6). List order is not rank.
 - **Desired state:** graphics request -> an agent understands it -> the package appears in NoaCG
   by the shortest path the user wants, straight into a production with its rundown ready or into
   the library -> on air. Through the CLI, the plugin and MCP. Built-in creation (simple template
-  and brand automation, and a more capable generator) is a separate, later track, and free.
+  and brand automation, and a more capable generator) is a separate, later track under the same cost policy.
 - **Current state:** CLI 0.9.0 is on npm and the MCP Registry. Agents make graphics, render each
   state and save to the library; `noacg pack --save` sends a package and rundown to Home, where one
   Install press opens the production. The agent designs the look and NoaCG owns everything around
