@@ -2805,6 +2805,13 @@ test('the EXPORTED controller lights a button the last press made possible witho
   await button('⚡ Lock it in').click();
   await expect(button('⚡ Reveal correct')).toBeEnabled();
   await expect(button('⚡ Lock it in')).toBeDisabled();
+  // A group a timer moves is not judged: the log holds no timer, so the monitor's may run late.
+  await ctl.evaluate(() => {
+    const frames = (window as unknown as { stageFrames: { program: Record<string, HTMLIFrameElement> } }).stageFrames;
+    const monitor = frames.program.Quiz.contentWindow as unknown as { noacgMachine: { groups: { transitions: object[] }[] } };
+    monitor.noacgMachine.groups[0].transitions.push({ from: 'locked', to: 'reveal', trigger: 'timer', after: 600 });
+  });
+  await expect(button('⚡ Lock it in')).toBeEnabled();
   await ctl.close();
 });
 

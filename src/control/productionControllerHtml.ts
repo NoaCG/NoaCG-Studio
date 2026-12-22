@@ -700,8 +700,11 @@ setInterval(readOverflow, 1000);
 // ── WHERE EACH LIVE GRAPHIC STANDS (#1727), asked of the PROGRAM monitor the same way: it runs the
 // relay's log as the output does, so its state machine is where air's is. A ⚡ button the machine
 // would ignore there is greyed (buttonContext). A graphic whose monitor has not answered, or has
-// not taken the cue in yet (still off), greys nothing: the graphic's own guard decides. ──
-var airStates = {};  // graphic -> its machine's groups on PROGRAM, or null while not known
+// not taken the cue in yet (still off), greys nothing: the graphic's own guard decides. Nor does a
+// group that a TIMER moves: the log holds no timer, and a monitor in a hidden tab or loaded
+// mid-show runs its own late, so where that group stands on air is not known here. ──
+// graphic -> group -> its state on PROGRAM ('' for a timed group), or null while not known
+var airStates = {};
 function groupsOnAir(groups) {
   if (groups.main !== undefined) return groups.main !== 'off';
   for (var id in groups) if (groups[id] !== 'off') return true;
@@ -714,7 +717,12 @@ function readAirStates() {
     try {
       var w = stageFrames.program[name].contentWindow;
       var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
-      if (state && state.groups && groupsOnAir(state.groups)) groups = state.groups;
+      if (state && state.groups && groupsOnAir(state.groups)) {
+        groups = state.groups;
+        w.noacgMachine.groups.forEach(function (group) {
+          if (group.transitions.some(function (t) { return t.trigger === 'timer'; })) groups[group.id] = '';
+        });
+      }
     } catch (e) { groups = null; }
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
@@ -722,19 +730,29 @@ function readAirStates() {
 }
 setInterval(readAirStates, 100);
 // The relay has this page's rows: the monitors read them now, not at their next poll, so a button
-// the last press made possible is not still grey when the next press comes.
+// the last press made possible is not still grey when the next press comes. Asked twice, because a
+// monitor whose own poll is on its way takes no second one.
 function monitorsRead(items) {
-  items.forEach(function (it) {
-    if (it.stream !== 'program') return;
-    try { stageFrames.program[it.graphic].contentWindow.noacgRelay.poll(); } catch (e) { /* its own poll reads them */ }
-  });
+  var read = function () {
+    items.forEach(function (it) {
+      if (it.stream !== 'program') return;
+      try { stageFrames.program[it.graphic].contentWindow.noacgRelay.poll(); } catch (e) { /* its own poll reads them */ }
+    });
+  };
+  read();
+  setTimeout(read, 60);
+}
+// A focused button that greys lets go of the keyboard first, so the verb keys still reach the page.
+function setDisabled(b, off) {
+  if (off && document.activeElement === b) b.blur();
+  b.disabled = off;
 }
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
 function legalNow(g, event) {
   var groups = airStates[g.name];
   if (!groups) return true;
   var from = has(g.legal, event) ? g.legal[event] : {};
-  for (var id in from) if (from[id].indexOf(groups[id]) !== -1) return true;
+  for (var id in from) if (groups[id] === '' || from[id].indexOf(groups[id]) !== -1) return true;
   return false;
 }
 
@@ -1157,7 +1175,7 @@ function arrangedInto(host, g, press, context, paints) {
             var o = m.options[i];
             b.className = 'pick-option' + (o.active ? ' active' : '');
             b.setAttribute('aria-pressed', o.active ? 'true' : 'false');
-            b.disabled = o.disabled;
+            setDisabled(b, o.disabled);
             b.title = o.title;
           });
         });
@@ -1169,7 +1187,7 @@ function arrangedInto(host, g, press, context, paints) {
       btn.onclick = function () { if (!modelNow().showing) press(e); };
       paints.push(function () {
         var m = modelNow();
-        btn.disabled = m.disabled;
+        setDisabled(btn, m.disabled);
         btn.title = m.title;
       });
       row.appendChild(btn);
