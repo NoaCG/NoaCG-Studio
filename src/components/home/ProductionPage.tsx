@@ -876,7 +876,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const backendConfigured = isBackendConfigured();
   const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
-  // from the server, so it follows its record there (#3377), and so does Operate, which edits nothing. The re-read above draws what arrives.
+  // from the server, so it follows its record there (#3377), and so does Operate, which edits
+  // nothing. The re-read above draws what arrives.
   // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
   const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
@@ -5779,7 +5780,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         connection={
           !hostedSlug ? null : offline ? 'Offline' : resolveWaiting ? 'The server is not answering' : follow?.status !== 'SUBSCRIBED' ? 'Connecting' : null
         }
-        monitors={monitors}
+        monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
         scene={operateScene}
         cues={cues}
         cueOnAir={cueOnAirNow}

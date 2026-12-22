@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "5c983a3055dc3baa2f573102680b5105e5a52953f65c1593ebaa69dddeb0af65",
+  "authority": {
+    "status": "agreed",
+    "source": "Owner, 2026-12-22: build the multiview improvement, with changes where the first draft is wrong; large decisions stay with the owner"
+  },
+  "review": null
+}

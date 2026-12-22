@@ -1,0 +1,97 @@
+# Operate OBS scene graphics from the multiview
+
+**Status** Being built. Extends [OBS scene operations](../obs-scene-operations/spec.md); its Watch
+tab (AC-6), overlay mode, source links and Live dock stay as they are.
+
+## The show we must be able to run
+
+Desk is on OBS Program. The wrong guest name is up over a station logo. One operator is preparing the
+next cue on the production page. A second one, on Operate with another scene picked, presses **Out**
+beside the guest on Desk. Only the guest goes. The logo, both operators' selections, the Stream Deck
+and the OBS scene stay as they were. The second operator looks at the replacement on their own
+PREVIEW and takes it. A third person on the Watch tab sees both changes and can send nothing.
+
+## Owner decisions
+
+- Out buttons on the production page's multiview and a separate Operate tab ship together. Watch
+  links stay passive, with no control switch in them.
+- One press takes a graphic off, with its known reach on the button.
+- An Out refused because something changed needs a new press. It is never resent by itself.
+- Red is the scene on OBS Program, green is OBS Studio Mode Preview, both with words.
+- Pins come after the first release.
+
+## Open for the owner
+
+The first draft asked for a confirm when a graphic's reach is only partly known, as with a shared
+collection reused in OBS. Built without it: the press takes the graphic off wherever it is used,
+which is what Out means everywhere else in the product, and a confirm costs seconds when something
+wrong is up. A confirm can be added to the row without moving anything.
+
+## Derived choices
+
+- **One fixed row per published graphic, dim while it is off.** Showing only what is on air would
+  need held slots, refill rules and "is it safe to move yet" detection. A row that is always there
+  needs none of it: an Out is in the same place every time.
+- **Picking a cue previews it.** Operate has no separate Preview button. Take and Out keep fixed
+  places on the cue's row.
+- **An Out is bound to the cue its row showed when the press began**, and the server still refuses a
+  press older than what it overtook. Scene, version and reach are not bound: a press names a graphic,
+  and the graphic is what goes off.
+- **The Program card has rows too**, for graphics in no scene. Without them they could not be
+  operated from the scenes at all.
+- **No playout keys in Operate**, as in the Live dock: a second screen where SPACE airs something is
+  how two operators collide.
+- The room for rows is what the scenes need, at most four. The rest scroll in the card.
+
+## Acceptance
+
+### AC-1: The wrong graphic goes off with one press under its scene
+
+Each scene card and the Program card has a row and an Out per published graphic. The row is live only
+while its graphic is on air, and stands in the same place on and off. An Out selects nothing. In
+several scenes the button says so ("Out in 3") and its title names them. Layer: Node test for the
+rows, journey in `e2e/playout-folders.spec.ts`.
+
+### AC-2: A show runs from Operate
+
+`#/operate/<id>` shows every scene, and beside them PREVIEW and the picked scene's cues with Take and
+Out, Ready, and All out. The page opens on the scene of the cue PREVIEW shows. PREVIEW draws a cue
+over the scene that is picked. The window never scrolls at 1366 × 768 and above. Layer: Node test for
+which cues stand beside the pictures, journey in `e2e/playout-folders.spec.ts`.
+
+### AC-3: Two operators, one air
+
+A Take or Out on either page shows on the other, and the selections are their own. An Out held down
+while another cue of its graphic goes on air sends nothing and says why. A page level with the log
+after a publish stays level, with no reload. Layer: configured suite, `multiview-tab.spec.ts` and
+`command-sequence.spec.ts`.
+
+### AC-4: Operate takes nothing over
+
+It never publishes, never claims or answers the panels and Stream Decks, and announces no output.
+Layer: configured suite, `multiview-tab.spec.ts`.
+
+### AC-5: The rows cost nothing on air
+
+The limits of [the multiview's cost](../obs-scene-operations/spec.md#ac-5-the-multiview-on-the-playout-page)
+still hold with the rows drawn: at most 50 ms more from press to output at the 95th percentile, with
+12 scenes of 5 graphics. Layer: `e2e/instruments/multiview-cost.ts`.
+
+### AC-6: It holds on a real OBS
+
+On an OBS host: cut between scenes while pressing Out and Take from Operate, with the graphics read
+off OBS Program itself. Needs the owner's computer.
+
+## Later, in this order
+
+1. Correct a cue's text and **Update** it from Operate, and **Next** for graphics with steps.
+2. Pins and live numbers from the production's own dashboard, with no second pin editor.
+3. Faster OBS marks. A scene link reports what OBS tells it, held to three reports in 30 seconds per
+   link, so a mark can be some seconds late when scenes alternate quickly. Every link in one OBS
+   hears every cut, so first try combining their reports. A Bridge reading and a remote relay are
+   for the case where that is measured and not enough.
+
+## Non-goals
+
+Switching OBS scenes, showing OBS video, toggling sources, editing graphics or publishing from
+Operate, and new team roles.
