@@ -202,7 +202,7 @@ export type StageResult =
   | { ok: false; reason: 'pending' | 'used' | 'refused' | 'empty' | 'save'; message: string };
 
 /** What staging needs from its surroundings: the real stores (model/shows.ts `addShowCue` and
- *  `updateShowCueChecked`, model/durableStore.ts `commitDurableWrites`), or a Node test's fakes. */
+ *  `updateShowCueChecked`, through model/keptWrite.ts), or a Node test's fakes. */
 export interface StageDeps {
   addCue: (
     showId: string,

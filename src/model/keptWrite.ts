@@ -19,3 +19,20 @@ export function keptWrite<T extends { error: string | null }>(write: () => T, ke
   const result = captured();
   return { ...result, kept: Promise.all(claims).then((refusals) => result.error ?? refusals.find(Boolean) ?? null) };
 }
+
+/**
+ * The same for a module that takes the write and the wait for it as two separate functions, as the
+ * cue staging modules do (control/messageStaging.ts): `commit` answers for the last write made
+ * through `write`. Give each stager its own.
+ */
+export function keptWrites(): { write: <T extends { error: string | null }>(edit: () => T) => T; commit: () => Promise<string | null> } {
+  let last: Promise<string | null> = Promise.resolve(null);
+  return {
+    write: (edit) => {
+      const result = keptWrite(edit);
+      last = result.kept;
+      return result;
+    },
+    commit: () => last,
+  };
+}
