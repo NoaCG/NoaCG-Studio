@@ -603,6 +603,12 @@ no live ending. Which clip settings the page offers follows `/status` `capabilit
 vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`. They are tested against
 the simulated vMix only; the checks on a real one are open (issue #760).
 
+vMix reports a length only for the selected file, so a Take with a start point or a fade first reads
+the length off the file with the Bridge's own ffprobe, and is refused before anything is sent when
+they do not fit. A file whose length cannot be read is refused while the player holds another clip.
+Pause during the fade of a Clear at the end holds the fade with the clip; a faded Out goes on. That a
+player's level was changed is kept in `vmix-setup.json`, so a restarted Bridge still resets it.
+
 If another Bridge already owns the vMix data folder, the second can still detect vMix and
 run CasparCG or OGraf. To control vMix, pair with the first Bridge or close it and start
 the second again. vMix output control runs on the same Windows computer as vMix.

@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -3364,10 +3364,14 @@ function manualClock() {
   };
 }
 
-async function timedFixture(t, fakeOptions = {}) {
+async function timedFixture(t, fakeOptions = {}, mediaOptions = {}) {
   const clock = manualClock();
   const logs = [];
-  const fixture = await playerFixture(t, { now: clock.now, durations: { 'clip A.mp4': 10_000 }, ...fakeOptions }, { clock, log: line => logs.push(line) });
+  const durations = { 'clip A.mp4': 10_000, ...fakeOptions.durations };
+  /** What reading each file's length answers; a file left out cannot be read. */
+  const lengths = { ...durations };
+  const clipLength = async file => lengths[basename(file)];
+  const fixture = await playerFixture(t, { now: clock.now, ...fakeOptions, durations }, { clock, clipLength, log: line => logs.push(line) }, mediaOptions);
   const clips = () => fixture.fake.inputs.find(input => input.title === 'NoaCG Clips');
   let mark = 0;
   /** The functions sent since the last call, with their values (a file's path left out). */
@@ -3378,7 +3382,7 @@ async function timedFixture(t, fakeOptions = {}) {
   };
   const advance = ms => clock.advance(ms, fixture.adapter);
   const state = async () => (await fixture.adapter.overlays(fixture.target)).value.players.find(row => row.player === 'clips');
-  return { ...fixture, clock, logs, clips, sent, advance, state };
+  return { ...fixture, clock, logs, lengths, clipLength, clips, sent, advance, state };
 }
 
 /** A first Take sets the player up; everything from its file onward is the Take itself. */
@@ -3510,7 +3514,10 @@ test('vMix refuses an in point past the file and a refused seek, leaving the fil
       return true;
     },
   });
+  // Its length cannot be read off the file, and the player is empty: vMix is asked.
+  delete f.lengths['clip A.mp4'];
   const past = await f.take('clip A.mp4', { playback: { trim: { in: 20 } } });
+  f.lengths['clip A.mp4'] = 10_000;
   assert.equal(past.ok, false);
   assert.equal(past.error.detail, 'The trim in point is at or past the end of clip A.mp4. The file is selected on NoaCG Clips. NoaCG Clips is paused and hidden.');
   assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1']);
@@ -3526,6 +3533,97 @@ test('vMix refuses an in point past the file and a refused seek, leaving the fil
   assert.deepEqual([f.clips().alpha, f.clips().state], [0, 'Paused']);
   await f.advance(10_000);
   assert.deepEqual(f.sent(), []);
+});
+
+test('vMix settings that do not fit the file are refused before the clip on air is touched', async t => {
+  const f = await timedFixture(t);
+  const onAir = await f.take('clip A.mp4');
+  assert.equal(onAir.ok, true);
+  f.sent();
+  f.lengths['clip B.mp4'] = 3_000;
+  for (const [playback, detail] of [
+    [{ trim: { in: 3 } }, 'The trim in point is at or past the end of clip B.mp4. Nothing changed in vMix.'],
+    [{ trim: { in: 1 }, fadeIn: 2.5 }, 'The fade in is longer than the part of clip B.mp4 that plays. Nothing changed in vMix.'],
+    [{ end: 'clear', fadeOut: 4 }, 'The fade out is longer than the part of clip B.mp4 that plays. Nothing changed in vMix.'],
+  ]) {
+    const reply = await f.take('clip B.mp4', { playback });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.error.detail, detail);
+  }
+  // A length that cannot be read is no reason to risk the clip on air either.
+  delete f.lengths['clip B.mp4'];
+  const unread = await f.take('clip B.mp4', { playback: { trim: { in: 1 } } });
+  assert.match(unread.error.detail, /^Bridge could not read the length of clip B\.mp4, .* Nothing changed in vMix\.$/);
+  assert.deepEqual(f.sent(), []);
+  assert.equal(f.clips().state, 'Running');
+  assert.equal((await f.state()).instance, onAir.instance);
+  // Without a start or fade there is nothing to check.
+  assert.equal((await f.take('clip B.mp4', { playback: { trim: { out: 2 } } })).ok, true);
+});
+
+test('vMix a level or an interrupted fade is reset by the first Take after the Bridge restarts', async t => {
+  for (const leave of [
+    f => f.take('clip A.mp4', { playback: { gain: 0.01 } }),
+    async f => { await f.take('clip A.mp4'); return f.adapter.act(f.target, { verb: 'out', slot: f.player(), fadeOut: 2 }); },
+  ]) {
+    const f = await timedFixture(t, {}, { persisted: true });
+    assert.equal((await leave(f)).ok, true);
+    f.adapter.close();
+    const media = createVmixMedia({ defaultFolder: async () => f.root, file: f.setupFile });
+    const restarted = createVmixAdapter({ port: f.fake.port, media, clock: f.clock, clipLength: f.clipLength });
+    t.after(() => restarted.close());
+    const take = () => restarted.act(f.target, { verb: 'take', slot: f.player(), item: { kind: 'media', name: 'clip B.mp4' } });
+    f.sent();
+    const first = await take();
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 100', 'SetGain 0']);
+    // Once: after that the level is the vMix operator's again.
+    assert.equal((await take()).ok, true);
+    assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), []);
+  }
+});
+
+test('vMix Pause holds the fade of a Clear at the end, and Resume plays it to its out point', async t => {
+  const f = await timedFixture(t);
+  assert.equal((await f.take('clip A.mp4', { playback: { trim: { out: 4 }, end: 'clear', fadeOut: 1, gain: 10 ** (-6 / 20) } })).ok, true);
+  await f.advance(3_500);
+  const names = f.sent();
+  assert.ok(names.some(name => name.startsWith('SetVolumeFade 0,')), JSON.stringify(names));
+  const alpha = f.clips().alpha;
+  assert.ok(alpha > 0 && alpha < 255, String(alpha));
+  assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player() })).ok, true);
+  await f.advance(5_000);
+  assert.deepEqual(f.sent(), ['Pause']);
+  assert.equal((await f.state()).paused, true);
+  assert.equal(f.clips().alpha, alpha);
+  const changed = await f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { end: 'hold' } });
+  assert.match(changed.error.detail, /already fading out/);
+  const at = f.clips().position;
+  assert.equal((await f.adapter.act(f.target, { verb: 'resume', slot: f.player() })).ok, true);
+  await f.advance(1_000);
+  const resumed = f.sent();
+  // The sound comes back to where the picture is, and both reach nothing at the out point.
+  assert.equal(resumed[0], 'Play');
+  assert.equal(resumed[1], 'SetVolume ' + Math.round(84 * alpha / 255));
+  assert.match(resumed[2], /^SetVolumeFade 0,\d+$/);
+  assert.ok(Math.abs(at + Number(resumed[2].split(',')[1]) - 4_000) <= 40, resumed[2] + ' from ' + at);
+  assert.deepEqual(resumed.slice(-5), ['SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
+  assert.equal((await f.state()).producer, 'empty');
+});
+
+test('vMix audio: Pause holds the fade of a Clear at the end too', async t => {
+  const f = await timedFixture(t, { durations: { 'sting.wav': 4_000 } });
+  assert.equal((await f.take('sting.wav', { playback: { end: 'clear', fadeOut: 2 } })).ok, true);
+  await f.advance(3_000);
+  f.sent();
+  assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player('audio') })).ok, true);
+  await f.advance(5_000);
+  assert.deepEqual(f.sent(), ['Pause']);
+  assert.equal((await f.adapter.act(f.target, { verb: 'resume', slot: f.player('audio') })).ok, true);
+  await f.advance(1_500);
+  const resumed = f.sent();
+  assert.match(resumed[1], /^SetVolume (4|5)\d$/);
+  assert.deepEqual(resumed.slice(-4), ['Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
 });
 
 test('vMix connection dropped during a fade in: the clip still reaches full view and its out point', async t => {
