@@ -162,7 +162,7 @@ export function renderHost(root: HTMLElement, view: HostView): void {
     root.appendChild(card);
   }
   if (round) root.appendChild(roundCard(round));
-  if (!view.note && view.items.length === 0 && !view.round) {
+  if (!view.note && view.items.length === 0 && !view.round?.onAir) {
     root.appendChild(el('p', 'nj-note', view.setup ? 'Nothing on air for you yet.' : 'The operator has not set up this page yet.'));
   }
 }
