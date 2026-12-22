@@ -16,7 +16,7 @@ import { awaitVideoPreview, expectOfflineAi, reloadVideoShell } from './_video';
 import { finishIntoNewEditor, startNewProject } from './_create';
 import { pickDesign } from './_browse';
 import { settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage, refuseNextSave } from './_storage';
+import { armStorageFailure, durableValue, fillStorage, refuseNextSave } from './_storage';
 import { evaluateInPage } from './_evaluate';
 
 /** The player host iframe's content (Playwright reaches into sandboxed frames). */
@@ -440,6 +440,11 @@ test('a refused save of a video says so at both save buttons and in the autosave
     useVideoProjectStore.setState({ project: { ...project, name: 'Second cut' } });
   });
   await expect(page.getByTestId('video-autosave-failed')).toBeVisible();
+
+  // The page saves again before it reloads itself after a deploy (main.tsx), so that reload hears
+  // of a refusal, or keeps the edit once there is room.
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush')); });
+  await expect.poll(() => durableValue(page, 'spx-gfx-video-project')).toContain('Second cut');
 });
 
 test('the Remotion static rules read code, not comments', async ({ page }) => {

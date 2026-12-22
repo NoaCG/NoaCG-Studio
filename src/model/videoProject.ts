@@ -162,10 +162,15 @@ export function upsertSavedVideoProject(project: VideoProject): boolean {
   return writeSaved([rec, ...rest]);
 }
 
+let lastKeep: Promise<string | null> = Promise.resolve(null);
+
 /** The explicit keep: the project into the saved list, and why storage refused it, or null once the
- *  browser's database holds it. The caller reports it (model/keptWrite.ts). */
+ *  browser's database holds it. The caller reports it (model/keptWrite.ts). Answers come in the
+ *  order of the saves, so an older refusal never speaks over a newer save that landed. */
 export function keepVideoProject(project: VideoProject): Promise<string | null> {
-  return keptWrite(() => ({ error: upsertSavedVideoProject(project) ? null : 'refused' }), [SAVED_KEY]).kept;
+  const { kept } = keptWrite(() => ({ error: upsertSavedVideoProject(project) ? null : 'refused' }), [SAVED_KEY]);
+  lastKeep = lastKeep.then(() => kept);
+  return lastKeep;
 }
 
 /** Tombstone a saved project (kept in storage for cloud-sync deletes). The payload is

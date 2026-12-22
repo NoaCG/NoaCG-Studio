@@ -270,9 +270,13 @@ export const useVideoProjectStore = create<VideoProjectState>((rawSet) => {
 // which is also what keeps the shell's own warning the thing the user sees, rather than the
 // app-level "Could not save" dialog talking over it about a background autosave.
 let videoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The project autosaved last, until storage is known to hold it. */
+let unkept: VideoProject | null = null;
+/** Before a reload: what was never confirmed is written again, unclaimed, so whoever waits for the
+ *  saves hears of a refusal and keeps the page open (main.tsx). */
 function flushPendingVideo() {
-  if (!videoSaveTimer) return;
-  clearTimeout(videoSaveTimer);
+  if (!videoSaveTimer && !unkept) return;
+  if (videoSaveTimer) clearTimeout(videoSaveTimer);
   videoSaveTimer = null;
   saveCurrentVideoProject(useVideoProjectStore.getState().project);
 }
@@ -288,7 +292,10 @@ useVideoProjectStore.subscribe((state, prev) => {
     videoSaveTimer = null;
     const { project } = useVideoProjectStore.getState();
     const { kept } = keptWrite(() => ({ error: saveCurrentVideoProject(project) ? null : 'refused' }), ['spx-gfx-video-project']);
+    unkept = project;
     void kept.then((failure) => {
+      if (unkept !== project) return; // a newer autosave answers
+      if (!failure) unkept = null;
       const failedNow = !!failure;
       if (useVideoProjectStore.getState().autosaveFailed !== failedNow) {
         useVideoProjectStore.getState().setAutosaveFailed(failedNow);
