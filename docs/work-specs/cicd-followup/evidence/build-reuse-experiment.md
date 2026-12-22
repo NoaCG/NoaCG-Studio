@@ -26,25 +26,42 @@ control.
 
 ## Rules this change makes true
 
+Amended after the Rules-first review (grade B, four findings); the amendments are R1's guard,
+R4's built step, R3's match rule, R5's last write and R6/R7's annotation.
+
 - R1. Only a `push` to `refs/heads/main` can reuse. Pull request, merge group and dispatch runs
-  build exactly as before.
+  build exactly as before. The guard lives in ci.yml, not only in the script: every later Build
+  step's condition is `!(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+  steps.reuse.outputs.reused == 'true')`, so no output the script writes can skip a pull request,
+  merge group or dispatch Build (the script's own test runs inside that Build).
 - R2. The split: a main push SHA whose last hex digit is even (0 2 4 6 8 a c e) is in the reuse
   half; odd is the control half and always builds.
-- R3. The kill switch: the repository variable `CI_REUSE_MAIN_BUILD=off` makes every main push
-  build. No commit is needed to set it, and reverting this PR removes the mechanism.
+- R3. The kill switch: the repository variable `CI_REUSE_MAIN_BUILD`, compared case-insensitively
+  after trimming, equal to `off` makes every main push build. Any other value, or no variable,
+  leaves the experiment on. It is read when the Build job starts, so a job already running is not
+  affected, and no commit is needed to set it. A re-run of a reused main run reuses again (the
+  decision depends only on the SHA), so the switch is also how to force a real build of one
+  commit. Reverting this PR removes the mechanism.
 - R4. A reuse-half commit reuses only when a ci.yml `merge_group` run exists whose `head_sha`
-  equals `github.sha` exactly, and that run's job named `Build` (latest attempt) has
-  `status: completed` and `conclusion: success`. A run listed for the query but with a different
-  head_sha never counts.
-- R5. Anything else builds in full: no such run, a Build that failed, was cancelled, skipped or
-  is unfinished, an API error or an unreadable answer, a missing token. The decision step itself
-  never fails the job (`continue-on-error`, and the script exits 0 on its own errors); a step that
-  dies leaves `reused` unset, which builds.
-- R6. When it reuses, every later step of the Build job is skipped, the job concludes `success`,
-  and the job summary plus a `::notice` name the source run's URL. When it builds, the summary
-  says why (control half, kill switch, not main, no green merge-group Build).
-- R7. Every Build job, on every event, writes the commit's tree hash and parent SHAs to its job
-  summary (measurement only; it decides nothing).
+  equals `github.sha` exactly, and in that run (latest attempt) exactly one job is named `Build`,
+  it has `status: completed` and `conclusion: success`, and its step `Build (typecheck + lint +
+  bundle)` has `conclusion: success`. A job whose steps were all skipped also concludes `success`,
+  so the step check is what proves the source really built, even if merge groups ever gained a
+  reuse of their own. A run listed for the query but with a different head_sha never counts.
+- R5. Anything else builds in full: no such run, a Build or build step that failed, was
+  cancelled, skipped or is unfinished, an API error or an unreadable answer, a missing token. The
+  decision step itself never fails the job (`continue-on-error`, and the script exits 0 on its own
+  errors); a step that dies leaves `reused` unset, which builds. `reused=true` is written only
+  after the whole decision, as the step's last write.
+- R6. When it reuses, every later step of the Build job is skipped and the job concludes
+  `success`. On both outcomes the step emits one machine-readable annotation, readable later
+  through the check-runs annotations API:
+  `::notice title=Build reuse::decision=<reuse|build> reason=<word> commit=<sha> tree=<sha>
+  parents=<sha,...> source_run=<id> source_attempt=<n> source_sha=<sha> source_job=<id>`
+  (the source fields are empty when it builds). The job summary carries the same facts for
+  people. The stop rule reads `source_sha` from these annotations.
+- R7. Every Build job, on every event, records the checked-out commit's tree hash and parent SHAs
+  on that same annotation line (measurement only; it decides nothing).
 - R8. Nothing else changes: the required checks `CI gate` and `Reviewed`, `gate`'s needs and
   logic, `rerun` (a reused Build is `success`, so it never triggers rerun), `after-gate`, the
   nightly, and every other job. The Build job's permissions become `contents: read` plus
@@ -62,8 +79,10 @@ not reused.
 
 The split runs concurrently, so the two halves share the same queue, runner pool and change mix.
 
-- Primary: runner-minutes per merged PR (all ci.yml job time over merged PRs) and main push Build
-  minutes per landing, reuse half against control half, over 7 days. Then before against after,
+- Primary: main push Build minutes per landing, reuse half against control half, over 7 days,
+  read from the jobs API with the R6 annotations. Secondary: runner-minutes per merged PR (all
+  ci.yml job time over merged PRs), which also carries the variance of PR and merge-group runs the
+  split does not touch. Then before against after,
   using cf03's comparability rule (phase-cf03.md, section 4) with its spread unchanged. This
   landing changes ci.yml, so it ends a side under that rule.
 - Guardrails: time to merge, median and p95 (PR created to merged, and first merge-group run to
