@@ -1329,6 +1329,8 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
   await expect(page.getByTestId('verb-out')).toBeEnabled();
   await page.screenshot({ path: info.outputPath('obs-off-program.png') });
+  obs.offProgram = false;
+  await expect(cue).toContainText('ON AIR');
   expect(obs.actions).toHaveLength(3);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
