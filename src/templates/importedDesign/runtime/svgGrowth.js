@@ -274,7 +274,7 @@ function svgMovingBox(rest, box) {
 function svgGrowRoom(rule, el, frame, dir, rest) {
   // A CUT rule measured its room once, at rest, off the whole artwork it moves (svgCutRoom).
   if (rest && rest.cutRoom != null) return rest.cutRoom;
-  return Math.min(svgFrameRoom(rule, el, frame, dir, rest), rest ? rest.slopeGap : svgSlopeGap(rule, el, dir));
+  return Math.min(svgFrameRoom(rule, el, frame, dir, rest), rest ? rest.slopeGap : svgSlopeGap(rule, el, dir, null, frame));
 }
 
 /** The same room read off the frame alone: the cap, and nothing drawn in the way. */
@@ -291,16 +291,17 @@ function svgFrameRoom(rule, el, frame, dir, rest) {
   return Math.max(0, (cap - edge) * dir);
 }
 
-/** HOW FAR A PANEL ON A SLOPE MAY GROW BEFORE IT MEETS WHAT CANNOT TRAVEL WITH IT (#3812), in
+/** HOW FAR A PANEL ON A SLOPE MAY GROW BEFORE IT MEETS WHAT DOES NOT TRAVEL WITH IT (#3812), in
  *  screen px. Nothing drawn in a rotated space follows a growing edge (svgCollectFollowers), so a
  *  tilted scoreboard grew down behind the strip drawn under it and carried its team names onto the
  *  strip's text. The gap is read in the panel's own frame, on the axis that grows, to whatever is
- *  drawn past the growing edge and across from it. A layer the author listed as a follower does
- *  travel, and a panel in a space that is not rotated is not asked. */
-function svgSlopeGap(rule, el, dir) {
+ *  drawn past the growing edge and across from it. `rest.followers` do travel. A panel that a
+ *  second rule widens is across from everything its widest pose is (svgRestSlopes
+ *  reads that rule first). A panel in a space that is not rotated is not asked. */
+function svgSlopeGap(rule, el, dir, rest, frame) {
   var space = el.parentNode && el.parentNode.getScreenCTM ? el.parentNode.getScreenCTM() : null;
   if (!space || Math.abs(space.b) <= Math.abs(space.a) * 0.001) return Infinity;
-  if (dir === 0) return 2 * Math.min(svgSlopeGap(rule, el, 1), svgSlopeGap(rule, el, -1));
+  if (dir === 0) return 2 * Math.min(svgSlopeGap(rule, el, 1, rest, frame), svgSlopeGap(rule, el, -1, rest, frame));
   var ax = svgGrowAxis(rule, el);
   var y = ax.attr === 'height';
   var on = dir * ax.sign;
@@ -308,30 +309,51 @@ function svgSlopeGap(rule, el, dir) {
   var lo = y ? own.x : own.y;
   var hi = lo + (y ? own.width : own.height);
   var edge = y ? (on > 0 ? own.y + own.height : own.y) : (on > 0 ? own.x + own.width : own.x);
+  var m = el.getScreenCTM();
+  var alongX = Math.sqrt(m.a * m.a + m.b * m.b);
+  var alongY = Math.sqrt(m.c * m.c + m.d * m.d);
+  for (var k = 0; rule.axis === 'y' && k < NOACG_LAYOUT.rules.length; k++) {
+    var wide = NOACG_LAYOUT.rules[k];
+    if (wide.axis === 'y' || svgLayoutEl(wide.el) !== el || !svgGrowRest[k]) continue;
+    var far = svgGrowRoom(wide, el, frame, svgGrowRest[k].dir, svgGrowRest[k]) / (y ? alongX : alongY);
+    var way = svgGrowRest[k].dir * svgGrowAxis(wide, el).sign;
+    if (way >= 0) hi += way ? far : far / 2;
+    if (way <= 0) lo -= way ? far : far / 2;
+  }
   var gap = Infinity;
   var art = document.querySelector('.__PREFIX__-art');
   var others = art.querySelectorAll('text, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
   for (var i = 0; i < others.length; i++) {
     var o = others[i];
-    if (o === el || svgSlopeTravels(rule, o)) continue;
-    var b = svgTurnedLocal(o, el);
+    if (o === el || svgTravelsWith(rest, o)) continue;
+    var b = svgSlopeBox(o, el, y);
     if (!b) continue;
     if ((y ? b.right : b.bottom) < lo + 1 || (y ? b.left : b.top) > hi - 1) continue;
     var past = y ? (on > 0 ? b.top - edge : edge - b.bottom) : (on > 0 ? b.left - edge : edge - b.right);
     if (past > -1 && past < gap) gap = Math.max(0, past);
   }
-  var m = el.getScreenCTM();
-  return gap * (y ? Math.sqrt(m.c * m.c + m.d * m.d) : Math.sqrt(m.a * m.a + m.b * m.b));
+  return gap * (y ? alongY : alongX);
 }
 
-/** Does this layer move with the rule's edge although its space is rotated: is it, or is it in, a
- *  layer the author listed? */
-function svgSlopeTravels(rule, o) {
-  for (var i = 0; rule.followers && i < rule.followers.length; i++) {
-    var f = svgLayoutEl(rule.followers[i].el);
-    if (f && f.contains(o)) return true;
-  }
+/** Is this layer one of the rule's followers, or drawn inside one? */
+function svgTravelsWith(rest, o) {
+  for (var i = 0; rest && i < rest.followers.length; i++) if (rest.followers[i].el.contains(o)) return true;
   return false;
+}
+
+/** One drawn thing's box in the panel's frame. A BOUND line answers by its anchor, never by the
+ *  value it holds now: at its drawn width for a panel growing towards its end (svgDrawnRect says
+ *  why), and across the whole room it may fill (`filled`) for one growing towards its side. */
+function svgSlopeBox(o, el, filled) {
+  var room = svgFitRoom[o.id];
+  var w = svgFitWidths[o.id];
+  var shown = svgTurnedLocal(o, el);
+  if (!shown || w == null || !svgFitAlign[o.id] || svgFitPlaced(o)) return shown;
+  if (filled && room) w = Math.max(w, room.width);
+  var ob = o.getBBox();
+  var h = svgFitAlign[o.id].band ? svgFitAlign[o.id].h : getComputedStyle(o).textAnchor;
+  var x = h === 'middle' ? ob.x + (ob.width - w) / 2 : h === 'end' ? ob.x + ob.width - w : ob.x;
+  return svgMapRect(el.getScreenCTM().inverse().multiply(o.getScreenCTM()), x, ob.y, w, ob.height, null);
 }
 
 /** Put the artwork back exactly as drawn, so every measurement starts from the design. The
@@ -647,6 +669,8 @@ function growSvgLayout() {
   // translated it would record that translation as its resting pose - so the artwork would never
   // come back to the design, which is the one thing this may not do.
   for (var i = 0; i < NOACG_LAYOUT.rules.length; i++) svgRestOneRule(NOACG_LAYOUT.rules[i], i);
+  svgRestSlopes('x');
+  svgRestSlopes('y');
   // THE HEIGHT ON OFFER IS READ AT REST, BEFORE ANY RULE HAS GROWN - which is what its own
   // doctrine says it is (svgOfferHeights: "measured on the artwork at rest"). Read after the
   // sideways rules had run, a panel carrying BOTH rows offered a ceiling measured against
@@ -655,6 +679,19 @@ function growSvgLayout() {
   // module may not do.
   svgOfferHeights();
   for (var r = 0; r < NOACG_LAYOUT.rules.length; r++) growOneRule(NOACG_LAYOUT.rules[r], r);
+}
+
+/** What stops each panel on a slope, read once at rest so the offer and the apply spend the same
+ *  gap: the widening rules first, because a panel's height is asked across its widest. */
+function svgRestSlopes(axis) {
+  var art = document.querySelector('.__PREFIX__-art');
+  for (var i = 0; art && i < NOACG_LAYOUT.rules.length; i++) {
+    var rule = NOACG_LAYOUT.rules[i];
+    var el = svgLayoutEl(rule.el);
+    var rest = svgGrowRest[i];
+    if (!el || !rest || (rule.axis === 'y') !== (axis === 'y')) continue;
+    rest.slopeGap = svgSlopeGap(rule, el, rest.dir, rest, art.getBoundingClientRect());
+  }
 }
 
 /** One rule's resting reading: the layers that travel with its edge, and the bound lines inside
@@ -715,8 +752,6 @@ function svgRestOneRule(rule, index) {
   // already moved the panel, the answer could flip mid-fit and the layout would never come back
   // to the design.
   rest.dir = art0 ? svgGrowDir(rule, panel, art0.getBoundingClientRect()) : 1;
-  // Read once here too: the offer and the apply have to spend the same gap.
-  rest.slopeGap = svgSlopeGap(rule, panel, rest.dir);
   rest.base = svgGrowBase(rule, panel, rest.dir);
   if (rest.dir === 0) {
     // BOTH EDGES MOVE, so both sides have followers, and each one travels with the edge it sits
@@ -782,6 +817,56 @@ function svgRestOneRule(rule, index) {
   for (var t = 0; t < rest.texts.length; t++) {
     rest.textBase.push({ el: rest.texts[t], base: rest.texts[t].getAttribute('transform') });
   }
+  if (rule.axis !== 'y') return;
+  // A LINE ON A TILE THAT RUNS THE PANEL'S WHOLE HEIGHT is beside the panel's own stack, not in it
+  // (#3812), so the lines of each tile are a stack of their own.
+  rest.stackBox = [];
+  for (var b = 0; b < rest.texts.length; b++) {
+    rest.stackBox.push(svgBoxedApart({ axis: 'x' }, panel, rest.texts[b]) ? svgFitPanelOf[rest.texts[b].id] : panel);
+  }
+  svgRestChips(rule, panel, rest);
+}
+
+/** THE CHIPS IN A STACK'S WAY (#3812): a word on a small box of its own, drawn over or under the
+ *  panel's lines, takes no height itself but has to make way for theirs, box and word together. A
+ *  chip beside the lines stands clear of the run they fill and stays as drawn. */
+function svgRestChips(rule, panel, rest) {
+  rest.chips = [];
+  var p = panel.getBoundingClientRect();
+  var nodes = svgFitNodes();
+  for (var i = 0; i < nodes.length; i++) {
+    var line = nodes[i];
+    var box = svgFitPanelOf[line.id];
+    if (rest.texts.indexOf(line) >= 0 || svgSaidBox(line.id) || !svgBoxedApart(rule, panel, line)) continue;
+    if (svgTravelsWith(rest, line) || svgTravelsWith(rest, box)) continue;
+    var r = box.getBoundingClientRect();
+    if (r.left < p.left - 1 || r.right > p.right + 1 || r.top < p.top - 1 || r.bottom > p.bottom + 1) continue;
+    var under = [];
+    for (var t = 0; t < rest.texts.length; t++) {
+      var run = svgLineRun(rest.texts[t]);
+      var ahead = rest.dir < 0 ? r.bottom <= run.top + 1 : r.top >= run.bottom - 1;
+      if (ahead && r.right > run.left + 1 && r.left < run.right - 1) under.push(t);
+    }
+    if (!under.length) continue;
+    var known = false;
+    for (var c = 0; c < rest.chips.length; c++) if (rest.chips[c].el === box) known = true;
+    var moved = known ? [line] : [box, line];
+    for (var k = 0; k < moved.length; k++) {
+      var base = moved[k].getAttribute('transform');
+      rest.chips.push({ el: moved[k], base: base, past: under });
+      rest.textBase.push({ el: moved[k], base: base });      // put back with the lines (svgLayoutRest)
+    }
+  }
+}
+
+/** The screen box a line may fill sideways: its drawn anchor and rows, as wide as its room. */
+function svgLineRun(line) {
+  var r = svgDrawnRect(line, false);
+  var room = svgFitRoom[line.id];
+  var w = Math.max(r.width, room ? room.width * svgUserScale(line) : 0);
+  var h = svgFitAlign[line.id] && svgFitAlign[line.id].h;
+  var left = h === 'middle' ? (r.left + r.right - w) / 2 : h === 'end' ? r.right - w : r.left;
+  return { left: left, right: left + w, top: r.top, bottom: r.bottom };
 }
 
 function growOneRule(rule, index) {
@@ -1252,19 +1337,21 @@ function growSvgHeights() {
     var rest = svgGrowRest[r];
     if (!el || !rest) continue;
     var extras = svgBlockExtras(rest);
-    // A LINE ON A TILE THAT RUNS THE PANEL'S WHOLE HEIGHT is beside the stack, not in it (#3812):
-    // the tile grows with the panel, so the panel has to hold the taller of the two, and what the
-    // tile's word took may not push the lines beside it apart.
-    var beside = [];
-    var total = 0;
+    // Each stack asks for all its lines took, and the panel has to hold the tallest of them: what a
+    // tile's word took may not push the lines beside it apart (svgRestOneRule).
+    var stacks = [];
+    var stackOf = [];
     var tallest = 0;
     for (var e = 0; e < extras.length; e++) {
-      beside.push(svgBoxedApart({ axis: 'x' }, el, rest.texts[e]));
-      if (beside[e]) tallest = Math.max(tallest, extras[e]);
-      else total += extras[e];
+      var stack = null;
+      for (var s = 0; s < stacks.length; s++) if (stacks[s].box === rest.stackBox[e]) stack = stacks[s];
+      if (!stack) stacks.push(stack = { box: rest.stackBox[e], total: 0, running: 0, first: rest.texts[e] });
+      stack.total += extras[e];
+      tallest = Math.max(tallest, stack.total);
+      stackOf.push(stack);
     }
     var most = svgGrowRoom(rule, el, frame, rest.dir, rest);
-    var grant = Math.min(Math.max(total, tallest), most);
+    var grant = Math.min(tallest, most);
     if (!(grant > 0)) continue;
 
     // THE STACK STAYS AGAINST THE EDGE THE PANEL IS ANCHORED TO. A wrapped block grows
@@ -1285,18 +1372,26 @@ function growSvgHeights() {
     // its own extra, so the stack keeps its shape inside a panel that grew less than it needed
     // and the ladder's shrink answers the rest - the alternative moved the first block by the
     // whole grant and stood the ones under it on top of each other.
-    var share = total > 0 ? Math.min(1, grant / total) : 0;
-    var running = 0;
+    var took = [];
     for (var k = 0; k < rest.texts.length; k++) {
       var idx = rest.dir < 0 ? rest.texts.length - 1 - k : k;
       var line = rest.texts[idx];
-      var got = extras[idx] * share;
-      if (beside[idx]) got = grant;               // its tile takes the panel's whole growth
-      var travel = (beside[idx] ? 0 : running) + svgGrowShare(svgFitRoom[line.id], rest.dir) * got;
+      var own = stackOf[idx];
+      var share = own.total > 0 ? Math.min(1, grant / own.total) : 0;
+      took[idx] = extras[idx] * share;
+      var travel = own.running + svgGrowShare(svgFitRoom[line.id], rest.dir) * took[idx];
+      // A TILE GROWS BY THE WHOLE GRANT, so what its own lines left of it moves them all together,
+      // by where the first of them is composed in the tile.
+      if (own.box !== el) travel += svgGrowShare(svgFitRoom[own.first.id], rest.dir) * (grant - own.total * share);
       if (!svgFitPlaced(line) && travel > 0) {
         svgTravel(line, 'y', (rest.dir * travel) / svgUserScale(line), rest.textBase[idx].base);
       }
-      if (!beside[idx]) running += got;
+      own.running += took[idx];
+    }
+    for (var c = 0; c < rest.chips.length; c++) {
+      var way = 0;
+      for (var u = 0; u < rest.chips[c].past.length; u++) way += took[rest.chips[c].past[u]];
+      if (way > 0) svgTravel(rest.chips[c].el, 'y', (rest.dir * way) / svgUserScale(rest.chips[c].el), rest.chips[c].base);
     }
     svgApplyGrowth(rule, el, rest, grant);
   }

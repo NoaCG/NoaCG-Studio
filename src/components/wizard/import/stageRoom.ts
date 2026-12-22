@@ -226,10 +226,10 @@ function turnedLocal(o: Element, toText: DOMMatrix): Rect | null {
 }
 
 /** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame. */
-function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean, span: Span | null): number | null {
+function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean, span: Span | null, pending: Pending[]): number | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
-  const panel = turnedLocal(boxEl, toText);
+  const panel = tilted(el) ? slopePanel(boxEl, toText, span) : turnedLocal(boxEl, toText);
   if (!panel) return null;
   const own = el.getBBox();
   let first: number | null = null;
@@ -245,11 +245,41 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
     const b = turnedLocal(o, toText);
     if (!b || b.width * b.height >= panel.width * panel.height) continue;
     if (!insidePanel(b, panel, loose ? o : null)) continue;
+    const run = runIn(o, toText, pending);
+    if (run) { b.left = Math.min(b.left, run.left); b.right = Math.max(b.right, run.right); }
     if (b.right < (span ? span.left : own.x) + 1 || b.left > (span ? span.right : own.x + own.width) - 1) continue;
     if (b.top < bottom - 1) continue;
     if (bottom < floor) floor = bottom;
   }
   return Math.max(own.height, floor - own.y);
+}
+
+/** `svgRunIn`: the run a bound line's block may fill, in another line's own frame, or null. */
+function runIn(o: Element, toText: DOMMatrix, pending: Pending[]): Span | null {
+  const q = pending.find((p) => p.run && (p.el === o || p.el.contains(o)));
+  const from = q?.el.getScreenCTM?.();
+  if (!q?.run || !from) return null;
+  const r = mapRect(toText.inverse().multiply(from), q.run.left, q.own.y, q.run.right - q.run.left, q.own.height);
+  return { left: r.left, right: r.right };
+}
+
+/** `svgSlopePanel`: a tilted line's box in the line's own frame, its top and bottom read off the
+ *  outline at the ends of the run where the two are not drawn on one slope. */
+function slopePanel(boxEl: SVGGraphicsElement, toText: DOMMatrix, run: Span | null): Rect | null {
+  const box = turnedLocal(boxEl, toText);
+  const from = boxEl.getScreenCTM?.();
+  if (!box || !run || !from) return box;
+  const m = toText.inverse().multiply(from);
+  if (Math.min(Math.abs(m.b), Math.abs(m.a)) <= Math.max(Math.abs(m.a), Math.abs(m.b)) * 0.001) return box;
+  const across = new DOMMatrix([m.b, m.a, m.d, m.c, m.f, m.e]);
+  const shape = outline(boxEl);
+  for (const end of [run.left, run.right]) {
+    const at = onRows(across, shape, end, end);
+    if (!at) continue;
+    box.top = Math.max(box.top, at.left);
+    box.bottom = Math.min(box.bottom, at.right);
+  }
+  return { ...box, height: box.bottom - box.top };
 }
 
 /** `svgTurnedExit`: how far the line runs along its own length from x before it leaves `r`, the
@@ -604,7 +634,7 @@ export function roomsOf(
   for (const { el, boxEl, align, box, scale, panel, own, size, room, run } of pending) {
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
     // A TURNED or TILTED line is measured in its own frame (`svgTurned`, `svgTilted`).
-    const turnedHeight = turned(el) || tilted(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null) : null;
+    const turnedHeight = turned(el) || tilted(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null, pending) : null;
     const ownHeight = turnedHeight != null ? own.height : box.height * scale;
     room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose, spans, bound) - box.top) * scale);
     // Under another line of its stack the block is held: painted downward from where it stands.

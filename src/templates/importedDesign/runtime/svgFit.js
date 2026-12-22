@@ -1241,7 +1241,7 @@ function svgTurnedExit(r, x, top, bottom, m) {
  *  drawn below the line inside the panel. `panel` is the box already in the line's frame - a
  *  panel through svgLocalBox, or what is drawn round a line with none through svgTurnedRect.
  *  Null where a matrix is unavailable, and the caller keeps the screen answer. */
-function svgTurnedRoomHeight(el, panel, nodes, span) {
+function svgTurnedRoomHeight(el, panel, nodes, span, pending) {
   var own = el.getBBox ? el.getBBox() : null;
   if (!panel || !own) return null;
   var first = null;
@@ -1262,13 +1262,49 @@ function svgTurnedRoomHeight(el, panel, nodes, span) {
     var b = svgTurnedLocal(o, el);
     if (!b || b.width * b.height >= area) continue;                    // that IS the panel
     if (!svgInsidePanel(b, panel, svgFitLoose[el.id] ? o : null)) continue;
-    // Under the run its block may fill (#3652), else under the line as drawn.
+    // Under the run its block may fill (#3652), else under the line as drawn - and a bound line
+    // there stands across the run it may fill itself.
+    var run = svgRunIn(o, el, pending);
+    if (run) { b.left = Math.min(b.left, run.left); b.right = Math.max(b.right, run.right); }
     if (b.right < (span ? span.left : own.x) + 1 || b.left > (span ? span.right : own.x + own.width) - 1) continue;
     if (b.top < bottom - 1) continue;
     svgFitUnder[el.id] = true;
     if (bottom < floor) floor = bottom;
   }
   return Math.max(own.height, floor - own.y);
+}
+
+/** The run a bound line's block may fill (svgFillSpans), in another line's own frame, or null for
+ *  anything else. */
+function svgRunIn(o, el, pending) {
+  for (var i = 0; pending && i < pending.length; i++) {
+    var q = pending[i];
+    if (!q.run || (q.el !== o && !q.el.contains(o))) continue;
+    var b = q.el.getBBox();
+    return svgMapRect(el.getScreenCTM().inverse().multiply(q.el.getScreenCTM()), q.run.left, b.y, q.run.right - q.run.left, b.height, null);
+  }
+  return null;
+}
+
+/** A TILTED LINE'S BOX in the line's own frame (#3812). Drawn on one slope, the box is square to
+ *  the line and its mapped corners are exact (svgLocalBox). On two - type set at an angle on a
+ *  straight plate - the corners reach well past the edge that is really under the line, so the
+ *  top and bottom are read off the outline at the two ends of the run the block may fill. */
+function svgSlopePanel(panelEl, el, run) {
+  var box = svgLocalBox(panelEl, el);
+  if (!box || !run) return box;
+  var m = el.getScreenCTM().inverse().multiply(panelEl.getScreenCTM());
+  if (Math.min(Math.abs(m.b), Math.abs(m.a)) <= Math.max(Math.abs(m.a), Math.abs(m.b)) * 0.001) return box;
+  var across = { a: m.b, b: m.a, c: m.d, d: m.c, e: m.f, f: m.e };      // rows read as columns
+  var outline = svgOutline(panelEl);
+  var ends = [run.left, run.right];
+  for (var i = 0; i < 2; i++) {
+    var at = svgOnRows(across, outline, ends[i], ends[i]);
+    if (!at) continue;
+    box.top = Math.max(box.top, at.left);
+    box.bottom = Math.min(box.bottom, at.right);
+  }
+  return box;
 }
 
 /** How far a START-anchored TURNED line may run, in its own units (#3598): svgFitNeighbour, the
@@ -1470,7 +1506,7 @@ function svgFitNeighbour(el, panel, dir) {
 /** HOW TALL ONE BOXED LINE'S BLOCK MAY RUN (measureSvgRoom), once every line's width is known:
  *  `p` is the line, its box and alignment and the room its width was measured into, and `spans`
  *  the run each line's block may fill (svgFillSpans). */
-function svgRoomHeight(p, spans, nodes) {
+function svgRoomHeight(p, spans, nodes, pending) {
   var el = p.el;
   var box = p.box;
   var scale = p.scale;
@@ -1486,7 +1522,8 @@ function svgRoomHeight(p, spans, nodes) {
   // length, and the room below it runs along the panel instead of across it. So is a TILTED one
   // (svgTilted, #3812): its plate's screen rectangle is taller than the plate, and a line on a
   // 34-unit strip turned five degrees read 69 units of room and wrapped over the row above.
-  var turnedHeight = svgTurned(el) || svgTilted(el) ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.run) : null;
+  var turnedHeight = svgTurned(el) ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.run, pending)
+    : svgTilted(el) ? svgTurnedRoomHeight(el, svgSlopePanel(panelEl, el, p.run), nodes, p.run, pending) : null;
   var ownHeight = turnedHeight != null ? el.getBBox().height : box.height * scale;
   room.height = turnedHeight != null ? turnedHeight : Math.max(
     ownHeight,
@@ -2046,10 +2083,10 @@ function measureSvgRoom() {
     var pe = pending[q];
     if (pe.drawnRoom) {
       // A TURNED line wraps across what is drawn round it, in its own frame (svgTurned).
-      var turnedDrawn = svgTurned(pe.el) ? svgTurnedRoomHeight(pe.el, svgTurnedRect(pe.drawnRoom, pe.el), nodes, pe.local) : null;
+      var turnedDrawn = svgTurned(pe.el) ? svgTurnedRoomHeight(pe.el, svgTurnedRect(pe.drawnRoom, pe.el), nodes, pe.local, pending) : null;
       pe.room.height = turnedDrawn != null ? turnedDrawn : Math.max(pe.box.height * pe.scale, (svgFitCeiling(pe.el, pe.drawnRoom, svgPanelTopPad(pe.drawnRoom, nodes), spans, nodes) - pe.box.top) * pe.scale);
       pe.room.top = pe.el.getBBox ? pe.el.getBBox().y : 0;
-    } else svgRoomHeight(pe, spans, nodes);
+    } else svgRoomHeight(pe, spans, nodes, pending);
   }
   // Put each value back in the shape it was in - the drawn LINES where the value is the drawn
   // one, so a block skipped by the ladder is not left flattened (measureSvgBudgets says why).

@@ -363,12 +363,13 @@ export function proposeBannerGrowth(stage: HTMLElement, svg: SvgImportResult, on
   const frame = root.getBoundingClientRect();
   if (!(frame.width > 0)) return null;
   const el = (id: string) => markerEl(stage, id);
+  const own = panelOfEachLine(stage, svg, onTextIds);
   const lines = onTextIds.flatMap((id) => {
     const node = el(id);
     if (!node) return [];
     const r = node.getBoundingClientRect();
     if (!(r.width > 0) || !(r.height > 0)) return [];
-    return [{ r, anchor: getComputedStyle(node).textAnchor || 'start', figure: isSvgFigure(node.textContent ?? '') }];
+    return [{ r, own: el(own[id] ?? '')?.getBoundingClientRect(), anchor: getComputedStyle(node).textAnchor || 'start', figure: isSvgFigure(node.textContent ?? '') }];
   });
   // A SCORELINE: two or more lines sharing one row inside a plate, a figure among them - HAUKAT
   // 0 0 SUDET. Asked of the plates a CENTRED candidate touches (below), never of the whole
@@ -408,7 +409,8 @@ export function proposeBannerGrowth(stage: HTMLElement, svg: SvgImportResult, on
           return overlap > Math.min(a.r.height, b.r.height) * 0.5;
         }),
     );
-    if (stacked.length === 0) continue;
+    // A word on a chip of its own is company to the others, but no reason for the banner to grow.
+    if (!stacked.some((l) => drivesGrowth(l.r, sr, l.own))) continue;
     // A centred or right-set name widens its banner from the middle or leftwards (`svgGrowDir`,
     // runtime/svgGrowth.js), so the anchor alone no longer argues against growing. What does is
     // the bar's own company: a centred line on a strip drawn against a SCORELINE is a
@@ -471,10 +473,12 @@ export function panelsHoldingText(
   placed: { x: number; y: number; fontSize: number }[],
 ): string[] {
   const root = stage.querySelector('svg')?.getBoundingClientRect();
-  const boxes = markerIds
-    .map((id) => markerEl(stage, id)?.getBoundingClientRect())
-    .filter((r): r is DOMRect => !!r && r.width > 0 && r.height > 0)
-    .map((r) => ({ top: r.top, bottom: r.bottom, left: r.left }));
+  const own = panelOfEachLine(stage, svg, markerIds);
+  const boxes = markerIds.flatMap((id): { top: number; bottom: number; left: number; own?: DOMRect }[] => {
+    const r = markerEl(stage, id)?.getBoundingClientRect();
+    if (!r || !(r.width > 0) || !(r.height > 0)) return [];
+    return [{ top: r.top, bottom: r.bottom, left: r.left, own: markerEl(stage, own[id] ?? '')?.getBoundingClientRect() }];
+  });
   // A drawn field is held in DESIGN px and the stage renders at whatever width it was given, so
   // the one number that converts them is the rendered root's own scale.
   if (root && root.width > 0) {
@@ -492,7 +496,7 @@ export function panelsHoldingText(
     .filter((s) => {
       const box = markerEl(stage, s.id)?.getBoundingClientRect();
       if (!box || !(box.width > 0) || !(box.height > 0)) return false;
-      return boxes.some((r) => lineSitsIn(r, box));
+      return boxes.some((r) => drivesGrowth(r, box, r.own));
     })
     .map((s) => s.id);
 }
@@ -509,6 +513,17 @@ function lineSitsIn(line: { top: number; bottom: number; left: number }, box: { 
   const cover = Math.min(line.bottom, box.bottom) - Math.max(line.top, box.top);
   const tol = Math.max(1, h / 2);
   return cover >= h / 2 && line.left >= box.left - tol && line.left < box.right;
+}
+
+/** Does this line make that shape grow? It sits in it, and not on a smaller box of its own that
+ *  reaches neither pair of the shape's edges: the runtime leaves such a chip as drawn whichever
+ *  way the shape grows (`svgBoxedApart`, runtime/svgGrowth.js), so its word asks for nothing. */
+function drivesGrowth(line: { top: number; bottom: number; left: number }, box: DOMRect, own: DOMRect | undefined): boolean {
+  if (!lineSitsIn(line, box)) return false;
+  if (!own) return true;
+  const tolX = Math.max(2, box.width * 0.02);
+  const tolY = Math.max(2, box.height * 0.02);
+  return (own.left <= box.left + tolX && own.right >= box.right - tolX) || (own.top <= box.top + tolY && own.bottom >= box.bottom - tolY);
 }
 
 /** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's

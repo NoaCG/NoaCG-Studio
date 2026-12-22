@@ -131,6 +131,14 @@ const SAMPLES = [
   'docs/tutorials/template-library/SVG/qr-card.svg',
   'docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg',
 ].map((path) => ({ name: path, markup: readFileSync(root(path), 'utf8') }));
+/** The same faults in the shapes no sample is drawn in, one drawing each. */
+const board = (name, body) => ({ name, markup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="Inter">${body}</svg>` });
+SAMPLES.push(
+  board('a chip over the headline that wraps under it', '<rect x="120" y="760" width="1300" height="220" fill="#123"/><rect x="150" y="780" width="160" height="44" fill="#c22"/><text x="165" y="812" font-size="28" fill="#fff">LIVE</text><text x="150" y="890" font-size="56" fill="#fff">Mayor resigns</text><text x="150" y="950" font-size="32" fill="#ccc">City hall</text>'),
+  board('two lines on one inner plate beside a tile', '<rect x="120" y="760" width="1300" height="200" fill="#123"/><rect x="120" y="760" width="200" height="200" fill="#c22"/><rect x="330" y="760" width="1000" height="200" fill="#345"/><text x="360" y="850" font-size="60" fill="#fff">Anna Virtanen</text><text x="360" y="920" font-size="34" fill="#ccc">Mayor</text>'),
+  board('a tilted bar that widens over a strip below it', '<g transform="rotate(-4 700 500)"><rect x="200" y="400" width="600" height="110" fill="#123"/><text x="230" y="470" font-size="48" fill="#fff">Name</text><rect x="900" y="530" width="400" height="60" fill="#c22"/><text x="920" y="572" font-size="34" fill="#fff">Tag</text></g>'),
+  board('a tilted label over a line filling towards it', '<g transform="rotate(-5 700 500)"><rect x="300" y="400" width="900" height="240" fill="#123"/><text x="330" y="470" font-size="44" fill="#fff">Name</text><text x="1170" y="590" font-size="44" text-anchor="end" fill="#fff">Role</text></g>'),
+);
 const SAMPLE_RULES = ['room', 'overlap'];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
