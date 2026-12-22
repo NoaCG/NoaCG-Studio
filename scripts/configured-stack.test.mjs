@@ -1,10 +1,14 @@
+// guards: scripts/configured-stack.mjs, scripts/local-stack.mjs
 // The configured stack's allocation and isolation rules (cf04): pure parts, no Docker.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { holding, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, realtimeImageProblem, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
+import { splitStatements } from './db-push.mjs';
+import { copyForLocalStack } from './local-stack.mjs';
 
 test('slot 0 is the CLI default block and every slot block is disjoint', () => {
   const p = slotPorts(0);
@@ -106,6 +110,34 @@ test('a claim released while the slots are listed is skipped, not fatal to anoth
     mkdirSync(join(root, '.draft-1-2')); // a claim being written aside is not a claim
     assert.deepEqual(readClaims(root), [{ owner: 'a', slot: 0 }]);
     assert.deepEqual(readClaims(join(root, 'none')), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a local stack applies the repository\'s migrations, with only a last statement_timeout added to the large ones that end short', () => {
+  const source = new URL('../supabase/migrations/', import.meta.url);
+  const root = mkdtempSync(join(tmpdir(), 'stack-copy-'));
+  const target = join(root, 'supabase');
+  try {
+    copyForLocalStack(fileURLToPath(new URL('../supabase', import.meta.url)), target);
+    const names = readdirSync(source);
+    assert.deepEqual(readdirSync(join(target, 'migrations')), names);
+    const changed = [];
+    for (const name of names) {
+      const [before, after] = [new URL(name, source), join(target, 'migrations', name)].map((p) => readFileSync(p, 'utf8'));
+      if (after === before) continue;
+      changed.push(name.slice(0, 4));
+      const [was, is] = [before, after].map((t) => splitStatements(t).map((s) => s.code));
+      assert.deepEqual(is.slice(0, -1), was, name);
+      assert.match(after.slice(before.length), /^\nset statement_timeout = '1000ms';\n$/, name);
+    }
+    // A fresh local stack stopped at 0139 on Docker Desktop for Windows without this.
+    for (const version of ['0139', '0140', '0142', '0143']) assert.ok(changed.includes(version), version);
+    // A small file ends short on purpose, and one that ends with room needs nothing.
+    for (const version of ['0141', '0155', '0163', '0164', '0165']) assert.ok(!changed.includes(version), version);
+    assert.ok(existsSync(join(target, 'config.toml')));
+    assert.ok(!existsSync(join(target, '.temp')), 'the CLI\'s own state stays with its checkout');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

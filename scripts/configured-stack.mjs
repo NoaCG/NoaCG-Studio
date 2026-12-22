@@ -32,10 +32,11 @@
 //     and each port binds. An ownerless TIME_WAIT socket left on the block is counted, not ignored:
 //     it can block Docker's bind for 60 s, so allocation skips a block that has one. Only then are the reservation and the claim given back.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyForLocalStack } from './local-stack.mjs';
 
 export const CLAIMS_ROOT = '/tmp/noacg-configured-stacks';
 export const BASE_PORT = 54320; // the CLI's default block: shadow 54320 ... pooler 54329, every port set in it
@@ -309,7 +310,7 @@ async function up(args) {
   const source = resolve(args.source ?? 'supabase');
   const state = allocate(owner);
   const { slot, projectId, ports: p, workdir } = state;
-  cpSync(source, join(workdir, 'supabase'), { recursive: true });
+  copyForLocalStack(source, join(workdir, 'supabase'));
   writeFileSync(join(workdir, 'supabase', 'config.toml'), slotConfig(readFileSync(join(source, 'config.toml'), 'utf8'), slot));
   pinImages(join(workdir, 'supabase'));
   // Before the start, so a later step (and `down`) reaches this stack even if the start fails.
