@@ -1120,13 +1120,17 @@ span.pd-mv-name { cursor: default; }
 .pd-mv-out button { flex: none; min-width: 44px; height: 24px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 .pd-mv-out button:disabled { opacity: 0.35; }
 .pd-mv-card--selected { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
-/* Under the picture: what is on, shared, the link's state and its Copy link, which sits here so it
-   never covers the name (#3379). It may wrap: nothing under it is a picture. */
+/* Under the picture: what is on, shared and the link's state, then what the picture does not show and
+   Copy link, which sits here so it never covers the name (#3379). On a card with Outs each is one line
+   of a fixed height, so no words move another card's Out. */
 .pd-mv-operate { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-dim); }
 .pd-mv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; white-space: nowrap; }
 .pd-mv-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pd-mv-state[data-tone='bad'] { color: #f87171; }
 .pd-mv-state[data-tone='warn'] { color: var(--amber); }
+.pd-mv-outs + .pd-mv-foot { flex-wrap: nowrap; height: 15px; }
+.pd-mv-line { display: flex; align-items: center; gap: 8px; height: 18px; min-width: 0; }
+.pd-mv-line .pd-mv-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-mv-words { margin: 0; color: var(--amber); overflow-wrap: anywhere; }
 .pd-no-scene { grid-column: 1 / -1; margin: 0; }
 .prod-monitor-note { position: absolute; left: 12px; top: 12px; margin: 0; }

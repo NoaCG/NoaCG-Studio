@@ -423,11 +423,15 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   await expect(operate.getByTestId('operate-connection')).toHaveCount(0, { timeout: 30_000 });
 
   // Out under Desk's picture: Desk goes off on both pages, Game stays on both.
+  // Desk is then not ready, and saying so makes its card no taller, so no Out below it moves.
+  const tall = (await card(desk).boundingBox())!.height;
   await card(desk).getByTestId('mv-out').click();
   await expect(card(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
   await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
   await expect(card(desk).getByTestId('mv-row')).toHaveAttribute('data-state', 'idle');
   await expect(op(game).getByTestId('mv-on')).toHaveText('1 of 1 on');
+  await expect(card(desk).getByTestId('mv-words')).toContainText('Not ready');
+  expect((await card(desk).boundingBox())!.height).toBe(tall);
 
   // Desk's cues beside the pictures: a click previews one, and Take puts it on for both.
   await card(desk).getByTestId('mv-select').click();
