@@ -314,10 +314,18 @@ In the production's Playout panel the OBS row reads that source every three seco
   **Not answering**.
 
 Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
-scenes in OBS. Adding exported graphics from OBS to the rundown (**From OBS…**) is not built yet
-([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)). Until then an exported HTML
-overlay inside OBS is driven by its launcher's page, a dock, or Bitfocus Companion with the
-`noacg` payload below (§3a).
+scenes in OBS.
+
+An exported HTML overlay that already sits in that scene can be cued in the rundown (**From OBS…** in
+its **+ Add** menu). While the rundown has such a cue, the page reads its scene every three seconds,
+and twice a second while one is up, and **ON AIR** follows OBS. A cue leaves ON AIR when its source
+is hidden, removed or switched to another page, or when its scene is gone or OBS closes, and is ON AIR again when OBS shows
+the same graphic again with no Take or Out in between. After OBS restarts, the graphic shows the text
+saved in it until the cue is taken again. **All out** also stops a cue that is hidden in OBS.
+A cue up in a scene that is not on program says **Scene not on program** instead of ON AIR, and Out
+still takes it off. A scene nested inside the program scene counts as not on program.
+Without the page, the overlay can be driven by its launcher's page, a dock, or Bitfocus Companion
+with the `noacg` payload below (§3a).
 
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 
@@ -1287,8 +1295,7 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   <slug>`: the Bridge follows the durable command log with the output-slug capability and
   executes `{ t: 'playout' }` rows only after its start cursor, so a phone can roll a clip and a
   recovery never re-rolls one. The vMix and OBS adapters are in (§2 and §3a); OBS still needs
-  **From OBS…** in the item picker ([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)),
-  a round against a real OBS and a release.
+  a round against a real OBS.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved against a fake server by `e2e/bridge-ograf.spec.ts`. Still to come: a playout target of
   kind OGraf in Settings, a cue's "Plays on" pick of renderer and render target built from the

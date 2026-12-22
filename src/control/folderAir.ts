@@ -26,6 +26,8 @@ export interface FolderAir {
   onAir: readonly string[];
   /** Of those, the graphics up on this page only, before the first publish (D12); absent when none. */
   upHere?: number;
+  /** Of those, the cues up in an OBS scene that is not on program; absent when none. */
+  offProgram?: readonly string[];
   /** `partial`: All together with only part of it up. A One-by-one or Play-through folder with any of
    *  it up is `on`. */
   lit: 'off' | 'on' | 'partial';
@@ -93,7 +95,8 @@ export function folderAir(input: FolderAirInput): Readonly<Record<string, Folder
     const ids = new Set(members.map((c) => c.id));
     const stopped = mode === 'through' && input.ownership.unidentified.some((u) => u.sequenceStopped && !!u.cueId && ids.has(u.cueId));
     const upHere = input.graphicsAir === false ? onAir.filter(isGraphicCue).length : 0;
-    out[folder.id] = { mode, total: members.length, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
+    const offProgram = onAir.filter((c) => isServerCue(c) && input.ownership.onAir[c.sourceId]?.offProgram).map((c) => c.id);
+    out[folder.id] = { mode, total: members.length, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
   }
   return out;
 }
@@ -114,14 +117,19 @@ export function folderAirWords(air: FolderAir | undefined, missed: number): { ta
   // D12). A folder with only such graphics up reads UP, as their rows do. Once anything in it airs
   // (a server cue does either way) it keeps its usual short ON AIR words, which leave the folder's
   // name the room it had, and the tooltip says how many are only up here.
+  // Cues up in an OBS scene that is not on program read the same way: said in the tag when nothing of
+  // the folder airs, in the tooltip when something does.
+  const off = air.offProgram?.length ?? 0;
   const local = Math.min(air.upHere ?? 0, up);
   const here = `${cues(local)} up on this page only: the production is not published.`;
   if (local === up) {
     const tag = air.mode === 'together' && up < air.total ? `${up} OF ${air.total} UP` : air.mode === 'manual' ? `${up} UP` : 'UP';
     return { tag, tone: 'up', title: here };
   }
-  const words = onAirWords(air, up);
-  return local ? { ...words, title: `${words.title} ${here}` } : words;
+  const offHere = `${cues(off)} up in an OBS scene that is not on program.`;
+  if (off && local + off === up) return { tag: 'Scene not on program', tone: 'up', title: local ? `${offHere} ${here}` : offHere };
+  const words = onAirWords(air, up - off);
+  return { ...words, title: [words.title, ...(local ? [here] : []), ...(off ? [offHere] : [])].join(' ') };
 }
 
 /** A folder's words while something of it is on air: `up` of its cues are. */
@@ -146,9 +154,9 @@ export interface FolderChild {
   label: string;
   /** Where it plays: `2-10` on the server, `L20` for a graphic. */
   address: string;
-  /** On air now, up on this page only (a graphic before the first publish), missed by the
-   *  folder's last Take (with why), or neither. */
-  outcome: 'air' | 'up' | 'miss' | 'off';
+  /** On air now, up on this page only (a graphic before the first publish), up in an OBS scene that
+   *  is not on program, missed by the folder's last Take (with why), or neither. */
+  outcome: 'air' | 'up' | 'offProgram' | 'miss' | 'off';
   why?: string;
   /** All together: the other cues of this folder on the same address. */
   sharesWith?: string[];
@@ -168,6 +176,7 @@ export function folderChildren(
     mode: ShowFolder['mode'];
     address: (cue: ShowCue) => string;
     onAir: readonly string[];
+    offProgram?: readonly string[];
     misses: Readonly<Record<string, string>>;
     /** The production is published, so a graphic that is up airs. False, it is up on this page
      *  only, as its rundown row says (D12). */
@@ -183,7 +192,7 @@ export function folderChildren(
       id: cue.id,
       label: cue.label,
       address: at[i],
-      outcome: live ? (!input.graphicsAir && isGraphicCue(cue) ? 'up' : 'air') : why ? 'miss' : 'off',
+      outcome: live ? (!input.graphicsAir && isGraphicCue(cue) ? 'up' : input.offProgram?.includes(cue.id) ? 'offProgram' : 'air') : why ? 'miss' : 'off',
       ...(why ? { why } : {}),
       ...(shares.length ? { sharesWith: shares } : {}),
     };

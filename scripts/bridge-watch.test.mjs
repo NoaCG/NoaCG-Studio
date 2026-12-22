@@ -220,6 +220,11 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
       else grant();
       return lead;
     },
+    bridgePaired: () => true,
+    readObsCues: async (_settings, scene) => {
+      calls.push('obs ' + scene);
+      return browser.obs?.(scene) ?? { result: OK };
+    },
     every: (ms, run) => {
       const e = { ms, run, live: true };
       everys.push(e);
@@ -573,6 +578,35 @@ test('the visibility listener and wake read the server state at once', async () 
   t.watch.wake();
   await settle();
   assert.deepEqual(t.take(), ['state 2']);
+});
+
+test('OBS cues are read back whichever server is on, with no status needed, and stop with the watch (#3194)', async () => {
+  const shown = { value: true };
+  const browser = newBrowser();
+  browser.obs = (scene) => ({ result: OK, reply: { scene, session: 'b1', slots: [{ source: 'Lower', shown: shown.value, producer: 'html', page: 'lower.html', generation: 1, ...(shown.value ? { instance: 'b1.1', cueId: 'c1' } : {}) }] } });
+  const t = rig({ browser, items: [{ id: 'o1', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' } }] });
+  t.update({ target: null, casparOn: false, serverFiles: null });
+  await settle();
+  assert.deepEqual(t.take().filter((c) => c.startsWith('obs') || c.startsWith('state')), ['obs Game']);
+  assert.equal(t.serverPlayout.ownership.get().onAir.o1?.cueId, 'c1');
+
+  shown.value = false;
+  t.watch.wake();
+  await settle();
+  assert.deepEqual(t.serverPlayout.ownership.get().onAir, {});
+
+  // Remembered across a restart of the poll: shown again by hand, it is up again.
+  shown.value = true;
+  browser.obs = (scene) => ({ result: OK, reply: { scene, session: 'b1', slots: [{ source: 'Lower', shown: true, producer: 'html', page: 'lower.html', generation: 1 }] } });
+  t.update({ settingsRev: 1 });
+  await settle();
+  assert.equal(t.serverPlayout.ownership.get().onAir.o1?.cueId, 'c1');
+
+  t.watch.stop();
+  t.take();
+  t.watch.wake();
+  await settle();
+  assert.deepEqual(t.take(), []);
 });
 
 test('stop leaves no subscription, interval, listener or state poll live', async () => {

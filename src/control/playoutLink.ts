@@ -27,6 +27,7 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import type { ObsSceneAnswer } from './obsTally';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowFolder } from '../model/shows';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
@@ -73,6 +74,7 @@ import {
   type ObsSetupState,
   type ObsSlot,
   type ObsSlotState,
+  type ObsStateReply,
 } from './playoutProtocol';
 
 import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
@@ -1914,7 +1916,7 @@ function validObsSlot(row: ObsSlotState): boolean {
 }
 
 /** An OBS reply, checked field by field: only a whole, expected reply says Connected or On air. */
-function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState } {
+function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState; missing?: true } {
   if (!('http' in call)) {
     const { result } = readReply(settings, call, 'NoaCG Bridge');
     if (route !== '/act') return { result };
@@ -1926,7 +1928,9 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
     (body.error.hop === 'agent' || body.error.hop === 'target') && nonblank(body.error.detail) &&
     (body.error.setup === undefined || OBS_SETUP_STATES.includes(body.error.setup as ObsSetupState))) {
     const reply = readReply(settings, call);
-    return body.error.setup ? { ...reply, setup: body.error.setup as ObsSetupState } : reply;
+    if (body.error.setup) return { ...reply, setup: body.error.setup as ObsSetupState };
+    // The scene (or, for a verb, the source) is not in OBS.
+    return body.error.hop === 'target' && body.error.code === 'not-found' ? { ...reply, missing: true } : reply;
   }
   if (bodyKind === 'object' && body.v === PLAYOUT_V && http === 200 && body.ok === true && body.error === undefined &&
     hasOnlyPayloadFields(body, obsReplyFields[route])) {
@@ -1993,13 +1997,25 @@ export function obsSourceName(settings: PlayoutSettings, outputSlug: string): st
   return settings.obs?.source ?? `NoaCG ${outputSlug}`.slice(0, OBS_NAME_MAX);
 }
 
+/** One OBS scene as the Bridge reads it (`/state`), or why it could not be read. */
+async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean }> {
+  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
+  const { result, body, setup, missing } = readObsReply(settings, call, '/state');
+  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running' };
+}
+
 /** What the configured scene holds, and where `source` is in it. */
 export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<{ result: PlayoutResult; reading?: ObsSceneReading }> {
-  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
-  const { result, body } = readObsReply(settings, call, '/state');
-  if (result.state !== 'ok' || !body) return { result };
-  const slots = body.slots as unknown as ObsSlotState[];
-  return { result, reading: { onProgram: body.onProgram === true, slot: slots.find(row => row.source === source) } };
+  const { result, reply } = await readObsState(settings, scene);
+  return { result, ...(reply ? { reading: { onProgram: reply.onProgram, slot: reply.slots.find(row => row.source === source) } } : {}) };
+}
+
+/** One scene for the rundown's OBS cues (./obsTally.ts): its reading, or that OBS is closed or
+ *  has no such scene. Any other failure says nothing about what OBS shows. */
+export async function readObsCues(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }> {
+  const { result, reply, gone } = await readObsState(settings, scene);
+  if (reply) return reply.scene === scene ? { result, reply } : { result };
+  return { result, ...(gone ? { reply: { scene, gone: true as const } } : {}) };
 }
 
 /** Put on air (a take of the output URL) or Take off (an out), once. */
@@ -2040,14 +2056,15 @@ export async function listObsGraphics(settings: PlayoutSettings): Promise<{ resu
   const scene = settings.obs?.scene;
   if (!bridgePaired(settings) || !scene) return { result: { state: 'config', detail: 'Set up OBS in Settings > Playout first.' } };
   // Neither read needs the other: both go at once.
-  const [call, { result, reading }] = await Promise.all([
+  const [call, { result, reply }] = await Promise.all([
     callBridge(settings.agentUrl, '/list', { target: obsTarget, kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken, 'obs'),
-    readObsSceneSources(settings, scene),
+    readObsState(settings, scene),
   ]);
   const listed = readObsList(settings, call);
   if (!listed.items) return { result: listed.result };
-  if (!reading) return { result };
-  return { result, graphics: listed.items.filter(item => reading.has(item.source)).map(item => ({ ...item, scene })) };
+  if (!reply) return { result };
+  const sources = new Set(reply.slots.map(row => row.source));
+  return { result, graphics: listed.items.filter(item => sources.has(item.source)).map(item => ({ ...item, scene })) };
 }
 
 /** A `/list` reply for OBS, checked item by item. Kept apart from `readObsReply`, which Put on air
@@ -2063,14 +2080,6 @@ function readObsList(settings: PlayoutSettings, call: Call): { result: PlayoutRe
     return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS list. Try again.' } };
   }
   return { result: readReply(settings, call).result, items: (items as ListItem[]).map(row => ({ graphic: row.name, source: row.label! })) };
-}
-
-/** The sources of one OBS scene, through the same `/state` reading the Playout panel uses. */
-async function readObsSceneSources(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reading?: Set<string> }> {
-  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
-  const { result, body } = readObsReply(settings, call, '/state');
-  if (result.state !== 'ok' || !body) return { result };
-  return { result, reading: new Set((body.slots as unknown as ObsSlotState[]).map(row => row.source)) };
 }
 
 /** One verb of an OBS cue (take, update, next, out) on its slot, sent once when `canSend` still
