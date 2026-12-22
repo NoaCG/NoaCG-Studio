@@ -39,7 +39,7 @@
 //     here. Read by the bookmark, either would be pushed over by the next edit here. Only a record
 //     the map does not name (a first pass, or a meta saved without it) falls back to the bookmark.
 //     Another tab's pass may write the meta after this one, map, debts and all (#2926): an older map
-//     only makes a later edit a false conflict, never an overwrite, and a debt it drops is one that
+//     at worst makes a later edit a false conflict, never an overwrite, and a debt it drops is one that
 //     pass reads for itself, an edit as carried or newer than its bookmark, a save elsewhere as
 //     differing from its map (scripts/sync-two-tabs.test.mjs). The map holds what the cloud's LISTING
 //     showed, so a save a cached listing has not shown yet (supabaseProvider.ts) is seen when it is.
@@ -50,6 +50,14 @@
 // written, the record is carried as a push that failed, and the next pass, which reads the save,
 // resolves the two by the rules above. The result counts such pushes (`stale`), and the controller
 // runs that pass at once rather than at the next edit.
+// THIS BROWSER'S OWN PUSH IS NEVER A SAVE MADE ELSEWHERE (#3374). Tabs share the library and the meta,
+// but a pass writes the meta only at its end, so a pass that overlaps another tab's meets versions
+// in the cloud that its meta does not name. Read as a save made elsewhere, one cost a false conflict:
+// the production just published was copied, and the version before publishing came back over it, for
+// every open page. So a tab notes each version it is about to push (`noteSent`) before it goes, and
+// a pass reads the notes after it lists the cloud: a listed version found there came from this
+// library, which has held it, so the newer of the two is simply the later edit. A tab whose view of
+// the library is behind that version leaves the record alone, and pushes nothing older over it.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -87,6 +95,10 @@ export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'vide
 /** Per account (model/accountScope.ts): each library carries its own bookmark and debts, so one
  *  account's history never shapes another's merges and survives the other signing in. */
 const SYNC_META_KEY = 'spx-gfx-sync';
+/** The versions this browser's tabs pushed lately, per account as the meta is (header). */
+const SENT_KEY = 'spx-gfx-sync-sent';
+/** Long past any overlap of two passes, and short enough that the notes stay few. */
+const SENT_KEEP_MS = 24 * 3_600_000;
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
 /** How long a delete travels. After every pass both sides drop tombstones older than this
@@ -123,6 +135,8 @@ export interface SyncPending {
   local?: Map<string, string[]>;
   /** Record key -> the cloud `updatedAt` the last pass left: the cloud changed if it holds another. */
   cloud?: Map<string, string>;
+  /** Record key -> the versions this browser's tabs pushed lately (header). */
+  sent?: Map<string, string[]>;
 }
 
 /** One record the pass could not apply. Surfaced in SyncStatus; retried next pass. */
@@ -246,6 +260,11 @@ export function reconcile(
           : r.updatedAt > since) || owedPull;
     // An owed "(conflicted copy)" forces the conflict branch again until the copy materializes.
     const owedCopy = pending?.conflict?.has(key) === true;
+    // Another tab of this browser pushed the version the cloud holds since the meta was read (header).
+    if (remoteChanged && !owedPull && !owedCopy && !MERGED_ON_PULL.includes(l.kind) && pending?.sent?.get(key)?.includes(r.updatedAt)) {
+      if (l.updatedAt > r.updatedAt) plan.toRemote.push(l);
+      continue;
+    }
     // Nothing happened here since the pull that failed, so the cloud's version is simply still
     // owed, even when it is the older one: it won a conflict, and the copy of this one exists.
     if (owedPull && !localChanged && !owedCopy) {
@@ -341,6 +360,8 @@ export async function runSync(
     pull: new Set(meta.pendingPull),
     local: new Map(Object.entries(meta.pendingLocal)),
     cloud: new Map(Object.entries(meta.cloud)),
+    // Read after the listing: a version it shows was noted before it was pushed.
+    sent: sentVersions(),
   }, tombstoneCutoff());
   onPlan?.(plan);
   // Before anything is applied: a summary is never written, and a fetch that fails must fail
@@ -363,6 +384,11 @@ export async function runSync(
   // behind, the next edit of a pushed record reads as a concurrent edit and loses to its own past.
   let silent: unknown = null;
   const askCloud = <T>(ask: () => Promise<T>): Promise<T> => (silent === null ? ask() : Promise.reject(silent));
+  const send = (r: StoredRecord, over?: string): Promise<void> =>
+    askCloud(() => {
+      noteSent(recordKey(r), r.updatedAt);
+      return remote.put(r, over);
+    });
   const fail = (op: SyncFailure['op'], r: StoredRecord, e: unknown): void => {
     if (remote.stoppedAnswering?.(e)) silent = e;
     if (op === 'pull') pendingPull.add(recordKey(r));
@@ -514,7 +540,7 @@ export async function runSync(
     // Push the copy best-effort; if it fails, next pass sees a local-only record and pushes it.
     try {
       sameWorkspace();
-      await askCloud(() => remote.put(copy));
+      await send(copy);
       leftInCloud.set(recordKey(copy), copy.updatedAt);
     } catch (e) {
       fail('push', copy, e);
@@ -584,7 +610,13 @@ export async function runSync(
           l = settled;
         }
       }
-      await askCloud(() => remote.put(l, leftInCloud.get(recordKey(l))));
+      // Another tab pushed a later version meanwhile (header): this one would replace it.
+      const later = sentVersions().get(recordKey(l))?.filter((version) => version > l.updatedAt) ?? [];
+      if (later.length > 0) {
+        pendingLocal[recordKey(l)] = [leftInCloud.get(recordKey(l)) ?? '', ...later];
+        continue;
+      }
+      await send(l, leftInCloud.get(recordKey(l)));
       leftInCloud.set(recordKey(l), l.updatedAt);
       landed(l);
       pushed += 1;
@@ -616,10 +648,13 @@ export async function runSync(
   // is then newer than the bookmark, and the next pass sees it as changed.
   const bookmark = new Date().toISOString();
   const after = (await Promise.all(SYNC_KINDS.map((k) => local.list(k)))).flat();
+  // Another tab may have pushed that edit already, so the cloud may hold either version.
+  const sent = sentVersions();
   for (const r of after) {
     const key = recordKey(r);
     const left = leftHere.get(key);
-    if (left !== undefined && left !== r.updatedAt) pendingLocal[key] ??= [leftInCloud.get(key) ?? ''];
+    if (left === undefined || left === r.updatedAt) continue;
+    pendingLocal[key] ??= [leftInCloud.get(key) ?? '', ...(sent.get(key)?.includes(r.updatedAt) ? [r.updatedAt] : [])];
   }
   sameWorkspace();
   // The merge bases this pass found are kept, and the meta names the version of each body kept.
@@ -775,6 +810,34 @@ function saveSyncMeta(meta: SyncMeta): void {
     } catch {
       // As above.
     }
+  }
+}
+
+/** Record key -> version -> when a tab of this browser pushed it, the last `SENT_KEEP_MS` only. */
+function loadSent(): Record<string, Record<string, number>> {
+  try {
+    const kept = JSON.parse(localStorage.getItem(accountKey(SENT_KEY)) ?? '{}') as Record<string, Record<string, number>>;
+    const oldest = Date.now() - SENT_KEEP_MS;
+    return Object.fromEntries(
+      Object.entries(kept)
+        .map(([key, versions]) => [key, Object.fromEntries(Object.entries(versions).filter(([, at]) => at > oldest))] as const)
+        .filter(([, versions]) => Object.keys(versions).length > 0),
+    );
+  } catch {
+    return {};
+  }
+}
+
+const sentVersions = (): Map<string, string[]> =>
+  new Map(Object.entries(loadSent()).map(([key, versions]) => [key, Object.keys(versions)]));
+
+function noteSent(key: string, version: string): void {
+  const sent = loadSent();
+  sent[key] = { ...sent[key], [version]: Date.now() };
+  try {
+    localStorage.setItem(accountKey(SENT_KEY), JSON.stringify(sent));
+  } catch {
+    // Non-fatal: another tab's overlapping pass may make a false conflict of this push.
   }
 }
 

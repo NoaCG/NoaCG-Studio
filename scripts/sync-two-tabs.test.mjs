@@ -6,7 +6,8 @@
 // bookmark, so an edit it did not push is carried by its own pendingLocal or is newer than its
 // bookmark, and a cloud save it did not pull differs from the cloud version it names. These
 // tests hold one tab's pass at each point where the other tab's whole pass can run, record a
-// debt there, and check that both edits survive what comes after.
+// debt there, and check that both edits survive what comes after. The last tests hold no debt: a
+// version one tab pushed is no save made elsewhere to the other (#3374), so it makes no copy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -178,3 +179,70 @@ for (const hold of HOLDS) {
     assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
   });
 }
+
+const copies = (rows) => names(rows).filter((n) => n.includes('(conflicted copy)'));
+
+test('an edit after tab A pushed the last one is pushed by tab B, not copied (#3374)', async () => {
+  // Tab B has read the meta, which still names the version before both edits.
+  const { library, cloud, syncA, endB } = await twoTabs('after it lists the library');
+  library.set('shared', graphic('shared', 'Before publishing', await now()));
+  await syncA();
+  library.set('shared', graphic('shared', 'Published', await now()));
+  await endB();
+  await syncA();
+  assert.deepEqual(copies(library), []);
+  assert.equal(library.get('shared').body.name, 'Published');
+  assert.equal(cloud.get('shared').body.name, 'Published');
+});
+
+test('an edit made before tab B listed the library beats the older version tab A pushed (#3374)', async () => {
+  const storage = new Map(), library = new Map(), cloud = new Map();
+  const A = tab(storage), B = tab(storage);
+  library.set('shared', graphic('shared', 'Shared', await now()));
+  await A.runSync(access(library), access(cloud, { cloud: true }));
+  library.set('shared', graphic('shared', 'Before publishing', await now()));
+  // Tab A's push lands while tab B, which lists the published version, waits for the cloud's list.
+  const here = access(library), aThere = access(cloud, { cloud: true });
+  let releaseA;
+  const reachedPut = new Promise((reached) => { aThere.onPut = () => { reached(); return new Promise((done) => (releaseA = done)); }; });
+  const passA = A.runSync(access(library), aThere);
+  await reachedPut;
+  library.set('shared', graphic('shared', 'Published', await now()));
+  here.onList[1] = async () => { releaseA(); await passA; };
+  const b = await B.runSync(here, access(cloud, { cloud: true }));
+  assert.equal(b.conflicts, 0);
+  assert.deepEqual(copies(library), []);
+  assert.equal(library.get('shared').body.name, 'Published');
+  assert.equal(cloud.get('shared').body.name, 'Published');
+});
+
+test('tab B never puts a new record\'s first version back over the one tab A pushed since (#3374)', async () => {
+  const storage = new Map(), library = new Map([graphic('new', 'First', await now())].map((r) => [r.id, r])), cloud = new Map();
+  const A = tab(storage), B = tab(storage), there = access(cloud, { cloud: true });
+  there.onList[1] = async () => {
+    await A.runSync(access(library), access(cloud, { cloud: true }));
+    library.set('new', graphic('new', 'Second', await now()));
+    await A.runSync(access(library), access(cloud, { cloud: true }));
+  };
+  const b = await B.runSync(access(library), there);
+  assert.equal(cloud.get('new').body.name, 'Second');
+  assert.equal(b.failures.length, 0);
+  // Tab B's meta, written last, still lets the next edit through once the notes of what was pushed are gone.
+  storage.delete('spx-gfx-sync-sent@owner');
+  library.set('new', graphic('new', 'Third', await now()));
+  await A.runSync(access(library), access(cloud, { cloud: true }));
+  assert.deepEqual(copies(library), []);
+  assert.equal(cloud.get('new').body.name, 'Third');
+});
+
+test('a save made on another device is still a conflict after this browser\'s own push (#3374)', async () => {
+  const { library, cloud, syncA, endB } = await twoTabs('after it lists the library');
+  library.set('shared', graphic('shared', 'Pushed here', await now()));
+  await syncA();
+  cloud.set('shared', graphic('shared', 'Edit there', await now()));
+  library.set('shared', graphic('shared', 'Edit here', await now()));
+  await endB();
+  await syncA();
+  assert.deepEqual(copies(library), ['Edit here (conflicted copy)']);
+  assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
+});
