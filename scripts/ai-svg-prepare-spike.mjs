@@ -94,7 +94,7 @@ function prepare({ source, overlay, minText }) {
   return { report, markup: new XMLSerializer().serializeToString(svg) };
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   // The file is untrusted: no script, no network.
