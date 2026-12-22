@@ -91,8 +91,8 @@ export const AI_MODELS: AiModelOption[] = [
   },
   {
     provider: 'anthropic',
-    id: 'claude-haiku-4-5-20251001',
-    label: 'Claude Haiku 4.5',
+    id: 'claude-haiku-5-5',
+    label: 'Claude Haiku 5.5',
     blurb: 'Fast Claude route for lightweight planning stages.',
     role: 'fast',
   },

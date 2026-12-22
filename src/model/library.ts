@@ -19,6 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { durable } from './durableStore';
+import { findHeld, readHeld, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
@@ -45,7 +46,7 @@ function notifyDataChanged(): void {
 
 function saveAll(list: GraphicDoc[]): string | null {
   try {
-    durable.setItem(GRAPHICS_KEY, JSON.stringify(list));
+    durable.setItem(GRAPHICS_KEY, writeHeld(GRAPHICS_KEY, list));
     notifyDataChanged();
     return null;
   } catch {
@@ -76,7 +77,7 @@ export function libraryStoreText(): string | null {
 export function loadAllGraphics(): GraphicDoc[] {
   migrateEmbeddedGraphics();
   try {
-    const list = JSON.parse(durable.getItem(GRAPHICS_KEY) ?? '[]') as GraphicDoc[];
+    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
     return list.map(normalize);
   } catch {
     return [];
@@ -89,7 +90,13 @@ export function loadGraphics(): GraphicDoc[] {
 }
 
 export function graphicById(id: string): GraphicDoc | null {
-  return loadGraphics().find((g) => g.id === id) ?? null;
+  migrateEmbeddedGraphics();
+  try {
+    const doc = findHeld<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', (g) => g.id === id && !g.deleted);
+    return doc ? normalize(doc) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Does any record, a tombstone included, hold `id`? Every working-slot write asks it
@@ -364,7 +371,7 @@ export function purgeOldGraphicTombstones(beforeIso: string): void {
 /** The raw stored list without triggering the migration (internal, and for the migration itself). */
 function rawGraphics(): GraphicDoc[] {
   try {
-    const list = JSON.parse(durable.getItem(GRAPHICS_KEY) ?? '[]') as GraphicDoc[];
+    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
     return list.map(normalize);
   } catch {
     return [];

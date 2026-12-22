@@ -50,6 +50,10 @@ export interface ServerLive {
   /** What the Take sent for the clip's end, which the clip clock says: the cue's setting may have
    *  changed since, and applies only at the next Take. Absent after a reload. */
   end?: ClipEnd;
+  /** OBS: the page its source showed when a reading first found it up (./obsTally.ts). */
+  page?: string;
+  /** OBS: up in a scene that is not on program, so Out reaches it but it is not on air. */
+  offProgram?: true;
 }
 
 /**
@@ -78,7 +82,7 @@ export function withTaken(
   itemId: string,
   cueId: string,
   slot: Slot,
-  extra: Pick<ServerLive, 'instance' | 'takenAt' | 'end'> = {},
+  extra: Pick<ServerLive, 'instance' | 'takenAt' | 'end' | 'page'> = {},
 ): ServerOnAir {
   const next: Record<string, ServerLive> = {};
   for (const [id, l] of Object.entries(onAir)) if (slotAddress(l.slot) !== slotAddress(slot)) next[id] = l;
@@ -97,6 +101,7 @@ export interface ServerLayer {
   slot: Slot;
   cue: ShowCue;
   label: string;
+  offProgram?: true;
 }
 
 /** The server cues this page has put up, by channel and then front to back - named on the
@@ -107,7 +112,7 @@ export function serverLayers(onAir: ServerOnAir, items: PlayoutItem[], cues: Sho
     .map((item) => ({ item, live: onAir[item.id] ?? null }))
     .map((l) => ({ ...l, cue: l.live ? (cues.find((c) => c.id === l.live!.cueId) ?? null) : null }))
     .filter((l): l is { item: PlayoutItem; live: ServerLive; cue: ShowCue } => !!l.cue)
-    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label }))
+    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}) }))
     .sort((a, b) => compareSlots(a.slot, b.slot));
 }
 
@@ -914,8 +919,8 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  // Nothing reads an OBS source back for a cue, as the CasparCG state poll does: a Take OBS may have
-  // done is held as up, so Out and All out still reach its source.
+  // A Take OBS may have done is held as up, so Out and All out still reach its source until a
+  // reading says OBS does not show it (./obsTally.ts).
   if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);
   if (result.state !== 'ok') {
     // Only a Take opens a file; every other verb acts on what is already on the slot.

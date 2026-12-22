@@ -37,12 +37,12 @@ import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import dataRoute from '../../api/data/[...path]';
 import { startSheetServer, csvOf } from '../fixtures/jev-sheet-server.mjs';
 import { openDataPanel } from '../_workspace';
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
 
 const SECRET = 'local-e2e-cron-secret';
 const SHEET = `1NoaCGTickSheet${Date.now()}`;
@@ -51,7 +51,7 @@ const tab = { csv: 'First line\n' };
 const FAKE = `1NoaCGTickFake${Date.now()}`;
 let fake: Awaited<ReturnType<typeof startSheetServer>>;
 
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 
 /** The tick's switch: on until `until`, or off (no setting). */
 async function switchTick(until: Date | null) {

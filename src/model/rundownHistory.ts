@@ -1,3 +1,4 @@
+import { storedCopy } from './heldRecords.ts';
 import { sameDesign, stamped } from './copySettle.ts';
 import type { Show, ShowCue, ShowFolder, PlayoutItem } from './shows';
 import type { SavedGraphic } from './packets';
@@ -18,7 +19,7 @@ export interface RundownSlice {
 export const RUNDOWN_CHANGED = 'The rundown changed elsewhere. Undo history was cleared.';
 
 export function rundownSlice(show: Show): RundownSlice {
-  return structuredClone(rundownView(show));
+  return storedCopy(rundownView(show));
 }
 
 /** `show`'s rundown without the copy: it shares `show`'s cues, graphics and playout items, so only
@@ -149,7 +150,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
   const refused = rundownRefusal(replacement);
   if (refused) return { show: null, refused };
   const collapse = new Map((show.folders ?? []).map(f => [f.id, f.collapsed]));
-  const copy = structuredClone(replacement);
+  const copy = storedCopy(replacement);
   const next = {
     ...show, ...copy,
     folders: copy.folders.map(f => ({ ...f, ...(collapse.has(f.id) ? { collapsed: collapse.get(f.id) } : {}) })),
@@ -185,7 +186,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
 /** The rundown a restore of `replacement` onto `show` lands as: the replacement, with every hidden
  *  word taken off the cues carrying its question (W11). What a restore is checked against. */
 export function landedReplacement(show: Show, replacement: RundownSlice): RundownSlice {
-  const next = { ...show, ...structuredClone(replacement) } as Show;
+  const next = { ...show, ...storedCopy(replacement) } as Show;
   scrubAudienceCues(next);
   next.graphics = stampRestoredDesigns(show, next.graphics);
   return rundownSlice(next);
@@ -203,6 +204,21 @@ function stampRestoredDesigns(show: Show, graphics: SavedGraphic[]): SavedGraphi
   });
 }
 
+/** About how many characters `value` takes as JSON, from the length of its texts, without writing it. */
+function size(value: unknown): number {
+  if (typeof value === 'string') return value.length + 2;
+  if (!value || typeof value !== 'object') return 5;
+  if (Array.isArray(value)) return value.reduce<number>((n, v) => n + size(v) + 1, 2);
+  return Object.entries(value).reduce((n, [key, v]) => n + key.length + 4 + size(v), 2);
+}
+/** Kept per slice, since a slice in the history never changes and every edit asks for all of them. */
+const sizes = new WeakMap<RundownSlice, number>();
+function sliceSize(slice: RundownSlice): number {
+  let known = sizes.get(slice);
+  if (known === undefined) sizes.set(slice, known = size(slice));
+  return known;
+}
+
 export interface RundownHistoryEntry { before: RundownSlice; after: RundownSlice; label: string }
 /** Session-local retention, with adjacent snapshots shared between entries. */
 export class RundownHistory {
@@ -214,12 +230,12 @@ export class RundownHistory {
   clear(): void { this.undo = []; this.redo = []; }
   bytes(): number {
     const slices = new Set([...this.undo, ...this.redo].flatMap(e => [e.before, e.after]));
-    return [...slices].reduce((n, s) => n + new TextEncoder().encode(JSON.stringify(s)).byteLength, 0);
+    return [...slices].reduce((n, s) => n + sliceSize(s), 0);
   }
   record(before: RundownSlice, after: RundownSlice, label: string): 'recorded' | 'unchanged' | 'too-large' {
     if (sameRundown(before, after)) return 'unchanged';
     const previous = this.undo[this.undo.length - 1];
-    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : structuredClone(before), after: structuredClone(after), label };
+    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : storedCopy(before), after: storedCopy(after), label };
     this.redo = [];
     this.undo.push(entry);
     while (this.undo.length > this.limit || this.bytes() > this.byteLimit) {

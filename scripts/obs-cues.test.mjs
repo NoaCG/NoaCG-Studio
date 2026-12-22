@@ -22,6 +22,7 @@ const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
 const { NO_OWNERSHIP } = await import('../src/control/serverState.ts');
+const { slotAddress } = await import('../src/control/playoutSlots.ts');
 
 const SETTINGS = { ...PLAYOUT_DEFAULTS, agentUrl: 'http://127.0.0.1:7357', agentToken: 'fixture-token', obs: { scene: 'Game' } };
 const lower = { id: 'o1', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' }, fields: [{ field: 'f0', title: 'Name', value: '' }] };
@@ -295,4 +296,18 @@ test('an OBS verb that never reached a Bridge that is not running is said as not
   assert.equal(result.state, 'bridge');
   assert.match(result.detail, /Start NoaCG Bridge/);
   assert.equal(result.uncertain, undefined);
+});
+
+test('an Out OBS refuses leaves the cue up, with its generation to be read again', async () => {
+  const slot = { adapter: 'obs', scene: 'Game', source: 'Lower' };
+  const cues = [cue('c1', 'o1')];
+  const { members } = rundownView({ cues, folders: [] });
+  const rundown = { cues, items: [lower], folders: [], members, places: throughPlaces(cues, [lower], []), itemOf: () => lower, slots: { itemSlot, folderSlot: () => ({ adapter: 'casparcg', channel: 1, layer: 10 }) } };
+  const store = createServerPlayoutStore();
+  store.apply((parts) => ({ ...parts, ownership: { ...NO_OWNERSHIP, onAir: { o1: { cueId: 'c1', slot } }, generations: { [slotAddress(slot)]: { generation: 0, session: 'b2' } } } }));
+  const io = { act: async () => ({ state: 'server', detail: 'refused' }), loadSettings: () => SETTINGS, now: () => 1, wake: () => {}, flush: async () => {}, cueView: () => ({ values: {} }) };
+  const out = await runAndRecord(store, io, { cue: cues[0], item: lower, verb: 'out', label: 'Out', blocked: null, readable: false, rundown });
+  assert.equal(out.ok, false);
+  assert.equal(store.ownership.get().onAir.o1.cueId, 'c1');
+  assert.deepEqual(store.ownership.get().generations, {});
 });

@@ -80,6 +80,7 @@ export default function ServerCueEditor({
   cue,
   view,
   live,
+  offProgram,
   cueNo,
   bridgeStatus,
   adapterActive = true,
@@ -103,6 +104,8 @@ export default function ServerCueEditor({
   view: { label: string; note: string; values: Record<string, string> };
   /** This cue is the one the page put up on the server. */
   live: boolean;
+  /** Up in an OBS scene that is not on program: Out still reaches it. */
+  offProgram: boolean;
   /** Its place in the rundown, 1-based; 0 when there is none to name. */
   cueNo: number;
   /** The Bridge's last word on the playout server; null while it is still being asked. */
@@ -188,11 +191,11 @@ export default function ServerCueEditor({
   );
   const authoringAllowed = useAccountAuthoring();
   return (
-    <div className={`pd-editor${live ? ' live' : ''}`} data-testid="playout-cue-editor">
+    <div className={`pd-editor${live ? (offProgram ? ' up' : ' live') : ''}`} data-testid="playout-cue-editor">
       <div className="pd-editor-head" inert={!authoringAllowed}>
         <span className="pd-editor-kicker">
           {media ? (item.mediaKind === 'audio' ? 'AUDIO' : item.mediaKind === 'still' ? 'SERVER IMAGE' : item.mediaKind === 'movie' ? 'VIDEO' : 'SERVER MEDIA (UNSPECIFIED)') : 'SERVER TEMPLATE'}
-          {live ? ' · ON AIR' : ''}
+          {live && !offProgram ? ' · ON AIR' : ''}
           {cueNo > 0 ? ` · ${cueNo}` : ''}
         </span>
         <input

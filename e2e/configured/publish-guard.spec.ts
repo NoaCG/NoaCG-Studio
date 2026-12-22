@@ -52,7 +52,8 @@ import {
   haveCreds,
   haveTeammateCreds,
   openSecondProductionPage,
-  SERVICE_ROLE_KEY,
+  haveServiceKey,
+  serviceRoleKey,
   signIn,
   signInAs,
   SUPABASE_URL,
@@ -69,7 +70,7 @@ test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
 /** The switch writes below use the service key: they run only against a local stack, so a shell
  *  whose variables name a hosted project can never turn a production setting. */
-const LOCAL_STACK = !!SERVICE_ROLE_KEY && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(SUPABASE_URL);
+const LOCAL_STACK = haveServiceKey && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(SUPABASE_URL);
 
 /** A catalog lower third, by its variant name (`bootstrapGraphic`), saved under that name. */
 const STRAP = 'Hairline';
@@ -412,7 +413,7 @@ test.describe('production copies (live-publishing W2)', () => {
   const service = (path: string, init: { method?: string; body?: unknown; prefer?: string } = {}) =>
     fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       method: init.method ?? 'GET',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
 
@@ -663,7 +664,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   const service = (path: string, init: { method?: string; body?: unknown; prefer?: string } = {}) =>
     fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       method: init.method ?? 'GET',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   const setSwitch = async (key: string, on: boolean): Promise<void> => {

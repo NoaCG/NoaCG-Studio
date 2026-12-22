@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { fakeBridge, seedSettings } from '../../_fakeBridge';
-import { openSecondProductionPage, readyOf, SERVICE_ROLE_KEY, SUPABASE_URL } from '../_helpers';
+import { openSecondProductionPage, readyOf, serviceRoleKey, SUPABASE_URL } from '../_helpers';
 import { answerPanel, pairPanel } from '../_panel';
 import { buildFixture, cleanUp, outputSlugOf } from './_fixture';
 import {
@@ -885,14 +885,14 @@ test('autopublish', async ({ page, browser }) => {
   const setAuto = (on: boolean) =>
     fetch(`${SUPABASE_URL}/rest/v1/system_settings?on_conflict=key`, {
       method: 'POST',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify({ key: 'auto_publish', value: { on } }),
     });
   // MEASURE_PARTS=1: saves and publishes in parts (live-publishing G4), before the fixture is built.
   const setParts = (on: boolean) =>
     fetch(`${SUPABASE_URL}/rest/v1/system_settings?on_conflict=key`, {
       method: 'POST',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify({ key: 'partial_writes', value: { on } }),
     });
   await setParts(process.env.MEASURE_PARTS === '1');
@@ -913,7 +913,7 @@ test('autopublish', async ({ page, browser }) => {
     await page.evaluate((ms) => sessionStorage.setItem('noacg-measure-edit-ms', String(ms)), Number(process.env.MEASURE_EDIT_MS ?? 5000));
     /** The output version, the record's saved revision and the published one, on the server. */
     const stateOf = async () => {
-      const read = async (path: string) => ((await (await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } })).json()) as Record<string, number | null>[])[0] ?? {};
+      const read = async (path: string) => ((await (await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` } })).json()) as Record<string, number | null>[])[0] ?? {};
       const [row, doc] = await Promise.all([read(`control_shows?id=eq.${fx.showId}&select=n:published_ver->n,published_rev`), read(`documents?id=eq.${fx.showId}&select=rev`)]);
       return { n: row.n ?? 0, publishedRev: row.published_rev ?? null, rev: doc.rev ?? null };
     };
@@ -1018,10 +1018,10 @@ test('parts', async ({ page, browser }) => {
   const setSwitch = (key: string, on: boolean) =>
     fetch(`${SUPABASE_URL}/rest/v1/system_settings?on_conflict=key`, {
       method: 'POST',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify({ key, value: { on } }),
     });
-  const read = async (path: string) => ((await (await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } })).json()) as Record<string, number | null>[])[0] ?? {};
+  const read = async (path: string) => ((await (await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` } })).json()) as Record<string, number | null>[])[0] ?? {};
   await setSwitch('partial_writes', true);
   // A publish that went whole says why on the console (G4 section 4): logged with the run.
   page.on('console', (m) => { if (m.text().includes('publish in parts went whole')) log('fallback', m.text().slice(0, 200)); });

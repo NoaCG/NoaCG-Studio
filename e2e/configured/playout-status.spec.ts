@@ -19,7 +19,7 @@ import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { fakeBridge, seedSettings } from '../_fakeBridge';
-import { SERVICE_ROLE_KEY, SUPABASE_URL, clearPublishedShows, haveCreds, readyOf, signIn, unpublishForCleanup, wipeMyGraphics, type ReadyWindow } from './_helpers';
+import { serviceRoleKey, SUPABASE_URL, clearPublishedShows, haveCreds, readyOf, signIn, unpublishForCleanup, wipeMyGraphics, type ReadyWindow } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
@@ -161,7 +161,7 @@ test('the playout status: quiet until something reports, green when it does, red
   // ── AC-5: a graphic added to the published production reaches the outputs BY ITSELF, alone, and
   //    is never offered to Publish changes (live-production-reliability P2): the stored stamp names
   //    it and the open output moves onto that version with no press and no reload. ──
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const stored = async () => {
     const { data } = await admin.from('control_shows').select('output').eq('id', showId).single();
     return (data?.output as { ver?: { n: number; g: Record<string, string> } }).ver;

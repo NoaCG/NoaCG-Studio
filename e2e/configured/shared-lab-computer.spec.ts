@@ -10,7 +10,7 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes } from 'node:crypto';
-import { E2E_EMAIL, E2E_PASSWORD, haveCreds, mintAccount, signInOnHome, wipeMyGraphics, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { E2E_EMAIL, E2E_PASSWORD, haveCreds, mintAccount, signInOnHome, wipeMyGraphics, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 import { awaitDurableReady, settleDurableWrites } from '../_durable';
 
 // A SHARED LAB COMPUTER, against a real backend (src/backend/accountLibrary.ts).
@@ -34,7 +34,7 @@ import { awaitDurableReady, settleDurableWrites } from '../_durable';
 // with the service key, like community-pack-review.spec.ts grants its role, and deleted afterwards (the
 // account's documents go with it, `on delete cascade`).
 
-const canRun = haveCreds && Boolean(SERVICE_ROLE_KEY && SUPABASE_URL);
+const canRun = haveCreds && Boolean(haveServiceKey && SUPABASE_URL);
 
 const STUDENT_2_EMAIL = 'e2e-lab-student-2@noacg.local';
 const STUDENT_2_PASSWORD = 'noacg-e2e-lab-pw';
@@ -95,7 +95,7 @@ test.describe('shared lab computer (configured)', () => {
   let student2 = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     // One page large enough for any test project; the default page of 50 could hide either user.
     const { data: list, error: listError } = await admin.auth.admin.listUsers({ perPage: 1000 });
     if (listError) throw new Error(`could not list users: ${listError.message}`);

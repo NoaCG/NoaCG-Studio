@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { test, expect, devices } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { haveCreds, mintAccount, settleSync, shot, signInOnHome, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { haveCreds, mintAccount, settleSync, shot, signInOnHome, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 import { settleDurableWrites } from '../_durable';
 
 // A SIGNED-IN BROWSER THAT HAS NONE OF THE ACCOUNT'S LIBRARY YET.
@@ -29,7 +29,7 @@ import { settleDurableWrites } from '../_durable';
 // The account is minted here through the admin API, so its counts are exactly what this walk put
 // in it, and deleted afterwards (its documents go with it, `on delete cascade`).
 
-const canRun = haveCreds && Boolean(SERVICE_ROLE_KEY && SUPABASE_URL);
+const canRun = haveCreds && Boolean(haveServiceKey && SUPABASE_URL);
 
 const EMAIL = 'e2e-library-arrival@noacg.local';
 const PASSWORD = 'noacg-e2e-arrival-pw';
@@ -69,7 +69,7 @@ test.describe('library arriving on a new browser (configured)', () => {
   let userId = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     userId = await mintAccount(admin, EMAIL, PASSWORD);
   });
 
@@ -186,7 +186,7 @@ test.describe('a library sync the cloud stopped answering (configured)', () => {
   let userId = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     userId = await mintAccount(admin, RETRY_EMAIL, PASSWORD);
   });
 
@@ -241,7 +241,7 @@ test.describe('sounds the cloud does not answer for (configured)', () => {
   let userId = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     userId = await mintAccount(admin, SOUND_EMAIL, PASSWORD);
   });
 

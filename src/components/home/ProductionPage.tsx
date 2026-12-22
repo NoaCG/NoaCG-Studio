@@ -76,6 +76,7 @@ import {
   playoutConfigured,
   readState,
   readVmixPlayers,
+  readObsCues,
   slotAddress,
   slotOf,
   stateReadable,
@@ -124,6 +125,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
+import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
@@ -453,6 +455,8 @@ const BRIDGE_IO: BridgeWatchIo = {
   subscribeTargetStatus,
   readState,
   readVmixPlayers,
+  bridgePaired,
+  readObsCues,
   listLibrary,
   listVmixMedia,
   vmixMediaRevision: vmixMediaFolderRevision,
@@ -836,27 +840,28 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  rebuilds the program payload and restarts the monitor under the operator. */
   const [libraryRev, setLibraryRev] = useState(0);
   /** Bumped when the stored library moves (a library edit here or in another tab, a sync pull), for
-   *  "Newer design in library" and Update only. What plays is the production's copy, never this. */
+   *  "Newer design in library", Update and the pickers only. What plays is the production's copy,
+   *  never this. */
   const [designLibraryRev, setDesignLibraryRev] = useState(0);
+  /** The stored library as `designLibrary` read it, by reference. */
+  const libraryText = useRef<string | null>(null);
   useEffect(() => {
     // The library is read again only when it moved (by reference, no parse), so a cue save costs
     // nothing here and a library edit reaches "Newer design in library" (live-publishing O4).
-    let libraryText = libraryStoreText();
+    const followLibrary = () => { if (libraryStoreText() !== libraryText.current) setDesignLibraryRev((n) => n + 1); };
     const onDataChanged = () => {
       setShows(loadShows());
-      const now = libraryStoreText();
-      if (now !== libraryText) { libraryText = now; setDesignLibraryRev((n) => n + 1); }
+      followLibrary();
     };
+    followLibrary(); // a change between the render and this effect
     window.addEventListener('spx-data-changed', onDataChanged);
     return () => window.removeEventListener('spx-data-changed', onDataChanged);
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only on this page's own-reader migration
   const library = useMemo(() => loadGraphics(), [libraryRev]);
+  // Apart from `library`, so fresh choices never replace the identity running monitor frames hold.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the stored library moved
-  const designLibrary = useMemo(() => loadGraphics(), [libraryRev, designLibraryRev]);
-  // Fresh picker choices must not replace the library identity held by running monitor frames.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- data-change events refresh shows and the library together
-  const pickerLibrary = useMemo(() => loadGraphics(), [shows]);
+  const designLibrary = useMemo(() => { const list = loadGraphics(); libraryText.current = libraryStoreText(); return list; }, [libraryRev, designLibraryRev]);
   const show: Show | null = shows.find((s) => s.id === id) ?? null;
 
   const backendConfigured = isBackendConfigured();
@@ -3920,6 +3925,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const playoutSettings = loadPlayoutSettings();
   /** The server cues this page has put up, by channel and then front to back. */
   const livePlayoutLayers = serverLayers(serverOnAir, playoutItems, cues);
+  /** Those that are on air: not a cue up in an OBS scene that is not on program. */
+  const airingServerLayers = livePlayoutLayers.filter((l) => !l.offProgram);
+  /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring back. */
+  const allOutLayers = [...livePlayoutLayers, ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
   airHeldRef.current =
     liveLayers.length > 0 ||
     livePlayoutLayers.length > 0 ||
@@ -4105,7 +4114,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         }
       : null,
     clearing,
-    anyUp: liveLayers.length > 0 || livePlayoutLayers.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: liveLayers.length > 0 || allOutLayers.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4259,7 +4268,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const intent = {
       cue, item, verb, label, options,
       blocked: verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null,
-      // Nothing reads OBS sources for cues: a take stands as accepted.
+      // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
     };
@@ -4505,7 +4514,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     },
     answersOnOutput: (graphic) => isForeignGraphic(show.graphics.find((g) => g.name === graphic)?.template),
     liveLayers,
-    livePlayoutLayers,
+    livePlayoutLayers: allOutLayers,
     graphicOf: cueGraphicName,
     cueView,
     resolvedOf: (graphic) => resolvedRef.current[graphic] ?? {},
@@ -5251,7 +5260,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const started = !!hostedSlug;
   /** What is on air, and what is up on this page only: not started, a graphic's Take reaches no
    *  output, while a server cue airs through NoaCG Bridge either way (studio-day-playout D16). */
-  const airingLayers = started ? [...liveLayers, ...livePlayoutLayers] : livePlayoutLayers;
+  const airingLayers = started ? [...liveLayers, ...airingServerLayers] : airingServerLayers;
   const upHereLayers = started ? [] : liveLayers;
   const readySummary = readiness.summary.show ? readiness.summary : null;
   const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, folders, graphicOfCue) })).find(c => c.reason) : null;
@@ -5789,7 +5798,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           <ProductionAudienceWorkspace
             show={show}
             setShows={setShows}
-            library={pickerLibrary}
+            library={designLibrary}
             publish={started ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
             joinName={{
               draft: nameDraft,
@@ -5849,7 +5858,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         <PlayoutMonitors
           // Server media goes through NoaCG Bridge whether or not the production is started, so
           // with a clip up the monitor is showing air even offline (studio-day-playout D16).
-          live={started || livePlayoutLayers.length > 0}
+          live={started || airingServerLayers.length > 0}
           graphicsAir={started}
           stage={stage}
           previewDoc={previewDoc}
@@ -5907,7 +5916,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             const cue = cues.find((c) => c.id === liveCue[name]);
             if (cue) void takeCue(cue);
           }}
-          serverLayers={livePlayoutLayers}
+          serverLayers={airingServerLayers}
           previewServer={previewCue ? playoutItemFor(previewCue) : null}
           previewSeconds={(() => {
             const item = previewCue ? playoutItemFor(previewCue) : null;
@@ -6405,6 +6414,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             cue={editingCue}
             view={editingView}
             live={editingIsLive}
+            offProgram={!!serverOnAir[selectedPlayoutItem.id]?.offProgram}
             cueNo={editingCueNo}
             bridgeStatus={bridgeStatus}
             adapterActive={!cueServerOff(editingCue)}
@@ -6493,7 +6503,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         cues={cues}
         rundown={rundown}
         graphicByPoolId={graphicByPoolId}
-        library={pickerLibrary}
+        library={designLibrary}
         playoutSettings={playoutSettings}
         liveCue={liveCue}
         started={started}

@@ -32,6 +32,8 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { withRetries } from './gh-retry.mjs';
+
 /** Conclusions that mean a job reported a fault about the code, rather than no verdict. */
 const FAILED = new Set(['failure', 'timed_out']);
 
@@ -42,8 +44,9 @@ const FAILED = new Set(['failure', 'timed_out']);
  * `unknown` and therefore always speaks up. That is the right direction to be wrong in.
  */
 // The re-run of a failed Build or Factory job (ci.yml `rerun`) fails only when the job it repeats
-// failed first, so its failure is that same fault seen twice, not a second one to name.
-const DERIVED_JOBS = new Set(['CI gate', 'Re-run (failed Build or Factory job, same commit)']);
+// failed first, so its failure is that same fault seen twice, not a second one to name. `Main green`
+// repeats the gate's verdict for Vercel.
+const DERIVED_JOBS = new Set(['CI gate', 'Main green', 'Re-run (failed Build or Factory job, same commit)']);
 
 /**
  * Main's completed PUSH runs of one workflow, newest first, one per commit. Only pushes count - a
@@ -142,6 +145,35 @@ export function failureSet(jobs, annotationsFor = () => []) {
     /** Nothing reported a fault, and at least one job never got to finish. */
     exhausted: !anyFailed && cancelled.length > 0,
   };
+}
+
+/**
+ * DID THIS MAIN RUN CANCEL ITSELF BECAUSE A NEWER COMMIT LANDED, AND NOTHING ELSE? Such a run says
+ * nothing about its commit, so neither the red-main alarm nor the production alarm speaks for it;
+ * the newer commit's own run does (#3860).
+ *
+ * Only positive evidence counts: ci.yml's `E2E plan` job was cancelled after writing its
+ * "is superseded and cancels itself" notice. A job that failed, or was killed at its own time limit,
+ * before the cancel reached it is still a fault, so either one makes the answer no.
+ */
+export function isSuperseded(jobs, annotationsFor = () => []) {
+  const own = (jobs ?? []).filter((job) => !DERIVED_JOBS.has(job?.name));
+  const plan = own.find((job) => job?.name === 'E2E plan');
+  if (plan?.conclusion !== 'cancelled' || own.some((job) => FAILED.has(job?.conclusion))) return false;
+  const says = (job, text) => (annotationsFor(job.id) ?? []).some((a) => String(a?.message ?? '').includes(text));
+  if (!says(plan, 'is superseded and cancels itself')) return false;
+  return !own.some((job) => job?.conclusion === 'cancelled' && says(job, 'exceeded the maximum execution time'));
+}
+
+/** `isSuperseded` for one run, read from GitHub, a brief server error retried. Anything unreadable answers no, so the alarm speaks. */
+export function runSuperseded(runId, { repo = process.env.GH_REPO, gh = withRetries((args) => ghJsonLines(args, { strict: true })) } = {}) {
+  if (!runId || !repo) return false;
+  try {
+    const jobs = gh([`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
+    return isSuperseded(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {message}']));
+  } catch {
+    return false;
+  }
 }
 
 /** The stable short hash of a sorted set; `unknown` for an empty one, which never equals another. */

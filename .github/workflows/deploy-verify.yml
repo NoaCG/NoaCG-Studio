@@ -37,6 +37,7 @@ permissions:
   contents: read
   issues: write
   actions: read # main's CI run on the commit and its `CI gate` job (scripts/ci-gate.mjs)
+  checks: read # and that run's annotations, which say whether a newer landing replaced it
 
 env:
   PRODUCTION_URL: https://noacg.studio
@@ -92,7 +93,7 @@ jobs:
        github.event.deployment_status.environment_url != '') &&
       contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state)
     outputs:
-      held: ${{ steps.live.outputs.held }}
+      held: ${{ steps.live.outputs.held || steps.failed.outputs.held }}
     runs-on: ubuntu-latest
     # Up to 45 minutes for main's CI verdict (deploy on green, below), then the live check.
     timeout-minutes: 60
@@ -101,9 +102,24 @@ jobs:
         with:
           fetch-depth: 0 # ancestry checks below need real history
 
+      # Vercel also reports a failure when the build is fine but the check it waits for did not pass.
+      # When that is only because a newer landing replaced main's run on this commit, nothing is wrong
+      # and the newer commit carries this one live: the alarm is neither raised nor closed (`held`).
+      # Any other failure, a failed build above all, is reported (#3860).
       - name: Report a failed production deployment
+        id: failed
         if: ${{ github.event.deployment_status.state != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPLOY_SHA: ${{ github.event.deployment.sha }}
+          DESCRIPTION: ${{ github.event.deployment_status.description }}
         run: |
+          if [ "$DESCRIPTION" = "Checks for Deployment have failed" ] && [ "$(node scripts/ci-gate.mjs "$DEPLOY_SHA" --superseded || echo false)" = "true" ]; then
+            echo "::notice title=Replaced by a newer landing::Main's checks on $DEPLOY_SHA were cancelled because a newer commit landed, so its build stays off the site and the newer commit goes live instead."
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "::error title=Production deployment failed::Vercel reported '${{ github.event.deployment_status.state }}' for ${{ github.event.deployment.sha }}. Build logs: ${{ github.event.deployment_status.target_url }}"
           exit 1
 
@@ -241,7 +257,7 @@ jobs:
           fi
 
       - name: Close the production issue
-        if: ${{ success() && steps.live.outputs.held != 'true' }}
+        if: ${{ success() && steps.live.outputs.held != 'true' && steps.failed.outputs.held != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

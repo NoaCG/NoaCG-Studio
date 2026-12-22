@@ -28,7 +28,7 @@ import { createClient } from '@supabase/supabase-js';
 import JSZip from 'jszip';
 import { addCatalogGraphic } from '../_create';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from '../configured/_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from '../configured/_helpers';
 import { answerPanel, pairPanel, shutStatusPanel, type Json } from '../configured/_panel';
 import { makeTestCertificate, makeToken, startReplayServer } from '../../scripts/election-replay-server.mjs';
 import { ACTION_MS, CUE_SWITCH_MS, EXTRA_MINUTES, STEP_MS, candidates, enduranceTimeline, measureFixture, schedule } from '../../scripts/endurance-fixture.mjs';
@@ -38,7 +38,7 @@ const MINUTES = Number(process.env.ENDURANCE_MINUTES ?? 5);
 const OUT = fileURLToPath(new URL('../../endurance-output/', import.meta.url));
 const repoFile = (file: string) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
 const readJson = (file: string) => JSON.parse(readFileSync(repoFile(file), 'utf8'));
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 
 /** The package's three candidate cues the run switches between, with the keys they select. */
 const CUES = [
@@ -58,7 +58,7 @@ async function take(page: Page, label: string) {
   await page.getByTestId('verb-take').click();
 }
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset: run it through npm run endurance:election');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset: run it through npm run endurance:election');
 
 test('the election data path holds for the minutes asked', async ({ page, browser, baseURL }) => {
   const plan = schedule(MINUTES);

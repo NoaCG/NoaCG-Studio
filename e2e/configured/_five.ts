@@ -5,7 +5,7 @@ import { installDoor } from '../_door';
 import { settleDurableWrites } from '../_durable';
 import { publishProduction } from '../_publish';
 import { openWorkspace } from '../_workspace';
-import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, readyOf, SERVICE_ROLE_KEY, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, readyOf, serviceRoleKey, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { shutStatusPanel } from './_panel';
 import { FRAME_LOADS, framePlays, instrument, NET, nowOn, readLpm, throttle } from './measure/_measure';
 
@@ -63,7 +63,7 @@ const memberEmail = (i: number) => `e2e-five-${i}${domain()}`;
 /** The service client for the scene's own accounts: local stack only. */
 function admin() {
   if (!isLocalStack()) throw new Error('the five-person scene mints accounts: only against a local stack');
-  return createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  return createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 }
 
 /** Delete the scene's extra accounts (their documents go with them). */
@@ -197,7 +197,7 @@ export async function setSwitch(key: 'auto_publish' | 'partial_writes' | 'team_d
   if (!isLocalStack()) throw new Error('switches are written only on a local stack');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/system_settings?on_conflict=key`, {
     method: 'POST',
-    headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
+    headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ key, value: { on } }),
   });
   if (!res.ok) throw new Error(`switch ${key}: ${res.status} ${await res.text()}`);

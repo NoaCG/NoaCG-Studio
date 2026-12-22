@@ -100,6 +100,7 @@ export default function FolderEditor({
     mode,
     address: (c) => (mode === 'through' && isServerCue(c) ? address : addressOf(c)),
     onAir: air?.onAir ?? [],
+    offProgram: air?.offProgram,
     misses,
     graphicsAir,
   });
@@ -272,6 +273,7 @@ export default function FolderEditor({
                 UP
               </span>
             )}
+            {c.outcome === 'offProgram' && <span className="pd-tag off">Scene not on program</span>}
             {c.outcome === 'miss' && (
               <span className="pd-tag miss" title={c.why} data-testid="folder-child-miss">
                 NOT TAKEN

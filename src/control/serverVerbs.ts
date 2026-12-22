@@ -15,6 +15,7 @@ import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
+import { obsRefused } from './obsTally.ts';
 import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
@@ -217,14 +218,15 @@ async function runVerb(
       if (!off.ok) return off;
     }
   }
+  // Read from the store as it stands now, not from the press: a reading may have moved it
+  // while the verb was waiting its turn.
+  const before = store.ownership.get().onAir[item.id];
   const outcome = await runServerVerb({
     verb,
     cue: first.cue,
     item,
     label,
-    // Read from the store as it stands now, not from the press: a reading may have moved it
-    // while the verb was waiting its turn.
-    live: store.ownership.get().onAir[item.id],
+    live: before,
     slotNow,
     values: () => io.cueView(cue).values,
     act: (action) => io.act(settings, action),
@@ -252,6 +254,9 @@ async function runVerb(
         ...(a.verb === 'take' && members ? { sequence: { next: sequenceAction(members, a.slot, loop).entries.slice(1), ...(loop ? { loop: true } : {}) } } : {}),
       }),
     );
+  }
+  if (!outcome.ok) {
+    for (const at of [before?.slot, slotNow]) if (at?.adapter === 'obs') store.apply((parts) => obsRefused(parts, at));
   }
   // Read the server at once rather than at the next half second: the clock and the rows then
   // show the server's own word for the clip that was just taken.

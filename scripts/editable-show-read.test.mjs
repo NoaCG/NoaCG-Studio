@@ -50,13 +50,13 @@ test('the production\'s own read finds what the whole-store read finds (#3189)',
   assert.equal(shows.loadEditableShow('twice', undefined)?.name, 'second');
 });
 
-test('a team production is read without parsing the other team records (#3189)', () => {
+test('a team production is read as a fresh copy, without parsing any team record (#3189)', () => {
   teamShows.applyServerTeamShows([record('mine', { teamId: 't' }), record('other', { teamId: 't' })]);
   const parse = JSON.parse;
   let parsed = 0;
   JSON.parse = (...args) => { parsed += 1; return parse(...args); };
   try { assert.equal(shows.loadEditableShow('mine', 't')?.id, 'mine'); } finally { JSON.parse = parse; }
-  assert.equal(parsed, 1, 'only its own record is parsed');
+  assert.equal(parsed, 0, 'no record is parsed');
   const a = shows.loadEditableShow('mine', 't'), b = shows.loadEditableShow('mine', 't');
   assert.notEqual(a.cues, b.cues, 'each read is a fresh copy the caller owns');
 });

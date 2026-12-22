@@ -19,7 +19,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { clearPublishedShows, createGraphicInEditor, deleteAccountByEmail, haveCreds, mintAccount, settleSync, signIn, signInAs, SERVICE_ROLE_KEY, SUPABASE_URL, wipeMyGraphics } from '../configured/_helpers';
+import { clearPublishedShows, createGraphicInEditor, deleteAccountByEmail, haveCreds, mintAccount, settleSync, signIn, signInAs, haveServiceKey, serviceRoleKey, SUPABASE_URL, wipeMyGraphics } from '../configured/_helpers';
 import { ANON_KEY } from '../configured/_panel';
 import { openProductionWithCurrent } from '../_create';
 import { publishProduction } from '../_publish';
@@ -54,7 +54,7 @@ const FIRST_SHARD = !/^e2e-s[2-9]@/.test(process.env.E2E_EMAIL ?? '');
 if (!FIRST_SHARD) test('idle shard', () => {});
 
 test.describe(() => {
-  test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD, the Supabase pair and its admin key unset - configured-mode spec');
+  test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD, the Supabase pair and its admin key unset - configured-mode spec');
   test.skip(!FIRST_SHARD, 'the room runs on the first hosted shard only');
   // No retry: a second attempt starts on an account the first left half way, and reads as noise.
   test.describe.configure({ mode: 'serial', retries: 0 });
@@ -63,7 +63,7 @@ test.describe(() => {
     test(`${size} phones vote three times: the script, the panel, the tally, the export, the CSV and the result cue agree`, async ({ page }, testInfo) => {
       test.setTimeout(900_000);
       const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(SUPABASE_URL)?.[1] ?? '';
-      const host = ref && SERVICE_ROLE_KEY ? sampleHost({ ref, serviceKey: SERVICE_ROLE_KEY }) : null;
+      const host = ref && haveServiceKey ? sampleHost({ ref, serviceKey: serviceRoleKey() }) : null;
 
       // The operator's presses, and every request of the operator's pages to the backend slower than
       // a second, so a stall on the phones can be set beside what the operator was doing.
@@ -79,7 +79,7 @@ test.describe(() => {
       });
 
       // Its own throwaway account, so nothing a stopped run left behind slows the next one's sign-in.
-      const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+      const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
       const account = `vote-load-${size}@noacg.staging`;
       await mintAccount(admin, account, 'noacg-vote-load-pw');
       await signInAs(page, account, 'noacg-vote-load-pw');

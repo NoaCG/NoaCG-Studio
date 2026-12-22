@@ -244,8 +244,8 @@ jobs:
     timeout-minutes: 5
     # `actions: write` is for one thing: a main run that finds main already past its own commit
     # cancels itself (the "superseded" exit below). Cancelling rather than passing is what keeps it
-    # out of every verdict about main - a cancelled run is not one (docs/VERIFICATION.md), and
-    # `scripts/red-main-issue.mjs` skips it by design.
+    # out of every verdict about main - a cancelled run is not one (docs/VERIFICATION.md), and the
+    # red-main and production alarms skip it (`isSuperseded` in scripts/ci-failure-set.mjs).
     permissions:
       contents: read
       actions: write
@@ -407,9 +407,11 @@ jobs:
           if [ "$REF" = "refs/heads/main" ] && { [ "$EVENT" = "push" ] || [ "$EVENT" = "workflow_dispatch" ]; }; then
             LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha 2>/dev/null || true)"
             if [ -n "$LATEST" ] && [ "$LATEST" != "$GITHUB_SHA" ]; then
+              # `isSuperseded` reads this notice off the cancelled job: keep its wording in step.
               echo "::notice title=E2E plan::main is already at ${LATEST} - this run for ${GITHUB_SHA} is superseded and cancels itself."
               if gh run cancel "$GITHUB_RUN_ID"; then
-                sleep 30
+                # Long enough for the cancel to arrive, so this job ends `cancelled` and not failed.
+                sleep 120
                 exit 1
               fi
             fi

@@ -31,11 +31,15 @@ are typed by the operator; no result fills them.
 
 1. Import `election-rehearsal.noacgpack.json` (Productions, **Import a package file…**) and
    publish the production. Use a production of its own, never the one you go on air with.
-2. Register the source on the production: the record in `replay-source.json`, with `endpoint`
-   set to the replay server's address. The pack's bindings already follow `external.election.*`,
-   so no field is connected by hand. The published app has no way yet to register a source that
-   only an agent can reach (#1734), so for now this step needs a development build of NoaCG
-   (`npm run dev`): with the production open, run in the browser console
+2. Register the source on the production. Select a cue of **Party totals**, open **Connect data…**,
+   paste the replay server's address, press **Connect**, then under "Read by your own agent?" give
+   it the source id `election` and press **Register**. The pack's bindings already follow
+   `external.election.*`, so no field is connected by hand. Registered this way the figures arrive
+   as the provider sends them (`225000`), because Connect data has no number or time formats, and
+   the time of the count keeps its starting value: the provider sends it as `observed_at`, so it
+   needs connecting to **observed at** once the agent runs, and then shows the full date. For the formatted figures, write the whole `replay-source.json`
+   record instead, with `endpoint` set to the replay server's address. That needs a development
+   build of NoaCG (`npm run dev`): with the production open, run in the browser console
 
    ```js
    const S = await import('/src/model/shows.ts');
@@ -68,7 +72,7 @@ are typed by the operator; no result fills them.
      --send <the NoaCG address the production is published on>/api/data/source
    ```
 
-   (While step 2 needs a development build, that is the development server's own address.)
+   (If step 2 used a development build, that is the development server's own address.)
 
    Its log says `claimed: epoch 1` and the first revision arrives within a few seconds.
 5. Within the first minute, open the production's output URL in a browser and Take **Party
