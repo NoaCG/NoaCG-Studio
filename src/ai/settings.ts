@@ -85,8 +85,8 @@ export const AI_MODELS: AiModelOption[] = [
   },
   {
     provider: 'anthropic',
-    id: 'claude-opus-4-8',
-    label: 'Claude Opus 4.8',
+    id: 'claude-opus-5-6',
+    label: 'Claude Opus 5.6',
     blurb: 'Maximum Claude quality; slower and more expensive.',
   },
   {
