@@ -29,6 +29,9 @@ interface PlayerInput {
   list: VmixVideoList;
 }
 
+/** An alpha fade under way. `unansweredSince`: when a fade in's steps stopped getting an answer. */
+type Ramp = AlphaRamp & { clear?: true; unansweredSince?: number };
+
 /** How a take plays beyond Play: run by this Bridge against vMix's reported position. */
 interface Timing {
   inMs: number;
@@ -44,7 +47,7 @@ interface Timing {
   /** The alpha this Bridge last set. */
   alpha: number;
   /** A running alpha fade; `clear` empties the player at its end. */
-  ramp?: AlphaRamp & { clear?: true };
+  ramp?: Ramp;
   /** An accepted Out is fading the file off, until the player is empty or the fade is given up. */
   leaving?: true;
   /** Each restart of a timed loop takes a new number; an older loop stops at its next step. */
@@ -327,7 +330,8 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
   // Each step runs in the adapter's per-port turn, and first checks that the player still holds the
   // take it was started for: an Out, a new Take (even of the same file) or a restart of the step
   // replaces that take or its number, and the step then sends nothing. A function without a usable
-  // answer ends the step for good and is never sent again.
+  // answer ends the step for good and is never sent again. The one exception is the alpha of a fade
+  // in (rampStep): giving up there would leave a playing clip see-through on air.
 
   function schedule(delayMs: number, step: () => Promise<void>): void {
     const run = () => {
@@ -360,7 +364,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     if (options.turn && needsEndWatch(take.timing)) schedule(0, () => endStep(port, player, take, token));
   }
 
-  function ramp(port: number, player: VmixPlayer, take: TakeIdentity, next: AlphaRamp & { clear?: true }): void {
+  function ramp(port: number, player: VmixPlayer, take: TakeIdentity, next: Ramp): void {
     take.timing.ramp = next;
     const token = ++take.timing.rampWatch;
     if (options.turn) schedule(0, () => rampStep(port, player, take, token));
@@ -594,7 +598,16 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       // The audio player has no picture: its fade is the volume alone.
       if (player === 'clips' && alpha !== take.timing.alpha) {
         const sent = await link.send('SetAlpha', { Input: take.key, Value: String(alpha) });
-        if (!sent.ok) return stopped(player, take, sent.error.detail);
+        if (!sent.ok) {
+          fade.unansweredSince ??= now;
+          if (fade.clear || sent.error.code === 'refused' || now - fade.unansweredSince >= VMIX_GIVE_UP_MS) {
+            return stopped(player, take, sent.error.detail);
+          }
+          // An alpha is absolute, so the next step's is right whether or not this one arrived.
+          next = VMIX_FADE_STEP_MS;
+          return;
+        }
+        delete fade.unansweredSince;
         take.timing.alpha = alpha;
       }
       const left = fade.at + fade.durationMs - now;

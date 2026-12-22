@@ -599,9 +599,9 @@ faded clips. `ending-player-held` changes how a playing clip ends, and needs the
 `fadeOut`: it answers as the fade starts, with the instance that is still playing. `/state` reads
 `playerLeaving` until the player is empty, or until the Bridge gives the fade up. A clip the Bridge paused at its out point reads
 `playerCompleted`, not `paused`. A Bridge without the feature gets a cut instead of a faded Out and
-no live ending. Which clip settings the page offers follows `/status` `capabilities`, which still
-list only `state` for vMix: `end`, `fade`, `trim` and `level` are added with the release that offers
-them to operators (issue #760).
+no live ending. Which clip settings the page offers follows `/status` `capabilities`: from 0.15.0
+vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`. They are tested against
+the simulated vMix only; the checks on a real one are open (issue #760).
 
 If another Bridge already owns the vMix data folder, the second can still detect vMix and
 run CasparCG or OGraf. To control vMix, pair with the first Bridge or close it and start

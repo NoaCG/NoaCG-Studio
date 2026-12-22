@@ -15,7 +15,7 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.15.0 - 2026-12-22
 
 The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
 the server's port and password from OBS's settings, so there is nothing to type. A portable OBS
@@ -37,10 +37,15 @@ started with `--allow-public-osc`, which now covers both kinds. Redirects are no
 may not hold a user name or password.
 
 The Bridge can now play a vMix clip from an in point to an out point, fade it in and out, end it
-by holding, clearing or looping, and play it at its own level. NoaCG Studio does not offer these
-settings for vMix yet, so nothing changes in your vMix rundown with this version; they arrive with
-a later Studio update after they are checked on a real vMix. A setting vMix cannot play is refused
-with its name, for example an in point past the end of the file.
+by holding, clearing or looping, and play it at its own level. Set them on the cue in the NoaCG
+rundown. A fade goes to and from black, because NoaCG Clips shows one clip at a time. A setting vMix
+cannot play is refused with its name, for example an in point past the end of the file.
+
+These clip settings are tested against a simulated vMix, not yet on a real one. Try them on a clip
+before your show. An in point or fade that does not fit the file is refused only after the clip before
+it has stopped. If Bridge closes while a clip plays at its own level, NoaCG Clips keeps that level in
+vMix until you take a clip that sets one. If you use these settings, tell us how they worked with
+**Feedback** on the NoaCG home page.
 
 The Bridge can now play a list of vMix clips or audio files one after another, and loop back to
 the first after the last: Play next. At each file's out point, or its end, the Bridge selects the

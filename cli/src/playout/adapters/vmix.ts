@@ -262,7 +262,7 @@ export function createVmixAdapter(options: {
     port: defaultPort,
 
     capabilities() {
-      return { lists: ['media'], thumbnails: false, verbs: ['take', 'out', 'clear', 'pause', 'resume', 'ending'], target: ['state'] };
+      return { lists: ['media'], thumbnails: false, verbs: ['take', 'out', 'clear', 'pause', 'resume', 'ending'], target: ['state', 'end', 'fade', 'trim', 'level'] };
     },
 
     async status(target, receivedAt = Date.now()) {

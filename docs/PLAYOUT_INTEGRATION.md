@@ -307,13 +307,15 @@ With Bridge 0.12.0 or newer, the rundown's media files play in vMix too.
 4. NoaCG never cuts Program. Put **NoaCG Clips** where you want it in your vMix setup, and cut to
    it yourself, the way you would to any other input.
 
-A vMix cue has Take, Out, Pause and Resume, and Loop or Hold at the end. Out stops the player and
+A vMix cue has Take, Out, Pause and Resume, and Hold, Clear or Loop at the end. With Bridge 0.15.0 or
+later a clip also has a start and end point, fades and a level. A fade goes to and from black. These
+settings are tested against a simulated vMix, not yet on a real one, so try them before a show. Out stops the player and
 empties its list. A new Take on the same player replaces the clip that is playing. The clip clock
 follows the player, and a reload finds a clip this running Bridge started. If someone plays other
 media in that input from vMix, the cue says **replaced on the server** and its controls no
 longer act on that player. After restarting Bridge, check the players in vMix before taking the cue again.
 
-Not on vMix yet: trim, fades, level, Play next and folders that play through. There is one
+Not on vMix yet: Play next and folders that play through. There is one
 player per kind, so two clips cannot crossfade. vMix Basic HD has no Video List, so it cannot
 play clips this way.
 

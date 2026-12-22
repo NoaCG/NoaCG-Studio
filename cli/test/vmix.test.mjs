@@ -233,9 +233,8 @@ test('AC-1: /status reports the version, edition, overlay channels and inputs, a
       assert.equal(r.ok, true);
       assert.equal(r.version, '29.0.0.49');
       assert.deepEqual(r.vmix, { version: '29.0.0.49', edition: 'Trial', overlays: 8, inputs: 1 });
-      // Trim, fades, the ending and level work in this Bridge, but stay out of vMix's capabilities
-      // until NoaCG Studio's cue editor sends them for vMix: nothing half-built reaches an operator.
-      assert.deepEqual(r.capabilities, ['state']);
+      // The cue editor offers a clip setting only when its word is here. Play next is not offered yet.
+      assert.deepEqual(r.capabilities, ['state', 'end', 'fade', 'trim', 'level']);
       // Connect is the same reading, and Try again on the page.
       const c = await post('/connect', { target: { adapter: 'vmix' } });
       assert.deepEqual([c.ok, c.vmix.overlays, c.servers], [true, 8, []]);
@@ -378,7 +377,7 @@ test('AC-4: only one Windows Bridge per data folder can control vMix, even on ot
     const owner = await start(port);
     const contender = await start(await freePort());
     const health = await fetch(contender.base + '/health').then(res => res.json());
-    assert.deepEqual(health.adapters, ['casparcg', 'ograf', 'vmix']);
+    assert.deepEqual(health.adapters, ['casparcg', 'ograf', 'vmix', 'obs']);
     assert.equal((await contender.post('/status', { target })).vmix.version, '29.0.0.49');
     assert.equal((await contender.post('/status', { target: { ...target, port: other.port } })).vmix.version, '28.0.0.42');
     assert.equal((await act(owner.post, take)).ok, true);
@@ -3529,22 +3528,42 @@ test('vMix refuses an in point past the file and a refused seek, leaving the fil
   assert.deepEqual(f.sent(), []);
 });
 
-test('vMix connection dropped mid fade: the fade stops, nothing is sent again, and it is logged', async t => {
-  let drop = false;
+test('vMix connection dropped during a fade in: the clip still reaches full view and its out point', async t => {
+  let drop = true;
   const f = await timedFixture(t, {
     afterFunction(name, params, socket) {
       if (!drop || name !== 'SetAlpha' || params.Value !== '102') return false;
+      drop = false;
       socket.destroy();
       return true;
     },
   });
-  drop = true;
-  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.4 } })).ok, true);
+  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.4, trim: { out: 2 } } })).ok, true);
   f.sent();
   await f.advance(1_000);
-  assert.deepEqual(f.sent(), ['SetAlpha 51', 'SetAlpha 102']);
+  assert.deepEqual(f.sent(), ['SetAlpha 51', 'SetAlpha 102', 'SetAlpha 153', 'SetAlpha 204', 'SetAlpha 255']);
+  assert.deepEqual(f.logs, []);
+  await f.advance(1_500);
+  assert.deepEqual(f.sent(), ['Pause']);
+});
+
+test('vMix fade in that vMix never answers is given up after a few seconds and logged', async t => {
+  let drop = false;
+  const f = await timedFixture(t, {
+    afterFunction(name, params, socket) {
+      if (!drop || name !== 'SetAlpha') return false;
+      socket.destroy();
+      return true;
+    },
+  });
+  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.4 } })).ok, true);
+  drop = true;
+  await f.advance(8_000);
   assert.equal(f.logs.length, 1);
   assert.match(f.logs[0], /^NoaCG Clips: vMix was sent SetAlpha and gave no answer .* Bridge stopped timing clip A\.mp4\.$/);
+  f.sent();
+  await f.advance(1_000);
+  assert.deepEqual(f.sent(), []);
   // The clip plays on; Out still works on a new connection.
   assert.equal(f.clips().state, 'Running');
   assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player() })).ok, true);
@@ -3899,7 +3918,7 @@ test('vMix refuses a sequence it cannot play by name, and /status does not offer
   }
   assert.deepEqual(f.fake.lines, []);
   // The page offers Play next only for a target that lists `sequence`; vMix waits for the Studio side.
-  assert.deepEqual(f.adapter.capabilities().target, ['state']);
+  assert.ok(!f.adapter.capabilities().target.includes('sequence'));
 });
 
 test('vMix Play next: Out or a changed ending before the out point sends no switch; Pause holds it back until Resume', async t => {
@@ -3942,19 +3961,18 @@ test('vMix Play next stops with any timing that stops, so no file follows and no
   let drop = false;
   const f = await playNextFixture(t, {
     afterFunction(name, params, socket) {
-      if (!drop || name !== 'SetAlpha' || params.Value !== '102') return false;
+      if (!drop || name !== 'SetAlpha') return false;
       socket.destroy();
       return true;
     },
   });
-  drop = true;
   assert.equal((await playNext(f, [seqEntry('clip A.mp4', { fadeIn: 0.4 }), seqEntry('clip B.mp4')])).ok, true);
-  f.sent();
-  await f.advance(1_000);
-  assert.deepEqual(f.sent(), ['SetAlpha 51', 'SetAlpha 102']);
+  drop = true;
+  await f.advance(8_000);
   drop = false;
   assert.equal(f.logs.length, 1);
   assert.match(f.logs[0], /^NoaCG Clips: vMix was sent SetAlpha and gave no answer .* Bridge stopped timing clip A\.mp4\.$/);
+  f.sent();
   assert.equal((await f.state()).sequence, undefined);
   await f.advance(12_000);
   assert.deepEqual(f.sent(), []);
