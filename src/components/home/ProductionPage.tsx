@@ -125,6 +125,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
+import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
@@ -3923,6 +3924,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const playoutSettings = loadPlayoutSettings();
   /** The server cues this page has put up, by channel and then front to back. */
   const livePlayoutLayers = serverLayers(serverOnAir, playoutItems, cues);
+  /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring back. */
+  const allOutLayers = [...livePlayoutLayers, ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
   airHeldRef.current =
     liveLayers.length > 0 ||
     livePlayoutLayers.length > 0 ||
@@ -4108,7 +4111,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         }
       : null,
     clearing,
-    anyUp: liveLayers.length > 0 || livePlayoutLayers.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: liveLayers.length > 0 || allOutLayers.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4508,7 +4511,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     },
     answersOnOutput: (graphic) => isForeignGraphic(show.graphics.find((g) => g.name === graphic)?.template),
     liveLayers,
-    livePlayoutLayers,
+    livePlayoutLayers: allOutLayers,
     graphicOf: cueGraphicName,
     cueView,
     resolvedOf: (graphic) => resolvedRef.current[graphic] ?? {},

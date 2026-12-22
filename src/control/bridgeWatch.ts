@@ -74,7 +74,7 @@ import { slotHolds } from './prepareLive.ts';
 import { casparOutputTarget, vmixPairing, vmixPlayerReadContract } from './playoutStatus.ts';
 import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
-import { applyObsScene, obsScenes, type ObsHidden, type ObsSceneAnswer } from './obsTally.ts';
+import { applyObsScene, obsScenes, type ObsSceneAnswer } from './obsTally.ts';
 import { casparRouted, isServerCue } from '../model/controlCue.ts';
 
 /** How often the output's slot is read while it may be read. */
@@ -106,7 +106,7 @@ export interface BridgeWatchIo {
   subscribeTargetStatus: (settings: PlayoutSettings, onStatus: (result: PlayoutResult) => void, intervalMs?: number, adapter?: 'casparcg' | 'vmix') => () => void;
   readState: (settings: PlayoutSettings, channel: number) => Promise<{ result: PlayoutResult; reply?: StateReply }>;
   readVmixPlayers: (settings: PlayoutSettings, contract: VmixPlayerReadContract) => Promise<{ result: PlayoutResult; reply?: VmixPlayerReading }>;
-  /** One OBS scene for the rundown's OBS cues, or that OBS is not running (playoutLink.ts `readObsCues`). */
+  /** One OBS scene for the rundown's OBS cues, or that it is gone (playoutLink.ts `readObsCues`). */
   readObsCues: (settings: PlayoutSettings, scene: string) => Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }>;
   listLibrary: (settings: PlayoutSettings, kind: ItemKind) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
   listVmixMedia: (settings: PlayoutSettings, path: string) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
@@ -397,8 +397,6 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   let slotActions = 0;
   /** The state polls running now: the server's, and OBS's beside it. */
   const wakes = new Set<() => void>();
-  /** The OBS cues OBS stopped showing (./obsTally.ts), kept across a restart of the poll. */
-  const obsHidden: ObsHidden = new Map();
   /** The production the page names; and the page's own word on the Load while storage cannot hold
    *  it (before the page names a production, or storage refused the write), as before #2245. */
   let showId: string | null = null;
@@ -940,7 +938,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const startObs = () => followState(pollServerState<string, { answer: ObsSceneAnswer; asked: ServerOnAir }>({
     channels: () => {
       const { cues, playoutItems } = adapters.rundown();
-      return obsScenes(cues, playoutItems, adapters.serverPlayout.ownership.get().onAir, obsHidden);
+      return obsScenes(cues, playoutItems, adapters.serverPlayout.ownership.get());
     },
     busy: () => Object.values(adapters.serverPlayout.ownership.get().onAir).some((live) => live.slot.adapter === 'obs'),
     read: async (scene) => {
@@ -950,7 +948,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     },
     onReading: (_, { answer, asked }, now) => {
       const { cues, playoutItems: items } = adapters.rundown();
-      adapters.serverPlayout.apply((parts) => applyObsScene(parts, answer, { cues, items, now, asked, hidden: obsHidden }));
+      adapters.serverPlayout.apply((parts) => applyObsScene(parts, answer, { cues, items, now, asked }));
     },
   }));
 

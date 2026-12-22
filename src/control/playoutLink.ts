@@ -1916,7 +1916,7 @@ function validObsSlot(row: ObsSlotState): boolean {
 }
 
 /** An OBS reply, checked field by field: only a whole, expected reply says Connected or On air. */
-function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState } {
+function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState; missing?: true } {
   if (!('http' in call)) {
     const { result } = readReply(settings, call, 'NoaCG Bridge');
     if (route !== '/act') return { result };
@@ -1928,7 +1928,9 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
     (body.error.hop === 'agent' || body.error.hop === 'target') && nonblank(body.error.detail) &&
     (body.error.setup === undefined || OBS_SETUP_STATES.includes(body.error.setup as ObsSetupState))) {
     const reply = readReply(settings, call);
-    return body.error.setup ? { ...reply, setup: body.error.setup as ObsSetupState } : reply;
+    if (body.error.setup) return { ...reply, setup: body.error.setup as ObsSetupState };
+    // The scene (or, for a verb, the source) is not in OBS.
+    return body.error.hop === 'target' && body.error.code === 'not-found' ? { ...reply, missing: true } : reply;
   }
   if (bodyKind === 'object' && body.v === PLAYOUT_V && http === 200 && body.ok === true && body.error === undefined &&
     hasOnlyPayloadFields(body, obsReplyFields[route])) {
@@ -1996,10 +1998,10 @@ export function obsSourceName(settings: PlayoutSettings, outputSlug: string): st
 }
 
 /** One OBS scene as the Bridge reads it (`/state`), or why it could not be read. */
-async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; setup?: ObsSetupState }> {
+async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean }> {
   const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
-  const { result, body, setup } = readObsReply(settings, call, '/state');
-  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), ...(setup ? { setup } : {}) };
+  const { result, body, setup, missing } = readObsReply(settings, call, '/state');
+  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running' };
 }
 
 /** What the configured scene holds, and where `source` is in it. */
@@ -2008,12 +2010,12 @@ export async function readObsScene(settings: PlayoutSettings, scene: string, sou
   return { result, ...(reply ? { reading: { onProgram: reply.onProgram, slot: reply.slots.find(row => row.source === source) } } : {}) };
 }
 
-/** One scene for the rundown's OBS cues (./obsTally.ts): its reading, or that OBS is not running,
- *  which says as much. Any other failure says nothing about what OBS shows. */
+/** One scene for the rundown's OBS cues (./obsTally.ts): its reading, or that OBS is closed or
+ *  has no such scene. Any other failure says nothing about what OBS shows. */
 export async function readObsCues(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }> {
-  const { result, reply, setup } = await readObsState(settings, scene);
+  const { result, reply, gone } = await readObsState(settings, scene);
   if (reply) return reply.scene === scene ? { result, reply } : { result };
-  return { result, ...(setup === 'not-running' ? { reply: { scene, closed: true as const } } : {}) };
+  return { result, ...(gone ? { reply: { scene, gone: true as const } } : {}) };
 }
 
 /** Put on air (a take of the output URL) or Take off (an out), once. */

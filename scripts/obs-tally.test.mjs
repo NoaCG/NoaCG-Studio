@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { applyObsScene, obsScenes } = await import('../src/control/obsTally.ts');
+const { applyObsScene, hiddenObsCues, obsScenes } = await import('../src/control/obsTally.ts');
 const { applyAccepted, NO_OWNERSHIP } = await import('../src/control/serverState.ts');
 const { readObsCues, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 const { SlotMemoryBank } = await import('../cli/src/playout/slots.ts');
@@ -29,13 +29,14 @@ function rig() {
   let bridge = new SlotMemoryBank('b1');
   const newPage = () => {
     let parts = { ownership: NO_OWNERSHIP, timing: {} };
-    const hidden = new Map();
     let clock = 0;
     const page = {
+      cues,
       up: () => parts.ownership.onAir.o1?.cueId ?? null,
       ownership: () => parts.ownership,
-      act: (verb, cueId = 'c1', { answered = true } = {}) => {
+      act: (verb, cueId = 'c1', { answered = true, refused = false } = {}) => {
         const generation = bridge.advance(target, slot);
+        if (refused) return bridge.settled(target, slot);
         if (verb === 'take' && obs.source) obs.source.shown = true;
         const instance = answered ? bridge.acted(target, slot, { verb, slot, cueId, item: { kind: 'template', name: 'Lower third' } }, { ok: true, value: {}, raw: '' }) : undefined;
         bridge.settled(target, slot);
@@ -49,10 +50,10 @@ function rig() {
         return () => page.fold({ scene: 'Game', session: bridge.session, slots: bridge.annotateObs(target, 'Game', rows, before) }, asked);
       },
       fold: (answer, asked = parts.ownership.onAir) => {
-        parts = applyObsScene(parts, answer, { cues, items, now: ++clock, asked, hidden });
+        parts = applyObsScene(parts, answer, { cues: page.cues, items, now: ++clock, asked });
       },
       read: () => page.ask()(),
-      closed: () => page.fold({ scene: 'Game', closed: true }),
+      gone: () => page.fold({ scene: 'Game', gone: true }),
     };
     return page;
   };
@@ -116,7 +117,7 @@ test('OBS closed: nothing is ON AIR; reopened with the source shown, the cue is'
   const { page } = rig();
   page.act('take');
   page.read();
-  page.closed();
+  page.gone();
   assert.equal(page.up(), null);
   page.read();
   assert.equal(page.up(), 'c1');
@@ -161,7 +162,7 @@ test('a reading sent before a Take or an Out never undoes it', () => {
   // Nor does "OBS is not running", sent before the Take that proves otherwise.
   const asked = page.ownership().onAir;
   page.act('take');
-  page.fold({ scene: 'Game', closed: true }, asked);
+  page.fold({ scene: 'Game', gone: true }, asked);
   assert.equal(page.up(), 'c1');
 });
 
@@ -175,6 +176,61 @@ test('a Take OBS did not confirm stands while its source is shown', () => {
   obs.source.shown = false;
   page.read();
   assert.equal(page.up(), null);
+});
+
+test('a Take OBS did not confirm gives way to a later Take or Out in another browser', () => {
+  for (const verb of ['take', 'out']) {
+    const { page, newPage } = rig();
+    page.act('take', 'c2', { answered: false });
+    page.read();
+    assert.equal(page.up(), 'c2');
+    newPage().act(verb, 'c1');
+    page.read();
+    assert.equal(page.up(), verb === 'take' ? 'c1' : null, verb);
+  }
+});
+
+test('All out still reaches a cue hidden in OBS, until its Out is accepted or its scene is gone', () => {
+  const { obs, page } = rig();
+  const reached = () => hiddenObsCues(page.ownership(), cues).map((c) => c.id);
+  page.act('take');
+  page.read();
+  assert.deepEqual(reached(), []);
+  obs.source.shown = false;
+  page.read();
+  assert.deepEqual(reached(), ['c1']);
+  page.gone();
+  assert.deepEqual(reached(), []);
+  page.read();
+  assert.deepEqual(reached(), ['c1']);
+  page.act('out');
+  assert.deepEqual(reached(), []);
+  assert.equal('obsHidden' in page.ownership(), false);
+  obs.source.shown = true;
+  page.read();
+  assert.equal(page.up(), null);
+});
+
+test('a cue deleted while hidden does not come back with nothing on the page to take it off', () => {
+  const { obs, page } = rig();
+  page.act('take');
+  page.read();
+  obs.source.shown = false;
+  page.read();
+  page.cues = [cues[1]];
+  obs.source.shown = true;
+  page.read();
+  assert.equal(page.up(), null);
+});
+
+test('after a Bridge restart, an Out that OBS refuses leaves the cue ON AIR', () => {
+  const { page, restartBridge } = rig();
+  page.act('take');
+  page.read();
+  restartBridge();
+  page.act('out', 'c1', { refused: true });
+  page.read();
+  assert.equal(page.up(), 'c1');
 });
 
 test('after a Bridge restart a cue OBS still shows stays ON AIR, and one it hides leaves', () => {
@@ -193,18 +249,22 @@ test('a source no Take put up is never ON AIR, and only scenes with an OBS cue a
   const { page } = rig();
   page.read();
   assert.equal(page.up(), null);
-  assert.deepEqual(obsScenes(cues, items, {}, new Map()), ['Game']);
-  assert.deepEqual(obsScenes([], items, {}, new Map()), []);
-  assert.deepEqual(obsScenes([], items, { o1: { cueId: 'c1', slot } }, new Map()), ['Game'], 'a cue removed while up is still read');
+  assert.deepEqual(obsScenes(cues, items, NO_OWNERSHIP), ['Game']);
+  assert.deepEqual(obsScenes([], items, NO_OWNERSHIP), []);
+  assert.deepEqual(obsScenes([], items, { onAir: { o1: { cueId: 'c1', slot } } }), ['Game'], 'a cue removed while up is still read');
 });
 
-test('only OBS not running says nothing is shown; any other failure says nothing', async (t) => {
+test('OBS closed, or no such scene in it, says nothing is shown; any other failure says nothing', async (t) => {
   const settings = { ...PLAYOUT_DEFAULTS, agentUrl: 'http://127.0.0.1:7357', agentToken: 'fixture-token' };
   let body;
   t.mock.method(globalThis, 'fetch', async () => Response.json(body));
   const failure = (setup) => ({ ok: false, v: MIN_PLAYOUT_V, error: { hop: 'target', code: 'unreachable', detail: 'OBS is not answering.', setup } });
   body = failure('not-running');
-  assert.deepEqual((await readObsCues(settings, 'Game')).reply, { scene: 'Game', closed: true });
+  assert.deepEqual((await readObsCues(settings, 'Game')).reply, { scene: 'Game', gone: true });
+  body = { ok: false, v: MIN_PLAYOUT_V, error: { hop: 'target', code: 'not-found', detail: 'OBS has no scene "Game".' } };
+  assert.deepEqual((await readObsCues(settings, 'Game')).reply, { scene: 'Game', gone: true });
+  body = { ok: false, v: MIN_PLAYOUT_V, error: { hop: 'target', code: 'refused', detail: 'OBS is switching scene collections.', raw: '207' } };
+  assert.equal((await readObsCues(settings, 'Game')).reply, undefined);
   for (const setup of ['server-off', 'kicked', 'password', 'not-obs']) {
     body = failure(setup);
     const { result, reply } = await readObsCues(settings, 'Game');
