@@ -1252,6 +1252,15 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **In production, 2026-09-25** (an operator, Firefox on Windows, a shared laptop set to forget
   everything on close): the Bridge paired and drove a multi-channel show. Firefox's prompt came
   once at pairing and again in the production tab when clips were first listed (§1b-ff).
+- **On real live streams, December 2026, as the owner reports it**: a CasparCG server with DeckLink
+  cards sent NoaCG graphics as fill and key to an ATEM mixer, and it worked very well. In that setup
+  the card has two SDI outputs, one with the graphic (fill) and one with its transparency (key), and
+  the mixer lays the graphic over the picture. The report does not name the CasparCG version, the
+  card, the video format or the mixer's key settings. **Not measured:** whether soft text edges and
+  semi-transparent shapes key without dark or light fringes, and the timing of Take, Update and Out
+  against the screen consumer. NoaCG's output is premultiplied, so the mixer's key should run with
+  Pre Multiplied Key on. That setting follows from the recorded mixer frames, not from a test on a
+  card (`docs/work-specs/studio-day-playout/evidence/server-media-routing.md`, Limits).
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
   prompt on that laptop; a Linux server (whether its media scanner is running there); Safari;

@@ -439,7 +439,10 @@ than one that admits the gaps.
   `docs/VMIX_ON_A_REAL_HOST.md`): the cloud output URL in a Web Browser input on an overlay
   channel, with a lower third, a clock bug and a ticker taken, updated, replaced and taken out
   from the control link (retired 2026-11), each seen in vMix's Program; and the engine, Chromium 115.
-- **Not yet verified on hardware**: a Decklink card, a LAN hop between the Bridge and CasparCG,
+- **Used on real live streams, not measured** (December 2026, the owner's report): fill and key from
+  CasparCG with DeckLink cards into an ATEM mixer. Key edges and timing were not measured -
+  `docs/BRIDGE.md` §8.
+- **Not yet verified on hardware**: a LAN hop between the Bridge and CasparCG,
   vMix with an exported file, a Linux CasparCG and whether its media scanner is running, and the hosted studio's
   local-network permission prompt with a person at the keyboard.
 
