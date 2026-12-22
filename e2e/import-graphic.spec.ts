@@ -410,7 +410,6 @@ test('import graphic: a picture written into the file does not keep it out of a 
     buffer: Buffer.from(FINISHED_TEMPLATE.replace('</body>', () => `${extra}</body>`), 'utf8'),
   });
   const drop = async (extra: string) => {
-    await page.goto('/app');
     await expect(page.locator('.wz-modal')).toBeVisible();
     await page.locator('[data-entry="import-graphic"]').click();
     await page.locator('.wz-drop input[type="file"]').setInputFiles(heavy(extra));
@@ -418,6 +417,7 @@ test('import graphic: a picture written into the file does not keep it out of a 
     await addToProductionFromFinish(page);
   };
 
+  await page.goto('/app');
   await drop(`<!-- ${'x'.repeat(600 * 1024)} -->`);
   const alert = page.getByRole('dialog', { name: 'Not added' });
   await expect(alert).toBeVisible({ timeout: 20_000 });
@@ -428,6 +428,9 @@ test('import graphic: a picture written into the file does not keep it out of a 
   await page.getByTestId('storage-alert-close').click();
   await settleDurableWrites(page);
 
+  // The refused graphic is in the library, so the app opens on Home now.
+  await page.goto('/app');
+  await page.getByRole('button', { name: '+ New graphic' }).click();
   const picture = `data:image/png;base64,${lowerThirdPng(64, 64).toString('base64')}`;
   await drop(`<img alt="" src="${picture.padEnd(600 * 1024, 'A')}">`);
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });

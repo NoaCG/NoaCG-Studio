@@ -85,15 +85,15 @@ test('pictures and fonts written into the code count as media, and come back byt
   const lifted = liftEmbeddedMedia(template);
   assert.equal(JSON.stringify(template), before);
   // Only what has to move does: the largest one brings the code within the limit.
-  assert.deepEqual(lifted.assets.map(a => a.path), ['images/embedded.webp']);
-  assert.ok(lifted.html.includes('<img src="images/embedded.webp">') && lifted.css.includes(font));
+  assert.deepEqual(lifted.assets.map(a => a.path), ['images/embedded-webp.webp']);
+  assert.ok(lifted.html.includes('<img src="images/embedded-webp.webp">') && lifted.css.includes(font));
   assert.equal(inlineAssetRefs(lifted.html, lifted.assets), template.html);
 
   // Within the limit nothing moves, so what is already published keeps its digest.
   const small = { ...fixture(), css: `a{background:url(${icon})}` };
   assert.equal(liftEmbeddedMedia(small), small);
   // A split that would not come back exactly is not made.
-  const mentions = { ...template, html: template.html + '<p>images/embedded.webp</p>' };
+  const mentions = { ...template, html: template.html + '<p>images/embedded-webp.webp</p>' };
   assert.equal(liftEmbeddedMedia(mentions), mentions);
 });
 
@@ -103,6 +103,30 @@ test('the media and code limits still hold for embedded pictures', () => {
   assert.deepEqual(rules(heavy), ['assets-too-large']);
   const code = { ...fixture(), css: `a{background:url(data:image/png;base64,${'A'.repeat(300 * 1024)})}` + ' '.repeat(600 * 1024) };
   assert.deepEqual(rules(code), ['too-large']);
+});
+
+test('embedded media is taken out in every form exporters write it, and what stays is named', () => {
+  const run = 'A'.repeat(600 * 1024);
+  const wrap = join => run.replace(/.{76}/g, line => line + join);
+  for (const url of [
+    `data:image/jpg;base64,${run}`, `data:image/PNG;base64,${run}`, `data:application/font-woff2;base64,${run}`,
+    `data:application/x-font-ttf;base64,${run}`, `data:image/png;base64,${wrap(' ')}`, `data:image/png;base64,${wrap('&#10;')}`, `data:image/png;base64,${wrap('\r\n')}`,
+  ]) {
+    const template = { ...fixture(), html: fixture().html + `<img src="${url}" alt="x">` };
+    const lifted = liftEmbeddedMedia(template);
+    assert.equal(lifted.assets[0]?.data, url, url.slice(0, 40));
+    assert.equal(runBench(template, true).ok, true);
+  }
+  // One face as WOFF and WOFF2: neither path may be read inside the other, nor inside a file it has.
+  const faces = { ...fixture(), css: `@font-face{src:url(data:font/woff2;base64,${run}) format("woff2"),url(data:font/woff;base64,${run}BB) format("woff"),url(fonts/embedded.woff)}`,
+    assets: [{ path: 'fonts/embedded.woff', data: 'data:font/woff;base64,AAAA' }] };
+  const lifted = liftEmbeddedMedia(faces);
+  assert.equal(lifted.assets.length, 3);
+  assert.equal(inlineAssetRefs(lifted.css, lifted.assets), inlineAssetRefs(faces.css, faces.assets));
+
+  const message = t => runBench(t, true).errors.find(e => e.rule === 'too-large').message;
+  assert.match(message({ ...fixture(), js: `var a="data:image/png;base64,${run}"` }), /601 KB of it pictures or fonts/);
+  assert.match(message({ ...fixture(), js: ' '.repeat(600 * 1024) }), /not counting its pictures and fonts/);
 });
 
 // These are executable under the HTML parser even when a start/end-tag regexp misses them.

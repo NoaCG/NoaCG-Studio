@@ -10,7 +10,7 @@
 
 import { inlineScripts, isAllowedExternal } from './validateTemplate';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
-import { codeBytesOf, liftEmbeddedMedia, MAX_CODE_BYTES } from '../assets/embeddedMedia';
+import { codeBytesOf, embeddedMediaBytes, liftEmbeddedMedia, MAX_CODE_BYTES } from '../assets/embeddedMedia';
 import { isSoundAssetRef, AUDIO_REF_PREFIX } from '../assets/soundAssets';
 import type { SpxTemplate } from '../model/types';
 import { withoutTextDefaults } from '../model/spxDefinition';
@@ -124,9 +124,14 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
   // 2. Size caps — keep a shared row and its uploaded media reasonable.
   const codeBytes = codeBytesOf(sent);
   if (codeBytes > MAX_CODE_BYTES) {
+    const kb = (bytes: number) => Math.ceil(bytes / 1024);
+    const inCode = embeddedMediaBytes(sent);
+    const size = `The graphic's code is ${kb(codeBytes)} KB, over the ${kb(MAX_CODE_BYTES)} KB limit`;
     errors.push({
       rule: 'too-large',
-      message: `The graphic's code is ${Math.ceil(codeBytes / 1024)} KB without its pictures and fonts, over the ${Math.round(MAX_CODE_BYTES / 1024)} KB limit. Simplify its artwork or script.`,
+      message: inCode
+        ? `${size}, ${kb(inCode)} KB of it pictures or fonts written into it. Make those smaller, or import the graphic as a zip with them as files.`
+        : `${size}, not counting its pictures and fonts. Simplify its artwork or script.`,
     });
   }
   if (sent.assets.filter(a=>!a.audio).length > MAX_ASSET_COUNT) {
