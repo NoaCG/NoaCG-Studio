@@ -1046,6 +1046,65 @@ function overlap(a: { x: number; y: number; width: number; height: number }, b: 
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s cues beside PREVIEW', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }, { name: 'Hand' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  // The production page's own cards have the Outs too: Hand is in no scene, so the Program card has it,
+  // and its row stands in the same place on air and off.
+  const program = page.getByTestId('multiview').getByTestId('mv-card').nth(2);
+  const hand = program.getByTestId('mv-row');
+  await expect(hand).toHaveCount(1);
+  await expect(hand).toHaveAttribute('data-on', 'false');
+  await expect(hand.getByTestId('mv-out')).toBeDisabled();
+  const idle = (await hand.boundingBox())!;
+  await cue(page, 'Hand').click();
+  await parkFocusOffControls(page);
+  await page.getByTestId('verb-take').click();
+  await expect(hand).toHaveAttribute('data-on', 'true');
+  expect(await hand.boundingBox()).toEqual(idle);
+  // One press, and it selects nothing in the rundown.
+  await cue(page, 'Score').click();
+  await hand.getByTestId('mv-out').click();
+  await expect(hand).toHaveAttribute('data-on', 'false');
+  await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
+  await expect(cue(page, 'Score')).toHaveClass(/selected/);
+
+  // Operate, at its own address.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate((showId) => (window.location.hash = `#/operate/${showId}`), id);
+  const operate = page.getByTestId('operate');
+  await expect(operate).toBeVisible();
+  await expect(page.getByTestId('production-page')).toHaveCount(0);
+  const beside = operate.getByTestId('operate-cues');
+  await expect(operate.getByTestId('mv-card')).toHaveCount(3);
+  await expect(beside.getByTestId('dock-cue')).toHaveCount(1);
+  await expect(beside).toContainText('Gameplay');
+  // The window itself never scrolls, so no press moves under the pointer.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+
+  // Picking the Program card puts its cue beside the pictures and on PREVIEW; nothing airs by it.
+  await operate.getByTestId('mv-card').nth(2).getByTestId('mv-select').click();
+  const row = beside.getByTestId('dock-cue');
+  await expect(row).toContainText('Hand');
+  await expect(operate.getByTestId('preview-what')).toHaveText('Hand');
+  await expect(operate.getByTestId('production-preview')).toBeVisible();
+  const card = operate.getByTestId('mv-card').nth(2);
+  await expect(card.getByTestId('mv-on')).toHaveText('Nothing on');
+  // Take beside the pictures, Out under the picture, and SPACE does nothing here.
+  await row.getByTestId('dock-take').click();
+  await expect(card.getByTestId('mv-row')).toHaveAttribute('data-on', 'true');
+  await expect(row).toHaveAttribute('data-on', 'true');
+  await operate.getByTestId('operate-title').click();
+  await page.keyboard.press(' ');
+  await page.keyboard.press('0');
+  await expect(row).toHaveAttribute('data-on', 'true');
+  await card.getByTestId('mv-out').click();
+  await expect(row).toHaveAttribute('data-on', 'false');
+});
+
 test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
   const long = 'Post-match interview with the head coach and the team captain';
   await page.setViewportSize({ width: 1920, height: 1080 });

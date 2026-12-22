@@ -1,6 +1,7 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, deliverItems, fitGrid, instanceWords, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
+import { cardWords, deliverItems, fitGrid, instanceWords, onWords, seenWords, type MultiviewCard, type OutRow } from '../../control/multiview';
+import { dockRow, type DockPresses } from '../../control/dockPress';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
 import type { Resolution } from '../../model/types';
@@ -28,6 +29,69 @@ export interface MultiviewHandle {
 
 type StateCb = (graphic: string, state: { groups?: Record<string, string> } | null, overflow: string[]) => void;
 
+/** The most Out rows a card shows at once; more scroll inside the card. */
+const OUT_ROWS = 4;
+
+/** The Outs under the pictures (control/multiview.ts `outRows`), by card id. */
+export interface CardOuts {
+  rows: ReadonlyMap<string, readonly OutRow[]>;
+  /** What each Out came to, by graphic name. */
+  presses: DockPresses;
+  now: number;
+  /** `seen`: the cue the row showed on air as the press began. */
+  onOut: (graphic: string, seen: string | null) => void;
+}
+
+/**
+ * ONE GRAPHIC'S ROW: its name, and Out in one fixed place. Dim with nothing on air, never gone, so no
+ * other Out moves under the pointer. The press is made on the cue shown when it began: another
+ * operator's Take landing between the press and its release is not taken off by it.
+ */
+const OutLine = memo(function OutLine({ row, state, note, canOut, onOut }: {
+  row: OutRow;
+  state: 'idle' | 'sending' | 'refused' | 'unconfirmed';
+  note: string | null;
+  canOut: boolean;
+  onOut: CardOuts['onOut'];
+}) {
+  const pressed = useRef<{ seen: string | null } | null>(null);
+  const reach = row.also.length + 1;
+  const where = row.also.length > 0 ? `, also in ${row.also.join(', ')}` : '';
+  return (
+    <div className={`pd-mv-out${row.cueId ? ' pd-mv-out--on' : ''}`} data-testid="mv-row" data-graphic={row.graphic} data-on={row.cueId ? 'true' : 'false'} data-state={state} title={note ?? (row.label === row.graphic ? undefined : `${row.label} (${row.graphic})`)}>
+      <span className="pd-mv-out-name">{row.label}</span>
+      {state !== 'idle' && <span className={`pd-mv-out-state pd-mv-out-state--${state}`}>{state === 'sending' ? 'Sending' : state === 'refused' ? 'Refused' : 'Not confirmed'}</span>}
+      <button
+        type="button"
+        disabled={!canOut}
+        onPointerDown={() => (pressed.current = { seen: row.cueId })}
+        onClick={() => {
+          const seen = pressed.current ? pressed.current.seen : row.cueId;
+          pressed.current = null;
+          onOut(row.graphic, seen);
+        }}
+        aria-label={`Out ${row.label}${where}`}
+        title={where ? `Out in ${reach} scenes${where}` : undefined}
+        data-testid="mv-out"
+      >
+        {reach > 1 ? `Out in ${reach}` : 'Out'}
+      </button>
+    </div>
+  );
+});
+
+function OutLines({ outs, rows }: { outs: CardOuts; rows: readonly OutRow[] }) {
+  const marks = useSyncExternalStore(outs.presses.subscribe, outs.presses.get);
+  return (
+    <div className="pd-mv-outs" data-testid="mv-outs">
+      {rows.map((row) => {
+        const at = dockRow(marks.get(row.graphic), !!row.cueId, outs.now);
+        return <OutLine key={row.graphic} row={row} state={at.state} note={at.note} canOut={at.action === 'out'} onOut={outs.onOut} />;
+      })}
+    </div>
+  );
+}
+
 /** One card: its header, its picture while it is in view, and what the picture does not show. */
 function Card({
   card,
@@ -41,6 +105,8 @@ function Card({
   onSelect,
   onCopy,
   extra,
+  outs,
+  selected = false,
 }: {
   card: MultiviewCard;
   payload: OutputPayload | null;
@@ -53,6 +119,8 @@ function Card({
   onSelect?: () => void;
   onCopy?: () => void;
   extra?: ReactNode;
+  outs?: CardOuts;
+  selected?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
@@ -93,12 +161,13 @@ function Card({
   const mark = card.obs === 'program' || card.obs === 'preview' ? card.obs : null;
   return (
     <div
-      className={`pd-mv-card${mark ? ` pd-mv-card--${mark}` : ''}`}
+      className={`pd-mv-card${mark ? ` pd-mv-card--${mark}` : ''}${selected ? ' pd-mv-card--selected' : ''}`}
       data-testid="mv-card"
       data-card={card.id}
       data-kind={card.kind}
       data-obs={card.obs ?? undefined}
       data-on={card.on}
+      data-selected={selected ? 'true' : undefined}
       data-shared={card.shared ? 'true' : undefined}
       data-ready={card.kind === 'scene' ? (card.notReady ? 'false' : 'true') : undefined}
     >
@@ -153,6 +222,7 @@ function Card({
         )}
         {extra}
       </div>
+      {outs && <OutLines outs={outs} rows={outs.rows.get(card.id) ?? []} />}
       <div className="pd-mv-foot">
         <span data-testid="mv-on">{onWords(card)}</span>
         {card.shared && (
@@ -210,6 +280,12 @@ const Multiview = forwardRef<
     /** A card's stage is new: rebuild these graphics into it (`applyTo`). */
     onCardReady: (cardId: string, graphics: string[]) => void;
     onSelect?: (cardId: string) => void;
+    /** The Program card is selected as a scene's is (Operate). */
+    selectsProgram?: boolean;
+    /** The card whose cues are on show beside the grid (Operate). */
+    selected?: string | null;
+    /** Each graphic's Out under its card's picture; none on the view-only tab. */
+    outs?: CardOuts;
     onCopy?: (cardId: string) => void;
     /** Below the cards: the outputs' own word on imported packages. */
     foot?: ReactNode;
@@ -218,7 +294,7 @@ const Multiview = forwardRef<
     /** This page's connection is lost: the pictures are the last known, dimmed, as PROGRAM's. */
     stale?: boolean;
   }
->(function Multiview({ cards, payload, error, stage, faceAsset, head, programExtra, onState, onWaits, onCardReady, onSelect, onCopy, foot, live = true, stale = false }, ref) {
+>(function Multiview({ cards, payload, error, stage, faceAsset, head, programExtra, onState, onWaits, onCardReady, onSelect, selectsProgram = false, selected = null, outs, onCopy, foot, live = true, stale = false }, ref) {
   const stages = useRef(new Map<string, PayloadStageHandle>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
@@ -243,6 +319,14 @@ const Multiview = forwardRef<
   const [fit, setFit] = useState<{ columns: number; width: number } | null>(null);
   const aspect = stage.width / stage.height;
   const count = cards.length;
+  /** The rows every card keeps room for, so a Take or an Out changes no card's height. */
+  const outCount = outs ? Math.min(OUT_ROWS, Math.max(0, ...cards.map((c) => c.drawn.length))) : 0;
+  // A landed or not-confirmed Out is done once the air the page draws says so.
+  useEffect(() => {
+    if (!outs || outs.presses.get().size === 0) return;
+    const on = new Map([...outs.rows.values()].flat().map((r) => [r.graphic, !!r.cueId] as const));
+    outs.presses.reconcile((graphic) => on.get(graphic) ?? null);
+  });
   useLayoutEffect(() => {
     const el = grid.current;
     if (!el) return;
@@ -276,7 +360,7 @@ const Multiview = forwardRef<
       watch?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [count, aspect]);
+  }, [count, aspect, outCount]);
   return (
     <div className={`pd-monitor pd-pgm pd-mv${live ? '' : ' pd-pgm--not-live'}${stale ? ' pd-mv--stale' : ''}`} data-testid="multiview" data-live={live ? 'true' : 'false'}>
       <h2>
@@ -290,7 +374,7 @@ const Multiview = forwardRef<
       <div
         ref={grid}
         className="pd-mv-grid"
-        style={fit ? { gridTemplateColumns: `repeat(${fit.columns}, ${fit.width}px)` } : undefined}
+        style={{ ['--mv-outs' as string]: outCount, ...(fit ? { gridTemplateColumns: `repeat(${fit.columns}, ${fit.width}px)` } : {}) }}
         data-testid="mv-grid"
         data-columns={fit?.columns}
       >
@@ -308,9 +392,11 @@ const Multiview = forwardRef<
             onState={onState}
             onWaits={onWaits}
             onReady={() => onCardReady(card.id, cardsRef.current.find((c) => c.id === card.id)?.drawn ?? [])}
-            onSelect={onSelect && card.kind === 'scene' ? () => onSelect(card.id) : undefined}
+            onSelect={onSelect && (selectsProgram || card.kind === 'scene') ? () => onSelect(card.id) : undefined}
             onCopy={onCopy ? () => onCopy(card.id) : undefined}
             extra={card.kind === 'program' ? programExtra : undefined}
+            outs={outs}
+            selected={selected === card.id}
           />
         ))}
       </div>

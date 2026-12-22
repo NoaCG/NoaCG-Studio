@@ -429,6 +429,8 @@ export default function App() {
     // picked for the account. An offline build has no account and no published production, so it
     // keeps landing on the productions list.
     : route.view === 'dock' ? (isBackendConfigured() ? <DockHome /> : <HomePage key="home" route={{ view: 'home', section: 'productions' }} />)
+    // OPERATE is the production page drawn for running the show from its scenes, with its own key.
+    : route.view === 'operate' ? productionPage(`operate:${route.id}`, <ProductionPage id={route.id} operate />)
     // THE MULTIVIEW TAB is a watcher, not the production page (obs-scene-operations AC-6).
     : route.view === 'multiview' ? <MultiviewPage key={`multiview:${route.id}`} id={route.id} />
     // A join link's SURFACE is Home - the dialog itself mounts below, with the app-level

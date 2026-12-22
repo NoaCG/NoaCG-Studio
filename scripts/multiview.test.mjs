@@ -243,3 +243,26 @@ test('the tab reads the published output again when the topic says the stored ve
   assert.deepEqual(publishedMoved({ peers: [], operators: [{ pub: { n: 6, h: 'b' } }] }, held), ['6:b']);
   assert.deepEqual(publishedMoved({ peers: [{ ready: { v: { n: 5, h: 'a' } } }], operators: [{ pub: { n: 5, h: 'a' } }] }, held), []);
 });
+
+test('a card has one row per graphic it draws, in pool order, whatever is on air', async () => {
+  const { outRows, outMoved } = await import('../src/control/multiview.ts');
+  const labels = { anna: 'Anna Nurminen', ben: 'Ben' };
+  const labelOf = (id) => labels[id] ?? null;
+  const published = [scene('a', ['A1', 'A2'], 'Desk'), scene('b', ['B1', 'A2'], 'Game')];
+  const rowsWith = (onAir) => outRows(card(multiviewCards({ ...base, published, onAir }), 'a'), { published, onAir, labelOf });
+  const idle = rowsWith({});
+  const up = rowsWith({ A2: 'anna' });
+  assert.deepEqual(idle.map((r) => r.graphic), up.map((r) => r.graphic), 'a Take moves no row');
+  assert.deepEqual(up.map((r) => [r.graphic, r.cueId, r.label]), [['A1', null, 'A1'], ['A2', 'anna', 'Anna Nurminen']]);
+  // The other scenes the graphic is in: its Out takes it off there too.
+  assert.deepEqual(up.map((r) => r.also), [[], ['Game']]);
+  // A cue gone from the rundown while on air still has a named Out.
+  assert.equal(rowsWith({ A1: 'deleted' })[0].label, 'A1');
+  // The Program card's graphics, which no scene has, have rows too.
+  assert.deepEqual(outRows(card(multiviewCards({ ...base, published }), PROGRAM_CARD), { published, onAir: {}, labelOf }).map((r) => r.graphic), ['Free']);
+
+  // A press made on one cue never takes off another that went up as it was made.
+  assert.equal(outMoved('anna', 'anna', labelOf), null);
+  assert.equal(outMoved('anna', null, labelOf), null, 'already off: judged by the press itself');
+  assert.equal(outMoved('anna', 'ben', labelOf), 'Out was not sent: Ben went on air as you pressed.');
+});

@@ -107,32 +107,7 @@ export default function LiveDock({
     watch.observe(el);
     return () => watch.disconnect();
   }, [show.name]);
-  /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
-  const [arm, setArm] = useState<ReadyArm | null>(null);
-  // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
-  // back to the same list, position and air (cut away and back) asks again rather than sending.
-  useEffect(() => {
-    if (arm && ready?.get(arm.scene)?.key !== arm.key) setArm(null);
-  }, [arm, ready]);
-  /** The scenes whose Ready is being sent. */
-  const [readying, setReadying] = useState<ReadonlySet<string>>(() => new Set());
-  const pressReady = (sceneId: string, view: ReadyView) => {
-    const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
-    if (step === 'none' || !onReady) return;
-    if (step === 'arm') {
-      setArm({ scene: sceneId, key: view.key });
-      return;
-    }
-    setArm(null);
-    setReadying((was) => new Set(was).add(sceneId));
-    void onReady(sceneId, view.key).finally(() =>
-      setReadying((was) => {
-        const next = new Set(was);
-        next.delete(sceneId);
-        return next;
-      }),
-    );
-  };
+  const { arm, readying, pressReady } = useReadyPresses(ready, onReady);
   const rowOf = new Map(rows?.map((r) => [r.id, r] as const) ?? []);
   /** The unmarked scenes the operator opened (AC-3): this dock's session only. */
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -342,6 +317,38 @@ export default function LiveDock({
   );
 }
 
+/** The scenes' Ready buttons as an operator presses them: the one waiting for its confirm, and those
+ *  being sent. The dock and Operate press through it. */
+export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefined, onReady: ((sceneId: string, key: string) => Promise<void>) | undefined) {
+  /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
+  const [arm, setArm] = useState<ReadyArm | null>(null);
+  // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
+  // back to the same list, position and air (cut away and back) asks again rather than sending.
+  useEffect(() => {
+    if (arm && ready?.get(arm.scene)?.key !== arm.key) setArm(null);
+  }, [arm, ready]);
+  /** The scenes whose Ready is being sent. */
+  const [readying, setReadying] = useState<ReadonlySet<string>>(() => new Set());
+  const pressReady = (sceneId: string, view: ReadyView) => {
+    const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
+    if (step === 'none' || !onReady) return;
+    if (step === 'arm') {
+      setArm({ scene: sceneId, key: view.key });
+      return;
+    }
+    setArm(null);
+    setReadying((was) => new Set(was).add(sceneId));
+    void onReady(sceneId, view.key).finally(() =>
+      setReadying((was) => {
+        const next = new Set(was);
+        next.delete(sceneId);
+        return next;
+      }),
+    );
+  };
+  return { arm, readying, pressReady };
+}
+
 /** The permanent dock link's switch, as the page offers it (obs-scene-operations AC-9, R2). */
 export interface DockSwitcher {
   /** The account's published productions, each with whose it is; null while they are read. */
@@ -442,7 +449,7 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
  * "Not ready" and one button that states its list. A scene on Program or at an unknown position asks
  * for a second press, which confirms exactly that list; any change voids it and the new list shows.
  */
-function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: boolean; sending: boolean; onPress: () => void }) {
+export function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: boolean; sending: boolean; onPress: () => void }) {
   if (view.steps.length === 0 && !sending) {
     return (
       <div className="live-dock-ready live-dock-dim" data-testid="dock-ready" data-ready="true">
@@ -516,26 +523,47 @@ const STATE_WORDS = { sending: 'Sending', refused: 'Refused', unconfirmed: 'Not 
  * action under the pointer whatever the cue does meanwhile; the row's state beside the name. A
  * refusal's whole sentence is in the tooltip and, from the page, in the note line at the foot.
  */
-function DockCue({ cue, home, onAir, takeRefusal, row, onPress }: { cue: ShowCue; home?: string; onAir: boolean; takeRefusal: string | null; row: ReturnType<typeof dockRow>; onPress: (cueId: string, action: DockAction) => void }) {
+export function DockCue({ cue, home, onAir, takeRefusal, row, onPress, selected = false, onSelect }: {
+  cue: ShowCue;
+  home?: string;
+  onAir: boolean;
+  takeRefusal: string | null;
+  row: ReturnType<typeof dockRow>;
+  onPress: (cueId: string, action: DockAction) => void;
+  /** Operate: the cue on PREVIEW, and the press that puts this one there. */
+  selected?: boolean;
+  onSelect?: (cueId: string) => void;
+}) {
   const state = row.state === 'idle' ? null : row.state;
+  const name = (
+    <>
+      {cue.label}
+      {home && (
+        <span className="live-dock-dim" data-testid="dock-cue-home">
+          {' '}
+          ▤ {home}
+        </span>
+      )}
+    </>
+  );
   return (
     <div
-      className={`live-dock-cue${onAir ? ' live-dock-cue--on' : ''}`}
+      className={`live-dock-cue${onAir ? ' live-dock-cue--on' : ''}${selected ? ' live-dock-cue--selected' : ''}`}
       data-testid="dock-cue"
       data-cue={cue.id}
       data-on={onAir ? 'true' : 'false'}
       data-state={row.state}
       title={row.note ?? undefined}
     >
-      <span className="live-dock-cue-name" title={takeRefusal ?? (home ? `${cue.label}, from ${home}` : cue.label)}>
-        {cue.label}
-        {home && (
-          <span className="live-dock-dim" data-testid="dock-cue-home">
-            {' '}
-            ▤ {home}
-          </span>
-        )}
-      </span>
+      {onSelect ? (
+        <button type="button" className="live-dock-cue-name live-dock-cue-select" title={takeRefusal ?? cue.label} aria-pressed={selected} onClick={() => onSelect(cue.id)} data-testid="dock-cue-select">
+          {name}
+        </button>
+      ) : (
+        <span className="live-dock-cue-name" title={takeRefusal ?? (home ? `${cue.label}, from ${home}` : cue.label)}>
+          {name}
+        </span>
+      )}
       <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
         {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
       </span>
