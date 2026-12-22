@@ -17,6 +17,15 @@ test('every bin runs on exactly one runner, and two runners never share one', ()
   assert.deepEqual(lanesOf(bins, 4, 4).map((l) => l.bin), [4]);
 });
 
+test('a bin past the second runs alone, on the first stack, after the others', () => {
+  const bins = [['a.spec.ts'], ['b.spec.ts'], ['c.spec.ts'], ['d.spec.ts'], ['e.spec.ts']];
+  assert.deepEqual(lanesOf(bins, 1, 2).map((l) => [l.lane, l.bin, l.alone]), [[1, 1, false], [2, 3, false], [1, 5, true]]);
+  assert.deepEqual(lanesOf(bins, 2, 2).map((l) => [l.lane, l.bin, l.alone]), [[1, 2, false], [2, 4, false]]);
+  const [first, , last] = lanesOf(bins, 1, 2).map((l) => laneEnv(l, stack(l.lane), {}));
+  assert.equal(last.VITE_SUPABASE_URL, first.VITE_SUPABASE_URL);
+  assert.notEqual(last.PLAYWRIGHT_BLOB_OUTPUT_DIR, first.PLAYWRIGHT_BLOB_OUTPUT_DIR);
+});
+
 test('a runner with no files is refused, never run as the whole suite', () => {
   assert.throws(() => lanesOf([], 1, 1), /no spec files/);
   assert.throws(() => lanesOf([['a.spec.ts']], 2, 2), /no spec files/);

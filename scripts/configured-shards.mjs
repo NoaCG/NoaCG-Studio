@@ -23,6 +23,8 @@
 // TWO STACKS PER RUNNER (issue #3873). A runner runs two bins at once, each against a stack of its own
 // (scripts/configured-lanes.mjs), when that ends sooner than one after the other. `shardSpecs`
 // holds one bin per stack and `matrix` one entry per runner: runner i of n runs bins i and i + n.
+// The files in ALONE then make one more bin, 2n + 1: runner 1 runs it after its other two, with
+// nothing beside it.
 //
 // A FIXED COUNT. The count follows hosted-latency.yml, which runs the same specs on four shards.
 // When a shard nears the 15-minute verdict, raise CONFIGURED_SHARDS; never the job cap.
@@ -90,15 +92,24 @@ export function selectedShardCount(suite, reports = []) {
  *  a little slower beside others (issue #3873, measured on GitHub's runners). */
 export const SECOND_STACK_MINUTES = 2;
 
+/** Specs that need a whole runner. The five-person test keeps six live pages busy: beside it, a page
+ *  in the other run took 7.8 and 9.1 s to open, and the app gives up at 9 s (issue #3892). */
+export const ALONE = ['five-people.spec.ts'];
+
 /**
  * @param {{ suite: string[], reports?: object[], shards?: number }} input `shards` is runners
  */
 export function planConfigured({ suite, reports = [], shards = CONFIGURED_SHARDS }) {
   const { known, table } = weightTable(suite, reports);
   const single = packShards(suite, shards, table);
-  const double = packShards(suite, shards * 2, table);
-  const slowest = (bins) => Math.max(...bins.map((bin) => minutesFor(bin, table)));
-  const shardSpecs = slowest(double) + SECOND_STACK_MINUTES < slowest(single) ? double : single;
+  const alone = suite.filter((f) => ALONE.includes(f));
+  const minutes = (bin) => minutesFor(bin, table);
+  const double = packShards(suite.filter((f) => !alone.includes(f)), shards * 2, table).sort((a, b) => minutes(a) - minutes(b));
+  // Neighbours in length share a runner, the shortest two on the runner that also takes `alone`.
+  const pairs = [...double.filter((_, i) => i % 2 === 0), ...double.filter((_, i) => i % 2 === 1)];
+  const slowest = (bins) => Math.max(...bins.map(minutes));
+  const twoStacks = double.length === shards * 2 && slowest(double) + minutes(alone) + SECOND_STACK_MINUTES < slowest(single);
+  const shardSpecs = !twoStacks ? single : alone.length ? [...pairs, alone] : pairs;
   return {
     shardSpecs,
     matrix: { shardIndex: single.map((_, i) => i + 1), shardTotal: [single.length] },
