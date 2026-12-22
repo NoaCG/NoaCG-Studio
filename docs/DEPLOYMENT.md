@@ -136,6 +136,11 @@ pass on it. Landing stays continuous; only the step from "built" to "live" waits
   `main` is CI's alarm. A commit that is already live while its gate has not passed is a red run and
   opens the production issue, also after a promotion by hand. The drift belt skips a commit when
   neither its gate nor a later matured commit's is green.
+- **A `main` run that a newer landing replaced raises no alarm.** It cancels itself, `Main green`
+  fails, and Vercel reports "Checks for Deployment have failed" although the build is fine. Both
+  the red-main and the production alarm stay as they were, and the newer commit's own run answers for
+  both. A failed build, a failed job or a job that ran out of time still raises them
+  (`isSuperseded` in `scripts/ci-failure-set.mjs`).
 - **Setting it up (the owner, once, in Vercel):** project `noacg-studio` -> Settings -> **Deployment
   Checks** (if Vercel has moved it, search the project settings for "Deployment Checks") -> add a
   check -> GitHub -> `Main green` from `NoaCG/NoaCG-Studio`, for Production -> Save. The check appears in

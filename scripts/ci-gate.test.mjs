@@ -4,10 +4,13 @@
 // run and its `CI gate` job, and how deploy-verify uses it before it judges production.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { gateState, readGate, waitForGate } from './ci-gate.mjs';
+import { gateState, gateSuperseded, readGate, waitForGate } from './ci-gate.mjs';
 
 const run = (id, created, event = 'push') => ({ id, event, created_at: created });
 const gate = (status, conclusion = null) => ({ name: 'CI gate', status, conclusion });
@@ -49,9 +52,10 @@ test('deploy-verify waits for main\'s gate before it judges production, and a re
   const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
   assert.match(workflow, /node scripts\/ci-gate\.mjs "\$DEPLOY_SHA" --wait 45/);
   assert.match(workflow, /echo "held=true" >> "\$GITHUB_OUTPUT"/);
-  assert.match(workflow, /if: \$\{\{ success\(\) && steps\.live\.outputs\.held != 'true' \}\}/);
+  assert.match(workflow, /if: \$\{\{ success\(\) && steps\.live\.outputs\.held != 'true' && steps\.failed\.outputs\.held != 'true' \}\}/);
   assert.match(workflow, /if: \$\{\{ success\(\) && steps\.compare\.outputs\.held != 'true' \}\}/);
-  assert.match(workflow, /checks: read|actions: read/);
+  assert.match(workflow, /actions: read/);
+  assert.match(workflow, /checks: read/);
 });
 
 test('only a push run leaves a check called "Main green", because Vercel counts a skipped one as passed', () => {
@@ -72,4 +76,36 @@ test('the browser check on a deployment waits until that commit is live', () => 
   const job = workflow.slice(workflow.indexOf('  deep-link:'), workflow.indexOf('  drift:'));
   assert.match(job, /needs: \[verify\]/);
   assert.match(job, /needs\.verify\.result == 'success' &&\s+needs\.verify\.outputs\.held != 'true'/);
+});
+
+test('whether a run was replaced is asked of the newest push run on the commit', () => {
+  const asked = [];
+  const superseded = (id, { repo }) => { asked.push([id, repo]); return true; };
+  const api = () => ({ workflow_runs: [run(7, '2026-12-20T10:00:00Z'), run(9, '2026-12-20T10:05:00Z')] });
+  assert.equal(gateSuperseded('o/r', 'a'.repeat(40), { api, superseded }), true);
+  assert.deepEqual(asked, [[9, 'o/r']]);
+  assert.equal(gateSuperseded('o/r', 'a'.repeat(40), { api: () => ({}), superseded }), false, 'no push run, no evidence');
+});
+
+test('a failed deployment is held only when Vercel blames the checks and a newer landing replaced them', { skip: process.platform === 'win32' && 'runs the step in bash' }, (t) => {
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
+  const step = workflow.slice(workflow.indexOf('- name: Report a failed production deployment'), workflow.indexOf('- name: Verify the live site'));
+  const script = step.slice(step.indexOf('run: |') + 6).replaceAll(/\$\{\{.*?\}\}/g, 'x');
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-verify-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Stands in for `node scripts/ci-gate.mjs`: prints what the step should read.
+  writeFileSync(join(dir, 'node'), '#!/bin/sh\n[ "$SUPERSEDED" = unreadable ] && exit 2\necho "$SUPERSEDED"\n');
+  chmodSync(join(dir, 'node'), 0o755);
+  const outcome = (description, superseded) => {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const res = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, DESCRIPTION: description, SUPERSEDED: superseded, DEPLOY_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output } });
+    return [res.status, readFileSync(output, 'utf8').trim()];
+  };
+  const checks = 'Checks for Deployment have failed';
+  assert.deepEqual(outcome(checks, 'true'), [0, 'held=true']);
+  assert.deepEqual(outcome(checks, 'false'), [1, ''], 'main is really red');
+  assert.deepEqual(outcome(checks, 'unreadable'), [1, ''], 'GitHub could not be read');
+  assert.deepEqual(outcome('Deployment has failed', 'true'), [1, ''], 'the build failed, whatever landed since');
+  assert.deepEqual(outcome('', 'true'), [1, '']);
 });
