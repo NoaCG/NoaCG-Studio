@@ -89,6 +89,7 @@ function page() {
       changeWrote: durableStore.changeWrote, ownWrites: durableStore.ownWrites,
     },
     './storage': { LocalStorageProvider: class {} },
+    '../model/keptWrite': {},
     './supabaseProvider': provider,
     './sync': {
       libraryHasArrived: () => true,

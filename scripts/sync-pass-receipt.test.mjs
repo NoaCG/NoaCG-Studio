@@ -42,6 +42,7 @@ function controller(timers = [], browser = { navigator: {} }) {
       changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
       changeWrote: (event) => event.wrote, ownWrites: () => ({ ...writes }) },
     './storage': { LocalStorageProvider: class {} },
+    '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
     '../model/packets': { purgeOldTombstones: noop },

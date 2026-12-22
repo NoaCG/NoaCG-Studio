@@ -32,7 +32,7 @@ import {
 } from '../model/teamShows';
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
-import { canAuthorAccount, commitDurableWrites, isDurableStoreActive, libraryInUse } from '../model/durableStore';
+import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse } from '../model/durableStore';
 import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
@@ -1317,7 +1317,8 @@ async function pushSave(id: string): Promise<void> {
   const owner = running;
   if (!owner || !canAuthorAccount() || owner.userId !== libraryInUse()) return;
   if (inflight.has(id)) return; // The in-flight save re-schedules itself when it sees `dirty`.
-  const storageError = await commitDurableWrites();
+  // This edit is in the outbox: another document's refusal is not this production's failure.
+  const storageError = await commitDurableKey('spx-gfx-team-outbox');
   if (running !== owner || inflight.has(id) || deletedHere.has(id)) return;
   if (storageError) { setSaving(id, 'failed'); noteFailure(id, storageError); return; }
   // The operator may edit while IndexedDB is committing. Capture the document after that
