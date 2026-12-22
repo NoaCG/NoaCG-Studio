@@ -85,6 +85,15 @@ function prepare({ source, overlay, minText }) {
     if (!text.hasAttribute('text-anchor')) text.setAttribute('text-anchor', getComputedStyle(text).textAnchor);
   }
 
+  // Layer names switch behaviours on: a decorative group the model called "Row-1-Meter" became a live
+  // meter. Only the names the brief asks for stay; other drawn shapes and groups lose theirs.
+  const asked = /^(Panel|Portrait|.+ box)$/;
+  const used = new Set([...source.matchAll(/(?:url\(\s*['"]?|href=")#([^'")]+)/g)].map((m) => m[1]));
+  for (const el of svg.querySelectorAll('[id]:not(text)')) {
+    if (el.closest('defs, text') || asked.test(el.id) || used.has(el.id)) continue;
+    el.removeAttribute('id');
+  }
+
   // 5. Text too small to read on air is decoration, never an operator field.
   let fields = 0, fixed = 0;
   for (const text of svg.querySelectorAll('text')) {

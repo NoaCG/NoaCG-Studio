@@ -40,8 +40,8 @@ if (spent + reserve > cap) {
 
 const id = `${name}-${route}-${String(ledger.length + 1).padStart(2, '0')}`
 const image = option('--image')
-// Picture options of the vercel route as JSON. Google answered 400 when size and aspect ratio were sent with the svg task,
-// and 1920x1080 came back without them.
+// Picture options of the vercel route as JSON. Left out by default: 1920x1080 came back without them.
+// About 1 call in 17 ends in a 400 after 50 seconds, with or without them, and is not billed.
 const imageFormat = JSON.parse(option('--format', 'null'))
 const picture = image && readFileSync(image).toString('base64')
 const target = route === 'google'
