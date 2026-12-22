@@ -67,6 +67,7 @@ export default function LibMenu({
   role = 'menu',
   className,
   triggerRef,
+  keepClear,
   children,
 }: {
   open: boolean;
@@ -81,6 +82,9 @@ export default function LibMenu({
   className?: string;
   /** An additional opener outside the host owns its toggle, just like the host's button. */
   triggerRef?: RefObject<HTMLElement | null>;
+  /** Selector of a control the menu must not lie over: the menu moves left until it is free, when
+   *  the screen has the room. */
+  keepClear?: string;
   children: ReactNode;
 }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -110,14 +114,23 @@ export default function LibMenu({
     // (an info tip), ran past the edge with nothing to scroll to. The menu is freshly mounted
     // here, so `menuRect` is its untranslated place. A box narrower than the menu keeps its
     // LEFT edge: the start of a name is what tells two productions apart.
-    const shift =
+    let shift =
       menuRect.left < bounds.left
         ? bounds.left - menuRect.left
         : menuRect.right > bounds.right
           ? Math.max(bounds.right - menuRect.right, bounds.left - menuRect.left)
           : 0;
+    // Judged by the sides alone: the menu can still grow downwards while it is open, so a control
+    // that is only just below it now is not clear of it.
+    const keep = keepClear ? document.querySelector(keepClear)?.getBoundingClientRect() : undefined;
+    if (keep && keep.width > 0 && keep.bottom > menuRect.top) {
+      const left = menuRect.left + shift;
+      const covers = left < keep.right && left + menuRect.width > keep.left;
+      const clearLeft = keep.left - MARGIN - menuRect.width;
+      if (covers && clearLeft >= bounds.left) shift = clearLeft - menuRect.left;
+    }
     menu.style.translate = shift ? `${Math.round(shift)}px 0` : '';
-  }, [open]);
+  }, [open, keepClear]);
 
   // ── AN OUTSIDE PRESS CLOSES IT — listened for, never caught by a covering element.
   // This used to be a full-viewport backdrop div, which closed the menu by SWALLOWING the

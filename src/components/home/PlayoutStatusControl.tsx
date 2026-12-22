@@ -63,7 +63,8 @@ export function PlayoutStatusControl({
         <span className="pd-status-text">{status.text}</span>
         {diagnostics > 0 && <span className="pd-status-diagnostic" aria-label={`${diagnostics} server diagnostics`}>! {diagnostics}</span>}
       </button>
-      <LibMenu open={open} onClose={onClose} surface="pd-ready-panel" role="none" testid="production-status-panel">
+      {/* The first publish opens this by itself, and Take is the step after it (#3829). */}
+      <LibMenu open={open} onClose={onClose} surface="pd-ready-panel" role="none" testid="production-status-panel" keepClear=".pd-verb-take">
         <div className={`pd-pp-status pd-pp-status--${status.tone}`} data-testid="production-status-line">
           <Dot tone={status.tone} />
           <span>{status.text}</span>
