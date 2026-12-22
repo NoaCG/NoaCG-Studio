@@ -65,12 +65,14 @@ export interface HostChoice {
   item: HostGraphic;
 }
 
-/** Every graphic with text for the host, in pool order, and whether it is ticked. */
+/** Every graphic with text for the host, in pool order, and whether it is ticked. Past the server's
+ *  MAX_GRAPHICS none reads as ticked, since it would not be sent. */
 export function hostChoices(show: Pick<Show, 'graphics' | 'messageTarget' | 'hostPicks'>): HostChoice[] {
   const out: HostChoice[] = [];
   // The pool is keyed by name, but the server refuses a name listed twice, which would refuse the
   // whole list: the first one wins.
   const seen = new Set<string>();
+  let room = MAX_GRAPHICS;
   for (const g of show.graphics) {
     if (!g.name || g.name.length > 200 || seen.has(g.name)) continue;
     seen.add(g.name);
@@ -83,7 +85,9 @@ export function hostChoices(show: Pick<Show, 'graphics' | 'messageTarget' | 'hos
         : { g: g.name, kind: 'chosen', ...words(fields) };
     if (!item.fields.length && !item.answer) continue;
     const start = item.kind !== 'chosen';
-    out.push({ graphicId: g.id, on: show.hostPicks?.[g.id] ?? start, start, item });
+    const on = room > 0 && (show.hostPicks?.[g.id] ?? start);
+    if (on) room -= 1;
+    out.push({ graphicId: g.id, on, start, item });
   }
   return out;
 }
@@ -92,6 +96,5 @@ export function hostChoices(show: Pick<Show, 'graphics' | 'messageTarget' | 'hos
 export function hostGraphics(show: Pick<Show, 'graphics' | 'messageTarget' | 'hostPicks'>): HostGraphic[] {
   return hostChoices(show)
     .filter((c) => c.on)
-    .slice(0, MAX_GRAPHICS)
     .map((c) => c.item);
 }

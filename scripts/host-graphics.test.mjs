@@ -61,6 +61,7 @@ test('a quiz board that is also the message graphic is listed once, as a quiz', 
 test('the list stays inside the bounds the server keeps: 64 graphics, 24 fields, a name once', () => {
   const many = Array.from({ length: 70 }, (_, i) => graphic(`q${i}`, `Quiz ${i}`, QUIZ));
   assert.equal(hostGraphics({ graphics: many }).length, 64);
+  assert.equal(hostChoices({ graphics: many }).filter((c) => c.on).length, 64, 'a row that is not sent does not read as ticked');
   const wide = graphic('w', 'Wide', ['Question', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `Answer ${l}`), 'Correct answer']);
   assert.equal(hostGraphics({ graphics: [wide] })[0].fields.length, 24);
   assert.equal(hostGraphics({ graphics: [graphic('a', 'Same', QUIZ), graphic('b', 'Same', QUIZ)] }).length, 1);

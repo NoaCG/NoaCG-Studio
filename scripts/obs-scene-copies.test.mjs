@@ -46,6 +46,12 @@ function production() {
   };
 }
 
+test('a copy of the message graphic still reaches the host', () => {
+  const made = (over) => write({ ...production(), hostPicks: undefined, messageTarget: 'lt', ...over }, (s) => s.cues.push(cue('g2', 'lt', 'game')));
+  assert.deepEqual(made({}).hostPicks, { [copyId('lt', 'game')]: true });
+  assert.equal(made({ hostPicks: { lt: false } }).hostPicks[copyId('lt', 'game')], false, 'unticked stays unticked');
+});
+
 test('AC-3, C2, C4: adding a graphic to a second scene makes a named copy with its bindings and placement', () => {
   const show = write(production(), (s) => s.cues.push(cue('g2', 'lt', 'game')));
   const copy = show.graphics.find((g) => g.id === copyId('lt', 'game'));
