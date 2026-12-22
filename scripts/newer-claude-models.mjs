@@ -237,8 +237,8 @@ export function summary({ problem, candidates, hasKey = false }) {
 
 // ---- The command ----
 
-function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', ...options });
+function run(command, args) {
+  const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 3).join(' ')} failed: ${(result.stderr || result.error?.message || '').trim()}`);
   return result.stdout.trim();
 }
