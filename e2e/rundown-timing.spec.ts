@@ -225,3 +225,35 @@ test('published on a server that keeps no timed cues, a timed cue is offered dis
   await expect(page.getByTestId('program-auto')).toHaveCount(0);
   await expect(row(page, s.a).getByTestId('cue-auto')).toHaveCount(0);
 });
+
+test('a next cue renamed just before a timed end takes it airs at its preset for the new name, as a pressed Take does (#1733)', async ({ page }) => {
+  const s = await seed(page, 'out-next');
+  await page.evaluate(async (s) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const cue = shows.loadShows().find((x) => x.id === s.id)!.cues!.find((c) => c.id === s.b)!;
+    const { error } = shows.setGraphicAdjust(s.id, cue.sourceId, { place: 'br', anchor: 'bl' });
+    if (error) throw new Error(error);
+  }, s);
+  await settleDurableWrites(page);
+  await open(page, s);
+  const preview = () => page.locator('[data-testid="production-preview"] iframe[title="Cue preview"]').first().getAttribute('data-appearance');
+  const program = () => page.locator('[data-testid="program-stage"] iframe').evaluateAll((all) => all.map((f) => f.getAttribute('data-appearance')).find(Boolean) ?? null);
+  // Ben is measured on PREVIEW with the name he was prepared with.
+  await row(page, s.b).getByTestId('select-cue').click();
+  await expect.poll(preview).not.toBeNull();
+  await takeA(page, s);
+  await row(page, s.b).getByTestId('select-cue').click();
+  await expect.poll(preview).not.toBeNull();
+  const short = await preview();
+  await page.clock.runFor(500);
+  await expect(row(page, s.a).getByTestId('cue-auto')).toHaveAttribute('data-phase', 'running');
+  // A longer name, and the timed end before the page has measured it: the clock is stopped, so the
+  // measurement cannot get there first.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.getByTestId('cue-field-f0').fill('Benedict Featherstonehaugh-Cholmondeley');
+  await page.clock.fastForward(3_500);
+  await expect(up(page, s.b)).toBeVisible();
+  await page.clock.resume();
+  await expect.poll(preview, { message: 'PREVIEW has the new name’s place' }).not.toBe(short);
+  await expect.poll(async () => (await program()) === (await preview()), { message: 'PROGRAM shows it at that place too' }).toBe(true);
+});
