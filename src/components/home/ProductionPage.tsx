@@ -12,6 +12,7 @@ import {
   duplicateLayers,
   graphicLayer,
   loadShows,
+  readShows,
   setShowOutputSetup,
   setShowOutputSlug,
   setShowProfile,
@@ -831,7 +832,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     // nothing here and a library edit reaches "Newer design in library" (live-publishing O4).
     let libraryText = libraryStoreText();
     const onDataChanged = () => {
-      setShows(loadShows());
+      setShows(readShows());
       const now = libraryStoreText();
       if (now !== libraryText) { libraryText = now; setDesignLibraryRev((n) => n + 1); }
     };
