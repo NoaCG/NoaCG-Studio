@@ -164,7 +164,7 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
   const labels = () => page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label strong').allTextContents();
   const stored = () => page.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return loadShows().find((s) => s.id === id)!.cues!.map((c) => ({ label: c.label, values: c.values }));
+    return loadShows().find((s) => s.id === id)!.cues!.map((c) => ({ label: c.label, values: c.values, auto: c.auto }));
   }, showId);
   await expect.poll(labels).toHaveLength(1);
   const [source] = await labels();
@@ -173,17 +173,18 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
     await page.getByTestId('cue-menu').first().click();
     const item = page.getByTestId('cue-import-questions');
     // The no-header rule, where the item is chosen.
-    await expect(item).toHaveAttribute('title', 'One row per question: Question, the answers, the correct letter. A header row is optional.');
+    await expect(item).toHaveAttribute('title', 'One row per question: Question, the answers, the correct letter. A header row is optional and can add Duration, in seconds.');
     const chooser = page.waitForEvent('filechooser');
     await item.click();
     await (await chooser).setFiles({ name, mimeType: 'application/octet-stream', buffer });
   };
 
   // A header row in plain names, a column the import does not use, a comma inside a question, and
-  // a question with three answers.
-  await importFile('quiz.csv', Buffer.from('\ufeffQuestion,Answer A,Answer B,Answer C,Answer D,Correct,Round\r\n'
-    + '"Which planet, by colour, is red?",Venus,Mars,Pluto,Titan,B,1\r\n'
-    + 'Largest ocean?,Atlantic,Indian,Pacific,,C,1\r\n'));
+  // a question with three answers. A Duration times its own cue; an empty one leaves it manual, as the
+  // source cue is.
+  await importFile('quiz.csv', Buffer.from('\ufeffQuestion,Answer A,Answer B,Answer C,Answer D,Correct,Round,Duration\r\n'
+    + '"Which planet, by colour, is red?",Venus,Mars,Pluto,Titan,B,1,20\r\n'
+    + 'Largest ocean?,Atlantic,Indian,Pacific,,C,1,\r\n'));
   await expect(note).toHaveText('✓ 2 questions added. Ignored column: Round.');
   await expect.poll(labels).toEqual([source, '1. Which planet, by colour, is red?', '2. Largest ocean?']);
   const fields = await page.evaluate(async (id) => {
@@ -196,6 +197,8 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
     .toEqual(['Which planet, by colour, is red?', 'Titan', 'B', '4']);
   expect([ocean.values[fields['Answer C']], ocean.values[fields['Answer D']], ocean.values[fields['Correct answer']], ocean.values[fields['Answers shown']]])
     .toEqual(['Pacific', '', 'C', '3']);
+  expect([red.auto, ocean.auto]).toEqual([{ after: 20, then: 'out' }, undefined]);
+  await expect(page.getByTestId('cue-list').getByTestId('cue-auto')).toHaveText(['0:20 → Out']);
   await page.screenshot({ path: test.info().outputPath('quiz-import.png') });
 
   // A malformed file is refused with its row, and nothing of it lands.
@@ -205,6 +208,8 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
   await expect(note).toHaveText('Row 2: the correct answer must be A or B.');
   await importFile('nocorrect.csv', Buffer.from('Question,A,B\nOnly?,x,y\n'));
   await expect(note).toHaveText('The header row has no Correct column.');
+  await importFile('clock.csv', Buffer.from('Question,A,B,Correct,Duration\nOnly?,x,y,A,0:30\n'));
+  await expect(note).toHaveText('Row 2: Duration must be seconds, from 0.5 to 86400.');
   await importFile('five.csv', Buffer.from('Too many?,a,b,c,d,e,A\n'));
   await expect(note).toHaveText('Row 1 has 5 answers. This graphic shows at most 4.');
   expect(await labels()).toHaveLength(3);
