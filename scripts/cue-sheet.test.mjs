@@ -1,0 +1,78 @@
+// guards: src/control/cueSheet.ts
+//
+// Cues from a spreadsheet for graphics other than quiz boards (issue #764): which fields a file can
+// fill, columns matched by title, the optional Duration, what each kind of field takes, and every
+// refusal naming its row.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const bundle = await rolldown({ input: path.join(root, 'src/control/cueSheet.ts'), platform: 'neutral', external: ['jszip'], plugins: [rawSuffix], logLevel: 'silent' });
+const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+await bundle.close();
+const jszip = JSON.stringify(import.meta.resolve('jszip'));
+const code = output[0].code.replaceAll('from "jszip"', `from ${jszip}`).replaceAll('import("jszip")', `import(${jszip})`);
+const { readCueSheet, sheetFields } = await import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
+
+const field = (field, title, ftype = 'textfield', more = {}) => ({ field, ftype, title, value: '', ...more });
+const guest = sheetFields({ fields: [field('f0', 'Name'), field('f1', 'Title'), field('f9', 'Seconds', 'hidden')] });
+const refused = (rows, error, fields = guest, images) => assert.deepEqual(readCueSheet(rows, fields, images), { ok: false, error });
+
+test('a file fills the fields the operator edits, and an imported OGraf package has none', () => {
+  assert.deepEqual(guest.map((d) => d.key), ['f0', 'f1']);
+  assert.deepEqual(sheetFields({ fields: [field('f0', 'Name')], foreign: {} }), []);
+});
+
+test('one cue per row, columns matched by title in any order and case, blank rows skipped, the rest reported', () => {
+  assert.deepEqual(readCueSheet([['Table', ' NAME', 'title', 'Duration', ''], ['4', 'Anna Berg', 'Host', '8', 'x'], [], ['5', 'Bo Lind', '', '']], guest), {
+    ok: true,
+    cues: [
+      { row: 2, label: 'Anna Berg', values: { f0: 'Anna Berg', f1: 'Host' }, duration: 8 },
+      { row: 4, label: 'Bo Lind', values: { f0: 'Bo Lind', f1: '' } },
+    ],
+    ignored: ['Table'],
+    filled: ['f0', 'f1'],
+  });
+  // A field with no column is not in the values, so the cue's own stays.
+  assert.deepEqual(readCueSheet([['Name'], ['Anna']], guest).cues[0].values, { f0: 'Anna' });
+});
+
+test('a graphic with its own Duration field takes the column as that field', () => {
+  const [cue] = readCueSheet([['Title', 'Duration'], ['Piece', '9:24']], sheetFields({ fields: [field('f0', 'Title'), field('f1', 'Duration')] })).cues;
+  assert.deepEqual(cue, { row: 2, label: 'Piece', values: { f0: 'Piece', f1: '9:24' } });
+});
+
+test('each kind of field takes a cell in its own form, and a colour, choice or switch left empty keeps the cue\'s', () => {
+  const fields = sheetFields({ fields: [
+    field('n', 'Score', 'number'), field('c', 'Colour', 'color'), field('t', 'Live', 'checkbox'), field('p', 'Photo', 'filelist'),
+    field('s', 'Side', 'dropdown', { items: [{ text: 'On the left', value: 'left' }, { text: 'Right', value: 'right' }] }),
+    field('l', 'Items', 'textarea'), field('x', 'Line'),
+  ] });
+  const head = ['Score', 'Colour', 'Live', 'Photo', 'Side', 'Items', 'Line'];
+  const read = (...row) => readCueSheet([head, row], fields, ['images/anna.png']).cues[0].values;
+  assert.deepEqual(read('3', '#ff0000', 'TRUE', 'anna.png', 'on the LEFT', 'a\nb', 'one\r\ntwo'),
+    { n: '3', c: '#ff0000', t: '1', p: 'images/anna.png', s: 'left', l: 'a\nb', x: 'one two' });
+  assert.deepEqual(read('', '', '', '', '', '', 'only'), { n: '', p: '', l: '', x: 'only' });
+  assert.equal(read('', '', '', 'https://example.com/a.png', '', '', '').p, 'https://example.com/a.png');
+  const bad = (row, error) => refused([head, row], error, fields, ['images/anna.png']);
+  bad(['many'], 'Row 2: Score cannot be "many".');
+  bad(['', '', 'maybe'], 'Row 2: Live cannot be "maybe".');
+  bad(['', '', '', 'bo.png'], 'Row 2: Photo cannot be "bo.png".');
+  bad(['', '', '', '', 'Up'], 'Row 2: Side cannot be "Up".');
+});
+
+test('a file that does not fit is refused whole, naming what is wrong', () => {
+  refused([], 'That file has no rows.');
+  refused([['Anna Berg', 'Host'], ['Bo Lind', 'Chef']], "The first row must name columns after this graphic's fields: Name, Title.");
+  refused([['Name', 'Title']], 'That file has no rows under its header.');
+  refused([['Name', 'Title', 'name'], ['a', 'b', 'c']], 'The header row has name twice.');
+  refused([['Name', 'Duration', 'Duration'], ['a', '1', '2']], 'The header row has Duration twice.');
+  refused([['Name', 'Table'], ['Anna', '1'], ['', '2']], 'Row 3 has nothing for this graphic.');
+  refused([['Name', 'Duration'], ['Anna', '0:30']], 'Row 2: Duration must be seconds, from 0.5 to 86400.');
+  refused([['Name'], ...Array.from({ length: 201 }, (_, i) => [`Guest ${i}`])], 'That file has 201 rows. Import at most 200 at a time.');
+});

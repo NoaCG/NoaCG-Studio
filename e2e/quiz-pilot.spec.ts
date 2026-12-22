@@ -5,7 +5,7 @@
 // covers: src/components/home/CueActions.tsx
 // covers: src/control/cueDraft.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers}.ts
-// covers: src/control/quizSheet.ts, src/control/fileSource.ts, src/components/home/useRundownAuthoring.ts
+// covers: src/control/quizSheet.ts, src/control/cueSheet.ts, src/control/fileSource.ts, src/components/home/useRundownAuthoring.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
@@ -248,10 +248,43 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
   await expect.poll(labels).toEqual([source, '1. Which planet, by colour, is red?', '2. Largest ocean?']);
 });
 
-test('a graphic that is not a quiz offers no question import', async ({ page }) => {
+// Any other graphic takes a file whose columns are named after its fields: twenty guests are twenty
+// lower-third cues without typing one.
+test('a guest list becomes one lower-third cue per row, a file it cannot match is refused, and one undo takes it back', async ({ page }) => {
   await bootstrapGraphic(page, 'Hairline');
-  await openProductionWithCurrent(page, 'Not a quiz');
-  await page.getByTestId('cue-menu').first().click();
-  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
-  await expect(page.getByTestId('cue-import-questions')).toHaveCount(0);
+  const showId = await openProductionWithCurrent(page, 'Guest list');
+  const labels = () => page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label strong').allTextContents();
+  const note = page.getByTestId('rundown-note');
+  await expect.poll(labels).toHaveLength(1);
+  const [source] = await labels();
+  const importFile = async (text: string) => {
+    await page.getByTestId('cue-menu').first().click();
+    await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+    await expect(page.getByTestId('cue-import-questions')).toHaveCount(0);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByTestId('cue-import-cues').click();
+    await (await chooser).setFiles({ name: 'guests.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  };
+
+  await importFile('Anna Berg,Host\nBo Lind,Chef\n');
+  await expect(note).toHaveText("The first row must name columns after this graphic's fields: Name, Title.");
+  expect(await labels()).toEqual([source]);
+
+  await importFile('Table,Name,Title,Duration\n4,Anna Berg,Host,8\n5,Bo Lind,,\n');
+  await expect(note).toHaveText('✓ 2 cues added. Ignored column: Table.');
+  await expect.poll(labels).toEqual([source, 'Anna Berg', 'Bo Lind']);
+  const cues = await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.id === id)!;
+    const key = (title: string) => show.graphics[0].template.fields.find((f) => f.title === title)!.field;
+    return show.cues!.slice(1).map((c) => [c.values[key('Name')], c.values[key('Title')], c.auto]);
+  }, showId);
+  expect(cues).toEqual([['Anna Berg', 'Host', { after: 8, then: 'out' }], ['Bo Lind', '', undefined]]);
+  await page.screenshot({ path: test.info().outputPath('guest-import.png') });
+
+  await settleDurableWrites(page);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(labels).toEqual([source]);
+  await expect(note).toHaveText('✓ Undid: Import cues');
 });
