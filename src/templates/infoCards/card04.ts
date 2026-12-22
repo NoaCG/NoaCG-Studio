@@ -2,7 +2,6 @@
 // restraint taken literary: no panel at all, a pair of large accent quotation marks PAINTED
 // on .info-card-box::before (a layer no preset ever tweens), the quote itself set large and light,
 // then a short accent hairline and a quiet two-line attribution. Whitespace does all the work.
-// The mark is set in the Georgia that Windows and macOS carry, by choice: no file ships for it.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineCardVariant, cardLineClass } from './shared';

@@ -114,8 +114,8 @@ export const TOKEN_COMMENTS: Record<keyof ThemeTokens, string> = {
 const MONO_LABEL = MONO_STACK;
 
 /** The showtime label face: condensed caps under the family's high-contrast serif, the way a
- *  theatre bill sets the billing under the title. Design-owned, like the house mono; `rootVarsCss` ships
- *  the file of either with a design that reads the token. */
+ *  theatre bill sets the billing under the title. Design-owned, like the house mono - a design
+ *  that reads the token ships the face with `labelFontFaceCss(fontById('oswald'))`. */
 const BILLING_LABEL = '"Oswald", "Arial Narrow", Arial, sans-serif';
 
 /**

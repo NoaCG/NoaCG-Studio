@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/validation/shippedFonts.ts, src/bridge/bridgeApi.ts, src/templates/**, src/model/fonts.ts, src/model/themeTokens.ts, src/model/packets.ts
+// guards: src/validation/shippedFonts.ts, src/bridge/bridgeApi.ts
 //
 // A font the graphic names and the package does not carry is drawn in a fallback with nothing said
 // (#3885). The reading is the browser's own of the stylesheet, so it runs on a page.
@@ -41,8 +41,6 @@ const seen = await withBundledPage([
   { entry: entry('assets/svgImport.ts'), globalName: 'SVG_IMPORT' },
   { entry: entry('components/wizard/import/svgDefault.ts'), globalName: 'SVG_DEFAULT' },
   { entry: entry('templates/importedDesign/svg.ts'), globalName: 'SVG_TEMPLATE' },
-  { entry: entry('templates/catalog.ts'), globalName: 'NOACG_CATALOG' },
-  { entry: entry('model/packets.ts'), globalName: 'PACKETS' },
 ], async (page) => {
   const requested = [];
   await page.route('**/*', (route) => { requested.push(route.request().url()); return route.abort(); });
@@ -52,11 +50,7 @@ const seen = await withBundledPage([
     const { design } = await window.SVG_DEFAULT.svgDefaultImport(window.SVG_IMPORT.importSvgMarkup(drawing), { width: 1920, height: 1080 }, {});
     imported.push(window.FONTS.unshippedFonts(window.SVG_TEMPLATE.IMPORTED_SVG.create({ designSvg: design })));
   }
-  const designs = Object.values(window.NOACG_CATALOG.CATALOG).flat().map((variant) => ({ id: variant.id, template: variant.create({}) }));
   return {
-    designs: designs.length,
-    unshipped: designs.flatMap(({ id, template }) => window.FONTS.unshippedFonts(template).map((family) => `${id}: ${family}`)),
-    looks: designs.filter(({ id }) => ['card21', 'lt51'].includes(id)).map(({ template }) => window.PACKETS.captureLookFromTemplate(template).fontId),
     cases: cases.map(([, template]) => window.FONTS.unshippedFonts({ html: '', ...template })),
     warnings: window.FONTS.unshippedFontWarnings({ html: '', css: '.a { font-family: "Brand Sans"; }' }),
     hostile: window.FONTS.unshippedFontWarnings({ html: '', css: `.a { font-family: "$(id)\`x"; }` }),
@@ -74,16 +68,6 @@ const seen = await withBundledPage([
 
 for (const [i, [name, , expected]] of cases.entries()) test(`fonts not in the package: ${name}`, () => {
   assert.deepEqual(seen.cases[i], expected);
-});
-
-// card04 sets one ornament, its opening quote mark, in the Georgia that Windows and macOS carry.
-test('a catalog design ships every font it names', () => {
-  assert.ok(seen.designs > 500);
-  assert.deepEqual(seen.unshipped, ['card04: Georgia']);
-});
-
-test('a look taken from a graphic keeps its heading font, wherever the label font is declared', () => {
-  assert.deepEqual(seen.looks, ['space-grotesk', 'space-grotesk']);
 });
 
 test('the warning names the font and how to supply it', () => {

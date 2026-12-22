@@ -14,10 +14,8 @@ import {
   customFontFaceCss,
   customFontStack,
   fontById,
-  fontByStack,
   fontFaceCss,
   fontStack,
-  labelFontFaceCss,
   numericFaceFor,
   numericFontFaceCss,
   numericFontStack,
@@ -255,13 +253,6 @@ export function rootVarsCss(
     numericFace && !opts.consumerCss?.includes(`fonts/${numericFace.file}`)
       ? `\n\n${numericFontFaceCss(numericFace)}`
       : '';
-  // The label face the family names ships the same way. A design that brings the file itself, or a
-  // heading set in the same face, already has it.
-  const labelFace = tokenLines.includes(TOKEN_VARS.fontLabel) ? fontByStack(tokens!.fontLabel) : null;
-  const labelFaceBlock =
-    labelFace && headingStack !== fontStack(labelFace) && !opts.consumerCss?.includes(`fonts/${labelFace.file}`)
-      ? `\n\n${labelFontFaceCss(labelFace)}`
-      : '';
   return `/* ── Style contract: change these variables to retint the whole graphic. ── */
 :root {
   --accent: ${o.palette.accent};           /* the one accent color */
@@ -270,7 +261,7 @@ export function rootVarsCss(
   --panel-bg: ${o.palette.panel};  /* the panel behind the text */
   --font-heading: ${headingStack};  /* the graphic's typeface */
   --scale: ${scale};                  /* whole-graphic size multiplier (also handles resolution) */${typeScaleLine}${tokenLines ? `\n${tokenLines}` : ''}
-}${numericFaceBlock}${labelFaceBlock}`;
+}${numericFaceBlock}`;
 }
 
 // ── Document + runtime skeletons ─────────────────────────────────────────────
