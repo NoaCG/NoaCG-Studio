@@ -937,7 +937,7 @@ export function packLeftOutNote(leftOut: readonly string[]): string {
 
 export async function buildPack(
   show: Show,
-  /** Told what the pack had to leave out of the production's folders and pins (`packHandover`). */
+  /** Told what the pack leaves out: the adjustments, and the folders and pins `packHandover` could not carry. */
   onLeftOut?: (leftOut: string[]) => void,
 ): Promise<Record<string, unknown>> {
   const library = loadGraphics();
@@ -992,6 +992,8 @@ export async function buildPack(
   };
   // Folders and pins (format v1, additive): an older build reads the file without them.
   const { handover, leftOut } = packHandover(show, cues, exported);
+  // Never carried (docs/work-specs/playout-adjustments/spec.md, "Lifecycle").
+  if (show.graphics.some((g) => g.adjust !== undefined) || show.cues?.some((c) => c.adjust !== undefined)) leftOut.unshift('the cues’ adjustments');
   if (leftOut.length) onLeftOut?.(leftOut);
   return {
     format: PACK_FORMAT,

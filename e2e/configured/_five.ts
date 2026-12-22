@@ -167,6 +167,9 @@ async function build(owner: Page, editors: number): Promise<Omit<Scene, 'people'
   return { showId: made.id, teamId: team.id, code: team.code, takes: made.takes, edits: made.edits, score: made.score };
 }
 
+/** How many members sign in and open the production at the same moment. */
+const JOIN_TOGETHER = 2;
+
 /** Sign a member in, join the team by its code, and open the production. */
 async function join(page: Page, email: string, code: string, showId: string, name: string): Promise<void> {
   await signInAs(page, email, E2E_PASSWORD);
@@ -225,13 +228,15 @@ export async function setUp(browser: Browser, owner: Page, pages: number): Promi
   await instrument(owner.context());
   await owner.reload();
   await openProduction(owner, built.showId);
-  // Members join and open the production in parallel, a few at a time.
+  // Members join and open the production two at a time. Each one is a cold browser that loads about a
+  // thousand source files from the dev server, and four at once took past the 9 s after which the
+  // app says it could not finish loading, on a runner that also drives a second stack (#3892).
   const joiners = roles.slice(1).map((role, k) => ({ role, email: emails[k + 1], i: k + 1 }));
   const opened: Person[] = [];
-  for (let at = 0; at < joiners.length; at += 4) {
+  for (let at = 0; at < joiners.length; at += JOIN_TOGETHER) {
     opened.push(
       ...(await Promise.all(
-        joiners.slice(at, at + 4).map(async ({ role, email, i }) => {
+        joiners.slice(at, at + JOIN_TOGETHER).map(async ({ role, email, i }) => {
           const context = await browser.newContext();
           contexts.push(context);
           await installDoor(context);

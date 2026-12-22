@@ -20,6 +20,12 @@
 // that only ever ran with a failure (a quarantined spec fails every run until it is fixed) keeps
 // its newest finished minutes rather than the median, because it is often among the heaviest.
 //
+// TWO STACKS PER RUNNER (issue #3873). A runner runs two bins at once, each against a stack of its own
+// (scripts/configured-lanes.mjs), when that ends sooner than one after the other. `shardSpecs`
+// holds one bin per stack and `matrix` one entry per runner: runner i of n runs bins i and i + n.
+// The tests in ALONE then make one more bin, 2n + 1: runner 1 runs them after its other two, with
+// nothing beside them, and every other bin leaves them out.
+//
 // A FIXED COUNT. The count follows hosted-latency.yml, which runs the same specs on four shards.
 // When a shard nears the 15-minute verdict, raise CONFIGURED_SHARDS; never the job cap.
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
@@ -82,15 +88,32 @@ export function selectedShardCount(suite, reports = []) {
   return Math.min(CONFIGURED_SHARDS, Math.max(1, Math.ceil(minutesFor(suite, table) / SELECTED_SHARD_MINUTES)));
 }
 
+/** What a second stack on a runner costs: about 60 s to start and take down, and tests that run
+ *  a little slower beside others (issue #3873, measured on GitHub's runners). */
+export const SECOND_STACK_MINUTES = 2;
+
+/** The tests that need a whole runner, by their file and title, and their minutes. The five-person
+ *  test keeps six live pages busy: beside it, a page in the other run took 7.8 and 9.1 s to open, and
+ *  the app gives up at 9 s (issue #3892). */
+export const ALONE = { file: 'teams.spec.ts', title: 'five people on one production', minutes: 1.5 };
+
 /**
- * @param {{ suite: string[], reports?: object[], shards?: number }} input
+ * @param {{ suite: string[], reports?: object[], shards?: number }} input `shards` is runners
  */
 export function planConfigured({ suite, reports = [], shards = CONFIGURED_SHARDS }) {
   const { known, table } = weightTable(suite, reports);
-  const shardSpecs = packShards(suite, shards, table);
+  const single = packShards(suite, shards, table);
+  const alone = suite.includes(ALONE.file);
+  const minutes = (bin) => minutesFor(bin, table);
+  const double = packShards(suite, shards * 2, table).sort((a, b) => minutes(a) - minutes(b));
+  // Neighbours in length share a runner, the shortest two on the runner that also takes `alone`.
+  const pairs = [...double.filter((_, i) => i % 2 === 0), ...double.filter((_, i) => i % 2 === 1)];
+  const slowest = (bins) => Math.max(...bins.map(minutes));
+  const twoStacks = double.length === shards * 2 && slowest(double) + (alone ? ALONE.minutes : 0) + SECOND_STACK_MINUTES < slowest(single);
+  const shardSpecs = !twoStacks ? single : alone ? [...pairs, [ALONE.file]] : pairs;
   return {
     shardSpecs,
-    matrix: { shardIndex: shardSpecs.map((_, i) => i + 1), shardTotal: [shardSpecs.length] },
+    matrix: { shardIndex: single.map((_, i) => i + 1), shardTotal: [single.length] },
     predicted: shardSpecs.map((bin) => Number(minutesFor(bin, table).toFixed(1))),
     weights: { measured: known, median: suite.length - known },
   };
@@ -126,9 +149,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const plan = planConfigured({ suite, reports, shards });
   console.error(
     plan.weights.measured
-      ? `configured-shards: ${plan.shardSpecs.length} shards, predicted ${plan.predicted.join(', ')} test-minutes; ` +
+      ? `configured-shards: ${plan.matrix.shardIndex.length} shards with ${plan.shardSpecs.length} stacks, predicted ${plan.predicted.join(', ')} test-minutes; ` +
           `weights from ${reports.length} earlier report(s) for ${plan.weights.measured} files, the median for ${plan.weights.median}.`
-      : `configured-shards: ${plan.shardSpecs.length} shards of ${plan.predicted.join(', ')} files - no earlier report, so split by file count.`,
+      : `configured-shards: ${plan.matrix.shardIndex.length} shards with ${plan.shardSpecs.length} stacks of ${plan.predicted.join(', ')} files - no earlier report, so split by file count.`,
   );
   const out = process.env.GITHUB_OUTPUT;
   if (values['github-output'] && out) {
