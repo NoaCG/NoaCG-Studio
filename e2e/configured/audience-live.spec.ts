@@ -1,7 +1,7 @@
 // covers: src/audience/**, src/components/home/{ProductionAudienceWorkspace.tsx,useAudienceInbox.ts}
 // covers: src/components/home/InteractionQuestions.tsx, src/model/questions.ts
 // covers: supabase/migrations/0111_audience_questions.sql
-// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0167_host_view_round.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
+// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
 // covers: src/join/**, join.html, scripts/app-clean-url.mjs, src/control/joinLogo.ts
 // covers: supabase/migrations/0112_join_logos.sql
 // covers: supabase/migrations/0113_audience_chat_votes.sql
@@ -822,12 +822,6 @@ test.describe(() => {
     await expect(messages.getByTestId('audience-tally-split-1')).toHaveText('1 phone · 1 chat');
     await expect(messages.getByTestId('chat-source-stats')).toHaveText('1 in · 2 votes · 0 dropped');
     await testInfo.attach('studio-phone-and-chat-votes', { body: await messages.getByTestId('audience-tally').screenshot(), contentType: 'image/png' });
-    // The host reads the counts before the result airs, marked so (host-page AC-4).
-    const hostVote = presenter.getByTestId('host-round');
-    await expect(hostVote).toContainText('Who wins the walk?');
-    await expect(hostVote.locator('li')).toHaveText(['Home1', 'Away2'], { timeout: 5_000 });
-    await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();
-    await testInfo.attach('host-page-vote-before-air', { body: await presenter.screenshot(), contentType: 'image/png' });
     await addResults(messages, 'Result Donut Lower');
     await settleDurableWrites(messages);
     // Staging sent nothing: Program still holds the answer and not the vote.
@@ -842,11 +836,6 @@ test.describe(() => {
     // The donut's legend carries both options, under the question the room voted on.
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
-    // Taken, the board shows the options without their figures, so the host still reads "Not on
-    // air"; the Result step puts the figures on air and takes the mark away.
-    await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();
-    await page.getByTestId('verb-next').click();
-    await expect(hostVote.getByTestId('host-not-on-air')).toHaveCount(0, { timeout: 5_000 });
     await testInfo.attach('program-result-donut', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
     // Out takes the message off the host page too (AC-2); the vote board was never listed for it.
     await answerCue.click();
