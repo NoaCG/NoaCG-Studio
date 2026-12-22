@@ -41,13 +41,13 @@ import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, deleteAccountByEmail, haveCreds, mintAccount, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, deleteAccountByEmail, haveCreds, mintAccount, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { makeTestCertificate, makeToken, startReplayServer } from '../../scripts/election-replay-server.mjs';
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
 
 const AGENT = path.resolve('scripts/external-data-connector.mjs');
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 const BINDINGS = { Hairline: { f0: 'external.e1.status', f1: 'external.e1.candidates' } };
 const REGISTRATION = { v: 1, configRevision: 1, endpoint: 'https://127.0.0.1/results', lists: { candidates: 'lines' } };
 

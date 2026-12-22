@@ -12,7 +12,8 @@ import {
   E2E_PASSWORD,
   haveCreds,
   mintAccount,
-  SERVICE_ROLE_KEY,
+  haveServiceKey,
+  serviceRoleKey,
   settleSync,
   signIn,
   signInAs,
@@ -158,7 +159,7 @@ test.describe('account essentials', () => {
 // account through the anon key, the way the app does: only the owner writes their row, a name is
 // unique ignoring case and keeps to its alphabet, a teammate reads it and a stranger does not.
 test.describe('username', () => {
-  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+  test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
 
   const domain = E2E_EMAIL.split('@')[1] || 'noacg.local';
   const password = 'noacg-e2e-username-pw';
@@ -178,7 +179,7 @@ test.describe('username', () => {
   }
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), noSession);
     for (const who of ['a', 'b', 'c'] as const) ids[who] = await mintAccount(admin, emails[who], password);
   });
 
@@ -265,7 +266,7 @@ test.describe('username', () => {
 // turned on, the same in every browser the account signs in to, with each change recorded by the
 // server with its time. The database half proves a client can neither forge nor rewrite that record.
 test.describe('improve-NoaCG setting', () => {
-  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+  test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
 
   const domain = E2E_EMAIL.split('@')[1] || 'noacg.local';
   const password = 'noacg-e2e-improve-pw';
@@ -275,7 +276,7 @@ test.describe('improve-NoaCG setting', () => {
   const ids: Record<'a' | 'b', string> = { a: '', b: '' };
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), noSession);
     for (const who of ['a', 'b'] as const) ids[who] = await mintAccount(admin, emails[who], password);
   });
 
@@ -371,7 +372,7 @@ test.describe('account style profile', () => {
   let id = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), noSession);
     id = await mintAccount(admin, email, password);
   });
   test.afterAll(async () => {

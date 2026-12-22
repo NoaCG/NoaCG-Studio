@@ -21,16 +21,16 @@ import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
 import { bootstrapGraphic } from '../_create';
 import { awaitDurableReady, settleDurableWrites } from '../_durable';
-import { clearPublishedShows, haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { ANON_KEY } from './_panel';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY and the anon key unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY and the anon key unset - configured-mode spec');
 
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 
 /** A stranger's manifest for the Hairline's two fields: a line of text and a whole number. */
 const MANIFEST = {

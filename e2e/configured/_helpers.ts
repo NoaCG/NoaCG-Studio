@@ -56,25 +56,29 @@ export async function unpublishForCleanup(page: Page): Promise<void> {
   await page.getByTestId('production-page').waitFor();
 }
 
-// THE MODULE THAT HANDS OUT THE ADMIN KEY CHECKS FIRST (issue #2495). Twenty-one specs build
-// their admin client from this pair, and the key below ignores every row-level rule, so this
-// module is the one every admin write in the suite comes through. The check sits at module scope,
-// which is what makes it unavoidable: an importer runs the whole body before it can read an
-// export, so where in the body it sits does not matter - that it is in the body at all does.
+// THE ADMIN KEY IS HANDED OUT, NOT EXPORTED (issues #2495, #2504). It ignores every row-level rule,
+// so `serviceRoleKey()` checks the backend each time a spec takes the key, and the sign-ins below
+// check before they type an account's password. `e2e/_configured-guard.ts` has already refused a
+// run whose backend is not one it owns; this repeats the check because a spec file can also be
+// reached without that globalSetup, through another config.
 //
-// `e2e/_configured-guard.ts` has already refused a run whose backend is not one it owns; this
-// repeats the same check at import, because a spec file can also be reached without that
-// globalSetup - another config, or a one-off `npx playwright test <file>` - and a wrong answer
-// here is written to somebody's database rather than reported.
-//
-// Sixty-four of the suite's sixty-five spec files import this module, so the check costs one call
-// per run and covers all but one: analytics.spec.ts needs no account and no key, which is why it
-// is the exception. The config's globalSetup covers it, and the suite's own verdict refuses a run
-// that executed nothing. The rules, and the eleven minutes of production that bought them, are in
-// scripts/configured-target.mjs.
-assertConfiguredTarget(process.env, 'a configured spec');
+// The check runs on USE, never when this module loads: Playwright loads every spec file to resolve
+// a `grep`, and playwright.production.config.ts shares this folder without touching a backend. So
+// never call `serviceRoleKey()` at module scope or in a skip condition; `haveServiceKey` answers
+// "is there a key" there. The rules are in scripts/configured-target.mjs.
+const refuseForeignBackend = () => assertConfiguredTarget(process.env, 'a configured spec');
 
-export const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+/** Is an admin key set? For skip conditions only; it says nothing about which backend it is for. */
+export const haveServiceKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+/** The admin key, for a backend this run owns. Throws on any other backend, and when no key is set. */
+export function serviceRoleKey(): string {
+  refuseForeignBackend();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY is unset, and this configured spec needs it.');
+  return key;
+}
+
 export const SUPABASE_URL = process.env.VITE_SUPABASE_URL ?? '';
 
 /**
@@ -138,6 +142,7 @@ export async function signIn(page: Page): Promise<void> {
 
 /** `signIn` with named credentials - the second account of a two-person walk. */
 export async function signInAs(page: Page, account: string, password: string): Promise<void> {
+  refuseForeignBackend();
   await page.goto('/app');
   // The startup wizard covers the topbar — close it to reach the Sign in button.
   await dismissWizard(page);
@@ -158,6 +163,7 @@ export async function signInAs(page: Page, account: string, password: string): P
  *  before); both paths end with the profile button showing. By default it then waits for the
  *  first sync to settle; `settle: false` leaves that pass running, for a spec that watches it. */
 export async function signInOnHome(page: Page, email: string, password: string, { settle = true } = {}): Promise<void> {
+  refuseForeignBackend();
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible();
   await expect(page.getByTestId('auth-state')).toHaveText('Not signed in');

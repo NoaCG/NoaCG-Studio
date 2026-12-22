@@ -42,11 +42,8 @@
 // server process. That remainder is #2511. It also does not
 // cover `playwright.production.config.ts`, whose whole point is the deployed site: that suite is
 // anonymous, writes nothing, and runs with no Supabase variables set (`deploy-verify.yml`). It
-// shares a directory with the configured specs, so collecting them reaches `_helpers.ts`; its
-// answer is to hold no backend and no admin key at all, by deleting URL_VARS and KEY_VARS from
-// its own process, which this rule then reads as `unconfigured`. That deletion is a compromise,
-// recorded as #2504: the seam that removes it hands the key out through an accessor, so the check
-// runs where a spec writes rather than where its file is parsed.
+// shares a directory with the configured specs, but loading them asks this rule nothing:
+// `_helpers.ts` asks it when a spec takes the admin key or signs in (#2504).
 //
 // THE MEASUREMENT BUILD (#2508). `e2e/configured/measure/measure.config.ts` with MEASURE_BUILD=prod
 // puts a switch in front of two servers, and the served-backend probe reads the development one,
@@ -74,10 +71,8 @@ export const KEY_VARS = ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY'];
  * on a project the org owns and can empty.
  *
  * There is deliberately no second value for `playwright.production.config.ts`, which shares
- * `e2e/configured/` as its directory and so reaches this rule when Playwright collects it. That
- * suite is anonymous and writes nothing, and rather than inventing a word that means "do not
- * check", the config unsets the backend variables for its own process: it HAS no backend, its
- * target is a URL of its own, and the honest answer here is then `unconfigured`.
+ * `e2e/configured/` as its directory. That suite is anonymous and writes nothing, so it never
+ * takes the admin key or signs in, which is when a spec reaches this rule.
  */
 export const DECLARATION = 'NOACG_CONFIGURED_TARGET';
 export const HOSTED_STAGING = 'hosted-staging';

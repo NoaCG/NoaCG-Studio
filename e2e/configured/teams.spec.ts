@@ -42,7 +42,8 @@ import {
   haveCreds,
   haveTeammateCreds,
   lastAppliedRow,
-  SERVICE_ROLE_KEY,
+  haveServiceKey,
+  serviceRoleKey,
   shot,
   signIn,
   signInAs,
@@ -114,8 +115,8 @@ async function mintAccount(email: string, password: string): Promise<void> {
   const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
     method: 'POST',
     headers: {
-      apikey: SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      apikey: serviceRoleKey(),
+      Authorization: `Bearer ${serviceRoleKey()}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ email, password, email_confirm: true }),
@@ -759,7 +760,7 @@ test.describe('teams: the share door', () => {
   // fresh sign-in, and the output address never moved.
   test.describe('three accounts', () => {
     test.skip(
-      !haveCreds || !haveTeammateCreds || !SERVICE_ROLE_KEY,
+      !haveCreds || !haveTeammateCreds || !haveServiceKey,
       'set E2E_TEAMMATE_EMAIL/E2E_TEAMMATE_PASSWORD and SUPABASE_SERVICE_ROLE_KEY for the three-person walk',
     );
     test.setTimeout(420_000);
@@ -1042,7 +1043,7 @@ test.describe('teams: the share door', () => {
 // e2e/configured/measure/five.measure.ts, with their numbers in
 // docs/work-specs/live-publishing/evidence/phase-8.md.
 test.describe('five accounts at once', () => {
-  test.skip(!haveCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'five people: needs the local stack, its accounts and its service key (it mints accounts and writes the switches)');
+  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'five people: needs the local stack, its accounts and its service key (it mints accounts and writes the switches)');
 
   let scene: Scene | null = null;
   test.afterEach(async ({ page }, testInfo) => {
@@ -1136,7 +1137,7 @@ test.describe('five accounts at once', () => {
 // exactly what the database sees of an older page: it is never handed a split record and cannot
 // write the production's record or publication, while its Takes still land.
 test.describe('team designs: one copy of each design per production', () => {
-  test.skip(!haveCreds || !haveTeammateCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'the switch is a service-role write: local stack, its accounts and its key only');
+  test.skip(!haveCreds || !haveTeammateCreds || !haveServiceKey || !isLocalStack(), 'the switch is a service-role write: local stack, its accounts and its key only');
   test.setTimeout(240_000);
   test.afterEach(async () => {
     await setSwitch('team_designs', false).catch(() => undefined);
@@ -1152,7 +1153,7 @@ test.describe('team designs: one copy of each design per production', () => {
    *  swept first: one split record locks the older page's account out of every team it is in. */
   async function dropDesignTeams(id?: string): Promise<void> {
     const filter = id ? `id=eq.${id}` : `name=like.${encodeURIComponent('E2E team *designs')}`;
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/teams?${filter}`, { method: 'DELETE', headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } });
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/teams?${filter}`, { method: 'DELETE', headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` } });
     expect(r.ok, `the walk's teams were removed: ${r.status} ${await r.text()}`).toBe(true);
   }
 

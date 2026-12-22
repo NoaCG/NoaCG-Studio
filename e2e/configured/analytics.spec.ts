@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
 const configured = Boolean(process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY);
 
@@ -160,8 +160,8 @@ test('ad consent on a tagged landing page is separate and preserves the opaque c
 });
 
 test('an opted-in click claims only a new verified account and counts a persisted first publication once', async () => {
-  test.skip(!SERVICE_ROLE_KEY || !SUPABASE_URL, 'Requires the configured test stack service role.');
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  test.skip(!haveServiceKey || !SUPABASE_URL, 'Requires the configured test stack service role.');
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const unique = randomUUID();
   const tokens = [randomBytes(32).toString('hex'), randomBytes(32).toString('hex'), randomBytes(32).toString('hex')];
   const accounts: string[] = [];

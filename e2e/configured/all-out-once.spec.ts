@@ -12,7 +12,7 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const EMAIL = 'e2e-all-out-once@example.test';
@@ -40,13 +40,13 @@ const allOutOf = (graphic: string) => [
 ];
 
 test.describe('All out applied once (configured)', () => {
-  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+  test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
 
   let admin: SupabaseClient;
   let userId = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), noSession);
     userId = await mintAccount(admin, EMAIL, PASSWORD);
   });
 

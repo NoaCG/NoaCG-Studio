@@ -11,11 +11,11 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, haveCreds, mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { deleteAccountByEmail, haveCreds, mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
 
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 const EMAIL = `e2e-data-pause-${Date.now()}@noacg-e2e.example`;
 const id = crypto.randomUUID();
 
