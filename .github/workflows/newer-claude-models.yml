@@ -1,0 +1,74 @@
+# A NEWER CLAUDE MODEL IS PROPOSED, NEVER SWITCHED TO. Once a week this compares the Claude models
+# src/ai/settings.ts suggests with Vercel's public model list. A newer one gets two real requests
+# through our own gateway; if both pass, a pull request suggests it, and a person decides. The rest
+# (no key, a failed request, an unreadable list) goes into one issue that closes itself.
+# scripts/newer-claude-models.mjs has the rules and the cost.
+#
+# Its own workflow because weekly-audit.yml is secret-free on purpose (docs/STACK_FRESHNESS.md).
+# It runs from `main` only, since it spends money on ANTHROPIC_API_KEY. Without that secret it
+# still looks, says in the issue what it could not try, and stays green.
+
+name: newer-claude-models
+
+on:
+  schedule:
+    - cron: '0 7 * * 1' # Mondays 07:00 UTC, after the other weekly jobs
+  workflow_dispatch: {}
+
+permissions:
+  contents: write # the bot branch; the ruleset refuses a push to main whatever this holds
+  pull-requests: write
+  actions: write # starts ci.yml for the pull request when the bot App is not set up
+  issues: write # the one issue
+
+concurrency:
+  group: newer-claude-models
+  cancel-in-progress: false
+
+jobs:
+  look:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The bot's own token, so its pull request starts CI (e2e-durations-refresh.yml has the why).
+      - name: Bot token
+        id: bot
+        if: ${{ vars.NOACG_BOT_CLIENT_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.NOACG_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.NOACG_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v5
+        with:
+          token: ${{ steps.bot.outputs.token || github.token }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The only step that sees the Anthropic key.
+      - name: Look for newer models and try them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node scripts/newer-claude-models.mjs check --out "$RUNNER_TEMP/newer-claude.json"
+
+      - name: Open the pull requests or update the issue
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          ISSUE_TOKEN: ${{ github.token }}
+          BOT_APP: ${{ steps.bot.outputs.token != '' }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/newer-claude-models.mjs publish --in "$RUNNER_TEMP/newer-claude.json"
