@@ -73,14 +73,28 @@ function output(line) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
 }
 
-/** One lane's Playwright run, its output prefixed when another runs beside it. */
+/**
+ * One lane's Playwright run, its output prefixed when another runs beside it. `started` resolves when
+ * the run's guard has loaded the app (its "Configured backend" line, e2e/_configured-guard.ts) or the
+ * run has ended. The guard gives a cold dev server ten seconds and is never retried, so the next
+ * lane's server starts after that rather than beside it.
+ */
 function runLane(lane, env, args, prefix) {
   const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config=playwright.live.config.ts', ...args, `--output=test-results/lane-${lane.lane}`, ...lane.files.map(specFilterArg)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', (l) => console.log(`${prefix}${l}`));
-  return new Promise((resolve) => {
+  const done = new Promise((resolve) => {
     child.on('error', (e) => { console.error(`${prefix}${e.message}`); resolve(1); });
     child.on('close', (code) => resolve(code ?? 1));
   });
+  const started = new Promise((resolve) => {
+    void done.then(resolve);
+    for (const stream of [child.stdout, child.stderr]) {
+      createInterface({ input: stream }).on('line', (l) => {
+        console.log(`${prefix}${l}`);
+        if (l.startsWith('Configured backend')) resolve();
+      });
+    }
+  });
+  return { done, started };
 }
 
 /** Move a lane's blob to the name the verdict looks for. */
@@ -104,7 +118,13 @@ async function main([command, ...args]) {
   // Every lane's environment before any lane starts, so a stack that was never saved runs nothing.
   const runs = lanes.map((l) => ({ lane: l, env: laneEnv(l, JSON.parse(readFileSync(stackFile(l.lane), 'utf8'))) }));
   for (const { lane, bin, files } of lanes) console.log(`::notice title=Configured E2E ${process.env.SHARD_INDEX}, stack ${lane}::bin ${bin}, ${files.length} spec file(s): ${files.join(' ')}`);
-  const codes = await Promise.all(runs.map(({ lane, env }) => runLane(lane, env, args, lanes.length > 1 ? `[${lane.lane}] ` : '')));
+  const running = [];
+  for (const { lane, env } of runs) {
+    const { done, started } = runLane(lane, env, args, lanes.length > 1 ? `[${lane.lane}] ` : '');
+    running.push(done);
+    await started;
+  }
+  const codes = await Promise.all(running);
   lanes.forEach(nameBlob);
   // A red suite still ends this step green: the outcome is read from the merged report.
   output(`exit=${codes.find((c) => c !== 0) ?? 0}`);
