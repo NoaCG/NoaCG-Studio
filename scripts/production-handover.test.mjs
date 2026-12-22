@@ -293,3 +293,15 @@ test('a production without folders or pins exports exactly the file it always di
   assert.deepEqual(Object.keys(file), ['format', 'version', 'name', 'description', 'graphics', 'cues']);
   assert.equal(file.version, 1);
 });
+
+test('the export names the adjustments a pack never carries, a graphic default or one cue’s', async () => {
+  const store = await packStore();
+  for (const at of ['graphics', 'cues']) {
+    const show = production(store, `Moved ${at}`, ['Open', 'Host']);
+    show[at][0].adjust = { v: 1, place: 'br' };
+    const left = [];
+    const file = await store.buildPack(show, (lines) => left.push(...lines));
+    assert.deepEqual(left, ['the cues’ adjustments']);
+    assert.ok(!JSON.stringify(file).includes('"adjust"'));
+  }
+});
