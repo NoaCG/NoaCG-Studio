@@ -781,10 +781,9 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // The block every overlay package nobody adjusted carries, byte for byte: a change here is a
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
     // NoaCG Bridge gate (issue #3054), which every overlay package needs, and for the probe that
-    // starts when a sound fails to load (issue #3068). Re-pinned again for `noacgRelay.poll`, which
-    // the controller calls on its own monitors after a press (issue #1727); no output calls it.
+    // starts when a sound fails to load (issue #3068).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '658671aba12b821b1897c12f78187a38488145db7aa80abbca1cb5aba8350958');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'df6f2e091215dd576e6fcaf6f6504014ab233a8c89f3e2dfff3ffcf3f4b8671d');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

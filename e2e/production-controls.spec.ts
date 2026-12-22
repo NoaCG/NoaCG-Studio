@@ -2709,7 +2709,7 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     ctl.evaluate(() =>
       Array.from(document.querySelectorAll('#live-stack button:not(.step), #editor-events button')).map((b) => {
         const el = b as HTMLButtonElement;
-        return [el.textContent, el.disabled, el.title, el.getAttribute('aria-pressed')].join(' | ');
+        return [el.textContent, el.disabled || (el.getAttribute('aria-disabled') === 'true' && 'grey'), el.title, el.getAttribute('aria-pressed')].join(' | ');
       }),
     );
   const offAir = 'The graphic is not on air. Take the cue first.';
@@ -2717,7 +2717,7 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
   const quiz = (pressed: [string, string], illegal: string[] = []) => {
     const said = (name: string, fires: string) =>
-      illegal.includes(name) ? `true | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
+      illegal.includes(name) ? `grey | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
     return [
       `A | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with A.')} | ${pressed[0]}`,
       `B | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with B.')} | ${pressed[1]}`,
@@ -2751,67 +2751,26 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
   ]);
 
-  // Locked: what the graphic now takes is pressable, the rest greyed. The pressed button greys
-  // under the operator's hand, and the keys still work: 0 takes the cue off.
+  // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
+  // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
   await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
   await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
-  const sent = rows.length;
-  await ctl.keyboard.press('0');
-  await expect.poll(() => rows.slice(sent).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
-  // Off air no machine state greys the editor's cue.
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
-  await ctl.close();
-});
-
-// A press can make another button possible, and the operator's next press comes at once. So the
-// controller has its own monitors read the relay the moment it has the press, rather than at their
-// next poll. Here the monitors never poll by themselves, so only that read can light the button.
-test('the EXPORTED controller lights a button the last press made possible without waiting for a monitor poll (#1727)', async ({ page, context }) => {
-  test.setTimeout(120_000);
-  await page.goto('/app');
-  await page.keyboard.press('Escape');
-  const exported = await page.evaluate(async () => {
-    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-    const shows = await __noacgImport('/src/model/shows.ts');
-    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
-    const show = shows.createShowNamed('Quick Night');
-    shows.addGraphicToShow(show.id, { ...variantById('qz05')!.create({}), name: 'Quiz' });
-    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
-    const files: Record<string, string> = {};
-    for (const n of Object.keys(zip.files)) {
-      if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
-    }
-    return files;
-  });
-  const { serve } = relayServe(new Map(Object.entries(exported)));
-  const origin = 'http://quick-host.local';
-  const ctl = await context.newPage();
-  await ctl.addInitScript(() => {
-    if (window === window.top) return;
-    const real = window.setInterval.bind(window);
-    window.setInterval = ((run: TimerHandler, ms?: number) => (ms === 400 ? 0 : real(run, ms))) as typeof window.setInterval;
-  });
-  await routeOrigin(ctl, origin, serve);
-  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
-  await expect(ctl.locator('#mode')).toContainText('SHOW');
-  const button = (name: string) => ctl.locator('#editor-events').getByRole('button', { name });
-  // The PROGRAM monitor has read the log it booted with: from here only the controller makes it read.
-  await expect.poll(() => ctl.evaluate(() => localStorage.getItem('noacg.relay.baseline.Quiz.program'))).not.toBeNull();
-  await ctl.locator('#v-take').click();
-  await expect(button('⚡ Reveal choice')).toBeDisabled();
-  await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
-  await expect(button('⚡ Reveal correct')).toBeDisabled();
-  await button('⚡ Lock it in').click();
-  await expect(button('⚡ Reveal correct')).toBeEnabled();
-  await expect(button('⚡ Lock it in')).toBeDisabled();
+  const greyPress = rows.length;
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });
+  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience' }]);
   // A group a timer moves is not judged: the log holds no timer, so the monitor's may run late.
   await ctl.evaluate(() => {
     const frames = (window as unknown as { stageFrames: { program: Record<string, HTMLIFrameElement> } }).stageFrames;
     const monitor = frames.program.Quiz.contentWindow as unknown as { noacgMachine: { groups: { transitions: object[] }[] } };
     monitor.noacgMachine.groups[0].transitions.push({ from: 'locked', to: 'reveal', trigger: 'timer', after: 600 });
   });
-  await expect(button('⚡ Lock it in')).toBeEnabled();
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'])]);
+  const sent = rows.length;
+  await ctl.keyboard.press('0');
+  await expect.poll(() => rows.slice(sent).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  // Off air no machine state greys the editor's cue.
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
   await ctl.close();
 });
 

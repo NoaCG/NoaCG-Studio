@@ -353,6 +353,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .lb-number .step { font:inherit; font-size:14px; color:var(--text); background:var(--panel-2);
     border:1px solid var(--line); border-radius:6px; min-width:34px; padding:4px 0; cursor:pointer; }
   .live-block button:disabled, .events button:disabled { opacity:.4; cursor:default; }
+  .events button[aria-disabled="true"] { opacity:.4; }
   /* A ONE-PRESS PICK: the control's word, then one button per option; the option the layer was
      last sent reads active. */
   .pick { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
@@ -548,7 +549,6 @@ function send(items, at, then) {
   };
   var reply = function (ok) {
     answer(ok);
-    if (ok) monitorsRead(items);
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (then) then(ok, noted.stamp);
   };
@@ -698,8 +698,9 @@ function readOverflow() {
 setInterval(readOverflow, 1000);
 
 // ── WHERE EACH LIVE GRAPHIC STANDS (#1727), asked of the PROGRAM monitor the same way: it runs the
-// relay's log as the output does, so its state machine is where air's is. A ⚡ button the machine
-// would ignore there is greyed (buttonContext). A graphic whose monitor has not answered, or has
+// relay's log as the output does. A ⚡ button the machine would ignore there reads grey and still
+// presses (paintGrey): the monitor lags a press by a poll, and NoaCG Bridge can move the output
+// without this log, so only the graphic on air knows, and its own guard drops what it ignores. A graphic whose monitor has not answered, or has
 // not taken the cue in yet (still off), greys nothing: the graphic's own guard decides. Nor does a
 // group that a TIMER moves: the log holds no timer, and a monitor in a hidden tab or loaded
 // mid-show runs its own late, so where that group stands on air is not known here. ──
@@ -729,24 +730,6 @@ function readAirStates() {
   if (moved) paintButtons();
 }
 setInterval(readAirStates, 100);
-// The relay has this page's rows: the monitors read them now, not at their next poll, so a button
-// the last press made possible is not still grey when the next press comes. Asked twice, because a
-// monitor whose own poll is on its way takes no second one.
-function monitorsRead(items) {
-  var read = function () {
-    items.forEach(function (it) {
-      if (it.stream !== 'program') return;
-      try { stageFrames.program[it.graphic].contentWindow.noacgRelay.poll(); } catch (e) { /* its own poll reads them */ }
-    });
-  };
-  read();
-  setTimeout(read, 60);
-}
-// A focused button that greys lets go of the keyboard first, so the verb keys still reach the page.
-function setDisabled(b, off) {
-  if (off && document.activeElement === b) b.blur();
-  b.disabled = off;
-}
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
 function legalNow(g, event) {
   var groups = airStates[g.name];
@@ -1125,6 +1108,12 @@ function buttonContext(g, cue) {
     airLabel: air ? air.label : undefined
   };
 }
+// A greyed ⚡ control. With no cue here to act on it is disabled; greyed by the machine alone it only
+// looks it, because a live press is never blocked on a guess about where air stands.
+function paintGrey(b, grey, ctx) {
+  b.disabled = grey && !ctx.live && !ctx.offAir;
+  if (grey && !b.disabled) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+}
 // Every drawn ⚡ control's repaint, by where it is drawn: 'stack' for the pinned blocks, built
 // once, and 'editor' for the editor's, rebuilt with its cue.
 var buttonPaints = { stack: [], editor: [] };
@@ -1175,7 +1164,7 @@ function arrangedInto(host, g, press, context, paints) {
             var o = m.options[i];
             b.className = 'pick-option' + (o.active ? ' active' : '');
             b.setAttribute('aria-pressed', o.active ? 'true' : 'false');
-            setDisabled(b, o.disabled);
+            paintGrey(b, o.disabled, context());
             b.title = o.title;
           });
         });
@@ -1187,7 +1176,7 @@ function arrangedInto(host, g, press, context, paints) {
       btn.onclick = function () { if (!modelNow().showing) press(e); };
       paints.push(function () {
         var m = modelNow();
-        setDisabled(btn, m.disabled);
+        paintGrey(btn, m.disabled, context());
         btn.title = m.title;
       });
       row.appendChild(btn);
