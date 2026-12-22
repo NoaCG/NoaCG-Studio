@@ -1923,7 +1923,7 @@ test('the host page draws the note first, then each item newest first, a quiz wi
   await expect(blocks.nth(1)).toHaveAttribute('data-testid', 'host-round');
   await expect(blocks.nth(1).locator('li')).toHaveText(['Home1', 'Away with a label long enough to fill the whole line1234']);
   // A long label wraps; its count stays on one line.
-  const countHeights = await blocks.nth(1).locator('b').evaluateAll((all) => all.map((n) => n.getClientRects().length && Math.round(n.getBoundingClientRect().height)));
+  const countHeights = await blocks.nth(1).locator('b').evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().height)));
   expect(countHeights[1]).toBe(countHeights[0]);
   await expect(blocks.nth(1)).toContainText('1235 votes');
   await expect(page.getByTestId('host-not-on-air')).toHaveText('Not on air');
