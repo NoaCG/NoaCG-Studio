@@ -1,5 +1,5 @@
-// Local, single-user CLI connections. Only the instruction and selected context go to the
-// agent. It proposes edits on stdin/stdout, and Creator validates and applies them separately.
+// Local, single-user CLI connections. Codex source drafts can use the bounded tools
+// below. Other connections propose structured changes over stdin/stdout.
 // Provider settings live in the vendor's CLI. Never log the prompt, environment or raw stderr.
 import { spawn } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
@@ -97,7 +97,7 @@ function environment(id, dir) {
     'XDG_RUNTIME_DIR',
     'DBUS_SESSION_BUS_ADDRESS',
   ];
-  if (id === 'codex') allow.push('CODEX_HOME');
+  if (id === 'codex') allow.push('CODEX_HOME', 'NOACG_BROWSER');
   if (id === 'claude') allow.push('CLAUDE_CONFIG_DIR');
   const env = Object.fromEntries(allow.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   Object.assign(env, { TMPDIR: dir, TMP: dir, TEMP: dir, NO_COLOR: '1' });
@@ -132,7 +132,7 @@ function stop(child) {
   }
 }
 
-async function invoke(cli, args, { id, signal, input = '', timeout = 8_000 }) {
+async function invoke(cli, args, { id, signal, input = '', timeout = 8_000, limit = 2_000_000 }) {
   if (signal?.aborted) throw new Error('Agent request cancelled.');
   const dir = await fs.mkdtemp(path.join(tmpdir(), 'noacg-agent-'));
   try {
@@ -156,7 +156,10 @@ async function invoke(cli, args, { id, signal, input = '', timeout = 8_000 }) {
         stop(child);
       };
       const abort = () => fail('Agent request cancelled.');
-      const timer = setTimeout(() => fail('Agent timed out. Check the CLI and connection, then retry.'), timeout);
+      const timer = setTimeout(
+        () => fail('Agent timed out. Check the CLI and connection, then retry.'),
+        timeout,
+      );
       signal?.addEventListener('abort', abort, { once: true });
       child.once('error', () => fail('The agent could not start. Check the installation and PATH.'));
       child.once('close', (code) => {
@@ -169,7 +172,7 @@ async function invoke(cli, args, { id, signal, input = '', timeout = 8_000 }) {
         pipe.setEncoding('utf8');
         pipe.on('data', (chunk) => {
           size += Buffer.byteLength(chunk);
-          if (size > 2_000_000) fail('Agent reply too large. Try a smaller change.');
+          if (size > limit) fail('Agent reply too large. Try a smaller change.');
           else if (pipe === child.stdout) out += chunk;
           else err += chunk;
         });
@@ -201,7 +204,10 @@ async function inspect({ id, label, setup, binary }, signal) {
     return state(code === 1 ? 'login' : 'unknown', 'Could not confirm sign-in. Check the CLI in a terminal.');
   if (id === 'codex') {
     if (!/Logged in using ChatGPT/i.test(out + err)) {
-      return state('login', 'No ChatGPT login detected. A stored API key cannot be used in subscription mode.');
+      return state(
+        'login',
+        'No ChatGPT login detected. A stored API key cannot be used in subscription mode.',
+      );
     }
     try {
       // The official CLI maintains installation state even for ephemeral runs.
@@ -244,7 +250,10 @@ export async function discover() {
   );
 }
 
-function argsFor(id) {
+// These are the only tools the user authorizes by starting a source draft.
+// Even a future MCP method will be unavailable until explicitly added here.
+const draftTools = ['catalog', 'docs', 'scaffold', 'source', 'edit', 'check', 'play', 'reference_image'];
+function argsFor(id, draft) {
   if (id === 'claude')
     return [
       '--restricted',
@@ -296,8 +305,18 @@ function argsFor(id) {
     'skills.include_instructions=false',
     'features.skip_host_skill_discovery=true',
     'project_doc_max_bytes=0',
-    'mcp_servers={}',
-    'model_reasoning_effort="low"',
+    draft
+      ? 'mcp_servers={noacg={command=' +
+        JSON.stringify(process.execPath) +
+        ',args=' +
+        JSON.stringify(draft) +
+        ',enabled_tools=' +
+        JSON.stringify(draftTools) +
+        ',tools={' +
+        draftTools.map((tool) => tool + '={approval_mode="approve"}').join(',') +
+        '},env_vars=["NOACG_BROWSER"],required=true,tool_timeout_sec=120}}'
+      : 'mcp_servers={}',
+    draft ? 'model_reasoning_effort="medium"' : 'model_reasoning_effort="low"',
     'history.persistence="none"',
     ...off.map((k) => 'features.' + k + '=false'),
   ];
@@ -354,7 +373,9 @@ function report(id, raw) {
   return 'The agent did not complete the request. Check the CLI in a terminal.';
 }
 
-export async function runAgent({ id, prompt, signal, onUsage }) {
+export async function runAgent({ id, prompt, signal, onUsage, draft }) {
+  // Only the server can supply the fixed local tools process. Never spread a request into this API.
+  if (draft && id !== 'codex') throw new Error('Source authoring requires Codex with ChatGPT sign-in.');
   const p = providers.find((x) => x.id === id);
   if (!p) throw new Error('Unsupported coding agent.');
   if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 160_000)
@@ -365,7 +386,14 @@ export async function runAgent({ id, prompt, signal, onUsage }) {
   if (!cli) throw new Error('CLI no longer installed.');
   const input =
     id === 'agy' ? JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n' : prompt + '\n';
-  const { code, out, err } = await invoke(cli, argsFor(id), { id, input, signal, timeout: 180_000 });
+  const { code, out, err } = await invoke(cli, argsFor(id, draft), {
+    id,
+    input,
+    signal,
+    // Source sessions include tool responses and several sets of inspection images.
+    timeout: draft ? 900_000 : 180_000,
+    limit: draft ? 48_000_000 : 2_000_000,
+  });
   const events = out.split('\n').map(parse).filter(Boolean);
   let result;
   if (id === 'claude') {
@@ -385,7 +413,8 @@ export async function runAgent({ id, prompt, signal, onUsage }) {
     if (!events.some((x) => x.type === 'turn.completed') || events.some((x) => x.type === 'turn.failed'))
       result = null;
   }
-  if (code !== 0 || typeof result !== 'string' || !result.trim()) throw new Error(report(id, err + '\n' + out));
+  if (code !== 0 || typeof result !== 'string' || !result.trim())
+    throw new Error(report(id, err + '\n' + out));
   if (id === 'codex-api' && result.includes(process.env.OPENAI_API_KEY))
     throw new Error('Discarded unsafe provider output.');
   return result.trim();

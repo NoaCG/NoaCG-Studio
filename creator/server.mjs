@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { transcribe } from './transcribe.mjs';
 import { storage, RequestError } from './storage.mjs';
 import { discover, runAgent } from './providers.mjs';
+import { authorDraft } from './author.mjs';
 import { requestFor, readPlan } from './guidance.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, 'dist');
@@ -41,6 +42,7 @@ export async function serve({
 } = {}) {
   const store = storage(path.resolve(dir));
   const token = randomBytes(32).toString('hex');
+  let progress = '';
   let busy = false,
     host,
     origin;
@@ -63,7 +65,7 @@ export async function serve({
         throw new RequestError('Local access only.', 403);
       const route = req.url;
       if (req.method === 'GET') {
-        const relative = route === '/' ? 'index.html' : route.slice(1);
+        const relative = route === '/' ? 'index.html' : route === '/bridge' ? 'bridge.html' : route.slice(1);
         if (!/^([A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+$/.test(relative) || !mime[path.extname(relative)])
           throw new RequestError('Not found', 404);
         const file = await readFile(path.join(dist, relative));
@@ -90,9 +92,16 @@ export async function serve({
           throw new RequestError(e.message, 422);
         }
       }
-      if (route === '/ask') {
+      if (route === '/verify-export') {
+        const { verifyExport } = await import('./verify-export.mjs');
+        return json(await verifyExport(input));
+      }
+      if (route === '/author-status') return json({ progress });
+      if (route === '/author' || route === '/ask') {
         if (busy)
           throw new RequestError('An agent is already working. Wait or stop the current request.', 409);
+        if (route === '/author' && input.provider !== 'codex')
+          throw new RequestError('Source authoring requires Codex with ChatGPT sign-in.');
         if (!['codex', 'codex-api', 'claude', 'agy'].includes(input.provider))
           throw new RequestError('Choose an available agent first.');
         if (input.provider === 'codex-api' && input.allowApi !== true)
@@ -103,6 +112,12 @@ export async function serve({
         });
         busy = true;
         try {
+          if (route === '/author') {
+            const proposal = await authorDraft(input, origin, abort.signal, (step) => {
+              progress = step;
+            });
+            return json(proposal);
+          }
           const prompt = await requestFor(input);
           let usage;
           const text = await runAgent({
@@ -118,6 +133,7 @@ export async function serve({
         } catch (e) {
           throw new RequestError(e.message || "The agent couldn't complete the request.", 422);
         } finally {
+          progress = '';
           busy = false;
         }
       }
