@@ -267,6 +267,27 @@ real save from another device in the same window still makes the copy. The #3374
 scripts/sync-two-tabs.test.mjs and scripts/sync-production-merge.test.mjs stay unchanged and pass on the lists,
 on the new format and with one tab on each; a browser test with two real tabs delays the announcement between them.
 
+## Phase notes
+
+### Step 1, 2026-12-22 ([measurements](evidence/step-1.md))
+
+`src/model/heldRecords.ts` holds each stored list parsed beside its text. The text stays the truth: a held
+record is used only for exactly the text it stands for, so rollback, another tab's write, an account change and
+the localStorage fallback needed no change in `durableStore.ts`. For step 2:
+
+- **Named changes wait for step 2.** With nothing parsed, re-reading every production after an edit costs one
+  copy without text (1.4 ms on the owner's shape in the prototype). The write that knows which record changed arrives with the
+  per-record store, so the ids belong there. The page's pickers now re-read the graphics library when it moved,
+  not on every cue edit, and not only when they open: "Newer design in library" needs the same read.
+- **The browser test of AC-13 waits for step 2** too. Tabs still exchange the same text, so the Node tests cover
+  step 1, unchanged.
+- An undo or a recovery holds its new list beside the one still in use until its transaction ends. Step 2's
+  per-record writes need the same two versions.
+- The undo history's limit (20M) counts the text of every step again, though the steps now share it. A
+  production of 10M characters therefore keeps one step, as before. Counting shared text once needs a way to
+  tell shared from equal text.
+- The team outbox is still parsed and written whole on a team edit (not in this plan).
+
 ## Not in this plan
 
 Team productions are held in memory and saved to the server. They get the in-memory part (step 1), and their

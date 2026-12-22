@@ -839,15 +839,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  "Newer design in library", Update and the pickers only. What plays is the production's copy,
    *  never this. */
   const [designLibraryRev, setDesignLibraryRev] = useState(0);
+  /** The stored library as `designLibrary` read it, by reference. */
+  const libraryText = useRef<string | null>(null);
   useEffect(() => {
     // The library is read again only when it moved (by reference, no parse), so a cue save costs
     // nothing here and a library edit reaches "Newer design in library" (live-publishing O4).
-    let libraryText = libraryStoreText();
+    const followLibrary = () => { if (libraryStoreText() !== libraryText.current) setDesignLibraryRev((n) => n + 1); };
     const onDataChanged = () => {
       setShows(loadShows());
-      const now = libraryStoreText();
-      if (now !== libraryText) { libraryText = now; setDesignLibraryRev((n) => n + 1); }
+      followLibrary();
     };
+    followLibrary(); // a change between the render and this effect
     window.addEventListener('spx-data-changed', onDataChanged);
     return () => window.removeEventListener('spx-data-changed', onDataChanged);
   }, []);
@@ -855,7 +857,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const library = useMemo(() => loadGraphics(), [libraryRev]);
   // Apart from `library`, so fresh choices never replace the identity running monitor frames hold.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the stored library moved
-  const designLibrary = useMemo(() => loadGraphics(), [libraryRev, designLibraryRev]);
+  const designLibrary = useMemo(() => { const list = loadGraphics(); libraryText.current = libraryStoreText(); return list; }, [libraryRev, designLibraryRev]);
   const show: Show | null = shows.find((s) => s.id === id) ?? null;
 
   const backendConfigured = isBackendConfigured();
