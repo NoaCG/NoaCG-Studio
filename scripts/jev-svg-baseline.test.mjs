@@ -840,11 +840,11 @@ const BASELINE = {
     text: {
       rest: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits'],
       short: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits'],
-      over1: ['f0 1 90 fits', 'f1 1 55 over', 'f2 1 59 fits', 'f3 3 100 fits', 'f4 1 59 fits', 'f5 2 100 fits'],
+      over1: ['f0 1 99 fits', 'f1 1 55 over', 'f2 1 59 fits', 'f3 3 100 fits', 'f4 1 59 fits', 'f5 2 100 fits'],
       over2: ['f0 1 79 fits', 'f1 2 50 over', 'f2 1 55 over', 'f3 4 100 fits', 'f4 1 55 over', 'f5 2 90 fits'],
-      over3: ['f0 1 55 over', 'f1 2 40 over', 'f2 2 45 over', 'f3 5 81 fits', 'f4 2 45 over', 'f5 3 66 fits'],
+      over3: ['f0 1 55 over', 'f1 2 40 over', 'f2 2 50 over', 'f3 5 81 fits', 'f4 2 50 over', 'f5 3 66 fits'],
       absurd: ['f0 2 45 over', 'f1 3 32 over', 'f2 2 40 over', 'f3 5 66 fits', 'f4 2 40 over', 'f5 3 55 fits'],
-      unbroken: ['f0 1 90 fits', 'f1 1 55 over', 'f2 1 68 fits', 'f3 1 55 over', 'f4 1 68 fits', 'f5 1 66 fits'],
+      unbroken: ['f0 1 100 fits', 'f1 1 55 over', 'f2 1 68 fits', 'f3 1 55 over', 'f4 1 68 fits', 'f5 1 66 fits'],
     },
   },
   'credits-3': {
