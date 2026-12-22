@@ -90,6 +90,15 @@
 #     verdict, floor, skip rules and quarantine as before. It keeps the job name the alarms and
 #     failure sets know. A shard that sent no report, or did not finish, fails it.
 
+# ── ONE FULL RUN PER COMMIT (issue #1871) ─────────────────────────────────────────────────────
+#
+# The cron tests main's newest commit, which its landing run has usually just tested: of the 60
+# scheduled runs from 2026-10-22 to 2026-12-21, every one. At about 76 runner-minutes a night that
+# was most of the backend tier's daily cost. So the cron first looks for that run
+# (scripts/configured-covered.mjs) and leaves the suite out when it is green on the same commit,
+# first attempt, and less than 12 hours old, as nightly.yml does for the main suite. A red, re-run,
+# old or unreadable one runs everything as before, so a day with no landing keeps its run.
+
 name: configured-suite
 
 on:
@@ -134,11 +143,14 @@ jobs:
   plan:
     name: Configured shard plan
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # On the cron, room to wait for a landing run still going on this commit (WAIT_MINUTES).
+    timeout-minutes: ${{ github.event_name == 'schedule' && 50 || 5 }}
     permissions:
       contents: read
-      actions: read # earlier runs' report artifacts
+      actions: read # earlier runs' report artifacts, and main's push run on this commit
+      issues: write # closes the rolling issue when that run is green
     outputs:
+      covered: ${{ steps.covered.outputs.covered }}
       shardSpecs: ${{ steps.plan.outputs.shardspecs }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -148,8 +160,33 @@ jobs:
         with:
           node-version: 24
 
+      # A failed lookup leaves the answer empty, and the suite runs.
+      - name: Look for a green landing run on this commit
+        id: covered
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/configured-covered.mjs
+
+      # The verdict job's own close, for the night it does not run: a red landing that finished after
+      # a newer green one leaves the issue open, and this run is what clears it.
+      - name: Close the rolling issue
+        if: ${{ steps.covered.outputs.covered != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COVERED: ${{ steps.covered.outputs.covered }}
+        run: |
+          TITLE="Configured (authenticated) E2E suite is red"
+          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Configured suite green at ${{ github.sha }}, main's newest commit: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${COVERED}"
+          fi
+
       - name: Pack the suite into shards
         id: plan
+        if: ${{ steps.covered.outputs.covered == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,6 +207,7 @@ jobs:
   shard:
     name: Configured E2E shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
     needs: plan
+    if: ${{ needs.plan.outputs.covered == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -302,7 +340,7 @@ jobs:
     needs: [plan, shard]
     # Also after a shard failed or was cut off: its tests are then missing from the merged report,
     # the floor says so, and the last step names the shard job's result.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.covered == '' }}
     runs-on: ubuntu-latest
     # Room for an uncached install (7.7 minutes measured, see the header) before the verdict.
     timeout-minutes: 20
@@ -501,7 +539,7 @@ jobs:
   quarantine:
     name: Configured quarantine
     needs: configured
-    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.configured.outputs.enter != '[]' || needs.configured.outputs.outcomes != '{}') }}
+    if: ${{ always() && needs.configured.result != 'skipped' && github.ref == 'refs/heads/main' && (needs.configured.outputs.enter != '[]' || needs.configured.outputs.outcomes != '{}') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The specs whose failure could not be posted as a status, for the `unposted` job below.
