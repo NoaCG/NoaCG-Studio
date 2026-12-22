@@ -3623,6 +3623,26 @@ test('vMix a file that takes longer than two seconds to open is still checked be
   assert.equal((await f.take('clip B.mp4', { playback: { trim: { in: 2 } } })).ok, true);
 });
 
+test('vMix an Out pressed behind a Take whose file does not open waits two seconds at most', async t => {
+  const f = await timedFixture(t, { clipLength: () => new Promise(() => {}) });
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  const taking = f.take('clip B.mp4', { playback: { fadeIn: 0.5 } });
+  await sleep(100);
+  const pressed = Date.now();
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player() });
+  assert.equal(out.ok, true);
+  assert.ok(Date.now() - pressed < 3_500, String(Date.now() - pressed));
+  assert.match((await taking).error.detail, /took too long to open/);
+  assert.equal((await f.state()).producer, 'empty');
+});
+
+test('vMix a file that opened leaves vMix the time it had, however long its length takes', async t => {
+  const f = await timedFixture(t, { clipLength: (file, { answered }) => new Promise(() => answered()) });
+  const pressed = Date.now();
+  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.5 } })).ok, true);
+  assert.ok(Date.now() - pressed < 3_500, String(Date.now() - pressed));
+});
+
 test('vMix a level or an interrupted fade is reset by the first Take after the Bridge restarts', async t => {
   for (const leave of [
     f => f.take('clip A.mp4', { playback: { gain: 0.01 } }),

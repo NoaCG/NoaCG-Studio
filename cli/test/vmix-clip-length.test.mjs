@@ -6,9 +6,11 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createVmixAdapter } from '../dist/playout/adapters/vmix.js';
 import { readClipLength } from '../dist/playout/vmixClipLength.js';
 import { createVmixMedia } from '../dist/playout/vmixMedia.js';
 import { lengthNeeded, lengthProblem } from '../dist/playout/vmixClipTimer.js';
+import { startFakeVmix } from './_fakeVmix.mjs';
 
 async function folder(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-clip-length-')));
@@ -90,7 +92,7 @@ test('a WMV\'s length is its play time without the player\'s buffering time, and
   assert.deepEqual(items.map(({ name, frames, fps }) => [name, frames, fps]), [['clip.wmv', 12_500, 1000], ['unfinished.wmv', undefined, undefined]]);
 });
 
-test('a fragmented MP4\'s header, which covers its first part at most, is not taken as its length', async t => {
+test('a fragmented MP4 has the length its fragments header gives, never its first part\'s', async t => {
   const dir = await folder(t);
   const box = (kind, body) => {
     const head = Buffer.alloc(8);
@@ -102,9 +104,12 @@ test('a fragmented MP4\'s header, which covers its first part at most, is not ta
   header.writeUInt32BE(1000, 12);
   header.writeUInt32BE(2_000, 16);
   await fs.writeFile(path.join(dir, 'fragmented.mp4'), box('moov', Buffer.concat([box('mvhd', header), box('mvex', Buffer.alloc(8))])));
+  const all = Buffer.alloc(8);
+  all.writeUInt32BE(9_000, 4);
+  await fs.writeFile(path.join(dir, 'stated.mp4'), box('moov', Buffer.concat([box('mvhd', header), box('mvex', box('mehd', all))])));
   await fs.writeFile(path.join(dir, 'whole.mp4'), box('moov', Buffer.concat([box('mvhd', header), box('trak', Buffer.alloc(8))])));
   const items = await createVmixMedia({ defaultFolder: async () => dir }).list(8099);
-  assert.deepEqual(items.map(item => [item.name, item.frames]), [['fragmented.mp4', undefined], ['whole.mp4', 2_000]]);
+  assert.deepEqual(items.map(item => [item.name, item.frames]), [['fragmented.mp4', undefined], ['stated.mp4', 9_000], ['whole.mp4', 2_000]]);
 });
 
 test('from the length settings need on, every length fits them, and none that they need is missed', () => {
@@ -116,4 +121,25 @@ test('from the length settings need on, every length fits them, and none that th
     assert.ok(lengthProblem('x', playback, needed - 1), JSON.stringify(playback));
   }
   for (const playback of [undefined, {}, { gain: 0.5 }, { trim: { out: 4 } }]) assert.equal(lengthNeeded(playback), 0);
+});
+
+test('a WMV or MP3 that does not fit its cue is refused before the clip on air is touched', async t => {
+  const dir = await folder(t);
+  await fs.writeFile(path.join(dir, 'on air.wmv'), wmv(10_000));
+  await fs.writeFile(path.join(dir, 'on air.mp3'), mp3Frames(400));
+  await fs.writeFile(path.join(dir, 'next.wmv'), wmv(3_000));
+  await fs.writeFile(path.join(dir, 'next.mp3'), mp3Frames(100));
+  const fake = await startFakeVmix({ durations: { 'next.mp3': 2_612, 'next.wmv': 3_000 } });
+  const adapter = createVmixAdapter({ port: fake.port, media: createVmixMedia({ defaultFolder: async () => dir }) });
+  t.after(async () => { adapter.close(); await fake.stop(); });
+  for (const [player, type] of [['clips', 'wmv'], ['audio', 'mp3']]) {
+    const take = (name, playback) => adapter.act({ adapter: 'vmix', port: fake.port },
+      { verb: 'take', slot: { adapter: 'vmix', player }, item: { kind: 'media', name: name + '.' + type }, playback });
+    assert.equal((await take('on air')).ok, true);
+    const sent = fake.functions.length;
+    const refused = await take('next', { trim: { in: 4 } });
+    assert.equal(refused.error?.detail, 'The trim in point is at or past the end of next.' + type + '. Nothing changed in vMix.');
+    assert.equal(fake.functions.length, sent);
+    assert.equal((await take('next', { trim: { in: 2 }, fadeIn: 0.5 })).ok, true);
+  }
 });

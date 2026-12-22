@@ -519,8 +519,13 @@ async function movieTime(file: FileHandle, size: number): Promise<MediaTime | un
       else return;
       at += length;
     } else if (kind === 'mvex' && inMovie) {
-      // A fragmented movie: its header covers the first fragment at most.
-      return;
+      // A fragmented movie: the header above may cover only its first fragment. The whole length,
+      // where the file has it, is in the first box in here.
+      const extended = await readAt(file, at + header, Math.min(length - header, 20));
+      if (!time || !extended || extended.length < 16 || extended.toString('ascii', 4, 8) !== 'mehd') return;
+      if (extended[8] === 1 && extended.length < 20) return;
+      const frames = extended[8] === 1 ? Number(extended.readBigUInt64BE(12)) : extended.readUInt32BE(12);
+      return frames && Number.isSafeInteger(frames) ? { frames, fps: time.fps } : undefined;
     } else at += length;
   }
   return time;

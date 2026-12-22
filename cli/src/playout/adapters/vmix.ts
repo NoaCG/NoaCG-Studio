@@ -374,8 +374,9 @@ export function createVmixAdapter(options: {
         if (problem) return refused(problem);
         const until = (context?.receivedAt ?? Date.now()) + timeoutMs;
         const port = portOf(target);
+        const leaveLine = players.joinLine(port, slot.player);
         return queued(verbs, port + '/' + slot.player, async () => {
-          const lengthMs = await players.fileLength(port, action, until);
+          const lengthMs = await players.fileLength(port, slot.player, action, until);
           if (typeof lengthMs === 'object') return lengthMs;
           return exclusive(port, async () => {
             if (closed) return refused('Bridge is closing.');
@@ -389,7 +390,7 @@ export function createVmixAdapter(options: {
               return mediaFailure(error, 'The vMix player setup could not be read or kept.');
             }
           });
-        });
+        }).finally(leaveLine);
       }
       // Everything vMix cannot do from here is refused before anything is sent: the cues play inside
       // the output, so the only things the Bridge puts on a channel are that page and nothing else.

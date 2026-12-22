@@ -19,7 +19,7 @@ export interface ClipLengthRead {
  *  it has no length this Bridge can be sure of. */
 export type ClipLength = (file: string, read: ClipLengthRead) => Promise<number | undefined>;
 
-const EDGE_BYTES = 65_536;
+const START_BYTES = 65_536;
 const CHUNK_BYTES = 1 << 20;
 
 export const readClipLength: ClipLength = async (file, { enoughMs, answered, signal }) => {
@@ -34,16 +34,26 @@ export const readClipLength: ClipLength = async (file, { enoughMs, answered, sig
   return time?.frames && time.fps ? Math.round(time.frames / time.fps * 1000) : undefined;
 };
 
-/** Read both ends of the file, where its headers are: a sleeping disk or a stalled share answers
- *  this late or not at all. */
-async function touch(file: string): Promise<number> {
+/** Files being opened now. A stalled share holds a file thread of this process until it answers, so
+ *  every press of the same cue waits on one. */
+const opening = new Map<string, Promise<number>>();
+
+/** Read the start of the file, and answer its size: a sleeping disk or a stalled share gives this
+ *  late or not at all. */
+function touch(file: string): Promise<number> {
+  let size = opening.get(file);
+  if (!size) {
+    size = readStart(file).finally(() => opening.delete(file));
+    opening.set(file, size);
+  }
+  return size;
+}
+
+async function readStart(file: string): Promise<number> {
   const handle = await fs.open(file, 'r');
   try {
-    const { size } = await handle.stat();
-    const edge = Buffer.alloc(EDGE_BYTES);
-    await handle.read(edge, 0, EDGE_BYTES, 0);
-    if (size > EDGE_BYTES) await handle.read(edge, 0, EDGE_BYTES, size - EDGE_BYTES);
-    return size;
+    await handle.read(Buffer.alloc(START_BYTES), 0, START_BYTES, 0);
+    return (await handle.stat()).size;
   } finally {
     await handle.close();
   }
