@@ -78,8 +78,8 @@ export const DEFAULT_BYOK_PROVIDER: AiProviderId = 'openai';
 export const AI_MODELS: AiModelOption[] = [
   {
     provider: 'anthropic',
-    id: 'claude-sonnet-5',
-    label: 'Claude Sonnet 5',
+    id: 'claude-sonnet-5-6',
+    label: 'Claude Sonnet 5.6',
     blurb: 'Recommended Claude route for design and code.',
     role: 'default',
   },
