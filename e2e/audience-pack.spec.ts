@@ -1129,6 +1129,7 @@ test('CLI scaffold --svg builds the studio import\'s own default for every corpu
     const { IMPORTED_SVG } = await __noacgImport('/src/templates/importedDesign/svg.ts');
     const { initialDraft, mergeDraft, draftToOptions } = await __noacgImport('/src/components/wizard/draft/core.ts');
     const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const { readSvgType } = await __noacgImport('/src/components/wizard/import/svgDefault.ts');
     const out: string[] = [];
     let compared = 0;
     for (const [name, m] of all) {
@@ -1141,7 +1142,10 @@ test('CLI scaffold --svg builds the studio import\'s own default for every corpu
       }
       try {
         const patch = D.svgDraftFromImport(importSvgMarkup(m), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
-        studio = IMPORTED_SVG.create({ designSvg: draftToOptions(IMPORTED_SVG, mergeDraft(initialDraft(), patch)).designSvg });
+        const dropped = mergeDraft(initialDraft(), patch);
+        // The wizard reads the type off the drawing by itself (useSvgImport), so untouched holds it.
+        const read = dropped.designSvg ? D.svgTypeReadPatch(dropped, await readSvgType(dropped, document)) : {};
+        studio = IMPORTED_SVG.create({ designSvg: draftToOptions(IMPORTED_SVG, mergeDraft(dropped, read)).designSvg });
       } catch (e) {
         studio = `refused: ${(e as Error).message}`;
       }
