@@ -2755,7 +2755,7 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   // under the operator's hand, and the keys still work: 0 takes the cue off.
   await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
   const sent = rows.length;
   await ctl.keyboard.press('0');
   await expect.poll(() => rows.slice(sent).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
@@ -2796,6 +2796,8 @@ test('the EXPORTED controller lights a button the last press made possible witho
   await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
   await expect(ctl.locator('#mode')).toContainText('SHOW');
   const button = (name: string) => ctl.locator('#editor-events').getByRole('button', { name });
+  // The PROGRAM monitor has read the log it booted with: from here only the controller makes it read.
+  await expect.poll(() => ctl.evaluate(() => localStorage.getItem('noacg.relay.baseline.Quiz.program'))).not.toBeNull();
   await ctl.locator('#v-take').click();
   await expect(button('⚡ Reveal correct')).toBeDisabled();
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
