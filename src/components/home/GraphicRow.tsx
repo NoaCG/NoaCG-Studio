@@ -139,7 +139,7 @@ export default function GraphicRow({
    *  the ✓ off and say nothing else, so on a full quota the button simply did nothing - the
    *  acceptance pass reported it as "I can't add anything to even ongoing productions". */
   const addTo = async (showId: string, showName?: string): Promise<boolean> => {
-    const { error: written } = addGraphicToShow(showId, g.template, { graphicId: g.id });
+    const { error: written, refused } = addGraphicToShow(showId, g.template, { graphicId: g.id });
     // The durable store confirms a write after the call returns, so "did it land?" is one
     // await (model/durableStore.ts). Claiming the failure keeps THIS message, which names the
     // graphic and the production, instead of the generic app-level announcement.
@@ -148,6 +148,7 @@ export default function GraphicRow({
       raiseStorageAlert({
         action: `Adding “${g.name}” to ${showName ? `“${showName}”` : 'the production'}`,
         error,
+        refused,
         outcome: 'The graphic itself is unchanged in your library.',
       });
       onChanged();
