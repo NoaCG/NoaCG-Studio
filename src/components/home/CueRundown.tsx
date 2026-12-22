@@ -67,7 +67,7 @@ import { addAgainDrops } from '../../control/addAgainDrops';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { httpControlOf } from '../../control/httpSend';
@@ -873,13 +873,13 @@ export default function CueRundown({
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
               const settings = loadPlayoutSettings();
-              const { shows: next, cueIds, error: writeError } = addPlayoutItems(
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
                 items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
                 { output: { channel: settings.channel, layer: settings.layer }, into: heldFolderId ?? undefined },
-              );
+              ));
               setShows(next);
-              const error = await commitDurableWrites() ?? writeError;
+              const error = await kept;
               setRundownNote(error);
               return !error && cueIds.length > 0;
             }}
@@ -893,13 +893,13 @@ export default function CueRundown({
             onAdd={async (items) => {
               if (!authoring) return false;
               // The scene the list was read from: the source is one of its own.
-              const { shows: next, cueIds, error: writeError } = addPlayoutItems(
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
                 items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
                 { into: heldFolderId ?? undefined },
-              );
+              ));
               setShows(next);
-              const error = await commitDurableWrites() ?? writeError;
+              const error = await kept;
               setRundownNote(error);
               return !error && cueIds.length > 0;
             }}

@@ -10,7 +10,6 @@ import { settleProductionForSend } from '../../backend/syncController';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { copyDigest, readPublishedStamp } from '../../control/hostedControl';
 import { adoptionPlan, owesAdoption } from '../../control/copyAdoption';
-import { commitDurableWrites } from '../../model/durableStore';
 import { loadGraphics } from '../../model/library';
 import { adoptShowCopies, loadShows, type Show } from '../../model/shows';
 
@@ -41,9 +40,8 @@ export function useCopyAdoption(show: Show | null, canWrite: boolean, setShows: 
       const plan = await adoptionPlan(current, loadGraphics(), stamp, copyDigest);
       if (!alive || Object.keys(plan).length === 0) return;
       const result = adoptShowCopies(id, plan, read);
-      setShows(result.shows);
       // A background write that reports nothing: the app-level dialog announces an unclaimed failure.
-      if (!result.error) void commitDurableWrites();
+      setShows(result.shows);
     })().finally(() => { finished = true; });
     // A run cut short (the page re-rendered with new inputs) is tried again by the next one; every
     // step is safe to repeat. Only a run that ended keeps this production from being tried twice.
