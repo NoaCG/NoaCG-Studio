@@ -103,12 +103,12 @@ test('0167 gives the host the vote counts, by the presenter slug alone, and 0168
   assert.match(read, /s\.presenter_slug = p_presenter_slug and p_presenter_slug is not null/);
   // The rest of 0151's body is unchanged: only the `round` key is new.
   const before = body((await readFile(new URL('0151_host_view_newest_fields.sql', dir), 'utf8')).replace(/--[^\n]*/g, ''), 'host_view_by_slug');
-  assert.equal(read.replace(/,\s*'round', public\.host_round\(v_show, v_heads\)\);/, ');'), before);
+  assert.equal(read.replace(/,\s*'round', public\.host_round\(v_show\)\);/, ');'), before);
   // The round answers no id, no voter and no correct option, and no client may call its helper.
   const round = body(stripped, 'host_round');
   assert.match(round, /feature_denied_for\(v_owner, 'audience'\)/);
   assert.equal(/'(id|show|slug|device|voter)',|device_token|correct_option/.test(round), false);
-  assert.match(stripped, /revoke all on function public\.host_round\(uuid, jsonb\) from public, anon, authenticated;/);
+  assert.match(stripped, /revoke all on function public\.host_round\(uuid\) from public, anon, authenticated;/);
   assert.equal(/grant [^;]*host_round/.test(stripped), false);
   const classified = classifyMigration('0167', 'host_view_round', later);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));

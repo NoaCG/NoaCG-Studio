@@ -11,7 +11,8 @@
 --               and every option in some value, which is what a result cue carries on every vote
 --               board and quiz board (control/resultStaging.ts tallyValues, quizBoardValues). A
 --               Join card carries the question alone, so it does not count. A question reworded by
---               hand on the cue reads as not on air.
+--               hand on the cue reads as not on air, and so does a result left on air for
+--               more than 20000 later log rows.
 --     at        when it last changed state (closed, else opened), in the clock of the items' `at`
 -- The correct option is not here because it is not on the server: a quiz goes live without it
 -- (docs/work-specs/audience-question-types/spec.md D3). A taken quiz board still carries its
@@ -25,7 +26,7 @@
 set lock_timeout = '100ms';
 set statement_timeout = '10s';
 
-create or replace function public.host_round(p_show uuid, p_heads jsonb)
+create or replace function public.host_round(p_show uuid)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   v_round  public.audience_rounds%rowtype;
@@ -33,6 +34,8 @@ declare
   v_counts jsonb;
   v_total  int;
   v_on_air boolean := false;
+  v_heads  jsonb;
+  v_floor  bigint;
   v_name   text;
   v_play   bigint;
   v_take   bigint;
@@ -53,18 +56,21 @@ begin
     from generate_series(0, jsonb_array_length(v_round.options) - 1) i(i)
     left join (select v.option_index, count(*) as n from public.audience_votes v
                 where v.round_id = v_round.id group by v.option_index) c on c.option_index = i.i;
-  if jsonb_array_length(v_round.options) > 0 and jsonb_typeof(p_heads) = 'object' then
-    for v_name in select h.key from jsonb_each(p_heads) h where h.value->>'on' = 'true' loop
+  select h.graphics, h.seq - 20000 into v_heads, v_floor from public.control_heads h where h.show_id = p_show;
+  if jsonb_array_length(v_round.options) > 0 and jsonb_typeof(v_heads) = 'object' then
+    for v_name in select h.key from jsonb_each(v_heads) h where h.value->>'on' = 'true' loop
       -- What this graphic shows now, as host_view_by_slug reads an item: the full update sent just
       -- before its newest play, with the later updates over it (the newest 200), last write wins.
+      -- Unlike a listed message or quiz, any graphic may be asked here, a station bug up for days
+      -- beside a busy feed included, so the walk back stops at the production's newest 20000 rows.
       v_play := null;
       v_take := null;
       select e.seq into v_play from public.control_events e
-       where e.show_id = p_show and e.seq is not null and e.graphic = v_name and e.msg->>'t' in ('play', 'snap')
+       where e.show_id = p_show and e.seq > v_floor and e.graphic = v_name and e.msg->>'t' in ('play', 'snap')
        order by e.seq desc limit 1;
       continue when v_play is null;
       select e.seq into v_take from public.control_events e
-       where e.show_id = p_show and e.seq is not null and e.seq < v_play and e.graphic = v_name and e.msg->>'t' = 'update'
+       where e.show_id = p_show and e.seq > v_floor and e.seq < v_play and e.graphic = v_name and e.msg->>'t' = 'update'
        order by e.seq desc limit 1;
       select coalesce(jsonb_object_agg(d.key, d.value order by r.seq), '{}'::jsonb) into v_data
         from (select e.seq, e.msg from public.control_events e where e.show_id = p_show and e.seq = v_take
@@ -88,7 +94,7 @@ begin
     'onAir', v_on_air,
     'at', floor(extract(epoch from coalesce(v_round.closed_at, v_round.opened_at)) * 1000)::bigint);
 end $$;
-revoke all on function public.host_round(uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.host_round(uuid) from public, anon, authenticated;
 
 create or replace function public.host_view_by_slug(p_presenter_slug text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -186,7 +192,7 @@ begin
     'noteAt', case when jsonb_typeof(v_host->'noteAt') = 'number' then v_host->'noteAt' else 'null'::jsonb end,
     'items', coalesce((select jsonb_agg(i.value - 'n' order by (i.value->>'n')::bigint desc, i.ord)
                          from jsonb_array_elements(v_items) with ordinality i(value, ord)), '[]'::jsonb),
-    'round', public.host_round(v_show, v_heads));
+    'round', public.host_round(v_show));
 end $$;
 revoke all on function public.host_view_by_slug(text) from public, anon, authenticated;
 grant execute on function public.host_view_by_slug(text) to anon, authenticated;
@@ -212,8 +218,8 @@ begin
      or not has_function_privilege('authenticated', 'public.host_view_by_slug(text)', 'execute') then
     raise exception '0167 self-check failed: anon or authenticated cannot call host_view_by_slug';
   end if;
-  if has_function_privilege('anon', 'public.host_round(uuid,jsonb)', 'execute')
-     or has_function_privilege('authenticated', 'public.host_round(uuid,jsonb)', 'execute')
+  if has_function_privilege('anon', 'public.host_round(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'public.host_round(uuid)', 'execute')
      or exists (select 1 from information_schema.routine_privileges
                  where routine_schema = 'public' and routine_name in ('host_view_by_slug', 'host_round') and grantee = 'PUBLIC') then
     raise exception '0167 self-check failed: a role that must not can call a host function';
