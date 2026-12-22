@@ -461,6 +461,22 @@ function sanitizeXmlNodes(svg: Element): void {
   }
 }
 
+/** An `@import` with its address read whole: a font address ("wght@400;700") holds semicolons,
+ *  so the first one is not the end of the statement. */
+const CSS_IMPORT = /@import\s*(?:url\(\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^"')]*)\s*\)|"[^"\r\n]*"|'[^'\r\n]*')[^;{}]*;?/gi;
+
+/** The word `@import` as a browser reads it: each letter plain, or written as a CSS escape. */
+const CSS_IMPORT_WORD = new RegExp(`@${Array.from('import', (letter) => {
+  const hex = [letter.toUpperCase(), letter].map((c) => c.charCodeAt(0).toString(16)).join('|');
+  return `(?:\\\\?${letter}|\\\\0{0,4}(?:${hex})(?:\\r\\n|\\s)?)`;
+}).join('')}`, 'gi');
+
+/** The stylesheet with no `@import` a browser would follow. One the removal cannot read (escaped
+ *  letters, or joined up by a removal) loses its name: a browser skips a statement it does not know. */
+function withoutCssImports(css: string): string {
+  return css.replace(CSS_IMPORT, '').replace(CSS_IMPORT_WORD, '@removed-import');
+}
+
 /**
  * Sanitize the parsed SVG in place. Returns user-facing notices for everything removed —
  * the import says what it did rather than silently altering someone's file.
@@ -548,7 +564,7 @@ function sanitize(svg: Element): string[] {
     if (tag === 'style' && el.textContent) {
       let cssText = el.textContent;
       const before = cssText;
-      cssText = cssText.replace(/@import[^;]+;/gi, '');
+      cssText = withoutCssImports(cssText);
       cssText = cssText.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi, 'none');
       if (cssText !== before) {
         external++;

@@ -27,12 +27,33 @@ const cases = [
   ['XML comment reparsing', '<!--><img src="data:," onerror="window.svgSentinel++">-->'],
   ['XML processing instruction reparsing', '<?probe ><img src="data:," onerror="window.svgSentinel++">?>'],
 ];
+const FONT_ADDRESS = 'https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&display=swap';
+// Each statement, and what the stylesheet keeps in its place.
+const importStatements = [
+  [`@import url('${FONT_ADDRESS}');`],
+  [`@import url("${FONT_ADDRESS}") screen;`],
+  [`@import url(${FONT_ADDRESS});`],
+  [`@import '${FONT_ADDRESS}';`],
+  [`@IMPORT "${FONT_ADDRESS}";`],
+  [`@import url( '${FONT_ADDRESS}' );@import url(${FONT_ADDRESS});`],
+  [`/* don't; */@import '${FONT_ADDRESS}';`, "/* don't; */"],
+];
+// Spellings meant to slip past the removal. Whatever text is left, nothing may be requested.
+const hiddenImports = [
+  "@\\69mport 'https://import.invalid/a.css';",
+  "@\\i\\00004dport/**/'https://import.invalid/a.css';",
+  "@import/**/'https://import.invalid/a.css';",
+  "@im@import 'a';port 'https://import.invalid/a.css';",
+  `@x xurl(a ")" );@import 'https://import.invalid/a.css';/*"*/`,
+  `@x '\r;@import "https://import.invalid/a.css";/*'*/`,
+];
 const observations = await withBundledPage([
   { entry: fileURLToPath(new URL('../src/assets/svgImport.ts', import.meta.url)), globalName: 'SVG_IMPORT' },
   { entry: fileURLToPath(new URL('../src/templates/importedDesign/svg.ts', import.meta.url)), globalName: 'SVG_TEMPLATE' },
   { entry: fileURLToPath(new URL('../src/model/spxDefinition.ts', import.meta.url)), globalName: 'SPX_DEFINITION' },
 ], async page => {
-  await page.route('**/*', route => route.abort());
+  const requested = [];
+  await page.route('**/*', route => { requested.push(route.request().url()); return route.abort(); });
   const rows = [];
   for (const [name, markup] of cases) {
     rows.push(await page.evaluate(async ({ name, markup, SVG }) => {
@@ -108,7 +129,35 @@ const observations = await withBundledPage([
     html.innerHTML = read.markup;
     return { xml: xml.querySelector('a').getAttribute('href'), html: html.querySelector('a').getAttribute('href'), markerCount: html.querySelectorAll('[data-svg-link-marker]').length };
   }, { SVG, XLINK });
-  return { rows, control, aliases, envelope, precedence, labels, attributeText };
+  const imports = await page.evaluate(({ SVG, statements }) => statements.map(statement => {
+    const read = window.SVG_IMPORT.importSvgMarkup(`<svg xmlns="${SVG}" width="100" height="40"><style><![CDATA[${statement}.name{font-family:'Oswald';font-size:46px}.role{font-family:'DM Sans'}]]></style><text class="name" x="0" y="30">Name</text></svg>`);
+    const holder = document.createElement('div');
+    holder.innerHTML = read.markup;
+    document.body.append(holder);
+    const observed = { style: holder.querySelector('style').textContent, size: getComputedStyle(holder.querySelector('text')).fontSize, fonts: read.fonts.map(font => font.family), notices: read.notices.length };
+    holder.remove();
+    return observed;
+  }), { SVG, statements: importStatements.map(([statement]) => statement) });
+  const show = markup => page.evaluate(async markup => {
+    const holder = document.createElement('div');
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    holder.remove();
+  }, markup);
+  const importRequests = [];
+  for (const css of hiddenImports) {
+    // `&#13;` keeps the carriage return through the XML parser.
+    const source = `<svg xmlns="${SVG}" width="100" height="40"><style>${css.replace(/\r/g, '&#13;')}</style><path d="M1 1L20 20"/></svg>`;
+    const read = await page.evaluate(source => window.SVG_IMPORT.importSvgMarkup(source).markup, source);
+    requested.length = 0;
+    await show(source);
+    const raw = requested.length;
+    requested.length = 0;
+    await show(read);
+    importRequests.push({ raw, imported: requested.length });
+  }
+  return { rows, control, aliases, envelope, precedence, labels, attributeText, imports, importRequests };
 });
 
 for (const row of observations.rows) test(`SVG import removes ${row.name} before live insertion and HTML reparse`, () => {
@@ -142,4 +191,19 @@ test('aliased fragment meta-characters stay attribute text across XML serializat
 
 test('removing the Illustrator private editing payload preserves its text and panel geometry', () => {
   assert.deepEqual(observations.envelope, { text: ['Aino Virtanen', 'Student editor'], panel: ['190', '760', '880', '180', '#0D1017'], privatePayloads: 0 });
+});
+
+for (const [i, [statement, kept = '']] of importStatements.entries()) test(`a stylesheet import is removed whole and the rules after it still apply: ${statement}`, () => {
+  assert.deepEqual(observations.imports[i], {
+    style: `${kept}.name{font-family:'Oswald';font-size:46px}.role{font-family:'DM Sans'}`,
+    size: '46px', fonts: ['Oswald', 'DM Sans'], notices: 1,
+  });
+});
+
+for (const [i, css] of hiddenImports.entries()) test(`a disguised stylesheet import requests nothing: ${JSON.stringify(css)}`, () => {
+  assert.equal(observations.importRequests[i].imported, 0);
+});
+
+test('the probe sees a request when a disguised import is left in', () => {
+  assert.ok(observations.importRequests.filter(row => row.raw > 0).length >= 5);
 });

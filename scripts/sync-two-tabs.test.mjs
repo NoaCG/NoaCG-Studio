@@ -303,3 +303,71 @@ test('an edit made during a pass does not hold back the push of the one before i
   assert.equal(cloud.get('g').body.name, 'G2');
   assert.deepEqual(copies(library), []);
 });
+
+test('an edit after the cloud refused one tab\'s push still counts as this browser\'s own', async () => {
+  const storage = new Map(), library = new Map(), cloud = new Map();
+  const A = tab(storage), B = tab(storage);
+  const pass = (which, there = access(cloud, { cloud: true })) => which.runSync(access(library), there);
+  library.set('shared', graphic('shared', 'Shared', await now()));
+  await pass(A);
+  // Both tabs push at once: tab A's push lands first, so the cloud refuses tab B's.
+  library.set('shared', graphic('shared', 'One', await now()));
+  const bThere = access(cloud, { cloud: true });
+  bThere.onList[1] = async () => {
+    await pass(A);
+    library.set('shared', graphic('shared', 'Two', await now()));
+    await pass(A);
+  };
+  assert.equal((await pass(B, bThere)).stale, 1);
+  // Tab A's push of the next edit lands while tab B, which lists the one after it, waits for the cloud.
+  library.set('shared', graphic('shared', 'Three', await now()));
+  const aThere = access(cloud, { cloud: true });
+  let releaseA;
+  const reachedPut = new Promise((reached) => { aThere.onPut = () => { reached(); return new Promise((done) => (releaseA = done)); }; });
+  const passA = pass(A, aThere);
+  await reachedPut;
+  library.set('shared', graphic('shared', 'Four', await now()));
+  const here = access(library);
+  here.onList[1] = async () => { releaseA(); await passA; };
+  assert.equal((await B.runSync(here, access(cloud, { cloud: true }))).conflicts, 0);
+  await pass(A);
+  assert.deepEqual(copies(library), []);
+  assert.equal(library.get('shared').body.name, 'Four');
+  assert.equal(cloud.get('shared').body.name, 'Four');
+});
+
+test('an edit of a merge whose push was refused is not taken for this browser\'s own by the other tab', async () => {
+  const storage = new Map(), library = new Map(), cloud = new Map();
+  const A = tab(storage), key = 'show:p';
+  const show = (name, updatedAt) => ({ kind: 'show', id: 'p', updatedAt, deleted: false, body: { id: 'p', name, updatedAt, deleted: false } });
+  const bases = new Map();
+  const here = () => Object.assign(access(library), {
+    keepBase: async (r) => void bases.set(r.id, r),
+    readBase: async (_kind, id) => bases.get(id) ?? null,
+    mergeConflict: (_base, ours, theirs) => ({ record: show(`${ours.body.name} + ${theirs.body.name}`, new Date().toISOString()), lost: [], gathered: false }),
+  });
+  const sentVersions = () => Object.keys(JSON.parse(storage.get('spx-gfx-sync-sent@owner') ?? '{}')[key] ?? {});
+  library.set('p', show('Shared', await now()));
+  await A.runSync(here(), access(cloud, { cloud: true }));
+  library.set('p', show('Here', await now()));
+  cloud.set('p', show('There', await now()));
+  const there = access(cloud, { cloud: true });
+  there.refuse = () => true;
+  assert.equal((await A.runSync(here(), there)).failures.length, 1);
+  assert.equal(library.get('p').body.name, 'Here + There');
+  const edited = show('Here + There, edited', await now());
+  library.set('p', edited);
+  await A.runSync(here(), access(cloud, { cloud: true }));
+  assert.equal(cloud.get('p').body.name, 'Here + There, edited');
+  assert.ok(!sentVersions().includes(edited.updatedAt), 'it holds a save the other tab may not have seen');
+  const next = show('The next edit', await now());
+  library.set('p', next);
+  await A.runSync(here(), access(cloud, { cloud: true }));
+  assert.ok(sentVersions().includes(next.updatedAt), 'once one landed, the next is the browser\'s own');
+  // An older build names no such pushes, so each one it still owes may hold a save made elsewhere.
+  storage.set('spx-gfx-sync@owner', JSON.stringify({ ...JSON.parse(storage.get('spx-gfx-sync@owner')), pendingPush: [key], pendingJoined: undefined }));
+  const owed = show('Owed by an older build', await now());
+  library.set('p', owed);
+  await A.runSync(here(), access(cloud, { cloud: true }));
+  assert.ok(!sentVersions().includes(owed.updatedAt), 'a push an older build owes is not noted');
+});
