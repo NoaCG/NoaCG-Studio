@@ -48,7 +48,7 @@ import { duplicateGraphic, graphicById, graphicNameIndex, librarySaveEffect, upd
 import { freeName } from '../../../model/poolIdentity';
 import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
-import type { TypeReading } from './typeReading';
+import { fillFromReading, type TypeReading } from './typeReading';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
 import { withLayoutLines } from '../../../templates/importedDesign/svg';
 import { readLayoutLines } from '../../../templates/importedDesign/svgLayout';
@@ -2065,16 +2065,20 @@ export function svgTypeReadPatch(
   read: TypeReading[],
 ): Pick<SvgImportDraft, 'svgTypeRead'> & Partial<Pick<SvgImportDraft, 'svgBehaviour' | 'svgFields' | 'svgApplied'>> {
   const svg = draft.designSvg;
-  if (!svg || (draft.svgBehaviour && behaviourBindingGaps(draft).length === 0)) return { svgTypeRead: { offers: [] } };
-  const sure = read.find((r) => r.sure);
-  if (!sure) return { svgTypeRead: { offers: draft.svgBehaviour ? [] : read.slice(0, 2) } };
+  const named = draft.svgBehaviour;
+  if (!svg || (named && behaviourBindingGaps(draft).length === 0)) return { svgTypeRead: { offers: [] } };
+  // Names that point at a type without completing it keep it: the drawing only fills what they
+  // left empty, and any other type it reads as is an offer.
+  const same = named && read.find((r) => r.recipe === recipeIdOf(named));
+  const behaviour = named ? (same ? fillFromReading(named, same.behaviour) : null) : read.find((r) => r.sure)?.behaviour;
+  if (!behaviour) return { svgTypeRead: { offers: read.filter((r) => r !== same).slice(0, 2) } };
   const svgFields = disarmTimerClock(draft.svgFields);
   const ref = svgReferenceOf(draft, svg);
   return {
     svgTypeRead: { offers: [] },
-    svgBehaviour: sure.behaviour,
+    svgBehaviour: behaviour,
     svgFields,
-    svgApplied: { ...ref, behaviour: sure.behaviour, unresolved: [] },
+    svgApplied: { ...ref, behaviour, unresolved: [] },
   };
 }
 

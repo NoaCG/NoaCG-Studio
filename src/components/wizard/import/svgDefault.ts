@@ -16,9 +16,12 @@ import { svgMarkupWithAreas } from '../../../assets/svgAreas';
 import type { DesignSvg } from '../../../model/wizard';
 import { rolesOf } from '../../../templates/behaviours/recipe';
 export { graphicNameFromFile } from './draft';
+import type { SvgBehaviourDraft, SvgImportDraft } from './draft';
 import { armTimerClock, behaviourBindingGaps, disarmTimerClock, emptyBehaviourOf, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory, svgTypeReadPatch } from './draft';
 import { artworkInk, fillGap, namesThatFill, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
-import { measureBoxes, measureLayers, readStageType } from './stageMeasure';
+import { creditsListLayer, measureBoxes, measureLayers, readsAsStyledList, readStageType } from './stageMeasure';
+import { fillFromReading, type TypeReading } from './typeReading';
+import { creditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { recipeById } from '../../../templates/behaviours/registry';
 
 // ── THE MAPPING, SAID OUT LOUD FOR AN AGENT (https://github.com/NoaCG/NoaCG-Studio/issues/768) ──
@@ -102,6 +105,45 @@ async function stageFontsLoaded(doc: Document, stage: HTMLElement): Promise<void
   await doc.fonts.ready;
 }
 
+/** The ticked text layers' ids: what the drawing is read by. */
+const onIds = (draft: SvgImportDraft) => draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
+
+/** What a dropped drawing reads as (typeReading.ts), measured off screen once its faces are in. */
+export async function readSvgType(draft: SvgImportDraft, doc: Document): Promise<TypeReading[]> {
+  const svg = draft.designSvg;
+  if (!svg) return [];
+  const stage = measuringStage(doc, svgMarkupWithAreas(svg.markup, draft.svgAreas, SVG_CANDIDATE_ATTR), svg.width);
+  try {
+    await stageFontsLoaded(doc, stage);
+    return readStageType(stage, svg, onIds(draft));
+  } finally {
+    stage.parentElement?.remove();
+  }
+}
+
+/** The type an import was told it is. The names' own boxes stand, the drawing's reading fills what
+ *  they left empty, and what neither says stays empty to fill or name. */
+function toldBehaviour(as: string, named: SvgBehaviourDraft | null, read: TypeReading[], stage: HTMLElement | null, svg: SvgImportResult, on: string[]): SvgBehaviourDraft | null {
+  if (as === 'none') return null;
+  const seen = read.find((r) => r.recipe === as)?.behaviour;
+  if (named && recipeIdOf(named) === as) return (seen && fillFromReading(named, seen)) || named;
+  const told = seen ?? emptyBehaviourOf(as);
+  if (told.kind !== 'recipe' || as !== 'credits') return told;
+  // Credits start from their list, in the styling the drawing gives it, as the step's own pick does.
+  const root = stage?.querySelector('svg');
+  const ids = svg.candidates.map((c) => c.id);
+  const credits = creditsListLayer(root, ids, on);
+  if (!credits) return told;
+  const list = root ? creditsPreview(root, ids, credits) : null;
+  return {
+    ...told,
+    fields: { credits },
+    ...(list && readsAsStyledList(list)
+      ? { creditsFor: credits, credits: { v: 1, layout: list.layout, playback: 'roll', anchors: list.anchors, ...(list.title ? { title: list.title } : {}) } }
+      : {}),
+  };
+}
+
 /**
  * The studio's default for this import, plus the mapping as data. With `fill`, the empty boxes are
  * filled exactly as the step's "Fill them in" press fills them, before the design is built.
@@ -134,12 +176,10 @@ export async function svgDefaultImport(
     // before the first layout has asked for anything (#3023).
     if (stage && doc?.fonts) await stageFontsLoaded(doc, stage);
     const named = behaviour;
-    const read = stage ? readStageType(stage, svg, draft.svgFields.filter((f) => f.on).map((f) => f.candidateId)) : [];
+    const read = stage ? readStageType(stage, svg, onIds(draft)) : [];
     if (opts.as) {
-      // TOLD ITS TYPE: whoever made the artwork knows it, so nothing is guessed. The names' own
-      // binding stands where they agree, then the drawing's, then empty boxes to fill or name.
-      if (opts.as === 'none') behaviour = null;
-      else if (!named || recipeIdOf(named) !== opts.as) behaviour = read.find((r) => r.recipe === opts.as)?.behaviour ?? emptyBehaviourOf(opts.as);
+      // TOLD ITS TYPE: whoever made the artwork knows it, so nothing is guessed.
+      behaviour = toldBehaviour(opts.as, named, read, stage, svg, onIds(draft));
       const rows = disarmTimerClock(draft.svgFields);
       draft = { ...draft, svgBehaviour: behaviour, svgFields: armTimerClock(rows, behaviour) };
       from = 'told';
@@ -207,6 +247,7 @@ export async function svgDefaultImport(
       boxes,
       ...gap,
       ...(from ? { from } : {}),
+      ...(looksLike.length > 0 ? { looksLike } : {}),
       ...(opts.fill ? { filled: picks.length } : {}),
     },
   };

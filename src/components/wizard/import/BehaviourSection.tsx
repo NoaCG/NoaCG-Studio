@@ -52,7 +52,7 @@ import {
   type FillLayer,
   type FillPick,
 } from './fieldAutoMap';
-import { drawnOutsideArtboard, measureLayers, readStageType } from './stageMeasure';
+import { creditsListLayer, drawnOutsideArtboard, measureLayers, readStageType } from './stageMeasure';
 import { ClockFoldPick, targetFormat } from './ClockFold';
 import { CREDITS_CARD_SECONDS } from '../../../templates/behaviours/credits';
 import { CREDITS_RENDERED, creditsPreview, type CreditsListItem, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
@@ -317,14 +317,6 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
       </div>
     </>
   );
-}
-
-/** Whether picking `creditsId` as Credits gives the editable list in the drawn styling, read as
- *  the preview reads it (either column answer counts). */
-function readsAsStyledList(root: Element, ids: readonly string[], creditsId: string): boolean {
-  const read = creditsPreview(root, ids, creditsId);
-  const lists = (p: CreditsPreview) => p.styled && CREDITS_RENDERED[p.layout].includes('roll');
-  return lists(read) || (read.ambiguous && lists(creditsPreview(root, ids, creditsId, { swap: true })));
 }
 
 /** What the operator gets for credits, for the author's Show as and Plays as answers (#2001). */
@@ -812,9 +804,7 @@ export default function BehaviourSection({
       const ids = textLayers.map((c) => c.id);
       const credits = want !== 'credits'
         ? undefined
-        : onFields.length === 1
-          ? onFields[0].candidateId
-          : root ? onFields.find((f) => readsAsStyledList(root, ids, f.candidateId))?.candidateId : undefined;
+        : creditsListLayer(root, ids, onFields.map((f) => f.candidateId));
       const seeded: SvgRecipeDraft = {
         kind: 'recipe',
         recipe: want,
@@ -946,7 +936,7 @@ export default function BehaviourSection({
           </label>
           {/* THE DRAWING READS AS ONE OF THESE, but not surely enough to say so for the author
               (typeReading.ts): the likely types, one press each, instead of the whole list. */}
-          {!behaviour && !!draft.svgTypeRead?.offers.length && (
+          {!!draft.svgTypeRead?.offers.length && (
             <div className="map-svg-fill" data-testid="map-svg-type-offers">
               <span className="hint">Looks like</span>
               {draft.svgTypeRead.offers.map((o) => (

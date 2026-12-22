@@ -26,6 +26,7 @@ import {
   PlaceFieldsStep,
   MapSvgFieldsStep,
   useSvgClockFold,
+  useSvgTypeRead,
   artDropPatch,
   clearSvgPatch,
   svgDropPatch,
@@ -457,6 +458,7 @@ export default function CreationWizard() {
   const finishMadeId = memory.current.made?.graphicId ?? null;
   // #1898: an undated clock target that has passed into a DST fold is asked on Finish, and no
   // door builds while it is (applyDraftProject).
+  useSvgTypeRead(draft, (p) => dispatch({ type: 'patch', patch: p }));
   const clockFold = useSvgClockFold(draft, (p) => dispatch({ type: 'patch', patch: p }));
 
   if (!open) return null;

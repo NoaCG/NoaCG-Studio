@@ -467,6 +467,15 @@ test('a drawing that may be a scoreboard offers it by name, and one press fills 
   await expect(page.getByTestId('map-svg-type-offers')).toHaveCount(0);
 });
 
+test('the type is read off the drawing even when the author goes from the drop straight to Finish', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('[data-entry="import-graphic"]').click();
+  await page.locator('.wz-drop input[type="file"]').setInputFiles(fileURLToPath(new URL('./fixtures/svg-corpus/student-illustrator-scoreboard.svg', import.meta.url)));
+  await expect(page.getByTestId('import-svg-card')).toBeVisible();
+  await page.getByTestId('wz-skip-to-finish').click();
+  await expect(page.locator('.wz-modal')).toContainText('scoreboard');
+});
+
 test('imported quiz: drawn layers are proposed from their names, and the operator drives select → lock → reveal', async ({ page }) => {
   await openImportDoor(page, QUIZ_SVG);
 

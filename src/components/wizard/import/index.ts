@@ -7,7 +7,8 @@
 //
 //   the shell (CreationWizard.tsx) - the step components it mounts per import mode, and the
 //     drop doors (./drop.ts) its Import graphic card calls, and the clock question it carries to
-//     Finish (useSvgClockFold); it reads no ./draft.ts function
+//     Finish (useSvgClockFold), and the drawing's type, read behind every step (useSvgTypeRead);
+//     it reads no ./draft.ts function
 //   the draft (draft.ts, draft/core.ts) - the capability's draft state and its build passes
 //   FinishStep.tsx - behaviourSummary, which it reads through the draft barrel today and will
 
@@ -23,3 +24,4 @@ export { default as PrepareDesignStep } from './PrepareDesignStep';
 export { default as PlaceFieldsStep } from './PlaceFieldsStep';
 export { default as MapSvgFieldsStep } from './MapSvgFieldsStep';
 export { useSvgClockFold } from './ClockFold';
+export { useSvgTypeRead } from './useSvgTypeRead';

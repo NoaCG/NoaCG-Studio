@@ -113,8 +113,9 @@ function readQuiz(texts: ReadText[], shapes: ReadShape[]): TypeReading | null {
   const questions = texts.filter(isQuestion);
   if (questions.length !== 1) return null;
   const question = questions[0];
+  // A year is an answer as good as a word; shorter figures are counts or prices.
   const below = texts.filter(
-    (t) => t !== question && isWords(t) && cy(t.box) > cy(question.box) && t.size <= question.size * 1.2,
+    (t) => t !== question && (isWords(t) || /^\d{4}$/.test(t.text)) && cy(t.box) > cy(question.box) && t.size <= question.size * 1.2,
   );
   const answers = bySize(below)
     .filter((g) => g.length >= 2 && g.length <= 8)
@@ -122,11 +123,14 @@ function readQuiz(texts: ReadText[], shapes: ReadShape[]): TypeReading | null {
   if (!answers) return null;
   const ordered = readingOrder(answers);
   const plates = ordered.map((a) => plateOf(a, shapes));
-  // Every answer on a box of its own, the boxes one size: that is a board of choices.
+  // Every answer on a box of its own, the boxes one size, and no such box holding a line that is
+  // no answer here: that is a board of choices, all of them found.
+  const alike = (s: ReadShape) => close(w(s.box), w(plates[0]!.box), 0.1) && close(h(s.box), h(plates[0]!.box), 0.1);
   const boxed =
     plates.every((p) => !!p && !holds(p.box, question.box)) &&
     new Set(plates.map((p) => p!.id)).size === plates.length &&
-    plates.every((p) => close(w(p!.box), w(plates[0]!.box), 0.1) && close(h(p!.box), h(plates[0]!.box), 0.1));
+    plates.every((p) => alike(p!)) &&
+    !shapes.some((s) => alike(s) && texts.some((t) => holds(s.box, t.box)) && !ordered.some((a) => holds(s.box, a.box)));
   return {
     recipe: 'quiz',
     // Figures among the choices are counts or prices, so it may be a vote.
@@ -150,8 +154,6 @@ function readScore(texts: ReadText[], shapes: ReadShape[]): TypeReading | null {
     const inRow = figures.every((f) => sameRow(f.box, figures[0].box));
     const inColumn = figures.every((f) => Math.abs(cx(f.box) - cx(figures[0].box)) <= Math.max(w(f.box), w(figures[0].box)));
     if (!inRow && !inColumn) continue;
-    // 1, 2, 3 down or across a board is its numbering.
-    if (figures.every((f, i) => Number(f.text) === i + 1)) continue;
     // One name per figure, the names one size: beside it, straight above or below it, or on the
     // same box where each side has a box of its own. Paired in order along the board, never by
     // distance: a figure often sits nearer the other side's name.
@@ -165,11 +167,15 @@ function readScore(texts: ReadText[], shapes: ReadShape[]): TypeReading | null {
         .sort((x, y) => along(x.box) - along(y.box));
       if (names.length !== figures.length) continue;
       const rows = [...figures].sort((x, y) => along(x.box) - along(y.box)).map((f, i) => ({ f, name: names[i] }));
+      const before = (r: (typeof rows)[number]) => cx(r.f.box) < cx(r.name.box);
+      // 1, 2, 3 ahead of the lines they count is a numbered list.
+      if (rows.every((r, i) => Number(r.f.text) === i + 1) && (rows.length > 2 || rows.every(before))) continue;
+      const [one, two] = rows;
       return {
         recipe: 'score',
-        // Two sides are a match. A column whose figures come first is a list of dates or places,
-        // and three or more figures may be a table or a chart.
-        sure: rows.length === 2 && (inRow || rows.every((r) => r.name.box.left < r.f.box.left)),
+        // Two sides facing each other, or a box a side, are a match. The same two pairs in one
+        // direction may be shirt numbers, dates or prices, and three or more a table or a chart.
+        sure: rows.length === 2 && inRow && (sides || before(one) !== before(two)),
         behaviour: { kind: 'score', rows: rows.map((r) => ({ name: r.name.id, score: r.f.id, flash: '' })), final: '' },
       };
     }
@@ -216,4 +222,28 @@ export function readGraphicType(
     readCrawl(texts, drawn, frame),
   ].filter((r): r is TypeReading => !!r);
   return [...found.filter((r) => r.sure).slice(0, 1), ...found.filter((r) => !r.sure)];
+}
+
+/**
+ * A binding the layer names left incomplete, its empty boxes filled from a reading of the same type.
+ * Null where the two disagree on any box: the names are never overruled, and which of the two is
+ * right is the author's to say.
+ */
+export function fillFromReading(named: SvgBehaviourDraft, read: SvgBehaviourDraft): SvgBehaviourDraft | null {
+  let agree = true;
+  const merge = (a: unknown, b: unknown): unknown => {
+    if (a === undefined || a === '') return b;
+    if (b === undefined || b === '') return a;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (a.length !== b.length) agree = false;
+      return a.map((v, i) => merge(v, b[i]));
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      return Object.fromEntries(Object.keys({ ...b, ...a }).map((k) => [k, merge((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])]));
+    }
+    if (a !== b) agree = false;
+    return a;
+  };
+  const filled = merge(named, read) as SvgBehaviourDraft;
+  return agree ? filled : null;
 }

@@ -30,12 +30,17 @@ const answers = (words) => words.map((a, i) => box(300 + (i % 2) * 700, 500 + (i
 
 const CASES = {
   scorebug: svg(box(100, 60, 700, 80) + line(120, 115, 40, 'HAUKAT') + line(400, 115, 48, '3') + line(470, 115, 48, '1') + line(560, 115, 40, 'SUDET')),
-  // The figure sits nearer the other side's name: paired in order, never by distance.
-  crowded: svg(box(100, 60, 700, 80) + line(120, 115, 40, 'HIFK') + line(420, 115, 48, '3') + line(460, 115, 40, 'TPS') + line(760, 115, 48, '2')),
+  low: svg(box(100, 60, 700, 80) + line(120, 115, 40, 'HAUKAT') + line(400, 115, 48, '1') + line(470, 115, 48, '2') + line(560, 115, 40, 'SUDET')),
   twoPlates: svg(box(100, 60, 445, 150) + box(700, 60, 445, 150) + line(130, 115, 30, 'SAND') + line(460, 175, 54, '4') + line(730, 115, 30, 'PINE') + line(1060, 175, 54, '6')),
   quiz: svg(box(250, 180, 1400, 200) + line(300, 300, 60, 'Which planet is the hottest?') + answers(['Mercury', 'Venus', 'Earth', 'Mars'])),
   vote: svg(line(200, 200, 60, 'Where should we go?') + box(200, 300, 600, 60) + line(220, 345, 40, 'Coast') + line(900, 345, 40, '40%') + line(220, 445, 40, 'Forest') + line(900, 445, 40, '60%')),
-  // OFFERED, never applied.
+  years: svg(line(300, 300, 60, 'When did it open?') + answers(['1945', '1950', 'Never', 'Later'])),
+  // One answer set smaller than the rest: a board with an answer missing is no board.
+  oddAnswer: svg(line(300, 300, 60, 'Which one?') + answers(['Mercury', 'Venus', 'Earth']) + box(1000, 680, 620, 140) + line(1040, 765, 30, 'The one nobody has seen')),
+  // OFFERED, never applied. Both pairs run one way, so it may be shirts, dates or prices; the
+  // figure sits nearer the other side's name, and is still paired in order.
+  crowded: svg(box(100, 60, 700, 80) + line(120, 115, 40, 'HIFK') + line(420, 115, 48, '3') + line(460, 115, 40, 'TPS') + line(760, 115, 48, '2')),
+  shirts: svg(box(100, 60, 900, 80) + line(120, 115, 48, '17') + line(200, 115, 40, 'Virtanen') + line(560, 115, 48, '24') + line(640, 115, 40, 'Korhonen')),
   bareVote: svg(line(200, 200, 60, 'Which story should lead?') + answers(['Transport', 'Housing']) + line(860, 585, 44, '38') + line(1560, 585, 44, '27')),
   table: svg(['Marsh', 'Dune', 'Reed'].map((n, i) => line(200, 300 + i * 100, 40, n) + line(700, 300 + i * 100, 40, String(9 - i * 2))).join('')),
   ticker: svg(box(0, 980, 1920, 80) + line(60, 1034, 40, 'Harbour tunnel reopens on Monday')),
@@ -70,7 +75,8 @@ test('a drawing with no useful layer names is read by what it says and how it is
       const bug = await read(page, CASES.scorebug);
       assert.deepEqual([bug.type, bug.from], ['score', 'drawing']);
       assert.deepEqual(Object.values(bug.boxes), ['HAUKAT', '3', 'SUDET', '1']);
-      assert.deepEqual(Object.values((await read(page, CASES.crowded)).boxes), ['HIFK', '3', 'TPS', '2']);
+      assert.deepEqual(Object.values((await read(page, CASES.low)).boxes), ['HAUKAT', '1', 'SUDET', '2']);
+      assert.deepEqual(Object.values((await read(page, CASES.crowded, { as: 'score' })).boxes), ['HIFK', '3', 'TPS', '2']);
       assert.deepEqual(Object.values((await read(page, CASES.twoPlates)).boxes), ['SAND', '4', 'PINE', '6']);
     });
 
@@ -87,7 +93,7 @@ test('a drawing with no useful layer names is read by what it says and how it is
     });
 
     await t.test('a drawing that may be several things is offered, never applied', async () => {
-      for (const [name, offers] of [['bareVote', ['vote', 'quiz']], ['table', ['score']], ['ticker', ['crawl']]]) {
+      for (const [name, offers] of [['bareVote', ['vote', 'quiz']], ['oddAnswer', ['quiz']], ['crowded', ['score']], ['shirts', ['score']], ['table', ['score']], ['ticker', ['crawl']]]) {
         const got = await read(page, CASES[name]);
         assert.equal(got.type, null, name);
         assert.deepEqual(got.looksLike, offers, name);
@@ -109,6 +115,26 @@ test('a drawing with no useful layer names is read by what it says and how it is
       const wrong = await read(page, CASES.strap, { as: 'quiz' });
       assert.equal(wrong.type, null);
       assert.ok(wrong.needs.length > 0);
+    });
+
+    await t.test('the moments the layers name stay bound when the drawing fills the rest', async () => {
+      const states = ['A', 'B', 'C', 'D'].map((l, i) => `<g id="Correct ${l}" display="none">${box(300 + (i % 2) * 700, 500 + (i >> 1) * 180, 620, 140)}</g>`).join('');
+      // The answers and their moments are named; only the question is not.
+      const named = ['Mercury', 'Venus', 'Earth', 'Mars'].reduce((text, a, i) => text.replace(/<text ([^>]*)>(\w+)<\/text>/g, (m, at, w) => (w === a ? `<text id="Answer ${'ABCD'[i]}" ${at}>${w}</text>` : m)), CASES.quiz);
+      const half = named.replace('</svg>', `${states}</svg>`);
+      for (const opts of [{}, { as: 'quiz' }]) {
+        const got = await read(page, half, opts);
+        assert.equal(got.type, 'quiz');
+        assert.deepEqual(Object.values(got.boxes).filter((b) => /^Correct/.test(b)), ['Correct A', 'Correct B', 'Correct C', 'Correct D']);
+        assert.ok(Object.values(got.boxes).includes('Which planet is the hottest?'));
+      }
+    });
+
+    await t.test('credits the notes suggest are credits when told so', async () => {
+      const people = ['Nia Vale', 'Tomas Fen', 'Ari Moss'];
+      const roll = svg(['Research', 'Sound', 'Edit'].map((role, i) => line(860, 200 + i * 250, 30, role, 'text-anchor="middle"') + line(860, 260 + i * 250, 48, people[i], 'text-anchor="middle"')).join(''));
+      assert.deepEqual((await read(page, roll)).looksLike, ['credits']);
+      assert.equal((await read(page, roll, { as: 'credits' })).type, 'credits');
     });
 
     // Every shipped example that is no board of its own stays what its names made it.

@@ -27,6 +27,7 @@ import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
 import { drawnStep, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
@@ -1422,4 +1423,19 @@ export function measureOutline(
     color,
     looksLikeText,
   };
+}
+
+/** Whether a credits reading is the editable list in the drawn styling. */
+export const readsAsStyledList = (p: CreditsPreview): p is Extract<CreditsPreview, { styled: true }> =>
+  p.styled && CREDITS_RENDERED[p.layout].includes('roll');
+
+/** The layer Credits start from: the only ticked text whatever it is called, or the first that
+ *  reads as the styled list, as the preview reads it (either column answer counts). */
+export function creditsListLayer(root: Element | null | undefined, ids: readonly string[], onIds: string[]): string | undefined {
+  if (onIds.length === 1) return onIds[0];
+  if (!root) return undefined;
+  return onIds.find((id) => {
+    const read = creditsPreview(root, ids, id);
+    return readsAsStyledList(read) || (read.ambiguous && readsAsStyledList(creditsPreview(root, ids, id, { swap: true })));
+  });
 }
