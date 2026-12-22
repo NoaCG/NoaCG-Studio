@@ -307,13 +307,45 @@ test('Out and next cue: the Out, then the next cue\'s Take with its bound values
 test('the next cue\'s Take carries its place and size, as every Take does (playout adjustments rule 2)', async () => {
   const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
   const look = { v: 1, frame: { dx: 1200, dy: 0, s: 0.8, ox: 530, oy: 961 } };
-  r.page.appearanceOf = (cue, graphic) => (cue.id === 'b' && graphic === 'B' ? look : undefined);
+  r.page.takeAppearanceOf = (cue, graphic) => (cue.id === 'b' && graphic === 'B' ? { appearance: look } : {});
   r.engine.onMarker(take('a'));
   r.setLive({ A: 'a' });
   r.engine.onProgramState('A');
   await r.advance(2000);
   assert.deepEqual(r.sent[0].batches[1][0], { graphic: 'B', msg: { t: 'update', data: { name: 'b', bound: '1' }, appearance: look } });
   r.engine.stop();
+});
+
+test('a next cue not measured yet is taken on time with its place hint, and the page settles its place once it is on air (#1733)', async () => {
+  const look = { v: 1, frame: { dx: 1200, dy: 0, s: 1, ox: 120, oy: 961 } };
+  const hint = { v: 1, place: 'br', frame: { width: 1920, height: 1080 }, stage: { width: 1920, height: 1080 } };
+  const fired = async (change = () => {}) => {
+    const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
+    const settled = [];
+    let looks = 0;
+    r.page.takeAppearanceOf = () => ({ appearance: look, place: hint });
+    r.page.placeTaken = (cue, graphic, sent, values, place, latest) => settled.push([cue.id, graphic, sent, values, place, latest]);
+    r.page.lookStands = () => { const at = looks; return () => looks === at; };
+    change(r);
+    r.engine.onMarker(take('a'));
+    r.setLive({ A: 'a', ...r.up });
+    r.engine.onProgramState('A');
+    await r.advance(2000);
+    r.engine.stop();
+    return { update: r.sent[0].batches.flat().find((i) => i.graphic === 'B' && i.msg.t === 'update').msg, settled, later: () => (looks += 1) };
+  };
+  const on = await fired();
+  assert.deepEqual(on.update, { t: 'update', data: { name: 'b', bound: '1' }, appearance: look, place: hint });
+  assert.deepEqual(on.settled[0].slice(0, 5), ['b', 'B', look, { name: 'b', bound: '1' }, hint]);
+  assert.equal(on.settled[0][5](), true);
+  on.later();
+  assert.equal(on.settled[0][5](), false, 'a later look stands over the measurement');
+  // A Take that failed settles nothing, and one that takes a package off its layer sends no hint.
+  assert.deepEqual((await fired((r) => (r.page.answer = { ok: false, note: 'no' }))).settled, []);
+  const peer = await fired((r) => { r.up = { P: 'p' }; r.page.layerPeers = (graphic) => (graphic === 'B' ? ['P'] : []); });
+  assert.deepEqual([peer.update.appearance, 'place' in peer.update, peer.settled], [look, false, []]);
+  const outPeer = await fired((r) => (r.page.layerPeers = (graphic) => (graphic === 'B' ? ['A'] : [])));
+  assert.equal('place' in outPeer.update, false, 'the end’s own Out clears that layer');
 });
 
 test('a timed end that takes the next cue onto an imported OGraf package\'s layer takes what is up there off with it (E3.2a)', async () => {
