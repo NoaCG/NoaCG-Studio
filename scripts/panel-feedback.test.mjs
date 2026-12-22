@@ -116,6 +116,14 @@ test('the ring keeps the last states by version', () => {
   assert.equal(r.get(2).selected, 'cue_b');
 });
 
+test('a page judges a press against its last 64 states and its last 64 offers (protocol §6.2, §10.4)', () => {
+  for (const ring of [new SnapshotRing(), new ActionsRing()]) {
+    for (let ver = 1; ver <= 65; ver++) ring.put(ver, { ver });
+    assert.equal(ring.get(1), undefined, 'the 65th drops the first');
+    assert.deepEqual(ring.get(2), { ver: 2 });
+  }
+});
+
 test('a state changes for what a key shows, never for the clock drifting between renders', () => {
   const clip = (end, remaining = 20) => ({ cue: 'vt', label: 'VT', phase: 'counting', start: null, end, remaining, estimated: false, next: null });
   assert.equal(snapshotChanged(null, snap()), true);
@@ -455,6 +463,19 @@ test('a capability presses the graphic\'s own control: a pick as its option set,
   assert.deepEqual(capabilityPress(run('step:away', { delta: -1 }), quizButtons, pickOf), { step: 'away', delta: -1 });
   // A control the graphic no longer declares presses nothing.
   assert.equal(capabilityPress(run('event:goal', {}), quizButtons.slice(1), pickOf), null);
+});
+
+test('a native press runs on the instance its key named, an event and a step alike', async () => {
+  const calls = [];
+  const verbs = {
+    event: async (sel, button, named) => (calls.push([button.event, named]), { outcome: 'accepted' }),
+    bump: async (sel, field, delta, named) => (calls.push([field, delta, named]), { outcome: 'accepted' }),
+  };
+  const machine = { buttons: quizButtons, descriptors: quizFields, path, legality: {} };
+  const run = (cap, args) => runCapability({ graphic: 'Quiz', cap: graphicCapabilities(controls()).find((c) => c.id === cap), args, instance: 'cue_q1' }, machine, {}, verbs);
+  await run('event:goal', {});
+  await run('step:away', { delta: -1 });
+  assert.deepEqual(calls, [['goal', 'cue_q1'], ['away', -1, 'cue_q1']]);
 });
 
 test("a foreign package's actions are typed descriptors from E1's model, validated against its fixtures", () => {

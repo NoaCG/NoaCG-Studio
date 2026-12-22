@@ -34,8 +34,8 @@ test('the guide covers graphic keys: the action, the presets, the outcomes and t
 	assert.ok(!/—/.test(help), 'no em dashes')
 })
 
-// The page's Setup menu, read from the app's source beside this module (build-test/__tests__ -> repo root).
-// This assumes the NoaCG Studio repository layout; the module's tests run in no workflow yet (#1758).
+// The page's Setup menu, read from the app's source beside this module (src/__tests__ or build-test/__tests__ -> repo root).
+// This assumes the NoaCG Studio repository layout.
 const setupMenu = readFileSync(
 	fileURLToPath(new URL('../../../src/components/home/ProductionSetupMenu.tsx', import.meta.url)),
 	'utf8',
