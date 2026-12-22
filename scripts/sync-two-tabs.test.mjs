@@ -283,3 +283,23 @@ test('a pushed edit another tab wrote its older library over comes back from the
   assert.equal(library.get('shared').body.name, 'Pushed');
   assert.equal(cloud.get('shared').body.name, 'Pushed');
 });
+
+test('an edit made during a pass does not hold back the push of the one before it (#3374)', async () => {
+  const storage = new Map(), cloud = new Map(), A = tab(storage);
+  const library = new Map([graphic('a', 'A0', await now()), graphic('g', 'G0', await now())].map((r) => [r.id, r]));
+  await A.runSync(access(library), access(cloud, { cloud: true }));
+  library.set('a', graphic('a', 'A1', await now()));
+  library.set('g', graphic('g', 'G1', await now()));
+  const there = access(cloud, { cloud: true });
+  let edited = false;
+  there.onPut = async () => {
+    if (edited) return;
+    edited = true;
+    library.set('g', graphic('g', 'G2', await now()));
+  };
+  await A.runSync(access(library), there);
+  assert.equal(cloud.get('g').body.name, 'G1');
+  await A.runSync(access(library), access(cloud, { cloud: true }));
+  assert.equal(cloud.get('g').body.name, 'G2');
+  assert.deepEqual(copies(library), []);
+});
