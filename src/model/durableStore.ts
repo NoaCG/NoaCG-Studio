@@ -1406,23 +1406,27 @@ export function markOwnWritesSynced(): void {
   ownWritesSynced = true;
 }
 
-/** One write, as other tabs hear of it: the tab that made it, and how many it had announced by then.
- *  A sync confirmation says in these terms what it covers (backend/syncController.ts, #2499). */
-export interface TabWrite { tab: string; write: number }
+/** Writes as tabs tell each other of them: for a tab and a key, how many that tab has announced. PER
+ *  KEY, because each key is adopted by a read of its own: having one write of a tab does not mean
+ *  having its earlier write to another key. A sync confirmation says in these terms what it covers
+ *  (backend/syncController.ts, #2499). */
+export type TabWrites = Record<string, number>;
 const thisTab = uuid();
-let writesAnnounced = 0;
-export function lastOwnWrite(): TabWrite {
-  return { tab: thisTab, write: writesAnnounced };
+const announced: TabWrites = {};
+/** Every write this tab has announced. */
+export function ownWrites(): TabWrites {
+  return { ...announced };
 }
 
 function announceWrite(key: string): void {
-  writesAnnounced++;
-  channel?.postMessage({ key, synced: ownWritesSynced, byRecord: isRecordKey(key) && indexes.has(key), ...lastOwnWrite() });
+  const name = `${thisTab}/${key}`;
+  announced[name] = (announced[name] ?? 0) + 1;
+  channel?.postMessage({ key, synced: ownWritesSynced, byRecord: isRecordKey(key) && indexes.has(key), wrote: { [name]: announced[name] } });
 }
 
 /** Adopt another tab's write. Best-effort by nature: a failed re-read leaves the mirror as it
  *  was, which is exactly where this module started, so it is never worse for having tried. */
-async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = false, by?: TabWrite): Promise<void> {
+async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = false, wrote?: TabWrites): Promise<void> {
   const target = db;
   if (!target || !durableKeySet.has(key)) return;
   const queued = latestWrite.get(key), account = namespace, storedKey = physical(key), held = mirror.get(key) ?? null;
@@ -1435,7 +1439,7 @@ async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = fals
     if (namespace !== account) return;
     if (latestWrite.get(key) !== queued) {
       // By record that put stores this tab's own records and no others, so the rest is read after it.
-      if (read.index) adoptLater(key, syncedElsewhere, onlyNews, by);
+      if (read.index) adoptLater(key, syncedElsewhere, onlyNews, wrote);
       return;
     }
     if (read.value === null) mirror.delete(key);
@@ -1443,7 +1447,7 @@ async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = fals
     if (typeof window !== 'undefined' && !(onlyNews && read.value === held)) {
       // Another tab's team outbox is a team save, which library sync does not carry.
       const teamOnly = key === 'spx-gfx-team-outbox';
-      window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere, teamOnly, by } }));
+      window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere, teamOnly, wrote } }));
     }
   } catch {
     /* the mirror keeps what it had */
@@ -1451,8 +1455,8 @@ async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = fals
 }
 
 /** `adoptWrite`, once this tab's own writes have landed. */
-function adoptLater(key: string, syncedElsewhere: boolean, onlyNews: boolean, by?: TabWrite): void {
-  void flushDurableStore().then(() => adoptWrite(key, syncedElsewhere, onlyNews, by));
+function adoptLater(key: string, syncedElsewhere: boolean, onlyNews: boolean, wrote?: TabWrites): void {
+  void flushDurableStore().then(() => adoptWrite(key, syncedElsewhere, onlyNews, wrote));
 }
 
 /** True for the `spx-data-changed` a tab raises when it adopts a write from another tab that
@@ -1463,8 +1467,8 @@ export function changeSyncedElsewhere(event: Event): boolean {
 }
 
 /** The write an adopted change came from, where the tab that made it said (one on an older build does not). */
-export function changeWrittenBy(event: Event): TabWrite | undefined {
-  return (event as CustomEvent<{ by?: TabWrite } | null>).detail?.by;
+export function changeWrote(event: Event): TabWrites | undefined {
+  return (event as CustomEvent<{ wrote?: TabWrites } | null>).detail?.wrote;
 }
 
 /** TEAM-ONLY CHANGES (#2686). A team production lives on the server, never in the personal library
@@ -1480,14 +1484,12 @@ export function changeTeamOnly(event: Event): boolean {
 function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   channel = new BroadcastChannel(CHANNEL_NAME);
-  channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown; tab?: unknown; write?: unknown }>) => {
+  channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown; wrote?: TabWrites }>) => {
     const key = event.data?.key;
     if (typeof key !== 'string') return;
     // A write of the text, while this tab reads records: from a build that does not know them.
     const older = isRecordKey(key) && indexes.has(key) && event.data?.byRecord !== true;
-    const { tab, write } = event.data;
-    const by = typeof tab === 'string' && typeof write === 'number' ? { tab, write } : undefined;
-    void adoptWrite(key, event.data.synced === true, false, by).then(() => (older ? mergeOlderBuild(key) : undefined));
+    void adoptWrite(key, event.data.synced === true, false, event.data.wrote).then(() => (older ? mergeOlderBuild(key) : undefined));
   };
 }
 

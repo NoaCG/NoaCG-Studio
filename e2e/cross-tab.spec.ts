@@ -133,12 +133,12 @@ test('an adopted write is left to the writer’s sync only when the writer syncs
   type Heard = 'own' | 'left-to-writer' | 'push-here';
   const listen = (p: Page) =>
     p.evaluate(async () => {
-      const { changeSyncedElsewhere, changeWrittenBy } = await __noacgImport('/src/model/durableStore.ts');
-      const heard: string[] = [], by: unknown[] = [];
-      Object.assign(window, { __heard: heard, __by: by });
+      const { changeSyncedElsewhere, changeWrote } = await __noacgImport('/src/model/durableStore.ts');
+      const heard: string[] = [], wrote: unknown[] = [];
+      Object.assign(window, { __heard: heard, __wrote: wrote });
       window.addEventListener('spx-data-changed', (e) => {
         const adopted = (e as CustomEvent).detail != null;
-        if (adopted) by.push(changeWrittenBy(e));
+        if (adopted) wrote.push(changeWrote(e));
         heard.push(!adopted ? 'own' : changeSyncedElsewhere(e) ? 'left-to-writer' : 'push-here');
       });
     });
@@ -166,9 +166,10 @@ test('an adopted write is left to the writer’s sync only when the writer syncs
   await settleDurableWrites(page);
   await expect.poll(() => heard(b)).toContain('left-to-writer');
   // The adopted change names the write it came from, in the terms the writer's confirmation uses (#2499).
-  const wrote = await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).lastOwnWrite());
-  expect(wrote.write).toBeGreaterThan(0);
-  expect(await b.evaluate(() => (window as unknown as { __by: unknown[] }).__by.at(-1))).toEqual(wrote);
+  const wrote = await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).ownWrites());
+  const adopted = await b.evaluate(() => (window as unknown as { __wrote: Record<string, number>[] }).__wrote.at(-1)!);
+  expect(Object.keys(adopted)).toHaveLength(1);
+  expect(wrote).toMatchObject(adopted);
   expect(await heard(page), 'the writer’s own change is unmarked, so its sync runs').toContain('own');
 
   await addLook(b, 'Written where sync does not run');

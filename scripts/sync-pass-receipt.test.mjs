@@ -27,7 +27,7 @@ function load(file, stubs, window = new EventTarget(), timers = [], browser = {}
 let tabs = 0;
 function controller(timers = [], browser = { navigator: {} }) {
   const tab = `tab-${++tabs}`;
-  let writes = 0;
+  const writes = {};
   const window = new EventTarget(), passes = [];
   let user = 'owner', auth;
   const noop = () => {};
@@ -40,7 +40,7 @@ function controller(timers = [], browser = { navigator: {} }) {
     '../model/durableStore': { libraryInUse: () => 'owner', canAuthorAccount: () => true,
       commitDurableWrites: async () => null, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
       changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
-      changeWrittenBy: (event) => event.by, lastOwnWrite: () => ({ tab, write: writes }) },
+      changeWrote: (event) => event.wrote, ownWrites: () => ({ ...writes }) },
     './storage': { LocalStorageProvider: class {} },
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
@@ -52,10 +52,10 @@ function controller(timers = [], browser = { navigator: {} }) {
   };
   const api = load('syncController', stubs, window, timers, browser);
   api.startAutoSync();
-  return { api, passes, timers, wrote: () => ({ tab, write: writes }),
-    edit: () => { writes++; window.dispatchEvent(new Event('spx-data-changed')); },
+  return { api, passes, timers, wrote: (key) => ({ [`${tab}/${key}`]: writes[`${tab}/${key}`] }),
+    edit: (key = 'graphics') => { writes[`${tab}/${key}`] = (writes[`${tab}/${key}`] ?? 0) + 1; window.dispatchEvent(new Event('spx-data-changed')); },
     // Another tab's latest write reaches this one. Without `writer`, from a build that names none.
-    adopt: (writer) => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { adopted: true, by: writer?.wrote() })),
+    adopt: (writer, key = 'graphics') => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { adopted: true, wrote: writer?.wrote(key) })),
     loseSession() { user = null; },
     signIn(expiresAt) { auth({ status: 'signed-in', user: { id: user }, expiresAt }); },
     signOut() { user = null; auth({ status: 'signed-out' }); } };
@@ -325,6 +325,21 @@ test('a confirmation does not cover a later change of the same tab', async () =>
   assert.equal(a.api.getSyncState().phase, 'pending');
   debounceOf(b)[0](); await tick(); b.passes[1].resolve(result()); await settle();
   assert.equal(a.api.getSyncState().phase, 'synced');
+});
+
+test('having one write of a tab says nothing of its earlier write to another list', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
+  b.edit('graphics'); b.edit('shows');
+  c.adopt(b, 'graphics'); c.adopt(b, 'shows');
+  a.adopt(b, 'shows');                            // its read of the graphics is still out
+  void a.api.syncNow(); await tick();
+  a.adopt(b, 'graphics');
+  a.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'pending');
+  assert.equal(c.api.getSyncState().phase, 'pending');
+  debounceOf(b)[0](); await tick(); b.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+  assert.equal(c.api.getSyncState().phase, 'synced');
 });
 
 test('a change adopted after its confirmation was heard is synced at once', async () => {

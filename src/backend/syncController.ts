@@ -9,7 +9,7 @@ import { backoffDelay, focusPassDue } from './pacing';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrittenBy, commitDurableWrites, lastOwnWrite, libraryInUse, markOwnWritesSynced, setAccountAuthoringEnabled } from '../model/durableStore';
+import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
@@ -287,8 +287,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     const storageError = await commitDurableWrites();
     if (storageError) throw new Error(storageError);
     // What this pass will have put in the cloud when it ends: the library as this tab has it now.
-    const own = lastOwnWrite();
-    const covers: Writes = { ...adopted, [own.tab]: own.write };
+    const covers = { ...adopted, ...ownWrites() };
     // Sync's own pull-writes dispatch 'spx-data-changed' too; that's fine — runSync is idempotent,
     // so the extra pass they schedule finds nothing to do. Not suppressing them means a genuine
     // user edit that lands DURING a sync is never swallowed and gets its own follow-up pass.
@@ -416,8 +415,7 @@ function scheduleSync(event?: Event): void {
     ownChangePending = true;
     ownRevision = revision;
   } else {
-    const by = changeWrittenBy(event);
-    raise(adopted, by ? { [by.tab]: by.write } : { [UNNAMED]: (adopted[UNNAMED] ?? 0) + 1 });
+    raise(adopted, changeWrote(event) ?? { [UNNAMED]: (adopted[UNNAMED] ?? 0) + 1 });
   }
   if (libraryInUse()) setState({ phase: 'pending', firstPass: !checkedThisPage, detail: 'Not saved to cloud. Changes on this device are awaiting confirmation.' });
   if (elsewhere) settleIfConfirmed();
@@ -464,7 +462,7 @@ function handOverOnClose(): void {
  *  beside another was never, and after a minute the chip said Not synced about work that was
  *  saved (playout-workflow-simplification D14, reproduced with two tabs on one library). Each
  *  confirmed pass is announced WITH WHAT IT COVERED: how many writes of each tab were in the library
- *  it pushed (`TabWrite`). A tab with nothing unsent of its own is confirmed once every write it
+ *  it pushed (`TabWrites`). A tab with nothing unsent of its own is confirmed once every write it
  *  adopted is covered, in place of any retry a pass the cloud did not answer left it. One tab's
  *  confirmation therefore never speaks for a third tab's write it had not seen (#2499), and one that
  *  is heard before the write itself still counts. */
@@ -472,17 +470,15 @@ let ownChangePending = false;
 /** The revision of this tab's latest own edit: a pass that started at or after it pushed it. */
 let ownRevision = 0;
 let confirmedChannel: BroadcastChannel | null = null;
-/** Writes by the tab that made them: that tab's count, up to and including the last one meant. */
-type Writes = Record<string, number>;
 /** Adopted without a name (from a tab on an older build, or this tab reading its library again), and
  *  counted here: any confirmation covers them. */
 const UNNAMED = '';
-const adopted: Writes = {};
-const confirmed: Writes = {};
-function raise(counts: Writes, to: Writes): void {
-  for (const [tab, write] of Object.entries(to)) counts[tab] = Math.max(counts[tab] ?? 0, write);
+const adopted: TabWrites = {};
+const confirmed: TabWrites = {};
+function raise(counts: TabWrites, to: TabWrites): void {
+  for (const [name, count] of Object.entries(to)) counts[name] = Math.max(counts[name] ?? 0, count);
 }
-const adoptedAllConfirmed = () => Object.entries(adopted).every(([tab, write]) => write <= (confirmed[tab] ?? 0));
+const adoptedAllConfirmed = () => Object.entries(adopted).every(([name, count]) => count <= (confirmed[name] ?? 0));
 /** THE BACKSTOP FOR ADOPTED CHANGES NOBODY CONFIRMS. A pass that ends with only other tabs' changes
  *  unconfirmed waits for their writers, and one that was killed or reloaded never confirms: a page
  *  opened since may have pushed its write, but cannot name it. So also a tab that hears a confirmation
@@ -504,7 +500,7 @@ function settleAdoptedLater(): void {
 function followOtherTabsConfirmations(): void {
   if (typeof BroadcastChannel === 'undefined') return;
   confirmedChannel = new BroadcastChannel('noacg-sync-confirmed');
-  confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown; covers?: Writes }>) => {
+  confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown; covers?: TabWrites }>) => {
     if (event.data?.account !== libraryInUse()) return;
     const { [UNNAMED]: _theirs, ...covers } = event.data.covers ?? {};
     raise(confirmed, { ...covers, [UNNAMED]: adopted[UNNAMED] ?? 0 });
