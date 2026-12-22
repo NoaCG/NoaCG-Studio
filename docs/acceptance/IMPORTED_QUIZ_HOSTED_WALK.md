@@ -39,7 +39,7 @@ Everything else in the walk is there to get you to those two moments honestly.
 ## Before you start
 
 - Run it **from the main checkout**, not a worktree — `.env` is gitignored and does not travel.
-- A **local Supabase stack**, and the environment taken from it: `supabase start`, then
+- A **local Supabase stack**, and the environment taken from it: `npm run db:start`, then
   `supabase status` for `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`, plus `E2E_EMAIL` /
   `E2E_PASSWORD` for an account minted on it. The spec publishes, unpublishes and deletes, so
   since issue #2495 the suite refuses to start against anything but a stack of its own - a hosted

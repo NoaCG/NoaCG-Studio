@@ -18,7 +18,7 @@ a stable HTTP contract, never by importing their code. See `../docs/ERA5_PLAN.md
 
 ```bash
 # Local stack (needs Docker):
-supabase start          # applies migrations/ + seed.sql
+npm run db:start        # supabase start on a copy of this folder: applies migrations/ + seed.sql
 # or push to a hosted project:
 supabase link --project-ref <your-ref>
 supabase db push        # applies migrations/ (schema + RLS + auth hook)

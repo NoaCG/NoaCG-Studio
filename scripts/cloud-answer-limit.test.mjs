@@ -144,7 +144,7 @@ function syncEngine() {
     require: (name) => stubs[name],
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   });
-  return { ...exports, meta: () => JSON.parse([...store.values()][0]) };
+  return { ...exports, meta: () => JSON.parse(store.get('spx-gfx-sync')) };
 }
 
 const NO_ANSWER = () => new Error('Cloud put(graphic) failed: AbortError: The cloud did not answer.');

@@ -23,7 +23,7 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 }
 
-const { quizFields, readQuizSheet, readSheetFile, quizCueValues, boundQuizFields, QUIZ_MAX_QUESTIONS } = await load(path.join(root, 'src/control/quizSheet.ts'));
+const { quizFields, readQuizSheet, readSheetFile, quizCueValues, quizCueAuto, boundQuizFields, QUIZ_MAX_QUESTIONS } = await load(path.join(root, 'src/control/quizSheet.ts'));
 
 const field = (field, title, value = '') => ({ field, ftype: 'textfield', title, value });
 /** The show board's fields, as the catalog compiles them. */
@@ -138,6 +138,27 @@ test('a question\'s values: the graphic\'s defaults, its answers, the count, and
   const fixed = quizCueValues({ f6: '40,60' }, three, { row: 1, question: 'Q', answers: ['a', 'b', 'c'], correct: 'C' });
   assert.equal(fixed.f6, '');
   assert.equal('f7' in fixed, false);
+});
+
+test('a Duration column gives seconds on air, an empty cell gives none, and anything else is refused by row', () => {
+  const header = ['Question', 'A', 'B', 'Correct', 'duration'];
+  const read = (cell) => readQuizSheet([header, ['Q1', 'x', 'y', 'A', cell]], show);
+  const seconds = (cell) => read(cell).questions[0].duration;
+  assert.deepEqual(['20', '7.5', '7,5', '30 s', '30S'].map(seconds), [20, 7.5, 7.5, 30, 30]);
+  assert.equal('duration' in read('').questions[0], false);
+  assert.deepEqual(read('20').ignored, []);
+  for (const cell of ['0:30', '0', '-5', '86401', 'long', '1e2', '1,200', '1.200']) {
+    assert.deepEqual(read(cell), { ok: false, error: 'Row 2: Duration must be seconds, from 0.5 to 86400.' }, cell);
+  }
+  assert.deepEqual(readQuizSheet([[...header, 'Duration'], ['Q1', 'x', 'y', 'A', '5', '6']], show), { ok: false, error: 'The header row has Duration twice.' });
+});
+
+test('a question\'s timing: its Duration over the cue\'s own length, keeping what the cue does then', () => {
+  const q = { row: 2, question: 'Q', answers: ['x', 'y'], correct: 'A' };
+  assert.deepEqual(quizCueAuto(undefined, { ...q, duration: 20 }), { after: 20, then: 'out' });
+  assert.deepEqual(quizCueAuto({ after: 8, then: 'next' }, { ...q, duration: 20 }), { after: 20, then: 'next' });
+  assert.deepEqual(quizCueAuto({ after: 8, then: 'next' }, q), { after: 8, then: 'next' });
+  assert.equal(quizCueAuto(undefined, q), undefined);
 });
 
 test('a field bound to production data is named, so the import can refuse', () => {

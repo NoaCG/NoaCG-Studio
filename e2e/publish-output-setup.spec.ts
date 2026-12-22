@@ -269,6 +269,61 @@ test('Setup and All out keep their place while the status and its action change'
   }
 });
 
+test('the panel the first publish opens leaves Take free, whatever the window and the name (#3829)',async({page})=>{
+  const b=backend();await account(page,b);const id=await seed(page);
+  const panel=page.getByTestId('production-status-panel'),take=page.getByTestId('verb-take');
+  /** Every corner of Take answers a press, and the whole panel is on screen. */
+  const takeIsFree=async(state:string)=>{
+    expect(await take.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return [[r.left+4,r.top+4],[r.right-4,r.top+4],[r.left+4,r.bottom-4],[r.right-4,r.bottom-4]].filter(([x,y])=>!el.contains(document.elementFromPoint(x,y))).length;
+    }),`${state}: corners of Take under something`).toBe(0);
+    const box=(await panel.boundingBox())!;
+    expect(box.x,`${state}: panel off the left edge`).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width,`${state}: panel off the right edge`).toBeLessThanOrEqual(page.viewportSize()!.width);
+  };
+  await page.setViewportSize({width:1440,height:900});
+  await publishProduction(page);
+  await expect(panel).toBeVisible();
+  await takeIsFree('after the first publish');
+  // The name sits left of the status, so a longer one pushes the panel towards Take.
+  for(const name of ['Friday Show','Friday Evening News Live']){
+    await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.upsertShow({...S.loadShows().find(s=>s.id===key.id)!,name:key.name});await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},{id,name});
+    await page.reload();await expect(page.getByTestId('production-page')).toContainText(name);
+    for(const width of [1280,1366,1440,1600,1920]){
+      await page.setViewportSize({width,height:900});
+      await page.getByTestId('production-status').click();
+      await expect(panel).toBeVisible();
+      // At its tallest, where a stacked Take could end up under it.
+      await panel.getByTestId('obs-overlay-toggle').click();
+      await takeIsFree(`${width}, ${name}`);
+      await page.keyboard.press('Escape');await expect(panel).toBeHidden();
+    }
+  }
+  // A window resized under the open panel places it again, down to the phone's full-width sheet.
+  await page.setViewportSize({width:1920,height:900});
+  await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  // The browser reports the new size with its next frame, so this is where it settles.
+  await expect(()=>takeIsFree('narrowed while open')).toPass({timeout:5000});
+  await page.setViewportSize({width:600,height:900});
+  await expect.poll(async()=>(await panel.boundingBox())!.x,{message:'the sheet starts at the left edge'}).toBe(8);
+  await page.keyboard.press('Escape');await expect(panel).toBeHidden();
+  // The widest rundown puts Take too far left for the panel to fit before it, so it opens after it.
+  await page.setViewportSize({width:1440,height:900});
+  for(let i=0;i<60;i++)await page.getByTestId('rail-resizer').press('ArrowLeft');
+  await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
+  await takeIsFree('widest rundown');
+  const [t,m]=[(await take.boundingBox())!,(await panel.boundingBox())!];
+  expect(m.x,'the panel sits right of Take').toBeGreaterThan(t.x+t.width);
+  await page.keyboard.press('Escape');await expect(panel).toBeHidden();
+  // One press does both: the panel closes and the cue goes to air.
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
+  await take.click();
+  await expect(panel).toBeHidden();
+});
+
 test('the Playout tab keeps its place while the header fills',async({page})=>{
   // #765: operators press Playout by habit, so nothing that changes during a show may move it. The
   // tabs sit before the name, after controls of fixed width; the statuses that come and go sit

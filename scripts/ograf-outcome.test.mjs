@@ -48,7 +48,7 @@ test('the words say what the OUTPUT says, never on air for anything but an accep
   assert.deepEqual(w({ ...on, call: 'custom', status: 'rejected', code: 500 }), { text: 'Board: the graphic refused the action (500)', tone: 'bad' });
   assert.deepEqual(w({ ...on, status: 'timeout' }), { text: 'Board: no answer to the Take', tone: 'unknown' });
   assert.deepEqual(w({ ...on, call: 'update', status: 'gone' }), { text: 'Board: replaced before it answered the update', tone: 'unknown' });
-  assert.deepEqual(w({ ...on, status: 'refused', msg: 'It is on step 3 of 3; Out ends it.' }), { text: 'Board: the Take was not sent: It is on step 3 of 3; Out ends it.', tone: 'bad' });
+  assert.deepEqual(w({ ...on, status: 'refused', msg: 'It is on step 3 of 3; Out ends it.' }), { text: 'Board: the step was not sent: It is on step 3 of 3; Out ends it.', tone: 'bad' });
   assert.deepEqual(w({ i: null, status: 'unmounted', msg: 'its package could not be reached', on: false }), { text: 'Board: the output could not load it (its package could not be reached)', tone: 'bad' });
 });
 

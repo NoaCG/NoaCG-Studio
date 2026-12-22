@@ -452,7 +452,7 @@ test('the time of the last command is carried across the page\'s own reload, nev
 });
 
 test('what counts as a command: what operators, panels and data feeds send, not reports, status rows or pings', () => {
-  for (const t of ['play', 'stop', 'update', 'next', 'event', 'snap']) assert.equal(wakesOutput(t), true, t);
+  for (const t of ['play', 'stop', 'update', 'next', 'step', 'event', 'snap']) assert.equal(wakesOutput(t), true, t);
   // A feed's row carries `src` and is an update like any other: it counts (the typed follow's retry
   // rides the beat, migration 0142, and a feed's rows keep the output awake).
   for (const t of ['live', 'cue', 'staged', 'ping', undefined, null, 'x']) assert.equal(wakesOutput(t), false, String(t));

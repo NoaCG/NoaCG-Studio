@@ -73,11 +73,11 @@ test('a Take that was never confirmed is not repeated by itself: the operator re
   // Up with no step its answers confirm: its Take comes back, its step is not known.
   assert.deepEqual(ografRestore(report({ ...up, step: null }), true, []), { play: true, steps: 0, unknown: UNKNOWN_STEP });
   assert.deepEqual(ografRestore(report({ ...up, step: 'end' }), true, []), { play: true, steps: 0, unknown: UNKNOWN_STEP });
-  // A stranger's step is bounded before it becomes calls: at the bound it is walked, past it the Take
-  // comes back at its first step and the step is not known.
+  // A stranger's step is bounded before it becomes calls: at the first bound it is walked, past it one
+  // Goto goes there (output/main.ts), and past what a Goto takes the step is not known.
   assert.equal(RESTORE_STEPS_MAX, 32);
   assert.deepEqual(ografRestore(report({ ...up, step: 32 }), true, []), { play: true, steps: 32, unknown: null });
-  assert.deepEqual(ografRestore(report({ ...up, step: 33 }), true, []), { play: true, steps: 0, unknown: UNKNOWN_STEP });
+  assert.deepEqual(ografRestore(report({ ...up, step: 33 }), true, []), { play: true, steps: 33, unknown: null });
   assert.deepEqual(ografRestore(report({ ...up, step: 1e12 }), true, []), { play: true, steps: 0, unknown: UNKNOWN_STEP });
   // What one restart could not prove stays unproven through the next, until the operator's re-cue.
   assert.deepEqual(ografRestore(report({ ...up, unknown: UNKNOWN_ACTED }), true, []), { play: true, steps: 1, unknown: UNKNOWN_ACTED });
@@ -139,6 +139,23 @@ test('a package the boot did not take is not stepped: its steps are read past un
   const history = [row('next'), row('play'), row('next'), row('update')];
   assert.deepEqual([...gap.batch(history, true).readPast], [history[0]]);
   assert.equal(bootGap(false, new Set(['Board']), [], 4, () => false, ['Board']).batch([row('next')], true).readPast.size, 0);
+});
+
+test('after a restart a Goto replays, and a step not known stays so until the graphic has taken it', async () => {
+  const { heldSteps } = await import('../src/control/ografRecovery.ts');
+  const step = (op) => ({ graphic: 'Board', msg: { t: 'step', step: op } });
+  const goto = step({ goto: 2 });
+  const forward = step({ delta: 1, skipAnimation: true });
+  assert.deepEqual(ografRestore(report(up), true, [goto]), { play: true, steps: 1, unknown: null });
+  assert.deepEqual(ografRestore(report({ ...up, step: null }), true, [goto]), { play: true, steps: 0, unknown: UNKNOWN_STEP });
+  assert.deepEqual(ografRestore(report({ ...up, unknown: UNKNOWN_STEP }), true, [goto, forward]), { play: true, steps: 1, unknown: UNKNOWN_STEP });
+  // A step forward says nothing of where it started, as a Next.
+  assert.deepEqual(ografRestore(report({ ...up, step: null }), true, [forward]), { play: true, steps: 0, unknown: UNKNOWN_STEP });
+  // What else was not proven stays so: an action not repeated, a Take not confirmed.
+  assert.deepEqual(ografRestore(report(up), true, [row('event'), goto]), { play: true, steps: 1, unknown: UNKNOWN_ACTED });
+  assert.deepEqual(ografRestore(report({ ...up, unknown: UNKNOWN_UNCONFIRMED }), true, [goto]), { play: true, steps: 1, unknown: UNKNOWN_UNCONFIRMED });
+  // A package not taken again takes no step until its next Take.
+  assert.deepEqual([...heldSteps([goto, forward, row('play'), goto], new Set(['Board'])).held], [goto, forward]);
 });
 
 test('a report from an instance the output replaced is refused, and only from then on', () => {

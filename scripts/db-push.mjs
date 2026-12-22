@@ -636,7 +636,10 @@ function missingTimeouts(version, statements) {
  * and then waits a network round trip before it sends the rest, so a larger insert under 30 ms fails
  * whenever the database is further away than that, and a retry meets the same wait. 0164 first
  * shipped at 55 KB with a 30 ms ending and failed every production push (#3677). Measured with CLI
- * 2.111.0 and 100 ms of delay: 8 KB applied, 16 KB and up did not.
+ * 2.111.0 and 100 ms of delay: 8 KB applied, 16 KB and up did not. A local stack on Docker Desktop
+ * for Windows has no distance and still waits about 40 ms there: 13 KB took 1 ms, 16 KB 43 ms. The
+ * older files that end short (0075, 0139, 0140, 0142, 0143) are applied and never edited, so a
+ * local stack applies copies with room added (withLedgerRoom, scripts/local-stack.mjs).
  */
 export const FIRST_LEDGER_ROOM_MIGRATION = '0164';
 /** The largest file that may end under a statement_timeout shorter than LEDGER_ROOM_MS: it fits that
@@ -645,16 +648,30 @@ export const LEDGER_SHORT_MAX_BYTES = 12_000;
 /** The shortest last statement_timeout that leaves a larger file's ledger insert room. */
 export const LEDGER_ROOM_MS = 1000;
 
-/** The refusal for a large file that ends under a short statement_timeout, or null. */
-function missingLedgerRoom(version, statements, text) {
-  if (!/^[0-9]+$/.test(version) || version < FIRST_LEDGER_ROOM_MIGRATION) return null;
+/** The size and last statement_timeout of a file whose ledger insert has no room, or null. */
+function shortLedger(statements, text) {
   const bytes = Buffer.byteLength(text);
   if (bytes <= LEDGER_SHORT_MAX_BYTES) return null;
   let last = Infinity;
   for (const { raw, code } of statements) {
     for (const [name, ms] of timeoutSettings(raw, code) ?? []) if (name === 'statement_timeout') last = ms;
   }
-  if (last >= LEDGER_ROOM_MS) return null;
+  return last >= LEDGER_ROOM_MS ? null : { bytes, last };
+}
+
+/** The text a LOCAL stack applies: a file whose ledger insert has no room gets a last
+ *  statement_timeout that covers only that insert; any other file is returned as it is. Never for a
+ *  hosted push: there the short ending bounds how long a live table stays locked. */
+export function withLedgerRoom(text) {
+  return shortLedger(splitStatements(text), text) ? `${text}\nset statement_timeout = '${LEDGER_ROOM_MS}ms';\n` : text;
+}
+
+/** The refusal for a large file that ends under a short statement_timeout, or null. */
+function missingLedgerRoom(version, statements, text) {
+  if (!/^[0-9]+$/.test(version) || version < FIRST_LEDGER_ROOM_MIGRATION) return null;
+  const short = shortLedger(statements, text);
+  if (!short) return null;
+  const { bytes, last } = short;
   return {
     id: 'ledger-room',
     why:
@@ -2424,7 +2441,7 @@ let cliCommand = null;
 export const PUSH_ARGS = ['db', 'push', '--linked', '--yes', '--include-all'];
 export const DRY_RUN_ARGS = [...PUSH_ARGS.filter((a) => a !== '--yes'), '--dry-run'];
 
-function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
+export function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   for (const arg of args) {
     if (!/^[A-Za-z0-9._-]+$/.test(arg)) throw new Error(`refusing to run the CLI with argument "${arg}"`);
   }

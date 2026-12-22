@@ -103,7 +103,8 @@ const CALL_WORD: Record<string, string> = { mount: 'its load', play: 'the Take',
 export function ografOutcomeWords(name: string, o: OgrafOutcome): OutcomeLine {
   if (o.status === 'unmounted') return { text: `${name}: the output could not load it (${o.msg})`, tone: 'bad' };
   if (o.unknown) return { text: `${name}: not known on the output (${o.unknown})`, tone: 'unknown' };
-  const what = CALL_WORD[o.call] || 'a call';
+  // Only a step is judged before it is sent (./ografSteps.ts), and a step goes as a `play`.
+  const what = o.status === 'refused' ? 'the step' : CALL_WORD[o.call] || 'a call';
   const said = o.msg ? `: ${o.msg}` : '';
   if (o.status === 'rejected') return { text: `${name}: the graphic refused ${what}${o.code ? ` (${o.code}${said})` : said}`, tone: 'bad' };
   if (o.status === 'refused') return { text: `${name}: ${what} was not sent${said}`, tone: 'bad' };

@@ -360,7 +360,7 @@ export function keptActivity(now: number, storage: Kept | null = sessionStore(),
 /** A row that counts as a command for the pace: what an operator, a panel or a data feed sends.
  *  Outputs' own reports and the pages' status rows and pings are not. */
 export function wakesOutput(t: unknown): boolean {
-  return t === 'update' || t === 'play' || t === 'stop' || t === 'next' || t === 'event' || t === 'snap';
+  return t === 'update' || t === 'play' || t === 'stop' || t === 'next' || t === 'step' || t === 'event' || t === 'snap';
 }
 
 export interface PaceIo {

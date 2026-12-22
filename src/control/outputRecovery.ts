@@ -281,7 +281,7 @@ export function stepsAfter(prev: number | undefined, msg: { t: string }): number
   return prev;
 }
 
-const COMMAND_VERBS = new Set(['update', 'play', 'stop', 'next', 'event', 'snap']);
+const COMMAND_VERBS = new Set(['update', 'play', 'stop', 'next', 'step', 'event', 'snap']);
 
 /**
  * A GRAPHIC ON AIR THAT NO REPORT BANKS, AIRING TYPED DATA (issue #1762). A boot follows the log
