@@ -7,6 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
+import { posed } from './_editorPose';
 import { dropSvg } from './_svg-import';
 import { fileURLToPath } from 'node:url';
 import { installDoor } from './_door';
@@ -18,11 +19,7 @@ type Timeline = { pause(): void; kill(): void; time(t: number, silent?: boolean)
 type Runtime = { buildInTimeline(): Timeline; buildOutTimeline(): Timeline; gsap: { globalTimeline: { clear(): void }; killTweensOf(s: string): void } };
 async function source(page: Page) { return page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template); }
 async function ready(page: Page) { await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false'); await expect(page.locator('.ef-stage-error')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
 }
 async function preview(page: Page) { return (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!; }
 async function data(page: Page) { return page.evaluate(async () => (await __noacgImport('/src/blocks/animData.ts')).parseAnimData((await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template.js)!); }
