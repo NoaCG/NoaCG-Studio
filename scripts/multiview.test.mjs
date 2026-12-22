@@ -245,7 +245,9 @@ test('the tab reads the published output again when the topic says the stored ve
 });
 
 test('a card has one row per graphic it draws, in pool order, whatever is on air', async () => {
-  const { outRows, outMoved } = await import('../src/control/multiview.ts');
+  const { outRows, outMoved, outRoom } = await import('../src/control/multiview.ts');
+  const room = (scenes, program) => outRoom([...scenes.map((rows) => ({ program: false, rows })), { program: true, rows: program }]);
+  assert.deepEqual([room([1, 2], 9), room([1], 1), room([], 9), room([7], 0)], [2, 1, 2, 4], 'the scenes decide the room, up to four');
   const labels = { anna: 'Anna Nurminen', ben: 'Ben' };
   const labelOf = (id) => labels[id] ?? null;
   const published = [scene('a', ['A1', 'A2'], 'Desk'), scene('b', ['B1', 'A2'], 'Game')];

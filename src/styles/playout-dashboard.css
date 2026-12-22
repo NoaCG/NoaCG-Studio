@@ -1122,6 +1122,7 @@ span.pd-mv-name { cursor: default; }
 .pd-mv-card--selected { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 /* Under the picture: what is on, shared, the link's state and its Copy link, which sits here so it
    never covers the name (#3379). It may wrap: nothing under it is a picture. */
+.pd-mv-operate { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-dim); }
 .pd-mv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; white-space: nowrap; }
 .pd-mv-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pd-mv-state[data-tone='bad'] { color: #f87171; }

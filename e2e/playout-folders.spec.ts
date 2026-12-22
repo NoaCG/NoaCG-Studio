@@ -18,6 +18,7 @@
 // covers: src/model/obsScenes.ts, src/components/home/PlayoutPanel.tsx
 // covers: src/components/home/ObsScenesSettings.tsx, src/components/PlayoutSettingsDialog.tsx, src/control/obsSceneRows.ts
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
+// covers: src/components/home/Operate.tsx, src/control/operate.ts
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
@@ -981,8 +982,10 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   await expect(gameplay.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
   await expect(gameplay.getByTestId('mv-copy')).toHaveCount(0);
 
-  // The Program card draws Hand, settled, and counts what is on.
+  // The Program card draws Hand, settled, and counts what is on. Each card has its Out row, so in
+  // this window the third card is below the fold until it is scrolled to.
   const program = cards.nth(2);
+  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
   await expect(program.getByTestId('mv-stage')).toHaveCount(1);
   await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
   await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');

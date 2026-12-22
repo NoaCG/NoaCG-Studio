@@ -14,14 +14,15 @@ export interface SceneBeside {
   cues: readonly ShowCue[];
 }
 
-/** The scene `picked` names, else the first card's. `cards` is null while the production shows no
+/** The scene `picked` names, else the one `cueId` (the cue on PREVIEW) is in, else the first card's. `cards` is null while the production shows no
  *  multiview (no OBS scene yet): then every graphic cue of the rundown. */
-export function sceneBeside(show: Show, cards: readonly Pick<MultiviewCard, 'id' | 'name' | 'obs'>[] | null, picked: string | null): SceneBeside | null {
+export function sceneBeside(show: Show, cards: readonly Pick<MultiviewCard, 'id' | 'name' | 'obs'>[] | null, picked: string | null, cueId: string | null = null): SceneBeside | null {
   const all = overlayCues(show);
   if (!cards?.length) return { id: PROGRAM_CARD, name: 'Graphics', obs: null, cues: all };
-  const card = cards.find((c) => c.id === picked) ?? cards[0];
   const scenes = sceneCueMap(show);
-  if (card.id !== PROGRAM_CARD) return { id: card.id, name: card.name, obs: card.obs, cues: scenes.get(card.id) ?? [] };
+  const cuesOn = (id: string) => (id === PROGRAM_CARD ? free : (scenes.get(id) ?? []));
   const inScene = new Set([...scenes.values()].flat().map((c) => c.sourceId));
-  return { id: card.id, name: card.name, obs: null, cues: all.filter((c) => !inScene.has(c.sourceId)) };
+  const free = all.filter((c) => !inScene.has(c.sourceId));
+  const card = cards.find((c) => c.id === picked) ?? cards.find((c) => cueId && cuesOn(c.id).some((x) => x.id === cueId)) ?? cards[0];
+  return { id: card.id, name: card.name, obs: card.id === PROGRAM_CARD ? null : card.obs, cues: cuesOn(card.id) };
 }

@@ -1,6 +1,6 @@
 import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, deliverItems, fitGrid, instanceWords, onWords, seenWords, type MultiviewCard, type OutRow } from '../../control/multiview';
+import { cardWords, deliverItems, fitGrid, instanceWords, onWords, outRoom, seenWords, type MultiviewCard, type OutRow } from '../../control/multiview';
 import { dockRow, type DockPresses } from '../../control/dockPress';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
@@ -28,9 +28,6 @@ export interface MultiviewHandle {
 }
 
 type StateCb = (graphic: string, state: { groups?: Record<string, string> } | null, overflow: string[]) => void;
-
-/** The most Out rows a card shows at once; more scroll inside the card. */
-const OUT_ROWS = 4;
 
 /** The Outs under the pictures (control/multiview.ts `outRows`), by card id. */
 export interface CardOuts {
@@ -319,8 +316,7 @@ const Multiview = forwardRef<
   const [fit, setFit] = useState<{ columns: number; width: number } | null>(null);
   const aspect = stage.width / stage.height;
   const count = cards.length;
-  /** The rows every card keeps room for, so a Take or an Out changes no card's height. */
-  const outCount = outs ? Math.min(OUT_ROWS, Math.max(0, ...cards.map((c) => c.drawn.length))) : 0;
+  const outCount = outs ? outRoom(cards.map((c) => ({ program: c.kind === 'program', rows: c.drawn.length }))) : 0;
   // A landed or not-confirmed Out is done once the air the page draws says so.
   useEffect(() => {
     if (!outs || outs.presses.get().size === 0) return;
@@ -337,8 +333,11 @@ const Multiview = forwardRef<
       seen = size;
       const css = getComputedStyle(el);
       const gap = parseFloat(css.columnGap) || 0;
+      const px = (v: string) => parseFloat(v) || 0;
+      const padX = px(css.paddingLeft) + px(css.paddingRight);
+      const padY = px(css.paddingTop) + px(css.paddingBottom);
       const min = parseFloat(css.getPropertyValue('--mv-min')) || 132;
-      const cap = parseFloat(css.maxHeight);
+      const cap = parseFloat(css.maxHeight) - padY;
       // No cap (the tab): what the window leaves under the grid's top in the page (wherever it is
       // scrolled to), less the page's own padding.
       const body = el.closest('main');
@@ -348,7 +347,7 @@ const Multiview = forwardRef<
         0,
         ...[...el.querySelectorAll<HTMLElement>('.pd-mv-card')].map((card) => card.offsetHeight - (card.querySelector<HTMLElement>('.pd-mv-frame')?.offsetHeight ?? 0)),
       );
-      const next = fitGrid({ count, width: el.clientWidth, height, aspect, chrome, gap, min });
+      const next = fitGrid({ count, width: el.clientWidth - padX, height, aspect, chrome, gap, min });
       setFit((was) => (was && was.columns === next.columns && was.width === next.width ? was : next));
     };
     measure();

@@ -34,9 +34,12 @@
   /* The window less this page's header, padding and the scenes' own heading. */
   max-height: calc(100dvh - 48px - 24px - 26px);
   padding: 5px;
+  box-sizing: border-box;
+  justify-content: start;
 }
 .operate-body .pd-mv-card { font-size: 12px; }
-.operate-cues { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--border); padding-top: 8px; }
+.operate-cues { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.operate .live-dock-ready { flex: none; }
 .operate-cues--program { border-top-color: #ef4444; }
 .operate-cues--preview { border-top-color: #4ade80; }
 .operate-cues-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }

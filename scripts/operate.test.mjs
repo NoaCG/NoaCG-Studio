@@ -31,6 +31,10 @@ test('the picked scene shows its own cues, and the first card stands until one i
   const first = sceneBeside(show, cards, null);
   assert.deepEqual([first.name, first.obs, ids(first)], ['Desk', 'program', ['anna', 'ben']]);
   assert.equal(sceneBeside(show, cards, 'deleted').id, 'desk', 'a scene that is gone falls back');
+  // Opened, the page stands on the scene of the cue PREVIEW shows, so the two never disagree.
+  assert.equal(sceneBeside(show, cards, null, 'score').id, 'game');
+  assert.equal(sceneBeside(show, cards, null, 'bug').id, PROGRAM_CARD);
+  assert.equal(sceneBeside(show, cards, 'desk', 'score').id, 'desk', 'a pick wins');
 });
 
 test('the Program card shows the graphic cues no scene has, so every graphic has a Take somewhere', () => {

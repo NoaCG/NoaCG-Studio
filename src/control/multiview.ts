@@ -215,6 +215,16 @@ export function outRows(
   });
 }
 
+/** The most Out rows a card shows at once; more scroll inside the card. */
+const OUT_ROWS = 4;
+
+/** How many rows every card keeps room for, so nothing going on or off air changes a card's height.
+ *  The scenes decide it: a long Program card scrolls past two rather than shrink every picture. */
+export function outRoom(cards: readonly { program: boolean; rows: number }[]): number {
+  const most = (program: boolean) => Math.max(0, ...cards.filter((c) => c.program === program).map((c) => c.rows));
+  return Math.min(OUT_ROWS, Math.max(most(false), Math.min(2, most(true))));
+}
+
 /** What an Out says when what it was pressed on is not what is on air any more; null when it is. */
 export function outMoved(seen: string | null, now: string | null, labelOf: (cueId: string) => string | null): string | null {
   if (!now || seen === now) return null;

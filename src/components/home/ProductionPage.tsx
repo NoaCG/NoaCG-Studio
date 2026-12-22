@@ -5538,8 +5538,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         notReady: readyViews ? notReadyWords(readyViews) : undefined,
       })
     : null;
-  /** Operate's scene beside the pictures: the one picked, else the first; without one, every graphic cue. */
-  const operateScene = operate ? sceneBeside(show, cards, operateSceneId) : null;
+  /** Operate's scene beside the pictures: the one picked, else PREVIEW's; without one, every graphic cue. */
+  const operateScene = operate ? sceneBeside(show, cards, operateSceneId, previewCue?.id) : null;
   const multiview = cards
     ? {
         handle: multiviewRef,
@@ -5568,6 +5568,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           if (row) selectFolder(sceneId, row.id);
         },
         onCopy: operate ? null : copySceneLink,
+        operateHref: operate ? null : operateLink(show.id),
       }
     : null;
   /** The OBS scenes switch (obs-scenes OS1a R2): folders may be OBS scenes, each with its own link. */

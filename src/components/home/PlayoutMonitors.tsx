@@ -105,6 +105,8 @@ export interface MultiviewFeed {
   onSelect: (cardId: string) => void;
   onCopy: ((cardId: string) => void) | null;
   outs: CardOuts;
+  /** The Operate page's address, or null on that page. */
+  operateHref: string | null;
   /** Operate: the card whose cues are on show, the Program card among them. */
   selected?: string | null;
   selectsProgram?: boolean;
@@ -527,6 +529,11 @@ export default function PlayoutMonitors({
           {airChip}
           {serverBadge}
           {programChip}
+          {multiview.operateHref && (
+            <a className="pd-mv-operate" href={multiview.operateHref} target="_blank" rel="noopener" title="Run the show from its scenes, in its own tab" data-testid="mv-operate">
+              Operate
+            </a>
+          )}
         </>
       }
       programExtra={<ServerStill thumb={programClip ? programThumb : null} testId="program" />}
