@@ -120,6 +120,10 @@ const CSS = `
 .nj-host .nj-prompt { margin:0; }
 .nj-host-note { border-color:var(--nj-accent-line); }
 .nj-host-note .nj-prompt { font-size:30px; line-height:1.25; }
+.nj-host-offair { margin-left:10px; padding:2px 8px; border:1px solid var(--nj-edge); border-radius:999px; }
+.nj-host-counts { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:8px; font-size:22px; }
+.nj-host-counts li { display:flex; justify-content:space-between; gap:16px; }
+.nj-host-counts b { font-variant-numeric:tabular-nums; }
 .nj-host-answer { margin:12px 0 0; font-size:22px; font-weight:700; color:var(--nj-accent-text); }
 `;
 

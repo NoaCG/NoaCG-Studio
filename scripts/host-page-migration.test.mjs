@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0153_host_set_live_path.sql
+// guards: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0153_host_set_live_path.sql, supabase/migrations/0167_host_view_round.sql, supabase/migrations/0168_host_chosen_graphics.sql
 //
 // Static guards on migration 0150, the host page's server half (docs/work-specs/host-page/spec.md,
 // AC-3). The migration's own self-check calls both functions against a throwaway production; these
@@ -94,4 +94,26 @@ test('0151 reads each field at its newest, with no window that can drop a change
   const classified = classifyMigration('0151', 'host_view_newest_fields', later);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
   assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
+});
+
+test('0167 gives the host the vote counts, by the presenter slug alone, and 0168 widens only the kinds host_set takes', async () => {
+  const later = await readFile(new URL('0167_host_view_round.sql', dir), 'utf8');
+  const stripped = later.replace(/--[^\n]*/g, '');
+  const read = body(stripped, 'host_view_by_slug');
+  assert.match(read, /s\.presenter_slug = p_presenter_slug and p_presenter_slug is not null/);
+  // The rest of 0151's body is unchanged: only the `round` key is new.
+  const before = body((await readFile(new URL('0151_host_view_newest_fields.sql', dir), 'utf8')).replace(/--[^\n]*/g, ''), 'host_view_by_slug');
+  assert.equal(read.replace(/,\s*'round', public\.host_round\(v_show, v_heads\)\);/, ');'), before);
+  // The round answers no id, no voter and no correct option, and no client may call its helper.
+  const round = body(stripped, 'host_round');
+  assert.match(round, /feature_denied_for\(v_owner, 'audience'\)/);
+  assert.equal(/'(id|show|slug|device|voter)',|device_token|correct_option/.test(round), false);
+  assert.match(stripped, /revoke all on function public\.host_round\(uuid, jsonb\) from public, anon, authenticated;/);
+  assert.equal(/grant [^;]*host_round/.test(stripped), false);
+  const classified = classifyMigration('0167', 'host_view_round', later);
+  assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
+  assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
+
+  const wider = body((await readFile(new URL('0168_host_chosen_graphics.sql', dir), 'utf8')).replace(/--[^\n]*/g, ''), 'host_set');
+  assert.equal(wider.replace("('message', 'quiz', 'chosen')", "('message', 'quiz')"), body(code, 'host_set'));
 });
