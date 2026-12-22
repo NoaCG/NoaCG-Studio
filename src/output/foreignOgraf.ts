@@ -244,6 +244,8 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
    *  of order, so only the answer to the newest play or stop moves it (`walk`). */
   let at: OgrafStepAt = null;
   let walk = 0;
+  /** An Out went and the Graphic did not refuse it: until its next Take, a step would show it again. */
+  let wentOut = false;
   /** `load()`'s answer, however it came: every later call's deadline starts from it. */
   let loadAnswered: Promise<unknown> = Promise.resolve();
   const answerCbs: ((call: OgrafCall, answer: OgrafAnswer, newest: boolean) => void)[] = [];
@@ -261,6 +263,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     if (call === 'play' || call === 'stop') {
       walk += 1;
       at = null;
+      wentOut = call === 'stop';
     }
     const answered = new Promise<OgrafAnswer>((resolve) => {
       if (call === 'offair') return resolve({ status: 'done', statusCode: 200 });
@@ -302,7 +305,10 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     if (out.walk === walk) {
       if (out.call === 'play') at = ografStepAfter(out.before, told);
       // A stop that went ends the walk; one the Graphic refused moved nothing, as a refused step.
-      else if (out.call === 'stop') at = ografOk(told.statusCode) ? null : ografStepAfter(out.before, told);
+      else if (out.call === 'stop') {
+        at = ografOk(told.statusCode) ? null : ografStepAfter(out.before, told);
+        wentOut = ografOk(told.statusCode);
+      }
     }
     out.settle(answerOf(told));
   };
@@ -311,9 +317,22 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     gone = true;
     for (const out of [...pending.values()]) out.settle({ status: 'gone' });
   };
+  const step = (op: OgrafStepOp): Promise<OgrafAnswer> => {
+    const judged = wentOut ? { ok: false as const, refusal: 'It is off; Take it first.' } : ografStepFor(op, { declared: manifest.stepCount, at });
+    if (judged.ok) return post('play', [judged.params]);
+    const answer: OgrafAnswer = { status: 'refused', reason: judged.refusal };
+    // Said like any answer, and after the caller's own bookkeeping, as a posted call's is.
+    return Promise.resolve(answer).then(() => {
+      if (!gone) for (const cb of answerCbs) cb('play', answer, false);
+      return answer;
+    });
+  };
   const call = (msg: ControlMessage, skip = false): Promise<OgrafAnswer> | null => {
     const mapped = ografCallFor(msg);
     if (!mapped) return null;
+    // A step the operator pressed is judged first: one out of range never reaches the Graphic. One
+    // forward is » Next with its animation skipped, so it goes as `next` does, never waiting to be judged.
+    if (msg.t === 'step' && (msg.step.delta !== 1 || wentOut)) return step(skip ? { ...msg.step, skipAnimation: true } : msg.step);
     if (skip && mapped.call === 'play') return post('play', [{ ...mapped.args[0], skipAnimation: true }]);
     return post(mapped.call, mapped.args);
   };
@@ -346,11 +365,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     onAnswer: (cb) => void answerCbs.push(cb),
     send: (msg, skip) => void call(msg, skip),
     call,
-    step: (op) => {
-      const judged = ografStepFor(op, { declared: manifest.stepCount, at });
-      if (!judged.ok) return Promise.resolve({ status: 'refused', reason: judged.refusal });
-      return post('play', [judged.params]);
-    },
+    step,
     position: () => ({ at, declared: manifest.stepCount }),
     settled: () => Promise.all([...outstanding]).then(() => undefined),
     setOffAir: (off) => void post('offair', [off]),

@@ -15,6 +15,7 @@ import type { ControlEventRow } from './hostedControl';
 import type { ControlButton } from '../blocks/animMachine';
 import { END_WORDS, countText, readWireArm } from './cueAuto';
 import { readVoteMark } from './voteMark';
+import { ografStepWords, readOgrafStep } from './ografSteps';
 
 /** One readable line of the log. `at` is null when the row's time is genuinely unknown. */
 export interface LogEntry {
@@ -97,6 +98,10 @@ export function describeLogRow(
       return { ...base, kind: 'stop', text: 'Played out' };
     case 'next':
       return { ...base, kind: 'next', text: 'Next step' };
+    case 'step': {
+      const op = readOgrafStep(msg.step);
+      return op && { ...base, kind: 'next', text: ografStepWords(op) };
+    }
     case 'event':
       return { ...base, kind: 'event', text: `Pressed “${eventLabel?.(row.graphic, msg.event) ?? msg.event}”` };
     case 'snap':

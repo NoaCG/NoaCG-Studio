@@ -4,6 +4,7 @@ import { actionButtons } from '../../control/actionButtons';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { ArrangeEntry, ShowProfile } from '../../model/profile';
 import ActionArranger from './ActionArranger';
+import OgrafSteps, { type OgrafStepsView } from './OgrafSteps';
 import { IconPin } from '../icons';
 import { PRESS_SAYS, markTitle, pressKey, type PressMark } from '../../control/pressFeedback';
 import type { StorePart } from '../../control/storePart';
@@ -158,6 +159,7 @@ export default function CueActions({
   liveNumberFields,
   editingIsLive,
   bumpLive,
+  steps,
   pin,
   heading,
 }: {
@@ -179,6 +181,8 @@ export default function CueActions({
   liveNumberFields: FieldDescriptor[];
   editingIsLive: boolean;
   bumpLive: (fieldKey: string, delta: number) => Promise<unknown>;
+  /** An imported OGraf package's steps, when it has any to go to. */
+  steps?: OgrafStepsView | null;
   pin?: BlockPin;
   /** In the LIVE stack: the graphic's name and the cue live on its layer, and for a pinned block its
    *  own Out (show-control-surfaces AC-3): enabled while the graphic is live, taking that graphic off. */
@@ -220,6 +224,8 @@ export default function CueActions({
       {blockOut}
     </>
   );
+  /** The steps are the block's only row, so they carry its name and pin. */
+  const stepsLead = events.length === 0 && liveNumberFields.length === 0;
   return (
     <>
       {/* GRAPHIC ACTIONS - the machine's own verbs, rendered from the metadata that travels
@@ -386,6 +392,8 @@ export default function CueActions({
           {events.length === 0 && pinToggle}
         </div>
       )}
+
+      {steps && <OgrafSteps steps={steps} head={stepsLead && named} tail={stepsLead && pinToggle} />}
     </>
   );
 }

@@ -1803,6 +1803,9 @@ span.pd-mv-name { cursor: default; }
   min-width: 32px; /* a press target under pressure, not a hairline glyph */
 }
 
+.pd-step-input { width: 4.5em; }
+.pd-step-skip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); }
+
 /* The production workspaces: Playout | Data (docs/INTERACTIVE_PLAYOUT_PLAN.md D6). */
 /* THE SEGMENTED CONTROL IS ADDRESSED BY POSITION, NOT BY TAG. Playout is a `<button>` (it
    returns in THIS tab), Data and Audience are `<a target=_blank>` (they open in their own), and

@@ -461,8 +461,10 @@ test('an output that does not say it reads typed data is sent none, and the page
   assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: TYPED_READER }), { kind: 'operator' }]), null);
   assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: TYPED_READER }), output('Caspar 1-20')]), 'Reload Caspar 1-20: it cannot read typed data yet.');
   assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: 0 }), output('B', { typed: '1' })]), 'Reload 2 outputs (A, B): they cannot read typed data yet.');
-  // E2.1: an E1.2a output (1) reads values, not actions; this build's (2) reads both.
-  assert.equal(TYPED_READER, 2);
+  // E2.1: an E1.2a output (1) reads values, not actions; an E2.1 one (2) both; this build's (3) takes steps too.
+  assert.equal(TYPED_READER, 3);
+  assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: 2 }), output('B', { typed: 3 })], 3), 'Reload A: it cannot read step controls yet.');
+  assert.equal(typedOutputsRefusal(true, 'joining', [], 3), 'Step controls wait until this page can see its outputs.');
   assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: 1 })]), null);
   assert.equal(typedOutputsRefusal(true, 'joined', [output('A', { typed: 1 }), output('B', { typed: 2 })], 2), 'Reload A: it cannot read typed actions yet.');
   assert.equal(typedOutputsRefusal(true, 'joined', [output('B', { typed: 2 })], 2), null);

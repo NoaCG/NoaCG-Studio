@@ -137,9 +137,11 @@ import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
-import { actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
+import { OGRAF_STEPS_READER, actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
+import { declaredSteps } from '../../control/ografSteps';
+import type { OgrafStepsView } from './OgrafSteps';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
@@ -781,7 +783,17 @@ interface PoolMachine extends ControlsMachine {
   /** Where ⟲ Reset snaps it (controlModel `resetTarget`). */
   resetTo: Record<string, string> | null;
   stateNames: Record<string, Record<string, string>>;
+  /** An imported OGraf package's declared step count when it has steps to go to (-1: only it knows). */
+  steps: number | null;
 }
+
+/** The steps an operator can go to on an imported package, or null: none declared, one held step, or
+ *  a graphic of ours, whose steps are its state machine's. */
+const packageSteps = (template: Pick<SpxTemplate, 'foreign' | 'ograf'>): number | null => {
+  if (!isForeignGraphic(template)) return null;
+  const count = declaredSteps((template.ograf?.manifest as { stepCount?: unknown } | undefined)?.stepCount);
+  return count !== null && (count > 1 || count === -1) ? count : null;
+};
 
 /** What a published production's sources write carries (control/hostedControl.ts `writePublishedSources`). */
 type PublishedSources = Pick<Show, 'bindings' | 'sources' | 'collections'>;
@@ -1252,6 +1264,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const noteProgramWaits = useCallback((graphic: string, waits: boolean) => {
     setProgramWaits((m) => (!!m[graphic] === waits ? m : { ...m, [graphic]: waits }));
   }, []);
+  /** Steps of an imported package land without their animation (home/OgrafSteps.tsx). */
+  const [skipSteps, setSkipSteps] = useState(false);
   /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
    *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
   const [outputOgraf, setOutputOgraf] = useQuietState<Record<string, OgrafOutcome>>({});
@@ -3369,6 +3383,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         foreign: declaredForeign(tpl.ograf),
         resetTo: resetTarget(tpl.js),
         stateNames: machineStateNames(tpl.js),
+        steps: packageSteps(tpl),
       });
     }
     return out;
@@ -4417,7 +4432,22 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const takeCue = verbs.take;
   const updateLive = () => verbs.update(view);
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
-  const nextLive = () => verbs.next(view);
+  /** An imported package's step row, from what the outputs last said of it. */
+  const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
+    const count = poolMachines.get(graphic)?.steps ?? null;
+    if (count === null) return null;
+    const said = outputOgraf[graphic];
+    return {
+      count,
+      at: said?.i && said.on && typeof said.step === 'number' ? said.step : null,
+      live: sel.selectedLayerLive && !!hostedSlug,
+      skip: skipSteps,
+      setSkip: setSkipSteps,
+      go: (step) => void verbs.step(sel, { goto: step, ...(skipSteps ? { skipAnimation: true } : {}) }),
+    };
+  };
+  const selectedSteps = selectedGraphic ? stepsOf(selectedGraphic, view) : null;
+  const nextLive = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
   const outLive = () => verbs.out(view);
 
   /** Play a named graphic off air, if it is up (a removal goes through this first). */
@@ -4551,6 +4581,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       const unsaved = typedSaves.current.refusal(cue.id, args ? [TYPED_VALUES_PART] : [TYPED_VALUES_PART, typedActionPart(action)]);
       return unsaved ? { status: 'refused', reason: unsaved } : typedActionSendFor(storedCue(cue), action, { declared: declaredOf(graphic), published: publishedRef.current, presence: livePresenceRef.current, showId: id }, args as JsonValue | undefined);
     },
+    stepOutputs: () => typedOutputsFor({ published: publishedRef.current, presence: livePresenceRef.current, showId: id }, OGRAF_STEPS_READER),
     typedAiring: (graphic) => graphic in (session.air.get().typedAired ?? NO_TYPED_AIR),
     selectionAired,
     candidateFields,
@@ -4905,6 +4936,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const backTo =
     selectedLayerLive && selectedGraphic && !selectedPlayoutLive ? backTarget(poolMachines.get(selectedGraphic)?.js ?? '', machineState) : null;
 
+  /** The same button on an imported package: the step before the one the outputs say it is on. Sent
+   *  by its number, so a restart can repeat it and a second press never goes further than was seen. */
+  const stepBefore = selectedSteps?.live && selectedSteps.at ? selectedSteps.at - 1 : null;
+
   /** The selected graphic's ⚡ button (home/CueActions.tsx `actionButtonFor`), greyed against
    *  the machine state PROGRAM reports for it and pressed with the page's own selection. */
   const actionButton = actionButtonFor({
@@ -5137,7 +5172,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const pinned = pinnedGraphicsOf(show.profile);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
-  const liveFirst = (events.length > 0 && !!selectedGraphic) || stacked;
+  const liveFirst = ((events.length > 0 || !!selectedSteps) && !!selectedGraphic) || stacked;
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id) && !layerClash;
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
@@ -5172,6 +5207,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       liveNumberFields: [...g.numbers],
       editingIsLive: sel.editingIsLive,
       bumpLive: (key, delta) => verbs.bump(sel, key, delta),
+      steps: stepsOf(graphic, sel),
     };
   };
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
@@ -5193,10 +5229,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             liveNumberFields,
             editingIsLive,
             bumpLive,
+            steps: selectedSteps,
           }
         : pinnedBlock(b.graphic);
     // A graphic with no live controls draws no block, pinned or not.
-    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0)) return [];
+    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !actions.steps)) return [];
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
@@ -5205,7 +5242,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
   /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
-  const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
+  const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || m.steps !== null || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
 
 
   /** THE ONE PLAYOUT STATUS (control/playoutStatus.ts): whether this production can air, worst
@@ -5972,8 +6009,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           <span className="pd-verb-step">
           <button
             className="pd-verb pd-verb-back"
-            disabled={!backTo}
-            onClick={() => backTo && void snap(backTo)}
+            disabled={!backTo && stepBefore === null}
+            onClick={() => (stepBefore !== null ? selectedSteps?.go(stepBefore) : backTo && void snap(backTo))}
             title="Back one step"
             aria-label="Back one step"
             data-testid="verb-back"

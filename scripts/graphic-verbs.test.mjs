@@ -63,7 +63,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -137,6 +137,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
     // has no `typedFor`, unless the test gives it answers.
     ...(typedSends ? { typedFor: (cue) => typedSends[cue.id] ?? { status: 'none' } } : {}),
+    stepOutputs: () => stepOutputs,
     ...(typedActions ? { typedActionFor: (cue, graphic, action, args) => (args ? { status: 'ok', typed: { ...typedActions[`${cue.id}:${action}`]?.typed, args } } : typedActions[`${cue.id}:${action}`]) ?? { status: 'refused', reason: 'not declared' } } : {}),
     ...(typedAiring ? { typedAiring: (graphic) => typedAiring.includes(graphic) } : {}),
     selectionAired: (graphic, cueId, take) => {
@@ -1518,6 +1519,26 @@ test('Next sends at once on a live layer and moves no marker; a server cue goes 
   assert.equal(r.sends.length, 1);
   await r.verbs.next(sel({ selectedCue: serverCue('v1'), selectedPlayoutLive: true }));
   assert.deepEqual(r.log.at(-1), ['playoutVerb', 'v1', 'next', 'Next', '{}']);
+});
+
+test('a step of an imported package sends its operation as asked, only while every output takes steps, and says when the server does not yet', async () => {
+  const live = sel({ selectedGraphic: 'Board', selectedLayerLive: true });
+  const r = rig({});
+  const going = r.verbs.step(live, { delta: -1, skipAnimation: true });
+  assert.deepEqual(r.sends[0].batches, [[{ graphic: 'Board', msg: { t: 'step', step: { delta: -1, skipAnimation: true } } }]]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await going;
+  assert.equal(r.moves(), 0);
+  await r.verbs.step(sel({ selectedGraphic: 'Board', selectedLayerLive: false }), { goto: 1 });
+  assert.equal(r.sends.length, 1, 'off air, nothing goes');
+  const early = r.verbs.step(live, { goto: 1 });
+  r.sends[1].answer.reject(new Error('not a control command'));
+  await early;
+  assert.equal(r.notes.at(-1), 'Step controls are not available yet: the server has not been updated.');
+  const old = rig({ stepOutputs: 'Reload A: it cannot read step controls yet.' });
+  await old.verbs.step(live, { goto: 1 });
+  assert.equal(old.sends.length, 0);
+  assert.equal(old.notes.at(-1), 'Reload A: it cannot read step controls yet.');
 });
 
 // ── ⚡ event (§4.2 row 9) ─────────────────────────────────────────────────────────────────────
