@@ -96,7 +96,7 @@ test('0151 reads each field at its newest, with no window that can drop a change
   assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
 });
 
-test('0167 gives the host the vote counts, by the presenter slug alone, and 0168 widens only the kinds host_set takes', async () => {
+test('0167 gives the host the vote counts, by the presenter slug alone, and 0168 widens only the kinds and fields host_set takes', async () => {
   const later = await readFile(new URL('0167_host_view_round.sql', dir), 'utf8');
   const stripped = later.replace(/--[^\n]*/g, '');
   const read = body(stripped, 'host_view_by_slug');
@@ -115,5 +115,5 @@ test('0167 gives the host the vote counts, by the presenter slug alone, and 0168
   assert.equal(classified.livePath.is, false, JSON.stringify(classified.livePath));
 
   const wider = body((await readFile(new URL('0168_host_chosen_graphics.sql', dir), 'utf8')).replace(/--[^\n]*/g, ''), 'host_set');
-  assert.equal(wider.replace("('message', 'quiz', 'chosen')", "('message', 'quiz')"), body(code, 'host_set'));
+  assert.equal(wider.replace("('message', 'quiz', 'chosen')", "('message', 'quiz')").replace("(v_g->'fields') > 24", "(v_g->'fields') > 8"), body(code, 'host_set'));
 });

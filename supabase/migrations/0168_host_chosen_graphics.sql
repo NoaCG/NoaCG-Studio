@@ -1,10 +1,11 @@
--- live-path change: host_set accepts one more kind of listed graphic, `chosen`; signature and grants unchanged
+-- live-path change: host_set accepts one more kind of listed graphic, `chosen`, and 24 fields a graphic; signature and grants unchanged
 --
 -- HOST PAGE: GRAPHICS THE OPERATOR TICKS (docs/work-specs/host-page/spec.md D3, AC-2; #3659).
 --
 -- The Host tab's list becomes a checklist: besides the message graphic and the quiz boards, any
 -- graphic the operator ticks reaches the host page as text. host_set (0150) refused a kind it did
--- not know, so this admits `chosen`. The rest of the body is 0150's, word for word, and a patch
+-- not know, so this admits `chosen`, and 24 fields a graphic
+-- where 0150 took 8, since a schedule or a line-up holds more text than a quiz. The rest of the body is 0150's, word for word, and a patch
 -- it accepted before is stored exactly as before. host_view_by_slug passes the kind through.
 -- Nothing here locks a table a client uses. Revert: re-create 0150's body.
 
@@ -61,7 +62,7 @@ begin
          or exists (select 1 from jsonb_object_keys(v_g) k where k not in ('g', 'kind', 'fields', 'answer'))
          or coalesce(jsonb_typeof(v_g->'g'), '') <> 'string' or length(v_g->>'g') not between 1 and 200
          or coalesce(v_g->>'kind', '') not in ('message', 'quiz', 'chosen')
-         or coalesce(jsonb_typeof(v_g->'fields'), '') <> 'array' or jsonb_array_length(v_g->'fields') > 8
+         or coalesce(jsonb_typeof(v_g->'fields'), '') <> 'array' or jsonb_array_length(v_g->'fields') > 24
          or jsonb_typeof(coalesce(v_g->'answer', 'null'::jsonb)) not in ('null', 'string')
          or length(coalesce(v_g->>'answer', '')) > 200 then
         raise exception 'not a host patch';
