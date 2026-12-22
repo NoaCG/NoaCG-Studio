@@ -56,7 +56,10 @@ const editorPose = async (page: Page) => (await frame(page)).evaluate(() => {
   return [Number(w.gsap.getProperty(box, 'x')), Number(getComputedStyle(box).opacity), Number(w.gsap.getProperty(score, 'y'))];
 });
 async function pose(page: Page, x: number, opacity: number, y: number) {
-  await ready(page);
+  // Not `ready`: a loop preview shows a pose the playhead does not have, so its receipt stays
+  // pending until the preview ends. The canvas is pending until the loop's own answer is drawn.
+  await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
+  await expect(page.locator('.ef-stage-error')).toHaveCount(0);
   const want = [x, opacity, y].map(value => Math.round(value * 1000));
   await expect.poll(async () => (await editorPose(page)).map(value => Math.round(value * 1000))).toEqual(want);
 }

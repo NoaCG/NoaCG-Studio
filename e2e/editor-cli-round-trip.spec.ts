@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { settleDurableWrites } from './_durable';
+import { posed } from './_editorPose';
 
 // Run artifacts stay in this test's ignored output folder; committed receipts are curated separately.
 const evidence = (name: string) => test.info().outputPath(name);
@@ -16,11 +17,7 @@ const inspection = (page: Page) => page.evaluate(async () => {
 });
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
   await expect(page.locator('.ef-stage-error')).toHaveCount(0);
 }
 async function frame(page: Page) { return (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!; }

@@ -208,7 +208,7 @@ the selection moved"). The panel section shows the last press and its outcome.
 | `state` | on each change, on `want`, after joining | §8 |
 | `rows` | when the rundown's rows change, on `want`, after joining | `{v: 1, rowsVer, rows: [{id, label, kind: 'cue' or 'folder', source: 'graphic' or 'server' or null, folder?}], more}`, at most 100 rows |
 | `result` | after each press | `{v: 1, id, panel, outcome: 'ran' or 'duplicate' or 'stale' or 'not-allowed' or 'not-here', note?}` |
-| `beat` | every 4 s | `{v: 1, page, claim, ver, rowsVer}` |
+| `beat` | every 4 s | `{v: 1, page, claim, ver, rowsVer, actionsVer?}`; `actionsVer` since graphic actions (§10.2) |
 | `gone` | switching off, `pagehide` | `{v: 1, page, claim}` |
 | `moved` | after `rotated`, on the old topic, before leaving it | `{v: 1}` |
 
@@ -348,7 +348,8 @@ module keeps its HTTPS connection alive between presses. Nothing on the path wai
 
 Added by `docs/work-specs/playout-companion-actions/spec.md` (E6.1) and migration
 `0103_panel_graphic_actions.sql`; E6.2 makes foreign OGraf actions pressable within the same
-protocol (no second bump). Every message and verb above is unchanged and stays `v` 1.
+protocol (no second bump). Every message and verb above stays `v` 1. The one addition to them is
+`actionsVer` on `beat` (§10.2), which an older module ignores.
 
 ### 10.1 Compatibility
 
