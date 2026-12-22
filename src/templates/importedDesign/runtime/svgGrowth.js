@@ -792,6 +792,9 @@ function svgRestOneRule(rule, index) {
       var r = el.getBoundingClientRect();
       if (!(r.width > 0) || !(r.height > 0)) continue;
       if (r.width * r.height >= box.width * box.height) continue;
+      // Its edge is only the panel's where it stands on the panel's rows, or its columns downwards:
+      // a box drawn above a card and lined up with its right edge is not the card's furniture.
+      if (axis === 'y' ? r.right < box.left - 1 || r.left > box.right + 1 : r.bottom < box.top - 1 || r.top > box.bottom + 1) continue;
       // BOTH EDGES MOVE on a panel widening from its middle, so the furniture closing EITHER end
       // is its own - asked one side at a time, because svgIsEndCap answers about one edge and a
       // rule with no direction would otherwise only ever collect the right-hand cap and leave

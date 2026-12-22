@@ -131,6 +131,9 @@ const SAMPLES = [
   'docs/tutorials/template-library/SVG/qr-card.svg',
   'docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg',
 ].map((path) => ({ name: path, markup: readFileSync(root(path), 'utf8') }));
+/** A card grown by the author's choice under a small box drawn on other rows, at its right edge. */
+const PLAYER_CARD = 'docs/tutorials/template-library/SVG/player-card.svg';
+SAMPLES.push({ name: PLAYER_CARD, markup: readFileSync(root(PLAYER_CARD), 'utf8'), grow: 'Stats card' });
 /** The same faults in the shapes no sample is drawn in, one drawing each. */
 const board = (name, body) => ({ name, markup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="Inter">${body}</svg>` });
 SAMPLES.push(
@@ -170,7 +173,7 @@ const CODE = { fit: filled('svgFit.js'), growth: filled('svgGrowth.js'), shapes:
 /** Runs in the browser: one corpus file built as the wizard builds it, the step's mirror measured
  *  on the step's own stage, then the runtime loaded alone over the bound artwork and every rung
  *  driven and checked. Returns the observations; the assertions are made in Node. */
-const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [] }) => {
+const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [], grow = null }) => {
   const code = window.__RUNG_CODE;               // the filled runtime, sent once (below)
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_STAGE: S, NOACG_IMPORTED: B, NOACG_FONTS: FONTS } = window;
   let svg;
@@ -231,6 +234,11 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
   const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
   draft.svgStretch = grows ? { on: true, shapeId: banner, axis: 'xy' } : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
+  if (grow) {
+    const chosen = dsvg.shapes.find((c) => c.label === grow);
+    if (!chosen) throw new Error(`no shape is called "${grow}"`);
+    draft.svgStretch = { on: true, shapeId: chosen.id, axis: 'xy' };
+  }
 
   // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitsOf` reads in
   // it, exactly as the step's layout effect asks (every text row, ticked or not, for the grouping).
@@ -613,6 +621,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   };
   /** Where every line is painted at each length, as [top, bottom]. */
   const paintedAt = {};
+  /** Where every line's box stands at each length, as [left, right]. */
+  const boxAt = {};
+  const boxesNow = () => Object.fromEntries(laidOut.filter((el) => containers[el.id]).map((el) => [el.id, [rect(containers[el.id]).left, rect(containers[el.id]).right]]));
   const values = Object.entries(ladder);
   for (const [key, value] of values) {
     // Does the value fit the room at the drawn size, as one line? And would it cross a neighbour?
@@ -681,6 +692,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
     sideways(key, drawnNodes, reaching);
     overlaps(key);
     paintedAt[key] = Object.fromEntries(laidOut.map((el) => [el.id, [rect(el).top, rect(el).bottom]]));
+    boxAt[key] = boxesNow();
 
     // SNAP: a centred line stays on its box's middle, sideways and down.
     for (const el of drawnNodes) {
@@ -784,7 +796,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   frame.remove();
 
   return {
-    paintedAt, restAt: Object.fromEntries(laidOut.map((el) => [el.id, [restRects[el.id].top, restRects[el.id].bottom]])),
+    paintedAt, boxAt, restAt: Object.fromEntries(laidOut.map((el) => [el.id, [restRects[el.id].top, restRects[el.id].bottom]])),
     shipped, sameShapes, unfitted, penned: Object.keys(pens), grew, atCap, notCompared,
     lines: lineOf.map((l) => l.id), stepSide, runtimeSide, rules: rulesOut, exercised,
   };
@@ -870,7 +882,7 @@ const raws = await withBundledPage(SPECS, async (page) => {
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of SAMPLES) {
-    sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
+    sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, grow: file.grow })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
@@ -1025,6 +1037,13 @@ test("a tile's long word does not push the lines beside it apart", () => {
   assert.ok(f0[1] - f0[0] > 180, 'the word on the tile no longer makes the card grow, so this proves nothing');
   const drawn = raw.restAt.f2[0] - raw.restAt.f1[1];
   assert.ok(Math.abs(f2[0] - f1[1] - drawn) <= 2, `the player and the detail stand ${f2[0] - f1[1]} px apart, drawn ${drawn}`);
+});
+
+test('a box drawn above a card stays where it is when the card widens', () => {
+  // f2 is the number on the box, f3 the first line on the card.
+  const { short, over2 } = sampleRaws[PLAYER_CARD].boxAt;
+  assert.ok(over2.f3[1] - short.f3[1] > 50, 'the card no longer widens, so this proves nothing');
+  assert.deepEqual(over2.f2, short.f2);
 });
 
 test('the mirror gate covers every bound line', () => {
