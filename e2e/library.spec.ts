@@ -327,6 +327,37 @@ test('a saved graphic\'s control panel: entries create, play with the active ent
   // Back returns to Home's graphics section (history is real).
   await page.goBack();
   await expect(page.getByTestId('home-page')).toBeVisible();
+
+  // Added to a production, every entry is a cue (#783): nothing is typed again.
+  const row = page.locator('.lib-row', { hasText: 'Presenter lower third' });
+  await row.getByTestId('add-to-production').click();
+  await page.getByTestId('add-to-new-production-name').fill('Evening news');
+  await page.getByTestId('add-to-new-production').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('open-production-name').click();
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cues).toHaveCount(3);
+  await expect(cues.nth(0)).toContainText('Michael Smith');
+  await expect(cues.nth(2)).toContainText('Anna Andersson');
+  await cues.nth(2).getByTestId('select-cue').click();
+  await expect(page.getByTestId('cue-field-f1')).toHaveValue('Presenter');
+
+  // An entry saved later comes in from + Add, which then has none left to offer.
+  await page.evaluate(async () => {
+    const library = await __noacgImport('/src/model/library.ts');
+    const [doc] = library.loadGraphics();
+    library.updateGraphic(doc.id, { entries: [...doc.entries, library.newEntry('Sam Lee', { f0: 'Sam Lee' })] });
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  await cues.nth(0).getByTestId('select-cue').click();
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-saved-entries').click();
+  await expect(cues).toHaveCount(4);
+  await expect(cues.nth(3)).toContainText('Sam Lee');
+  await page.getByTestId('rundown-add').click();
+  await expect(page.getByTestId('rundown-add-menu')).toBeVisible();
+  await expect(page.getByTestId('menu-add-saved-entries')).toHaveCount(0);
 });
 
 test('the control panel says what an ENTRY is, and pools the graphic into a production from there', async ({ page }) => {

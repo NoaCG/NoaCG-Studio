@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addPlayoutItems,
+  addSavedEntryCues,
   addShowCue,
   addHttpCue,
   addOscCue,
   graphicLayer,
+  savedEntriesToAdd,
   type PlayoutItem,
   type Show,
   type ShowCue,
@@ -725,6 +727,8 @@ export default function CueRundown({
     setObsPickerOpen(false);
     setPickerOpen(o => !o);
   };
+  // Read only while the menu is open: a graphic added before its saved entries came with it.
+  const entriesToAdd = addOpen && selectedGraphicId ? savedEntriesToAdd(show, selectedGraphicId, library).length : 0;
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
@@ -734,6 +738,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    ...(entriesToAdd ? [{ id: 'add-saved-entries', label: entriesToAdd === 1 ? 'Saved entry of selected graphic' : `${entriesToAdd} saved entries of selected graphic`, help: undefined, disabled: false, footer: false, run: () => {
+      const result = addSavedEntryCues(show.id, selectedGraphicId!, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueIds.length) selectCue(result.cueIds[0]);
+    } }] : []),
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
       const doc = library.find(g => g.id === addPick);
       if (doc) {

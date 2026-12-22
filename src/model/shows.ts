@@ -46,7 +46,7 @@ import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } 
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
-import { loadGraphics, type GraphicDoc } from './library';
+import { graphicById, loadGraphics, resolveSavedGraphicDoc, type ControlEntry, type GraphicDoc } from './library';
 import { settleGraphics } from './copySettle.ts';
 import { poolPlacement } from './poolIdentity.ts';
 import { untouchedSeed } from './seedCue.ts';
@@ -167,6 +167,10 @@ export interface ShowCue {
    *  `setCueSelection`, dropped when the label is typed. Absent on every cue before it; one of a
    *  later `v` is kept as it is. */
   ownLabel?: OwnLabel | { v?: unknown; [later: string]: unknown };
+  /** ADDITIVE OPTIONAL (#783). The saved entry of the library graphic (`ControlEntry.id`) this cue was
+   *  made from, so the entry is not offered again (`savedEntriesToAdd`). The cue owns its values:
+   *  nothing is read back from the entry. */
+  entryId?: string;
 }
 
 /** Where a prepared message came from, kept on its cue. */
@@ -970,6 +974,9 @@ export function upsertShows(shows: Show[]): string | null {
  * replaced in place (adding twice = updating it, keeping its rundown position); a new name
  * appends at the end of the rundown, or last in `into`, the folder held (#3394). The production's own
  * picture graphic never shares a name with a library graphic (./poolIdentity.ts).
+ *
+ * A new graphic brings its library record's saved entries as cues, in their order (#783). With none,
+ * or for an audience pick, which fills the cue it arrives with, it brings one cue of its defaults.
  */
 export function addGraphicToShow(
   showId: string,
@@ -977,6 +984,7 @@ export function addGraphicToShow(
   opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string },
 ): { shows: Show[]; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
+  const entries = opts?.graphicId && !opts.pick ? (graphicById(opts.graphicId)?.entries ?? []) : [];
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
   return patchShowChecked(showId, (show, at) => {
@@ -987,11 +995,13 @@ export function addGraphicToShow(
     const existing = place.replace;
     const poolId = existing >= 0 ? show.graphics[existing].id : uuid();
     const template = place.name === added.name ? added : { ...added, name: place.name };
-    // A new pool graphic starts with one cue seeded from its field defaults, so the cue rundown is
-    // never empty-but-working (docs/CLOUD_PLAYOUT.md §2). Adding again lands no cue.
-    const seed: ShowCue | null = existing >= 0 ? null : { id: uuid(), sourceId: poolId, label: template.name, values: seedValues(template.fields) };
-    // With a folder held, that cue goes in it (#3394), or the add is refused as a drop there would be.
-    const refused = seed && opts?.into !== undefined ? newCueIntoRefusal(show, seed, opts.into) : null;
+    // A new pool graphic starts with a cue, so the cue rundown is never empty-but-working
+    // (docs/CLOUD_PLAYOUT.md §2). Adding again lands no cue.
+    const seeds: ShowCue[] = existing >= 0 ? []
+      : entries.length ? entries.map((entry) => entryCue(poolId, template, entry))
+        : [{ id: uuid(), sourceId: poolId, label: template.name, values: seedValues(template.fields) }];
+    // With a folder held, the cues go in it (#3394), or the add is refused as a drop there would be.
+    const refused = seeds.length && opts?.into !== undefined ? newCueIntoRefusal(show, seeds[0], opts.into) : null;
     if (refused) return refused;
     if (place.rename) {
       const moved = show.graphics[place.rename.index];
@@ -1025,16 +1035,64 @@ export function addGraphicToShow(
       // there is no reason to begin from a state the operator then has to repair.
       layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
     };
-    if (!seed) show.graphics[existing] = graphic;
+    if (!seeds.length) show.graphics[existing] = graphic;
     else {
       // A graphic an audience pick adds records its cue, so a retry after a failed stage fills it
       // (#2683, SavedGraphic.pickSeed).
-      show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seed.id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
-      show.cues = [...(show.cues ?? []), seed];
-      if (opts?.into !== undefined) landNewCueInto(show, [seed.id], opts.into);
+      show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seeds[0].id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
+      show.cues = [...(show.cues ?? []), ...seeds];
+      if (opts?.into !== undefined) landNewCueInto(show, seeds.map((c) => c.id), opts.into);
     }
     return true;
   });
+}
+
+/** A saved entry as a new cue: its name, and its values over the graphic's defaults, as Play fills them. */
+function entryCue(sourceId: string, template: SpxTemplate, entry: ControlEntry): ShowCue {
+  return {
+    id: uuid(),
+    sourceId,
+    label: entry.label.trim() || template.name,
+    values: { ...seedValues(template.fields), ...entry.values },
+    entryId: entry.id,
+  };
+}
+
+/** The saved entries of a production graphic's library record that no cue holds yet: none made from
+ *  the entry, and none on that graphic with the same values, which is the entry typed in by hand. */
+export function savedEntriesToAdd(show: Pick<Show, 'graphics' | 'cues'>, sourceId: string, library: GraphicDoc[]): ControlEntry[] {
+  const graphic = show.graphics.find((g) => g.id === sourceId);
+  const entries = graphic ? (resolveSavedGraphicDoc(graphic, library)?.entries ?? []) : [];
+  if (!graphic || !entries.length) return [];
+  const cues = show.cues ?? [];
+  const made = new Set(cues.map((c) => c.entryId));
+  // An OBS scene's copy is the same graphic: a cue moved to it still holds the entry.
+  const family = (g: SavedGraphic) => g.sceneCopyOf ?? g.id;
+  const sources = new Set(show.graphics.filter((g) => family(g) === family(graphic)).map((g) => g.id));
+  const { fields } = graphic.template;
+  const defaults = seedValues(fields);
+  const key = (values: Record<string, string>) => JSON.stringify(fields.map((f) => values[f.field] ?? defaults[f.field]));
+  const held = new Set(cues.filter((c) => sources.has(c.sourceId)).map((c) => key(c.values)));
+  return entries.filter((e) => !made.has(e.id) && !held.has(key(e.values)));
+}
+
+/** The way in for a graphic that was in the production before its entries came with it (#783):
+ *  `savedEntriesToAdd` as cues at the end, or last in the folder held. */
+export function addSavedEntryCues(showId: string, sourceId: string, into?: string): { shows: Show[]; cueIds: string[]; error: string | null } {
+  let cueIds: string[] = [];
+  const library = loadGraphics();
+  const { shows, error } = patchShowChecked(showId, (show) => {
+    const graphic = show.graphics.find((g) => g.id === sourceId);
+    const added = graphic ? savedEntriesToAdd(show, sourceId, library).map((entry) => entryCue(sourceId, graphic.template, entry)) : [];
+    if (!added.length) return false;
+    const refused = into === undefined ? null : newCueIntoRefusal(show, added[0], into);
+    if (refused) return refused;
+    show.cues = [...(show.cues ?? []), ...added];
+    cueIds = added.map((c) => c.id);
+    if (into !== undefined) landNewCueInto(show, cueIds, into);
+    return true;
+  });
+  return { shows, cueIds, error };
 }
 
 export function removeShowGraphic(showId: string, graphicId: string): Show[] {
