@@ -16,9 +16,10 @@ import { svgMarkupWithAreas } from '../../../assets/svgAreas';
 import type { DesignSvg } from '../../../model/wizard';
 import { rolesOf } from '../../../templates/behaviours/recipe';
 export { graphicNameFromFile } from './draft';
-import { behaviourBindingGaps, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory } from './draft';
+import { armTimerClock, behaviourBindingGaps, disarmTimerClock, emptyBehaviourOf, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory, svgTypeReadPatch } from './draft';
 import { artworkInk, fillGap, namesThatFill, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
-import { measureBoxes, measureLayers } from './stageMeasure';
+import { measureBoxes, measureLayers, readStageType } from './stageMeasure';
+import { recipeById } from '../../../templates/behaviours/registry';
 
 // ── THE MAPPING, SAID OUT LOUD FOR AN AGENT (https://github.com/NoaCG/NoaCG-Studio/issues/768) ──
 // The step shows three things beside its pickers: the name that would fill an empty box, the count
@@ -47,11 +48,22 @@ export interface SvgMapping {
    *  step's "Still to say"). The graphic is built as plain artwork until those are named. */
   proposed?: { behaviour: string; needs: string[] };
   boxes: SvgMappingBox[];
+  /** Where the type came from: the layer names, what the drawing says and shows
+   *  (typeReading.ts), or the caller. Absent for plain artwork. */
+  from?: 'names' | 'drawing' | 'told';
+  /** Types the drawing may be, where nothing settled it; `as` answers. */
+  looksLike?: string[];
   /** Before any fill: the empty boxes, and the unused layers that could fill them (`fillGap`). */
   empty: number;
   spare: number;
   /** How many boxes `fill` filled; absent when no fill was asked. */
   filled?: number;
+}
+
+/** A type an import can be told it is: any recipe that is a whole graphic, or `none`. */
+export function isSvgType(id: string): boolean {
+  const recipe = recipeById(id);
+  return id === 'none' || (!!recipe && !recipe.instanced && id !== 'clock');
 }
 
 /** The step's own measuring stage, off screen at the artwork's width; removed by the caller. */
@@ -99,20 +111,19 @@ async function stageFontsLoaded(doc: Document, stage: HTMLElement): Promise<void
 export async function svgDefaultImport(
   result: SvgImportResult,
   resolution: { width: number; height: number },
-  opts: { fill?: boolean; doc?: Document } = {},
+  opts: { fill?: boolean; doc?: Document; as?: string } = {},
 ): Promise<{ design: DesignSvg | undefined; mapping: SvgMapping }> {
   const patch = svgDraftFromImport(result, { resolution, previous: { name: '', designSvg: null } });
-  const draft = { ...patch, designKeepBakedText: false };
-  let behaviour = draft.svgBehaviour;
-  if (!behaviour || !draft.designSvg) {
-    return { design: svgDesignOptions(draft), mapping: { behaviour: null, boxes: [], empty: 0, spare: 0 } };
-  }
+  let draft = { ...patch, designKeepBakedText: false };
+  if (!draft.designSvg) return { design: svgDesignOptions(draft), mapping: { behaviour: null, boxes: [], empty: 0, spare: 0 } };
   const svg = draft.designSvg;
-  const recipeId = recipeIdOf(behaviour);
-  const roles = rolesOf(recipeId);
-  const inv = svgFillInventory(draft, svgBehaviourTextLayers(draft));
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
   const stage = doc?.body ? measuringStage(doc, svgMarkupWithAreas(svg.markup, draft.svgAreas, SVG_CANDIDATE_ATTR), svg.width) : null;
+  let behaviour = draft.svgBehaviour;
+  let recipeId = '';
+  let from: SvgMapping['from'];
+  let looksLike: string[] = [];
+  let inv: ReturnType<typeof svgFillInventory>;
   let picks: FillPick[] = [];
   let gap: { empty: number; spare: number };
   try {
@@ -122,6 +133,31 @@ export async function svgDefaultImport(
     // page too) or one the artwork's own stylesheet declares. `fonts.ready` alone can settle
     // before the first layout has asked for anything (#3023).
     if (stage && doc?.fonts) await stageFontsLoaded(doc, stage);
+    const named = behaviour;
+    const read = stage ? readStageType(stage, svg, draft.svgFields.filter((f) => f.on).map((f) => f.candidateId)) : [];
+    if (opts.as) {
+      // TOLD ITS TYPE: whoever made the artwork knows it, so nothing is guessed. The names' own
+      // binding stands where they agree, then the drawing's, then empty boxes to fill or name.
+      if (opts.as === 'none') behaviour = null;
+      else if (!named || recipeIdOf(named) !== opts.as) behaviour = read.find((r) => r.recipe === opts.as)?.behaviour ?? emptyBehaviourOf(opts.as);
+      const rows = disarmTimerClock(draft.svgFields);
+      draft = { ...draft, svgBehaviour: behaviour, svgFields: armTimerClock(rows, behaviour) };
+      from = 'told';
+    } else {
+      // The mapping step's own first look at the drawing, by its own rule.
+      draft = { ...draft, ...svgTypeReadPatch(draft, read) };
+      behaviour = draft.svgBehaviour;
+      looksLike = (draft.svgTypeRead?.offers ?? []).map((o) => o.recipe);
+      if (behaviour) from = behaviour === named ? 'names' : 'drawing';
+    }
+    if (!behaviour) {
+      return {
+        design: svgDesignOptions(draft),
+        mapping: { behaviour: null, boxes: [], empty: 0, spare: 0, ...(from ? { from } : {}), ...(looksLike.length > 0 ? { looksLike } : {}) },
+      };
+    }
+    recipeId = recipeIdOf(behaviour);
+    inv = svgFillInventory(draft, svgBehaviourTextLayers(draft));
     // The plate rule's ink is read off every layer the step measures (MapSvgFieldsStep `layerBoxes`).
     const everyId = [...new Set([...svg.groups, ...svg.shapes, ...svg.candidates, ...svg.images, ...svg.outlines].map((c) => c.id))];
     const ink = stage ? artworkInk([...measureBoxes(stage, everyId).values()]) : null;
@@ -139,6 +175,7 @@ export async function svgDefaultImport(
   } finally {
     stage?.parentElement?.remove();
   }
+  const roles = rolesOf(recipeId);
   // Every layer by its name in the file, not only the fill's pools: a box may hold any of them.
   const labelOf = new Map([...svg.candidates, ...svg.groups, ...svg.shapes, ...svg.images, ...svg.outlines].map((l) => [l.id, l.label]));
   // The step's boxes as the fill left them: a box keeps its own value, an empty one takes its pick.
@@ -169,6 +206,7 @@ export async function svgDefaultImport(
       ...(needs.length > 0 ? { proposed: { behaviour: recipeId, needs } } : {}),
       boxes,
       ...gap,
+      ...(from ? { from } : {}),
       ...(opts.fill ? { filled: picks.length } : {}),
     },
   };

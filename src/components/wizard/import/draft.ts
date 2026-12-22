@@ -48,6 +48,7 @@ import { duplicateGraphic, graphicById, graphicNameIndex, librarySaveEffect, upd
 import { freeName } from '../../../model/poolIdentity';
 import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
+import type { TypeReading } from './typeReading';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
 import { withLayoutLines } from '../../../templates/importedDesign/svg';
 import { readLayoutLines } from '../../../templates/importedDesign/svgLayout';
@@ -100,6 +101,10 @@ export interface SvgImportDraft {
   /** The BEHAVIOUR bound to the artwork, or null for the ordinary in/out graphic the importer
    *  has always produced. Proposed from the layer names at drop, and freely re-picked. */
   svgBehaviour: SvgBehaviourDraft | null;
+  /** What the drawing itself read as (typeReading.ts), set once per artwork: a sure reading is in
+   *  `svgBehaviour`, and `offers` holds the rest until the author answers the type. Absent until
+   *  the artwork is measured; every drop resets it. */
+  svgTypeRead?: { offers: TypeReading[] };
   /** The SWITCHES and CHOICES on the artwork's hidden layers (docs/SVG_BEHAVIOUR_PLAN.md §7c),
    *  one entry per layer the reader gave a use. Proposed from `show:` / `choice:` names at
    *  drop; every hidden layer no recipe claimed is offered the same two answers in the step. */
@@ -1983,6 +1988,8 @@ export function svgDraftFromImport(
     svgStretch: { on: false, shapeId: result.shapes[0]?.id ?? null },
     // Boxes drawn on the previous file belong to it.
     svgAreas: undefined,
+    // The step measures this drawing anew.
+    svgTypeRead: undefined,
     // Bundled faces auto-match by family name; the mapping step offers the
     // Google fetch or an upload for the rest (plan §4).
     svgFonts: result.fonts.map((f) => ({
@@ -2038,12 +2045,36 @@ function svgKeptOnRedrop(fresh: SvgDropPatch, previous: SvgDropPrevious): SvgDro
     svgImages: previous.svgImages ?? fresh.svgImages,
     svgOutlines: previous.svgOutlines ?? fresh.svgOutlines,
     svgBehaviour: previous.svgBehaviour ?? null,
+    svgTypeRead: previous.svgTypeRead,
     svgExtras: previous.svgExtras ?? fresh.svgExtras,
     svgStretch: previous.svgStretch ?? fresh.svgStretch,
     svgFonts: previous.svgFonts ?? fresh.svgFonts,
     svgApplied: previous.svgApplied,
     designFields: previous.designFields ?? fresh.designFields,
     animation: previous.animation ?? fresh.animation,
+  };
+}
+
+/**
+ * THE DRAWING'S OWN TYPE, APPLIED ONCE (typeReading.ts), where the layer names gave nothing the
+ * graphic can run. A sure reading becomes the behaviour and, like a proposal's, the reference
+ * (rule A3): it is the importer's answer, never the author's correction. The rest wait as offers.
+ */
+export function svgTypeReadPatch(
+  draft: SvgImportDraft,
+  read: TypeReading[],
+): Pick<SvgImportDraft, 'svgTypeRead'> & Partial<Pick<SvgImportDraft, 'svgBehaviour' | 'svgFields' | 'svgApplied'>> {
+  const svg = draft.designSvg;
+  if (!svg || (draft.svgBehaviour && behaviourBindingGaps(draft).length === 0)) return { svgTypeRead: { offers: [] } };
+  const sure = read.find((r) => r.sure);
+  if (!sure) return { svgTypeRead: { offers: draft.svgBehaviour ? [] : read.slice(0, 2) } };
+  const svgFields = disarmTimerClock(draft.svgFields);
+  const ref = svgReferenceOf(draft, svg);
+  return {
+    svgTypeRead: { offers: [] },
+    svgBehaviour: sure.behaviour,
+    svgFields,
+    svgApplied: { ...ref, behaviour: sure.behaviour, unresolved: [] },
   };
 }
 
@@ -2222,6 +2253,11 @@ function svgBehaviourOfComponent(c: SvgProposalComponent, count: number): SvgBeh
   else if (c.recipe === 'countdown') empty = emptyTimerDraft();
   else empty = { kind: 'recipe', recipe: c.recipe, layers: {}, ...(count > 0 ? { rows: n(emptyRecipeRow) } : {}), options: {} };
   return withBoxPicks(empty, c.picks);
+}
+
+/** A type with every box empty and its fewest rows: what an import told its type starts from. */
+export function emptyBehaviourOf(recipe: string): SvgBehaviourDraft {
+  return svgBehaviourOfComponent({ id: 'told', recipe, picks: [], intent: {} }, recipeById(recipe)?.rows?.min ?? 0);
 }
 
 /** Deep equality that ignores key order: two drafts built by different paths name their keys

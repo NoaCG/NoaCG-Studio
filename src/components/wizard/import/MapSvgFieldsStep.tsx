@@ -15,6 +15,7 @@ import {
   pollDrivenLayers,
   creditsSourceLayers,
   svgBehaviourTextLayers,
+  svgTypeReadPatch,
   takenOff,
   svgBoxExists,
   svgDesignOptions,
@@ -42,6 +43,7 @@ import {
   proposeFollowers,
   repeatsWithNewContent,
   proposeBannerGrowth,
+  readStageType,
   panelsHoldingText,
   spansFrameWidth,
   panelOfEachLine,
@@ -476,6 +478,14 @@ export default function MapSvgFieldsStep({
   const fontKey = `${draft.svgFonts
     .map((f) => `${f.family}:${f.customFont?.asset.path ?? f.fontId ?? ''}`)
     .join('|')}#${fontsLanded}`;
+
+  // ── THE TYPE, READ OFF THE DRAWING where the layer names did not give it (typeReading.ts) ──
+  // Once per artwork: every answer after it is the author's.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!svg || !stage || draft.svgTypeRead) return;
+    onDraft(svgTypeReadPatch(draft, readStageType(stage, svg, draft.svgFields.filter((f) => f.on).map((f) => f.candidateId))));
+  }, [svg, draft, onDraft]);
 
   // ── GROWTH DEFAULTS ON WHERE THE ARTWORK IS UNAMBIGUOUS (docs/GOALS.md NOW goal 5) ──
   // Measured on the step's own render, and only while the author has not touched a growth

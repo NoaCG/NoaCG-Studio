@@ -450,6 +450,23 @@ test('imported score board: NEW GAME zeroes the scores on the EXPORTED controlle
   await air.close();
 });
 
+test('a drawing that may be a scoreboard offers it by name, and one press fills its boxes', async ({ page }) => {
+  // Three clubs and three figures could be a league table, so nothing is applied (typeReading.ts):
+  // the likely types stand beside the list, and the press binds what the drawing read as.
+  await openImportDoor(page, fileURLToPath(new URL('./fixtures/jev-svg/dev/scoreboard-3.svg', import.meta.url)));
+  const kind = page.getByTestId('map-svg-behaviour-kind');
+  await expect(page.getByTestId('map-svg-type-offers')).toBeVisible();
+  await expect(kind).toHaveValue('none');
+  await page.getByTestId('map-svg-type-offer-score').click();
+  await expect(kind).toHaveValue('score');
+  await expect(page.getByTestId('map-svg-type-offers')).toHaveCount(0);
+  await expect(page.getByTestId('map-svg-behaviour-missing')).toHaveCount(0);
+  // The author's own answer stands: nothing is offered or applied again.
+  await kind.selectOption('none');
+  await expect(kind).toHaveValue('none');
+  await expect(page.getByTestId('map-svg-type-offers')).toHaveCount(0);
+});
+
 test('imported quiz: drawn layers are proposed from their names, and the operator drives select → lock → reveal', async ({ page }) => {
   await openImportDoor(page, QUIZ_SVG);
 
