@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { SERVICE_ROLE_KEY } from '../_helpers';
+import { haveServiceKey } from '../_helpers';
 import { closeScene, isLocalStack, lastTexts, log, openProduction, openScene, pageCues, run, serverState, type RunReport, type Scene, type Settled } from '../_five';
 import { BUILD, NET, pct, summary, writeResult } from './_measure';
 
@@ -18,7 +18,7 @@ import { BUILD, NET, pct, summary, writeResult } from './_measure';
 // overwritten, and the pooled p95 of press to ran with five pages within 50 ms of a single page,
 // with a bootstrap range over rounds. summarize-five.mjs pools the result files.
 
-test.skip(!process.env.E2E_EMAIL || !SERVICE_ROLE_KEY, 'configured measurement: needs the local stack, its account and its service key');
+test.skip(!process.env.E2E_EMAIL || !haveServiceKey, 'configured measurement: needs the local stack, its account and its service key');
 
 const PAGES = Number(process.env.MEASURE_PAGES ?? 5);
 const PART = process.env.MEASURE_PART ?? '1';

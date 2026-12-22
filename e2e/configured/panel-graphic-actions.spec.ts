@@ -37,7 +37,7 @@ import { addToProductionFromFinish } from '../_create';
 import { settleDurableWrites } from '../_durable';
 import { publishProduction } from '../_publish';
 import { SCORE_SVG, dropSvg, intoProduction } from '../_svg-import';
-import { clearPublishedShows, haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { answerPanel, ANON_KEY, pairPanel, publishTwoCues, shutStatusPanel, type Json } from './_panel';
 import { installDoor } from '../_door';
 
@@ -170,7 +170,7 @@ test('a database without graphic actions is said so on the page, and the offer t
 const PACKAGE = fileURLToPath(new URL('../fixtures/foreign-ograf/rundown/', import.meta.url));
 
 test('a foreign OGraf action is pressed from a panel on a real foreign rundown cue, on its program instance, once', async ({ page, context }) => {
-  test.skip(!SERVICE_ROLE_KEY, 'SUPABASE_SERVICE_ROLE_KEY unset: the output slug is read as the server holds it');
+  test.skip(!haveServiceKey, 'SUPABASE_SERVICE_ROLE_KEY unset: the output slug is read as the server holds it');
   test.setTimeout(120_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -203,7 +203,7 @@ test('a foreign OGraf action is pressed from a panel on a real foreign rundown c
   await shutStatusPanel(page);
 
   // A real browser output mounts the package behind its boundary (E3.2a).
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const { data: row } = await admin.from('control_shows').select('output_slug').eq('id', showId).single();
   const output = await context.newPage();
   await output.goto(`/output?production=${encodeURIComponent(row!.output_slug)}`);

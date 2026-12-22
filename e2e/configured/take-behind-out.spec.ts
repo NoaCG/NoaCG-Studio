@@ -22,9 +22,9 @@ import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { SERVICE_ROLE_KEY, SUPABASE_URL, clearPublishedShows, haveCreds, signIn, unpublishForCleanup, wipeMyGraphics } from './_helpers';
+import { haveServiceKey, serviceRoleKey, SUPABASE_URL, clearPublishedShows, haveCreds, signIn, unpublishForCleanup, wipeMyGraphics } from './_helpers';
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD and the service key unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD and the service key unset - configured-mode spec');
 
 /** How long each answer is held: with the round trip itself (up to about 750 ms on hosted staging)
  *  still under the page's 1.5 s attempt deadline (failedSends.ts), so neither send is abandoned
@@ -46,7 +46,7 @@ test('a Take pressed while the Out is on its way stays on air here, and All out 
   if (await links.isVisible()) await page.getByTestId('production-status').click();
   await expect(links).toBeHidden();
 
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const headOn = async () => {
     const { data } = await admin.from('control_heads').select('graphics').eq('show_id', showId).single();
     const graphics = (data?.graphics ?? {}) as Record<string, { on?: boolean }>;

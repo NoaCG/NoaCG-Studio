@@ -22,7 +22,7 @@ import { randomBytes } from 'node:crypto';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { isConnectorTestStack } from '../../scripts/connector-oauth-spike.mjs';
-import { mintAccount, shot, signInOnHome, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, shot, signInOnHome, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 import { allowAs, connect, consentPath, deleteOAuthClient, REDIRECT, ScriptedClaude } from './_connector';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
@@ -57,12 +57,12 @@ test.describe('remote MCP connector: consent, grant, revocation and the closed d
   test.setTimeout(150_000);
 
   test('a chat client signs in through the consent page, is served as a connector, and is stopped by Revoke', async ({ page, request, baseURL }) => {
-    test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+    test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
     test.skip(!isConnectorTestStack(SUPABASE_URL), 'local stack or the hosted test project named in NOACG_CONNECTOR_TEST_REF only: it registers OAuth clients');
     const origin = baseURL!.replace(/\/+$/, '');
     const mcpUrl = new URL(`${origin}/mcp`);
     const supabase = SUPABASE_URL.replace(/\/+$/, '');
-    const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin: SupabaseClient = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const email = `connector-grants-${Date.now()}@noacg.local`;
     const password = `pw-${randomBytes(9).toString('base64url')}`;
     const userId = await mintAccount(admin, email, password);
@@ -138,7 +138,7 @@ test.describe('remote MCP connector: consent, grant, revocation and the closed d
 
       // 6. The closed database: every public table read and written, storage.objects, and a
       //    capability-slug RPC, each refused for the connector role before anything is read.
-      const openapi = await (await fetch(`${supabase}/rest/v1/`, { headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } })).json();
+      const openapi = await (await fetch(`${supabase}/rest/v1/`, { headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` } })).json();
       const tables = Object.keys(openapi.paths as Record<string, unknown>).filter((p) => p !== '/' && !p.startsWith('/rpc/')).map((p) => p.slice(1));
       expect(tables).toEqual(expect.arrayContaining(['documents', 'connector_grants', 'agent_keys']));
       const raw = { apikey: ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
@@ -195,8 +195,8 @@ test.describe('remote MCP connector: consent, grant, revocation and the closed d
       expect((await grantsOf())[0].revoked_at).not.toBeNull();
       console.log(`connector grants: after Revoke the tool call answers ${after.status()} and the refresh ${refresh.status} ${refreshBody.slice(0, 120)}`);
     } finally {
-      await deleteOAuthClient(SUPABASE_URL, SERVICE_ROLE_KEY, provider.info?.client_id);
-      await deleteOAuthClient(SUPABASE_URL, SERVICE_ROLE_KEY, otherClient);
+      await deleteOAuthClient(SUPABASE_URL, serviceRoleKey(), provider.info?.client_id);
+      await deleteOAuthClient(SUPABASE_URL, serviceRoleKey(), otherClient);
       await admin.auth.admin.deleteUser(userId).catch(() => undefined);
     }
   });

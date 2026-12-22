@@ -241,7 +241,14 @@ key. The production evaluates it with the same rules as a Sheet (`src/control/so
 and applies it through the same writer as `/patch`, so Pause, the budget and operator precedence
 are the ones above. It never takes, continues, resets or clears a graphic.
 
-**Registering the source.** The production lists it in its sources (`Show.sources`) as
+**Registering the source.** In the production, open **Connect data…** on a cue and paste the
+address. When NoaCG cannot read it (a private address, another port, a credential), the review
+offers to register it for its agent: a name, a source id and the address, with no sample. Start
+the agent with that `sourceId` and `configRevision` 1, press **Read its data**, and map the fields.
+A source registered this way stays in the production with no field connected (`registered: true`)
+until it is removed under **Use existing content…**.
+
+The production lists it in its sources (`Show.sources`) as
 `{id, kind: "external", label, config: {v: 1, configRevision, endpoint, lists}}` and binds its
 fields to `external.<id>.<leaf>`: `external.e1.status` reads `status` from the answer, and a list
 (`external.e1.candidates`) goes through the list adapter its leaf names in `lists` (`lines`,

@@ -459,6 +459,9 @@ export interface ExternalShowSource {
     | { v: number; [later: string]: unknown };
   /** Paused: the route applies nothing; the agent keeps its latest revision for Resume. */
   paused?: boolean;
+  /** Registered for its agent before any field followed it: it stays without fields until the
+   *  operator removes it (`removeRegisteredSource`), so its agent always has a source to claim. */
+  registered?: true;
   inbox?: undefined;
 }
 
@@ -2999,12 +3002,14 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Drop the sources no field follows and no inbox reads. */
+/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
+const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
+  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
+
+/** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  // A source a collection recipe reads (E7.2b) is in use though no field binds it.
-  const collected = new Set((show.collections ?? []).map((c) => (c && typeof c === 'object' && typeof c.sourceId === 'string' ? c.sourceId : null)));
-  const sources = show.sources.filter((s) => s.inbox || collected.has(s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }
@@ -3096,6 +3101,25 @@ export function connectConnectorSource(
     return JSON.stringify([show.bindings, show.sources]) !== before;
   }, true);
   return { ...result, refused };
+}
+
+/** Whether a connector registered for its agent can go: no collection and no graphic of the
+ *  production reads it. A connection a removed graphic left behind does not hold it. */
+export function canRemoveRegistered(show: Pick<Show, 'bindings' | 'collections' | 'graphics'>, source: ShowSource): boolean {
+  if (source.kind !== 'external' || !source.registered || collected(show, source.id)) return false;
+  return !sourcePaths(show.bindings, source.id).some((p) => show.graphics.some((g) => g.name === p.graphic));
+}
+
+/** Remove a connector registered for its agent that nothing reads (`canRemoveRegistered`). */
+export function removeRegisteredSource(showId: string, sourceId: string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const source = show.sources?.find((s) => s.id === sourceId);
+    if (!source || !canRemoveRegistered(show, source)) return false;
+    applyBindings(show, sourcePaths(show.bindings, sourceId).map((p) => ({ graphic: p.graphic, fieldId: p.fieldId, path: null })));
+    show.sources = show.sources!.filter((s) => s.id !== sourceId);
+    if (show.sources.length === 0) delete show.sources;
+    return true;
+  }, true);
 }
 
 /**
