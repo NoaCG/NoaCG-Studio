@@ -478,6 +478,8 @@ test('a source only its agent can read is registered with no sample, waits for i
   await testInfo.attach('register-agent-source', { body: await review.screenshot(), contentType: 'image/png' });
   await review.getByTestId('cue-connect-register').click();
   await expect(review.getByTestId('cue-connect-registered')).toContainText('sourceId results and configRevision 1');
+  // Only the next step is offered: reading it, or removing it.
+  await expect(review.getByTestId('cue-connect-other')).toHaveCount(0);
   const registered = { id: 'results', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'https://127.0.0.1:8443/results' }, registered: true };
   expect((await stored(page, showId)).sources).toEqual([registered]);
   await testInfo.attach('registered-agent-source', { body: await review.screenshot(), contentType: 'image/png' });

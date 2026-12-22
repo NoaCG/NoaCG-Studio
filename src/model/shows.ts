@@ -2930,20 +2930,14 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Whether anything reads a source: a field, an inbox, or a collection recipe (E7.2b), which is a
- *  use though no field binds it. */
-function sourceInUse(show: Pick<Show, 'bindings' | 'collections'>, source: ShowSource): boolean {
-  return (
-    Boolean(source.inbox) ||
-    (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === source.id) ||
-    sourcePaths(show.bindings, source.id).length > 0
-  );
-}
+/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
+const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
+  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
 
 /** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || sourceInUse(show, s));
+  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }
@@ -3037,16 +3031,11 @@ export function connectConnectorSource(
   return { ...result, refused };
 }
 
-/** The connections graphics no longer in the production left on a source. */
-const leftBindings = (show: Pick<Show, 'bindings' | 'graphics'>, sourceId: string) =>
-  sourcePaths(show.bindings, sourceId).filter((p) => !show.graphics.some((g) => g.name === p.graphic));
-
-/** Whether a connector registered for its agent can go: no graphic of the production, inbox or
- *  collection reads it. A connection a removed graphic left behind does not hold it. */
+/** Whether a connector registered for its agent can go: no collection and no graphic of the
+ *  production reads it. A connection a removed graphic left behind does not hold it. */
 export function canRemoveRegistered(show: Pick<Show, 'bindings' | 'collections' | 'graphics'>, source: ShowSource): boolean {
-  if (source.kind !== 'external' || !source.registered) return false;
-  const kept = Object.fromEntries(Object.entries(show.bindings ?? {}).filter(([name]) => show.graphics.some((g) => g.name === name)));
-  return !sourceInUse({ ...show, bindings: kept }, source);
+  if (source.kind !== 'external' || !source.registered || collected(show, source.id)) return false;
+  return !sourcePaths(show.bindings, source.id).some((p) => show.graphics.some((g) => g.name === p.graphic));
 }
 
 /** Remove a connector registered for its agent that nothing reads (`canRemoveRegistered`). */
@@ -3054,7 +3043,7 @@ export function removeRegisteredSource(showId: string, sourceId: string): { show
   return patchShowChecked(showId, (show) => {
     const source = show.sources?.find((s) => s.id === sourceId);
     if (!source || !canRemoveRegistered(show, source)) return false;
-    applyBindings(show, leftBindings(show, sourceId).map((p) => ({ graphic: p.graphic, fieldId: p.fieldId, path: null })));
+    applyBindings(show, sourcePaths(show.bindings, sourceId).map((p) => ({ graphic: p.graphic, fieldId: p.fieldId, path: null })));
     show.sources = show.sources!.filter((s) => s.id !== sourceId);
     if (show.sources.length === 0) delete show.sources;
     return true;

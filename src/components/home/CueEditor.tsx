@@ -493,14 +493,14 @@ function CueConnectReview({
   };
   /** A connector's sample: through its agent when one holds the registered source of this
    *  published production, else the hosted fetcher for a public address. Never applied. */
-  const readJson = async (endpoint: string, registered: string | null, agentOnly = false) => {
+  const readJson = async (endpoint: string, source: ConnectorSource | null) => {
     const no = beginRead();
     const stop = (jsonRead.current = new AbortController());
-    const key = registered ? await productionDataKey(show.id).catch(() => null) : null;
-    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: registered, agentOnly, wait: waitMs, now: Date.now, signal: stop.signal });
+    const key = source ? await productionDataKey(show.id).catch(() => null) : null;
+    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: source?.id, agentOnly: source?.registered, wait: waitMs, now: Date.now, signal: stop.signal });
     if (no !== readNo.current) return;
     setReading(false);
-    setRead(answer.ok ? { json: endpoint, sample: answer.sample, via: answer.via } : { error: answer.error, fix: answer.fix, ...(registered === null ? { agent: agentAddress(endpoint) ?? undefined } : {}) });
+    setRead(answer.ok ? { json: endpoint, sample: answer.sample, via: answer.via } : { error: answer.error, fix: answer.fix, ...(source === null ? { agent: agentAddress(endpoint) ?? undefined } : {}) });
   };
   /** Register an address only its agent can read, before any sample: the review stays open on it,
    *  so the agent's sample is read here once it runs. */
@@ -597,9 +597,12 @@ function CueConnectReview({
   }, [auto, reading, read, clean]);
   /** Start a read of what the box says: a Sheet tab, a feed on a ticker, else a JSON address. */
   const startRead = (link: boolean) => {
-    const start = (go: () => Promise<void>) => {
+    const nameNew = () => {
       setLabel((l) => l || poolGraphic.name);
       setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
+    };
+    const start = (go: () => Promise<void>) => {
+      nameNew();
       // After go(): its read cancels the last one, which clears any earlier intent first.
       void go();
       setAuto(link);
@@ -614,8 +617,7 @@ function CueConnectReview({
     const agent = takesFeed || !('error' in address) ? null : agentAddress(linkText);
     if (agent) {
       cancelRead();
-      setLabel((l) => l || poolGraphic.name);
-      setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
+      nameNew();
       return setRead({ error: 'NoaCG cannot read this address', fix: 'Only an agent on your network can.', agent });
     }
     if ('error' in address) return setRead({ error: address.error.replace(/\.$/, '').replace('feed', 'web'), fix: takesFeed ? 'Copy the feed’s address from its site.' : 'Copy the address from the provider.' });
@@ -670,7 +672,7 @@ function CueConnectReview({
             setReuse(source);
             setLabel(source?.label ?? '');
             setLinkText('');
-            if (source?.kind === 'external') void readJson(source.config.endpoint, source.id, source.registered);
+            if (source?.kind === 'external') void readJson(source.config.endpoint, source);
             else if (source?.kind === 'feed') void readFeed(source.config.url);
             else if (source?.kind === 'file') void reuseFile(source);
             else if (source) void readTab({ sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published });
@@ -694,7 +696,7 @@ function CueConnectReview({
       )}
       {/* A CSV or Excel file on this computer (#2184): Chrome reads it while the page is open.
           Firefox and Safari have no way to keep a file linked, so they say what does. */}
-      {!read && !reading && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (
         <div className="pd-connect-other" data-testid="cue-connect-file">
           {canPickFiles() ? (
             <>
@@ -714,7 +716,7 @@ function CueConnectReview({
           read, every field offered its own path, reviewed and confirmed once like a Sheet. A
           separate choice, gone once a link is typed or read, so connecting a Sheet can never end
           wired to it (#2185). */}
-      {!read && !reading && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (
         <div className="pd-connect-other" data-testid="cue-connect-other">
           <p className="hint">Or let another program, such as scoring software, write these fields.</p>
           <button
@@ -748,10 +750,15 @@ function CueConnectReview({
           </label>
           <label className="pd-field">
             <span>Source id</span>
-            <input value={sourceId} spellCheck={false} onChange={(e) => {
+            <input
+              value={sourceId}
+              spellCheck={false}
+              onChange={(e) => {
                 setSourceId(e.target.value);
                 setSaveError(null);
-              }} data-testid="cue-connect-agent-id" />
+              }}
+              data-testid="cue-connect-agent-id"
+            />
           </label>
           <button type="button" className="primary" disabled={saving || sourceId.trim() === ''} onClick={() => void register(read.agent!)} data-testid="cue-connect-register">
             Register
@@ -765,7 +772,7 @@ function CueConnectReview({
             <code>{reusedConnector.config.configRevision}</code>.
           </p>
           <div className="row">
-            <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector.id, reusedConnector.registered)} data-testid="cue-connect-read-agent">
+            <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector)} data-testid="cue-connect-read-agent">
               Read its data
             </button>
             {canRemoveRegistered(show, reusedConnector) && (
