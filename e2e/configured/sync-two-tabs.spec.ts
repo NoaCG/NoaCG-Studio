@@ -51,17 +51,19 @@ test('two tabs that edit and sync one production at once keep both edits', async
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const show = createShowNamed(wanted), own = () => loadShows().find((s) => s.id === show.id)!;
     addGraphicToShow(show.id, createDefaultTemplate());
-    while ((own().cues ?? []).length < 2) addShowCue(show.id, own().graphics[0].id, { label: 'Cue' });
+    for (let made = 0; made < 2 && (own().cues ?? []).length < 2; made++) addShowCue(show.id, own().graphics[0].id, { label: 'Cue' });
+    if ((own().cues ?? []).length < 2) throw new Error('the two cues were not made');
     await commitDurableWrites();
     return show.id;
   }, name);
+  let b: Page | undefined;
   try {
     await settleSync(a);
-    const b = await context.newPage();
+    b = await context.newPage();
     await b.goto('/app');
     await settleSync(b);
     for (let round = 0; round < ROUNDS; round++) {
-      await Promise.all([editAndSync(a, id, 0, `A ${round}`), editAndSync(b, id, 1, `B ${round}`)]);
+      await Promise.all([editAndSync(a, id, 0, `A ${round}`), editAndSync(b!, id, 1, `B ${round}`)]);
     }
     const wanted = [{ name, labels: [`A ${ROUNDS - 1}`, `B ${ROUNDS - 1}`] }];
     for (const tab of [a, b]) await expect.poll(() => shown(tab, name), { timeout: 20_000 }).toEqual(wanted);
@@ -76,6 +78,8 @@ test('two tabs that edit and sync one production at once keep both edits', async
     await expect.poll(() => shown(c, name), { timeout: 20_000 }).toEqual(wanted);
     await other.close();
   } finally {
+    // The other tab goes first: a push of its own could have the cloud refuse this delete.
+    await b?.close();
     await a.evaluate(async (wanted) => {
       const { deleteShow, loadShows } = await __noacgImport('/src/model/shows.ts');
       const { syncNow } = await __noacgImport('/src/backend/syncController.ts');

@@ -364,4 +364,10 @@ test('an edit of a merge whose push was refused is not taken for this browser\'s
   library.set('p', next);
   await A.runSync(here(), access(cloud, { cloud: true }));
   assert.ok(sentVersions().includes(next.updatedAt), 'once one landed, the next is the browser\'s own');
+  // An older build names no such pushes, so each one it still owes may hold a save made elsewhere.
+  storage.set('spx-gfx-sync@owner', JSON.stringify({ ...JSON.parse(storage.get('spx-gfx-sync@owner')), pendingPush: [key], pendingJoined: undefined }));
+  const owed = show('Owed by an older build', await now());
+  library.set('p', owed);
+  await A.runSync(here(), access(cloud, { cloud: true }));
+  assert.ok(!sentVersions().includes(owed.updatedAt), 'a push an older build owes is not noted');
 });

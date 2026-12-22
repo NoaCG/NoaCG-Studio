@@ -58,7 +58,7 @@
 // a pass reads the notes after it lists the cloud: a listed version found there came from this
 // library, so the pass reads its own side of that record again, and an edit newer than that version
 // is simply the next edit. A push that joined a save made elsewhere is not noted, nor is a later one
-// of that record until one lands (pendingJoined). Anything the dates
+// of that record while it is still owed (pendingJoined). Anything the dates
 // cannot tell, two clocks that disagree included, is left to the rules above, which lose nothing.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
