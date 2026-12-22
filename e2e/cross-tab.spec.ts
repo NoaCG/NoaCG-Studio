@@ -133,11 +133,12 @@ test('an adopted write is left to the writer’s sync only when the writer syncs
   type Heard = 'own' | 'left-to-writer' | 'push-here';
   const listen = (p: Page) =>
     p.evaluate(async () => {
-      const { changeSyncedElsewhere } = await __noacgImport('/src/model/durableStore.ts');
-      const heard: string[] = [];
-      (window as unknown as { __heard: string[] }).__heard = heard;
+      const { changeSyncedElsewhere, changeWrittenBy } = await __noacgImport('/src/model/durableStore.ts');
+      const heard: string[] = [], by: unknown[] = [];
+      Object.assign(window, { __heard: heard, __by: by });
       window.addEventListener('spx-data-changed', (e) => {
         const adopted = (e as CustomEvent).detail != null;
+        if (adopted) by.push(changeWrittenBy(e));
         heard.push(!adopted ? 'own' : changeSyncedElsewhere(e) ? 'left-to-writer' : 'push-here');
       });
     });
@@ -164,6 +165,10 @@ test('an adopted write is left to the writer’s sync only when the writer syncs
   await addLook(page, 'Written where sync runs');
   await settleDurableWrites(page);
   await expect.poll(() => heard(b)).toContain('left-to-writer');
+  // The adopted change names the write it came from, in the terms the writer's confirmation uses (#2499).
+  const wrote = await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).lastOwnWrite());
+  expect(wrote.write).toBeGreaterThan(0);
+  expect(await b.evaluate(() => (window as unknown as { __by: unknown[] }).__by.at(-1))).toEqual(wrote);
   expect(await heard(page), 'the writer’s own change is unmarked, so its sync runs').toContain('own');
 
   await addLook(b, 'Written where sync does not run');
