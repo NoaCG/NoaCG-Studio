@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { holding, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, realtimeImageProblem, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
 import { splitStatements } from './db-push.mjs';
-import { copyForLocalStack } from './local-stack.mjs';
+import { copyForLocalStack, startArgs } from './local-stack.mjs';
 
 test('slot 0 is the CLI default block and every slot block is disjoint', () => {
   const p = slotPorts(0);
@@ -141,6 +141,12 @@ test('a local stack applies the repository\'s migrations, with only a last state
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('db:start takes the services to leave out as the CLI does, comma lists included', () => {
+  assert.deepEqual(startArgs(['-x', 'studio,edge-runtime', '--debug']), ['-x', 'studio', '-x', 'edge-runtime', '--debug']);
+  assert.deepEqual(startArgs(['--exclude', 'studio', '-x', 'vector']), ['--exclude', 'studio', '-x', 'vector']);
+  assert.deepEqual(startArgs([]), []);
 });
 
 test('the stack runs a Realtime that does not lock the partition a broadcast writes to (#2204)', () => {

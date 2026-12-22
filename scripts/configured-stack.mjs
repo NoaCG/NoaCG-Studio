@@ -36,7 +36,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import net from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copyForLocalStack } from './local-stack.mjs';
 
 export const CLAIMS_ROOT = '/tmp/noacg-configured-stacks';
 export const BASE_PORT = 54320; // the CLI's default block: shadow 54320 ... pooler 54329, every port set in it
@@ -310,6 +309,9 @@ async function up(args) {
   const source = resolve(args.source ?? 'supabase');
   const state = allocate(owner);
   const { slot, projectId, ports: p, workdir } = state;
+  // Imported here only: it loads db-push.mjs, whose import scans the app's source, and `down` must
+  // work whatever state that source is in.
+  const { copyForLocalStack } = await import('./local-stack.mjs');
   copyForLocalStack(source, join(workdir, 'supabase'));
   writeFileSync(join(workdir, 'supabase', 'config.toml'), slotConfig(readFileSync(join(source, 'config.toml'), 'utf8'), slot));
   pinImages(join(workdir, 'supabase'));
