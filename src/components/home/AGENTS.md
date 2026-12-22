@@ -117,7 +117,8 @@ stays there, because every surface owes it.
   smear of one. Measured after the settle, so nothing is framed mid-air.
 - **home/GraphicControlPage** - `#/control/<graphicId>`: the saved graphic's operator
   panel. It drives ITS OWN PREVIEW and never says ON AIR: nothing here reaches an output (the
-  control-surfaces review; its removal is ruled, after its saved entries move to production data) -
+  control-surfaces review; its removal is ruled, and its saved entries already become rundown cues
+  when the graphic is added to a production, `addGraphicToShow`) -
   live graphic + transport + machine event buttons (GREYED by controlModel `isEventLegal`
   against a 500ms poll of the graphic's own `noacgMachineState`, exactly as the editor's
   Rehearse panel and the event strip do) + a STATE CHIP naming the current
