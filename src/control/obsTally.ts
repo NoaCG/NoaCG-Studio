@@ -12,6 +12,10 @@
 // - A take this Bridge names for a cue of this rundown is that cue, as after a reload of the page.
 // - A Take OBS never confirmed has no instance to match: it stands while its source is shown, until
 //   the source's generation moves.
+// - A Bridge started since has forgotten the take and counts from zero. The first reading from it is
+//   where the count starts again, and an action it counts after that ends the take. The Bridge counts a
+//   refused action too: this page's own starts the count again (`obsRefused`), and one refused in
+//   another browser reads as the end of the take.
 // - A reading from before the last action on a source says nothing about it, and neither does one that
 //   failed for any other reason: the last known state stands.
 //
@@ -54,15 +58,19 @@ export function hiddenObsCues(own: Pick<ServerOwnership, 'obsHidden'>, cues: rea
 }
 
 /** Whether a source OBS shows without naming a take of this rundown still shows this one. `accepted`
- *  is the source's generation as of that take. */
-function stillShows(row: ObsSlotState, live: ServerLive, accepted: AcceptedGeneration | undefined, session: string): boolean {
+ *  is the source's generation as of that take, in the reading's own session. */
+function stillShows(row: ObsSlotState, live: ServerLive, accepted: AcceptedGeneration | undefined): boolean {
   if (live.page !== undefined && live.page !== row.page) return false;
   // The same take, whose cue has left the rundown since.
   if (row.instance) return row.instance === live.instance;
-  // A Bridge started since has forgotten the take. Its generation moves for a refused action too, so
-  // it is no proof that the graphic went.
-  if (!accepted || accepted.session !== session) return true;
-  return row.generation === accepted.generation;
+  return row.generation === accepted?.generation;
+}
+
+/** An action of this page's on an OBS source that was refused or never confirmed: whatever was there
+ *  stands, and the next reading says which generation it now has. */
+export function obsRefused(parts: ServerParts, slot: ObsSlot): ServerParts {
+  const { [slotAddress(slot)]: _was, ...generations } = parts.ownership.generations;
+  return { ...parts, ownership: settle(parts.ownership, { ...parts.ownership, generations }) };
 }
 
 /** One scene's answer, folded in. `asked` is what was up when the reading went out: a source whose cue
@@ -88,9 +96,13 @@ export function applyObsScene(
     const mine = liveAt(ownership.onAir, address);
     if (mine?.[1] !== liveAt(ctx.asked, address)?.[1]) continue;
     const row = rows.get(source);
-    const accepted = generations[address];
+    let accepted: AcceptedGeneration | undefined = generations[address];
     if (row && accepted?.session === session && row.generation < accepted.generation) continue;
-    const was: ObsHidden | undefined = mine ? { itemId: mine[0], live: mine[1], ...(accepted ? { accepted } : {}) } : hidden[address];
+    const was: ObsHidden | undefined = mine ? { itemId: mine[0], live: mine[1] } : hidden[address];
+    if (row && was && session !== undefined && accepted?.session !== session) {
+      accepted = { generation: row.generation, session };
+      generations[address] = accepted;
+    }
     const drop = () => {
       if (mine) onAir = withoutItem(onAir, mine[0]);
       delete timing[address];
@@ -122,7 +134,7 @@ export function applyObsScene(
         onAir = withTaken(onAir, item.id, cue.id, slot, { instance: row.instance, takenAt: ctx.now, ...(known ? mine![1] : {}), page: row.page });
       }
       generations[address] = { generation: row.generation, session };
-    } else if (was && stillShows(row, was.live, was.accepted, session)) {
+    } else if (was && stillShows(row, was.live, accepted)) {
       // Back on screen, unless its cue has left the rundown: nothing on the page could take it off.
       const cued = mine || ctx.cues.some((c) => c.id === was.live.cueId && c.sourceId === was.itemId);
       if (cued && (!mine || was.live.page === undefined)) onAir = { ...onAir, [was.itemId]: { ...was.live, page: row.page } };

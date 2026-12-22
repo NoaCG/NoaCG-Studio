@@ -65,11 +65,10 @@ export interface ServerOwnership {
   obsHidden?: Readonly<Record<string, ObsHidden>>;
 }
 
-/** A cue as it was up when OBS stopped showing its source, and that source's generation then. */
+/** A cue as it was up when OBS stopped showing its source. */
 export interface ObsHidden {
   itemId: string;
   live: ServerLive;
-  accepted?: AcceptedGeneration;
   /** Its whole scene is gone, or OBS is closed: nothing can be sent to it. */
   gone?: true;
 }

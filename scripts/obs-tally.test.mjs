@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { applyObsScene, hiddenObsCues, obsScenes } = await import('../src/control/obsTally.ts');
+const { applyObsScene, hiddenObsCues, obsRefused, obsScenes } = await import('../src/control/obsTally.ts');
 const { applyAccepted, NO_OWNERSHIP } = await import('../src/control/serverState.ts');
 const { readObsCues, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 const { SlotMemoryBank } = await import('../cli/src/playout/slots.ts');
@@ -36,7 +36,11 @@ function rig() {
       ownership: () => parts.ownership,
       act: (verb, cueId = 'c1', { answered = true, refused = false } = {}) => {
         const generation = bridge.advance(target, slot);
-        if (refused) return bridge.settled(target, slot);
+        if (refused) {
+          bridge.settled(target, slot);
+          parts = obsRefused(parts, slot);
+          return;
+        }
         if (verb === 'take' && obs.source) obs.source.shown = true;
         const instance = answered ? bridge.acted(target, slot, { verb, slot, cueId, item: { kind: 'template', name: 'Lower third' } }, { ok: true, value: {}, raw: '' }) : undefined;
         bridge.settled(target, slot);
@@ -231,6 +235,26 @@ test('after a Bridge restart, an Out that OBS refuses leaves the cue ON AIR', ()
   page.act('out', 'c1', { refused: true });
   page.read();
   assert.equal(page.up(), 'c1');
+  page.act('out', 'c1', { refused: true });
+  page.read();
+  assert.equal(page.up(), 'c1', 'also once the new Bridge has been read');
+});
+
+test('after a Bridge restart, an Out in another browser is followed, also while hidden', () => {
+  for (const hidden of [false, true]) {
+    const { obs, page, newPage, restartBridge } = rig();
+    page.act('take');
+    page.read();
+    restartBridge();
+    page.read();
+    assert.equal(page.up(), 'c1');
+    obs.source.shown = !hidden;
+    page.read();
+    newPage().act('out', 'c1');
+    obs.source.shown = true;
+    page.read();
+    assert.equal(page.up(), null, `hidden: ${hidden}`);
+  }
 });
 
 test('after a Bridge restart a cue OBS still shows stays ON AIR, and one it hides leaves', () => {
