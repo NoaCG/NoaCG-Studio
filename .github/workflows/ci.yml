@@ -142,22 +142,6 @@ jobs:
       - name: Build (typecheck + lint + bundle)
         run: npm run build
 
-      # The NoaCG CLI is its own package (cli/, docs/AGENT_CLI.md): own lockfile, own typecheck,
-      # own build. Its offline tests run here - the flag grammar, the workspace <-> zip boundary,
-      # the credential store, the AMCP reader, the exit-code contract, and the MCP server's tool
-      # surface (which tools exist, their arguments, and that `caspar` is not among them) - while
-      # the bridge-driving smoke needs a dev server and a browser and is `npm run bench:cli` on a
-      # developer machine, skipping itself with a message when no bridge answers.
-      #
-      # Releasing the package is NOT this workflow's job: .github/workflows/release-cli.yml
-      # publishes it from a `cli-vX.Y.Z` tag on main, with npm trusted publishing (no token).
-      # The Bridge's sound reading is tested against the audio-only ffmpeg its exe ships, built
-      # for Linux from the same recipe (cli/ffmpeg/build.sh); cached on the recipe's hash.
-      - uses: ./.github/actions/audio-ffmpeg
-
-      - name: CLI package (typecheck + build + offline tests)
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
-
   # Did Vercel even accept this commit? On main only, and deliberately outside the gate below.
   #
   # Vercel validates vercel.json BEFORE it creates a deployment, so a
@@ -1170,6 +1154,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # THE CLI PACKAGE RUNS IN THIS JOB, NOT IN BUILD, because the landing waits for the longest
+      # job. Over 40 merge groups (2026-12-19 to 2026-12-22) Build took a median of 11.4 minutes,
+      # 3.6 of them the CLI steps, and this job 2.6. Nothing below reads what `npm run build`
+      # writes, and it needs no history. It comes last, so NOACG_FFMPEG_DIR reaches no factory gate.
+      #
+      # The NoaCG CLI is its own package (cli/, docs/AGENT_CLI.md): own lockfile, own typecheck,
+      # own build. Its offline tests run here - the flag grammar, the workspace <-> zip boundary,
+      # the credential store, the AMCP reader, the exit-code contract, and the MCP server's tool
+      # surface (which tools exist, their arguments, and that `caspar` is not among them) - while
+      # the bridge-driving smoke needs a dev server and a browser and is `npm run bench:cli` on a
+      # developer machine, skipping itself with a message when no bridge answers.
+      #
+      # Releasing the package is NOT this workflow's job: .github/workflows/release-cli.yml
+      # publishes it from a `cli-vX.Y.Z` tag on main, with npm trusted publishing (no token).
+      # The Bridge's sound reading is tested against the audio-only ffmpeg its exe ships, built
+      # for Linux from the same recipe (cli/ffmpeg/build.sh); cached on the recipe's hash.
+      - uses: ./.github/actions/audio-ffmpeg
+
+      - name: CLI package (typecheck + build + offline tests)
+        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
+
   # ONE SECOND RUN FOR A FAILED BUILD OR FACTORY JOB, on a push to main. A failed spec has had one
   # since phase 1c (`e2e-retry`); a failed Build was treated as deterministic and reverted on a
   # single run, until run 34537651787 on e06cd2d4 (2026-09-10) failed one unit test out of 1592 and
@@ -1206,13 +1211,6 @@ jobs:
         if: ${{ needs.build.result == 'failure' }}
         run: npm run build
 
-      - uses: ./.github/actions/audio-ffmpeg
-        if: ${{ needs.build.result == 'failure' }}
-
-      - name: CLI package (typecheck + build + offline tests), again
-        if: ${{ needs.build.result == 'failure' }}
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
-
       - uses: ./.github/actions/playwright-chromium
         if: ${{ needs.factory.result == 'failure' }}
 
@@ -1240,6 +1238,13 @@ jobs:
             exit 1
           fi
           node scripts/factory.mjs --json factory-report.json
+
+      - uses: ./.github/actions/audio-ffmpeg
+        if: ${{ needs.factory.result == 'failure' }}
+
+      - name: CLI package (typecheck + build + offline tests), again
+        if: ${{ needs.factory.result == 'failure' }}
+        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
 
   # CONVENIENCE, NOT A GATE. This job runs no test and asserts nothing about the code: it
   # stitches the shards' blob reports into one browsable HTML report. It is deliberately absent
@@ -1728,7 +1733,7 @@ jobs:
           }
           require "Build (typecheck + lint + bundle)" "$BUILD_RESULT"
           require "E2E plan" "$PLAN_RESULT"
-          require "Factory gates" "$FACTORY_RESULT"
+          require "Factory gates and CLI package" "$FACTORY_RESULT"
           optional "E2E shards" "$E2E_RESULT"
           optional "Catalog calibration gate" "$CATALOG_RESULT"
           optional "Guided mod" "$GUIDED_MOD_RESULT"
