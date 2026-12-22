@@ -1,4 +1,4 @@
--- live-path change: control_output_seen also notes that a page from before 0140 is running, signature and grants unchanged; new names: control_client_seen(text, text, jsonb), control_client_note, control_running_clients, control_clients_prune
+-- live-path change: control_output_seen also notes that a page of unknown build is running, signature and grants unchanged; new names: control_client_seen(text, text, jsonb), control_client_note, control_running_clients, control_clients_prune
 --
 -- WHICH BUILDS ARE STILL RUNNING (#756; docs/work-specs/live-safe-migrations/spec.md L5, AC-6).
 --
@@ -12,7 +12,7 @@
 --   control_client_seen(p_slug, p_client, p_info) -> jsonb
 --                       an operator page's report, by the control slug it already holds. p_info is
 --                       an object, every key optional: role, build, protocol, and bridges (the
---                       versions of the Bridges it reached; a row each, at most 4). A value of the
+--                       versions of the Bridges it reached; a row each, past 4 as unknown). A value of the
 --                       wrong shape is stored as unknown, never refused. An unknown slug answers
 --                       null and writes nothing; anything else answers {"ok": true}.
 --   control_running_clients(p_within interval)
@@ -22,7 +22,9 @@
 --
 -- WHAT CHANGES. control_output_seen stamps output_seen_at exactly as before and then notes one row
 -- per production, role output, client 'legacy', build 'unknown'. The stamp comes first and the note
--- is in a block of its own: a note that fails is dropped and the stamp stays.
+-- is in a block of its own: a note that fails is dropped and the stamp stays. A page from 0140 on
+-- calls it too, while its own check-in fails; it then reads as unknown, which can only hold a
+-- cleanup, never let one through.
 --
 -- NOTHING IS LOST QUIETLY. A production takes at most 100 new rows a day, so a held slug cannot fill
 -- the table; past that, a report is kept on one row with client 'over-cap' and build 'unknown'. A
@@ -36,9 +38,11 @@ set lock_timeout = '100ms';
 set statement_timeout = '10s';
 
 -- ── 1. One client noted ──────────────────────────────────────────────────────────────────────
--- Internal: the two functions below call it as their owner, and no client role may.
+-- Internal: the two functions below call it as their owner, and no client role may. It gives up on
+-- a lock early, as a lock timeout: a statement timeout is not caught by `when others` and would take
+-- the heartbeat in section 3 down with it.
 create or replace function public.control_client_note(p_show uuid, p_role text, p_client text, p_build text, p_protocol smallint)
-returns void language plpgsql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' set lock_timeout = '250ms' as $$
 declare
   v_client text := p_client;
   v_build  text := p_build;
@@ -70,16 +74,19 @@ declare
   v_role     text := case when v_info->>'role' in ('production', 'multiview') then v_info->>'role' else 'page' end;
   v_build    text := case when coalesce(v_info->>'build', '') ~ '^[0-9A-Za-z._-]{1,40}$' then v_info->>'build' else 'unknown' end;
   v_protocol smallint := case when coalesce(v_info->>'protocol', '') ~ '^[0-9]{1,4}$' then (v_info->>'protocol')::smallint end;
-  v_bridges  jsonb := case when jsonb_typeof(v_info->'bridges') = 'array' then v_info->'bridges' else '[]'::jsonb end;
+  -- Read no further than any page could fill: a page reaches a handful of Bridges.
+  v_bridges  jsonb := case when jsonb_typeof(v_info->'bridges') = 'array' then jsonb_path_query_array(v_info->'bridges', '$[0 to 31]') else '[]'::jsonb end;
   v_version  text;
 begin
   select s.id into v_show from public.control_shows s where s.slug = p_slug;
   if v_show is null then return null; end if;
   perform public.control_client_note(v_show, v_role, v_client, v_build, v_protocol);
   for v_version in
-    select distinct case when coalesce(b.v, '') ~ '^[0-9A-Za-z.+_-]{1,32}$' then b.v else 'unknown' end
-      from jsonb_array_elements_text(v_bridges) with ordinality b(v, n)
-     where b.n <= 4
+    -- At most 4 versions; the ones past them share one row, as unknown.
+    select distinct case when d.n <= 4 then d.version else 'unknown' end
+      from (select c.version, row_number() over (order by c.version) as n
+              from (select distinct case when coalesce(b.v, '') ~ '^[0-9A-Za-z.+_-]{1,32}$' then b.v else 'unknown' end as version
+                      from jsonb_array_elements_text(v_bridges) b(v)) c) d
   loop
     perform public.control_client_note(v_show, 'bridge', v_client, v_version, null);
   end loop;
@@ -120,10 +127,21 @@ language sql security definer set search_path = '' stable as $$
    where o.last_seen_at > now() - p_within
    group by o.show_id, o.session_id, coalesce(o.client_build, 'unknown')
   union all
-  -- A module from 0128 on reports its version every 15 s. A key used well after its last report
-  -- is held by an older module, whatever version it once reported.
+  -- 0140 writes no row past 100 new connections in a day, so a production that reached it may have
+  -- had an output nobody recorded.
+  select d.show_id, 'output', 'over-cap', 'unknown', null::smallint, min(d.started_at), max(d.last_seen_at)
+    from (select o.show_id, o.started_at, o.last_seen_at,
+                 count(*) over (partition by o.show_id order by o.started_at
+                                range between interval '1 day' preceding and current row) as n
+            from public.control_output_sessions o
+           where o.last_seen_at > now() - p_within) d
+   where d.n >= 100
+   group by d.show_id
+  union all
+  -- A module from 0128 on reports its version every 15 s. A key used since its last report, with
+  -- the next one overdue, is held by an older module, whatever version it once reported.
   select k.show_id, 'panel', k.id::text,
-         case when k.last_used_at > coalesce(k.last_seen_at, '-infinity') + interval '1 minute' then 'unknown'
+         case when k.last_used_at > k.last_seen_at and k.last_seen_at < now() - interval '1 minute' then 'unknown'
               else coalesce(k.module_version, 'unknown') end,
          null::smallint, k.created_at, greatest(k.last_seen_at, k.last_used_at)
     from public.panel_keys k
@@ -192,8 +210,10 @@ begin
     -- One page on two builds (the second report is a duplicated tab's), with two Bridges heard.
     perform public.control_client_seen(v_slug, 'aaaaaaaa1111', '{"role":"production","build":"abc1234","protocol":1,"bridges":["0.14.0","0.15.0","0.15.0"]}');
     perform public.control_client_seen(v_slug, 'aaaaaaaa1111', '{"role":"production","build":"def5678","protocol":2}');
+    -- Repeats take no slot, and versions past the fourth are kept as unknown.
+    perform public.control_client_seen(v_slug, 'cccccccc3333', '{"role":"multiview","build":"abc1234","bridges":["1","1","1","1","1","2","3","4","5"]}');
     -- Nonsense is kept as unknown, never refused.
-    if public.control_client_seen(v_slug, '<b>', '{"role":7,"build":{"x":1},"protocol":"x","bridges":[null,"<b>"]}') is distinct from '{"ok": true}'::jsonb
+    if public.control_client_seen(v_slug, '<b>', '{"role":7,"build":{"x":1},"protocol":"x"}') is distinct from '{"ok": true}'::jsonb
        or public.control_client_seen(v_slug, null, null) is distinct from '{"ok": true}'::jsonb then
       raise exception '0170 self-check failed: a malformed report was refused';
     end if;
@@ -206,12 +226,12 @@ begin
     perform public.control_output_checkin(v_slug || '-out', gen_random_uuid(), '{"program":"obs","build":"0dd0dd0"}');
     insert into public.panel_keys (show_id, label, key_hash, last_used_at, last_seen_at, module_version) values
       (v_show, 'new', extensions.digest(v_slug || 'a', 'sha256'), now(), now(), '0.4.1'),
-      (v_show, 'back on an old module', extensions.digest(v_slug || 'b', 'sha256'), now(), now() - interval '1 hour', '0.4.1'),
+      (v_show, 'back on an old module', extensions.digest(v_slug || 'b', 'sha256'), now() - interval '1 hour' + interval '20 seconds', now() - interval '1 hour', '0.4.1'),
       (v_show, 'never used', extensions.digest(v_slug || 'c', 'sha256'), null, null, null);
     select string_agg(concat_ws(' ', r.role, r.build, r.protocol), ', ' order by r.role, r.build, r.client_id) into v_got
       from public.control_running_clients(interval '14 days') r where r.show_id = v_show;
-    if v_got is distinct from 'bridge 0.14.0, bridge 0.15.0, bridge unknown, output 0dd0dd0, output unknown, '
-                              'page unknown, panel 0.4.1, panel unknown, production abc1234 1, production def5678 2' then
+    if v_got is distinct from 'bridge 0.14.0, bridge 0.15.0, bridge 1, bridge 2, bridge 3, bridge 4, bridge unknown, '
+                              'multiview abc1234, output 0dd0dd0, output unknown, page unknown, panel 0.4.1, panel unknown, production abc1234 1, production def5678 2' then
       raise exception '0170 self-check failed: running reads %', v_got;
     end if;
 
@@ -222,6 +242,14 @@ begin
     if not exists (select 1 from public.control_clients c where c.show_id = v_show and c.role = 'multiview'
                       and c.client_id = 'over-cap' and c.build = 'unknown') then
       raise exception '0170 self-check failed: a report past the cap left no trace';
+    end if;
+
+    -- So is an output past 0140's own cap.
+    insert into public.control_output_sessions (session_id, show_id, client_build)
+    select gen_random_uuid(), v_show, 'abc1234' from generate_series(1, 99);
+    if not exists (select 1 from public.control_running_clients(interval '14 days') r
+                    where r.show_id = v_show and r.role = 'output' and r.client_id = 'over-cap' and r.build = 'unknown') then
+      raise exception '0170 self-check failed: an output past the cap left no trace';
     end if;
 
     -- The prune takes a row last seen 31 days ago and no other.

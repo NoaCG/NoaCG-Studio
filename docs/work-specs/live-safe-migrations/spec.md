@@ -273,6 +273,8 @@ show." So:
     names what the page calls.
   - `panel_hello` and `panel_press` are unchanged. Since 0128 a Companion module reports its version
     itself (`panel_seen`), and `last_used_at` already marks an older one, which reads as unknown.
+    Blind, and named: two modules sharing one key (a copied configuration) read as the one that
+    reports.
   - `legacy_seen_at` is a row (role `output`, client `legacy`, build `unknown`), not a column, so
     `control_shows` is not altered.
   - The build is part of a row's key: a duplicated tab has the same id, and a newer build must not
