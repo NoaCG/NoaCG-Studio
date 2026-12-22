@@ -27,6 +27,7 @@ var svgFitShift = {};                           // id -> how far that panel's MI
 var svgFitExtraH = {};                          // id -> HEIGHT a growing panel may still give it
 var svgFitOver = {};                            // id -> true when even the floor could not fit
 var svgFitPanelOf = {};                         // id -> the box its room was measured in, at rest
+var svgFitUnder = {};                           // id -> true when something is drawn under its run
 var svgFitOwed = {};                            // id -> this line still needs measuring (below)
 // A TEXT BOX THE AUTHOR DREW is an unpainted rect (assets/svgAreas.ts): a line set in it is
 // measured there, and every search for what is DRAWN round a line skips it - nobody can see it.
@@ -1145,6 +1146,7 @@ function svgFitCeiling(el, panel, pad, spans, nodes) {
   var mine = (spans && spans[el.id]) || box;
   var others = art.querySelectorAll('text, tspan, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
   var top = panel.bottom - (pad || 0);
+  svgFitUnder[el.id] = false;
   for (var i = 0; i < others.length; i++) {
     var o = others[i];
     if (o === el || o.contains(el) || el.contains(o)) continue;
@@ -1158,6 +1160,7 @@ function svgFitCeiling(el, panel, pad, spans, nodes) {
     if (run.right < mine.left + 1 || run.left > mine.right - 1) continue;   // no horizontal overlap
     // The gap the designer drew between the two is kept WHOLE, so the bound is this line's own
     // drawn bottom rather than the neighbour's top.
+    svgFitUnder[el.id] = true;
     if (box.bottom < top) top = box.bottom;
   }
   return top;
@@ -1242,6 +1245,7 @@ function svgTurnedRoomHeight(el, panel, nodes, span) {
   var own = el.getBBox ? el.getBBox() : null;
   if (!panel || !own) return null;
   var first = null;
+  svgFitUnder[el.id] = false;
   for (var i = 0; i < nodes.length; i++) {
     var r = svgTurnedLocal(nodes[i], el);
     if (!r || r.left < panel.left - 1 || r.left >= panel.right || r.top < panel.top - 1 || r.top >= panel.bottom) continue;
@@ -1261,6 +1265,7 @@ function svgTurnedRoomHeight(el, panel, nodes, span) {
     // Under the run its block may fill (#3652), else under the line as drawn.
     if (b.right < (span ? span.left : own.x) + 1 || b.left > (span ? span.right : own.x + own.width) - 1) continue;
     if (b.top < bottom - 1) continue;
+    svgFitUnder[el.id] = true;
     if (bottom < floor) floor = bottom;
   }
   return Math.max(own.height, floor - own.y);
@@ -2341,9 +2346,11 @@ function svgRecentre(el, room) {
  *  and ends below its floor by the same amount: a 110-unit title set on two smaller lines came
  *  down 22 units into the subtitle under it. The ladder checks the block's height, so the block
  *  fits; it only has to be lifted by what it stands past the floor, and never above the room's
- *  top. Where the panel grows for the block, the floor is where the block ends once it has. */
+ *  top. Where the panel grows for the block, the floor is where the block ends once it has. A
+ *  block with nothing drawn under it keeps its baseline: there is no gap there to give back. */
 function svgKeepFloor(el, room) {
-  if (!el.getBBox || svgRise(room, 2)) return;            // a block that rises keeps its own middle or bottom
+  // A block that rises (svgRise) keeps its own middle or bottom.
+  if (!svgFitUnder[el.id] || !el.getBBox || svgRise(room, 2)) return;
   var marked = el.querySelectorAll('tspan[data-noacg-line]');
   if (marked.length < 2) return;
   var bb = el.getBBox();

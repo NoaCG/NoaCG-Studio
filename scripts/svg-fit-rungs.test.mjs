@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, scripts/ladder-values.mjs
+// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, docs/svg-samples/alert.svg, docs/tutorials/template-library/SVG/**, docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg, scripts/ladder-values.mjs
 //
 // THE FIT LADDER'S RUNGS AND THE STEP'S MIRROR OF THEM, ON EVERY CORPUS FILE, WITHOUT THE WIZARD.
 //
@@ -36,7 +36,8 @@
 //   overlap       no two bound lines paint over each other unless one of them is reported (#3652):
 //                 a block wraps only into room already drawn, so a long value never covers another
 //                 line on air with no warning. Two lines the designer drew overlapping are left out.
-//                 Asked on the corpus and on the jev-svg development designs
+//                 Asked on the corpus, on the jev-svg development designs and on the sample designs
+//                 whose long text once covered another line (#3812), which are asked `room` too
 //
 // Every rule must hold on at least MIN_FILES corpus files, so a corpus or a rule that stops
 // reaching the case it is about fails here rather than passing on nothing. Where the runtime
@@ -118,6 +119,19 @@ const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
 const JEV_RUNG_FINDINGS = {};
 /** The rungs asked of the jev designs. */
 const JEV_RULES = ['overlap'];
+
+/** Sample designs whose long text covered another line with neither reported (#3812): a word on a
+ *  chip inside a wider card, a title shrunk onto two lines over its subtitle, a tilted scoreboard. */
+const SAMPLES = [
+  'docs/svg-samples/alert.svg',
+  'docs/tutorials/template-library/SVG/match-event.svg',
+  'docs/tutorials/template-library/SVG/switch.svg',
+  'docs/tutorials/template-library/SVG/choice.svg',
+  'docs/tutorials/template-library/SVG/alert.svg',
+  'docs/tutorials/template-library/SVG/qr-card.svg',
+  'docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg',
+].map((path) => ({ name: path, markup: readFileSync(root(path), 'utf8') }));
+const SAMPLE_RULES = ['room', 'overlap'];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
 // The token values are read from the files that declare them, and the page checks that every
@@ -588,6 +602,8 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       if (d > 1) say('overlap', `${key}: ${a.id} and ${b.id} paint over each other (${r2(d)} px deep), neither reported`);
     }
   };
+  /** Where every line is painted at each length, as [top, bottom]. */
+  const paintedAt = {};
   const values = Object.entries(ladder);
   for (const [key, value] of values) {
     // Does the value fit the room at the drawn size, as one line? And would it cross a neighbour?
@@ -655,6 +671,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
 
     sideways(key, drawnNodes, reaching);
     overlaps(key);
+    paintedAt[key] = Object.fromEntries(laidOut.map((el) => [el.id, [rect(el).top, rect(el).bottom]]));
 
     // SNAP: a centred line stays on its box's middle, sideways and down.
     for (const el of drawnNodes) {
@@ -758,6 +775,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   frame.remove();
 
   return {
+    paintedAt, restAt: Object.fromEntries(laidOut.map((el) => [el.id, [restRects[el.id].top, restRects[el.id].bottom]])),
     shipped, sameShapes, unfitted, penned: Object.keys(pens), grew, atCap, notCompared,
     lines: lineOf.map((l) => l.id), stepSide, runtimeSide, rules: rulesOut, exercised,
   };
@@ -820,6 +838,7 @@ const SCALED = async ({ prefix }) => {
 let scaled = null;
 const declaredRaws = {};
 const jevRaws = {};
+const sampleRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -839,6 +858,10 @@ const raws = await withBundledPage(SPECS, async (page) => {
   }
   for (const file of jev) {
     jevRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of SAMPLES) {
+    sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
@@ -977,6 +1000,23 @@ for (const rule of JEV_RULES) {
     assert.ok(reached.length >= MIN_FILES, `the "${rule}" rung reaches only ${reached.length} jev designs`);
   });
 }
+
+for (const rule of SAMPLE_RULES) {
+  test(`rung "${rule}" holds on every sample design`, () => {
+    for (const { name } of SAMPLES) {
+      assert.ok(sampleRaws[name].exercised?.[rule], `${name} does not reach the "${rule}" rung`);
+      assert.deepEqual(sampleRaws[name].rules[rule], [], name);
+    }
+  });
+}
+
+test("a tile's long word does not push the lines beside it apart", () => {
+  const raw = sampleRaws['docs/tutorials/template-library/SVG/match-event.svg'];
+  const { f0, f1, f2 } = raw.paintedAt.over2;
+  assert.ok(f0[1] - f0[0] > 180, 'the word on the tile no longer makes the card grow, so this proves nothing');
+  const drawn = raw.restAt.f2[0] - raw.restAt.f1[1];
+  assert.ok(Math.abs(f2[0] - f1[1] - drawn) <= 2, `the player and the detail stand ${f2[0] - f1[1]} px apart, drawn ${drawn}`);
+});
 
 test('the mirror gate covers every bound line', () => {
   assert.ok(mirrorLines > 0, 'no bound line was mirrored');
