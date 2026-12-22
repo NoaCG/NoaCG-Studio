@@ -21,7 +21,7 @@ import { copyWithLedgerRoom } from './local-stack.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const IN_USE_SQL = 'select exists (select 1 from auth.users) as in_use';
+const IN_USE_SQL = 'select exists (select 1 from auth.users) as in_use';
 
 /** Push to `ref`, or say why not. `ask` and `run` stand in for the Management API and the CLI in tests. */
 export async function pushNewProject(argv, token, { ask = query, run = runSupabase, say = console.error } = {}) {
