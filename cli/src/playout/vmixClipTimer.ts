@@ -46,6 +46,14 @@ export function lengthProblem(name: string, playback: MediaPlayback | undefined,
   }
 }
 
+/** The length, in milliseconds, from which every longer file plays these settings: `lengthProblem`
+ *  has nothing to say from here on. 0 for settings that any file plays. */
+export function lengthNeeded(playback: MediaPlayback | undefined): number {
+  const inMs = Math.round((playback?.trim?.in ?? 0) * 1000);
+  const fadeMs = Math.ceil(Math.max(playback?.fadeIn ?? 0, playback?.fadeOut ?? 0) * 1000);
+  return inMs || fadeMs ? inMs + Math.max(1, fadeMs) : 0;
+}
+
 /** vMix's input volume is a fader position 0-100 whose amplitude is (fader/100)^4 (vMix staff on the
  *  vMix forum, "API SetVolume scale"); `SetVolume` and `SetGain` take whole numbers. A gain at or
  *  below 1 is the nearest fader position at 0 dB gain (within 0.5 dB down to about -35 dB, within

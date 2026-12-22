@@ -134,6 +134,8 @@ const SAMPLES = [
 /** A card grown by the author's choice under a small box drawn on other rows, at its right edge. */
 const PLAYER_CARD = 'docs/tutorials/template-library/SVG/player-card.svg';
 SAMPLES.push({ name: PLAYER_CARD, markup: readFileSync(root(PLAYER_CARD), 'utf8'), grow: 'Stats card' });
+/** A strip whose label reads up the screen, told to widen. */
+const STRIP = 'a strip label reading up the screen';
 /** The same faults in the shapes no sample is drawn in, one drawing each. */
 const board = (name, body) => ({ name, markup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="Inter">${body}</svg>` });
 SAMPLES.push(
@@ -142,6 +144,7 @@ SAMPLES.push(
   board('two lines on one inner plate beside a tile', '<rect x="120" y="760" width="1300" height="200" fill="#123"/><rect x="120" y="760" width="200" height="200" fill="#c22"/><rect x="330" y="760" width="1000" height="200" fill="#345"/><text x="360" y="850" font-size="60" fill="#fff">Anna Virtanen</text><text x="360" y="920" font-size="34" fill="#ccc">Mayor</text>'),
   board('a tilted bar that widens over a strip below it', '<g transform="rotate(-4 700 500)"><rect x="200" y="400" width="600" height="110" fill="#123"/><text x="230" y="470" font-size="48" fill="#fff">Name</text><rect x="900" y="530" width="400" height="60" fill="#c22"/><text x="920" y="572" font-size="34" fill="#fff">Tag</text></g>'),
   board('a tilted label over a line filling towards it', '<g transform="rotate(-5 700 500)"><rect x="300" y="400" width="900" height="240" fill="#123"/><text x="330" y="470" font-size="44" fill="#fff">Name</text><text x="1170" y="590" font-size="44" text-anchor="end" fill="#fff">Role</text></g>'),
+  { ...board(STRIP, '<rect id="Strip" x="0" y="0" width="120" height="1080" fill="#123"/><text transform="matrix(0 -1 1 0 74 880)" font-size="30" fill="#fff">RESULTS LIVE</text><text x="400" y="500" font-size="48" fill="#123">Round one</text>'), grow: 'Strip' },
 );
 const SAMPLE_RULES = ['room', 'overlap'];
 
@@ -1044,6 +1047,11 @@ test('a box drawn above a card stays where it is when the card widens', () => {
   const { short, over2 } = sampleRaws[PLAYER_CARD].boxAt;
   assert.ok(over2.f3[1] - short.f3[1] > 50, 'the card no longer widens, so this proves nothing');
   assert.deepEqual(over2.f2, short.f2);
+});
+
+test('a strip does not widen for a label that runs along its height', () => {
+  const { short, over1, unbroken } = sampleRaws[STRIP].boxAt;
+  assert.deepEqual([over1.f0, unbroken.f0], [short.f0, short.f0]);
 });
 
 test('the mirror gate covers every bound line', () => {
