@@ -1,151 +1,254 @@
-# Store each graphic and production as its own record
+# Editing cost depends on what changed, not on how much is stored
 
 ## Problem and authority
 
-The owner's ask of 2026-09-30 ([issue #796](https://github.com/NoaCG/NoaCG-Studio/issues/796)): "I hope we have a
-long-term solution for this ... a spec for per-document storage later, after the bridge
-connection." This is that spec. It changes no code.
+The owner's ask of 2026-09-30 ([issue #796](https://github.com/NoaCG/NoaCG-Studio/issues/796)) was a
+long-term solution for storing the library. On 2026-12-22 the owner agreed to the direction, asked to
+see the plan before it is built, and forwarded an outside review of the first version. This is the
+revised plan. It changes no code, and nothing here is built before the owner has read it.
 
-The browser keeps each kind of library document as ONE JSON string under one key
-(`src/model/durableStore.ts`: the IndexedDB object store `kv`, one value per key in `DURABLE_KEYS`).
-So every save of one graphic stringifies and writes the whole graphics list, every read of the
-library parses all of it, and a first sync holds the whole library in memory while it applies it.
-On the owner's library (138 graphics, 16.3 MB; 13 productions, 9.4 MB) that is:
+**Goal.** Editing and operating stay smooth for every production, whatever the size of the library, the
+production or its images. The cost of an edit depends on what changed.
 
-- one graphic edit: about 16 MB stringified and written to IndexedDB;
-- the first sign-in on a new browser before #574: 2.3 GB written and about 5.25 GB parsed in 51 s,
-  peak renderer 2.5 to 3.1 GB, and a crashed tab; after #574 and 39ea4bb76: 4 writes, 25.7 MB, peak
-  renderer 555 MB (measurements from the 2026-09-30 investigation, method below);
-- two tabs editing DIFFERENT graphics can still put an old array back over each other's write in a
-  short window, because a tab adopts another tab's write as a whole list (durableStore.ts, the
-  cross-tab comment: removing that window "means writing through the DATABASE rather than the
-  mirror ... a much larger change, and a separate one").
+Today each kind of document is ONE JSON string under one key (`src/model/durableStore.ts`), so every
+edit parses, stringifies and stores all of that kind. [Baseline](evidence/baseline.md), 2026-12-22:
 
-#574 removed the crash but not the grain: a library several times larger needs gigabytes again, and
-every edit already pays for the whole library. docs/ERA5_PLAN.md already set the rule this breaks:
-"Persistence grain: per-record ... never whole-key blobs".
+| Today, on a 4-CPU cloud machine | Main thread, one cue edit (p50) | Save confirmed (p50) |
+|---|---|---|
+| Small library | 4 ms | 6 ms |
+| The owner's shape (138 graphics, 13 productions, 27.6M characters) | 66 ms, 107 ms with the page's re-reads | 116 ms |
+| One production of 10M characters | 58 ms, 91 ms for a typed save | 123 ms, 220 ms typed |
+| Five times the owner's shape | cannot be saved | - |
 
-## Behaviour
+Three findings changed the plan:
 
-- **Storage grain.** Each graphic, production (personal shows), look, saved video and retired packet
-  is its own IndexedDB value under its own key; the two working slots (`spx-gfx-project`,
-  `spx-gfx-video-project`) are single records already and stay as they are.
-- **The synchronous mirror stays.** Reads stay synchronous and no model signature changes: the
-  mirror holds records per kind and id, and a list read assembles them. A record's parsed form is
-  kept while its string is unchanged, so an unchanged library is not re-parsed on every read.
-- **Writes carry only what changed.** A model save still hands the whole list to the store at first,
-  so the roughly 75 whole-list writes in shows.ts, library.ts, packets.ts and videoProject.ts keep
-  working; the store compares each record's string with the mirror's and writes only the records
-  that differ, plus deletes for ids that left the list. Call sites move to per-record writes later,
-  only where profiling says the diff costs anything.
-- **Accept, then confirm, per record.** A write is still accepted at once and confirmed a moment
-  later (`commitDurableWrites`); a refused write rolls back exactly the records it carried, never
-  the whole list, and an earlier refusal still never blocks a later save.
-- **Cross-tab per record.** The write announcement names the kind and the ids; another tab re-reads
-  those records only. Two tabs editing different documents never overwrite each other; the same
-  document edited in two tabs stays last write wins, as today.
-- **Sync per record.** `LocalStorageProvider.list` reads records without a whole-list parse where it
-  only needs `updatedAt` and `deleted`; a first sync applies each fetched batch (20 records) as it
-  arrives, in one transaction per batch, instead of holding every fetched record until the end. The
-  bookmark still moves only at the end of a completed pass, so a pass that dies midway re-derives
-  what is left from the unchanged timestamps.
-- **Accounts unchanged.** Every account keeps its own records under its own names
-  (`model/accountScope.ts`); adopt, merge-through-cloud, switch and sign-out behave exactly as today.
+1. **There is a hard ceiling.** Chromium refuses a stored value over 133,169,152 bytes, and text with one
+   character outside Latin-1 (a dash, a curly quote) takes two bytes a character. The graphics list
+   therefore stops saving at about 66M characters, under four times the owner's 17.6M. Every later save
+   of any graphic is then refused. This is a data-safety reason, not only a speed one.
+2. **One record per production would not fix #3192.** Its measurement fixture is a single large
+   production and nothing else. There, 235 of the 250 ms an edit takes are the parse, the stringify and the
+   put of that one production. The first version of this spec would have left that as it is.
+3. **The images do not need a store of their own for this.** A cue edit changes no design, so storing
+   each production-owned design as its own part already keeps every image out of the edit.
 
-Preserved: the localStorage fallback (no IndexedDB, open failed, hydration timeout) keeps whole-list
-keys: its quota is about 5 MB, so per-record there buys nothing, and its code path stays as tested.
-The cloud schema, the sync reconcile rules and every model function's signature stay as they are.
+## Design
 
-Non-goals: per-record storage for team productions (held outside the mirror), the working slots,
-small preferences in localStorage, and changing what syncs.
+### In memory: records held parsed, copied without their text
 
-## Derived decisions (the owner can overrule any of these)
+The store holds each record parsed. A read hands out a copy of the objects that shares the text: a
+JavaScript string never changes, so an image or a stylesheet is one string however many copies
+name it. Every caller still owns what it reads, as today, so nothing it does can reach the store and no
+freezing is needed. Reads stay synchronous and no model function changes its signature.
 
-1. **Same database, same object store, prefixed keys.** Records live in the existing `kv` store as
-   `<list key>@<account>/<id>` (signed out: `<list key>/<id>`), not in a new object store, so
-   `DB_VERSION` stays 1. A version bump would make any older build that opens the database fail with
-   VersionError and fall back to an empty localStorage library. Prefixed keys are read with one key
-   range per kind (`IDBKeyRange.bound(prefix, prefix + '￿')`).
-2. **Migration on read, list key kept for one release.** At hydration, a list key found without its
-   per-record marker is split into records in ONE transaction that also writes the marker. The list
-   key itself is left in place, read-only and no longer written, for one release, so a rolled-back
-   deployment shows the library as it was at migration rather than an empty one. The release after
-   deletes the list keys. The storage cost is one extra copy of the library for that release, which
-   is well inside a desktop quota (gigabytes). A rolled-back build WRITES that list key, so the
-   marker records a digest of the list string it split; at the next start of a newer build, a list
-   key whose digest no longer matches was written by an older build, and its records are merged in
-   again by `updatedAt`, newer wins, exactly as a first migration would. Without this, a roll
-   forward would hide every edit made while rolled back.
-3. **A diffing store first, call sites later.** Diffing whole lists inside the store gets the write
-   volume down without touching those call sites; the stringify of each record remains, which the
-   measurements decide whether to remove.
-4. **Measurement method moves into the repo.** The 2026-09-30 seed and measure scripts (another
-   session's scratchpad: `seed-lib.mjs`, `measure.mjs`; fresh Chromium profile, production build,
-   preview branch, samples renderer memory, IndexedDB puts and bytes, `spx-data-changed`, large
-   JSON parse and stringify) become `scripts/library-memory-bench.mjs`, run against a temporary
-   Supabase preview branch and never production. Its profile path must stay short: a deep path
-   exceeded MAX_PATH and the app silently ran on localStorage.
+A write compares the record it is given with the one held. Shared text compares at once, so the
+comparison costs the number of objects, not the number of characters.
 
-## Phases
+### On disk: a record, and its designs as parts
 
-1. The store: prefixed records, the per-kind mirror, the diffing write, per-record rollback,
-   migration on read with the marker. No model or sync change. Lands with AC-1 to AC-5.
-2. Cross-tab per record (AC-6).
-3. Sync reads and applies per record, a batch at a time (AC-7).
-4. Measure before and after on the owner's shape (AC-8), then decide whether any call site moves to
-   per-record writes.
+- A graphic, look, saved video or retired packet is one value. A production is its **body** (everything
+  but the designs, with their ids in order) and one value per production-owned graphic.
+- A write stores the body if it changed and each part that changed, and deletes the parts that left,
+  in ONE transaction. A body that names a part which is missing is reported and never written over.
+- Keys live in the existing `kv` store as `<list key>@<account>/<id>` and `.../<graphic id>` (signed out:
+  without the account). `DB_VERSION` stays 1, because an older build meeting a newer version falls back to
+  an empty library.
+- Each body carries a stored revision, bumped by every write. Guarded writes, recovery and other tabs
+  compare it instead of comparing the whole text.
+- A part belongs to its production alone. The library's copy of a design is a separate record, so a library
+  edit cannot reach a production or anything on air, exactly as today.
 
-### AC-1: Saving one graphic writes one graphic
+### On the page: re-read what changed
 
-On a library of the owner's shape, renaming one graphic writes about that graphic's size to
-IndexedDB (one put), not the library's; measured by the bench's put and byte counters.
+`spx-data-changed` names the kind and ids it is about. The production page re-reads its own production, and
+the graphics library is read for the picker when the picker opens; today every cue edit parses all of it
+(`ProductionPage` `pickerLibrary`). An event without ids means "anything", so a missed caller is slow, never
+wrong. The open production is always complete in memory, so a Take never waits for loading.
 
-### AC-2: An existing library opens complete after the migration
+### The prototype
 
-A browser holding the list keys of today opens with every graphic, production, look and saved video
-of the library in use, for signed-out and for per-account libraries; the records and the marker are
-written in one transaction; if that transaction fails, the app runs on the list keys as today and
-tries again at the next start.
+The benchmark times this design on the same data, without the app's write rules (`patchShowChecked`):
 
-### AC-3: A rolled-back build still shows the library
+| One edit, main thread p50 / p95 | Today | Proposed |
+|---|---|---|
+| Cue edit, the owner's shape | 66 / 80 ms | 0.2 / 0.3 ms |
+| The same, still copying and comparing every list | 66 / 80 ms | 1.4 / 1.9 ms |
+| Cue edit, one production of 10M characters | 58 / 65 ms | 0.3 / 0.5 ms |
+| Cue edit, one production of 100M characters | cannot be saved | 2.0 / 2.4 ms |
+| Graphic rename, the owner's shape | 122 / 137 ms | 0.6 / 0.8 ms |
+| Cue edit, ten times the owner's shape | cannot be saved | 0.3 / 0.5 ms |
 
-After the migration, a build from before it opens the same profile and shows the library as it was
-at migration, not an empty one; a graphic edited there is still edited when a newer build opens the
-profile again.
+The real write also runs the freeze checks and the undo history, so these are a floor, not a promise. The undo
+history (`rundownSlice`, `structuredClone`) copies text today and moves to the same text-sharing copy.
 
-### AC-4: A refused write rolls back only what it carried
+## Moving to the new format, and back
 
-With IndexedDB refusing puts (`e2e/_storage.ts` `armStorageFailure`), a failed save of one graphic
-leaves every other graphic untouched in the mirror and on disk, the storage alert names what failed,
-and the next save is still attempted (e2e/storage-full.spec.ts extended).
+**Two releases, so going back loses nothing.** The first release reads and writes both formats and converts
+nobody. The second turns the conversion on. Undoing the second returns to a build that still reads the
+converted library, with every later edit in it. That build can also write a library back to lists.
 
-### AC-5: Accounts keep their own records
+**Converting one browser:**
 
-Adopting the signed-out workspace, switching accounts and signing out show exactly the libraries
-they show today (e2e/account-library.spec.ts and e2e/configured/shared-lab-computer.spec.ts
-unchanged and green).
+1. Never during boot, and never on a page with anything on air. The app opens on the lists as today. One tab,
+   holding a Web Lock, copies records in small transactions while idle.
+2. The lists stay the truth until the last transaction, which stores what changed meanwhile and the
+   marker. A crash, a closed tab or a refusal before that leaves the lists in use, and it is tried again.
+3. It starts only when the browser reports room for a second copy.
+4. Every write reads the marker inside its own transaction, so a tab that has not heard of the switch
+   cannot write a list as if it were still the truth.
+5. The lists are kept unwritten for 30 days, then deleted. The first version said "one release", which
+   here can be an hour.
 
-### AC-6: Two tabs editing different documents keep both edits
+**A build older than both releases** (a tab left open, or a rollback further back) still writes the lists. The
+marker keeps a digest of each record as it was converted, so a changed list is merged with a known common
+version. `updatedAt` alone cannot tell an old copy from an edit:
 
-Tab A renames graphic 1 while tab B renames graphic 2; a third tab opened afterwards shows both
-names, including when the two writes land within the adoption window (fault-injected by delaying
-the announcement).
+| Record in the changed list | Record in the new store | Result |
+|---|---|---|
+| As converted | Anything | Keep the new store's |
+| Edited or deleted | As converted | Take the list's |
+| Edited | Edited | Keep the new store's, and the list's as a "(conflicted copy)" |
+| Deleted | Edited | Keep the edit |
+| Edited | Deleted | Keep the edit |
+| Missing | Anything | Keep the new store's: a purge is not a delete |
 
-### AC-7: A first sync never holds the whole library to apply it
+A new build does this when an old tab announces a list write, and at every start.
 
-On the owner's shape, a first sign-in applies the pull in batches: peak renderer memory during the
-pass stays under half of today's post-#574 figure (555 MB), and the pass writes the library to
-IndexedDB about once in total.
+**No IndexedDB** (or a hydration timeout): the localStorage lists, unchanged.
 
-### AC-8: Before and after, on the owner's shape
+## What must not change
 
-The bench records, before phase 1 and after phase 3: peak renderer and total private memory during
-a first sign-in, IndexedDB puts and bytes for the pass and for one edit, time to "Synced", and the
-count of large JSON parses; the numbers go in this spec's evidence folder.
+Every guarantee in `durableStore.ts` keeps its present tests, applied to one record instead of one list:
 
-## Tests and tools that read the storage directly
+- accept then confirm, with receipts and claimed failures; `unsettledWrites`, `captureDurableWrites`;
+- a refused write rolls back to the last accepted value of what it carried, also when writes overlap and an
+  earlier one fails, and never blocks a later save;
+- the transaction opens in the same synchronous step as the edit, so an edit made just before a reload lands;
+- rebased and conditional writes, cue draft commits and their recovery, all decided inside one transaction;
+- account libraries: adopt, switch, sign-out, paused authoring. Adoption moves records and parts too;
+- the sync merge rules, merge bases, pending debts and conflict copies; the cloud schema.
 
-`e2e/_storage.ts` `durableValue` reads `kv` by list key (ai, project and text-tools specs use it only
-for working slots, which do not change); `scripts/editor-foundation-bench.mjs` reads
-`kv`/`spx-gfx-project` (unchanged); `e2e/production-data.spec.ts` reads `localStorage['spx-gfx-shows']`,
-which is not where shows live on the IndexedDB path today either, and should be fixed on its own.
+Two tabs on different documents never overwrite each other. Two tabs on the same production keep today's rule:
+guarded writes rebase on the stored record, any other later write wins.
+
+## Synchronization
+
+A pass today reads and stringifies the whole library at its start, 84 ms on the owner's shape, 2.5 s after an
+edit. It also writes the merge base of a pushed production whole.
+
+- The start of a pass reads ids, `updatedAt` and `deleted` from the held records. "Edited meanwhile" compares
+  the stored revision. Looking up one record is a direct read, not a list.
+- Each fetched batch is applied when it arrives and then released. Graphics stay at 20 a request.
+  Productions and videos go two at a time, which bounds the size without a server change.
+- **An interrupted pass** must not turn its own pulls into conflicts. The bookmark still moves only at the end,
+  so each batch also records the cloud versions and merge bases it applied. Without that, an edit to a record
+  pulled by a pass that died would read as changed on both sides.
+- A conflict copy is still written before the pull that replaces its original.
+- Merge bases are stored as body and parts, so a push rewrites only what changed.
+
+## The outside review, point by point
+
+| Point | Decision |
+|---|---|
+| 1. Per-record operations from the start | Agreed for the common paths: cue, production and graphic edits. Converting all whole-list callers first is not needed. Once no text is copied, a whole-list write costs 1.4 ms on the owner's shape and 14 ms at ten times, so the rest move when they are touched. |
+| 2. Metadata index, load on demand | Precise changes and by-id reads: now. An index with bodies loaded on demand: only if measured. It would make about 40 synchronous library readers wait. Opening the owner's shape takes 128 ms. Decide in step 5 by the limit there. |
+| 2. No accidental mutation | Met by private copies that share text, which is simpler than freezing. |
+| 3. One large production | Agreed, and it moves to the front: it is #3192 itself. Designs become parts at once. |
+| 3. A shared, deduplicated asset store | Not now. It adds hashing in the save path and a clean-up that could delete an image in use, and no edit gets faster. It would save disk space. |
+| 3. Cue records | No. 2,000 cues in one body take 1.2 ms. |
+| 4. Migration and cross-tab safety first | Agreed. All of it ships before any library is converted, and the merge uses a common version, not `updatedAt`. |
+| 5. Incremental synchronization | Agreed, after the format, with the interruption rule above. |
+| 6. Baseline first | Done for the model and storage. The numbers were reproduced (evidence). What is left is listed under step 0. |
+| 7. Targets | Taken over with one change. "Less than 10% slower at ten times the library" is below measurement noise at 0.3 ms, so it is an absolute limit (AC-2). |
+| 8. Order | Changed: the in-memory part first, because it stores nothing new and can be undone freely. Large productions move from phase 4 to the format itself. |
+
+The smaller speed-up tried for #3192 (keeping the stored text of the unedited productions) is dropped. Three
+runs on the measurement production gave a Take p95 of 221, 369 and 362 ms, against 376, 300 and 380 ms without it.
+
+## Steps
+
+Each lands on its own and can be undone on its own.
+
+0. **Baseline.** The benchmark is in `scripts/library-storage-bench.mjs`. Before step 2: two tabs, an edit
+   during a pass, a first sign-in's memory, and frames and Takes on the real page with an owner-shaped library.
+1. **In memory and on the page.** Held records, text-sharing copies, by-id reads, named changes, the picker's
+   read. The stored format does not change. This removes the parses, not the stringify or the put. AC-3, AC-4.
+2. **Both formats understood, nobody converted.** The new reads and writes, cross-tab, the merge with an older
+   build, converting there and back. On only in tests and in a browser that opted in. AC-1, AC-2, AC-5 to AC-9.
+3. **Conversion on for everyone**, at least 7 days after step 2 is live, so few older tabs are left, and after
+   the owner's own browser has run on it. AC-10.
+4. **Synchronization.** AC-11, AC-12.
+5. **Measure again and close.** Delete the old lists after 30 days. Consider the metadata index only if opening
+   five times the owner's shape takes over 1 s or holds over 500 MB on the benchmark machine; consider a shared
+   asset store only if disk use is reported as a problem.
+
+## Acceptance criteria
+
+Counts of characters parsed, stringified and stored are checked by tests, because they do not vary by
+machine. Times are judged with the benchmark, against a baseline from the same machine and day.
+
+### AC-1: An edit stores only what changed
+
+A cue edit stores the production's body and no design. A graphic edit stores that graphic. A Node test and
+the benchmark's counters check it.
+
+### AC-2: Edits stay fast at every size
+
+For every benchmark shape, including ten times the owner's library and a production of 100M characters, a
+cue edit, a typed cue save and a graphic rename take under 8 ms of main thread at p95. Ten times the library
+adds at most 2 ms. The small shape is no slower than today.
+
+### AC-3: An edit parses nothing it did not change
+
+No stored document is parsed by an edit, by the page's re-read after it, or by the undo history (Node test).
+
+### AC-4: A caller cannot change the store by accident
+
+Changing anything a read returned leaves later reads and the stored records as they were (Node test).
+
+### AC-5: A refused write rolls back only what it carried
+
+With puts refused, the failed record returns to its last accepted value, others are untouched, the notice
+names it and the next save is tried. This covers overlapping writes where the earlier one fails
+(e2e/storage-full.spec.ts, e2e/rundown-history-storage.spec.ts extended).
+
+### AC-6: Two tabs keep both edits
+
+Different documents, and guarded edits to different cues of one production, survive in a third tab, also with
+the announcement delayed (e2e/cross-tab.spec.ts extended).
+
+### AC-7: An older build beside a newer one loses nothing
+
+Every row of the merge table holds, with an old tab open during and after the conversion, and with a rollback
+followed by a roll-forward. No deleted record returns unless it was edited.
+
+### AC-8: An interrupted or refused conversion changes nothing
+
+Closing the tab, a refused put, too little room and a hydration timeout at any point leave a complete library
+that opens, and the conversion completes later.
+
+### AC-9: Accounts keep their own records
+
+Adopting the signed-out workspace, switching and signing out show what they show today, before, during and
+after conversion (e2e/account-library.spec.ts, e2e/configured/shared-lab-computer.spec.ts green).
+
+### AC-10: A Take is not delayed by edits
+
+On the large fixture with an edit every second, press-to-ran p95 is within the spread of the no-edit runs, at
+least 3 runs each, and output frames are not dropped by a save or a pass. This closes #3192.
+
+### AC-11: A first synchronization is bounded by its batch
+
+On the owner's shape, peak memory above the finished library stays under two batches, and the library is stored
+about once. The earlier target, peak renderer memory under half of 555 MB, is reported beside it.
+
+### AC-12: An interrupted pass resumes cleanly
+
+A pass stopped after any batch, followed by edits here and elsewhere, ends with no lost edit and no false
+"(conflicted copy)" (scripts/sync-*.test.mjs extended).
+
+## Not in this plan
+
+Team productions are held in memory and saved to the server. They get the in-memory part (step 1), and their
+saving stays as it is. The working slots, small preferences in localStorage, the cloud schema and what synchronizes
+do not change.
