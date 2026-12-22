@@ -274,6 +274,11 @@ function svgMovingBox(rest, box) {
 function svgGrowRoom(rule, el, frame, dir, rest) {
   // A CUT rule measured its room once, at rest, off the whole artwork it moves (svgCutRoom).
   if (rest && rest.cutRoom != null) return rest.cutRoom;
+  return Math.min(svgFrameRoom(rule, el, frame, dir, rest), rest ? rest.slopeGap : svgSlopeGap(rule, el, dir));
+}
+
+/** The same room read off the frame alone: the cap, and nothing drawn in the way. */
+function svgFrameRoom(rule, el, frame, dir, rest) {
   var box = svgMovingBox(rest, el.getBoundingClientRect());
   if (dir === 0) {
     var nearer = Math.min(box.left - frame.left, frame.right - box.right);
@@ -284,6 +289,49 @@ function svgGrowRoom(rule, el, frame, dir, rest) {
     ? (dir < 0 ? box.top : box.bottom)
     : (dir < 0 ? box.left : box.right);
   return Math.max(0, (cap - edge) * dir);
+}
+
+/** HOW FAR A PANEL ON A SLOPE MAY GROW BEFORE IT MEETS WHAT CANNOT TRAVEL WITH IT (#3812), in
+ *  screen px. Nothing drawn in a rotated space follows a growing edge (svgCollectFollowers), so a
+ *  tilted scoreboard grew down behind the strip drawn under it and carried its team names onto the
+ *  strip's text. The gap is read in the panel's own frame, on the axis that grows, to whatever is
+ *  drawn past the growing edge and across from it. A layer the author listed as a follower does
+ *  travel, and a panel in a space that is not rotated is not asked. */
+function svgSlopeGap(rule, el, dir) {
+  var space = el.parentNode && el.parentNode.getScreenCTM ? el.parentNode.getScreenCTM() : null;
+  if (!space || Math.abs(space.b) <= Math.abs(space.a) * 0.001) return Infinity;
+  if (dir === 0) return 2 * Math.min(svgSlopeGap(rule, el, 1), svgSlopeGap(rule, el, -1));
+  var ax = svgGrowAxis(rule, el);
+  var y = ax.attr === 'height';
+  var on = dir * ax.sign;
+  var own = el.getBBox();
+  var lo = y ? own.x : own.y;
+  var hi = lo + (y ? own.width : own.height);
+  var edge = y ? (on > 0 ? own.y + own.height : own.y) : (on > 0 ? own.x + own.width : own.x);
+  var gap = Infinity;
+  var art = document.querySelector('.__PREFIX__-art');
+  var others = art.querySelectorAll('text, image, ' + SVG_DRAWN_RECT + ', path, polygon, ellipse, circle');
+  for (var i = 0; i < others.length; i++) {
+    var o = others[i];
+    if (o === el || svgSlopeTravels(rule, o)) continue;
+    var b = svgTurnedLocal(o, el);
+    if (!b) continue;
+    if ((y ? b.right : b.bottom) < lo + 1 || (y ? b.left : b.top) > hi - 1) continue;
+    var past = y ? (on > 0 ? b.top - edge : edge - b.bottom) : (on > 0 ? b.left - edge : edge - b.right);
+    if (past > -1 && past < gap) gap = Math.max(0, past);
+  }
+  var m = el.getScreenCTM();
+  return gap * (y ? Math.sqrt(m.c * m.c + m.d * m.d) : Math.sqrt(m.a * m.a + m.b * m.b));
+}
+
+/** Does this layer move with the rule's edge although its space is rotated: is it, or is it in, a
+ *  layer the author listed? */
+function svgSlopeTravels(rule, o) {
+  for (var i = 0; rule.followers && i < rule.followers.length; i++) {
+    var f = svgLayoutEl(rule.followers[i].el);
+    if (f && f.contains(o)) return true;
+  }
+  return false;
 }
 
 /** Put the artwork back exactly as drawn, so every measurement starts from the design. The
@@ -667,6 +715,8 @@ function svgRestOneRule(rule, index) {
   // already moved the panel, the answer could flip mid-fit and the layout would never come back
   // to the design.
   rest.dir = art0 ? svgGrowDir(rule, panel, art0.getBoundingClientRect()) : 1;
+  // Read once here too: the offer and the apply have to spend the same gap.
+  rest.slopeGap = svgSlopeGap(rule, panel, rest.dir);
   rest.base = svgGrowBase(rule, panel, rest.dir);
   if (rest.dir === 0) {
     // BOTH EDGES MOVE, so both sides have followers, and each one travels with the edge it sits

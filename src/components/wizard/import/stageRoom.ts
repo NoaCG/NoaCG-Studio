@@ -603,8 +603,8 @@ export function roomsOf(
   // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
   for (const { el, boxEl, align, box, scale, panel, own, size, room, run, lx } of pending) {
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
-    // A TURNED line is measured in its own frame (`svgTurned`).
-    const turnedHeight = turned(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, lx != null ? run ?? null : null) : null;
+    // A TURNED or TILTED line is measured in its own frame (`svgTurned`, `svgTilted`).
+    const turnedHeight = turned(el) || tilted(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null) : null;
     const ownHeight = turnedHeight != null ? own.height : box.height * scale;
     room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose, spans, bound) - box.top) * scale);
     // Under another line of its stack the block is held: painted downward from where it stands.

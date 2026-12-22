@@ -1179,7 +1179,7 @@ function svgRunOf(o, r, spans, nodes) {
  *  bottom to top, a line drawn upside down. There the screen rectangles svgFitCeiling and
  *  svgPanelTopPad read measure the wrong axis entirely: the room "below" a quarter-turned line is
  *  read along the strip's length instead of across its width, and a long value wrapped across both
- *  edges of a 120-unit strip (#1144). A line merely tilted keeps the screen measure it always had. */
+ *  edges of a 120-unit strip (#1144). A line merely tilted is svgTilted's. */
 function svgTurned(el) {
   var m = el.getScreenCTM ? el.getScreenCTM() : null;
   return !!m && m.a * m.d - m.b * m.c !== 0 && m.d <= Math.abs(m.c);
@@ -1478,8 +1478,10 @@ function svgRoomHeight(p, spans, nodes) {
   // to everything downstream, and the lowest line of a stack (whose ceiling is the panel's
   // mirrored top padding, drawn tighter than that on most artwork) is exactly that case.
   // A TURNED line is measured in its own frame (svgTurned): on the screen its height is its
-  // length, and the room below it runs along the panel instead of across it.
-  var turnedHeight = svgTurned(el) ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.local) : null;
+  // length, and the room below it runs along the panel instead of across it. So is a TILTED one
+  // (svgTilted, #3812): its plate's screen rectangle is taller than the plate, and a line on a
+  // 34-unit strip turned five degrees read 69 units of room and wrapped over the row above.
+  var turnedHeight = svgTurned(el) || svgTilted(el) ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.run) : null;
   var ownHeight = turnedHeight != null ? el.getBBox().height : box.height * scale;
   room.height = turnedHeight != null ? turnedHeight : Math.max(
     ownHeight,
