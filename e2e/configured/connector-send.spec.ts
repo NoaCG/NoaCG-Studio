@@ -17,7 +17,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isConnectorTestStack } from '../../scripts/connector-oauth-spike.mjs';
 import { publishProduction } from '../_publish';
-import { mintAccount, SERVICE_ROLE_KEY, shot, signInOnHome, SUPABASE_URL, unpublishForCleanup } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, shot, signInOnHome, SUPABASE_URL, unpublishForCleanup } from './_helpers';
 import { callTool, deleteOAuthClient, ScriptedClaude, signedInClient } from './_connector';
 import { installDoor } from '../_door';
 
@@ -90,10 +90,10 @@ test.describe('remote MCP connector: send a package', () => {
   test.setTimeout(300_000);
 
   test('a chat client sends one package that installs into a working, branded production; refusals store nothing; a recipe pack imports', async ({ page, request, baseURL, context }) => {
-    test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+    test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
     test.skip(!isConnectorTestStack(SUPABASE_URL), 'local stack or the hosted test project named in NOACG_CONNECTOR_TEST_REF only: it registers OAuth clients');
     const origin = baseURL!.replace(/\/+$/, '');
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const stamp = Date.now();
     const accounts = ['a', 'b'].map((who) => ({ email: `connector-send-${who}-${stamp}@noacg.local`, password: `pw-${randomBytes(9).toString('base64url')}` }));
     const provider = new ScriptedClaude('Claude (scripted send)');
@@ -331,7 +331,7 @@ test.describe('remote MCP connector: send a package', () => {
       expect(imported).toEqual({ name: 'Imported speaker', value: 'Cleo Carlsson', gate: true, cue: expect.objectContaining({ f0: 'Cleo Carlsson', f1: 'Host' }) });
       console.log('connector send: a pack file with a recipe entry installed through Import and passed the gate');
     } finally {
-      await deleteOAuthClient(SUPABASE_URL, SERVICE_ROLE_KEY, provider.info?.client_id);
+      await deleteOAuthClient(SUPABASE_URL, serviceRoleKey(), provider.info?.client_id);
       for (const id of userIds) {
         await admin.storage.from('user-assets').remove([`${id}/connector-send-logo`]).catch(() => undefined);
         await admin.auth.admin.deleteUser(id).catch(() => undefined);

@@ -19,7 +19,7 @@ import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isConnectorTestStack } from '../../scripts/connector-oauth-spike.mjs';
-import { mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 import { callTool, deleteOAuthClient, ScriptedClaude, signedInClient } from './_connector';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
@@ -101,10 +101,10 @@ test.describe('remote MCP connector: the read tools', () => {
   test.setTimeout(150_000);
 
   test('a chat client finds catalog designs and reads its own user\'s library, never another account\'s', async ({ request, baseURL }) => {
-    test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+    test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
     test.skip(!isConnectorTestStack(SUPABASE_URL), 'local stack or the hosted test project named in NOACG_CONNECTOR_TEST_REF only: it registers OAuth clients');
     const origin = baseURL!.replace(/\/+$/, '');
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const stamp = Date.now();
     const accounts = ['a', 'b'].map((who) => ({ who, email: `connector-tools-${who}-${stamp}@noacg.local`, password: `pw-${randomBytes(9).toString('base64url')}`, provider: new ScriptedClaude(`Claude (scripted ${who.toUpperCase()})`) }));
     const userIds: string[] = [];
@@ -195,7 +195,7 @@ test.describe('remote MCP connector: the read tools', () => {
       }
       console.log('connector tools: A and B each read only their own graphics, brands, productions and team production; no template source in any answer');
     } finally {
-      for (const { provider } of accounts) await deleteOAuthClient(SUPABASE_URL, SERVICE_ROLE_KEY, provider.info?.client_id);
+      for (const { provider } of accounts) await deleteOAuthClient(SUPABASE_URL, serviceRoleKey(), provider.info?.client_id);
       for (const id of userIds) await admin.auth.admin.deleteUser(id).catch(() => undefined);
     }
   });

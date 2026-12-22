@@ -16,12 +16,12 @@
 
 import { test, expect } from '@playwright/test';
 import { failedChecks, isConnectorTestStack, runConnectorSpike } from '../../scripts/connector-oauth-spike.mjs';
-import { SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 
 test('a chat client signs in with PKCE and its token reaches no table, function or object directly', async () => {
-  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+  test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
   test.skip(!isConnectorTestStack(SUPABASE_URL), 'local stack or the hosted test project named in NOACG_CONNECTOR_TEST_REF only: the spike creates OAuth clients');
   const lines: string[] = [];
   let report: Awaited<ReturnType<typeof runConnectorSpike>>;
@@ -29,7 +29,7 @@ test('a chat client signs in with PKCE and its token reaches no table, function 
     report = await runConnectorSpike({
       apiUrl: SUPABASE_URL,
       anonKey: ANON_KEY,
-      serviceKey: SERVICE_ROLE_KEY,
+      serviceKey: serviceRoleKey(),
       log: (line: string) => lines.push(line),
     });
   } finally {

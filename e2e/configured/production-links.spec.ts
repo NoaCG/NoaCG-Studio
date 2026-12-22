@@ -5,7 +5,7 @@
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL } from './_helpers';
+import { haveCreds, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
 //
@@ -79,7 +79,7 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   /** `control_shows.profile` as stored, read with the service role rather than through the app. */
   const storedProfile = async () => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}&select=profile`, {
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` },
     });
     expect(res.status, 'the service role reads the published row').toBe(200);
     const rows = (await res.json()) as { profile: unknown }[];
@@ -125,14 +125,14 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   const setOutputSeen = async (at: string) => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}`, {
       method: 'PATCH',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json' },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json' },
       body: JSON.stringify({ output_seen_at: at }),
     });
     expect(res.status, 'the service role stamps the heartbeat').toBeLessThan(300);
   };
   const publishedRowCount = async () => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}&select=id`, {
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}` },
     });
     return ((await res.json()) as unknown[]).length;
   };

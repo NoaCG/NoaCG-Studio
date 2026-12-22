@@ -35,7 +35,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, SERVICE_ROLE_KEY, signInOnHome, SUPABASE_URL, unpublishForCleanup } from './_helpers';
+import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, haveServiceKey, serviceRoleKey, signInOnHome, ownBackendUrl, SUPABASE_URL, unpublishForCleanup } from './_helpers';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 import { chooseNoacgAgent } from '../_ai-step';
@@ -449,14 +449,14 @@ test.describe('signing up (configured)', () => {
   test.skip(!SUPABASE_URL, 'set VITE_SUPABASE_URL to run the configured-mode suite');
 
   test('a new account that works at once is signed in, never told to check an email, and keeps Home', async ({ page, browser }) => {
-    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to delete the account it makes');
+    test.skip(!haveServiceKey, 'needs SUPABASE_SERVICE_ROLE_KEY to delete the account it makes');
     // Nine full loads of the wizard, three at each width, and a second browser's sign-in.
     test.setTimeout(150_000);
     const settings = (await (
-      await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SERVICE_ROLE_KEY } })
+      await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: serviceRoleKey() } })
     ).json()) as { mailer_autoconfirm?: boolean };
 
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const email = `e2e-sign-up@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
     const password = 'noacg-e2e-sign-up-pw';
     await deleteAccountByEmail(admin, email); // a leftover from a run that died before its cleanup
@@ -479,7 +479,7 @@ test.describe('signing up (configured)', () => {
         // hosted-latency.yml skipped here on 2026-10-09), so a real sign-up could send an email. Serve the reply confirmations off would give instead: the account,
         // made through the admin API, and a real session for it.
         await mintAccount(admin, email, password);
-        const anon = createClient(SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY ?? '', { auth: { persistSession: false } });
+        const anon = createClient(ownBackendUrl(), process.env.VITE_SUPABASE_ANON_KEY ?? '', { auth: { persistSession: false } });
         const { data, error } = await anon.auth.signInWithPassword({ email, password });
         if (error || !data.session) throw new Error(`could not open a session for ${email}: ${error?.message}`);
         const session = data.session;
@@ -550,11 +550,11 @@ test.describe('signing up (configured)', () => {
   });
 
   test('signing in from the ask an empty production raised opens that production in the account', async ({ page }, testInfo) => {
-    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    test.skip(!haveServiceKey, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     // #2128: a sign-in opens the account's own library and leaves the signed-out workspace behind
     // (backend/accountLibrary.ts), so the page signed in from used to read "not found". An empty
     // production loses nothing by moving, and its name comes along.
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const email = `e2e-sign-in-at-open@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
     const password = 'noacg-e2e-sign-in-at-open-pw';
     await mintAccount(admin, email, password);
@@ -649,7 +649,7 @@ test.describe('signing up (configured)', () => {
 
   /** A throwaway account for one walk, deleted afterwards whatever happens. */
   async function withAccount(tag: string, walk: (email: string, password: string) => Promise<void>): Promise<void> {
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const email = `e2e-${tag}@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
     const password = `noacg-e2e-${tag}-pw`;
     await mintAccount(admin, email, password);
@@ -668,7 +668,7 @@ test.describe('signing up (configured)', () => {
   }
 
   test('signing in to bring a production that holds work moves that production into the account', async ({ page }, testInfo) => {
-    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    test.skip(!haveServiceKey, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     // #2948: a production with work used to be left behind by a sign-in ("This production no longer
     // exists"). The chip now offers the move explicitly, and only this production moves.
     await withAccount('bring', async (email, password) => {
@@ -707,7 +707,7 @@ test.describe('signing up (configured)', () => {
   });
 
   test('closing the sign-in a bring opened forgets it, so a plain sign-in brings nothing', async ({ page }) => {
-    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    test.skip(!haveServiceKey, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     await withAccount('bring-closed', async (email, password) => {
       await buildSignedOutProduction(page, 'Kept Here');
       await page.getByTestId('sync-status').click();
@@ -725,7 +725,7 @@ test.describe('signing up (configured)', () => {
   });
 
   test('pressing Publish while signed out brings the production into the account and publishes it there', async ({ page }) => {
-    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    test.skip(!haveServiceKey, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
     test.setTimeout(120_000);
     await withAccount('bring-publish', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Published After Move');

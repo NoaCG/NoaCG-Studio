@@ -19,11 +19,11 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, signInOnHome, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, signInOnHome, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 import { settleDurableWrites } from '../_durable';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
-const canRun = Boolean(SERVICE_ROLE_KEY && SUPABASE_URL);
+const canRun = Boolean(haveServiceKey && SUPABASE_URL);
 const ADMIN_EMAIL = 'e2e-pack-admin@example.test';
 const MAKER_EMAIL = 'e2e-pack-maker@example.test';
 const PASSWORD = 'e2e-pack-review-pw-1';
@@ -106,7 +106,7 @@ test.describe('community pack review (configured)', () => {
   const ids: string[] = [];
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     ids.push(await mintAccount(admin, ADMIN_EMAIL, PASSWORD), await mintAccount(admin, MAKER_EMAIL, PASSWORD));
     const { error } = await admin.from('moderators').upsert({ user_id: ids[0], note: 'e2e community packs' });
     if (error) throw new Error(error.message);
@@ -477,7 +477,7 @@ test.describe('community pack review (configured)', () => {
     test.skip(!ANON_KEY, 'set VITE_SUPABASE_ANON_KEY to sign in as the two accounts');
     const pack = { format: 'noacg-pack', version: 1, name: 'x', graphics: [{ name: 'A' }] };
     const signIn = async (email: string) => {
-      const client = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
+      const client = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
       const { error: signInError } = await client.auth.signInWithPassword({ email, password: PASSWORD });
       if (signInError) throw new Error(signInError.message);
       return client;

@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, haveCreds, mintAccount, SERVICE_ROLE_KEY, settleSync, signIn, signInOnHome, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, haveCreds, mintAccount, haveServiceKey, serviceRoleKey, settleSync, signIn, signInOnHome, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
 import { isLocalStack, setSwitch } from './_five';
 
@@ -837,10 +837,10 @@ test.describe('agent access (configured)', () => {
   });
 
   test('the published entry path: npx from a clean home, a new account, early consent, a three-graphic production opened', async ({ page, baseURL, browser }) => {
-    test.skip(!SERVICE_ROLE_KEY || !SUPABASE_URL, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the new account');
+    test.skip(!haveServiceKey || !SUPABASE_URL, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the new account');
     test.setTimeout(900_000);
     const origin = baseURL!.replace(/\/+$/, '');
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const email = `e2e-published-cli@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
     const password = 'noacg-e2e-published-cli-pw';
     await mintAccount(admin, email, password);
@@ -1257,11 +1257,11 @@ function must<T>(r: { data: T; error: { message: string } | null }): T {
 // save needs the `team_designs` switch on, which 0147's own self-check never writes, so this walk
 // turns it on (a service-role write the suite makes only on a stack it owns) and off again.
 test.describe('agent add to a split team production (configured)', () => {
-  test.skip(!haveCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'writes the team_designs switch: local stack and its service key only');
+  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'writes the team_designs switch: local stack and its service key only');
 
   test('a member\'s key adds to a split team record: the design stored apart and named, nothing else moves', async ({ page, baseURL }) => {
     const origin = baseURL!.replace(/\/+$/, '');
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
     const listed = await admin.auth.admin.listUsers({ perPage: 1000 });
     if (listed.error) throw new Error(listed.error.message);
     const user = listed.data.users.find((u) => u.email === E2E_EMAIL)!.id;

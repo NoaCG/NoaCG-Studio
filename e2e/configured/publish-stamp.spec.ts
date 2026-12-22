@@ -11,7 +11,7 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const EMAIL = 'e2e-publish-stamp@example.test';
@@ -19,13 +19,13 @@ const PASSWORD = 'e2e-publish-stamp-pw-1';
 const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
 
 test.describe('publish stamp identity (configured)', () => {
-  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+  test.skip(!SUPABASE_URL || !haveServiceKey || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
 
   let admin: SupabaseClient;
   let userId = '';
 
   test.beforeAll(async () => {
-    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), noSession);
     userId = await mintAccount(admin, EMAIL, PASSWORD);
   });
 
@@ -35,7 +35,7 @@ test.describe('publish stamp identity (configured)', () => {
 
   test('a publish over a stale stamp of the same number after an unpublish and a republish is refused', async () => {
     // The page's client: signed in, with the mark the app's REST requests carry (0115).
-    const page = createClient(SUPABASE_URL, ANON_KEY, { ...noSession, global: { headers: { 'x-noacg-production-copies': '1' } } });
+    const page = createClient(ownBackendUrl(), ANON_KEY, { ...noSession, global: { headers: { 'x-noacg-production-copies': '1' } } });
     const { error: signInError } = await page.auth.signInWithPassword({ email: EMAIL, password: PASSWORD });
     expect(signInError, 'the account signs in').toBeNull();
 

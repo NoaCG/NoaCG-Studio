@@ -8,13 +8,13 @@ import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, signIn, wipeMyGraphics, unpublishForCleanup, SERVICE_ROLE_KEY, SUPABASE_URL } from './_helpers';
+import { haveCreds, signIn, wipeMyGraphics, unpublishForCleanup, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset — configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset — configured-mode spec');
 
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.6533.120 Safari/537.36 OBS/31.0.2';
 
@@ -52,7 +52,7 @@ test('each open output is its own session, an OBS that never answers still airs,
 });
 
 async function walk(page: Page, context: BrowserContext, browser: Browser, made: BrowserContext[]): Promise<void> {
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   await signIn(page);
   await page.keyboard.press('Escape');
   // A prior failed run can leave its published production behind (output-cold-boot.spec.ts).
