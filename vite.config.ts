@@ -233,6 +233,7 @@ export default defineConfig(({ command, mode }) => {
     return builtCatalogIndex;
   };
   return {
+    ...(process.env.NOACG_VITE_CACHE_DIR ? { cacheDir: process.env.NOACG_VITE_CACHE_DIR } : {}),
     define: {
       __NOACG_BUILD__: JSON.stringify(buildStamp()),
       __NOACG_E2E__: JSON.stringify(e2e),

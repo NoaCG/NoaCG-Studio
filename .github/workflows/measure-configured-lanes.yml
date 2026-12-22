@@ -1,0 +1,95 @@
+# TEMPORARY MEASUREMENT for #3873, never merged. Two isolated configured stacks per runner.
+name: Measure configured lanes
+on:
+  push:
+    branches: [claude/measure-configured-lanes]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: two-lane-1, lanes: 2, first: 1, bins: 8 }
+          - { name: two-lane-2, lanes: 2, first: 2, bins: 8 }
+          - { name: two-lane-3, lanes: 2, first: 3, bins: 8 }
+          - { name: two-lane-4, lanes: 2, first: 4, bins: 8 }
+          - { name: one-lane-1, lanes: 1, first: 1, bins: 4 }
+    env:
+      E2E_EMAIL: e2e-s${{ matrix.first }}@noacg.local
+      E2E_PASSWORD: noacg-e2e-local-pw
+      E2E_TEAMMATE_EMAIL: e2e-teammate-s${{ matrix.first }}@noacg.local
+      E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
+      SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
+      SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: ./.github/actions/node-modules
+      - uses: ./.github/actions/playwright-chromium
+      - name: Plan
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          R=""
+          for id in 51061519300 51060092826 51059311844; do
+            gh run download "$id" --name configured-report --dir "$RUNNER_TEMP/prev/$id" && R="$R $RUNNER_TEMP/prev/$id/configured-report.json"
+          done
+          BINS=${{ matrix.bins }} node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            import { planConfigured, configuredSpecFiles } from "./scripts/configured-shards.mjs";
+            import { specFilterArg } from "./scripts/e2e-affected.mjs";
+            const reports = process.argv.slice(1).map((f) => JSON.parse(readFileSync(f, "utf8")));
+            const plan = planConfigured({ suite: configuredSpecFiles(), reports, shards: Number(process.env.BINS) });
+            console.log(plan.predicted, plan.shardSpecs);
+            plan.shardSpecs.forEach((b, i) => writeFileSync(`${process.env.RUNNER_TEMP}/bin-${i + 1}`, b.map(specFilterArg).join(" ")));
+          ' $R
+      - uses: ./.github/actions/configured-stack
+      - name: Keep lane 1
+        run: |
+          for k in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL SUPABASE_WORKDIR NOACG_STACK_PROJECT NOACG_STACK_SLOT; do
+            printf 'export %s=%q\n' "$k" "${!k}"; done > "$RUNNER_TEMP/lane-1.env"
+      - uses: ./.github/actions/configured-stack
+        if: matrix.lanes == 2
+      - name: Keep lane 2
+        if: matrix.lanes == 2
+        run: |
+          for k in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL SUPABASE_WORKDIR NOACG_STACK_PROJECT NOACG_STACK_SLOT; do
+            printf 'export %s=%q\n' "$k" "${!k}"; done > "$RUNNER_TEMP/lane-2.env"
+      - name: Suite
+        env: { TMPDIR: '${{ runner.temp }}' }
+        run: |
+          nproc; free -m; mkdir -p out
+          vmstat -t 5 > out/vmstat.txt & VM=$!
+          (while :; do date +%s; free -m | sed -n 2p; sleep 15; done) > out/mem.txt & MM=$!
+          lane() {
+            . "$RUNNER_TEMP/lane-$1.env"
+            export DEV_PORT=$((5174 + 10 * ($1 - 1))) NOACG_VITE_CACHE_DIR="node_modules/.vite-lane-$1" PLAYWRIGHT_BLOB_OUTPUT_DIR="blob-$1" PLAYWRIGHT_JSON_OUTPUT_NAME="out/lane-$1.json"
+            local s=$SECONDS code=0
+            npm run test:e2e:live -- --global-timeout=1500000 --reporter=list,blob,json --output="test-results/lane-$1" $(cat "$RUNNER_TEMP/bin-$2") > "out/lane-$1.log" 2>&1 || code=$?
+            echo "LANE $1 bin $2 exit $code seconds $((SECONDS - s))" | tee -a out/summary.txt
+          }
+          lane 1 ${{ matrix.first }} & A=$!
+          if [ ${{ matrix.lanes }} = 2 ]; then lane 2 $((9 - ${{ matrix.first }})) & B=$!; fi
+          wait $A ${B:-}
+          kill $VM $MM
+          tail -n 40 out/lane-*.log
+          awk '$1 ~ /^[0-9]+$/ {u+=$13; s+=$14; i+=$15; w+=$16; st+=$17; r+=$1; if ($15<10) b++; n++} END {print "cpu user",u/n,"sys",s/n,"idle",i/n,"wait",w/n,"steal",st/n,"runq",r/n,"samples idle<10%",b+0,"of",n}' out/vmstat.txt
+          sort -k7 -n out/mem.txt | grep Mem | head -1
+      - name: Down
+        if: always()
+        run: node scripts/configured-stack.mjs down
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measure-${{ matrix.name }}
+          path: |
+            out/
+            blob-*/
+            test-results/
+          retention-days: 5
