@@ -68,6 +68,14 @@ async function main(){
       assert(css.includes('New visual rule'));
       assert(!(await call('edit',{file:'css',before:'1px; }',content:'3px; }'})).isError);
       assert(!fs.existsSync(tools[2]+'/checked.json'));
+      if(prompt.endsWith('recover\n')){
+        const result=await call('check');
+        assert(!result.isError && JSON.parse(result.content[0].text).ok);
+        assert(!(await call('edit',{file:'css',content:'body { opacity:0!important }'})).isError);
+        assert(!fs.existsSync(tools[2]+'/checked.json'));
+        process.exitCode=1;
+        return;
+      }
     }
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Agent fixture'}}));
     console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:100,output_tokens:20}}));
@@ -157,6 +165,12 @@ test(
     assert.match(result.template.css, /New visual rule/);
     await assert.rejects(stat(await readFile(path.join(dir, 'session'), 'utf8')), { code: 'ENOENT' });
     assert.match((await post('author', { ...input, template: result.template })).error, /No checked draft/);
+    const recovery = await post('author', { ...input, template: result.template, brief: 'recover' });
+    assert.equal(recovery.recovered, true, recovery.error);
+    assert.match(recovery.message, /Recovered.*Codex did not finish/);
+    assert.match(recovery.template.css, /letter-spacing: 3px;/);
+    assert.doesNotMatch(recovery.template.css, /opacity:0!important/);
+    await assert.rejects(stat(await readFile(path.join(dir, 'session'), 'utf8')), { code: 'ENOENT' });
     assert.deepEqual((await post('list')).projects, []);
     assert.equal((await post('author-status')).progress, '');
   },

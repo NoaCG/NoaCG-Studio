@@ -56,6 +56,7 @@ export async function authorDraft(input, origin, signal, report) {
       const current = await readFile(path.join(dir, 'stage'), 'utf8').catch(() => '');
       if (timer && Object.hasOwn(steps, current)) report(steps[current]);
     }, 500);
+    let interruption;
     const message = await runAgent({
       id: 'codex',
       prompt,
@@ -64,14 +65,35 @@ export async function authorDraft(input, origin, signal, report) {
       onUsage: (data) => {
         usage = data;
       },
+    }).catch((error) => {
+      interruption = error;
+      return '';
     });
     if (signal.aborted) throw new Error('Agent request cancelled.');
-    const result = await readFile(path.join(dir, 'checked.json'), 'utf8').catch(() => '');
+    const current = await readFile(path.join(dir, 'checked.json'), 'utf8').catch(() => '');
+    const result = current || (await readFile(path.join(dir, 'previous.json'), 'utf8').catch(() => ''));
+    if (!result && interruption) throw interruption;
     if (!result)
       throw new Error(
         'No checked draft was returned. Ask Codex to run the graphic checks and repair any failures.',
       );
     if (result.length > 24_000_000) throw new Error('This draft is too large for a local project.');
+    if (signal.aborted) throw new Error('Agent request cancelled.');
+    if (interruption || !current) {
+      // The final answer might describe a later edit. Never attach it to an
+      // earlier revision. This is a proposal, subject to normal draft review.
+      return {
+        template: JSON.parse(result),
+        recovered: true,
+        message: [
+          'Recovered the last graphic that passed Studio checks. Later edits may be missing. Review it before keeping.',
+          interruption
+            ? 'Codex did not finish. ' + interruption.message
+            : 'The final edits did not pass a check.',
+        ].join(' '),
+        usage,
+      };
+    }
     return { template: JSON.parse(result), message: message.slice(0, 2000), usage };
   } finally {
     clearInterval(timer);

@@ -1,7 +1,7 @@
 // Fixed-function stdio MCP. The model addresses three named source slots, never
 // a filesystem path. The CLI's Studio browser context keeps drafts off the network
 // and never authenticates to a production. No third-party code executes in Node.
-import { readFile, writeFile, mkdir, readdir, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkExport } from './verify-export.mjs';
@@ -45,6 +45,7 @@ const topics = [
   'validator',
   'recipes/timer',
   'match-board',
+  'production-board',
 ];
 const tools = [
   tool(
@@ -174,7 +175,13 @@ export async function draftServer(dir) {
   const stage = (name) => writeFile(path.join(dir, 'stage'), name);
   const checked = path.join(dir, 'checked.json');
   const invalidate = async () => {
-    await rm(checked, { force: true });
+    // A subsequent edit invalidates the current verdict, but the previous
+    // complete, checked source remains recoverable for this turn only.
+    try {
+      await rename(checked, path.join(dir, 'previous.json'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
     await stage('edit');
   };
   let files, client;
@@ -283,7 +290,10 @@ export async function draftServer(dir) {
       const content = [text(report)];
       for (const f of frames) content.push(text(f.state || f.name), await picture(f.image));
       if (report.ok && !expired) {
-        await writeFile(checked, JSON.stringify(template));
+        const pending = path.join(dir, 'checking.json');
+        await writeFile(pending, JSON.stringify(template));
+        if (expired) throw Error('This inspection expired.');
+        await rename(pending, checked);
         await stage('ready');
       }
       return content;
