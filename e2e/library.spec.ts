@@ -304,7 +304,8 @@ test('a saved graphic\'s control panel: entries create, play with the active ent
   await expect(page.locator('.control-entry')).toHaveCount(3);
 
   // Fill the active entry; its first field becomes the label; ▶ Play carries it to the graphic.
-  await page.getByTestId('entry-field-f0').fill('Anna Andersson');
+  await page.getByTestId('entry-field-f0').fill('');
+  await page.getByTestId('entry-field-f0').pressSequentially('Anna Andersson');
   await page.getByTestId('entry-field-f1').fill('Presenter');
   await expect(page.locator('.control-entry.active')).toContainText('Anna Andersson');
   await page.getByTestId('control-play').click();
@@ -333,8 +334,6 @@ test('a saved graphic\'s control panel: entries create, play with the active ent
   await row.getByTestId('add-to-production').click();
   await page.getByTestId('add-to-new-production-name').fill('Evening news');
   await page.getByTestId('add-to-new-production').click();
-  await page.getByTestId('home-nav-productions').click();
-  await page.getByTestId('open-production-name').click();
   const cues = page.getByTestId('cue-list').locator('.pd-cue');
   await expect(cues).toHaveCount(3);
   await expect(cues.nth(0)).toContainText('Michael Smith');

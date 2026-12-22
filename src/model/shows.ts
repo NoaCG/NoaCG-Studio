@@ -54,6 +54,7 @@ import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup
 import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
 import {
   appendCue,
+  folderMode,
   foldSelection,
   MAX_TOGETHER_DELAY_MS,
   insertAfter,
@@ -976,15 +977,16 @@ export function upsertShows(shows: Show[]): string | null {
  * picture graphic never shares a name with a library graphic (./poolIdentity.ts).
  *
  * A new graphic brings its library record's saved entries as cues, in their order (#783). With none,
- * or for an audience pick, which fills the cue it arrives with, it brings one cue of its defaults.
+ * or for a caller that fills the cue itself (an audience `pick`, a pack: `defaultCue`), it brings one
+ * cue of its defaults.
  */
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
-  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string },
+  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true },
 ): { shows: Show[]; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
-  const entries = opts?.graphicId && !opts.pick ? (graphicById(opts.graphicId)?.entries ?? []) : [];
+  const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
   return patchShowChecked(showId, (show, at) => {
@@ -1041,18 +1043,30 @@ export function addGraphicToShow(
       // (#2683, SavedGraphic.pickSeed).
       show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seeds[0].id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
       show.cues = [...(show.cues ?? []), ...seeds];
-      if (opts?.into !== undefined) landNewCueInto(show, seeds.map((c) => c.id), opts.into);
+      if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
   });
 }
 
-/** A saved entry as a new cue: its name, and its values over the graphic's defaults, as Play fills them. */
+/** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
+ *  (control/serverPlayout.ts `togetherPlan`), so there the rest stay at the end, in no folder. */
+function landCuesOfGraphicInto(show: Show, added: readonly ShowCue[], folderId: string): void {
+  const folder = show.folders?.find((f) => f.id === folderId);
+  const free = !show.cues?.some((c) => c.folderId === folderId && c.sourceId === added[0].sourceId);
+  const landing = folder && folderMode(folder) === 'together' ? added.slice(0, free ? 1 : 0) : added;
+  if (landing.length) landNewCueInto(show, landing.map((c) => c.id), folderId);
+}
+
+/** A saved entry as a new cue: its name, and its values over the graphic's defaults, as Play fills
+ *  them. An entry typed before its name followed the typing is named by one letter: it takes the value. */
 function entryCue(sourceId: string, template: SpxTemplate, entry: ControlEntry): ShowCue {
+  const name = entry.label.trim();
+  const typed = name.length === 1 ? template.fields.map((f) => entry.values[f.field]).find((v) => v?.startsWith(name)) : undefined;
   return {
     id: uuid(),
     sourceId,
-    label: entry.label.trim() || template.name,
+    label: typed?.trim() || name || template.name,
     values: { ...seedValues(template.fields), ...entry.values },
     entryId: entry.id,
   };
@@ -1089,7 +1103,7 @@ export function addSavedEntryCues(showId: string, sourceId: string, into?: strin
     if (refused) return refused;
     show.cues = [...(show.cues ?? []), ...added];
     cueIds = added.map((c) => c.id);
-    if (into !== undefined) landNewCueInto(show, cueIds, into);
+    if (into !== undefined) landCuesOfGraphicInto(show, added, into);
     return true;
   });
   return { shows, cueIds, error };

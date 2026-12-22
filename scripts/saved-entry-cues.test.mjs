@@ -80,6 +80,33 @@ test('with a folder held, every entry goes in it', () => {
   assert.deepEqual(read(id).cues.map((c) => [c.label, c.folderId]), [['Bug', folderId], ['Anna', folderId], ['Michael', folderId]]);
 });
 
+test('an All together folder takes one cue of the graphic, so its Take stays possible', () => {
+  const id = production();
+  add(id, store.createGraphic({ ...template, name: 'Bug' }, { name: 'Bug' }).doc);
+  const { folderId } = store.addFolderFromSelection(id, [read(id).cues[0].id], 'Opening');
+  store.setFolderMode(id, folderId, 'together');
+  const doc = save([anna(), michael()]);
+  add(id, doc, { into: folderId });
+  const folders = () => read(id).cues.map((c) => [c.label, c.folderId]);
+  assert.deepEqual(folders(), [['Bug', folderId], ['Anna', folderId], ['Michael', undefined]]);
+  store.updateGraphic(doc.id, { entries: [...doc.entries, store.newEntry('Sam', { f0: 'Sam Lee' })] });
+  store.addSavedEntryCues(id, read(id).graphics[1].id, folderId);
+  assert.deepEqual(folders().at(-1), ['Sam', undefined]);
+});
+
+test('a caller that writes its own cues gets one default cue, and the entries stay on offer', () => {
+  const id = production();
+  add(id, save([anna()]), { defaultCue: true });
+  assert.deepEqual(rows(id), [['Strap', 'Name', 'Guest']]);
+  assert.equal(store.savedEntriesToAdd(read(id), read(id).graphics[0].id, store.loadGraphics()).length, 1);
+});
+
+test('an entry named by its first letter alone takes the whole value as its name', () => {
+  const id = production();
+  add(id, save([store.newEntry('M', { f0: 'Michael Smith' }), store.newEntry('X', { f0: 'Maria Berg' })]));
+  assert.deepEqual(rows(id).map(([label]) => label), ['Michael Smith', 'X']);
+});
+
 test('adding again lands no cue', () => {
   const id = production();
   const doc = save([anna()]);
