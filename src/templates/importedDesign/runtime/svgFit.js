@@ -1288,25 +1288,14 @@ function svgRunIn(o, el, pending) {
   return null;
 }
 
-/** A TILTED LINE'S BOX in the line's own frame (#3812). Drawn on one slope, the box is square to
- *  the line and its mapped corners are exact (svgLocalBox). On two - type set at an angle on a
- *  straight plate - the corners reach well past the edge that is really under the line, so the
- *  top and bottom are read off the outline at the two ends of the run the block may fill. */
-function svgSlopePanel(panelEl, el, run) {
-  var box = svgLocalBox(panelEl, el);
-  if (!box || !run) return box;
-  var m = el.getScreenCTM().inverse().multiply(panelEl.getScreenCTM());
-  if (Math.min(Math.abs(m.b), Math.abs(m.a)) <= Math.max(Math.abs(m.a), Math.abs(m.b)) * 0.001) return box;
-  var across = { a: m.b, b: m.a, c: m.d, d: m.c, e: m.f, f: m.e };      // rows read as columns
-  var outline = svgOutline(panelEl);
-  var ends = [run.left, run.right];
-  for (var i = 0; i < 2; i++) {
-    var at = svgOnRows(across, outline, ends[i], ends[i]);
-    if (!at) continue;
-    box.top = Math.max(box.top, at.left);
-    box.bottom = Math.min(box.bottom, at.right);
-  }
-  return box;
+/** ARE THIS LINE AND ITS BOX DRAWN ON ONE SLOPE? Then the box is square to the line and its mapped
+ *  corners are exact (svgLocalBox). Type set at an angle on a straight plate is not: the corners
+ *  reach well past the edge really under the line, so it keeps the screen measure. */
+function svgSameSlope(panelEl, el) {
+  var from = panelEl.getScreenCTM ? panelEl.getScreenCTM() : null;
+  if (!from) return false;
+  var m = el.getScreenCTM().inverse().multiply(from);
+  return Math.min(Math.abs(m.a), Math.abs(m.b)) <= Math.max(Math.abs(m.a), Math.abs(m.b)) * 0.001;
 }
 
 /** How far a START-anchored TURNED line may run, in its own units (#3598): svgFitNeighbour, the
@@ -1524,8 +1513,8 @@ function svgRoomHeight(p, spans, nodes, pending) {
   // length, and the room below it runs along the panel instead of across it. So is a TILTED one
   // (svgTilted, #3812): its plate's screen rectangle is taller than the plate, and a line on a
   // 34-unit strip turned five degrees read 69 units of room and wrapped over the row above.
-  var turnedHeight = svgTurned(el) ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.run, pending)
-    : svgTilted(el) ? svgTurnedRoomHeight(el, svgSlopePanel(panelEl, el, p.run), nodes, p.run, pending) : null;
+  var turnedHeight = svgTurned(el) || (svgTilted(el) && svgSameSlope(panelEl, el))
+    ? svgTurnedRoomHeight(el, svgLocalBox(panelEl, el), nodes, p.run, pending) : null;
   var ownHeight = turnedHeight != null ? el.getBBox().height : box.height * scale;
   room.height = turnedHeight != null ? turnedHeight : Math.max(
     ownHeight,
