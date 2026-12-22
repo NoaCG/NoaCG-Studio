@@ -844,7 +844,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  never this. */
   const [designLibraryRev, setDesignLibraryRev] = useState(0);
   /** The stored library as `designLibrary` read it, by reference. */
-  const libraryText = useRef<string | null>(null);
+  const libraryText = useRef<ReturnType<typeof libraryStoreText>>(null);
   useEffect(() => {
     // The library is read again only when it moved (by reference, no parse), so a cue save costs
     // nothing here and a library edit reaches "Newer design in library" (live-publishing O4).
