@@ -206,10 +206,9 @@ keep it small: put the lock in its own file and the function bodies and self-che
 one, as `0164` and `0165` do. A retry does not help: it meets the same round trip.
 
 **Start a local stack with `npm run db:start`, not `supabase start`.** Five older files are too large
-for their short ending, and applied files are never edited. On Docker Desktop for Windows the wait is
-about 40 ms, so a plain start stops at `0139` with SQLSTATE `57014`. `scripts/local-stack.mjs` starts
-from a copy of this folder that adds the room; CI's stacks use the same copy. Production and
-`db:push` never see it.
+for their short ending, and applied files are never edited, so on Docker Desktop for Windows a plain
+start stops at `0139` with SQLSTATE `57014`. `scripts/local-stack.mjs` starts from a copy of this
+folder that adds the room; CI's stacks use the same copy. Production and `db:push` never see it.
 
 ## A live-path file holds a Take for a fifth of a second at most
 
