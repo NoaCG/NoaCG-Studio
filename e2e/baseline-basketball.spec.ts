@@ -94,13 +94,15 @@ test('a fresh visitor can find, save and run all of Baseline Basketball', async 
   await expect(stage).toHaveAttribute('data-plays', '2');
 });
 
-test('only changed score digits move on a press or edit', async ({ page }) => {
+async function graphicFrame(page: Page, name: string) {
   await page.goto('/app');
   const pack = await (await page.request.get(file)).json();
-  const graphic = pack.graphics.find((g: { name: string }) => g.name === 'Baseline Scorebug');
-  const frame = await page.evaluateHandle(async graphic => {
+  const graphic = pack.graphics.find((g: { name: string }) => g.name === name);
+  return page.evaluateHandle(async graphic => {
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const el = document.createElement('iframe');
+    el.width = '1920';
+    el.height = '1080';
     document.body.appendChild(el);
     await new Promise<void>(resolve => {
       el.onload = () => resolve();
@@ -109,6 +111,44 @@ test('only changed score digits move on a press or edit', async ({ page }) => {
     await el.contentDocument!.fonts.ready;
     return el.contentWindow!;
   }, graphic);
+}
+
+test('the lower third grows and wraps before shrinking, and unfit table cells name their source', async ({ page }) => {
+  const lower = await graphicFrame(page, 'Baseline Lower Third');
+  const read = (f0: string) => lower.evaluate((win, f0) => {
+    (win as Window & { update(data: string): void }).update(JSON.stringify({ f0 }));
+    const name = win.document.getElementById('f0')!;
+    const style = win.getComputedStyle(name);
+    return {
+      width: win.document.querySelector<HTMLElement>('.scoreboard-box')!.offsetWidth,
+      height: name.offsetHeight,
+      size: style.fontSize,
+      scale: new DOMMatrixReadOnly(style.transform).a,
+    };
+  }, f0);
+  const original = await read('Casey Miller');
+  const long = await read('Northview Community Basketball Blue');
+  expect(long.width).toBeGreaterThan(original.width);
+  expect(long.height).toBeGreaterThan(original.height);
+  expect(long.size).toEqual(original.size);
+  expect(long.scale).toBe(1);
+
+  for (const [graphic, key] of [['Baseline Starters', 'f1'], ['Baseline Game Card', 'f10']]) {
+    const frame = await graphicFrame(page, graphic);
+    const warnings = await frame.evaluate((win, field) => {
+      const player = win as Window & { update(data: string): void; noacgTextOverflow(): string[] };
+      const edit = (value: string) => {
+        player.update(JSON.stringify({ [field]: '7|' + value + '|2' }));
+        return player.noacgTextOverflow();
+      };
+      return [edit('W'.repeat(90)), edit('Taylor')];
+    }, key);
+    expect(warnings).toEqual([[key], []]);
+  }
+});
+
+test('only changed score digits move on a press or edit', async ({ page }) => {
+  const frame = await graphicFrame(page, 'Baseline Scorebug');
   const exercise = () => frame.evaluate(win => {
     const player = win as Window & {
       play(): void; stop(): void; update(data: string): void;
@@ -159,17 +199,56 @@ test('similar team names stay readable without moving the scoring buttons', asyn
     return [r.left - panel.left, r.top - panel.top, r.width, r.height];
   })));
   const before = await positions();
-  const names = ['Northview Community Basketball Blue', 'Northview Community Basketball Gold'];
-  await page.getByTestId('cue-field-f0').fill(names[0]);
-  await page.getByTestId('cue-field-f2').fill(names[1]);
-  await page.getByTestId('verb-update').click();
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Baseline Scorebug"]');
+  const box = program.locator('.scoreboard-box');
+  await expect(box).toHaveCSS('opacity', '1');
+  const geometry = () => box.evaluate(async panel => {
+    await panel.ownerDocument.fonts.ready;
+    const field = (id: string) => panel.querySelector<HTMLElement>('#' + id)!;
+    const names = ['f0', 'f2'].map(id => {
+      const span = field(id);
+      const style = getComputedStyle(span);
+      const rect = span.getBoundingClientRect();
+      const slot = span.parentElement!.getBoundingClientRect();
+      return {
+        ratio: new DOMMatrixReadOnly(style.transform).a,
+        px: parseFloat(style.fontSize),
+        fits: span.scrollWidth <= span.clientWidth + 1 && rect.left >= slot.left - 1 &&
+          rect.right <= slot.right + 1 && rect.top >= slot.top - 1 && rect.bottom <= slot.bottom + 1,
+      };
+    });
+    const anchors = ['f1', 'f3', 'f5'].map(id => {
+      const { x, y } = field(id).getBoundingClientRect();
+      return [x, y];
+    });
+    return { names, anchors };
+  });
+  const original = await geometry();
+  const similar = ['Northview Community Basketball Blue', 'Northview Community Basketball Gold'];
+  for (const names of [
+    ['Minnesota Timberwolves', 'Portland Trail Blazers'],
+    ['Borussia Mönchengladbach', 'Lakeside'],
+    similar,
+  ]) {
+    await page.getByTestId('cue-field-f0').fill(names[0]);
+    await page.getByTestId('cue-field-f2').fill(names[1]);
+    await page.getByTestId('verb-update').click();
+    for (const [i, id] of ['f0', 'f2'].entries()) await expect(program.locator('#' + id)).toHaveText(names[i]);
+    const rendered = await geometry();
+    for (const name of rendered.names) {
+      expect(name.ratio).toBeGreaterThanOrEqual(0.9);
+      expect(name.px).toBeGreaterThanOrEqual(25);
+      expect(name.fits).toBe(true);
+    }
+    expect(rendered.anchors).toEqual(original.anchors);
+  }
   await expect(home).toHaveAccessibleName(/\+2 Northview Community Basketball Blue/);
   await expect(away).toHaveAccessibleName(/\+2 Northview Community Basketball Gold/);
   const scores = page.getByTestId('cue-actions').first();
   for (const width of [1280, 900, 390]) {
     await page.setViewportSize({ width, height: 720 });
     await scores.scrollIntoViewIfNeeded();
-    for (const name of names) {
+    for (const name of similar) {
       const label = scores.getByText(name, { exact: true });
       await expect(label).toBeVisible();
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
@@ -177,9 +256,25 @@ test('similar team names stay readable without moving the scoring buttons', asyn
     if (width === 1280) expect(await positions()).toEqual(before);
   }
   await away.click();
-  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Baseline Scorebug"]');
   await expect(program.locator('#f3')).toHaveText('2');
   await expect(program.locator('#f1')).toHaveText('0');
+});
+
+test('a name that cannot fit asks for shorter copy before Take and clears on correction', async ({ page }) => {
+  const card = await openPicker(page);
+  await card.click();
+  await page.getByTestId('create-basketball-go').click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Game clock' }).click();
+  const field = page.getByTestId('cue-field-f0');
+  await field.fill('Basketball'.repeat(12));
+  const note = page.getByTestId('cue-overflow');
+  await expect(note).toContainText('too long for the design');
+  await expect(note).toContainText('Team A');
+  await field.fill('NV Blue');
+  await expect(note).toHaveCount(0);
+  await page.getByTestId('verb-take').click();
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Baseline Scorebug"]');
+  await expect(program.locator('#f0')).toHaveText('NV Blue');
 });
 
 test('back keeps the kit selection and a failed download can be retried', async ({ page }) => {
