@@ -5,7 +5,7 @@ import { trackPageVisit } from './backend/events';
 import { getAccessToken, subscribeAuth } from './backend/auth';
 import { mountAdMeasurement, measureRegistration, hostedAdMeasurement } from './backend/adMeasurement';
 import './landing/adMeasurement.css';
-import { commitDurableWrites, hydrateDurableStore } from './model/durableStore';
+import { commitDurableWrites, hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
@@ -83,6 +83,12 @@ async function boot(): Promise<void> {
     </React.StrictMode>,
   );
   window.__noacgBootStage = 'mounted';
+  // A production's own pages can have a graphic on air, so the library's stored form changes on Home only.
+  // Not awaited: the app is open, and a failure here leaves the library as it is.
+  void import('./backend/sync').then(({ makeConflictCopy }) => settleLibraryFormat(
+    () => window.location.hash.startsWith('#/home'),
+    (body) => makeConflictCopy({ kind: 'graphic', id: '', updatedAt: '', deleted: false, body }).body as Record<string, unknown>,
+  )).catch(() => undefined);
 }
 
 /** Plain-DOM boot failure screen: no React, no classes from blocked stylesheets. */

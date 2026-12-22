@@ -1,0 +1,356 @@
+// guards: src/model/durableStore.ts, src/model/recordStore.ts
+//
+// Orders of events between tabs that a browser test cannot hold still: a write refused while the next
+// one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
+// copies of the durable store run over one small IndexedDB, which runs one transaction after another
+// and rolls an aborted one back. The same rules in a real browser: e2e/library-format.spec.ts.
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+
+const SHOWS = 'spx-gfx-shows';
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+/** Everything a page does after an event, before the database's next one. */
+const page = async () => { for (let i = 0; i < 30; i++) await null; };
+
+// ── One database, shared by every tab ─────────────────────────────────────────
+const data = new Map();
+/** `refuse`: every put throws. `aborts(request)`: abort the transaction this request belongs to. */
+const faults = { refuse: false, aborts: null };
+
+class Range {
+  constructor(from, to) { this.from = from; this.to = to; }
+  has(key) { return key >= this.from && key < this.to; }
+}
+const waiting = [];
+let running = false;
+async function runAll() {
+  if (running) return;
+  running = true;
+  while (waiting.length) await waiting.shift()();
+  running = false;
+}
+
+function transaction() {
+  const requests = [];
+  let state = 'active', closing = false, values = new Map(data);
+  const usable = () => { if (state !== 'active' || closing) throw Object.assign(new Error('The transaction is not active.'), { name: 'TransactionInactiveError' }); };
+  const ask = (run) => {
+    usable();
+    const request = { result: undefined, error: null, readyState: 'pending' };
+    requests.push([request, run]);
+    return request;
+  };
+  const named = (key) => [...values.keys()].sort().filter((name) => (key instanceof Range ? key.has(name) : name === key));
+  const store = {
+    get: (key) => ask(() => values.get(key)),
+    getKey: (key) => ask(() => named(key)[0]),
+    getAll: (key) => ask(() => named(key).map((name) => values.get(name))),
+    getAllKeys: (key) => ask(() => named(key)),
+    put(value, key) {
+      usable();
+      if (faults.refuse) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
+      return ask(() => { values.set(key, value); });
+    },
+    delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
+    openCursor() {
+      const names = [...values.keys()].sort(), request = ask(() => next());
+      const next = () => {
+        const key = names.shift();
+        return key === undefined ? null : { key, value: values.get(key), delete: () => values.delete(key), continue: () => { requests.push([request, next]); } };
+      };
+      return request;
+    },
+  };
+  const tx = {
+    error: null, oncomplete: null, onabort: null, onerror: null,
+    objectStore: () => store,
+    abort() { if (state !== 'active' || closing) throw new Error('InvalidStateError'); state = 'aborted'; },
+    commit() { usable(); closing = true; },
+  };
+  store.transaction = tx;
+  waiting.push(async () => {
+    values = new Map(data);
+    await tick();
+    while (requests.length && state === 'active') {
+      await tick();
+      if (state !== 'active') break;
+      const [request, run] = requests.shift();
+      request.result = run();
+      request.readyState = 'done';
+      if (faults.aborts?.(request)) { faults.aborts = null; state = 'aborted'; break; }
+      request.onsuccess?.();
+      await page();
+    }
+    if (state === 'aborted') {
+      for (const [request] of requests) {
+        request.readyState = 'done';
+        request.error = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        request.onerror?.();
+        await page();
+        tx.onerror?.();
+      }
+      tx.onabort?.();
+    } else {
+      state = 'done';
+      data.clear();
+      for (const [key, value] of values) data.set(key, value);
+      tx.oncomplete?.();
+    }
+    await page();
+    await tick();
+  });
+  setImmediate(runAll);
+  return tx;
+}
+
+const channels = [];
+const settings = new Map();
+Object.assign(globalThis, {
+  IDBKeyRange: { bound: (from, to) => new Range(from, to) },
+  indexedDB: { open() { const request = { result: { objectStoreNames: { contains: () => true }, close() {}, transaction } }; setImmediate(() => request.onsuccess()); return request; } },
+  localStorage: {
+    getItem: (key) => settings.get(key) ?? null, setItem: (key, value) => settings.set(key, value), removeItem: (key) => settings.delete(key),
+    key: (at) => [...settings.keys()][at] ?? null, get length() { return settings.size; },
+  },
+  BroadcastChannel: class {
+    constructor() { channels.push(this); }
+    postMessage(message) { for (const other of channels) if (other !== this) setImmediate(() => other.onmessage?.({ data: structuredClone(message) })); }
+  },
+});
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: { locks: { request: (_name, _options, run) => run({}) }, storage: { estimate: async () => ({ usage: 0, quota: 1e12 }) } },
+});
+
+// ── The tabs ──────────────────────────────────────────────────────────────────
+const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
+process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
+const model = fileURLToPath(new URL('../src/model/', import.meta.url));
+writeFileSync(join(folder, 'entry.ts'), `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n`);
+const bundle = await rolldown({ input: join(folder, 'entry.ts'), platform: 'node', logLevel: 'silent' });
+const code = (await bundle.generate({ format: 'esm', codeSplitting: false })).output[0].code;
+await bundle.close();
+
+let opened = 0;
+/** A tab: its own copy of the store, which has read the library. */
+async function tab() {
+  const file = join(folder, `tab-${opened++}.mjs`);
+  writeFileSync(file, code);
+  const own = globalThis.window = new EventTarget();
+  const store = await import(pathToFileURL(file).href);
+  await store.hydrateDurableStore();
+  const channel = channels.at(-1);
+  const list = () => store.readHeld(SHOWS, store.durable.getItem(SHOWS) ?? '[]');
+  return {
+    store, channel, list,
+    shows: () => Object.fromEntries(list().map((record) => [record.id, record.name])),
+    deafen: () => { channel.onmessage = null; },
+    close: () => own.dispatchEvent(new Event('pagehide')),
+    showAgain: () => own.dispatchEvent(new Event('pageshow')),
+    /** An ordinary edit: this tab's copy of the list, with the change. */
+    edit(id, name) {
+      const records = list(), record = records.find((r) => r.id === id);
+      if (record) record.name = name(record.name);
+      else records.push({ id, name: name(''), graphics: [] });
+      store.durable.setItem(SHOWS, store.writeHeld(SHOWS, records));
+    },
+    /** A guarded edit: the change is made again on what is stored. */
+    guarded(id, name) {
+      const read = store.heldReader(SHOWS), records = list(), record = records.find((r) => r.id === id);
+      record.name = name(record.name);
+      store.rebasedDurableSet(SHOWS, store.writeHeld(SHOWS, records), (current) => {
+        const stored = read(current ?? '[]');
+        const own = stored.find((r) => r.id === id);
+        own.name = name(own.name);
+        return { value: store.writeHeld(SHOWS, stored) };
+      });
+    },
+  };
+}
+const to = (name) => () => name;
+const add = (more) => (name) => name + more;
+async function settled(...tabs) {
+  for (let i = 0; i < 4; i++) {
+    for (const each of tabs) await each.store.flushDurableStore();
+    for (let n = 0; n < 60; n++) await tick();
+  }
+}
+/** What a tab opened now reads. */
+const stored = async () => (await tab()).shows();
+const copyOf = (record) => ({ ...record, id: `copy-${record.id}` });
+
+beforeEach(() => {
+  data.clear();
+  settings.clear();
+  channels.length = 0;
+  Object.assign(faults, { refuse: false, aborts: null });
+  data.set('__migrated-from-localstorage', 'done');
+  data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
+});
+
+for (const form of ['text', 'records']) {
+  test(`an undo a newer edit cancels says so, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    const undo = a.store.conditionalDurableWrite(SHOWS, (current) => ({ value: current }), () => true);
+    await page();
+    await tick();
+    a.edit('x', to('Newer'));
+    assert.equal((await undo).error, 'A newer edit arrived. Undo was not saved.');
+    await settled(a);
+    assert.deepEqual(await stored(), { x: 'Newer', y: 'Y' });
+  });
+
+  for (let wait = 0; wait < 8; wait++) {
+    test(`a refused edit stays taken back when the next one is saved, ${wait} steps later, stored as ${form}`, async () => {
+      const a = await tab();
+      if (form === 'records') await a.store.storeLibraryByRecord();
+      faults.refuse = true;
+      a.edit('x', to('Refused'));
+      faults.refuse = false;
+      for (let i = 0; i < wait; i++) await tick();
+      a.guarded('y', to('Saved'));
+      await settled(a);
+      assert.deepEqual(a.shows(), { x: 'X', y: 'Saved' });
+      assert.deepEqual(await stored(), a.shows());
+    });
+  }
+}
+
+test('a tab that edits before it has read another tab\'s edit reads it afterwards', async () => {
+  const a = await tab();
+  await a.store.storeLibraryByRecord();
+  const b = await tab(), hear = a.channel.onmessage;
+  a.channel.onmessage = (event) => { hear(event); a.channel.onmessage = hear; a.edit('y', to('From A')); };
+  b.edit('x', to('From B'));
+  await settled(b, a);
+  assert.deepEqual(a.shows(), { x: 'From B', y: 'From A' });
+  a.edit('x', add(', then A'));
+  await settled(a);
+  assert.deepEqual(await stored(), { x: 'From B, then A', y: 'From A' });
+});
+
+test('a tab that hears nothing reads what its own save found', async () => {
+  const a = await tab();
+  await a.store.storeLibraryByRecord();
+  const b = await tab();
+  a.deafen();
+  b.edit('x', to('From B'));
+  await settled(b);
+  a.edit('y', to('From A'));
+  await settled(a);
+  assert.deepEqual(a.shows(), { x: 'From B', y: 'From A' });
+});
+
+test('two edits by a tab still on the text both reach the records, in order', async () => {
+  const a = await tab(), b = await tab();
+  b.deafen();
+  await a.store.storeLibraryByRecord();
+  b.edit('x', to('First'));
+  b.guarded('x', add(' and second'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'First and second', y: 'Y' });
+  assert.deepEqual(await stored(), b.shows());
+  assert.ok(b.store.libraryStoredByRecord(), 'the tab follows the new form');
+  // The text it stored on the way is its own, and no older build's.
+  const next = await tab();
+  await next.store.settleLibraryFormat(() => true, copyOf);
+  await settled(next);
+  assert.deepEqual(next.shows(), b.shows());
+});
+
+test('an edit by a tab still on the text that finds no room takes back only itself', async () => {
+  const a = await tab(), b = await tab();
+  b.deafen();
+  await a.store.storeLibraryByRecord();
+  a.edit('y', to('From A'));
+  await settled(a);
+  faults.refuse = true;
+  b.edit('x', to('Refused'));
+  faults.refuse = false;
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'X', y: 'From A' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('a page that saves as it closes takes no record from the tabs still open', async () => {
+  const a = await tab();
+  await a.store.storeLibraryByRecord();
+  const b = await tab();
+  a.deafen();
+  b.edit('new', to('From B'));
+  await settled(b);
+  a.close();
+  a.edit('y', to('While closing'));
+  await settled(a, b);
+  const all = { x: 'X', y: 'While closing', new: 'From B' };
+  assert.deepEqual(b.shows(), all);
+  b.guarded('new', add(', edited'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { ...all, new: 'From B, edited' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('a page shown again after it closed keeps what it saved, though the library was converted meanwhile', async () => {
+  const a = await tab(), b = await tab();
+  b.deafen();
+  await b.store.settleLibraryFormat(() => true, copyOf);
+  await a.store.storeLibraryByRecord();
+  b.close();
+  b.edit('x', to('While closing'));
+  await settled(b);
+  b.showAgain();
+  await settled(b);
+  b.edit('y', to('Shown again'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'While closing', y: 'Shown again' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('an account that could not take the workspace over leaves it as it was', async () => {
+  const a = await tab();
+  await a.store.storeLibraryByRecord();
+  a.edit('x', to('Edited'));
+  await settled(a);
+  data.set(`${SHOWS}/broken`, '{not a record');
+  const b = await tab();
+  assert.equal(b.store.durableStoreHealth().unreadable, 1);
+  b.deafen();
+  a.edit('new', to('From A'));
+  await settled(a);
+  faults.aborts = (request) => typeof request.result?.continue === 'function';
+  assert.equal(await b.store.adoptSignedOutLibrary('account'), false);
+  await settled(b);
+  assert.equal(data.get(`${SHOWS}/broken`), '{not a record', 'what did not read is kept');
+  const c = await tab();
+  await c.store.settleLibraryFormat(() => true, copyOf);
+  await settled(c);
+  assert.deepEqual(c.shows(), { x: 'Edited', y: 'Y', new: 'From A' });
+});
+
+test('an index that does not read costs no record', async () => {
+  const a = await tab();
+  await a.store.storeLibraryByRecord();
+  data.set(`${SHOWS}//index`, '{"v":1,"t":');
+  const b = await tab();
+  assert.equal(b.store.durableStoreHealth().degraded, null);
+  assert.deepEqual(b.shows(), { x: 'X', y: 'Y' });
+  b.edit('x', to('Edited'));
+  await settled(b);
+  assert.deepEqual(await stored(), { x: 'Edited', y: 'Y' });
+});
+
+test('a conversion stops between two lists once something may be on air', async () => {
+  data.set('spx-gfx-graphics', JSON.stringify([{ id: 'g', name: 'G' }]));
+  const a = await tab();
+  let asked = 0;
+  assert.equal(await a.store.storeLibraryByRecord(() => ++asked < 2), false);
+  assert.equal(data.has('spx-gfx-graphics//index'), true);
+  assert.equal(data.has(`${SHOWS}//index`), false);
+  assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
+});

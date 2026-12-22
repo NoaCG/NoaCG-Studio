@@ -766,7 +766,8 @@ function settledForSend(r: StoredRecord, base: StoredRecord | null): StoredRecor
   return { ...r, updatedAt: now, body: { ...body, graphics, updatedAt: now } };
 }
 
-function makeConflictCopy(r: StoredRecord): StoredRecord {
+/** Also what a list written by an older build is merged with (model/durableStore.ts). */
+export function makeConflictCopy(r: StoredRecord): StoredRecord {
   const id = uuid();
   const now = new Date().toISOString();
   const src = r.body as Record<string, unknown>;

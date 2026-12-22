@@ -13,13 +13,15 @@ import { durableStoreHealth } from '../model/durableStore';
  *  - everything else: the browser never offered IndexedDB, so localStorage IS the store,
  *    ceiling and all - saves work until a big graphic does not fit.
  *
+ * And one for a database that works but holds a record that does not read (model/recordStore.ts).
+ *
  * Health is fixed at boot (the hydration latch), so one read at first render is exact -
  * no subscription needed. Dismissal is session state; the condition returns next load.
  */
 export default function StorageHealthNotice() {
   const [dismissed, setDismissed] = useState(false);
-  const { degraded } = durableStoreHealth();
-  if (!degraded || dismissed) return null;
+  const { degraded, unreadable } = durableStoreHealth();
+  if ((!degraded && !unreadable) || dismissed) return null;
   const wedged = degraded === 'timeout';
   return (
     <aside
@@ -27,12 +29,14 @@ export default function StorageHealthNotice() {
       role="status"
       aria-label="Browser storage warning"
       data-testid="storage-health-notice"
-      data-reason={degraded}
+      data-reason={degraded ?? 'unreadable'}
     >
       <div>
-        <strong>{wedged ? 'Saved work could not be loaded' : 'Browser storage is limited here'}</strong>
+        <strong>{!degraded ? 'Some saved work could not be read' : wedged ? 'Saved work could not be loaded' : 'Browser storage is limited here'}</strong>
         <p>
-          {wedged
+          {!degraded
+            ? `${unreadable === 1 ? 'One saved item is' : `${unreadable} saved items are`} not shown. Nothing was deleted, and everything else works as usual.`
+            : wedged
             ? 'Browser storage did not respond, so saved graphics are not shown - they are untouched, not lost. Anything you make now may not be here after a reload: export what you want to keep.'
             : 'This browser blocks its main storage, so saving falls back to a small reserve (about 5 MB). Large graphics may not fit - export what you want to keep.'}
         </p>

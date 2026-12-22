@@ -51,6 +51,11 @@
 // empty rather than corrupt; the IndexedDB copy is untouched and returns when the newer build
 // does. That is the reason the migration is one-way and marked, not a mirror kept in sync.
 //
+// ONE TEXT PER LIST, OR ONE VALUE PER RECORD. The lists (graphics, productions, looks, saved videos)
+// are read and written in either form (./recordStore.ts). Which one a library is in is a fact of the
+// database, read inside every write, and a tab follows another tab's change of it. The mirror then
+// holds a list's records (`HeldList`) where it otherwise holds its text.
+//
 // ONE LIBRARY PER ACCOUNT. Each account that signs in on this browser keeps its documents under
 // its own key names (model/accountScope.ts), and only the library in use is ever loaded into
 // the mirror. This is a naming change, not a format change: the signed-out workspace keeps the
@@ -60,6 +65,9 @@
 
 import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
 import { accountKey, libraryAccount, unscopedKey } from './accountScope';
+import { HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import * as byRecord from './recordStore.ts';
+import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
 
 const DB_NAME = 'noacg-studio';
 /** Format version. A breaking change to how records are stored bumps this and migrates in
@@ -110,7 +118,7 @@ type CueCommitWrite = {
   cueId: string;
   id: DraftCommitId;
   submitted: CueFields;
-  text: (value: string) => CueFields | undefined;
+  text: (value: DurableValue) => CueFields | undefined;
 };
 
 /**
@@ -169,7 +177,13 @@ function physical(key: string): string {
 // ── State ────────────────────────────────────────────────────────────────────
 
 /** The synchronous mirror. Authoritative once hydrated. */
-const mirror = new Map<string, string>();
+const mirror = new Map<string, DurableValue>();
+
+/** The lists this library stores one record at a time (./recordStore.ts), each with its index as this
+ *  tab last knew it. A list without one is stored as one text. */
+const indexes = new Map<RecordKey, RecordIndex>();
+/** Stored records that did not read. They are left as they are, and the storage notice says so. */
+const unreadable = new Map<RecordKey, Unreadable[]>();
 
 /** Null until hydration decides. `false` = degraded to localStorage (see the header). */
 let db: IDBDatabase | null = null;
@@ -218,9 +232,9 @@ let writeSeq = 0;
 export interface DurableWriteReceipt {
   readonly sequence: number;
   readonly key: string;
-  readonly value: string | null;
+  readonly value: DurableValue | null;
   /** The exact rebased value after this transaction settles successfully. */
-  readonly committedValue?: () => string | null;
+  readonly committedValue?: () => DurableValue | null;
   readonly account: string | null;
   readonly settled: Promise<string | null>;
 }
@@ -500,9 +514,16 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
 /** True from `pagehide` until the page is shown again (a back-forward cache restore). Registered
  *  as the module loads, so it is set before any component's own `pagehide` save runs. */
 let pageClosing = false;
+/** The lists saved as text since `pagehide`. */
+const savedClosing = new Set<RecordKey>();
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => { pageClosing = true; }, { capture: true });
-  window.addEventListener('pageshow', () => { pageClosing = false; }, { capture: true });
+  window.addEventListener('pageshow', () => {
+    pageClosing = false;
+    // Shown again after all: where another tab has converted a list, what was saved is only in the text.
+    for (const key of savedClosing) void adoptWrite(key, true, true).then(() => mergeOlderBuild(key));
+    savedClosing.clear();
+  }, { capture: true });
 }
 
 /** One transaction applying a batch of puts/deletes. Rejects with the transaction's error, so
@@ -530,7 +551,11 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           const key = String(cursor.key), plain = unscopedKey(key);
           const audio = /^__audio:[a-f0-9]{64}$/.test(plain) && cursor.value instanceof Blob;
           const commit = plain.startsWith(CUE_COMMIT_PREFIX);
-          if ((audio || commit) && key === accountKey(plain, libraryMove.from)) {
+          // A list stored by record: its values, and the text it was converted from.
+          const list = RECORD_KEYS.find((name) => indexes.has(name) && (key === accountKey(name, libraryMove.from) || key.startsWith(`${accountKey(name, libraryMove.from)}/`)));
+          if (list) {
+            store.put(cursor.value, accountKey(list, libraryMove.to) + key.slice(accountKey(list, libraryMove.from).length)); cursor.delete();
+          } else if ((audio || commit) && key === accountKey(plain, libraryMove.from)) {
             store.put(cursor.value, accountKey(plain, libraryMove.to)); cursor.delete();
           }
           cursor.continue();
@@ -632,7 +657,8 @@ async function runHydration(): Promise<void> {
     return;
   }
   try {
-    const stored = await idbReadKeys(opened, [MIGRATED_KEY, ...DURABLE_KEYS.map(physical)]);
+    const converted = await readConverted(opened);
+    const stored = await idbReadKeys(opened, [MIGRATED_KEY, ...DURABLE_KEYS.filter((key) => !isRecordKey(key) || !converted.has(key)).map(physical)]);
     if (!settled && !stored.has(MIGRATED_KEY)) await migrateFromLocalStorage(opened, stored);
     if (settled) {
       opened.close();
@@ -641,7 +667,9 @@ async function runHydration(): Promise<void> {
     // The mirror is keyed by the PLAIN name; `physical` only ever appears at the storage edge.
     for (const key of DURABLE_KEYS) {
       const value = stored.get(physical(key));
-      if (typeof value === 'string') mirror.set(key, value);
+      const list = isRecordKey(key) ? converted.get(key) : undefined;
+      if (list) holdAsRecords(key as RecordKey, list);
+      else if (typeof value === 'string') mirror.set(key, value);
     }
     db = opened;
     usingIndexedDb = true;
@@ -666,6 +694,55 @@ async function runHydration(): Promise<void> {
   } catch {
     // Not available; nothing to fall back to.
   }
+}
+
+/** The lists of the library in use that are stored one record at a time. */
+function readConverted(target: IDBDatabase): Promise<Map<RecordKey, byRecord.LoadedRecords>> {
+  return inTransaction(target, 'readonly', async (store) => {
+    const lists = await Promise.all(RECORD_KEYS.map(async (key) => [key, await byRecord.loadRecords(store, physical(key))] as const));
+    return new Map(lists.flatMap(([key, loaded]) => (loaded ? [[key, loaded] as const] : [])));
+  });
+}
+
+/** From here on this tab reads and writes `key` one record at a time. */
+function holdAsRecords(key: RecordKey, loaded: byRecord.LoadedRecords): void {
+  storeByRecord(key, true);
+  indexes.set(key, loaded.index);
+  unreadable.set(key, loaded.unreadable);
+  mirror.set(key, loaded.list);
+}
+/** From here on this tab reads and writes `key` as one text again. */
+function holdAsText(key: RecordKey, text: string | null): void {
+  storeByRecord(key, false);
+  indexes.delete(key);
+  unreadable.delete(key);
+  if (text === null) mirror.delete(key);
+  else mirror.set(key, text);
+}
+
+/** `value` in the form `key` is stored in now. A list names the records of `like` that say the same. */
+function fitted(key: string, value: DurableValue, like: DurableValue | null): DurableValue {
+  if (!isRecordKey(key) || !indexes.has(key)) return typeof value === 'string' ? value : JSON.stringify(value.records);
+  const records = typeof value === 'string' ? heldRecordsOf(key, value) : value;
+  if (!records) throw new Error('This list could not be read.');
+  return shareList(records, like instanceof HeldList ? [like] : []);
+}
+const asList = (value: DurableValue | null): HeldList => (value instanceof HeldList ? value : byRecord.emptyList);
+
+/** One transaction over the store whose requests `run` makes, each after the last. Resolves with its
+ *  answer once everything is stored; a throw aborts it. */
+function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T> | T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const tx = target.transaction(STORE, mode);
+    let answer: T, error: unknown;
+    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject(error as Error); } };
+    tx.oncomplete = () => resolve(answer);
+    // A request that was still waiting only says that the transaction ended; `tx.error` says why.
+    const only = () => (error as Error | undefined)?.name === 'AbortError';
+    tx.onabort = () => reject((only() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
+    try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
+    catch (e) { stop(e); }
+  });
 }
 
 /** IndexedDB is unusable here: keep reading and writing localStorage, ceiling and all. */
@@ -732,28 +809,34 @@ export function hasPendingShowsRebase(): boolean {
   return guardedShowsWrites.has(accountKey('spx-gfx-shows', namespace));
 }
 
+function getItem(key: RecordKey): DurableValue | null;
+function getItem(key: string): string | null;
+function getItem(key: string): DurableValue | null {
+  if (!durableKeySet.has(key)) return lsGet(key);
+  if (!hydrated || !usingIndexedDb) return lsGet(physical(key));
+  return mirror.get(key) ?? null;
+}
+
 export const durable = {
-  getItem(key: string): string | null {
-    if (!durableKeySet.has(key)) return lsGet(key);
-    if (!hydrated || !usingIndexedDb) return lsGet(physical(key));
-    return mirror.get(key) ?? null;
-  },
+  getItem,
 
   /** With `rebase`, the write re-applies its change to what the database holds when it lands, as
    *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198). */
-  setItem(key: string, value: string, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
+  setItem(key: string, given: DurableValue, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
     if (durableKeySet.has(key) && key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+    const previous = mirror.get(key) ?? null;
+    const value = fitted(key, given, previous);
     if (rebase && durableKeySet.has(key)) {
-      rebasedDurableSet(key as DurableKey, value, rebase);
+      rebasedDurableSet(key as DurableKey, value, (current) => rebase(current as string | null));
       return;
     }
     conditionalWrites.get(key)?.();
     if (!durableKeySet.has(key)) {
-      lsSet(key, value);
+      lsSet(key, value as string);
       return;
     }
     if (!hydrated || !usingIndexedDb) {
-      lsSet(physical(key), value);
+      lsSet(physical(key), value as string);
       recordReceipt({ sequence: ++writeSeq, key, value, account: namespace, settled: Promise.resolve(null) });
       return;
     }
@@ -762,7 +845,6 @@ export const durable = {
       rebasedDurableSet(key, value, () => ({ refused: SHOWS_CHANGED_BEFORE_SAVE }));
       return;
     }
-    const previous = mirror.get(key) ?? null;
     mirror.set(key, value);
     queueWrite(key, value, previous);
   },
@@ -779,8 +861,9 @@ export const durable = {
       return;
     }
     const previous = mirror.get(key) ?? null;
-    mirror.delete(key);
-    queueWrite(key, null, previous);
+    if (previous instanceof HeldList) mirror.set(key, byRecord.emptyList);
+    else mirror.delete(key);
+    queueWrite(key, previous instanceof HeldList ? byRecord.emptyList : null, previous);
   },
 
   /** Every durable key currently holding a value - what `storageHealth` measures. */
@@ -798,24 +881,228 @@ export const durable = {
  * refresh. The rollback is skipped when a NEWER write for the same key has been queued since,
  * because that one owns the mirror now.
  */
-function queueWrite(key: string, value: string | null, previous: string | null): void {
+function queueWrite(key: string, value: DurableValue | null, previous: DurableValue | null): void {
   const target = db;
   if (!target) return;
   writeSeq += 1;
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
+  if (isRecordKey(key) && value instanceof HeldList) {
+    const base = asList(previous);
+    const settled = writeRecords(target, key, storedKey, base, value, account)
+      .then((moved) => { if (moved) adoptLater(key, true, true); return null; }, (e: unknown) => (e instanceof StoredAsText
+        ? redoAsText(target, key, seq, account, base, value)
+        : rollBackRecords(target, key, seq, account, base, value, isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE)));
+    trackWrite({ sequence: seq, key, value, account, settled });
+    return;
+  }
+  const text = value as string | null, textBefore = previous as string | null;
   // Opened NOW - see `pending` above for why the transaction must not wait for a microtask.
-  const settled = idbWrite(target, [[storedKey, value]]).then(() => null, async (e: unknown) => {
+  const written = isRecordKey(key) ? writeText(target, key, storedKey, textBefore, text) : idbWrite(target, [[storedKey, text]]);
+  const settled = written.then((loaded) => {
+    // Another tab has converted the list: this tab follows once its newest write to it has landed.
+    if (loaded && namespace === account && latestWrite.get(key) === seq) {
+      holdAsRecords(key as RecordKey, loaded);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+    }
+    return null;
+  }, async (e: unknown) => {
+    const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
     // The previous mirror value can itself belong to an earlier refused put. Read the last
     // accepted database value; never latch that earlier optimistic edit as the rollback.
-    let accepted = previous;
-    try { accepted = await idbReadKey(target, storedKey); } catch { /* the previous value is the remaining fallback */ }
-    const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+    let accepted = textBefore;
+    try {
+      if (isRecordKey(key) && await idbReadRecord(target, byRecord.indexName(storedKey)) !== undefined) {
+        if (namespace === account && latestWrite.get(key) === seq) await adoptWrite(key, true);
+        if (namespace === account) reportError(key, message, seq);
+        return message;
+      }
+      accepted = await idbReadKey(target, storedKey);
+    } catch { /* the previous value is the remaining fallback */ }
     rollBack(key, seq, account, accepted, message);
     return message;
   });
   trackWrite({ sequence: seq, key, value, account, settled });
+}
+
+/** This tab stores a list as one text, and another tab has converted it since; or the other way. */
+class StoredByRecord extends Error {}
+class StoredAsText extends Error {}
+
+/**
+ * Store a list as one text. The put waits for nothing. Where another tab has converted the list, the
+ * same change goes onto its records in this same transaction, so the tab's later writes, already
+ * queued, find it there; and the text is noted as taken in, or it would be read as an older build's.
+ * What an older build wrote just before, unheard, is replaced by the put, as in a library of text.
+ * Answers the records then, and null where the text is the library.
+ */
+function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null): Promise<byRecord.LoadedRecords | null> {
+  return inTransaction(target, 'readwrite', async (store) => {
+    if (text === null) store.delete(storedKey);
+    else store.put(text, storedKey);
+    const index = store.getKey(byRecord.indexName(storedKey));
+    // As in `idbWrite`. A closing page cannot follow: the next start takes the text in (`mergeOlderBuild`).
+    if (pageClosing) { savedClosing.add(key); store.transaction.commit?.(); return null; }
+    const converted = await new Promise<boolean>((resolve, reject) => {
+      index.onsuccess = () => resolve(index.result !== undefined);
+      index.onerror = () => reject(index.error as Error);
+    });
+    const loaded = converted ? await byRecord.loadRecords(store, storedKey) : null;
+    if (!loaded) return null;
+    const [base, next] = [before, text].map((t) => JSON.parse(t ?? '[]') as unknown[]);
+    const from = shareList(base, [loaded.list]), to = shareList(next, [from]);
+    const after = byRecord.putChanges(store, key, storedKey, from, to, loaded.index, loaded.unreadable);
+    if (text !== null) byRecord.noteText(store, storedKey, text, next);
+    const list = await byRecord.refreshRecords(store, key, storedKey, loaded.list, byRecord.changedIds(from, to), after);
+    return { ...loaded, index: after, list };
+  });
+}
+
+/**
+ * Store what an edit changed, one value per record. The puts are made in the same synchronous step as
+ * the edit, on the index as this tab knows it, so an edit made just before a reload lands. The index
+ * is read in the same transaction: where another tab moved it, the same change is put again onto the
+ * index as it is. Answers whether that happened, so that the tab reads what the other one stored.
+ */
+function writeRecords(target: IDBDatabase, key: RecordKey, storedKey: string, base: HeldList, next: HeldList, account: string | null): Promise<boolean> {
+  const known = indexes.get(key)!, lost = unreadable.get(key);
+  let after = known, moved = false;
+  return new Promise((resolve, reject) => {
+    const tx = target.transaction(STORE, 'readwrite');
+    let error: unknown;
+    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject(error as Error); } };
+    tx.oncomplete = () => resolve(moved);
+    tx.onabort = () => reject((error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
+    try {
+      const store = tx.objectStore(STORE);
+      const adopt = (index: RecordIndex) => {
+        const was = after;
+        after = byRecord.putChanges(store, key, storedKey, base, next, index, lost);
+        if (namespace === account && indexes.get(key) === was) indexes.set(key, after);
+      };
+      byRecord.readIndexUnless(store, storedKey, known).then((stored) => {
+        if (stored === undefined) throw new StoredAsText();
+        if (stored) { moved = true; adopt(stored); }
+      }).catch(stop);
+      adopt(known);
+      if (pageClosing) tx.commit?.();
+    } catch (e) { stop(e); }
+  });
+}
+
+/** A refused edit takes back the records it carried, and only those: each returns to what the database
+ *  holds, unless a later edit changed it again and owns it now. */
+async function rollBackRecords(target: IDBDatabase, key: RecordKey, seq: number, account: string | null, base: HeldList, next: HeldList, message: string): Promise<string> {
+  const ids = byRecord.changedIds(base, next), storedKey = accountKey(key, account);
+  if (namespace !== account) return message;
+  try {
+    const [index, loaded] = await inTransaction(target, 'readonly', async (store) => {
+      const index = await byRecord.readIndex(store, storedKey);
+      return [index, index && await byRecord.refreshRecords(store, key, storedKey, base, ids, index)] as const;
+    });
+    const now = mirror.get(key);
+    if (namespace === account && index && loaded && now instanceof HeldList) {
+      const tried = recordsById(next), held = recordsById(now), stored = recordsById(loaded);
+      for (const id of ids) {
+        if (held.get(id) !== tried.get(id)) continue;
+        const accepted = stored.get(id);
+        if (accepted) held.set(id, accepted);
+        else held.delete(id);
+      }
+      mirror.set(key, shareList([...held.values()], [now]));
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+    }
+  } catch { /* The database does not answer; what is on screen is all there is. */ }
+  if (namespace === account) reportError(key, message, seq);
+  return message;
+}
+/** What the database holds under a list key, as a transaction read it. */
+interface Read { value: DurableValue | null; index?: RecordIndex; unreadable?: Unreadable[]; /** Something is there that this build does not know. */ foreign?: boolean }
+interface Put { value: DurableValue; index?: RecordIndex; unreadable?: Unreadable[] }
+
+/**
+ * Read what `key` holds, inside a transaction that goes on to write it. Of a list stored by record
+ * only what `held`, this tab's copy, is behind on is read; and nothing at all when none of `edited`,
+ * the records the write changes, is behind: the answer is then `held` itself.
+ */
+function readList(store: IDBObjectStore, key: string, storedKey: string, held: DurableValue | null, done: (read: Read) => void, failed: () => void, edited?: readonly string[]): void {
+  const byRecords = isRecordKey(key) ? byRecord.readIndex(store, storedKey) : null;
+  const readText = () => {
+    const text = store.get(storedKey) as IDBRequest<unknown>;
+    return () => {
+      const answer = () => done({ value: typeof text.result === 'string' ? text.result : null, foreign: text.result !== undefined && typeof text.result !== 'string' });
+      if (text.readyState === 'done') answer();
+      else text.onsuccess = answer;
+    };
+  };
+  // Asked for at once where this tab holds the text, so that its write waits no longer than it did.
+  const textAhead = held instanceof HeldList ? null : readText();
+  if (!byRecords || !isRecordKey(key)) { textAhead!(); return; }
+  byRecords.then(async (index) => {
+    if (!index) { (textAhead ?? readText())(); return; }
+    if (!(held instanceof HeldList)) {
+      const loaded = (await byRecord.loadRecords(store, storedKey))!;
+      done({ value: loaded.list, index: loaded.index, unreadable: loaded.unreadable });
+      return;
+    }
+    const stale = byRecord.staleIds(held, index), lost = unreadable.get(key);
+    const value = edited && !edited.some((id) => stale.has(id)) ? held : await byRecord.refreshRecords(store, key, storedKey, held, stale, index);
+    done({ value, index, unreadable: lost });
+  }).catch(failed);
+}
+
+/** Store `next`, the answer made from `read`, in the form the database has. */
+function putList(store: IDBObjectStore, key: string, storedKey: string, read: Read, next: DurableValue): Put {
+  if (!read.index || !isRecordKey(key)) {
+    const value = typeof next === 'string' ? next : JSON.stringify(next.records);
+    store.put(value, storedKey);
+    return { value };
+  }
+  const base = asList(read.value), value = shareList(typeof next === 'string' ? heldRecordsOf(key, next) ?? [] : next, [base]);
+  return { value, index: byRecord.putChanges(store, key, storedKey, base, value, read.index, read.unreadable), unreadable: read.unreadable };
+}
+
+/** The mirror after a guarded write landed, following the form the database has. */
+function holdStored(key: string, { value, index, unreadable }: Put): void {
+  if (!isRecordKey(key)) mirror.set(key, value);
+  else if (index && value instanceof HeldList) holdAsRecords(key, { list: value, index, unreadable: unreadable ?? [] });
+  else holdAsText(key, value as string);
+}
+/** `now`, with the records that differ between `base` and `next` as `next` has them. */
+function withChanges(now: HeldList, base: HeldList, next: HeldList): HeldList {
+  const ids = new Set(byRecord.changedIds(base, next)), stored = recordsById(next), held = recordsById(now);
+  const records = [...stored.keys(), ...[...held.keys()].filter((id) => !stored.has(id))]
+    .map((id) => (ids.has(id) ? stored : held).get(id)).filter((record) => record !== undefined);
+  return shareList(new HeldList(records), [next, now]);
+}
+const recordsById = (list: HeldList) => new Map(list.records.map((record) => [(record as { id: string }).id, record]));
+
+/** An edit made on records that another tab has written back as one text. */
+async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, account: string | null, base: HeldList, next: HeldList): Promise<string | null> {
+  const storedKey = accountKey(key, account);
+  let message: string | null = null;
+  try {
+    await inTransaction(target, 'readwrite', (store) => new Promise<void>((resolve, reject) => {
+      readList(store, key, storedKey, null, (read) => {
+        try {
+          const stored = recordsById(new HeldList(typeof read.value === 'string' ? JSON.parse(read.value) as unknown[] : read.value?.records ?? []));
+          const edited = recordsById(next);
+          for (const id of byRecord.changedIds(base, next)) {
+            if (edited.has(id)) stored.set(id, edited.get(id));
+            else stored.delete(id);
+          }
+          putList(store, key, storedKey, read, new HeldList([...stored.values()]));
+          resolve();
+        } catch (e) { reject(e as Error); }
+      }, () => reject(new Error(UNREADABLE_MESSAGE)));
+    }));
+  } catch (e) {
+    message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+  }
+  if (namespace === account && latestWrite.get(key) === seq) await adoptWrite(key, true);
+  if (message && namespace === account) reportError(key, message, seq);
+  return message;
 }
 
 const FULL_MESSAGE = 'Browser storage is full — delete an old graphic (large fonts/images count) or export and remove one.';
@@ -824,7 +1111,7 @@ const UNREADABLE_MESSAGE = 'The stored production could not be read safely.';
 
 /** Put the last accepted database value back in the mirror after a refused write, unless a newer
  *  write owns the mirror now, and report the refusal. */
-function rollBack(key: string, seq: number, account: string | null, accepted: string | null, message: string): void {
+function rollBack(key: string, seq: number, account: string | null, accepted: DurableValue | null, message: string): void {
   if (namespace === account && latestWrite.get(key) === seq) {
     if (accepted === null) mirror.delete(key);
     else mirror.set(key, accepted);
@@ -860,17 +1147,19 @@ function trackWrite(receipt: DurableWriteReceipt): void {
  */
 export function rebasedDurableSet(
   key: DurableKey,
-  value: string,
-  rebase: (current: string | null, previousCommit?: DraftCommit) => { value: string } | { refused: string },
+  given: DurableValue,
+  rebase: (current: DurableValue | null, previousCommit?: DraftCommit) => { value: DurableValue } | { refused: string },
   options?: { validateStored?: boolean; cueCommit?: CueCommitWrite },
 ): void {
   // The team outbox keeps unsaved team work while account editing is paused, as `setItem` does.
   if (key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
   conditionalWrites.get(key)?.();
+  const previous = mirror.get(key) ?? null;
+  const value = fitted(key, given, previous);
   if (!hydrated || !usingIndexedDb) {
     // localStorage is shared and synchronous, so the stored value is already the fresh one.
     const stored = lsGet(physical(key));
-    let next: { value: string } | { refused: string };
+    let next: { value: DurableValue } | { refused: string };
     try { next = rebase(stored); }
     catch { next = { refused: UNREADABLE_MESSAGE }; }
     if ('refused' in next) {
@@ -878,7 +1167,7 @@ export function rebasedDurableSet(
       reportError(key, next.refused, writeSeq);
       return;
     }
-    try { lsSet(physical(key), next.value); }
+    try { lsSet(physical(key), next.value as string); }
     catch (e) {
       const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
       recordReceipt({ sequence: ++writeSeq, key, value: stored, account: namespace, settled: Promise.resolve(message) });
@@ -890,35 +1179,39 @@ export function rebasedDurableSet(
     return;
   }
   const target = db!;
-  const previous = mirror.get(key) ?? null;
   mirror.set(key, value);
   writeSeq += 1;
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
   if (key === 'spx-gfx-shows') guardedShowsWrites.set(storedKey, seq);
-  let committed: string | null = null;
+  let committed: DurableValue | null = null;
   const settled = new Promise<string | null>((resolve) => {
-    let refusal: string | null = null, stored: string | null = null, accepted = previous, done = false;
+    let refusal: string | null = null, stored: Put | null = null, accepted: DurableValue | null = previous, read: Read | undefined, done = false;
     const current = (): boolean => namespace === account && latestWrite.get(key) === seq;
     const fail = (message: string) => {
       if (done) return;
       done = true;
+      if (isRecordKey(key) && previous instanceof HeldList && value instanceof HeldList) {
+        void rollBackRecords(target, key, seq, account, previous, value, message).then(resolve);
+        return;
+      }
+      if (current() && read?.index) holdAsRecords(key as RecordKey, { list: asList(accepted), index: read.index, unreadable: read.unreadable ?? [] });
       rollBack(key, seq, account, accepted, message);
       resolve(message);
     };
     let tx: IDBTransaction;
     try { tx = target.transaction(STORE, 'readwrite'); }
     catch { fail(FAILED_MESSAGE); return; }
-    const store = tx.objectStore(STORE), request = store.get(storedKey);
+    const store = tx.objectStore(STORE);
     const proof = options?.cueCommit;
     const proofKey = proof && cueCommitKey(proof.showId, proof.id.stream, account);
     const prior = proofKey ? store.get(proofKey) : undefined;
-    let writing = false;
+    let writing = false, answer: DurableValue;
     const write = () => {
-      if (writing || request.readyState !== 'done' || (prior && prior.readyState !== 'done')) return;
+      if (writing || !read || (prior && prior.readyState !== 'done')) return;
       writing = true;
-      accepted = typeof request.result === 'string' ? request.result : null;
+      accepted = read.value;
       const previousCommit = prior && cueCommit(prior.result);
       if (proof && prior) {
         if ((prior.result !== undefined && !previousCommit)
@@ -931,16 +1224,16 @@ export function rebasedDurableSet(
         const next = accepted === previous && !options?.validateStored && !previousCommit
           ? { value } : rebase(accepted, previousCommit ?? undefined);
         if ('refused' in next) { refusal = next.refused; tx.abort(); return; }
-        stored = next.value;
+        answer = next.value;
       } catch {
         refusal = UNREADABLE_MESSAGE;
         try { tx.abort(); } catch { /* already aborting */ }
         return;
       }
       try {
-        store.put(stored, storedKey);
+        stored = putList(store, key, storedKey, read, answer);
         if (proof && proofKey) {
-          const text = proof.text(stored);
+          const text = proof.text(stored.value);
           if (!text) { refusal = UNREADABLE_MESSAGE; tx.abort(); return; }
           store.put(JSON.stringify({ v: 1, cueId: proof.cueId, revision: proof.id.revision, text, submitted: proof.submitted }), proofKey);
         }
@@ -949,14 +1242,21 @@ export function rebasedDurableSet(
         try { tx.abort(); } catch { /* already aborting */ }
       }
     };
-    request.onsuccess = write;
+    // A list stored by record is read whole only where this tab's copy of what it edits is behind.
+    const edited = !options?.validateStored && previous instanceof HeldList && value instanceof HeldList ? byRecord.changedIds(previous, value) : undefined;
+    readList(store, key, storedKey, previous, (list) => { read = list; write(); }, () => { refusal ??= UNREADABLE_MESSAGE; try { tx.abort(); } catch { /* already aborting */ } }, edited);
     if (prior) prior.onsuccess = write;
     tx.oncomplete = () => {
       done = true;
-      committed = stored;
+      committed = stored?.value ?? null;
       if (current() && stored !== null) {
-        mirror.set(key, stored);
-        if (stored !== value && typeof window !== 'undefined') {
+        // Only what this write changed, where it read nothing else: a refused edit made just before it
+        // may have been taken back meanwhile (`rollBackRecords`).
+        const onto = mirror.get(key);
+        const now = read?.value === previous && previous instanceof HeldList && stored.value instanceof HeldList && onto instanceof HeldList
+          ? withChanges(onto, previous, stored.value) : stored.value;
+        holdStored(key, { ...stored, value: now });
+        if (now !== value && typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { teamOnly: key === 'spx-gfx-team-outbox' } }));
         }
       }
@@ -973,14 +1273,14 @@ export function rebasedDurableSet(
 }
 
 const SWITCH_MESSAGE = 'The account is switching. The cue edit is kept for when this library opens again.';
-export type ConditionalWriteResult = { status: 'saved' | 'refused' | 'failed'; value: string | null; error: string | null };
-type ConditionalUpdate = { value: string; receipt?: DraftCommit } | { unchanged: true } | { refused: string };
+export type ConditionalWriteResult = { status: 'saved' | 'refused' | 'failed'; value: DurableValue | null; error: string | null };
+type ConditionalUpdate = { value: DurableValue; receipt?: DraftCommit } | { unchanged: true } | { refused: string };
 
 /** Read, compare and replace in one transaction. The callback is synchronous: no await can
  * separate the comparison from the put. A newer ordinary write cancels the inverse. */
 export async function conditionalDurableWrite(
   key: DurableKey,
-  update: (current: string | null, receipt?: DraftCommit) => ConditionalUpdate,
+  update: (current: DurableValue | null, receipt?: DraftCommit) => ConditionalUpdate,
   stillValid: () => boolean,
   draft?: { showId: string; stream: string },
 ): Promise<ConditionalWriteResult> {
@@ -998,8 +1298,8 @@ export async function conditionalDurableWrite(
   const operation = new Promise<ConditionalWriteResult>(resolve => {
     const seq = ++writeSeq;
     latestWrite.set(key, seq);
-    let value: string | null = null, refusal: string | null = null, writeError: unknown;
-    let wrote = false;
+    let value: DurableValue | null = null, refusal: string | null = null, writeError: unknown;
+    let stored: Put | null = null, read: Read | undefined;
     let tx: IDBTransaction;
     try { tx = target.transaction(STORE, 'readwrite'); }
     catch { resolve({ status: 'failed', value, error: 'Browser storage is unavailable.' }); return; }
@@ -1015,12 +1315,12 @@ export async function conditionalDurableWrite(
       if (draft && guardedShowsWrites.get(storedKey) === seq) guardedShowsWrites.delete(storedKey);
       resolve(result);
     };
-    const store = tx.objectStore(STORE), request = store.get(storedKey);
+    const store = tx.objectStore(STORE);
     const proofKey = draft && cueCommitKey(draft.showId, draft.stream, account);
     const proof = proofKey ? store.get(proofKey) : undefined;
     let decided = false;
     const decide = () => {
-      if (refusal || decided || request.readyState !== 'done' || (proof && proof.readyState !== 'done')) return;
+      if (refusal || decided || !read || (proof && proof.readyState !== 'done')) return;
       decided = true;
       try {
         if (switching()) { refusal = SWITCH_MESSAGE; tx.abort(); return; }
@@ -1029,22 +1329,20 @@ export async function conditionalDurableWrite(
         }
         const receipt = proof && cueCommit(proof.result);
         if (proof?.result !== undefined && !receipt) { refusal = UNREADABLE_MESSAGE; tx.abort(); return; }
-        const stored = typeof request.result === 'string' ? request.result : null;
-        if (draft && request.result !== undefined && stored === null) { refusal = UNREADABLE_MESSAGE; tx.abort(); return; }
-        const next = update(stored, receipt ?? undefined);
+        if (draft && read.foreign) { refusal = UNREADABLE_MESSAGE; tx.abort(); return; }
+        const next = update(read.value, receipt ?? undefined);
         if ('refused' in next) { refusal = next.refused; tx.abort(); return; }
-        if ('unchanged' in next) { value = stored; return; }
-        value = next.value;
-        store.put(value, storedKey);
+        if ('unchanged' in next) { value = read.value; return; }
+        stored = putList(store, key, storedKey, read, next.value);
+        value = stored.value;
         if (proofKey && next.receipt) store.put(JSON.stringify({ v: 1, ...next.receipt }), proofKey);
-        wrote = true;
       } catch (error) {
         writeError = error;
         refusal = isQuotaError(error) ? null : UNREADABLE_MESSAGE;
         try { tx.abort(); } catch { /* already aborting */ }
       }
     };
-    request.onsuccess = decide;
+    readList(store, key, storedKey, mirror.get(key) ?? null, (list) => { read = list; decide(); }, () => { refusal ??= UNREADABLE_MESSAGE; try { tx.abort(); } catch { /* already aborting */ } });
     if (proof) proof.onsuccess = decide;
     tx.oncomplete = () => {
       if (namespace !== account || latestWrite.get(key) !== seq) {
@@ -1053,9 +1351,9 @@ export async function conditionalDurableWrite(
       }
       const changed = (mirror.get(key) ?? null) !== value;
       if (value === null) mirror.delete(key);
-      else mirror.set(key, value);
-      if (wrote) announceWrite(key);
-      if ((changed || wrote) && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+      else holdStored(key, stored ?? { value, index: read?.index, unreadable: read?.unreadable });
+      if (stored) announceWrite(key);
+      if ((changed || stored) && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
       finish({ status: 'saved', value, error: null });
     };
     const failed = () => finish(refusal ? refused(refusal) : {
@@ -1108,23 +1406,30 @@ export function markOwnWritesSynced(): void {
 }
 
 function announceWrite(key: string): void {
-  channel?.postMessage({ key, synced: ownWritesSynced });
+  channel?.postMessage({ key, synced: ownWritesSynced, byRecord: isRecordKey(key) && indexes.has(key) });
 }
 
 /** Adopt another tab's write. Best-effort by nature: a failed re-read leaves the mirror as it
  *  was, which is exactly where this module started, so it is never worse for having tried. */
-async function adoptWrite(key: string, syncedElsewhere: boolean): Promise<void> {
+async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = false): Promise<void> {
   const target = db;
   if (!target || !durableKeySet.has(key)) return;
-  const queued = latestWrite.get(key);
+  const queued = latestWrite.get(key), account = namespace, storedKey = physical(key), held = mirror.get(key) ?? null;
   try {
-    const value = await idbReadKey(target, physical(key));
+    const read = await inTransaction(target, 'readonly', (store) => new Promise<Read>((resolve, reject) => {
+      readList(store, key, storedKey, held, resolve, () => reject(new Error('unreadable')));
+    }));
     // A write this tab queued while the read was out is newer than what the read saw: its put
     // lands after the read, so the mirror keeps it rather than going back to the older value.
-    if (latestWrite.get(key) !== queued) return;
-    if (value === null) mirror.delete(key);
-    else mirror.set(key, value);
-    if (typeof window !== 'undefined') {
+    if (namespace !== account) return;
+    if (latestWrite.get(key) !== queued) {
+      // By record that put stores this tab's own records and no others, so the rest is read after it.
+      if (read.index) adoptLater(key, syncedElsewhere, onlyNews);
+      return;
+    }
+    if (read.value === null) mirror.delete(key);
+    else holdStored(key, { ...read, value: read.value });
+    if (typeof window !== 'undefined' && !(onlyNews && read.value === held)) {
       // Another tab's team outbox is a team save, which library sync does not carry.
       const teamOnly = key === 'spx-gfx-team-outbox';
       window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere, teamOnly } }));
@@ -1132,6 +1437,11 @@ async function adoptWrite(key: string, syncedElsewhere: boolean): Promise<void> 
   } catch {
     /* the mirror keeps what it had */
   }
+}
+
+/** `adoptWrite`, once this tab's own writes have landed. */
+function adoptLater(key: string, syncedElsewhere: boolean, onlyNews: boolean): void {
+  void flushDurableStore().then(() => adoptWrite(key, syncedElsewhere, onlyNews));
 }
 
 /** True for the `spx-data-changed` a tab raises when it adopts a write from another tab that
@@ -1154,9 +1464,12 @@ export function changeTeamOnly(event: Event): boolean {
 function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   channel = new BroadcastChannel(CHANNEL_NAME);
-  channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown }>) => {
+  channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown }>) => {
     const key = event.data?.key;
-    if (typeof key === 'string') void adoptWrite(key, event.data?.synced === true);
+    if (typeof key !== 'string') return;
+    // A write of the text, while this tab reads records: from a build that does not know them.
+    const older = isRecordKey(key) && indexes.has(key) && event.data?.byRecord !== true;
+    void adoptWrite(key, event.data?.synced === true).then(() => (older ? mergeOlderBuild(key) : undefined));
   };
 }
 
@@ -1173,7 +1486,8 @@ export function libraryInUse(): string | null {
 
 /** Whether `account` already keeps documents on this browser. */
 export async function libraryHasDocuments(account: string): Promise<boolean> {
-  const keys = DURABLE_KEYS.map((key) => accountKey(key, account));
+  const lists = DURABLE_KEYS.map((key) => accountKey(key, account));
+  const keys = [...lists, ...lists.map(byRecord.indexName)];
   if (db && usingIndexedDb) return (await idbReadKeys(db, keys)).size > 0;
   return keys.some((key) => lsGet(key) !== null);
 }
@@ -1227,9 +1541,11 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   // same synchronous step that creates the transaction, so every write the app makes from here
   // on is queued after it and lands under the new names - nothing can slip in between.
   const target = db;
+  // A list stored by record moves value by value (`idbWrite`'s `libraryMove`), with the text it was
+  // converted from; going back, it is written again from the mirror.
   const rename = (from: string | null, to: string | null): [string, string | null][] =>
-    DURABLE_KEYS.flatMap((key): [string, string | null][] => [
-      [accountKey(key, to), mirror.get(key) ?? null],
+    DURABLE_KEYS.filter((key) => !isRecordKey(key) || !indexes.has(key)).flatMap((key): [string, string | null][] => [
+      [accountKey(key, to), (mirror.get(key) as string | undefined) ?? null],
       [accountKey(key, from), null],
     ]);
   namespace = account;
@@ -1245,7 +1561,7 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
     // again, because any write made while it was in flight went to the account's names.
     const couldAuthorThere = canAuthorAccount();
     namespace = null;
-    const restore = idbWrite(target, rename(account, null));
+    const restore = Promise.all([idbWrite(target, rename(account, null)), restoreRecords(target)]);
     namespaceMoved(couldAuthorThere);
     try {
       // The failed transaction already rolled back its binary moves. Never copy unrelated
@@ -1258,6 +1574,198 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   } finally {
     pending.delete(move);
   }
+}
+
+/** After a refused adoption: every list stored by record, as this page has it, under its own name. */
+async function restoreRecords(target: IDBDatabase): Promise<void> {
+  if (!indexes.size) return;
+  await inTransaction(target, 'readwrite', async (store) => {
+    // What the refused move left in place stays, with what did not read and what was converted from.
+    for (const key of [...indexes.keys()]) {
+      const list = asList(mirror.get(key) ?? null), loaded = await byRecord.loadRecords(store, physical(key));
+      if (!loaded) { indexes.set(key, byRecord.putWhole(store, key, physical(key), list)); continue; }
+      // One this page does not hold is another tab's.
+      const own = recordsById(list), others = loaded.list.records.filter((record) => !own.has((record as { id: string }).id));
+      const next = shareList(new HeldList([...list.records, ...others]), [loaded.list]);
+      indexes.set(key, byRecord.putChanges(store, key, physical(key), loaded.list, next, loaded.index, loaded.unreadable));
+    }
+  });
+}
+
+// ── One value per record, or one text (docs/work-specs/per-document-library-storage) ─────────────
+//
+// Nothing is converted unless this browser was asked: `libraryFormat` reads a choice no surface sets.
+// Every build from this one on reads and writes both forms, whichever the library is in.
+
+const FORMAT_KEY = 'noacg-library-format';
+const FORMAT_LOCK = 'noacg-library-format';
+/** Characters copied in one transaction, so a save the person makes meanwhile never waits long. */
+const COPY_AT_ONCE = 2_000_000;
+
+/** The form this browser was asked to keep its library in, or null to leave it as it is. */
+export function libraryFormat(): 'records' | 'text' | null {
+  const choice = lsGet(FORMAT_KEY);
+  return choice === 'records' || choice === 'text' ? choice : null;
+}
+
+/** Whether any list of the library in use is stored one value per record. */
+export function libraryStoredByRecord(): boolean {
+  return indexes.size > 0;
+}
+
+/** One tab at a time. Without Web Locks nothing is converted. */
+async function alone<T>(run: () => Promise<T>): Promise<T | null> {
+  if (typeof navigator === 'undefined' || !navigator.locks) return null;
+  return navigator.locks.request(FORMAT_LOCK, { ifAvailable: true }, (lock) => (lock ? run() : null)) as Promise<T | null>;
+}
+const idle = () => new Promise<void>((resolve) => {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 1000 });
+  else setTimeout(resolve, 0);
+});
+
+/**
+ * Store the library in use one value per record. The text stays the truth until the last transaction
+ * of each list, which stores what changed since the copies were made and the index together: closed,
+ * refused or out of room before that, the text is still the library and it is tried again. The text is
+ * left in place, for a build that knows no other form. Answers whether every list is stored so.
+ */
+export async function storeLibraryByRecord(quiet = () => true): Promise<boolean> {
+  const target = db, account = namespace;
+  if (!target || !usingIndexedDb) return false;
+  return await alone(async () => {
+    for (const key of RECORD_KEYS) {
+      if (namespace !== account || !quiet()) return false;
+      if (indexes.has(key)) continue;
+      const text = mirror.get(key);
+      if (typeof text !== 'string') continue;
+      const estimate = await storageEstimate();
+      if (!estimate || estimate.quota - estimate.usage < text.length * 4) return false;
+      if (!await convertList(target, key, account, text)) return false;
+    }
+    return true;
+  }) ?? false;
+}
+
+async function convertList(target: IDBDatabase, key: RecordKey, account: string | null, text: string): Promise<boolean> {
+  const storedKey = accountKey(key, account);
+  try {
+    const records = JSON.parse(text) as unknown;
+    if (!Array.isArray(records) || !byRecord.storable(records)) return false;
+    const copied = new HeldList(records);
+    let index = byRecord.emptyIndex;
+    let started = false;
+    for (let at = 0; at < records.length;) {
+      await idle();
+      if (namespace !== account) return false;
+      index = await inTransaction(target, 'readwrite', async (store) => {
+        // Another tab may have done it since: its records are the library.
+        if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
+        if (!started) byRecord.clearRecords(store, storedKey);
+        let size = 0, to = at;
+        while (to < records.length && (to === at || size < COPY_AT_ONCE)) size += JSON.stringify(records[to++]).length;
+        const batch = records.slice(at, to);
+        at = to;
+        return byRecord.copyRecords(store, key, storedKey, batch, index);
+      });
+      started = true;
+    }
+    const queued = latestWrite.get(key);
+    const loaded = await inTransaction(target, 'readwrite', async (store) => {
+      if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
+      if (!started) byRecord.clearRecords(store, storedKey);
+      const now = await new Promise<unknown>((resolve, reject) => {
+        const request = store.get(storedKey);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      if (typeof now !== 'string') throw new Error('The list is gone.');
+      const latest = now === text ? records : JSON.parse(now) as unknown;
+      if (!Array.isArray(latest) || !byRecord.storable(latest)) throw new Error('The list cannot be stored by record.');
+      const list = shareList(latest, [copied]);
+      return { list, index: byRecord.finishConversion(store, key, storedKey, now, copied, list, index), unreadable: [] };
+    });
+    // An edit made here since is on its way as text: it finds the index and follows (`writeText`).
+    if (namespace === account && latestWrite.get(key) === queued) {
+      holdAsRecords(key, loaded);
+      window.dispatchEvent(new CustomEvent('spx-data-changed'));
+    }
+    channel?.postMessage({ key, synced: ownWritesSynced, byRecord: true });
+    return true;
+  } catch (e) {
+    if (!(e instanceof StoredByRecord)) return false;
+    await adoptWrite(key, true);
+    return indexes.has(key);
+  }
+}
+
+/** Store the library in use as one text per list again, with every edit made since. */
+export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
+  const target = db, account = namespace;
+  if (!target || !usingIndexedDb) return false;
+  return await alone(async () => {
+    for (const key of [...indexes.keys()]) {
+      if (namespace !== account || !quiet()) return false;
+      const storedKey = accountKey(key, account), queued = latestWrite.get(key);
+      try {
+        const text = await inTransaction(target, 'readwrite', async (store) => {
+          const loaded = await byRecord.loadRecords(store, storedKey);
+          if (!loaded) return null;
+          // What does not read has no place in the text and would be lost with its record.
+          if (loaded.unreadable.length) throw new Error(UNREADABLE_MESSAGE);
+          return byRecord.writeBack(store, storedKey, loaded.list);
+        });
+        if (namespace === account && latestWrite.get(key) === queued) {
+          if (text === null) await adoptWrite(key, true);
+          else holdAsText(key, text);
+          window.dispatchEvent(new CustomEvent('spx-data-changed'));
+        }
+        if (text !== null) announceWrite(key);
+      } catch { return false; }
+    }
+    return true;
+  }) ?? false;
+}
+
+/** How a "(conflicted copy)" of a record is made: the sync's rule (backend/sync.ts), handed in as the
+ *  app opens, because no model module imports the sync. */
+let conflictCopy: ((record: Record<string, unknown>) => unknown) | null = null;
+
+/** Take in what a build that knows only the text wrote to `key` after it was converted. */
+async function mergeOlderBuild(key: RecordKey): Promise<void> {
+  const target = db, account = namespace, copyOf = conflictCopy;
+  if (!target || !copyOf || !indexes.has(key)) return;
+  const storedKey = accountKey(key, account);
+  try {
+    const text = await idbReadKey(target, storedKey);
+    if (text === null) return;
+    const merged = await inTransaction(target, 'readwrite', async (store) => {
+      const loaded = await byRecord.loadRecords(store, storedKey);
+      const merge = loaded && await byRecord.mergeOlderText(store, storedKey, text, loaded.list, copyOf);
+      if (!merge) return false;
+      merge.confirm();
+      if (merge.next === loaded.list) return false;
+      byRecord.putChanges(store, key, storedKey, loaded.list, merge.next, loaded.index, loaded.unreadable);
+      return true;
+    });
+    if (!merged || namespace !== account) return;
+    announceWrite(key);
+    await adoptWrite(key, false);
+  } catch { /* The text stays as it is, and the next start tries again. */ }
+}
+
+/**
+ * Once the app is open: take in what an older build wrote, and convert the library if this browser
+ * was asked to. `quiet` says nothing on this page can be on air, asked before each list is converted. What
+ * an older build wrote is taken in on any page, as another tab's write is.
+ */
+export async function settleLibraryFormat(quiet: () => boolean, copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
+  conflictCopy = copyOf;
+  await hydrateDurableStore();
+  for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); }
+  const wanted = libraryFormat();
+  if (!wanted || !quiet()) return;
+  if (wanted === 'records') await storeLibraryByRecord(quiet);
+  else await storeLibraryAsText(quiet);
 }
 
 /**
@@ -1282,8 +1790,8 @@ export function isDurableStoreActive(): boolean {
  * where saved documents EXIST but could not be shown (the others mean the browser never had
  * them anywhere else than localStorage to begin with).
  */
-export function durableStoreHealth(): { active: boolean; degraded: DurableDegradeReason | null } {
-  return { active: hydrated && usingIndexedDb, degraded: degradeReason };
+export function durableStoreHealth(): { active: boolean; degraded: DurableDegradeReason | null; unreadable: number } {
+  return { active: hydrated && usingIndexedDb, degraded: degradeReason, unreadable: [...unreadable.values()].reduce((sum, lost) => sum + lost.length, 0) };
 }
 
 /**
