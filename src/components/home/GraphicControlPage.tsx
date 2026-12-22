@@ -488,15 +488,15 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const setEntryValue = (entry: ControlEntry, key: string, value: string) => {
-    // The first field doubles as the label until the operator renames it explicitly.
-    const firstKey = descriptors[0]?.key;
-    const autoLabel = entry.label.startsWith('Entry ') && firstKey && key === firstKey;
+    // The first field doubles as the label until the operator renames it explicitly: the label
+    // follows every keystroke while it is still the field's own value.
+    const isFirst = key === descriptors[0]?.key;
     patch((cur) => ({
-      entries: cur.entries.map((e) =>
-        e.id === entry.id
-          ? { ...e, values: { ...e.values, [key]: value }, label: autoLabel ? value || e.label : e.label, updatedAt: new Date().toISOString() }
-          : e,
-      ),
+      entries: cur.entries.map((e, i) => {
+        if (e.id !== entry.id) return e;
+        const autoLabel = isFirst && (e.label.startsWith('Entry ') || e.label === e.values[key]);
+        return { ...e, values: { ...e.values, [key]: value }, label: autoLabel ? value || `Entry ${i + 1}` : e.label, updatedAt: new Date().toISOString() };
+      }),
     }));
   };
 

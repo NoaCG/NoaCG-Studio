@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addPlayoutItems,
+  addSavedEntryCues,
   addShowCue,
   addHttpCue,
   addOscCue,
   graphicLayer,
+  savedEntriesToAdd,
   type PlayoutItem,
   type Show,
   type ShowCue,
@@ -26,6 +28,7 @@ import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type 
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
 import { verbWords } from '../../control/panelFeedback';
+import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
 import { useStorePart } from './useStorePart';
 import {
@@ -725,6 +728,8 @@ export default function CueRundown({
     setObsPickerOpen(false);
     setPickerOpen(o => !o);
   };
+  // Read only while the menu is open: a graphic added before its saved entries came with it.
+  const entriesToAdd = addOpen && selectedGraphicId ? savedEntriesToAdd(show, selectedGraphicId, library).length : 0;
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
@@ -734,6 +739,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    ...(entriesToAdd ? [{ id: 'add-saved-entries', label: entriesToAdd === 1 ? 'Saved entry of selected graphic' : `${entriesToAdd} saved entries of selected graphic`, help: undefined, disabled: false, footer: false, run: () => {
+      const result = addSavedEntryCues(show.id, selectedGraphicId!, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueIds.length) selectCue(result.cueIds[0]);
+    } }] : []),
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
       const doc = library.find(g => g.id === addPick);
       if (doc) {
@@ -1087,6 +1098,7 @@ export default function CueRundown({
           const laneArm = lane?.cue === cue.id ? lane : undefined;
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
+          const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
           const rowMenuId = row.id;
           const inFolder = !!row.folderId;
           const ownFolder = row.folderId ? rundown.folders.get(row.folderId) : undefined;
@@ -1170,6 +1182,13 @@ export default function CueRundown({
                 {timing?.trim && (
                   <span className={`pd-cue-mark pd-cue-mark--timing pd-cue-mark--${kind.tone}`} role="img" aria-label={timing.trim.says} title={timing.trim.says} data-testid="cue-trim-mark">
                     {'\u2702\uFE0E'}
+                  </span>
+                )}
+                {/* ADJUSTED (playout adjustments, "Finding it"): this cue airs moved, resized or
+                    restyled, by its own exception or its graphic's default. */}
+                {adjusted && (
+                  <span className="pd-cue-mark" role="img" aria-label={adjusted} title={adjusted} data-testid="cue-adjusted-mark">
+                    ✥
                   </span>
                 )}
                 {/* The OPERATOR NOTE ("after the intro") is a mark with the note in its tooltip

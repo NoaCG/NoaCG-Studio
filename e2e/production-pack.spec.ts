@@ -128,6 +128,7 @@ test('the Fight Night pack installs whole: 12 graphics, the 19-cue rundown in sh
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');
   await expect(card).toBeVisible();
+  await expect(card.getByTestId('import-pack-adjust')).toHaveText('Cue adjustments are not in a package.');
   await card.getByTestId('import-pack-file').setInputFiles(FIGHT_NIGHT);
 
   await expect(page.getByTestId('production-page')).toBeVisible();

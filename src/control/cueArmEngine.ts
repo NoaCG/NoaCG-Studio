@@ -31,7 +31,7 @@ import type { CueArmWire } from './cueArmWire';
 import type { ControlSendItem } from './hostedControl';
 import type { LiveCueMap, VerbSent } from './liveCue';
 import type { PlayoutSession } from './playoutSession';
-import type { AppliedAppearance } from './cueAdjust';
+import type { AppliedAppearance, PlaceHint } from './cueAdjust';
 import {
   END_WORDS,
   aired,
@@ -83,8 +83,12 @@ export interface CueArmPage {
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
-  /** The place and size a Take of the cue carries (./cueAdjust.ts rule 2); absent, none. */
-  appearanceOf?: (cue: ShowCue, graphic: string) => AppliedAppearance | undefined;
+  /** What a Take of the cue carries for place and size, and what settles it once the outputs have
+   *  it, as a pressed Take does (./graphicVerbs.ts `GraphicPage`): with the place hint, a cue not
+   *  measured yet airs on time and the output resolves its preset. Absent, none. */
+  takeAppearanceOf?: (cue: ShowCue, graphic: string) => { appearance?: AppliedAppearance; place?: PlaceHint };
+  placeTaken?: (cue: ShowCue, graphic: string, sent: AppliedAppearance, values: Record<string, string>, place: PlaceHint, latest: () => boolean) => void;
+  lookStands?: (graphic: string) => () => boolean;
   graphicOf: (cue: ShowCue) => string | null;
   /** The graphics a Take of this one replaces on its layer (./ografOutcome.ts `packageLayerPeers`). */
   layerPeers?: (graphic: string) => readonly string[];
@@ -169,14 +173,22 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const candidate = named?.selection !== undefined || named?.typed !== undefined ? named : undefined;
     const next = candidate ? undefined : named;
     const nextGraphic = next ? p.graphicOf(next) : null;
+    /** The next cue's Take left with its preset still to resolve: the page settles it too. */
+    let settlePlace: ((latest: () => boolean) => void) | undefined;
     if (next && nextGraphic) {
       // The draft already owns preparation. Its cloud acknowledgement must not delay the timer.
       p.flush();
-      const appearance = p.appearanceOf?.(next, nextGraphic);
+      const { appearance, place: hint } = p.takeAppearanceOf?.(next, nextGraphic) ?? {};
+      const values = p.withBoundValues(nextGraphic, p.cueView(next).values);
       // What else is up on its layer goes off with it (an imported OGraf package's layer, E3.2a).
       const live = p.liveCueOf();
       const peers = (p.layerPeers?.(nextGraphic) ?? []).filter((g) => g !== nextGraphic && !(out && g === graphic) && live[g]);
-      items.push(...withPeersOff(peers, takeCueItems({ id: next.id, graphic: nextGraphic, values: p.withBoundValues(nextGraphic, p.cueView(next).values), ...(appearance ? { appearance } : {}) })));
+      // No hint when another graphic goes off its layer with this, by its Out or by the Take: the
+      // layer would stand blank while an output measures (live-publishing R12).
+      const clearsLayer = peers.length > 0 || (out && graphic !== nextGraphic && !!p.layerPeers?.(nextGraphic).includes(graphic));
+      const place = clearsLayer ? undefined : hint;
+      if (appearance && place) settlePlace = (latest) => p.placeTaken?.(next, nextGraphic, appearance, values, place, latest);
+      items.push(...withPeersOff(peers, takeCueItems({ id: next.id, graphic: nextGraphic, values, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}) })));
     }
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
@@ -192,7 +204,9 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     // overtakes them.
     const captured = next && nextGraphic ? p.selectionAired?.(nextGraphic, next.id, { status: 'none' }, true) : undefined;
     const cleared = out && graphic !== nextGraphic ? p.selectionAired?.(graphic, '', { status: 'none' }, true) : undefined;
-    const sent = await p.send(items, words);
+    const sending = p.send(items, words);
+    const latest = nextGraphic ? p.lookStands?.(nextGraphic) : undefined;
+    const sent = await sending;
     if (!sent.ok) {
       captured?.undo(sent);
       cleared?.undo(sent);
@@ -207,6 +221,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
       if (reachedOutput(sent, graphic)) cleared.landed();
       else cleared.undo();
     }
+    if (settlePlace && nextGraphic && reachedOutput(sent, nextGraphic)) settlePlace(latest ?? (() => true));
     const stands = leftAlone(sent);
     p.setLiveCue((m) => {
       let lc = out && !stands.includes(graphic) ? withLiveCue(m, graphic, null) : m;

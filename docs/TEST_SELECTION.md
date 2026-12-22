@@ -222,6 +222,15 @@ four runners, each with its own local stack and accounts, packed by the minutes 
 measured (`scripts/configured-shards.mjs`, the packer ci.yml and the nightly use), and one verdict
 job merges their reports before the floor, skip and quarantine checks.
 
+**Two stacks on each runner (issue #3873).** The tests mostly wait: for a lease to end, a heartbeat to
+be missed, or a window in which nothing may happen. So a runner whose files would take long enough
+starts two local stacks and runs half of its files against each at the same time
+(`scripts/configured-lanes.mjs`). The halves share nothing: each has its own database, accounts, dev
+server and report, and no wait, limit or test changed. A spec that reaches Docker must name its own
+stack's container with `NOACG_STACK_PROJECT`, because the runner may hold another.
+The five-person test is heavy enough to slow a neighbour's pages, so it runs after the two halves with
+nothing beside it (`ALONE` in `scripts/configured-shards.mjs`).
+
 Each landing gets its own concurrency group, so the runs do not queue behind one another and a
 verdict is about exactly one commit. A shared group would have made GitHub hold one pending run and
 cancel the rest, which on a twenty-landing day is the attribution thrown away again.

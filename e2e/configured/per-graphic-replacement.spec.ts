@@ -189,11 +189,12 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
 
 // ── HELD TAKES AND THE HONEST LIGHT (live-publishing G2, AC-3) ─────────────────────────────────
 // Two graphics are added and published while each output's read of the payload is held back on
-// purpose (Desk A 2 s, Desk B 8 s). A Take of the first reaches both outputs before they hold it:
-// Desk A shows it with its entrance once loaded, Desk B (past 5 s) shows it at its final state
-// without its entrance and says so. The second is taken and taken out while loading: it is never
-// shown. Meanwhile the production page's light is never green, and it is green again once both
-// outputs have run everything pressed.
+// purpose: until that output reports the held Take (Desk A), or reports it held past 5 s (Desk B),
+// so a slow machine changes how long the hold is and never what is pressed inside it. The second is
+// taken and taken out while loading: it is never shown. The Take of the first reaches both outputs
+// before they hold it: Desk A shows it with its entrance once loaded, Desk B (past 5 s) shows it at
+// its final state without its entrance and says so. Meanwhile the production page's light is never
+// green, and it is green again once both outputs have run everything pressed.
 const LOWER = 'News Strip';
 
 test('a Take of a graphic still loading plays once loaded, a cancelled one never shows, and the light waits for both outputs', async ({ page, browser }) => {
@@ -228,8 +229,8 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
   }, showId);
   const anon = await browser.newContext();
   await installDoor(anon);
-  const outputs: { page: Page; name: string; delay: number }[] = [];
-  for (const [name, delay] of [['Desk A', 2_000], ['Desk B', 8_000]] as const) {
+  const outputs: { page: Page; name: string; release: () => void }[] = [];
+  for (const name of ['Desk A', 'Desk B']) {
     const air = await anon.newPage();
     // What an output says when it gives up on a held Take: printed, so a failure names its cause.
     air.on('console', (m) => {
@@ -242,12 +243,16 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
     if (!joined) await anon.close();
     test.skip(!joined, 'this server has no live topic (migration 0068): outputs report on Presence');
     await expect.poll(async () => (await readyOf(air))?.n, { timeout: 60_000 }).toBe(1);
-    // From here every read of the published payload is late by `delay`: the loading delayed on purpose.
+    // From here a read of the published payload waits for `release`: the loading delayed on purpose.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await air.route('**/rest/v1/rpc/control_output_resolve*', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await released;
       await route.continue().catch(() => {});
     });
-    outputs.push({ page: air, name, delay });
+    outputs.push({ page: air, name, release });
   }
   const status = page.getByTestId('production-status');
   await expect(status).toHaveAttribute('data-tone', 'ok', { timeout: 60_000 });
@@ -277,13 +282,29 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
   await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
   await expect(status).not.toContainText('Adding', { timeout: 30_000 });
 
-  // A Take of the strap, then the second strap taken and taken out, while both outputs load them.
+  // The second strap taken and taken out, then a Take of the strap, while both outputs load them. The
+  // strap goes last: an output that reports its Take has every press before it, and the 5 s its
+  // entrance has starts after the slowest clicks.
   const tookAt = Date.now();
-  await page.getByTestId('select-cue').filter({ hasText: STRAP }).first().click();
-  await page.getByTestId('verb-take').click();
   await page.getByTestId('select-cue').filter({ hasText: LOWER }).first().click();
   await page.getByTestId('verb-take').click();
   await page.getByTestId('verb-out').click();
+  await page.getByTestId('select-cue').filter({ hasText: STRAP }).first().click();
+  await page.getByTestId('verb-take').click();
+  const releaseWhenHeld = async ({ page: air, release }: (typeof outputs)[number], kinds: string[]) => {
+    await air.waitForFunction(
+      ([graphic, wanted]) => {
+        const live = (window as unknown as { __noacgLive: { entry(): { ready?: { run?: { h: Record<string, [number, string]> } } } } }).__noacgLive;
+        const kind = live.entry().ready?.run?.h[graphic as string]?.[1];
+        return kind !== undefined && wanted.includes(kind);
+      },
+      [STRAP, kinds] as [string, string[]],
+      { timeout: 30_000 },
+    );
+    release();
+  };
+  await releaseWhenHeld(outputs[0], ['loading']);
+  const lateRelease = releaseWhenHeld(outputs[1], ['late']);
 
   // Never green while an output has not run what was pressed (E1), sampled through the hold.
   const tones: string[] = [];
@@ -297,6 +318,7 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
     tones.push(tone);
     await page.waitForTimeout(250);
   }
+  await lateRelease;
   expect(tones.length, 'the light was sampled while Desk B held the Take').toBeGreaterThan(4);
   expect(tones.filter((t) => t === 'ok'), 'the light is never green while an output holds a Take').toEqual([]);
   // Desk B waited past 5 s: its Take appeared without its entrance, and it says so.

@@ -860,6 +860,46 @@ function svgOwnBand(el, panelEl, box, own, centred) {
   return band;
 }
 
+/** DOES ANOTHER LINE IN THE SAME BOX START WHERE THIS ONE DOES. Illustrator states no
+ *  text-anchor, so a line that happens to end near its box's middle looks centred. Centring a
+ *  column gives every line its own left edge; two lines of different widths that start on one
+ *  edge were set from the left. "One edge" is about a fiftieth of the smaller line's type, and the
+ *  middles have to differ by ten times that, so two lines of nearly one width say nothing either
+ *  way. The edge is where a letter is set, since an "A" can be drawn a unit outside it.
+ *  A yes in the real typeface is kept: it is the drawing's answer, and a readout beside the line
+ *  is rewritten on air.
+ *  Mirrored by the mapping step (startsWithAnother, wizard/import/stageMeasure.ts). */
+var svgFitShared = {};
+function svgStartsWithAnother(el, panelEl, own) {
+  if (svgFitShared[el.id]) return true;
+  var art = document.querySelector('.__PREFIX__-art');
+  if (!art || !panelEl || !el.getNumberOfChars || !el.getNumberOfChars() || getComputedStyle(el).textAnchor !== 'start') return false;
+  var edge = svgTextEdge(el, el);
+  var texts = art.querySelectorAll('text, tspan[id]');
+  for (var i = 0; i < texts.length; i++) {
+    var o = texts[i];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    if (!o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') continue;
+    var at = svgLocalBox(o, el);
+    if (!at || !(at.right > at.left)) continue;
+    var near = Math.min(own.height, at.bottom - at.top) * 0.015;
+    if (Math.abs(svgTextEdge(o, el) - edge) <= near && Math.abs(at.cx - own.x - own.width / 2) >= near * 10
+      && svgFitPanel(o) === panelEl) {
+      svgFitShared[el.id] = !document.fonts || document.fonts.status === 'loaded';
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The left end of a line's letters as they are set, in another line's units: the first letter's
+ *  start, or the last one's end where the letters run right to left. */
+function svgTextEdge(o, el) {
+  var m = el.getScreenCTM().inverse().multiply(o.getScreenCTM());
+  var last = o.getEndPositionOfChar(o.getNumberOfChars() - 1).matrixTransform(m).x;
+  return Math.min(o.getStartPositionOfChar(0).matrixTransform(m).x, last);
+}
+
 function svgAlignOf(el, panelEl) {
   if (svgFitAlign[el.id]) return svgFitAlign[el.id];
   var align = { h: 'start', v: 'top', derived: false };
@@ -872,14 +912,16 @@ function svgAlignOf(el, panelEl) {
     var placed = Math.abs(cx - box.cx) <= (box.right - box.left) * SVG_ALIGN_TOL
       ? 'middle'
       : (cx < box.cx ? 'start' : 'end');
+    // Asked of every line, near the middle or not, while what stands beside it is still as drawn.
+    var shared = svgStartsWithAnother(el, panelEl, own) && placed === 'middle';
     // The VERTICAL half is read in the band the line owns (svgOwnBand), and measureSvgRoom
     // measures the room in that same band; sideways the whole box is still the answer.
-    var band = svgOwnBand(el, panelEl, box, own, placed === 'middle');
+    var band = svgOwnBand(el, panelEl, box, own, placed === 'middle' && !shared);
     align.band = band;
     var stated = el.getAttribute('text-anchor');
     if (stated !== 'middle' && stated !== 'end' && stated !== 'start') stated = null;
     // What the FILE says: its stated anchor, else where the line was drawn.
-    var read = stated || placed;
+    var read = stated || (shared ? 'start' : placed);
     var cy = own.y + own.height / 2;
     var placedV = Math.abs(cy - band.cy) <= (band.bottom - band.top) * SVG_ALIGN_TOL
       ? 'middle'
@@ -898,6 +940,9 @@ function svgAlignOf(el, panelEl) {
     // author declared - which is what tells a measurement apart from a statement when somebody
     // is reading the sweep's table (scripts/svg-import-sweep.mjs).
     align.derived = !stated && !saidH;
+    // Set from the left but standing near the middle: the gap on its left is where the column
+    // starts, not a margin, so a longer value fills the box to half its type (measureSvgRoom).
+    align.open = shared && !stated && align.h === 'start';
     // A declared anchor that DIFFERS from what the file says goes to the box's own landmark. One
     // that restates the file changes nothing, to the unit, because it takes the file's own road.
     var landmark = !!(saidH && saidH !== read);
@@ -1329,7 +1374,8 @@ function svgTurnedReach(el, panelEl, gap, anchor) {
   }
   var penned = edge < panel.right - 0.5 && !cap;
   var inset = own.x - panel.left;
-  var reach = edge - (penned || inset < 0 ? gap : inset) - own.x;
+  var open = svgFitAlign[el.id] && svgFitAlign[el.id].open && gap < inset;
+  var reach = edge - (penned || inset < 0 || open ? gap : inset) - own.x;
   var most = svgTurnedExit(svgFrameOf(el), anchor != null ? anchor : own.x, own.y, own.y + own.height, m);
   return { width: Math.min(reach, most), most: most, penned: penned };
 }
@@ -1871,7 +1917,7 @@ function measureSvgRoom() {
       var gap = ((svgFitSizes[el.id] || 0) * 0.5) / scale;
       // A line drawn hanging off its bar's left edge (svgFitContainer's loose test) has no left
       // margin to mirror, so it keeps half its type off the far edge instead.
-      var pad = room.penned || inset < 0 ? gap : inset;
+      var pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : inset;
       room.width = Math.max(svgFitWidths[el.id], (edge - pad - box.left) * scale);
       // A START-anchored TURNED line runs along its own length, which the screen reads across
       // (svgTurnedReach). A centred or end-anchored one reads its room off the box below.

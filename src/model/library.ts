@@ -19,6 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { durable } from './durableStore';
+import { findHeld, heldRecordsOf, readHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
@@ -45,7 +46,7 @@ function notifyDataChanged(): void {
 
 function saveAll(list: GraphicDoc[]): string | null {
   try {
-    durable.setItem(GRAPHICS_KEY, JSON.stringify(list));
+    durable.setItem(GRAPHICS_KEY, writeHeld(GRAPHICS_KEY, list));
     notifyDataChanged();
     return null;
   } catch {
@@ -68,7 +69,7 @@ function normalize(doc: GraphicDoc): GraphicDoc {
 
 /** The stored library as it stands, compared by reference: a reader that keeps the last one it saw
  *  knows the library moved without parsing it (the production page's "Newer design in library"). */
-export function libraryStoreText(): string | null {
+export function libraryStoreText(): DurableValue | null {
   return durable.getItem(GRAPHICS_KEY);
 }
 
@@ -76,7 +77,7 @@ export function libraryStoreText(): string | null {
 export function loadAllGraphics(): GraphicDoc[] {
   migrateEmbeddedGraphics();
   try {
-    const list = JSON.parse(durable.getItem(GRAPHICS_KEY) ?? '[]') as GraphicDoc[];
+    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
     return list.map(normalize);
   } catch {
     return [];
@@ -89,14 +90,23 @@ export function loadGraphics(): GraphicDoc[] {
 }
 
 export function graphicById(id: string): GraphicDoc | null {
-  return loadGraphics().find((g) => g.id === id) ?? null;
+  migrateEmbeddedGraphics();
+  try {
+    const doc = findHeld<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', (g) => g.id === id && !g.deleted);
+    return doc ? normalize(doc) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Does any record, a tombstone included, hold `id`? Every working-slot write asks it
  *  (model/project.ts `reservedGraphicId`), so the stored text is searched first and parsed only
  *  when the id appears in it, which happens once: the reservation is then replaced. */
 export function graphicIdTaken(id: string): boolean {
-  return !!durable.getItem(GRAPHICS_KEY)?.includes(id) && rawGraphics().some((g) => g.id === id);
+  const stored = durable.getItem(GRAPHICS_KEY);
+  if (stored === null || (typeof stored === 'string' && !stored.includes(id))) return false;
+  try { return (heldRecordsOf(GRAPHICS_KEY, stored) as { id?: string }[] | null)?.some((g) => g.id === id) ?? false; }
+  catch { return false; }
 }
 
 /** As much of a live record as the name question needs: who holds a name, and what a save
@@ -364,7 +374,7 @@ export function purgeOldGraphicTombstones(beforeIso: string): void {
 /** The raw stored list without triggering the migration (internal, and for the migration itself). */
 function rawGraphics(): GraphicDoc[] {
   try {
-    const list = JSON.parse(durable.getItem(GRAPHICS_KEY) ?? '[]') as GraphicDoc[];
+    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
     return list.map(normalize);
   } catch {
     return [];

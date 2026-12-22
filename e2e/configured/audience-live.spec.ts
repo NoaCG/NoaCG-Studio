@@ -870,7 +870,12 @@ test.describe(() => {
     await expect(messages.getByTestId('audience-note')).toContainText('✓ Added a word cloud cue on “House Word Cloud” with 1 word', { timeout: 20_000 });
     await settleDurableWrites(messages);
     // Staging sent nothing: the off-air word cloud still holds its own sample words.
-    expect(await program('House Word Cloud').locator('.audience-word').allTextContents()).not.toContain('Sparkling');
+    // The monitor may be replacing its frame just now, so read until there are words to judge.
+    let offAirWords: string[] = [];
+    await expect
+      .poll(async () => (offAirWords = await program('House Word Cloud').locator('.audience-word').allTextContents().catch(() => [])).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    expect(offAirWords).not.toContain('Sparkling');
     const wordCue = page.locator('.pd-cue', { hasText: 'Words:' });
     await expect(wordCue).toHaveCount(1, { timeout: 20_000 });
     await wordCue.click();

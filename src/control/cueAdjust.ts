@@ -18,7 +18,7 @@
 //
 // Pure and Node-tested; type imports aside, it imports only ./adjust.ts and the floor table.
 
-import { rowsOf, readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type Zone9 } from '../model/adjust.ts';
+import { rowsOf, readAdjust, styleValue, NUDGE_MAX, SCALE_MAX, SCALE_MIN, STYLE_VARS, ZONES, type AdjustRecord, type FontRef, type NudgeRange, type Zone9 } from '../model/adjust.ts';
 import { typeFloorFor } from '../model/designRules.ts';
 
 /** A rectangle in a graphic document's px, which is production px: a frame sits at the stage
@@ -206,6 +206,19 @@ export function pivotZone(eff: Pick<EffectiveAdjust, 'place' | 'anchor'>, box: R
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** How far a frame's translate reaches each way on the stage: 8 px of it always stay on. */
+const travel = (stage: Size) => ({ x: Math.min(NUDGE_MAX, stage.width - 8), y: Math.min(NUDGE_MAX, stage.height - 8) });
+
+/** The nudges that still move this cue: past either end the translate `resolveFrame` answers stays
+ *  where it is. A preset with no measurement yet has no known end, so nothing narrows it. */
+export function nudgeRange(eff: Pick<EffectiveAdjust, 'place'>, m: Measurement | null, frame: Size, stage: Size): NudgeRange {
+  const limit = geometryLimit(m, frame);
+  if (limit === 'none' && eff.place) return { x: [-NUDGE_MAX, NUDGE_MAX], y: [-NUDGE_MAX, NUDGE_MAX] };
+  const preset = limit === null && eff.place ? presetOffset(eff.place, m!.info!, stage) : { dx: 0, dy: 0 };
+  const max = travel(stage);
+  return { x: [Math.ceil(-max.x - preset.dx), Math.floor(max.x - preset.dx)], y: [Math.ceil(-max.y - preset.dy), Math.floor(max.y - preset.dy)] };
+}
+
 /**
  * Resolve the fold against the measurement into the frame transform, or null for the identity.
  * `frame` is the graphic's own resolution, `stage` the production's. With no measurement the preset
@@ -241,8 +254,9 @@ export function resolveFrame(eff: EffectiveAdjust, m: Measurement | null, frame:
   const pivot = pointOf(box, zone);
   const preset = place ? presetOffset(place, box, stage) : { dx: 0, dy: 0 };
   const clamp = (n: number, max: number) => Math.min(max, Math.max(-max, n));
-  const dx = r2(clamp(preset.dx + nx, Math.min(NUDGE_MAX, stage.width - 8)));
-  const dy = r2(clamp(preset.dy + ny, Math.min(NUDGE_MAX, stage.height - 8)));
+  const max = travel(stage);
+  const dx = r2(clamp(preset.dx + nx, max.x));
+  const dy = r2(clamp(preset.dy + ny, max.y));
   if (dx === 0 && dy === 0 && s === 1) return null;
   return { dx, dy, s, ox: r2(pivot.x), oy: r2(pivot.y) };
 }
@@ -642,6 +656,18 @@ export function adjustWords(eff: Pick<EffectiveAdjust, 'place' | 'x' | 'y' | 'sc
   if (eff.x) parts.push(`x ${signed(eff.x)}`);
   if (eff.y) parts.push(`y ${signed(eff.y)}`);
   return parts.join(', ');
+}
+
+/** The rundown row's mark for an adjusted cue: what its fold changes, the graphic's default included,
+ *  or '' for a cue that airs as designed. */
+export function adjustedSays(graphicRaw: unknown, cueRaw: unknown): string {
+  if (graphicRaw === undefined && cueRaw === undefined) return '';
+  const eff = effectiveAdjust(graphicRaw, cueRaw);
+  if (eff.readOnly) return 'Adjusted by a later version of NoaCG';
+  const typeface = (eff.font && eff.font !== 'designed') || eff.vars?.['display-weight'];
+  const colour = Object.entries(eff.vars ?? {}).some(([k, v]) => v && PAINT_ONLY.has(k));
+  const words = [adjustWords(eff), typeface && 'typeface', colour && 'colour'].filter(Boolean).join(', ');
+  return words && `Adjusted: ${words}`;
 }
 
 /** A first write at a scope with no anchor yet takes the box's zone as its anchor, once, so a longer
