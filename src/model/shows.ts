@@ -32,6 +32,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
+import { findHeld, heldReader, readHeld, writeHeld } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
@@ -768,7 +769,7 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
     // A save that left every personal record as stored (an edit to a team production) writes
     // nothing here: library sync would run a full pass for it, and other tabs adopt the write
     // and wait for that pass's confirmation (#2686).
-    const value = JSON.stringify(personal);
+    const value = writeHeld(SHOWS_KEY, personal);
     const teamOnly = value === durable.getItem(SHOWS_KEY);
     if (!teamOnly) durable.setItem(SHOWS_KEY, value);
     notifyDataChanged(teamOnly);
@@ -789,7 +790,7 @@ export function readShape(list: Show[]): Show[] {
  *  record never looks freshly edited just because a newer build read it). */
 export function loadAllShows(): Show[] {
   try {
-    return readShape(JSON.parse(durable.getItem(SHOWS_KEY) ?? '[]') as Show[]);
+    return readShape(readHeld<Show[]>(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]'));
   } catch {
     return [];
   }
@@ -802,7 +803,7 @@ export function readablePersonalShowIds(): string[] | null {
   try {
     const raw = durable.getItem(SHOWS_KEY);
     if (raw === null) return null;
-    const list: unknown = JSON.parse(raw);
+    const list = readHeld<unknown>(SHOWS_KEY, raw);
     if (!Array.isArray(list)) return null;
     const ids = list.map((s: { id?: unknown } | null) => s?.id);
     return ids.every((id): id is string => typeof id === 'string') ? ids : null;
@@ -830,21 +831,26 @@ export function loadShows(): Show[] {
 }
 
 /** The production `loadShows().find(s => s.id === id && s.teamId === teamId)` would find, as a fresh
- *  copy the caller owns, without parsing every team record (#3189). A personal one still parses this
- *  browser's personal list, which is stored as one value. */
+ *  copy the caller owns, without copying any other production (#3189). */
 export function loadEditableShow(id: string, teamId: string | undefined): Show | undefined {
   const team = loadTeamShow(id);
   // A team record hides the personal one of the same id (`readEditable`).
   if (team) return !team.deleted && team.teamId === teamId ? team : undefined;
-  return loadAllShows().find((s) => s.id === id && !s.deleted && s.teamId === teamId);
+  try {
+    const own = findHeld<Show>(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', (s) => s.id === id && !s.deleted && s.teamId === teamId);
+    return own && readShape([own])[0];
+  } catch {
+    return undefined;
+  }
 }
 
 /** Personal inverse only: compare the real database document, never the optimistic mirror. */
 export async function restorePersonalRundown(
   showId: string, expected: RundownSlice, replacement: RundownSlice, stillValid: () => boolean,
 ): Promise<ConditionalWriteResult> {
+  const stored = heldReader(SHOWS_KEY);
   return conditionalDurableWrite(SHOWS_KEY, current => {
-    const all = JSON.parse(current ?? '[]') as Show[];
+    const all = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(all)) return { refused: 'The stored productions could not be read safely.' };
     const at = all.findIndex(s => s.id === showId);
     const show = all[at];
@@ -852,7 +858,7 @@ export async function restorePersonalRundown(
     const result = replaceRundown(show, expected, replacement);
     if (!result.show) return { refused: result.refused! };
     all[at] = result.show;
-    return { value: JSON.stringify(all) };
+    return { value: writeHeld(SHOWS_KEY, all) };
   }, () => stillValid() && !teamShowIds().has(showId));
 }
 
@@ -1403,8 +1409,10 @@ function patchShowChecked(
   }
   const personal = loadAllShows().map((s) => (s.id === showId ? show : s));
   const mutateOptimistic = mutate;
-  rebasedDurableSet(SHOWS_KEY, JSON.stringify(personal), (current, previousCommit) => {
-    const raw = JSON.parse(current ?? '[]') as Show[];
+  // Taken before the write below is held, so it still knows the list this edit was made from.
+  const stored = heldReader(SHOWS_KEY);
+  rebasedDurableSet(SHOWS_KEY, writeHeld(SHOWS_KEY, personal), (current, previousCommit) => {
+    const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const list = readShape(raw);
     const fresh = list.find((s) => s.id === showId && !s.deleted);
@@ -1419,13 +1427,13 @@ function patchShowChecked(
       : mutateOptimistic;
     const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at);
     if (refusal) return { refused: refusal };
-    return { value: JSON.stringify(list) };
+    return { value: writeHeld(SHOWS_KEY, list) };
   }, {
     validateStored: !!draftOptions?.committedPredecessor,
     cueCommit: draft && draftOptions?.commit && draftText ? {
       showId, cueId: draft.cueId, id: draftOptions.commit, submitted: draftText.submitted,
       text: bytes => {
-        const cue = (JSON.parse(bytes) as Show[]).find(record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
+        const cue = stored<Show[]>(bytes).find(record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
         return cue && { label: cue.label, note: cue.note ?? null, values: cue.values };
       },
     } : undefined,
@@ -1967,10 +1975,11 @@ export async function recoverPersonalCueDraft(
   stillOwed: () => boolean,
 ): Promise<{ settled: boolean; change?: { before: RundownSlice; after: RundownSlice }; error?: string }> {
   let change: { before: RundownSlice; after: RundownSlice } | undefined;
+  const stored = heldReader(SHOWS_KEY);
   const result = await conditionalDurableWrite(SHOWS_KEY, (bytes, prior) => {
     if (prior && prior.cueId !== edit.cueId) return { refused: 'The saved cue draft could not be read safely.' };
     if (prior && prior.revision >= edit.commit.revision) return { unchanged: true };
-    const raw = JSON.parse(bytes ?? '[]') as Show[];
+    const raw = stored<Show[]>(bytes ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const list = readShape(raw);
     const current = list.find(show => show.id === showId && !show.deleted && !show.teamId);
@@ -1987,7 +1996,7 @@ export async function recoverPersonalCueDraft(
     const saved = current.cues?.find(candidate => candidate.id === edit.cueId);
     if (!saved) return { refused: 'This cue was removed.' };
     change = { before, after: rundownSlice(current) };
-    return { value: JSON.stringify(list), receipt: {
+    return { value: writeHeld(SHOWS_KEY, list), receipt: {
       cueId: saved.id, revision: edit.commit.revision, submitted: fields,
       text: { label: saved.label, note: saved.note ?? null, values: saved.values },
     } };

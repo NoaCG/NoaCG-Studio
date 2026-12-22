@@ -16,9 +16,9 @@
 // the one listener that pushes it to the server (backend/teamProductions.ts), which is how an edit
 // made on the ordinary production page becomes a compare-and-swap save.
 //
-// Records are held as JSON STRINGS on purpose. The mutators edit what they read in place, so a read
-// that handed out the stored object would let a mutation change the store before `writeTeamShow`
-// compared old against new - and a change that compares equal is never saved.
+// A read hands out a COPY and a write keeps one (model/heldRecords.ts). The mutators edit what they
+// read in place, so a read that handed out the stored object would let a mutation change the store
+// before `writeTeamShow` compared old against new - and a change that compares equal is never saved.
 //
 // This module imports only the Show TYPE, so it can be imported by shows.ts without a cycle.
 
@@ -26,6 +26,7 @@ import type { Show } from './shows';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { assertAccountAuthoring } from './durableStore';
 import { scrubAudienceCues } from './quizCues';
+import { sameStored, storedCopy } from './heldRecords.ts';
 
 /** What the store knows about its own contents: `off` (no team session - offline, signed out, or
  *  not started), `loading` (the first fetch is out) and `ready` (at least one answer arrived). The
@@ -33,7 +34,7 @@ import { scrubAudienceCues } from './quizCues';
  *  production no longer exists" for the second before the first answer lands. */
 export type TeamShowsStatus = 'off' | 'loading' | 'ready';
 
-const records = new Map<string, string>();
+const records = new Map<string, Show>();
 let status: TeamShowsStatus = 'off';
 type TeamShowEdit = (showId: string, draft: TeamCueDraftText | undefined, previous: Show | null) => void;
 const editListeners = new Set<TeamShowEdit>();
@@ -45,13 +46,12 @@ function notifyDataChanged(): void {
 
 /** Every team production this tab holds, as fresh copies (see the header on why copies). */
 export function loadTeamShows(): Show[] {
-  return [...records.values()].map((json) => JSON.parse(json) as Show);
+  return [...records.values()].map(storedCopy);
 }
 
-/** One team production this tab holds, as a fresh copy, without parsing the others (#3189). */
+/** One team production this tab holds, as a fresh copy, without copying the others (#3189). */
 export function loadTeamShow(id: string): Show | undefined {
-  const json = records.get(id);
-  return json === undefined ? undefined : JSON.parse(json) as Show;
+  return storedCopy(records.get(id));
 }
 
 /** The ids held here - what shows.ts uses to hide a personal record of the same id (the tombstone
@@ -78,11 +78,10 @@ export function setTeamShowsStatus(next: TeamShowsStatus): void {
 export function writeTeamShow(show: Show, draft?: TeamCueDraftText): void {
   assertAccountAuthoring();
   if (!show.teamId) return;
-  const json = JSON.stringify(show);
-  const before = records.get(show.id);
-  if (before === json) return;
-  const previous = before ? JSON.parse(before) as Show : null;
-  records.set(show.id, json);
+  // The replaced record is nobody else's now, so the listener may have it as it is.
+  const previous = records.get(show.id) ?? null;
+  if (previous && sameStored(show, previous)) return;
+  records.set(show.id, storedCopy(show));
   for (const listener of editListeners) listener(show.id, draft, previous);
 }
 
@@ -94,18 +93,18 @@ export function writeTeamShow(show: Show, draft?: TeamCueDraftText): void {
  */
 export function applyServerTeamShows(list: Show[], keep: ReadonlySet<string> = new Set()): void {
   let changed = status !== 'ready';
-  const next = new Map<string, string>();
+  const next = new Map<string, Show>();
   for (const show of list) {
     const held = records.get(show.id);
     // W11 (interaction phase 6): a teammate's record never brings a hidden word onto a cue here.
     if (!(keep.has(show.id) && held)) scrubAudienceCues(show);
-    const json = keep.has(show.id) && held ? held : JSON.stringify(show);
-    if (held !== json) changed = true;
-    next.set(show.id, json);
+    const kept = held && (keep.has(show.id) || sameStored(show, held)) ? held : storedCopy(show);
+    if (held !== kept) changed = true;
+    next.set(show.id, kept);
   }
   for (const id of records.keys()) if (!next.has(id)) changed = true;
   records.clear();
-  for (const [id, json] of next) records.set(id, json);
+  for (const [id, show] of next) records.set(id, show);
   status = 'ready';
   if (changed) notifyDataChanged();
 }
@@ -114,9 +113,9 @@ export function applyServerTeamShows(list: Show[], keep: ReadonlySet<string> = n
  *  in. Same "not an edit" rule as `applyServerTeamShows`. */
 export function applyServerTeamShow(show: Show): void {
   scrubAudienceCues(show); // W11, as above
-  const json = JSON.stringify(show);
-  if (records.get(show.id) === json) return;
-  records.set(show.id, json);
+  const held = records.get(show.id);
+  if (held && sameStored(show, held)) return;
+  records.set(show.id, storedCopy(show));
   notifyDataChanged();
 }
 
