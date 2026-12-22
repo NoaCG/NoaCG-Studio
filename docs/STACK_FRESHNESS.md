@@ -284,6 +284,20 @@ because `openai/gpt-oss-120b` is a Hugging Face repo id in one entry and a gatew
 another — attributing every slashed id to the gateway would report a HF-only model as gone from a
 listing it was never in.
 
+### Newer Claude models — `scripts/newer-claude-models.mjs`
+
+The check above notices a model that is gone, not one that is out of date. `newer-claude-models.yml`
+looks every Monday for a newer Opus, Sonnet or Haiku than the ones `src/ai/settings.ts` suggests,
+in the public Vercel listing. A newer one gets two real requests through our own gateway, and only
+if both pass does a pull request suggest it. It never merges. A model somebody picked
+stays theirs, but the Haiku entry also runs the short planning steps for everyone on an Anthropic
+key, so the pull request says who a change reaches.
+
+It is a separate workflow because the weekly audit stays secret-free. The requests need the
+repository secret `ANTHROPIC_API_KEY`, best from its own key with a low monthly limit. Without it
+the run stays green and the issue `A newer Claude model needs a look` says what was not tried; the
+same issue carries a failed request or an unreadable listing.
+
 ### Things with no version at all — the `MANUAL_REVIEW` table
 
 A woff2 carries no version string, and a Supabase platform upgrade is a dashboard action that

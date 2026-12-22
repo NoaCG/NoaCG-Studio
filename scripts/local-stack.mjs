@@ -23,7 +23,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const CLI_STATE = ['.temp', '.branches'];
 
 /** Copy the supabase folder `source` to `target`, leaving each migration's ledger insert room. */
-export function copyForLocalStack(source, target) {
+export function copyWithLedgerRoom(source, target) {
   for (const entry of readdirSync(source)) {
     if (!CLI_STATE.includes(entry)) cpSync(join(source, entry), join(target, entry), { recursive: true });
   }
@@ -44,7 +44,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const workdir = join(ROOT, 'supabase', '.temp', 'local-stack');
   // A migration renamed since the last start must not linger in the copy.
   rmSync(join(workdir, 'supabase', 'migrations'), { recursive: true, force: true });
-  copyForLocalStack(join(ROOT, 'supabase'), join(workdir, 'supabase'));
+  copyWithLedgerRoom(join(ROOT, 'supabase'), join(workdir, 'supabase'));
   // The CLI reads .env from the folder it runs in and the copy has none: hand it what config.toml names.
   const env = ambientEnv(ROOT);
   const config = readFileSync(join(workdir, 'supabase', 'config.toml'), 'utf8');
