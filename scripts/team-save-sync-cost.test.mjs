@@ -86,6 +86,7 @@ function page() {
       libraryInUse: () => 'owner', canAuthorAccount: () => true, commitDurableWrites: async () => null,
       markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
       changeSyncedElsewhere: durableStore.changeSyncedElsewhere, changeTeamOnly: durableStore.changeTeamOnly,
+      changeWrote: durableStore.changeWrote, ownWrites: durableStore.ownWrites,
     },
     './storage': { LocalStorageProvider: class {} },
     './supabaseProvider': provider,

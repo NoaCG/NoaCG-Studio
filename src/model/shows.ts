@@ -1522,7 +1522,12 @@ function storedPatch(
   typedWrite?: ReadonlyMap<string, string | null>,
   controlWrite?: ReadonlyMap<string, string>,
 ) {
-  return (fresh: Show, at: string): string | null => {
+  return (fresh: Show, edited: string): string | null => {
+    // Later than the version it changes. An edit made at or before the moment of another tab's save
+    // and stored after it would otherwise share that version's time, or go before it, and the sync,
+    // which tells versions apart by their time, would leave the edit out of the account.
+    const before = Date.parse(fresh.updatedAt);
+    const at = before >= Date.parse(edited) ? new Date(before + 1).toISOString() : edited;
     const scenesFresh = sceneSnapshot(fresh);
     const keptFresh = selectionKeep(fresh);
     const controlFresh = controlKeep(fresh);
