@@ -12,6 +12,11 @@
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51095256469"
     },
+    "e2e/configured/production-data-key-tick.spec.ts": {
+      "since": "2026-12-22",
+      "count": 7,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51136438261"
+    },
     "e2e/publish-output-setup.spec.ts": {
       "since": "2026-12-22",
       "count": 4,
@@ -86,10 +91,6 @@
     "e2e/configured/playout-switch-mid-flight.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
-    },
-    "e2e/configured/production-data-key-tick.spec.ts": {
-      "count": 6,
-      "last": "2026-12-11"
     },
     "e2e/configured/production-data-key.spec.ts": {
       "count": 5,
