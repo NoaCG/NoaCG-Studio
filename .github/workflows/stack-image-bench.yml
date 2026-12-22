@@ -15,98 +15,38 @@ env:
   TRIM: studio,edge-runtime,logflare,vector,mailpit,postgres-meta
   FULL: studio,edge-runtime
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm }
-      - uses: ./.github/actions/node-modules
-      - name: Cache space before
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
-          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&sort=last_accessed_at&direction=asc" --jq '.actions_caches[]|"CACHE \(.size_in_bytes/1e6|floor)MB \(.ref) \(.key[0:60]) \(.last_accessed_at)"'
-          docker info | grep -iE 'driver|root|version'; df -h / /mnt; nproc
-      - uses: supabase/setup-cli@v1
-        with: { version: 2.111.0 }
-      - run: node scripts/configured-stack.mjs up --exclude "$FULL"
-      - run: node scripts/configured-stack.mjs down
-      - name: Pack
-        run: |
-          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}'
-          mkdir -p /tmp/full /tmp/trim /tmp/root
-          all="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^public.ecr.aws/supabase')"
-          few="$(grep -vE 'logflare|vector|mailpit|postgres-meta' <<<"$all")"
-          time docker save $all | zstd -T0 -3 -q -o /tmp/full/i.tzst
-          time docker save $few | zstd -T0 -3 -q -o /tmp/trim/i.tzst
-          docker rmi -f $(grep -E 'logflare|vector|mailpit|postgres-meta' <<<"$all") >/dev/null
-          docker system prune -af --filter label=none=none >/dev/null 2>&1 || true
-          sudo systemctl stop docker.socket docker containerd
-          time sudo tar -C / -cf - var/lib/docker var/lib/containerd | zstd -T0 -3 -q -o /tmp/root/r.tzst
-          ls -l /tmp/full /tmp/trim /tmp/root
-      - uses: actions/cache/save@v4
-        with: { path: /tmp/full, key: "bench-full-${{ github.sha }}" }
-      - uses: actions/cache/save@v4
-        with: { path: /tmp/trim, key: "bench-trim-${{ github.sha }}" }
-      - uses: actions/cache/save@v4
-        with: { path: /tmp/root, key: "bench-root-${{ github.sha }}" }
   measure:
-    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 3
       matrix:
         rep: [1, 2, 3, 4]
-        variant: [pull-full, pull-trim, load-full, load-trim, root-trim]
-    name: ${{ matrix.variant }} ${{ matrix.rep }}
+        cli: [2.111.0, 2.118.0, 2.122.1]
+    name: ${{ matrix.cli }} ${{ matrix.rep }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - uses: ./.github/actions/node-modules
       - uses: supabase/setup-cli@v1
-        with: { version: 2.111.0 }
-      - run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
-      - if: startsWith(matrix.variant, 'load-full')
-        uses: actions/cache/restore@v4
-        with: { path: /tmp/full, key: "bench-full-${{ github.sha }}", fail-on-cache-miss: true }
-      - if: startsWith(matrix.variant, 'load-trim')
-        uses: actions/cache/restore@v4
-        with: { path: /tmp/trim, key: "bench-trim-${{ github.sha }}", fail-on-cache-miss: true }
-      - if: startsWith(matrix.variant, 'root')
-        uses: actions/cache/restore@v4
-        with: { path: /tmp/root, key: "bench-root-${{ github.sha }}", fail-on-cache-miss: true }
-      - name: Unpack
-        run: |
-          echo "T1=$(date +%s)" >> "$GITHUB_ENV"
-          case '${{ matrix.variant }}' in
-            load-full) zstd -dc /tmp/full/i.tzst | docker load -q ;;
-            load-trim) zstd -dc /tmp/trim/i.tzst | docker load -q ;;
-            root-trim) sudo systemctl stop docker.socket docker containerd
-              sudo rm -rf /var/lib/docker /var/lib/containerd
-              zstd -dc /tmp/root/r.tzst | sudo tar -C / -xf -
-              sudo systemctl start containerd docker; docker images -q | wc -l ;;
-          esac
-          echo "T2=$(date +%s)" >> "$GITHUB_ENV"
+        with: { version: "${{ matrix.cli }}" }
       - name: Up
         run: |
-          case '${{ matrix.variant }}' in *full) x="$FULL" ;; *) x="$TRIM" ;; esac
-          node scripts/configured-stack.mjs up --exclude "$x"
-          e=$(date +%s)
-          echo "BENCH ${{ matrix.variant }} rep=${{ matrix.rep }} restore=$((T1-T0)) unpack=$((T2-T1)) up=$((e-T2)) total=$((e-T0)) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
-          docker ps --format '{{.Names}} {{.Image}}'
+          s=$(date +%s)
+          node scripts/configured-stack.mjs up --exclude "$FULL"
+          echo "BENCH cli=${{ matrix.cli }} rep=${{ matrix.rep }} total=$(($(date +%s)-s)) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          docker images --format 'IMAGE {{.Repository}}:{{.Tag}} {{.Size}}' | grep supabase
+          docker exec -i supabase_db_noacg-studio-s0 psql -U postgres -d postgres -tAc "select 'OPENGRANTS '||count(*) from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclrole='postgres'::regrole and d.defaclnamespace='public'::regnamespace and d.defaclobjtype='r' and a.grantee in ('anon'::regrole,'authenticated'::regrole) and a.privilege_type in ('SELECT','INSERT','UPDATE','DELETE')"
       - if: always()
         run: node scripts/configured-stack.mjs down
-  cleanup:
+  caches:
     needs: measure
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          for k in full trim root; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=bench-$k-$GITHUB_SHA" --jq '.total_count' || true; done
-          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=bench-" --jq '.actions_caches[].id' | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; done
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]|"LEFT \(.size_in_bytes/1e6|floor)MB \(.key[0:60])"'
