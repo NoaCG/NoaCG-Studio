@@ -488,19 +488,20 @@ async function movieTime(file: FileHandle, size: number): Promise<MediaTime | un
   let at = 0;
   let end = size;
   let inMovie = false;
+  let time: MediaTime | undefined;
   for (let count = 0; at + 8 <= end && count < MAX_HEADERS; count += 1) {
     const box = await readAt(file, at, 8);
-    if (!box) return;
+    if (!box) return time;
     const kind = box.toString('ascii', 4, 8);
     let length = box.readUInt32BE();
     let header = 8;
     if (length === 1) {
       const extended = await readAt(file, at + header, 8);
-      if (!extended) return;
+      if (!extended) return time;
       length = Number(extended.readBigUInt64BE());
       header = 16;
     } else if (length === 0) length = end - at;
-    if (!Number.isSafeInteger(length) || length < header || length > end - at) return;
+    if (!Number.isSafeInteger(length) || length < header || length > end - at) return time;
     if (kind === 'moov' && !inMovie) {
       inMovie = true;
       end = at + length;
@@ -514,19 +515,51 @@ async function movieTime(file: FileHandle, size: number): Promise<MediaTime | un
       const fps = body.readUInt32BE(long ? 20 : 12);
       const frames = long ? Number(body.readBigUInt64BE(24)) : body.readUInt32BE(16);
       // These two fields carry a time base. The movie header does not contain a frame rate.
-      if (fps && frames !== 0xffffffff && Number.isSafeInteger(frames)) return { frames, fps };
+      if (fps && frames !== 0xffffffff && Number.isSafeInteger(frames)) time = { frames, fps };
+      else return;
+      at += length;
+    } else if (kind === 'mvex' && inMovie) {
+      // A fragmented movie: its header covers the first fragment at most.
       return;
     } else at += length;
   }
+  return time;
 }
 
-async function headerTime(name: string, size: number): Promise<MediaTime | undefined> {
+const ASF_HEADER = Buffer.from('3026b2758e66cf11a6d900aa0062ce6c', 'hex');
+const ASF_FILE_PROPERTIES = Buffer.from('a1dcab8c47a9cf118ee400c00c205365', 'hex');
+
+/** A WMV's play time, from the File Properties Object of its ASF header. */
+async function asfTime(file: FileHandle, size: number): Promise<MediaTime | undefined> {
+  const header = await readAt(file, 0, 30);
+  if (!header || !header.subarray(0, 16).equals(ASF_HEADER)) return;
+  const end = Math.min(size, Number(header.readBigUInt64LE(16)));
+  for (let at = 30, count = 0; at + 24 <= end && count < MAX_HEADERS; count += 1) {
+    const object = await readAt(file, at, 24);
+    if (!object) return;
+    const length = Number(object.readBigUInt64LE(16));
+    if (!Number.isSafeInteger(length) || length < 24 || length > end - at) return;
+    if (object.subarray(0, 16).equals(ASF_FILE_PROPERTIES)) {
+      const body = length >= 104 ? await readAt(file, at, 104) : undefined;
+      // A broadcast file was never closed, so its times are not valid.
+      if (!body || body.readUInt32LE(88) & 1) return;
+      // In units of 100 ns, and with the player's buffering time (ms) included.
+      const frames = Math.round(Number(body.readBigUInt64LE(64)) / 10_000) - Number(body.readBigUInt64LE(80));
+      return Number.isSafeInteger(frames) && frames > 0 ? { frames, fps: 1000 } : undefined;
+    }
+    at += length;
+  }
+}
+
+/** A file's length from its own header, or nothing where the header does not say. */
+export async function headerTime(name: string, size: number): Promise<MediaTime | undefined> {
   const ext = path.extname(name).toLowerCase();
-  if (ext !== '.wav' && ext !== '.mov' && ext !== '.mp4') return;
+  const read = ext === '.wav' ? wavTime : ext === '.wmv' ? asfTime : ['.mov', '.mp4', '.m4v', '.qt'].includes(ext) ? movieTime : undefined;
+  if (!read) return;
   try {
     const file = await fs.open(name, 'r');
     try {
-      return await (ext === '.wav' ? wavTime(file, size) : movieTime(file, size));
+      return await read(file, size);
     } finally {
       await file.close();
     }

@@ -604,11 +604,18 @@ vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`. They 
 the simulated vMix only; the checks on a real one are open (issue #760).
 
 vMix reports a length only for the selected file, so a Take with a start point or a fade first reads
-the length off the file with the Bridge's own ffprobe (up to 2 s, while the clip on air keeps its own
-out point and fades), and is refused before anything is sent when they do not fit. Where ffprobe gives
-no sure length in that time (a WMV, an MP3, a sleeping disk, or a Bridge run from npm), vMix's length
-decides after the file is selected, so a refusal then comes after the clip before has stopped. Play
-next reads the next file's length while the one before it plays.
+the length off the file (`vmixClipLength.ts`), while the clip on air keeps its own out point and
+fades, and is refused before anything is sent when they do not fit. An MP3 is counted frame by frame,
+because ffprobe may only estimate it, and only as far as the settings need. A WMV's length comes from
+its header, which the Bridge's ffprobe cannot open. Every other file is read with that ffprobe, or
+without it (a Bridge run from npm) from its MP4, MOV or WAV header. The Take waits for this until 2 s
+of its 7 s are left. A file whose disk or share has delivered nothing by then is refused with nothing
+sent: vMix could not have opened it in time either, and the attempt wakes a sleeping disk for the next
+press. A file that opens but gives no sure length in that time (a damaged file, a share too slow to
+read it through, an AVI, MPEG or MXF on a Bridge run from npm) is not refused, since its settings may
+fit: vMix's length decides after the file is selected, so a refusal then comes after the clip before
+has stopped. Play next reads the next file's length while the one before it plays. All of this is
+tested against the simulated vMix only (issue #760).
 Pause during the fade of a Clear at the end holds the fade with the clip; a faded Out goes on. On
 Resume the sound comes back only for a cue with its own level: the operator's fader is not known. That a
 player's level was changed is kept in `vmix-setup.json`, so a restarted Bridge still resets it.

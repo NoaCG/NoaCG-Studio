@@ -15,8 +15,7 @@ import { newVmixBrowser, vmixOutputAddress, vmixOutputId, vmixOutputStore, vmixR
 import { createVmixMedia, VmixDeadline, VmixPublicationUncertain, type VmixMedia } from '../vmixMedia.js';
 import { createVmixPlayers, unsupportedPlayerAction, type VmixAction, type VmixActResult, type VmixLink } from '../vmixPlayers.js';
 import type { VmixClock } from '../vmixClipTimer.js';
-import { probe } from '../audio/analyse.js';
-import { audioTools } from '../audio/tools.js';
+import { readClipLength, type ClipLength } from '../vmixClipLength.js';
 import type { ActContext, ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
 
 /** The time ONE verb may take, all its commands together, inside the page's 9 s for `/act`. */
@@ -148,15 +147,6 @@ function otherOverlay(xml: VmixXml, input: VmixInput, overlay: number): number |
   }
 }
 
-/** Undefined without the audio tools (a Bridge run from npm), for a file they cannot open (WMV), and
- *  for an MP3, whose length ffprobe may only estimate. */
-async function probedLength(file: string): Promise<number | undefined> {
-  if (/\.mp3$/i.test(file)) return;
-  const tools = await audioTools();
-  const read = tools && await probe(tools, file, { signal: AbortSignal.timeout(VMIX_TIMEOUT_MS) });
-  return read?.seconds ? Math.round(read.seconds * 1000) : undefined;
-}
-
 /** Run after everything already queued under this key. */
 function queued<K, T>(queue: Map<K, Promise<unknown>>, key: K, run: () => Promise<T>): Promise<T> {
   const next = (queue.get(key) ?? Promise.resolve()).then(run, run);
@@ -171,8 +161,8 @@ export function createVmixAdapter(options: {
   mediaFile?: string;
   /** The clock a clip's out point, fades and Clear at the end run on. Tests drive their own. */
   clock?: VmixClock;
-  /** A media file's length in milliseconds. Default: the Bridge's own ffprobe. */
-  clipLength?: (file: string) => Promise<number | undefined>;
+  /** How a media file's length is read. Default: off the file itself (../vmixClipLength.ts). */
+  clipLength?: ClipLength;
   /** Where a timed player step that stopped says why. */
   log?: (line: string) => void;
 } = {}): VmixAdapter {
@@ -181,7 +171,7 @@ export function createVmixAdapter(options: {
   const outputs = options.outputs ?? vmixOutputStore();
   const media = options.media ?? createVmixMedia({ file: options.mediaFile, ownershipProblem: options.ownershipProblem });
   let closed = false;
-  const players = createVmixPlayers(media, { turn: timedTurn, clock: options.clock, log: options.log, clipLength: options.clipLength ?? probedLength });
+  const players = createVmixPlayers(media, { turn: timedTurn, clock: options.clock, log: options.log, clipLength: options.clipLength ?? readClipLength });
   const connections = new Map<number, VmixConnection>();
   const portOf = (target: VmixTarget) => target.port ?? defaultPort;
   // A Browser can navigate while AddInput is still being confirmed. Only committed aliases
@@ -386,6 +376,7 @@ export function createVmixAdapter(options: {
         const port = portOf(target);
         return queued(verbs, port + '/' + slot.player, async () => {
           const lengthMs = await players.fileLength(port, action, until);
+          if (typeof lengthMs === 'object') return lengthMs;
           return exclusive(port, async () => {
             if (closed) return refused('Bridge is closing.');
             try {
