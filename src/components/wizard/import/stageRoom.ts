@@ -35,6 +35,8 @@ export interface RoomAlign {
   band: { top: number; bottom: number; trimmed: boolean; textAbove: boolean; textBelow: boolean };
   /** Where the line grows from sideways, or null for a start line drawn where it stands. */
   anchor: number | null;
+  /** Set from the left but standing near the middle, so its left gap is no margin (`align.open`). */
+  open: boolean;
   /** The room the box gives a middle or end line (`align.width`), 0 where it gives none. */
   width: number;
   /** The middle a centred block is put back on. */
@@ -297,7 +299,7 @@ function turnedExit(r: Omit<Rect, 'width' | 'height'>, x: number, top: number, b
 /** `svgTurnedReach`: a start-anchored turned line's neighbour, mirrored margin and frame cut,
  *  asked along its own length. `gap` is half the drawn type in screen px; the frame is cut from
  *  `anchor` where the snap moves the line. */
-function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, loose: boolean, anchor: number | null): { width: number; most: number; penned: boolean } | null {
+function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, { loose, anchor, open }: RoomAlign): { width: number; most: number; penned: boolean } | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
   const panel = turnedLocal(boxEl, toText);
@@ -317,7 +319,7 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   }
   const penned = edge < panel.right - 0.5 && !cap;
   const inset = own.x - panel.left;
-  const reach = edge - (penned || inset < 0 ? localGap : inset) - own.x;
+  const reach = edge - (penned || inset < 0 || (open && localGap < inset) ? localGap : inset) - own.x;
   const most = turnedExit(frame, anchor ?? own.x, own.y, own.y + own.height, toText);
   return { width: Math.min(reach, most), most, penned };
 }
@@ -539,11 +541,11 @@ export function roomsOf(
     const bnd = neighbour(drawn, el, panel, 1, align.loose);
     room.penned = bnd.edge < panel.right - 0.5 && !bnd.cap;
     const gap = (size * 0.5) / scale;
-    const pad = room.penned || inset < 0 ? gap : inset;
+    const pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : inset;
     room.width = Math.max(textW, (bnd.edge - pad - box.left) * scale);
     // A START-anchored TURNED line runs along its own length (`svgTurnedReach`).
     const fr = frameOf(root, el);
-    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align.loose, align.anchor) : null;
+    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align) : null;
     if (reach) {
       room.width = Math.max(textW, reach.width);
       room.penned = reach.penned;
@@ -686,11 +688,13 @@ export interface SaidAlign {
  * HOW THE RUNTIME ALIGNS ONE LINE IN ITS BOX (`svgAlignOf`), in the line's own units: the anchor
  * a longer value grows from, the room the box gives it sideways, the middle a centred block is put
  * on, and how far a line the author sent to an edge stands from where it was drawn. `stated` is
- * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band.
+ * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band,
+ * and `shared` that another line starts on its left edge (`svgStartsWithAnother`).
  */
 export function roomAlignOf(p: {
   stated: RoomAlign['h'] | null;
   placed: RoomAlign['h'];
+  shared: boolean;
   placedV: RoomAlign['v'];
   own: DOMRect;
   box: RoomAlign['box'];
@@ -702,7 +706,7 @@ export function roomAlignOf(p: {
   said?: SaidAlign;
 }): RoomAlign {
   const { own, box, band, type, said } = p;
-  const read = p.stated ?? p.placed;
+  const read = p.stated ?? (p.shared ? 'start' : p.placed);
   const h = said?.h ?? read;
   const v = said?.v ?? p.placedV;
   const keepNudge = !!said?.nudge;
@@ -750,6 +754,7 @@ export function roomAlignOf(p: {
     box,
     band,
     anchor,
+    open: p.shared && !p.stated && h === 'start',
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
     loose: p.loose,
