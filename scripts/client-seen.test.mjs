@@ -1,13 +1,13 @@
 // guards: src/control/clientSeen.ts
 //
 // An operator page's report of its build: on time, never twice at once, never throwing, and a
-// Bridge heard while the server was away is still told.
+// Bridge is told soon after it answers and in every report after that.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_SKIPS, FIRST_REPORT_MS, REPORT_EVERY_MS, noteBridge, startClientReport } = await import('../src/control/clientSeen.ts');
+const { ABSENT_SKIPS, REPORT_EVERY_MS, SOON_MS, noteBridge, startClientReport } = await import('../src/control/clientSeen.ts');
 
 /** A page whose clock runs only when told: `next` fires the one armed timer. */
 function page(answers) {
@@ -44,7 +44,7 @@ test('it reports soon after the page opens, then every five minutes, and stops w
   const p = page([]);
   await p.next();
   await p.next();
-  assert.deepEqual(p.waits, [FIRST_REPORT_MS, REPORT_EVERY_MS, REPORT_EVERY_MS]);
+  assert.deepEqual(p.waits, [SOON_MS, REPORT_EVERY_MS, REPORT_EVERY_MS]);
   assert.deepEqual(p.sent, [[], []]);
   p.stop();
   assert.equal(p.armed(), false);
@@ -64,14 +64,43 @@ test('a page closed while its report is out arms nothing more', async () => {
   assert.equal(armed, 1);
 });
 
-test('a Bridge is told once, and kept through reports that did not land', async () => {
-  noteBridge('0.15.0');
-  noteBridge('0.15.0');
-  noteBridge(undefined);
-  const p = page(['failed', 'throw', 'ok', 'ok']);
-  for (let i = 0; i < 4; i++) await p.next();
+test('a Bridge is told soon after it answers, then in every report, by its address\'s last version', async () => {
+  const p = page([]);
+  await p.next();
+  noteBridge('http://127.0.0.1:1', '0.14.0');
+  assert.equal(p.waits.at(-1), SOON_MS);
+  await p.next();
+  // The same answer again hurries nothing.
+  const armed = p.waits.length;
+  noteBridge('http://127.0.0.1:1', '0.14.0');
+  assert.equal(p.waits.length, armed);
+  await p.next();
+  // That Bridge was updated, and a second one is too old to name its version.
+  noteBridge('http://127.0.0.1:1', '0.15.0');
+  noteBridge('http://127.0.0.1:2', undefined);
+  await p.next();
   p.stop();
-  assert.deepEqual(p.sent, [['0.15.0', 'unknown'], ['0.15.0', 'unknown'], ['0.15.0', 'unknown'], []]);
+  noteBridge('http://127.0.0.1:3', '0.15.0');
+  assert.equal(p.armed(), false);
+  assert.deepEqual(p.sent, [[], ['0.14.0'], ['0.14.0'], ['0.15.0', 'unknown']]);
+});
+
+test('a Bridge heard while a report is out is told right after it, and a failed report changes nothing', async () => {
+  let release;
+  const waits = [];
+  let run;
+  let calls = 0;
+  const stop = startClientReport({
+    send: () => { calls += 1; return calls === 1 ? new Promise((resolve, reject) => { release = reject; }) : Promise.resolve('ok'); },
+    setTimer: (ms, next) => { waits.push(ms); run = next; return () => {}; },
+  });
+  run();
+  noteBridge('http://127.0.0.1:4', '0.13.0');
+  assert.deepEqual(waits, [SOON_MS]);
+  release(new Error('offline'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(waits, [SOON_MS, SOON_MS]);
+  stop();
 });
 
 test('a server without the function is asked again after an hour', async () => {

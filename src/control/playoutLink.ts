@@ -606,7 +606,7 @@ async function callBridge(
       if (path === '/health' && bodyKind === 'object') {
         const { agent, version } = parsed as BridgeReply;
         // `noacg-caspar` is the Bridge's first name; it sends no version.
-        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(version);
+        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
       }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
