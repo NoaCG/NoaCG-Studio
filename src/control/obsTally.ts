@@ -90,15 +90,15 @@ export function applyObsScene(
     const row = rows.get(source);
     const accepted = generations[address];
     if (row && accepted?.session === session && row.generation < accepted.generation) continue;
+    const was: ObsHidden | undefined = mine ? { itemId: mine[0], live: mine[1], ...(accepted ? { accepted } : {}) } : hidden[address];
     const drop = () => {
       if (mine) onAir = withoutItem(onAir, mine[0]);
       delete timing[address];
     };
 
     if (!row?.shown || session === undefined) {
-      const was = mine ? { itemId: mine[0], live: mine[1], ...(accepted ? { accepted } : {}) } : hidden[address];
       if (!was) continue;
-      const { gone: _gone, ...rest } = was as ObsHidden;
+      const { gone: _gone, ...rest } = was;
       hidden[address] = session === undefined ? { ...rest, gone: true } : rest;
       drop();
       continue;
@@ -113,7 +113,6 @@ export function applyObsScene(
     }
     if (sent && row.page === mine[1].page && accepted?.session === session && row.generation === accepted.generation) continue;
 
-    const was = mine ? { itemId: mine[0], live: mine[1], accepted } : hidden[address];
     delete hidden[address];
     const cue = row.instance?.startsWith(`${session}.`) && row.cueId ? ctx.cues.find((c) => c.id === row.cueId) : undefined;
     const item = isServerCue(cue) ? ctx.items.find((i) => i.id === cue.sourceId && i.adapter === 'obs') : undefined;
