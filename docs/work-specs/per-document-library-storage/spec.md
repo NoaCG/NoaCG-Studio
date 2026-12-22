@@ -126,7 +126,8 @@ Every guarantee in `durableStore.ts` keeps its present tests, applied to one rec
 - the transaction opens in the same synchronous step as the edit, so an edit made just before a reload lands;
 - rebased and conditional writes, cue draft commits and their recovery, all decided inside one transaction;
 - account libraries: adopt, switch, sign-out, paused authoring. Adoption moves records and parts too;
-- the sync merge rules, merge bases, pending debts and conflict copies; the cloud schema.
+- the sync merge rules, merge bases, pending debts and conflict copies; the cloud schema;
+- a tab never takes another tab's push for a save made on another device (#3374).
 
 Two tabs on different documents never overwrite each other. Two tabs on the same production keep today's rule:
 guarded writes rebase on the stored record, any other later write wins.
@@ -143,6 +144,15 @@ edit. It also writes the merge base of a pushed production whole.
 - **An interrupted pass** must not turn its own pulls into conflicts. The bookmark still moves only at the end,
   so each batch also records the cloud versions and merge bases it applied. Without that, an edit to a record
   pulled by a pass that died would read as changed on both sides.
+- **Another tab's push is not another device's save** ([#3374](https://github.com/NoaCG/NoaCG-Studio/issues/3374),
+  fixed in [#3849](https://github.com/NoaCG/NoaCG-Studio/pull/3849), which lands before step 1). Tabs share the
+  library and the sync record, and their passes can overlap. The rules of that fix stay: a tab notes a version
+  before it pushes it, a pass reads the notes after it lists the cloud, and a push that joined a save made
+  elsewhere is not noted. This plan touches them in two places:
+  - Where another tab pushed a record meanwhile, the pass reads it again from the disk, body and parts in one
+    transaction. The held copy may not have heard of that tab's edit yet.
+  - What a batch records is merged into the shared sync record, one entry per document, inside a lock. Saving a
+    tab's whole copy after each batch would put back older versions of what the other tab has recorded.
 - A conflict copy is still written before the pull that replaces its original.
 - Merge bases are stored as body and parts, so a push rewrites only what changed.
 
@@ -172,12 +182,13 @@ Each lands on its own and can be undone on its own.
 0. **Baseline.** The benchmark is in `scripts/library-storage-bench.mjs`. Before step 2: two tabs, an edit
    during a pass, a first sign-in's memory, and frames and Takes on the real page with an owner-shaped library.
 1. **In memory and on the page.** Held records, text-sharing copies, by-id reads, named changes, the picker's
-   read. The stored format does not change. This removes the parses, not the stringify or the put. AC-3, AC-4.
+   read. The stored format does not change. This removes the parses, not the stringify or the put. AC-3, AC-4, AC-13.
 2. **Both formats understood, nobody converted.** The new reads and writes, cross-tab, the merge with an older
-   build, converting there and back. On only in tests and in a browser that opted in. AC-1, AC-2, AC-5 to AC-9.
+   build, converting there and back. On only in tests and in a browser that opted in. AC-1, AC-2, AC-5 to AC-9,
+   and AC-13 with one tab on each format.
 3. **Conversion on for everyone**, at least 7 days after step 2 is live, so few older tabs are left, and after
    the owner's own browser has run on it. AC-10.
-4. **Synchronization.** AC-11, AC-12.
+4. **Synchronization.** AC-11, AC-12, and AC-13 with passes that overlap between batches.
 5. **Measure again and close.** Delete the old lists after 30 days. Consider the metadata index only if opening
    five times the owner's shape takes over 1 s or holds over 500 MB on the benchmark machine; consider a shared
    asset store only if disk use is reported as a problem.
@@ -246,6 +257,14 @@ about once. The earlier target, peak renderer memory under half of 555 MB, is re
 
 A pass stopped after any batch, followed by edits here and elsewhere, ends with no lost edit and no false
 "(conflicted copy)" (scripts/sync-*.test.mjs extended).
+
+### AC-13: Two tabs synchronizing at once make no false conflict
+
+With one tab's pass held at each point where the other's can run, also between two batches, a production edited
+and pushed by one tab gets no "(conflicted copy)" and its older version never comes back, here or in the cloud. A
+real save from another device in the same window still makes the copy. The #3374 tests in
+scripts/sync-two-tabs.test.mjs and scripts/sync-production-merge.test.mjs stay unchanged and pass on the lists,
+on the new format and with one tab on each; a browser test with two real tabs delays the announcement between them.
 
 ## Not in this plan
 
