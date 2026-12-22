@@ -5,7 +5,8 @@
 The owner's ask of 2026-09-30 ([issue #796](https://github.com/NoaCG/NoaCG-Studio/issues/796)) was a
 long-term solution for storing the library. On 2026-12-22 the owner agreed to the direction, asked to
 see the plan before it is built, and forwarded an outside review of the first version. This is the
-revised plan. It changes no code, and nothing here is built before the owner has read it.
+revised plan. The owner approved building it in this order the same day. Converting the owner's own
+browser first (step 3) is a separate question, still open: no library is converted before it is answered.
 
 **Goal.** Editing and operating stay smooth for every production, whatever the size of the library, the
 production or its images. The cost of an edit depends on what changed.
@@ -145,7 +146,7 @@ edit. It also writes the merge base of a pushed production whole.
   so each batch also records the cloud versions and merge bases it applied. Without that, an edit to a record
   pulled by a pass that died would read as changed on both sides.
 - **Another tab's push is not another device's save** ([#3374](https://github.com/NoaCG/NoaCG-Studio/issues/3374),
-  fixed in [#3849](https://github.com/NoaCG/NoaCG-Studio/pull/3849), which lands before step 1). Tabs share the
+  fixed in [#3849](https://github.com/NoaCG/NoaCG-Studio/pull/3849), landed 2026-12-22). Tabs share the
   library and the sync record, and their passes can overlap. The rules of that fix stay: a tab notes a version
   before it pushes it, a pass reads the notes after it lists the cloud, and a push that joined a save made
   elsewhere is not noted. This plan touches them in two places:

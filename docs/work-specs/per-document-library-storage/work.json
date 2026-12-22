@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "744fc0ff4ec2144113ef2f3521e243ba54f93c223ac455c662110d7b33d70613",
+  "specSha256": "5ab34e5696ffebc124c306d63ff625c674cf87fbd30244c03623a469fd4fd705",
   "authority": {
-    "status": "draft",
-    "source": "the owner agreed to the direction on 2026-12-22 and asked to review the plan before it is built; the ask is issue #796"
+    "status": "agreed",
+    "source": "the owner reviewed the plan and approved building it in its order on 2026-12-22; converting the owner's own browser first (step 3) is not answered yet; the ask is issue #796"
   },
   "review": null
 }
