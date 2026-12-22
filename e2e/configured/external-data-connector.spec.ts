@@ -29,6 +29,8 @@
 //   to the route, the review maps it, and nothing is applied until Connect; the new connection
 //   then fills at the agent's next read. No credential reaches the page, the stored sample, the
 //   production's record or the export.
+// - The fifth registers the source from Connect data itself, with no sample (#1734), starts its
+//   agent, reads the agent's sample and maps a field, whose value then arrives.
 // The second and third make their production with the service role (an unconfigured private,
 // OAuth or webhook provider is refused by the configuration itself, scripts/
 // external-data-connector.test.mjs); the limits at their edges are migration 0101's self-check.
@@ -399,6 +401,47 @@ test.describe('a trusted JSON source', () => {
       for (const a of started) await a.stop('SIGKILL');
       await replay.close().catch(() => {});
       await deleteAccountByEmail(admin(), email).catch(() => {});
+    }
+  });
+
+  test('registered from Connect data with no sample: its agent claims it, its sample maps a field, and the value arrives', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const replay = await provider(dir);
+    let running: ReturnType<typeof agent> | null = null;
+    try {
+      await signIn(page);
+      await page.keyboard.press('Escape');
+      await clearPublishedShows(page);
+      await wipeMyGraphics(page);
+      await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+      const showId = await openProductionWithCurrent(page, `Register ${Date.now()}`);
+      await publishProduction(page);
+      await page.keyboard.press('Escape');
+
+      // The provider is on this machine, so only the agent can read it (#1734).
+      await page.getByTestId('cue-connect').click();
+      const review = page.getByTestId('cue-connect-menu');
+      await review.getByTestId('cue-connect-link').fill(replay.url);
+      await review.getByTestId('cue-connect-read').click();
+      await review.getByTestId('cue-connect-agent-label').fill('Results');
+      await review.getByTestId('cue-connect-agent-id').fill('e1');
+      await review.getByTestId('cue-connect-register').click();
+      await expect(review.getByTestId('cue-connect-registered')).toBeVisible();
+      await expect.poll(async () => (await tree(showId)).sources?.map((s) => s.id), { timeout: 15_000 }).toEqual(['e1']);
+
+      running = agent(dir, replay, (await tree(showId)).data_key, `${baseURL}/api/data/source`);
+      await expect.poll(() => running!.log(), { timeout: 20_000 }).toContain('claimed: epoch 1');
+      await review.getByTestId('cue-connect-read-agent').click();
+      await expect(review.getByTestId('cue-connect-map')).toBeVisible({ timeout: 45_000 });
+      await review.getByTestId('cue-connect-pick-f0').selectOption({ label: 'status' });
+      await review.getByTestId('cue-connect-confirm').click();
+      await expect(review).toBeHidden();
+      await expect.poll(async () => (await rows(showId)).at(-1)?.data, { timeout: 30_000 }).toEqual({ f0: 'PRELIMINARY · DEMO' });
+    } finally {
+      await running?.stop();
+      await replay.close();
+      await clearPublishedShows(page).catch(() => {});
+      await wipeMyGraphics(page).catch(() => {});
     }
   });
 

@@ -454,6 +454,9 @@ export interface ExternalShowSource {
     | { v: number; [later: string]: unknown };
   /** Paused: the route applies nothing; the agent keeps its latest revision for Resume. */
   paused?: boolean;
+  /** Registered for its agent before any field followed it: it stays without fields until the
+   *  operator removes it (`removeRegisteredSource`), so its agent always has a source to claim. */
+  registered?: true;
   inbox?: undefined;
 }
 
@@ -2927,12 +2930,20 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Drop the sources no field follows and no inbox reads. */
+/** Whether anything reads a source: a field, an inbox, or a collection recipe (E7.2b), which is a
+ *  use though no field binds it. */
+export function sourceInUse(show: Pick<Show, 'bindings' | 'collections'>, source: ShowSource): boolean {
+  return (
+    Boolean(source.inbox) ||
+    (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === source.id) ||
+    sourcePaths(show.bindings, source.id).length > 0
+  );
+}
+
+/** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  // A source a collection recipe reads (E7.2b) is in use though no field binds it.
-  const collected = new Set((show.collections ?? []).map((c) => (c && typeof c === 'object' && typeof c.sourceId === 'string' ? c.sourceId : null)));
-  const sources = show.sources.filter((s) => s.inbox || collected.has(s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || sourceInUse(show, s));
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }
@@ -3024,6 +3035,18 @@ export function connectConnectorSource(
     return JSON.stringify([show.bindings, show.sources]) !== before;
   }, true);
   return { ...result, refused };
+}
+
+/** Remove a connector registered for its agent that nothing reads. One in use stays: its fields are
+ *  disconnected first. */
+export function removeRegisteredSource(showId: string, sourceId: string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const source = show.sources?.find((s) => s.id === sourceId);
+    if (source?.kind !== 'external' || !source.registered || sourceInUse(show, source)) return false;
+    delete source.registered;
+    pruneSources(show);
+    return true;
+  }, true);
 }
 
 /**

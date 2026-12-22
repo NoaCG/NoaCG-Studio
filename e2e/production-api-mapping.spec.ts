@@ -17,6 +17,9 @@
 //   changed schema marks the field for repair and keeps it connected until a pick; a replace made
 //   on a stale review is refused; a later recipe version is read-only; the export carries the
 //   non-secret recipe and no credential.
+// - An address only its agent can read (#1734: behind a credential, or on this network) is
+//   registered by name, id and address with no sample, survives a reload with no field, and is
+//   removed again. Its agent's sample is e2e/configured/external-data-connector.spec.ts.
 // - The third (obs-scenes OS5a, AC-9) turns the production's OBS scenes switch on, where the review
 //   offers "Read by NoaCG every N s": the page then reads the address through NoaCG's JSON route
 //   (`/api/data/json`, stubbed here) at that interval and writes the connected fields, the source's
@@ -443,6 +446,55 @@ test('a ticker reads the sample\'s list: the record key kept, a column picked by
   for (const leaf of Object.keys(kept).filter((l) => l !== 'panel')) expect(outputs[leaf]).toEqual(kept[leaf]);
   expect(replaced.bindings).toEqual(unreadable.bindings);
   expect(replaced.sources[0].config.lists).toEqual({ panel: 'lines' });
+});
+
+test('a source only its agent can read is registered with no sample, waits for its agent, and is removed while nothing follows it', async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  let asked = 0;
+  await page.context().route(/\/api\/data\/feed\?as=json/, async (route) => {
+    asked += 1;
+    await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'the address needs a credential', fix: 'Its agent reads it: register it, start its agent, then read it again.' }) });
+  });
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await openProductionWithCurrent(page, 'Agent Night');
+  let review = await openReview(page);
+  // An address behind a credential: the hosted read is refused, and registering it is offered.
+  await review.getByTestId('cue-connect-link').fill(ENDPOINT);
+  await review.getByTestId('cue-connect-read').click();
+  await expect(review.getByTestId('cue-connect-error')).toContainText('needs a credential');
+  await expect(review.getByTestId('cue-connect-agent')).toBeVisible();
+  // One on this network, on its own port: offered without asking the hosted fetcher.
+  await review.getByTestId('cue-connect-link').fill('https://127.0.0.1:8443/results');
+  await expect(review.getByTestId('cue-connect-agent')).toHaveCount(0);
+  await review.getByTestId('cue-connect-go').click();
+  await expect(review.getByTestId('cue-connect-agent')).toBeVisible();
+  expect(asked).toBe(1);
+  await review.getByTestId('cue-connect-agent-label').fill('Results');
+  await review.getByTestId('cue-connect-agent-id').fill('my results');
+  await review.getByTestId('cue-connect-register').click();
+  await expect(review.getByTestId('cue-connect-save-error')).toContainText('The source id takes letters');
+  expect((await stored(page, showId)).sources).toEqual([]);
+  await review.getByTestId('cue-connect-agent-id').fill('results');
+  await testInfo.attach('register-agent-source', { body: await review.screenshot(), contentType: 'image/png' });
+  await review.getByTestId('cue-connect-register').click();
+  await expect(review.getByTestId('cue-connect-registered')).toContainText('sourceId results and configRevision 1');
+  const registered = { id: 'results', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'https://127.0.0.1:8443/results' }, registered: true };
+  expect((await stored(page, showId)).sources).toEqual([registered]);
+  await testInfo.attach('registered-agent-source', { body: await review.screenshot(), contentType: 'image/png' });
+  // Unpublished and with no agent, the read says what is missing.
+  await review.getByTestId('cue-connect-read-agent').click();
+  await expect(review.getByTestId('cue-connect-error')).toContainText('Publish this production and start its agent');
+
+  // It is there after a reload, though no field follows it.
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  review = await openReview(page);
+  await review.getByTestId('cue-connect-reuse').selectOption({ label: 'Connector: Results' });
+  await review.getByTestId('cue-connect-unregister').click();
+  await expect(review).toBeHidden();
+  expect((await stored(page, showId)).sources).toEqual([]);
 });
 
 test('with the OBS scenes switch on, NoaCG reads a public JSON address at its interval: one snapshot, checked and changed, Pause and Resume, a failure writes nothing', async ({ page }) => {
