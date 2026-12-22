@@ -944,3 +944,10 @@ dialog.wide {
     gap: 4px;
   }
 }
+.empty button.importLink {
+  display: inline;
+  padding: 0;
+  color: var(--gold);
+  font: inherit;
+  background: none;
+}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { MatchBoard } from '../MatchBoard';
+import { readMatchBoard } from '../../control/matchBoard';
 import { PanelBoundary } from '../PanelBoundary';
 import { joinedScenes, obsScenesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
 import { EMPTY_WATCH, forgetScene, loadedScenes, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
@@ -3071,6 +3073,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // structural guard they grey by, and the first step ⟲ Reset snaps it to. All parsed
   // from the same live template the editor's fields come from, so the panel can never describe
   // a different graphic than the fields do. Empty on a template with no explicit machine.
+  const matchBoard = useMemo(() => editorTemplate
+    ? readMatchBoard(editorTemplate.js, editorTemplate.fields) : null, [editorTemplate]);
   const events = useMemo(() => (editorTemplate ? graphicButtons(eventButtons(editorTemplate.js), editorTemplate) : []), [editorTemplate]);
   const legality = useMemo(() => (editorTemplate ? eventLegality(editorTemplate.js) : {}), [editorTemplate]);
   const resetTo = useMemo(() => (editorTemplate ? resetTarget(editorTemplate.js) : null), [editorTemplate]);
@@ -6144,6 +6148,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         {liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
         <PanelBoundary name="editor" resetKey={faultKey}>
+        {matchBoard && editingCue && selectedGraphic && authoringAllowed && !candidateOf(editingCue)?.readOnly && !candidateFields(editingCue).length && (
+          <DraftView key={editingCue.id} draft={cueDraft} cue={editingCue}>{(editingView) => (
+            <MatchBoard spec={matchBoard} bound={boundFields(selectedGraphic)}
+              values={withBoundValues(selectedGraphic, { ...Object.fromEntries(descriptors.map(f => [f.key, String(f.defaultValue ?? '')])), ...editingView.values })}
+              onEdit={(values) => editDraft({ values })} />
+          )}</DraftView>
+        )}
         {/* The editor. It edits the PREVIEW cue by default and says so; the switch points it at
             the cue already on air on that layer, where ✎ Update pushes edits live. */}
         {editingCue && poolGraphic && (

@@ -49,7 +49,16 @@ test('Creator project → Studio installation → isolated operator playout', { 
       { create: 'title-card', name: 'Title', segment: 'Open' },
       { create: 'process-steps', name: 'Steps' },
       { create: 'holding-screen', name: 'Hold' },
-      { create: 'custom', name: 'Bonus', fields: [{ label: 'Prize', value: 'Extra round' }] },
+      {
+        create: 'custom',
+        name: 'Bonus',
+        fields: [
+          { label: 'Prize', value: 'Extra round' },
+          { label: 'Player A', value: 'Unbound default' },
+          { label: 'Player B', value: 'Elias' },
+          { label: 'Result', value: '' },
+        ],
+      },
     ];
     const { project } = await makeDraft(newProject('Creator test'), plan, { exact });
     const { graphics } = project;
@@ -89,7 +98,10 @@ test('Creator project → Studio installation → isolated operator playout', { 
           { id: 'row1', values: { c0: 'Mira Koski', c1: 'DO_NOT_EXPORT' } },
           { id: 'row2', values: { c0: 'DO_NOT_EXPORT' } },
         ],
-        links: [{ graphicId: graphics[0].id, field: 'f0', column: 'c0' }],
+        links: [
+          { graphicId: graphics[0].id, field: 'f0', column: 'c0' },
+          { graphicId: graphics[7].id, field: 'f1', column: 'c0' },
+        ],
         source: { handleId: 'DO_NOT_EXPORT', name: 'DO_NOT_EXPORT', readAt: 0 },
       },
     ];
@@ -97,6 +109,9 @@ test('Creator project → Studio installation → isolated operator playout', { 
     // canvas repaint patches the SPX block. Leave the bound field unbaked to
     // exercise production data resolution, independent of stored field values.
     graphics[4].template.fields.find((f) => f.field === 'f0').value = 'Match $& show';
+    // A standalone graphic includes a dashboard declaration in its own source.
+    graphics[7].template.js +=
+      '\n// @noacg-dashboard {"version":1,"title":"Bonus match","matches":[["Final","f3","f1","f2"]]}\n';
     const [guest] = graphics;
     const external = {
       ...guest,
@@ -187,7 +202,10 @@ test('Creator project → Studio installation → isolated operator playout', { 
   expect(installed.layers).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(installed.cues).toEqual(['Guest', 'Title', 'Quiz', 'Scores', 'Clock', 'Steps', 'Hold', 'Bonus']);
   expect(installed.data).toEqual({ creator: { roster: { c0: 'Mira Koski' } } });
-  expect(installed.bindings).toEqual({ Guest: { f0: 'creator.roster.c0' } });
+  expect(installed.bindings).toEqual({
+    Guest: { f0: 'creator.roster.c0' },
+    Bonus: { f1: 'creator.roster.c0' },
+  });
   expect(installed.sources).toBeUndefined();
   expect(installed.payloadCues).toEqual(installed.cues);
   const decoded = readActions(installed.encoded);
@@ -257,8 +275,14 @@ test('Creator project → Studio installation → isolated operator playout', { 
     program('Clock')
       .locator('.game-timer-ring-fill')
       .evaluate((el) => parseFloat(el.style.strokeDashoffset));
+  // Adding a minute used to send the ring backwards past its full length.
   const start = await offset();
+  expect(start).toBeGreaterThanOrEqual(0);
   await expect.poll(offset).toBeGreaterThan(start);
+  await page.getByTestId('cue-action-pause').click();
+  await expect(status).toContainText('Paused');
+  await page.waitForTimeout(350); // two 150 ms paint passes after pause
+  expect(await offset()).toBeGreaterThan(0);
   await out();
 
   await select('Steps');
@@ -285,6 +309,19 @@ test('Creator project → Studio installation → isolated operator playout', { 
   await select('Bonus');
   await take();
   await expect(program('Bonus').locator('#f0')).toHaveText('Extra round');
+  const board = page.getByRole('region', { name: 'Bonus match' });
+  const result = program('Bonus').locator('#f3');
+  await board.getByRole('button', { name: 'Final · Mira Koski wins' }).click();
+  await expect(board).toContainText('Champion · Mira Koski');
+  await expect(result).toHaveText('');
+  await page.getByTestId('verb-update').click();
+  await expect(result).toHaveText('A');
+  await board.getByRole('button', { name: 'Final · Elias wins' }).click();
+  await board.getByRole('button', { name: 'Confirm correction' }).click();
+  await expect(board).toContainText('Champion · Elias');
+  await expect(result).toHaveText('A');
+  await page.getByTestId('verb-update').click();
+  await expect(result).toHaveText('B');
   await out();
   await expect(stage).toHaveAttribute('data-plays', '8');
   await expect(stage.locator('.prod-monitor-empty')).toBeVisible();

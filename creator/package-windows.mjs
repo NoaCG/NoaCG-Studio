@@ -34,7 +34,10 @@ async function nodeRuntime() {
 const zip = new JSZip();
 function add(name, bytes) {
   // Avoid implicit directory entries stamped with the current time.
-  zip.file('NoaCG Creator/' + name, bytes, { createFolders: false, date: new Date('2000-01-01T00:00:00Z') });
+  zip.file('NoaCG Creator/' + name, bytes, {
+    createFolders: false,
+    date: new Date('2000-01-01T00:00:00Z'),
+  });
 }
 async function copy(name, source = name) {
   const bytes = await readFile(path.join(root, source));
@@ -51,8 +54,14 @@ for (const name of [
   'storage.mjs',
   'guidance.mjs',
   'providers.mjs',
+  'author.mjs',
+  'draft-tools.mjs',
+  'verify-export.mjs',
+  'dist/draft-cli.mjs',
+  'dist/draft-licenses.txt',
   'transcribe.mjs',
   'dist/index.html',
+  'dist/bridge.html',
   'dist/noacg-mark-512.png',
   'dist/skill.txt',
   'dist/THIRD-PARTY-NOTICES.md',
@@ -75,11 +84,31 @@ for (const [dir, allowed] of [
   }
 }
 
+async function includeTree(dest, source) {
+  const entries = await readdir(path.join(root, source), {
+    withFileTypes: true,
+  });
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    const name = dest + '/' + entry.name;
+    const from = source + '/' + entry.name;
+    if (entry.isDirectory()) await includeTree(name, from);
+    else if (entry.isFile()) await copy(name, from);
+    else throw Error('Unexpected package entry ' + from);
+  }
+}
+await includeTree('dist/skill', 'dist/skill');
+await includeTree('node_modules/playwright-core', '../cli/node_modules/playwright-core');
+await copy('licenses/MCP-SDK.txt', '../cli/node_modules/@modelcontextprotocol/sdk/LICENSE');
+await copy('licenses/JSZip.txt', '../cli/node_modules/jszip/LICENSE.markdown');
 const node = await nodeRuntime();
 for (const name of ['node.exe', 'LICENSE']) {
   add('runtime/' + name, await node.file(release + '/' + name).async('nodebuffer'));
 }
 
-const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'DOS' });
+const archive = await zip.generateAsync({
+  type: 'nodebuffer',
+  compression: 'DEFLATE',
+  platform: 'DOS',
+});
 await writeFile(output, archive, { flag: 'wx' });
 console.log('SHA-256 ' + sha256(archive) + '  ' + output);

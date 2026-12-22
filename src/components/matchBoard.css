@@ -1,0 +1,130 @@
+.match-board {
+  color: #edeef2;
+  background: #191b1f;
+  border: 1px solid #32363b;
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  min-width: 0;
+  container: matches / inline-size;
+}
+.match-head,
+.match-confirm,
+.match-label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.match-head {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.match-head strong {
+  font-size: 15px;
+}
+.match-head span {
+  font-size: 12px;
+  color: #abaeb8;
+}
+.match-head span:last-child {
+  margin-left: auto;
+  color: #a5e8ce;
+}
+.match-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.match-card {
+  background: #212328;
+  padding: 8px;
+  border: 1px solid #32363b;
+  border-radius: 8px;
+  min-width: 0;
+}
+.match-next {
+  border-color: #81cfb3;
+}
+.match-label {
+  margin-bottom: 8px;
+  font-weight: 550;
+  color: #dbdee4;
+  font-size: 12px;
+}
+.match-label small {
+  color: #9b9fa7;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.match-board .match-grid button,
+.match-board .match-confirm button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 13px;
+  min-height: 34px;
+  padding: 6px 10px;
+  background: #33373e;
+  color: #f1f3f6;
+  cursor: pointer;
+  border: none;
+  font-weight: 550;
+  border-radius: 5px;
+  gap: 5px;
+  font-family: inherit;
+}
+.match-board .match-grid button {
+  width: 100%;
+  margin-top: 4px;
+}
+.match-grid button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.match-board .match-grid button[aria-pressed='true']:not(.nc-pin) {
+  background: #21493e;
+  color: #9be7ce;
+}
+.match-board button:hover:enabled {
+  filter: brightness(1.25);
+}
+.match-board button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.match-confirm {
+  background: #413421;
+  padding: 10px;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.match-confirm div {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 3px;
+}
+.match-confirm span {
+  font-size: 12px;
+}
+.match-board .match-confirm button.match-apply {
+  background: #ffc36a;
+  color: #241d11;
+}
+.match-note {
+  margin-top: 10px;
+  color: #a9adb6;
+  font-size: 12px;
+}
+@container matches (width < 660px) {
+  .match-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container matches (width < 285px) {
+  .match-grid {
+    grid-template-columns: 1fr;
+  }
+}

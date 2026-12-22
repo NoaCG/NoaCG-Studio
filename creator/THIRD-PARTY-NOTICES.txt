@@ -1,7 +1,7 @@
 NoaCG Creator for Windows x64
 
 The NoaCG Studio application is licensed under AGPL-3.0-only. See LICENSE.
-The NoaCG Agent Toolkit preview code and graphic skill excerpt are
+The NoaCG Agent Toolkit preview code and graphic skill are
 Copyright NoaCG Studio contributors. The toolkit is licensed under
 Apache-2.0. See licenses/NoaCG-Agent-Toolkit.txt.
 
@@ -73,3 +73,7 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
   misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
+Authoring tools include the NoaCG CLI, Playwright Core (see node_modules/playwright-core/LICENSE,
+NOTICE and ThirdPartyNotices.txt), the MCP SDK (licenses/MCP-SDK.txt) and JSZip (licenses/JSZip.txt).
+See dist/draft-licenses.txt for bundled authoring dependencies.

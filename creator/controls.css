@@ -58,7 +58,7 @@
 }
 .nc-monitors {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 116px;
   gap: 14px;
   align-items: center;
   flex-shrink: 0;
@@ -116,6 +116,7 @@
   padding: 5px 8px;
 }
 .nc-transport {
+  order: 1;
   display: grid;
   gap: 5px;
   padding-top: 20px;
@@ -131,7 +132,7 @@
   font-size: 11px;
 }
 .nc-expanded {
-  grid-template-columns: 116px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 116px;
 }
 .nc-expanded .nc-monitor:first-child {
   display: none;
@@ -411,4 +412,37 @@
 .nc-numbers .nc-stepper small {
   min-width: 60px;
   flex: 1;
+}
+
+.nc-desk {
+  overflow: auto;
+  padding: 0 16px 8px;
+  min-height: 0;
+}
+.nc-desk .nc-fields {
+  margin-bottom: 10px;
+}
+@container controls (height < 710px) {
+  .nc-desk .match-board {
+    padding: 9px;
+  }
+  .nc-desk .match-grid {
+    gap: 7px;
+  }
+  .nc-desk .match-grid button {
+    min-height: 29px;
+    padding-block: 4px;
+  }
+  .nc-desk .match-card {
+    padding: 6px;
+  }
+  .nc-desk .match-label {
+    margin-bottom: 5px;
+  }
+  .nc-desk .match-head {
+    margin-bottom: 8px;
+  }
+  .nc-desk .match-note {
+    margin-top: 6px;
+  }
 }

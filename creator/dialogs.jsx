@@ -86,7 +86,8 @@ function Agents({ list, provider, choose, refresh }) {
     <>
       <p>
         Choose an installed coding agent. Each message shares recent chat, project and graphic details,
-        including visible data, with that provider. Image uploads share their name and a sampled color.
+        including visible data, with that provider. Codex source authoring shares the selected graphic’s
+        source, attached image and rendered frames. Other modes share image names and a sampled color.
       </p>
       {list.map((a) => (
         <div key={a.id} className="agentRow">
@@ -103,6 +104,13 @@ function Agents({ list, provider, choose, refresh }) {
             </small>
           </div>
           <p>{a.detail}</p>
+          {a.id === 'codex' && (
+            <small>
+              Using Codex lets it edit one temporary graphic, inspect rendered frames and test local controls.
+              You decide which drafts to keep. Select one graphic to revise it, or clear the selection to
+              create one.
+            </small>
+          )}
           <details>
             <summary>Setup</summary>
             <p>{a.setup}</p>
@@ -114,7 +122,13 @@ function Agents({ list, provider, choose, refresh }) {
                 className="secondary"
                 onClick={() => (a.id === 'codex-api' ? set(true) : choose(a.id))}
               >
-                {provider === a.id ? 'Selected' : a.id === 'codex-api' ? 'Review billing' : 'Use agent'}
+                {provider === a.id
+                  ? 'Selected'
+                  : a.id === 'codex-api'
+                    ? 'Review billing'
+                    : a.id === 'codex'
+                      ? 'Allow draft tools'
+                      : 'Use agent'}
               </button>
               {a.id === 'codex-api' && confirm && (
                 <button className="primary" onClick={() => choose(a.id)}>
@@ -388,7 +402,16 @@ function Edit({ project, graphic: g, selection, stage, remove }) {
                 Original
               </option>
               {motions.map((m) => (
-                <option key={m}>{m}</option>
+                <option key={m} value={m}>
+                  {
+                    {
+                      Static: 'Cut',
+                      Essential: 'Fade',
+                      Alive: 'Ambient sweep',
+                      Cinematic: 'Wipe and sweep',
+                    }[m]
+                  }
+                </option>
               ))}
             </select>
           </label>
@@ -486,7 +509,11 @@ function Brand({ project, save, stage, selected }) {
             stage(
               project.graphics
                 .filter((g) => !selected.length || selected.includes(g.id))
-                .map((g) => ({ id: g.id, font: brand.font, accent: brand.accent })),
+                .map((g) => ({
+                  id: g.id,
+                  font: brand.font,
+                  accent: brand.accent,
+                })),
               'Brand preview',
             )
           }
@@ -506,7 +533,16 @@ function Deliver({ project }) {
     report('');
     try {
       if (g) {
+        report('Checking the exported HTML and OGraf files…');
         const bytes = await exportPackage(forDelivery(g.template));
+        const zip = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(reader.error);
+          reader.onload = () => resolve(reader.result.split(',')[1]);
+          reader.readAsDataURL(new Blob([bytes]));
+        });
+        const check = await api('verify-export', { zip });
+        if (!check.ok) throw Error('Download paused. Your draft is unchanged. ' + check.error);
         saveFile(bytes, g.template.name + '.zip', 'application/zip');
       } else {
         const pack = await buildPack(project);
@@ -559,13 +595,13 @@ function Deliver({ project }) {
           <span className="spacer clip">{g.template.name}</span>
           <small>Layer {g.layer}</small>
           <button className="secondary" disabled={!!busy} onClick={() => run(g)}>
-            <Icon id="export" /> ZIP
+            <Icon id="export" /> OGraf ZIP
           </button>
         </div>
       ))}
       <small>
-        Includes graphics, layers, rundown, segment folders, cue pins and mapped values. Private source
-        connections and Creator’s board layout stay here. Reconnect external feeds in Studio.
+        Includes graphics, layers, rundown, segment folders, cue pins and mapped values. Match controls
+        require an updated Studio. Reconnect external feeds there.
       </small>
       <div className="flex wrap">
         <button className="secondary" disabled={!!busy} onClick={verify}>

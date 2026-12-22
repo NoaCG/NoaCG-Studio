@@ -13,10 +13,17 @@ await build({
   envFile: false,
   envPrefix: 'NOACG_CREATOR_PUBLIC_',
   publicDir: false,
-  define: { __NOACG_BUILD__: 'null', __NOACG_E2E__: 'false', __NOACG_CLI_VERSION__: JSON.stringify(version) },
+  define: {
+    __NOACG_BUILD__: 'null',
+    __NOACG_E2E__: 'false',
+    __NOACG_CLI_VERSION__: JSON.stringify(version),
+  },
   build: {
     license: { fileName: 'THIRD-PARTY-NOTICES.md' },
     target: 'es2022',
+    rolldownOptions: {
+      input: [path.join(root, 'index.html'), path.join(root, 'bridge.html')],
+    },
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 5000,
@@ -29,3 +36,7 @@ const excerpt = skill.slice(skill.indexOf('## Made for the viewer'), skill.index
 if (!excerpt.includes('Motion follows the show'))
   throw new Error('Review the updated NoaCG skill before building Creator.');
 await writeFile(path.join(root, 'dist', 'skill.txt'), excerpt);
+await cp('../cli/skill/noacg-graphic', 'dist/skill/noacg-graphic', {
+  recursive: true,
+});
+await import('./build-tools.mjs');

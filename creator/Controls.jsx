@@ -35,6 +35,8 @@ import { createOutputStage, heldLine } from '../src/output/stage';
 import { productionData } from './data';
 import { prepareGraphic } from './runtime';
 import './controls.css';
+import { readMatchBoard } from '../src/control/matchBoard';
+import { MatchBoard } from '../src/components/MatchBoard';
 
 // Only a design change needs new documents. Pinning, grouping and changing a
 // connected value must not rewind the clock, clear a score or replay a Take.
@@ -84,7 +86,8 @@ export default function Controls({ project, onChange, readOnly = false }) {
     setProblem('');
     async function prepare() {
       const names = designs.map((g) => g.template.name);
-      if (new Set(names).size !== names.length) throw Error('Give each graphic a different name to test the show.');
+      if (new Set(names).size !== names.length)
+        throw Error('Give each graphic a different name to test the show.');
       const specs = await Promise.all(
         designs.map(async ({ template, layer }) =>
           graphicSpec({ name: template.name, layer }, await prepareGraphic(template)),
@@ -173,6 +176,7 @@ function Preview({ spec, cue }) {
 function readMachine({ fields, js }) {
   const descriptors = fieldDescriptors(fields);
   return {
+    board: readMatchBoard(js, fields),
     buttons: eventButtons(js),
     legality: eventLegality(js),
     path: continueEvents(js),
@@ -218,6 +222,7 @@ function Board({ project, source, onChange, specs }) {
   const [selection, select] = useState(graphics[0].id);
   const [segment, setSegment] = useState(null);
   const [list, setList] = useState(false);
+  const [dashboard, setDashboard] = useState(true);
   const [editId, setEditId] = useState(null);
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -279,7 +284,9 @@ function Board({ project, source, onChange, specs }) {
   const segments = [...new Set(cues.map((g) => g.segment?.trim()).filter(Boolean))];
   const scope = segments.includes(segment) ? segment : null;
   const pins = cues.filter((g) => g.pinned);
-  const visible = list ? order : [...pins, ...cues.filter((g) => !g.pinned && (!scope || scope === g.segment?.trim()))];
+  const visible = list
+    ? order
+    : [...pins, ...cues.filter((g) => !g.pinned && (!scope || scope === g.segment?.trim()))];
   // Fit each card to its own height. Short full-screen cues can stack beside
   // a scoreboard without inheriting its height. Keep keyboard order unchanged.
   useLayoutEffect(() => {
@@ -291,7 +298,7 @@ function Board({ project, source, onChange, specs }) {
       resize.observe(card);
     }
     return () => resize.disconnect();
-  }, [graphics, scope, list]);
+  }, [graphics, scope, list, dashboard]);
   const current = visible.find((c) => c.id === selection) ?? visible[0];
   const viewFor = (target) =>
     verbView({
@@ -317,11 +324,14 @@ function Board({ project, source, onChange, specs }) {
 
   const view = viewFor(current);
   const isPending = (cue) =>
-    live[cue.graphic] === cue.id && Object.keys(cue.values).some((k) => cue.values[k] !== aired[cue.graphic]?.[k]);
+    live[cue.graphic] === cue.id &&
+    Object.keys(cue.values).some((k) => cue.values[k] !== aired[cue.graphic]?.[k]);
 
   function stageValues(id, patch) {
     const base = cues.find((c) => c.id === id).base;
-    const dirty = Object.fromEntries(Object.entries(patch).map(([k, value]) => [k, { base: base[k], value }]));
+    const dirty = Object.fromEntries(
+      Object.entries(patch).map(([k, value]) => [k, { base: base[k], value }]),
+    );
     setEdits((old) => ({ ...old, [id]: { ...old[id], ...dirty } }));
   }
   function send(items) {
@@ -329,11 +339,27 @@ function Board({ project, source, onChange, specs }) {
       program.current.apply(graphic, msg);
       if (msg.t === 'cue') setLive((old) => withLiveCue(old, graphic, msg.cue));
       const patch = msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : null;
-      if (patch) setAired((old) => ({ ...old, [graphic]: { ...old[graphic], ...patch } }));
+      if (patch)
+        setAired((old) => ({
+          ...old,
+          [graphic]: { ...old[graphic], ...patch },
+        }));
     }
   }
   function press(key, how = { repeat: false, pointer: true }, target = current) {
-    if (!['take', 'retake', 'update', 'out', 'next', 'select-prev', 'select-next', 'take-cue', 'all-out'].includes(key))
+    if (
+      ![
+        'take',
+        'retake',
+        'update',
+        'out',
+        'next',
+        'select-prev',
+        'select-next',
+        'take-cue',
+        'all-out',
+      ].includes(key)
+    )
       return;
     const decision = decideVerb(key, how, {
       ...viewFor(target),
@@ -366,7 +392,12 @@ function Board({ project, source, onChange, specs }) {
         send(clearCueItems(target.graphic));
         break;
       case 'update':
-        send([{ graphic: target.graphic, msg: { t: 'update', data: target.values } }]);
+        send([
+          {
+            graphic: target.graphic,
+            msg: { t: 'update', data: target.values },
+          },
+        ]);
         break;
       case 'next':
         send([{ graphic: target.graphic, msg: { t: 'next' } }]);
@@ -388,10 +419,15 @@ function Board({ project, source, onChange, specs }) {
     const paths = source.bindings?.[graphic] ?? {};
     const onScreen = aired[graphic] ?? {};
     const moved = new Set(action.event ? movedKeys(action.event) : [action.step]);
-    const value = (key) => (paths[key] ? bound[graphic]?.[key] : moved.has(key) ? onScreen[key] : values[key]);
+    const value = (key) =>
+      paths[key] ? bound[graphic]?.[key] : moved.has(key) ? onScreen[key] : values[key];
     const patch = action.event
       ? pressSend(action.event, paths, value)
-      : splitBoundWrites({ [action.step]: adjustedValue(value(action.step), action.delta) }, paths, () => 'adjust');
+      : splitBoundWrites(
+          { [action.step]: adjustedValue(value(action.step), action.delta) },
+          paths,
+          () => 'adjust',
+        );
     if (patch.tree.length) {
       const next = withTreeWrites(tree, patch.tree);
       const changes = diffResolved(bound, resolveBindings(next, source.bindings));
@@ -407,7 +443,17 @@ function Board({ project, source, onChange, specs }) {
       if (!action.event) send([{ graphic, msg: { t: 'update', data: patch.fields } }]);
     }
     if (action.event)
-      send([{ graphic, msg: { t: 'event', event: action.event.event, payload: patch.payload, at: Date.now() } }]);
+      send([
+        {
+          graphic,
+          msg: {
+            t: 'event',
+            event: action.event.event,
+            payload: patch.payload,
+            at: Date.now(),
+          },
+        },
+      ]);
   }
   async function layout(cue, change) {
     if (!onChange || saving) return false;
@@ -426,6 +472,8 @@ function Board({ project, source, onChange, specs }) {
     setEditId(null);
   }
   const dirty = isPending(current);
+  const hasBoard = !!current.machine.board;
+  const showBoard = hasBoard && dashboard && !list;
   return (
     <div className="nc-controls">
       <div className={'nc-monitors' + (expanded ? ' nc-expanded' : '')}>
@@ -452,10 +500,18 @@ function Board({ project, source, onChange, specs }) {
           >
             Update <kbd>U</kbd>
           </button>
-          <button title="R · Replay the entrance" disabled={!view.allowed.retake} onClick={() => press('retake')}>
+          <button
+            title="R · Replay the entrance"
+            disabled={!view.allowed.retake}
+            onClick={() => press('retake')}
+          >
             Retake <kbd>R</kbd>
           </button>
-          <button title="Clear every test layer" disabled={!view.allOutEnabled} onClick={() => press('all-out')}>
+          <button
+            title="Clear every test layer"
+            disabled={!view.allOutEnabled}
+            onClick={() => press('all-out')}
+          >
             All out
           </button>
         </div>
@@ -474,16 +530,44 @@ function Board({ project, source, onChange, specs }) {
           {warning && <small role="alert">{warning}</small>}
         </div>
       </div>
-      {cues.length > 1 && (
+      {(cues.length > 1 || hasBoard) && (
         <div className="nc-filter">
-          <button aria-pressed={!list && !scope} onClick={() => chooseScope(null)}>
-            All graphics
-          </button>
+          {hasBoard && (
+            <button
+              aria-pressed={showBoard}
+              onClick={() => {
+                setDashboard(true);
+                setList(false);
+                setEditId(null);
+              }}
+            >
+              Dashboard
+            </button>
+          )}
+          {cues.length > 1 && (
+            <button
+              aria-pressed={!list && !scope && !showBoard}
+              onClick={() => {
+                setDashboard(false);
+                chooseScope(null);
+              }}
+            >
+              All graphics
+            </button>
+          )}
           {segments.map((s) => (
             <button key={s} aria-pressed={!list && scope === s} onClick={() => chooseScope(s)}>
               {s}
             </button>
           ))}
+          {showBoard && (
+            <button
+              aria-expanded={editId === current.id}
+              onClick={() => setEditId(editId === current.id ? null : current.id)}
+            >
+              Fields
+            </button>
+          )}
           <button
             aria-pressed={list}
             onClick={() => {
@@ -495,99 +579,139 @@ function Board({ project, source, onChange, specs }) {
           </button>
         </div>
       )}
-      <div className={'nc-cards' + (list ? ' nc-list' : '')}>
-        {visible.map((cue, i) => {
-          const selected = current.id === cue.id;
-          const up = live[cue.graphic] === cue.id;
-          return (
-            <article
-              key={cue.id}
-              data-cue={cue.graphic}
-              ref={(el) => {
-                if (el) cards.current.set(cue.id, el);
-                else cards.current.delete(cue.id);
-              }}
-              className={(selected ? 'nc-selected ' : '') + (up ? 'nc-up' : '')}
-            >
-              <div className="nc-head">
-                {list && <small>{String(i + 1).padStart(2, '0')}</small>}
-                <button
-                  className="nc-pin"
-                  disabled={saving || !onChange || (!cue.pinned && pins.length >= 100)}
-                  aria-label={(cue.pinned ? 'Unpin ' : 'Pin ') + cue.graphic}
-                  title="Pinned graphics stay in every segment"
-                  aria-pressed={!!cue.pinned}
-                  onClick={() => layout(cue, { pinned: !cue.pinned })}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill={cue.pinned ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinejoin="round"
+      {showBoard ? (
+        <div className="nc-desk">
+          {editId === current.id && (
+            <Fields
+              key={current.id}
+              cue={current}
+              segments={segments}
+              bound={bound[current.graphic]}
+              onEdit={(patch) => stageValues(current.id, patch)}
+            />
+          )}
+          <MatchBoard
+            key={current.id}
+            spec={current.machine.board}
+            values={current.values}
+            bound={source.bindings?.[current.graphic]}
+            follow={view.allowed.out && !dirty}
+            onEdit={(patch) => {
+              stageValues(current.id, patch);
+              if (live[current.graphic] === current.id && !dirty)
+                send([
+                  {
+                    graphic: current.graphic,
+                    msg: { t: 'update', data: { ...current.values, ...patch } },
+                  },
+                ]);
+            }}
+          />
+        </div>
+      ) : (
+        <div className={'nc-cards' + (list ? ' nc-list' : '')}>
+          {visible.map((cue, i) => {
+            const selected = current.id === cue.id;
+            const up = live[cue.graphic] === cue.id;
+            return (
+              <article
+                key={cue.id}
+                data-cue={cue.graphic}
+                ref={(el) => {
+                  if (el) cards.current.set(cue.id, el);
+                  else cards.current.delete(cue.id);
+                }}
+                className={(selected ? 'nc-selected ' : '') + (up ? 'nc-up' : '')}
+              >
+                <div className="nc-head">
+                  {list && <small>{String(i + 1).padStart(2, '0')}</small>}
+                  <button
+                    className="nc-pin"
+                    disabled={saving || !onChange || (!cue.pinned && pins.length >= 100)}
+                    aria-label={(cue.pinned ? 'Unpin ' : 'Pin ') + cue.graphic}
+                    title="Pinned graphics stay in every segment"
+                    aria-pressed={!!cue.pinned}
+                    onClick={() => layout(cue, { pinned: !cue.pinned })}
                   >
-                    <path d="M7 3h10v2h-1v6l4 4v1H4v-1l4-4V5H7zM12 16v6" />
-                  </svg>
-                </button>
-                <button className="nc-name" title={'Preview ' + cue.graphic} onClick={() => select(cue.id)}>
-                  <span>{cue.label}</span>
-                  {list && cue.segment && <small>{cue.segment}</small>}
-                </button>
-                <button
-                  aria-expanded={editId === cue.id}
-                  title="Test data and assign segment"
-                  onClick={() => {
-                    select(cue.id);
-                    setEditId(editId === cue.id ? null : cue.id);
-                  }}
-                >
-                  Fields
-                </button>
-                <button
-                  className={up ? 'nc-out' : 'nc-quick'}
-                  aria-label={(up ? 'Out ' : 'Take ') + cue.graphic}
-                  onClick={() => press('take-cue', { cue: cue.id, pointer: true, repeat: false })}
-                >
-                  {up ? 'Out' : 'Take'}
-                </button>
-              </div>
-              {!selected && isPending(cue) && (
-                <button className="nc-pending" onClick={() => press('update', undefined, cue)}>
-                  Update edited fields
-                </button>
-              )}
-              {(!list || selected) && (
-                <Actions
-                  cue={cue}
-                  live={live}
-                  cues={cues}
-                  aired={up ? aired[cue.graphic] : null}
-                  message={messages[cue.graphic]}
-                  advance={!selected && viewFor(cue).allowed.next ? () => press('next', undefined, cue) : null}
-                  onPress={(cap, args) => invoke(cue, cap, args)}
-                />
-              )}
-              {editId === cue.id && (
-                <Fields
-                  key={cue.segment}
-                  cue={cue}
-                  segments={segments}
-                  bound={bound[cue.graphic]}
-                  onEdit={(patch) => {
-                    select(cue.id);
-                    stageValues(cue.id, patch);
-                  }}
-                  onSegment={!saving && onChange && ((segment) => layout(cue, { segment }))}
-                />
-              )}
-            </article>
-          );
-        })}
-      </div>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill={cue.pinned ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M7 3h10v2h-1v6l4 4v1H4v-1l4-4V5H7zM12 16v6" />
+                    </svg>
+                  </button>
+                  <button className="nc-name" title={'Preview ' + cue.graphic} onClick={() => select(cue.id)}>
+                    <span>{cue.label}</span>
+                    {list && cue.segment && <small>{cue.segment}</small>}
+                  </button>
+                  <button
+                    aria-expanded={editId === cue.id}
+                    title="Test data and assign segment"
+                    onClick={() => {
+                      select(cue.id);
+                      setEditId(editId === cue.id ? null : cue.id);
+                    }}
+                  >
+                    Fields
+                  </button>
+                  <button
+                    className={up ? 'nc-out' : 'nc-quick'}
+                    aria-label={(up ? 'Out ' : 'Take ') + cue.graphic}
+                    onClick={() =>
+                      press('take-cue', {
+                        cue: cue.id,
+                        pointer: true,
+                        repeat: false,
+                      })
+                    }
+                  >
+                    {up ? 'Out' : 'Take'}
+                  </button>
+                </div>
+                {!selected && isPending(cue) && (
+                  <button className="nc-pending" onClick={() => press('update', undefined, cue)}>
+                    Update edited fields
+                  </button>
+                )}
+                {(!list || selected) && (
+                  <Actions
+                    cue={cue}
+                    live={live}
+                    cues={cues}
+                    aired={up ? aired[cue.graphic] : null}
+                    message={messages[cue.graphic]}
+                    advance={
+                      !selected && viewFor(cue).allowed.next ? () => press('next', undefined, cue) : null
+                    }
+                    onPress={(cap, args) => invoke(cue, cap, args)}
+                  />
+                )}
+                {editId === cue.id && (
+                  <Fields
+                    key={cue.segment}
+                    cue={cue}
+                    segments={segments}
+                    bound={bound[cue.graphic]}
+                    onEdit={(patch) => {
+                      select(cue.id);
+                      stageValues(cue.id, patch);
+                    }}
+                    onSegment={!saving && onChange && ((segment) => layout(cue, { segment }))}
+                  />
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
       <small className="nc-foot">
-        Local test · Field changes reset when you leave.{onChange && ' Pins and segments save to the project.'}
+        Local test · Field changes reset when you leave.
+        {onChange && ' Pins and segments save to the project.'}
       </small>
     </div>
   );
@@ -636,13 +760,21 @@ function Actions({ cue, cues, live, aired, message, advance, onPress }) {
         <span key={cap.id} className="nc-stepper">
           <small>{cap.label}</small>
           {!cap.covered?.includes(-1) && (
-            <button {...shared} aria-label={'Decrease ' + cap.label} onClick={() => onPress(cap, { delta: -1 })}>
+            <button
+              {...shared}
+              aria-label={'Decrease ' + cap.label}
+              onClick={() => onPress(cap, { delta: -1 })}
+            >
               −
             </button>
           )}
           <output>{aired?.[field] ?? values[field]}</output>
           {!cap.covered?.includes(1) && (
-            <button {...shared} aria-label={'Increase ' + cap.label} onClick={() => onPress(cap, { delta: 1 })}>
+            <button
+              {...shared}
+              aria-label={'Increase ' + cap.label}
+              onClick={() => onPress(cap, { delta: 1 })}
+            >
               +
             </button>
           )}

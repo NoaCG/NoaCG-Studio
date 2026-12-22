@@ -50,6 +50,13 @@ async function main(){
     const css=(await call('source',{file:'css'})).content[0].text.split('\n').slice(1).join('\n');
     assert(css.length>80);
     if(!name){
+      // Force a real invisible frame and require actionable feedback before repair.
+      assert(!(await call('edit',{file:'css',content:css+'\nbody { opacity: 0 !important; }'})).isError);
+      const rejected=await call('check');
+      assert(!rejected.isError,rejected.content[0].text);
+      const report=JSON.parse(rejected.content[0].text);
+      assert(!report.ok && (report.failure || report.validation),rejected.content[0].text);
+      assert(!fs.existsSync(tools[2]+'/checked.json'));
       assert(!(await call('edit',{file:'css',content:css+'\n/* New visual rule */\n#f0 { letter-spacing: 1px; }'})).isError);
       const result=await call('check');
       assert(!result.isError && JSON.parse(result.content[0].text).ok,result.content[0].text);

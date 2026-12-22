@@ -30,7 +30,14 @@ export const motions = ['Static', 'Essential', 'Alive', 'Cinematic'];
 export { FONTS, describeMotion };
 export const uuid = () => crypto.randomUUID();
 export function newProject(title) {
-  return { id: uuid(), title: title.trim(), rev: 0, graphics: [], tables: [], messages: [] };
+  return {
+    id: uuid(),
+    title: title.trim(),
+    rev: 0,
+    graphics: [],
+    tables: [],
+    messages: [],
+  };
 }
 const findType = (id) => catalog.find((t) => t.id === id);
 const str = (value, max = 200) =>
@@ -65,7 +72,26 @@ function style(t, selector, props, selection) {
       !CSS.supports(prop, val)
     )
       throw Error('Unsupported style change: ' + prop + '. Choose a color, size or position.');
-    entries.push(prop + ': ' + val + ' !important;');
+    if (prop === 'opacity') {
+      // GSAP owns opacity, including transparent pre-roll and exit frames. Multiply
+      // its output with an independent, non-important filter instead of replacing it.
+      if (!/^(?:\d*\.)?\d+%?$/.test(val) || parseFloat(val) > (val.endsWith('%') ? 100 : 1))
+        throw Error('Choose an opacity between 0 and 100%.');
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(t.css);
+      const nodes = new DOMParser().parseFromString(t.html, 'text/html').querySelectorAll(selector);
+      const conflict = (filter) => filter && filter !== 'none' && !/^opacity\([.0-9%]+\)$/.test(filter);
+      for (const node of nodes) {
+        if (
+          conflict(node.style.filter) ||
+          [...sheet.cssRules].some(
+            (rule) => rule.selectorText && conflict(rule.style.filter) && node.matches(rule.selectorText),
+          )
+        )
+          throw Error('This element already uses a filter. Select an inner element instead.');
+      }
+      entries.push('filter: opacity(' + val + ');');
+    } else entries.push(prop + ': ' + val + ' !important;');
   }
   if (entries.length) t.css += '\n' + selector + ' { ' + entries.join(' ') + ' }\n';
 }
@@ -130,21 +156,6 @@ function typography(t, id) {
   t.css = ensureFontFace(t.css, face);
   if (numeric) t.css = ensureNumericFontFace(t.css, face);
 }
-const tags = {
-  Minimal: ['minimal'],
-  Clean: ['noacg', 'minimal'],
-  Balanced: ['editorial', 'glass'],
-  Bold: ['sport', 'showtime'],
-  'Super Hot': ['arcade', 'sticker', 'cinematic'],
-};
-function designId(t, look) {
-  if (
-    look === 'Bold' &&
-    ['countdown', 'lower-third', 'process-steps', 'scoreboard', 'quiz-board'].includes(t.id)
-  )
-    return t.designs[0].id;
-  return t.designs.find((d) => tags[look]?.includes(d.styleTag))?.id || t.designs[0].id;
-}
 function nameFor(p, s, id) {
   let base = str(s, 68) || 'Untitled',
     name = base,
@@ -204,11 +215,7 @@ function placeLogo(g, c, exact) {
   }
   t.html = '<!doctype html>\n' + doc.documentElement.outerHTML;
 }
-export async function makeDraft(
-  project,
-  changes,
-  { selection, look = 'Bold', motion = 'Alive', brand, exact } = {},
-) {
+export async function makeDraft(project, changes, { selection, brand, exact } = {}) {
   const next = { ...project, graphics: [...project.graphics] },
     affected = [],
     warnings = [];
@@ -234,7 +241,7 @@ export async function makeDraft(
             throw Error('Check the ' + key + ' field in your brief.');
           values[spec.key] = String(val);
         }
-        const design = c.design || designId(kind, look);
+        const design = c.design || kind.designs[0].id;
         if (!kind.designs.some((d) => d.id === design))
           throw Error('That design is unavailable. Use a catalog design.');
         template = await createGraphic(kind.id, name, { values, design });
@@ -264,7 +271,14 @@ export async function makeDraft(
       } else throw Error('This graphic type is unavailable. Try a catalog type or a custom text panel.');
       let layer = 1;
       while (layer < 100 && next.graphics.some((x) => x.layer === layer)) layer++;
-      g = { id: uuid(), kind: c.create, template, layer, segment: '', pinned: false };
+      g = {
+        id: uuid(),
+        kind: c.create,
+        template,
+        layer,
+        segment: '',
+        pinned: false,
+      };
     } else {
       const existing = next.graphics.find((g) => g.id === c.id);
       if (!existing) throw Error("This graphic isn't in the project anymore.");
@@ -311,16 +325,11 @@ export async function makeDraft(
     }
     for (const rule of c.styles || []) style(t, rule.selector, rule.declarations);
     if (c.logo === true || c.logoPlacement) placeLogo(g, c, exact);
-    const m = c.motion || (c.create ? motion : null);
+    const m = c.motion;
     if (m) {
       if (!motions.includes(m)) throw Error('Unknown motion setting.');
-      try {
-        g.template = setMotion(t, m);
-        g.motion = m;
-      } catch (e) {
-        if (c.motion) throw e;
-        warnings.push(t.name + ': ' + e.message);
-      }
+      g.template = setMotion(t, m);
+      g.motion = m;
     }
     if (c.actionLabels) {
       g.template = relabelActions(g.template, c.actionLabels);

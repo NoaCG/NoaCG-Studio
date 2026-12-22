@@ -6,6 +6,7 @@ import { Icon, Tool } from './Icons';
 import { Tools, picture } from './dialogs';
 import Controls from './Controls.jsx';
 import { makeDraft, contextFor, newProject, normalize, looks, motions } from './changes';
+import { readGraphic, sourceDraft } from './source';
 import './style.css';
 
 const plusOptions = [
@@ -31,13 +32,20 @@ const interviews = [
 ];
 const desc = [
   [
+    'Let the agent choose',
     'Flat, restrained forms',
     'Crisp and simple',
     'A measured mix',
     'Strong contrast and depth',
     'Maximum creative freedom',
   ],
-  ['Cut in and out', 'Entrance and exit', 'Subtle ambient movement', 'Larger transitions'],
+  [
+    'Let the agent choose',
+    'Cut in and out',
+    'Entrance and exit',
+    'Subtle ambient movement',
+    'Larger transitions',
+  ],
 ];
 const greeting = 'What are we making?';
 function App() {
@@ -54,8 +62,8 @@ function App() {
     [selected, selectIds] = useState([]),
     [selection, pick] = useState(null);
   const [text, type] = useState(''),
-    [look, setLook] = useState('Bold'),
-    [motion, setMotion] = useState('Alive');
+    [look, setLook] = useState('Auto'),
+    [motion, setMotion] = useState('Auto');
   const [proposal, review] = useState(null),
     [busy, wait] = useState(''),
     [problem, fail] = useState('');
@@ -215,7 +223,10 @@ function App() {
   }
   async function history(direction) {
     if (lock.current || busy) return;
-    const trail = { undo: [...(project.undo || [])], redo: [...(project.redo || [])] };
+    const trail = {
+      undo: [...(project.undo || [])],
+      redo: [...(project.redo || [])],
+    };
     const rev = trail[direction].pop();
     if (rev === undefined) return;
     trail[direction === 'undo' ? 'redo' : 'undo'].push(project.rev);
@@ -239,13 +250,16 @@ function App() {
     try {
       const result = await makeDraft(project, changes, {
         selection,
-        look,
-        motion,
         brand: project.brand,
         exact: file,
       });
       const n = result.affected;
-      review({ ...result, chatPair, message, usedFile: changes.some((c) => c.logo) });
+      review({
+        ...result,
+        chatPair,
+        message,
+        usedFile: changes.some((c) => c.logo),
+      });
       compare(false);
       if (!controls || changes.some((c) => c.create)) {
         switchView('Canvas');
@@ -294,7 +308,10 @@ function App() {
   function remove(g) {
     close();
     const graphics = project.graphics.filter((x) => x.id !== g.id);
-    const tables = project.tables.map((t) => ({ ...t, links: t.links.filter((l) => l.graphicId !== g.id) }));
+    const tables = project.tables.map((t) => ({
+      ...t,
+      links: t.links.filter((l) => l.graphicId !== g.id),
+    }));
     save({ ...project, graphics, tables }).then((ok) => {
       if (ok) open(null);
     });
@@ -313,6 +330,30 @@ function App() {
       type(questions.map(([q], i) => q + ' ' + next[i]).join('\n'));
       ask(null);
     } else ask(next);
+  }
+  async function previewSource(template, original, message, chatPair = []) {
+    const result = await sourceDraft(project, template, original);
+    review({ ...result, message, chatPair });
+    compare(false);
+    open(result.affected[0]);
+    switchView('Canvas');
+    hide(false);
+    phone(false);
+  }
+  async function importGraphic(input) {
+    fail('');
+    wait('Checking the package in Studio…');
+    try {
+      await previewSource(
+        await readGraphic(input),
+        null,
+        'Imported ' + input.name + '. Try the graphic and its controls before keeping it.',
+      );
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait('');
+    }
   }
   async function send() {
     const brief = text.trim();
@@ -347,15 +388,64 @@ function App() {
         brand: project.brand,
         attachment: file && { name: file.name, accent: file.accent },
       });
+      if (provider === 'codex' && !controls && selected.length <= 1) {
+        const original = project.graphics.find((g) => g.id === selected[0]);
+        const timer = setInterval(async () => {
+          try {
+            const { progress } = await api('author-status', {}, controller.signal);
+            if (progress && abort.current === controller) wait(progress + '…');
+          } catch {
+            /* The request itself reports failures. */
+          }
+        }, 1200);
+        let draft;
+        try {
+          draft = await api(
+            'author',
+            {
+              brief,
+              context,
+              provider,
+              template: original?.template,
+              reference: file?.url,
+            },
+            controller.signal,
+          );
+        } finally {
+          clearInterval(timer);
+        }
+        abort.current = null;
+        wait('Verifying the draft in Studio…');
+        await previewSource(draft.template, original, draft.message, [
+          user,
+          {
+            role: 'agent',
+            from: active.label,
+            text: draft.message,
+            usage: draft.usage,
+          },
+        ]);
+        return;
+      }
       const { plan, usage } = await api(
         'ask',
         { brief, context, provider, allowApi: provider === 'codex-api' },
         controller.signal,
       );
-      const agent = { role: 'agent', from: active.label, text: plan.message, usage };
+      const agent = {
+        role: 'agent',
+        from: active.label,
+        text: plan.message,
+        usage,
+      };
       if (plan.changes.length) await stage(plan.changes, plan.message, [user, agent], { brief });
       else {
-        if (!(await persist({ ...project, messages: [...project.messages, user, agent].slice(-50) })))
+        if (
+          !(await persist({
+            ...project,
+            messages: [...project.messages, user, agent].slice(-50),
+          }))
+        )
           type(brief);
         post(null);
       }
@@ -374,11 +464,6 @@ function App() {
     if (key === 'look') setLook(value);
     else setMotion(value);
     toggle('');
-    if (key === 'motion' && selected.length && !text)
-      stage(
-        selected.map((id) => ({ id, motion: value })),
-        value + ' motion on selection',
-      );
   }
   function chatOption(name) {
     toggle('');
@@ -698,10 +783,13 @@ function App() {
                 hidden
                 ref={upload}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept="image/png,image/jpeg,image/webp,.zip"
                 onChange={async (e) => {
                   try {
-                    attach(await picture(e.target.files[0]));
+                    const chosen = e.target.files[0];
+                    if (!chosen) return;
+                    if (/\.zip$/i.test(chosen.name)) return await importGraphic(chosen);
+                    attach(await picture(chosen));
                     box.current?.focus();
                   } catch (e) {
                     fail(e.message);
@@ -711,8 +799,8 @@ function App() {
               />
               {!controls && (
                 <>
-                  {styleButton('look', 'look', 'Creative intensity', looks, look)}
-                  {styleButton('motion', 'motion', 'Motion', motions, motion)}
+                  {styleButton('look', 'look', 'Creative intensity', ['Auto', ...looks], look)}
+                  {styleButton('motion', 'motion', 'Motion', ['Auto', ...motions], motion)}
                 </>
               )}
               <span className="spacer" />
@@ -791,7 +879,13 @@ function App() {
               <div className="empty">
                 <div className="eyebrow">New production</div>
                 <h1>Start with a graphic</h1>
-                <p>Describe it in chat or choose a Studio template.</p>
+                <p>
+                  Describe it in chat, choose a template or{' '}
+                  <button className="importLink" disabled={readOnly} onClick={() => upload.current.click()}>
+                    open a graphic ZIP
+                  </button>
+                  .
+                </p>
                 <Samples
                   onPick={(id) =>
                     !readOnly &&
