@@ -228,6 +228,8 @@ starts two local stacks and runs half of its files against each at the same time
 (`scripts/configured-lanes.mjs`). The halves share nothing: each has its own database, accounts, dev
 server and report, and no wait, limit or test changed. A spec that reaches Docker must name its own
 stack's container with `NOACG_STACK_PROJECT`, because the runner may hold another.
+The five-person test is heavy enough to slow a neighbour's pages, so it runs after the two halves with
+nothing beside it (`ALONE` in `scripts/configured-shards.mjs`).
 
 Each landing gets its own concurrency group, so the runs do not queue behind one another and a
 verdict is about exactly one commit. A shared group would have made GitHub hold one pending run and

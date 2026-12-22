@@ -16,7 +16,8 @@
 // and blob report. Inside a lane the suite runs as it always did: one worker, files in order.
 //
 // BINS. The plan (configured-shards.mjs) lists one bin of files per lane. Runner i of n runs bin i
-// and, when there is one, bin i + n. A blob report is named for its BIN, so the verdict misses a
+// and, when there is one, bin i + n beside it. A bin after those holds the plan's
+// ALONE tests: it runs on the first lane's stack once both have ended, and the others skip them. A blob report is named for its BIN, so the verdict misses a
 // lane that sent none exactly as it misses a runner.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,6 +26,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { isLocalStackUrl, KEY_VARS } from './configured-target.mjs';
+import { ALONE } from './configured-shards.mjs';
 import { specFilterArg } from './e2e-spec-names.mjs';
 
 /** What the configured-stack action exports for one stack beside its admin key (KEY_VARS), and so
@@ -38,12 +40,13 @@ export const STACK_ENV = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABA
  * @param {string[][]} bins
  * @param {number} index 1-based runner
  * @param {number} total runners
- * @returns {{ lane: number, bin: number, files: string[] }[]}
+ * @returns {{ lane: number, bin: number, files: string[], alone: boolean }[]}
  */
 export function lanesOf(bins, index, total) {
   const lanes = [];
   for (let bin = index; Array.isArray(bins) && index >= 1 && total >= 1 && bin <= bins.length; bin += total) {
-    lanes.push({ lane: lanes.length + 1, bin, files: bins[bin - 1] });
+    const alone = lanes.length >= 2;
+    lanes.push({ lane: alone ? 1 : lanes.length + 1, bin, files: bins[bin - 1], alone });
   }
   if (lanes.length === 0 || lanes.some((l) => !Array.isArray(l.files) || l.files.length === 0)) {
     throw new Error(`shard ${index}/${total} has no spec files in the plan`);
@@ -51,8 +54,13 @@ export function lanesOf(bins, index, total) {
   return lanes;
 }
 
+/** Which tests of its files a bin runs, when the plan has a bin for the tests that run alone. */
+export function testFilter(bins, total, { alone }) {
+  return bins.length > 2 * total ? [alone ? '--grep' : '--grep-invert', ALONE.title] : [];
+}
+
 /** A lane's own environment over the job's: its stack, and everything two runs would fight over. */
-export function laneEnv({ lane, files }, stack, base = process.env) {
+export function laneEnv({ lane, bin, files }, stack, base = process.env) {
   const missing = STACK_ENV.filter((k) => !stack[k]);
   if (!KEY_VARS.some((k) => stack[k])) missing.push('admin key');
   if (missing.length) throw new Error(`lane ${lane}'s stack has no ${missing.join(', ')}`);
@@ -63,7 +71,7 @@ export function laneEnv({ lane, files }, stack, base = process.env) {
     DEV_PORT: String(5174 + 10 * (lane - 1)),
     NOACG_VITE_CACHE_DIR: `node_modules/.vite-lane-${lane}`,
     NOACG_E2E_EXPECTED_SPECS: files.map((f) => `e2e/configured/${f}`).join(' '),
-    PLAYWRIGHT_BLOB_OUTPUT_DIR: `blob-report/lane-${lane}`,
+    PLAYWRIGHT_BLOB_OUTPUT_DIR: `blob-report/bin-${bin}`,
   };
 }
 
@@ -81,7 +89,7 @@ function output(line) {
  * lane's server starts after that rather than beside it.
  */
 function runLane(lane, env, args, prefix) {
-  const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config=playwright.live.config.ts', ...args, `--output=test-results/lane-${lane.lane}`, ...lane.files.map(specFilterArg)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config=playwright.live.config.ts', ...args, `--output=test-results/bin-${lane.bin}`, ...lane.files.map(specFilterArg)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const done = new Promise((resolve) => {
     child.on('error', (e) => { console.error(`${prefix}${e.message}`); resolve(1); });
     child.on('close', (code) => resolve(code ?? 1));
@@ -99,8 +107,8 @@ function runLane(lane, env, args, prefix) {
 }
 
 /** Move a lane's blob to the name the verdict looks for. */
-function nameBlob({ lane, bin }) {
-  const dir = `blob-report/lane-${lane}`;
+function nameBlob({ bin }) {
+  const dir = `blob-report/bin-${bin}`;
   const zip = existsSync(dir) && readdirSync(dir).find((f) => f.endsWith('.zip'));
   if (zip) renameSync(path.join(dir, zip), `blob-report/report-${bin}.zip`);
   rmSync(dir, { recursive: true, force: true });
@@ -113,15 +121,18 @@ async function main([command, ...args]) {
     writeFileSync(stackFile(lane), JSON.stringify(Object.fromEntries([...STACK_ENV, ...KEY_VARS].filter((k) => process.env[k]).map((k) => [k, process.env[k]]))), { mode: 0o600 });
     return;
   }
-  const lanes = lanesOf(JSON.parse(process.env.SHARD_SPECS || '[]'), Number(process.env.SHARD_INDEX), Number(process.env.SHARD_TOTAL));
-  if (command === 'count') return output(`lanes=${lanes.length}`);
+  const bins = JSON.parse(process.env.SHARD_SPECS || '[]');
+  const total = Number(process.env.SHARD_TOTAL);
+  const lanes = lanesOf(bins, Number(process.env.SHARD_INDEX), total);
+  if (command === 'count') return output(`lanes=${lanes.filter((l) => !l.alone).length}`);
   if (command !== 'run') throw new Error('usage: configured-lanes.mjs count | save <lane> | run [playwright args]');
   // Every lane's environment before any lane starts, so a stack that was never saved runs nothing.
   const runs = lanes.map((l) => ({ lane: l, env: laneEnv(l, JSON.parse(readFileSync(stackFile(l.lane), 'utf8'))) }));
   for (const { lane, bin, files } of lanes) console.log(`::notice title=Configured E2E ${process.env.SHARD_INDEX}, stack ${lane}::bin ${bin}, ${files.length} spec file(s): ${files.join(' ')}`);
   const running = [];
   for (const { lane, env } of runs) {
-    const { done, started } = runLane(lane, env, args, lanes.length > 1 ? `[${lane.lane}] ` : '');
+    if (lane.alone) await Promise.all(running);
+    const { done, started } = runLane(lane, env, [...args, ...testFilter(bins, total, lane)], lanes.length > 1 ? `[${lane.bin}] ` : '');
     running.push(done);
     await started;
   }

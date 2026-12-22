@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CONFIGURED_SHARDS, configuredMinutes, configuredSpecFiles, planConfigured } from './configured-shards.mjs';
+import { ALONE, CONFIGURED_SHARDS, configuredMinutes, configuredSpecFiles, planConfigured } from './configured-shards.mjs';
 
 const done = (m) => ({ status: 'expected', expectedStatus: 'passed', results: [{ duration: m * 60_000 }] });
 const failed = (m) => ({ status: 'unexpected', expectedStatus: 'passed', results: [{ duration: m * 60_000 }] });
@@ -16,12 +16,13 @@ const run = (files) => ({
   })),
 });
 
-test('every configured spec on disk lands in exactly one bin, two bins to each of the four runners', () => {
+test('every configured spec on disk lands in exactly one bin, two bins to each of the four runners and one for what runs alone', () => {
   const suite = configuredSpecFiles();
   assert.ok(suite.length > 0);
   const plan = planConfigured({ suite });
-  assert.equal(plan.shardSpecs.length, 2 * CONFIGURED_SHARDS);
-  assert.deepEqual(plan.shardSpecs.flat().sort(), suite);
+  assert.equal(plan.shardSpecs.length, 2 * CONFIGURED_SHARDS + 1);
+  assert.deepEqual(plan.shardSpecs.at(-1), [ALONE.file]);
+  assert.deepEqual(plan.shardSpecs.slice(0, -1).flat().sort(), suite);
   assert.deepEqual(plan.matrix, { shardIndex: [1, 2, 3, 4], shardTotal: [4] });
 });
 
@@ -53,4 +54,12 @@ test('a second stack is used only when it ends the runner sooner', () => {
   assert.equal(plan({ 'a.spec.ts': 1, 'b.spec.ts': 1 }).shardSpecs.length, 1);
   assert.equal(plan({ 'a.spec.ts': 9, 'b.spec.ts': 1 }).shardSpecs.length, 1);
   assert.equal(plan({ 'a.spec.ts': 9 }).shardSpecs.length, 1);
+});
+
+test('the test that runs alone gets the last bin, and the runner that takes it the two shortest others', () => {
+  const files = { 'a.spec.ts': 9, 'b.spec.ts': 8, 'c.spec.ts': 7, [ALONE.file]: 6 };
+  const plan = (suite) => planConfigured({ suite, reports: [run(Object.fromEntries(suite.map((f) => [f, [done(files[f])]])))], shards: 2 });
+  assert.deepEqual(plan(Object.keys(files)).shardSpecs, [[ALONE.file], ['b.spec.ts'], ['c.spec.ts'], ['a.spec.ts'], [ALONE.file]]);
+  // One stack per runner already runs every test alone, so nothing is set apart.
+  assert.equal(plan([ALONE.file, 'a.spec.ts']).shardSpecs.length, 2);
 });
