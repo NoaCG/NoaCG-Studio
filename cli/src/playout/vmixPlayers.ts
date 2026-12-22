@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { ActResult, AdapterResult } from './adapters/casparcg.js';
 import type { AgentError, MediaPlayback, PlayoutAction, SequenceEntry, SlotState, VmixInput, VmixPlayer } from './protocol.js';
 import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
+import type { ClipLength } from './vmixClipLength.js';
 import type { VmixVideoList, VmixXml } from './vmixTcp.js';
-import { alphaAt, clipSegment, lengthProblem, vmixClock, vmixLevel, VMIX_FADE_STEP_MS, VMIX_FRAME_MS, VMIX_WATCH_MS, type AlphaRamp, type VmixClock } from './vmixClipTimer.js';
+import { alphaAt, clipSegment, lengthNeeded, lengthProblem, vmixClock, vmixLevel, VMIX_FADE_STEP_MS, VMIX_FRAME_MS, VMIX_WATCH_MS, type AlphaRamp, type VmixClock } from './vmixClipTimer.js';
 
 type Failure = { ok: false; error: AgentError };
 type PlayerMatch = PlayerInput | (Failure & { foreign?: true }) | undefined;
@@ -105,6 +106,9 @@ interface TakeIdentity {
 }
 interface PlayerMemory {
   generation: number;
+  /** The player's verbs not yet done, and how to cut short a Take's wait for its file. */
+  line: number;
+  hurry?: () => void;
   take?: TakeIdentity;
   created?: { key: string; attempt: string };
   /** This Bridge moved the player's volume or gain away from unity: the next Take resets it. Kept with
@@ -120,8 +124,13 @@ const selectedFile = (list: VmixVideoList) => list.items[list.selected - 1];
 const otherPlayer = (player: VmixPlayer): VmixPlayer => player === 'clips' ? 'audio' : 'clips';
 const poll = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const POLL_MS = 125;
-/** The longest a Take waits to read its file's length: most of its deadline stays for vMix. */
+/** What a Take that waits for its file's length leaves of its deadline for vMix: this, or half of
+ *  what was left when that is less. */
+const VMIX_STEPS_MS = 2_000;
+/** The longest a Take waits for that length once its file has opened, or another verb waits behind it. */
 const LENGTH_READ_MS = 2_000;
+/** The longest reading the length of a sequence's next file may take. */
+const NEXT_LENGTH_READ_MS = 30_000;
 /** How long a level may take to be noted on disk, and how long a verb waits for that. */
 const LEVEL_NOTE_MS = 7_000;
 const LEVEL_NOTE_WAIT_MS = 1_000;
@@ -302,8 +311,7 @@ async function newList(mixer: Mixer): Promise<VmixInput | undefined> {
 
 export function createVmixPlayers(media: VmixMedia, options: {
   turn?: VmixTurn; clock?: VmixClock; log?: (line: string) => void;
-  /** A media file's length in milliseconds, read off the file. Undefined: it could not be read. */
-  clipLength?: (file: string) => Promise<number | undefined>;
+  clipLength?: ClipLength;
 } = {}) {
   const memories = new Map<string, PlayerMemory>();
   const clock = options.clock ?? vmixClock;
@@ -317,7 +325,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const id = port + '/' + player;
     let saved = memories.get(id);
     if (!saved) {
-      saved = { generation: 0 };
+      saved = { generation: 0, line: 0 };
       memories.set(id, saved);
     }
     return saved;
@@ -343,16 +351,64 @@ export function createVmixPlayers(media: VmixMedia, options: {
     return withinVmixDeadline(until, read);
   }
 
-  /** The length of the file a verb starts, where its settings need one: read off the file, without
-   *  touching vMix. Called outside the port's turn, so the clip on air keeps its out point and fades
-   *  meanwhile. Undefined: not needed or not readable, and vMix's own length decides after selecting. */
-  async function fileLength(port: number, action: VmixAction, until: number): Promise<number | undefined> {
+  /** Put a verb in its player's line, and stop a Take already there from waiting long for its file:
+   *  an Out pressed behind it must not stand still. Call the answer once the verb is done. */
+  function joinLine(port: number, player: VmixPlayer): () => void {
+    const saved = memory(port, player);
+    saved.line += 1;
+    saved.hurry?.();
+    return () => { saved.line -= 1; };
+  }
+
+  /**
+   * The length of the file a verb starts, where its settings need one: read off the file, without
+   * touching vMix. Called outside the port's turn, so the clip on air keeps its out point and fades
+   * meanwhile. Undefined: not needed, or no sure length in time, and vMix's own decides after
+   * selecting. Refused when the disk has delivered nothing of the file in time: vMix could not have
+   * played it either, and selecting it would have stopped the clip on air.
+   */
+  async function fileLength(port: number, player: VmixPlayer, action: VmixAction, until: number): Promise<number | Failure | undefined> {
     const first = action.verb === 'take' ? action : action.verb === 'sequence' ? action.entries[0] : undefined;
-    const playback = first?.playback;
-    if (!first || !((playback?.trim?.in ?? 0) > 0 || (playback?.fadeIn ?? 0) > 0 || (playback?.fadeOut ?? 0) > 0)) return;
+    if (!first) return;
+    const saved = memory(port, player);
+    let answered = false;
+    let end = until - Math.min(VMIX_STEPS_MS, (until - Date.now()) / 2);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expire = () => {};
+    const expired = new Promise<'expired'>(resolve => { expire = () => resolve('expired'); });
+    const endBy = (at: number) => {
+      end = Math.min(end, at);
+      clearTimeout(timer);
+      timer = setTimeout(expire, Math.max(0, end - Date.now()));
+    };
+    const soon = () => endBy(Date.now() + LENGTH_READ_MS);
+    const reading = new AbortController();
+    saved.hurry = soon;
+    if (saved.line > 1) soon();
+    else endBy(end);
     try {
-      return await withinVmixDeadline(Math.min(until, Date.now() + LENGTH_READ_MS), async () =>
-        options.clipLength?.(await media.file(port, first.item.name)));
+      const length = await Promise.race([expired, readLength(port, first, reading.signal, () => {
+        if (reading.signal.aborted) return;
+        answered = true;
+        soon();
+      })]);
+      if (length !== 'expired') return length;
+      if (!answered) return refused(first.item.name + ' took too long to open, so nothing was sent to vMix. Its disk or network share may have been asleep: try again.');
+    } finally {
+      clearTimeout(timer);
+      delete saved.hurry;
+      reading.abort();
+    }
+  }
+
+  /** Undefined where the settings fit any file, and for a file without a sure length. */
+  async function readLength(
+    port: number, { item, playback }: Pick<SequenceEntry, 'item' | 'playback'>, signal: AbortSignal, answered = () => {},
+  ): Promise<number | undefined> {
+    const enoughMs = lengthNeeded(playback);
+    if (!enoughMs) return;
+    try {
+      return await options.clipLength?.(await media.file(port, item.name), { enoughMs, answered, signal });
     } catch {
       return;
     }
@@ -876,7 +932,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const initialPath = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
     // Settings that do not fit the file are refused here, while the clip on air plays on: vMix
     // reports a length only for the selected file.
-    const misfit = mixer.lengthMs !== undefined ? lengthProblem(action.item.name, action.playback, mixer.lengthMs) : undefined;
+    const misfit = mixer.lengthMs !== undefined ? lengthProblem(action.item.name, action.playback, mixer.lengthMs, LENGTH_SLACK_MS) : undefined;
     if (misfit) return refused(misfit + ' Nothing changed in vMix.');
     const prepared = await readyPlayer(port, player, current, setup, mixer, saved);
     if ('error' in prepared) return prepared;
@@ -993,7 +1049,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     saved.take = started;
     watchEnd(port, player, started);
     if (goesOn && sequence) {
-      void fileLength(port, entryTake(player, sequence.entries[nextIndex(sequence)]), Infinity).then(ms => { sequence.nextLengthMs = ms; });
+      void readLength(port, sequence.entries[nextIndex(sequence)], AbortSignal.timeout(NEXT_LENGTH_READ_MS)).then(ms => { sequence.nextLengthMs = ms; });
     }
     if (fadeInMs > 0) {
       if (player === 'clips') ramp(port, player, started, { from: 0, to: 255, at: clock.now(), durationMs: fadeInMs });
@@ -1184,5 +1240,5 @@ export function createVmixPlayers(media: VmixMedia, options: {
     if (take) endSequence(take);
   }
 
-  return { act, states, settled, endPlayNext, fileLength };
+  return { act, states, settled, endPlayNext, joinLine, fileLength };
 }
