@@ -14,9 +14,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: alone, busy: 0 }
-          - { name: neighbour-a, busy: 1 }
-          - { name: neighbour-b, busy: 2 }
+          - { name: old-busy, busy: 1, spec: held-old, slow: '', times: 8 }
+          - { name: new-busy-a, busy: 1, spec: held-new, slow: '', times: 10 }
+          - { name: new-busy-b, busy: 2, spec: held-new, slow: '', times: 10 }
+          - { name: old-slow, busy: 0, spec: held-old, slow: '3000', times: 2 }
+          - { name: new-slow, busy: 0, spec: held-new, slow: '3000', times: 4 }
     env:
       E2E_EMAIL: e2e-s1@noacg.local
       E2E_PASSWORD: noacg-e2e-local-pw
@@ -38,7 +40,7 @@ jobs:
         if: matrix.busy != 0
         with: { lane: '2' }
       - name: Suite
-        env: { TMPDIR: '${{ runner.temp }}', BUSY: '${{ matrix.busy }}' }
+        env: { TMPDIR: '${{ runner.temp }}', BUSY: '${{ matrix.busy }}', SLOW_PRESS: '${{ matrix.slow }}' }
         run: |
           mkdir -p out
           lane() { node --input-type=module -e '
@@ -54,10 +56,9 @@ jobs:
             (while :; do lane 2 --reporter=list ${!v}; done) > out/busy.log 2>&1 & B=$!
             sleep 25
           fi
-          lane 1 --reporter=list --retries=0 --repeat-each=8 --global-timeout=1500000 \
-            -g "paint within 100 ms|within 3 seconds on a slow phone|closed by the server mid-burst|AC-4 .E7.2b" panel-lease audience-live command-sequence election-selection > out/tight.log 2>&1 || true
+          lane 1 --reporter=list --retries=0 --repeat-each=${{ matrix.times }} --global-timeout=1500000 \
+            -g "still loading plays once" ${{ matrix.spec }} > out/tight.log 2>&1 || true
           [ -z "${B:-}" ] || kill "$B" || true
-          grep MARGIN out/tight.log | sort | uniq -c
           tail -40 out/tight.log
       - name: Down
         if: always()
