@@ -250,6 +250,9 @@ test('Setup and All out keep their place while the status and its action change'
   // 390 is the phone, where Setup stands down and the sync chip is a dot.
   for(const [pass,width] of [1920,1366,1280,390].entries()){
     await page.setViewportSize({width,height:800});
+    // Each pass starts on a fresh page, and a label's width changes when its own face replaces the
+    // fallback (CI read All out at 1261, then 1271), so the first reading waits for the faces.
+    await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
     const unpublished=await places();
     await allOutOnScreen(width,'before the first publish');
     await publishProduction(page);
