@@ -7,6 +7,7 @@
 // (assetUtils.ts inlineAssetRefs), and a split that would not come back byte for byte is not made.
 // A graphic within the limit is returned as it is, so its published digest never moves.
 
+import { matchesOf } from '../model/regexMatches';
 import type { AssetFile, SpxTemplate } from '../model/types';
 import { inlineAssetRefs, isDataUrl, uniqueAssetPath } from './assetUtils';
 
@@ -50,7 +51,7 @@ export function liftEmbeddedMedia(template: SpxTemplate): SpxTemplate {
   let css = template.css;
   const uses = new Map<string, { ext: string; count: number }>();
   for (const text of [...html.filter((_, i) => i % 2 === 0), css]) {
-    for (const [url, mime] of text.matchAll(EMBEDDED)) {
+    for (const [url, mime] of matchesOf(text, EMBEDDED)) {
       const ext = extensionOf(mime);
       if (!ext || url.length < MIN_LENGTH || !isDataUrl(url)) continue;
       const seen = uses.get(url);
