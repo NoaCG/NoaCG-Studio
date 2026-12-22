@@ -387,6 +387,7 @@ export function createVmixAdapter(options: {
         return queued(verbs, port + '/' + slot.player, async () => {
           const lengthMs = await players.fileLength(port, action, until);
           return exclusive(port, async () => {
+            if (closed) return refused('Bridge is closing.');
             try {
               const s = await begin(target, until, 'diagnostic');
               if (!('conn' in s)) return s;

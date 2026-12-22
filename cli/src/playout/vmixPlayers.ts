@@ -69,6 +69,8 @@ interface Sequence {
   entries: SequenceEntry[];
   index: number;
   loop: boolean;
+  /** The length of the file after the one on air, read while that one plays (`fileLength`). */
+  nextLengthMs?: number;
 }
 
 /** How far a Take got: its file sent to vMix, the player hidden and paused for it, its Play sent. */
@@ -120,8 +122,9 @@ const poll = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 const POLL_MS = 125;
 /** The longest a Take waits to read its file's length: most of its deadline stays for vMix. */
 const LENGTH_READ_MS = 2_000;
-/** The longest a timed step waits to note a level on disk. */
-const LEVEL_NOTE_MS = 1_000;
+/** How long a level may take to be noted on disk, and how long a verb waits for that. */
+const LEVEL_NOTE_MS = 7_000;
+const LEVEL_NOTE_WAIT_MS = 1_000;
 /** How far the length vMix reports may be from the one read off the file, for a fade that fills it. */
 const LENGTH_SLACK_MS = 100;
 /** Timed steps that find no connection to vMix for this long stop. */
@@ -186,6 +189,8 @@ function entryTake(player: VmixPlayer, entry: SequenceEntry): Extract<PlayoutAct
     ...(entry.cueId ? { cueId: entry.cueId } : {}), ...(entry.playback ? { playback: entry.playback } : {}),
   };
 }
+
+const nextIndex = ({ entries, index }: Sequence) => index + 1 < entries.length ? index + 1 : 0;
 
 /** The files still to play after the one on air, in the order they play from here. */
 function comingUp({ entries, index, loop }: Sequence): NonNullable<SlotState['sequence']> {
@@ -305,6 +310,8 @@ export function createVmixPlayers(media: VmixMedia, options: {
   const log = options.log ?? (() => {});
   /** Timed steps running now (not waiting on the clock), for `settled`. */
   const running = new Set<Promise<void>>();
+  /** The last level note, while it is being saved. */
+  let noting: Promise<void> | undefined;
 
   function memory(port: number, player: VmixPlayer): PlayerMemory {
     const id = port + '/' + player;
@@ -316,19 +323,24 @@ export function createVmixPlayers(media: VmixMedia, options: {
     return saved;
   }
 
-  /** Note that the player's level is away from unity, or back at it. */
-  async function touchLevel(port: number, player: VmixPlayer, touched: boolean, until: number): Promise<void> {
+  /** Note that the player's level is away from unity, or back at it. Saved beside the player's own
+   *  functions: a slow disk holds back no fade. */
+  function noteLevel(port: number, player: VmixPlayer, touched: boolean): void {
     memory(port, player).levelTouched = touched;
-    await media.keepLevelTouched(port, player, touched, until);
+    const saving = media.keepLevelTouched(port, player, touched, Date.now() + LEVEL_NOTE_MS).catch(error =>
+      log(VMIX_PLAYER_TITLE[player] + ': its level could not be noted. ' + (error instanceof Error ? error.message : String(error))));
+    noting = saving;
+    running.add(saving);
+    void saving.finally(() => {
+      running.delete(saving);
+      if (noting === saving) noting = undefined;
+    });
   }
 
-  /** As `touchLevel`, where the player's own functions matter more than the note. */
-  async function noteLevel(port: number, player: VmixPlayer, touched: boolean, until: number): Promise<void> {
-    try {
-      await touchLevel(port, player, touched, Math.min(until, Date.now() + LEVEL_NOTE_MS));
-    } catch (error) {
-      log(VMIX_PLAYER_TITLE[player] + ': its level could not be noted. ' + (error instanceof Error ? error.message : String(error)));
-    }
+  /** Read the setup after any level note: a read during its save is refused as uncertain. */
+  async function readSetup<T>(until: number, read: () => Promise<T>): Promise<T> {
+    if (noting) await Promise.race([noting, poll(LEVEL_NOTE_WAIT_MS)]);
+    return withinVmixDeadline(until, read);
   }
 
   /** The length of the file a verb starts, where its settings need one: read off the file, without
@@ -455,7 +467,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
         const sent = await link.send(name, { Input: take.key, Value: value });
         if (!sent.ok) return log(VMIX_PLAYER_TITLE[player] + ': ' + sent.error.detail);
       }
-      await noteLevel(port, player, false, link.until);
+      noteLevel(port, player, false);
     }
   }
 
@@ -463,7 +475,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
   async function fadeToClear(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink, durationMs: number): Promise<AdapterResult<null>> {
     const { timing } = take;
     timing.endWatch += 1;
-    memory(port, player).levelTouched = true;
+    noteLevel(port, player, true);
     if (timing.fadePaused && timing.fader !== undefined) {
       // vMix's own sound fade ran on during the pause: back to where the picture is. A level this
       // Bridge did not set is not known, so that sound stays faded rather than come back too loud.
@@ -474,8 +486,6 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const sent = await link.send('SetVolumeFade', { Input: take.key, Value: '0,' + Math.round(durationMs) });
     if (!sent.ok) return sent;
     ramp(port, player, take, { from: take.timing.alpha, to: 0, at: clock.now(), durationMs, clear: true });
-    // After the fade has started: a slow disk must not hold it back.
-    await noteLevel(port, player, true, link.until);
     return sent;
   }
 
@@ -580,7 +590,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
   async function playNext(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink): Promise<void> {
     const sequence = take.sequence;
     if (!sequence) return;
-    const index = sequence.index + 1 < sequence.entries.length ? sequence.index + 1 : 0;
+    const index = nextIndex(sequence);
     const entry = sequence.entries[index];
     const title = VMIX_PLAYER_TITLE[player];
     const saved = memory(port, player);
@@ -590,7 +600,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     try {
       const before = await link.read();
       if (!before.ok) throw new Error(before.error.detail);
-      const [setup, alternate] = await withinVmixDeadline(link.until, () => media.playerSetups(port, player, false));
+      const [setup, alternate] = await readSetup(link.until, () => media.playerSetups(port, player, false));
       if (alternate) throw new Error('Bridge was saving the vMix player setup.');
       const current = matchPlayer(before.value, setup, player);
       // The operator may have selected another file in vMix since the step read it: that ends the
@@ -599,8 +609,8 @@ export function createVmixPlayers(media: VmixMedia, options: {
       if (!current || 'error' in current || current.input.key !== take.key || !holds(port, player, take)) {
         throw new Error(title + ' no longer holds ' + take.sourceName + '.');
       }
-      result = await takeSteps(port, player, current, setup, { ...link, before: before.value }, action, saved, progress,
-        { sequence: { ...sequence, index }, instance: take.id });
+      result = await takeSteps(port, player, current, setup, { ...link, before: before.value, lengthMs: sequence.nextLengthMs }, action, saved, progress,
+        { sequence: { entries: sequence.entries, loop: sequence.loop, index }, instance: take.id });
     } catch (error) {
       result = failure('uncertain', error instanceof Error ? error.message : String(error));
     }
@@ -743,7 +753,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
   }
 
   async function states(port: number, xml: VmixXml, until: number): Promise<SlotState[]> {
-    const setup = await withinVmixDeadline(until, () => media.setup(port));
+    const setup = await readSetup(until, () => media.setup(port));
     const matches = VMIX_PLAYERS.map(player => ({ player, match: matchPlayer(xml, setup, player) }));
     if (matches.some(({ match }) => match && 'error' in match && !match.foreign)) {
       throw new Error('vMix did not identify both player selections.');
@@ -891,7 +901,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const sendLevel = playback?.gain !== undefined || levelMoves || (saved.levelTouched ?? setup.players[player]?.levelTouched === true);
     // Noted before the first function: a Take that fails half-way, or a Bridge that stops, still
     // leaves the next Take to reset the level.
-    if (levelMoves) await touchLevel(port, player, true, mixer.until);
+    if (levelMoves) noteLevel(port, player, true);
     const send = (name: string, value?: string) => mixer.send(name, { Input: key, ...(value !== undefined ? { Value: value } : {}) });
     const autoNext = await send('AutoPlayNextOff');
     if (!autoNext.ok) return autoNext;
@@ -959,7 +969,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
         const sent = await send(name, String(value));
         if (!sent.ok) return sent;
       }
-      if (!levelMoves) await noteLevel(port, player, false, mixer.until);
+      if (!levelMoves) noteLevel(port, player, false);
     }
     if (hidden && fadeInMs === 0 && player === 'clips') {
       const shown = await send('SetAlpha', '255');
@@ -982,6 +992,9 @@ export function createVmixPlayers(media: VmixMedia, options: {
     rememberSelection(started, playing);
     saved.take = started;
     watchEnd(port, player, started);
+    if (goesOn && sequence) {
+      void fileLength(port, entryTake(player, sequence.entries[nextIndex(sequence)]), Infinity).then(ms => { sequence.nextLengthMs = ms; });
+    }
     if (fadeInMs > 0) {
       if (player === 'clips') ramp(port, player, started, { from: 0, to: 255, at: clock.now(), durationMs: fadeInMs });
       const rising = await send('SetVolumeFade', level.fader + ',' + fadeInMs);
@@ -1015,7 +1028,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     /** A Take, or a sequence whose first file plays as one. */
     const starting = action.verb === 'take' || action.verb === 'sequence';
     const recovery = empty || action.verb === 'pause';
-    const [setup, alternate] = await withinVmixDeadline(mixer.until, () => media.playerSetups(port, player, recovery));
+    const [setup, alternate] = await readSetup(mixer.until, () => media.playerSetups(port, player, recovery));
     const expectedInstance = 'expectedPlayerInstance' in action ? action.expectedPlayerInstance : undefined;
     const match = (xml: VmixXml) => {
       const current = matchPlayer(xml, setup, player);

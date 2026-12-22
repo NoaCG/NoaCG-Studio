@@ -3583,6 +3583,7 @@ test('vMix a level or an interrupted fade is reset by the first Take after the B
   ]) {
     const f = await timedFixture(t, {}, { persisted: true });
     assert.equal((await leave(f)).ok, true);
+    await f.adapter.settled();
     f.adapter.close();
     const media = createVmixMedia({ defaultFolder: async () => f.root, file: f.setupFile });
     const restarted = createVmixAdapter({ port: f.fake.port, media, clock: f.clock, clipLength: f.clipLength });
@@ -3966,6 +3967,18 @@ test('vMix Play next refused between files: the sequence stops, the file that en
   const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player(), expectedPlayerInstance: taken.instance });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+});
+
+test('vMix Play next: a next file its settings do not fit leaves the file that ended held and shown', async t => {
+  const f = await timedFixture(t, { durations: { 'clip B.mp4': 3_000 } });
+  const entries = [{ item: { kind: 'media', name: 'clip A.mp4' } }, { item: { kind: 'media', name: 'clip B.mp4' }, playback: { trim: { in: 5 } } }];
+  const started = await f.adapter.act(f.target, { verb: 'sequence', slot: f.player(), entries });
+  assert.equal(started.ok, true, JSON.stringify(started));
+  f.sent();
+  await f.advance(11_000);
+  assert.deepEqual(f.sent(), []);
+  assert.equal(f.clips().alpha, 255);
+  assert.match(f.logs.join('\n'), /in point is at or past the end of clip B\.mp4\. Nothing changed in vMix/);
 });
 
 test('vMix Play next with the connection dropped between files: logged, nothing sent again', async t => {
