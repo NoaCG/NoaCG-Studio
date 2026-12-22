@@ -132,6 +132,23 @@ offline build `e2e/ai.spec.ts` runs on has no signed-out visitor; and the existi
 - No new player integration, no change to the control model, no engine choice for Create with AI.
 - The plugin directory listings (#808, #842) and other owner-only items are not touched.
 
+## Measured again: AC-1 and AC-3, 2026-12-22
+
+`scripts/save-to-air-bench.mjs` now walks both roads and writes the receipt, and
+`.github/workflows/time-to-air.yml` runs it after each CLI release on a local stack. First receipt,
+CLI 0.13.0 against this checkout's dev server on a local Supabase stack (cloud container, 4 CPUs):
+
+| Road | To the production | From the production to a readable frame |
+|---|---|---|
+| App, template | 5 clicks, 3 typed fields (the search and two names), 3.3 s | 4 actions, 5.1 s |
+| Agent | 4 commands, 1 click, 12.0 s | **5 actions**, 7.2 s |
+
+AC-1 holds. AC-3 does not yet: after Publish the playout panel opens with the output link, and at
+1440 x 900 it lies over Take, so a person has to close it first
+([#3829](https://github.com/NoaCG/NoaCG-Studio/issues/3829)). The seconds are a dev server's and
+leave out thinking, reading and the agent's design rounds. A second Take with the output open took
+1.0 s to a readable frame.
+
 ## Steps
 
 Each lands on its own, in this order.

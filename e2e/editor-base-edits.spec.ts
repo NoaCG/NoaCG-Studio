@@ -120,6 +120,9 @@ for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and
   await expect.poll(async () => (await preview(page)).locator('#f0').evaluate(el => {
     const css = getComputedStyle(el); return [css.fontFamily.includes('Archivo'), css.fontSize, el.namespaceURI?.includes('svg') ? css.fill : css.color];
   })).toEqual([true, '42px', 'rgb(34, 170, 119)']);
+  // The colour shows in the preview before it is saved, so seeing it does not say the canvas has drawn
+  // the save, and a double-click on a canvas still waiting for that is ignored.
+  await ready(page);
   const styled = await source(page);
   const selected = (await page.locator('.ef-selection rect').boundingBox())!;
   await page.mouse.dblclick(selected.x + selected.width / 2, selected.y + selected.height / 2);
