@@ -116,19 +116,16 @@ jobs:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
 
-      # BUILD REUSE ON MAIN, an A/B experiment (docs/work-specs/cicd-followup/evidence/
-      # build-reuse-experiment.md). The merge queue ran this job on the exact commit main now has,
-      # so for an even SHA on a push to main, a `Build` in that merge-group run that built and passed
-      # stands in and every step below is skipped; an odd SHA builds as the control. Anything else
-      # builds: no exact-SHA run, a Build not green, an API error, or the repository variable
-      # CI_REUSE_MAIN_BUILD=off (the kill switch). The step cannot fail the job. Each later step's
-      # condition names the main push itself, so no output can skip a pull request, merge group or
-      # dispatch Build, where this script's own test runs. On every event it writes one `Build reuse`
-      # notice with the decision, the commit's tree and parents, and the source run. The runner's
-      # own Node runs it, before setup-node, so a reused Build costs only the checkout.
+      # BUILD REUSE ON MAIN, an A/B experiment (scripts/ci-build-reuse.mjs; the Rules are in
+      # docs/work-specs/cicd-followup/evidence/build-reuse-experiment.md). For an even SHA on a push
+      # to main, a passed Build in the merge-group run on that exact SHA stands in for this one. The
+      # step cannot fail the job, and each later step's condition names the main push itself, so no
+      # output can skip a pull request, merge group or dispatch Build.
       - name: Reuse the merge group's Build on this commit
         id: reuse
         continue-on-error: true
+        # Two API calls of at most 30 s each; a step that still hangs is stopped and the job builds.
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

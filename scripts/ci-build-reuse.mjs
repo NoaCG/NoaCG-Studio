@@ -21,7 +21,7 @@
 // which is how the experiment is measured and its stop rule checked.
 //
 // Reads (env): GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GH_REPO or GITHUB_REPOSITORY,
-// REUSE_SWITCH (the variable). Writes: GITHUB_OUTPUT (`reused`, `source`), GITHUB_STEP_SUMMARY.
+// REUSE_SWITCH (the variable). Writes: GITHUB_OUTPUT (`reused`), GITHUB_STEP_SUMMARY.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -57,7 +57,8 @@ export function findSource(sha, runs, jobsOf) {
   return null;
 }
 
-const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
+// A stalled API call must not hold the job: past 30 s it throws, which builds (R5).
+const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000, windowsHide: true }));
 
 /** The whole decision. Never throws: any error builds (R5). */
 export function decide(env, { api = gh } = {}) {
@@ -84,8 +85,12 @@ export function annotation({ reused, reason, source }, { commit, tree, parents }
 
 /** The checked-out commit, its tree and parents (comma-separated), or `unreadable`. */
 function identity() {
-  const git = (...args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { return 'unreadable'; } };
-  return { commit: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'), parents: git('log', '-1', '--format=%P', 'HEAD').split(' ').filter(Boolean).join(',') };
+  try {
+    const [commit, tree, ...parents] = execFileSync('git', ['log', '-1', '--format=%H %T %P', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim().split(/\s+/);
+    return { commit, tree, parents: parents.join(',') };
+  } catch {
+    return { commit: 'unreadable', tree: 'unreadable', parents: 'unreadable' };
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
@@ -96,5 +101,5 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   const why = verdict.reused ? `reused the merge-group Build that passed on this commit, ${verdict.source.url}` : `runs in full (${verdict.reason}${verdict.error ? `: ${verdict.error}` : ''})`;
   write(process.env.GITHUB_STEP_SUMMARY, `Build ${why}.\n\nChecked out ${id.commit}: tree ${id.tree}, parents ${id.parents || 'none'}.\n`);
   // R5: the last write, after the whole decision.
-  if (verdict.reused) write(process.env.GITHUB_OUTPUT, `source=${verdict.source.url}\nreused=true\n`);
+  if (verdict.reused) write(process.env.GITHUB_OUTPUT, 'reused=true\n');
 }

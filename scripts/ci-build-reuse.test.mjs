@@ -13,11 +13,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { annotation, decide, findSource, inReuseHalf } from './ci-build-reuse.mjs';
+import { annotation, BUILD_JOB, BUILD_STEP as STEP, decide, findSource, inReuseHalf } from './ci-build-reuse.mjs';
 
 const EVEN = '14c9f058803a2bfa6d57ef56f305ccd79e5ffd48';
 const ODD = '14c9f058803a2bfa6d57ef56f305ccd79e5ffd47';
-const STEP = 'Build (typecheck + lint + bundle)';
 const main = (sha = EVEN, extra = {}) => ({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha, GH_REPO: 'o/r', ...extra });
 const run = (id, sha = EVEN, extra = {}) => ({ id, event: 'merge_group', head_sha: sha, run_attempt: 1, created_at: `2026-12-22T10:0${id % 10}:00Z`, html_url: `https://github.com/o/r/actions/runs/${id}`, ...extra });
 const build = (status, conclusion = null, step = conclusion, extra = {}) => ({ id: 900, name: 'Build', status, conclusion, steps: [{ name: 'Set up job', conclusion: 'success' }, { name: STEP, conclusion: step }], ...extra });
@@ -158,6 +157,7 @@ test('ci.yml: the reuse step comes right after checkout, cannot fail the job, an
   assert.match(steps[0], /^uses: actions\/checkout@/);
   assert.match(steps[1], /id: reuse\n/);
   assert.match(steps[1], /continue-on-error: true\n/);
+  assert.match(steps[1], /timeout-minutes: 2\n/, 'a hung step cannot hold the job');
   assert.match(steps[1], /run: node scripts\/ci-build-reuse\.mjs/);
   assert.match(steps[1], /REUSE_SWITCH: \$\{\{ vars\.CI_REUSE_MAIN_BUILD \}\}/);
   assert.doesNotMatch(steps[1], /\n {8}if:/, 'it runs on every event (the annotation, R7)');
@@ -179,8 +179,11 @@ test('ci.yml: the reuse step comes right after checkout, cannot fail the job, an
       if (c.event === 'push' && c.ref === 'refs/heads/main' && c.reused === 'true') assert.equal(evaluate(c), false, `${name} skips on a reused main push`);
       else assert.equal(evaluate(c), evaluate({ ...c, reused: '' }), `${name}: the output changes nothing for ${JSON.stringify(c)}`);
     }
-    assert.equal(evaluate({ event: 'push', ref: 'refs/heads/main', reused: '' }), !name.startsWith('name: E2E protection check'), `${name} on a main push that builds`);
+    const protection = name.startsWith('name: E2E protection check');
+    assert.equal(evaluate({ event: 'push', ref: 'refs/heads/main', reused: '' }), !protection, `${name} on a main push that builds`);
+    if (protection) assert.ok(evaluate({ event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-1', reused: 'true' }), 'the protection check keeps running in a merge group');
   }
-  const protection = later.find((s) => s.startsWith('name: E2E protection check'));
-  assert.ok(new Function('c', `return (${toJs(protection.match(/if: \$\{\{ (.+) \}\}/)[1])});`)({ event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-1', reused: 'true' }), 'the protection check keeps running in a merge group');
+  // R4 reads the source by these names; a rename here would quietly end every reuse.
+  assert.match(job, new RegExp(`^ {4}name: ${BUILD_JOB}\\n`));
+  assert.equal(later.at(-1).split('\n')[0], `name: ${STEP}`);
 });
