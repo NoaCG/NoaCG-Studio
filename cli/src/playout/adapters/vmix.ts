@@ -15,6 +15,8 @@ import { newVmixBrowser, vmixOutputAddress, vmixOutputId, vmixOutputStore, vmixR
 import { createVmixMedia, VmixDeadline, VmixPublicationUncertain, type VmixMedia } from '../vmixMedia.js';
 import { createVmixPlayers, unsupportedPlayerAction, type VmixAction, type VmixActResult, type VmixLink } from '../vmixPlayers.js';
 import type { VmixClock } from '../vmixClipTimer.js';
+import { probe } from '../audio/analyse.js';
+import { audioTools } from '../audio/tools.js';
 import type { ActContext, ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
 
 /** The time ONE verb may take, all its commands together, inside the page's 9 s for `/act`. */
@@ -146,6 +148,22 @@ function otherOverlay(xml: VmixXml, input: VmixInput, overlay: number): number |
   }
 }
 
+/** Undefined without the audio tools (a Bridge run from npm), for a file they cannot open (WMV), and
+ *  for an MP3, whose length ffprobe may only estimate. */
+async function probedLength(file: string): Promise<number | undefined> {
+  if (/\.mp3$/i.test(file)) return;
+  const tools = await audioTools();
+  const read = tools && await probe(tools, file, { signal: AbortSignal.timeout(VMIX_TIMEOUT_MS) });
+  return read?.seconds ? Math.round(read.seconds * 1000) : undefined;
+}
+
+/** Run after everything already queued under this key. */
+function queued<K, T>(queue: Map<K, Promise<unknown>>, key: K, run: () => Promise<T>): Promise<T> {
+  const next = (queue.get(key) ?? Promise.resolve()).then(run, run);
+  queue.set(key, next.catch(() => undefined));
+  return next;
+}
+
 export function createVmixAdapter(options: {
   port?: number; timeoutMs?: number; greetingMs?: number; replyMs?: number; outputs?: VmixOutputStore;
   ownershipProblem?: () => string | undefined;
@@ -153,6 +171,8 @@ export function createVmixAdapter(options: {
   mediaFile?: string;
   /** The clock a clip's out point, fades and Clear at the end run on. Tests drive their own. */
   clock?: VmixClock;
+  /** A media file's length in milliseconds. Default: the Bridge's own ffprobe. */
+  clipLength?: (file: string) => Promise<number | undefined>;
   /** Where a timed player step that stopped says why. */
   log?: (line: string) => void;
 } = {}): VmixAdapter {
@@ -161,7 +181,7 @@ export function createVmixAdapter(options: {
   const outputs = options.outputs ?? vmixOutputStore();
   const media = options.media ?? createVmixMedia({ file: options.mediaFile, ownershipProblem: options.ownershipProblem });
   let closed = false;
-  const players = createVmixPlayers(media, { turn: timedTurn, clock: options.clock, log: options.log });
+  const players = createVmixPlayers(media, { turn: timedTurn, clock: options.clock, log: options.log, clipLength: options.clipLength ?? probedLength });
   const connections = new Map<number, VmixConnection>();
   const portOf = (target: VmixTarget) => target.port ?? defaultPort;
   // A Browser can navigate while AddInput is still being confirmed. Only committed aliases
@@ -171,11 +191,9 @@ export function createVmixAdapter(options: {
   const opening = new Map<string, (at: number) => void>();
   /** Keep each vMix request's TCP turn through the final read and any channel command. */
   const turns = new Map<number, Promise<unknown>>();
-  const exclusive = <T>(port: number, run: () => Promise<T>): Promise<T> => {
-    const next = (turns.get(port) ?? Promise.resolve()).then(run, run);
-    turns.set(port, next.catch(() => undefined));
-    return next;
-  };
+  const exclusive = <T>(port: number, run: () => Promise<T>): Promise<T> => queued(turns, port, run);
+  /** One player's verbs in the order they came, also while a Take reads its file before its turn. */
+  const verbs = new Map<string, Promise<unknown>>();
 
   const timedOut = (): { ok: false; error: AgentError } =>
     ({ ok: false, error: { hop: 'target', code: 'unreachable', detail: 'vMix did not answer within the request deadline.' } });
@@ -262,7 +280,7 @@ export function createVmixAdapter(options: {
     port: defaultPort,
 
     capabilities() {
-      return { lists: ['media'], thumbnails: false, verbs: ['take', 'out', 'clear', 'pause', 'resume', 'ending'], target: ['state'] };
+      return { lists: ['media'], thumbnails: false, verbs: ['take', 'out', 'clear', 'pause', 'resume', 'ending'], target: ['state', 'end', 'fade', 'trim', 'level'] };
     },
 
     async status(target, receivedAt = Date.now()) {
@@ -365,16 +383,21 @@ export function createVmixAdapter(options: {
         const problem = options.ownershipProblem?.();
         if (problem) return refused(problem);
         const until = (context?.receivedAt ?? Date.now()) + timeoutMs;
-        return exclusive(portOf(target), async () => {
-          try {
-            const s = await begin(target, until, 'diagnostic');
-            if (!('conn' in s)) return s;
-            return await players.act(portOf(target), slot.player, action, {
-              ...link(s.conn, until), before: s.xml, session: context?.session,
-            });
-          } catch (error) {
-            return mediaFailure(error, 'The vMix player setup could not be read or kept.');
-          }
+        const port = portOf(target);
+        return queued(verbs, port + '/' + slot.player, async () => {
+          const lengthMs = await players.fileLength(port, action, until);
+          return exclusive(port, async () => {
+            if (closed) return refused('Bridge is closing.');
+            try {
+              const s = await begin(target, until, 'diagnostic');
+              if (!('conn' in s)) return s;
+              return await players.act(port, slot.player, action, {
+                ...link(s.conn, until), before: s.xml, session: context?.session, lengthMs,
+              });
+            } catch (error) {
+              return mediaFailure(error, 'The vMix player setup could not be read or kept.');
+            }
+          });
         });
       }
       // Everything vMix cannot do from here is refused before anything is sent: the cues play inside

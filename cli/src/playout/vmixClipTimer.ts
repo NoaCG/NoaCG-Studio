@@ -35,6 +35,17 @@ export function clipSegment(trim: MediaPlayback['trim'], durationMs: number): { 
   return inMs < outMs ? { inMs, outMs } : undefined;
 }
 
+/** Why a file of this length cannot play these settings, or nothing. `slackMs` forgives a fade that is
+ *  longer by a rounding of the length. */
+export function lengthProblem(name: string, playback: MediaPlayback | undefined, durationMs: number, slackMs = 0): string | undefined {
+  const segment = clipSegment(playback?.trim, durationMs);
+  if (!segment) return 'The trim in point is at or past the end of ' + name + '.';
+  const segmentMs = segment.outMs - segment.inMs + slackMs;
+  for (const [fade, seconds] of [['in', playback?.fadeIn], ['out', playback?.fadeOut]] as const) {
+    if ((seconds ?? 0) * 1000 > segmentMs) return 'The fade ' + fade + ' is longer than the part of ' + name + ' that plays.';
+  }
+}
+
 /** vMix's input volume is a fader position 0-100 whose amplitude is (fader/100)^4 (vMix staff on the
  *  vMix forum, "API SetVolume scale"); `SetVolume` and `SetGain` take whole numbers. A gain at or
  *  below 1 is the nearest fader position at 0 dB gain (within 0.5 dB down to about -35 dB, within

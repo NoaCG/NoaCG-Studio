@@ -74,6 +74,8 @@ function relativeName(root: string, file: string): string | undefined {
 interface VmixPlayerSetup {
   key: string;
   ready: boolean;
+  /** This Bridge moved the player's volume or gain away from unity: the next Take resets it. */
+  levelTouched?: true;
 }
 interface PortSetup {
   root?: string;
@@ -322,7 +324,19 @@ export function createVmixMedia(options: {
       return update(port, player, until, previous => {
         const adding = { ...previous.adding };
         delete adding[player];
-        return { ...previous, adding, players: { ...previous.players, [player]: { key, ready } } };
+        const kept = previous.players[player];
+        const levelTouched = kept?.key === key && kept.levelTouched;
+        return { ...previous, adding, players: { ...previous.players, [player]: { key, ready, ...(levelTouched ? { levelTouched } : {}) } } };
+      });
+    },
+
+    /** Kept on disk, so a restarted Bridge still knows to reset the level. */
+    keepLevelTouched(port: number, player: VmixPlayer, touched: boolean, until: number) {
+      return update(port, player, until, previous => {
+        const kept = previous.players[player];
+        if (!kept || !!kept.levelTouched === touched) return previous;
+        const { key, ready } = kept;
+        return { ...previous, players: { ...previous.players, [player]: { key, ready, ...(touched ? { levelTouched: true as const } : {}) } } };
       });
     },
 
