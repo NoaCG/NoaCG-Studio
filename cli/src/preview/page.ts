@@ -244,12 +244,14 @@ function previewClient(config: ClientConfig): void {
     el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: label || name }, [label || name]), ...(label && name ? [el('code', {}, [name])] : [])]), control]);
 
   // Rows are never rebuilt under a finger or while a write is still on its way: that would drop
-  // the drag, or put a slider back a step under a key that is held down. They catch up after.
+  // the drag, or put a slider back a step under a key that is held down. Nor under a number box in
+  // use: the browser would write a half-typed number, and the caret would be lost. They catch up after.
   let held = false;
+  let typing = false;
   let behind = false;
   const busy = () => held || sending > 0;
   const catchUp = () => {
-    if (!behind || busy()) return;
+    if (!behind || typing || busy()) return;
     behind = false;
     void refresh(true);
   };
@@ -260,6 +262,18 @@ function previewClient(config: ClientConfig): void {
   rows.addEventListener('pointerdown', () => (held = true));
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
+  // From the box taking the focus until its value is sent (`change`, after the box's own handler)
+  // or it is left. Another window coming to the front also says `focusout`, with the box still active.
+  const typed = () => {
+    typing = false;
+    catchUp();
+  };
+  rows.addEventListener('focusin', (event) => (typing = (event.target as HTMLInputElement).type === 'number'));
+  rows.addEventListener('input', (event) => (typing = (event.target as HTMLInputElement).type === 'number'));
+  rows.addEventListener('change', typed);
+  rows.addEventListener('focusout', (event) => {
+    if (event.target !== document.activeElement) typed();
+  });
 
   /** A position row says which way its number moves the graphic. */
   const PLACE_LABEL: Record<string, string> = { left: 'From the left edge', right: 'From the right edge', top: 'From the top edge', bottom: 'From the bottom edge', x: 'Right of centre', y: 'Below the middle' };
@@ -285,8 +299,10 @@ function previewClient(config: ClientConfig): void {
     if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic({ speed: n }), (n) => void send('/tune', { speed: n }))));
     if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
     rows.replaceChildren(...made);
-    undo.disabled = state.undo === 0;
-    if (focused) rows.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
+    const again = focused ? rows.querySelector<HTMLInputElement>(`[data-key="${focused}"]`) : null;
+    again?.focus();
+    // Selected, so what is typed next replaces the number instead of joining it.
+    if (again?.type === 'number') again.select();
   };
 
   /** Read the values again. `push` also sends them to the graphic: after a change made elsewhere
@@ -297,8 +313,10 @@ function previewClient(config: ClientConfig): void {
     if (!res || !res.ok) return;
     const state = (await res.json()) as TuneState;
     if (busy()) return void (behind = true);
-    render(state);
+    undo.disabled = state.undo === 0;
     if (push) toGraphic({ vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), place: state.place.map((p) => ({ selector: p.selector, prop: p.prop, value: `${p.prefix}${p.value}${p.suffix}` })), ...(state.speed ? { speed: state.speed.value } : {}) });
+    if (typing) return void (behind = true);
+    render(state);
   };
   undo.addEventListener('click', () => void send('/tune/undo', {}));
   void refresh(false);

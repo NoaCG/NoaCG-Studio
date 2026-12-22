@@ -1161,6 +1161,73 @@ test('in a browser: a control changes the playing graphic at once, the file when
   }
 });
 
+test('in a browser: a number is typed whole when the change before it comes back under it', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
+  try {
+    await page.goto(running.url);
+    await page.locator('[data-tab="tune"]').click();
+    const speed = page.locator('[data-key="@speed:box"]');
+    await speed.waitFor();
+
+    // The rows are read again after each change. That answer is held until the person is in the
+    // next box, so the rows are redrawn there every time and not only on a slow machine.
+    let answer;
+    let held;
+    await page.route('**/tune', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    const change = async (value) => {
+      held = new Promise((resolve) => (answer = resolve));
+      const asked = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/tune'));
+      await page.locator('[data-key="scale:box"]').fill(value);
+      await page.locator('[data-key="scale:box"]').blur();
+      await asked;
+    };
+    const arrive = async () => {
+      const answered = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/tune'));
+      answer();
+      await (await answered).finished();
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    };
+    const script = async () => readSpeed(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'));
+
+    // In the box and nothing typed yet: the selection stays, and Undo already knows of the change.
+    await change('4.5');
+    await speed.selectText();
+    await arrive();
+    assert.equal(await page.locator('#undo').isDisabled(), false);
+    await page.keyboard.type('2');
+    await page.keyboard.press('Enter');
+    await until(async () => (await script()) === 2, 'the speed did not reach the script');
+
+    // Half typed: the rest goes after it, and nothing is written until it is let go.
+    await change('5');
+    await speed.selectText();
+    await page.keyboard.type('1');
+    // Another window comes to the front: the box says it lost the focus and is still the active one.
+    await speed.evaluate((box) => box.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    await arrive();
+    assert.equal(await script(), 2, 'a half-typed number was written');
+    await page.keyboard.type('.5');
+    assert.equal(await speed.inputValue(), '1.5');
+    await speed.evaluate((box) => box.setAttribute('data-before', ''));
+    await speed.blur();
+    await until(async () => (await script()) === 1.5, 'the typed number did not reach the script');
+    await until(async () => (await page.locator('[data-before]').count()) === 0, 'the rows did not catch up');
+  } finally {
+    await page.close();
+  }
+});
+
 test('in a browser: a click selects an element with an outline that stays on it, and status says what it is', async (t) => {
   let browser;
   try {
