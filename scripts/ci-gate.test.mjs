@@ -53,3 +53,23 @@ test('deploy-verify waits for main\'s gate before it judges production, and a re
   assert.match(workflow, /if: \$\{\{ success\(\) && steps\.compare\.outputs\.held != 'true' \}\}/);
   assert.match(workflow, /checks: read|actions: read/);
 });
+
+test('only a push run leaves a check called "Main green", because Vercel counts a skipped one as passed', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const names = [...ci.matchAll(/^ {4}name: (.*Main green.*)$/gm)].map((m) => m[1]);
+  assert.deepEqual(names, ["${{ github.event_name == 'push' && 'Main green' || 'Main verdict (push to main only)' }}"]);
+});
+
+test('deploy-verify reports a commit that went live without a green gate, before it waits for one', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
+  const early = workflow.indexOf('title=Live before green');
+  assert.ok(early > 0 && early < workflow.indexOf('--wait 45'));
+  assert.match(workflow, /if \[ "\$\(live_commit\)" = "\$DEPLOY_SHA" \]; then live_before_green "\$GATE"; fi\n\s+echo "::notice title=Held on red/, 'and again before it calls a red commit held');
+});
+
+test('the browser check on a deployment waits until that commit is live', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-verify.yml', import.meta.url), 'utf8');
+  const job = workflow.slice(workflow.indexOf('  deep-link:'), workflow.indexOf('  drift:'));
+  assert.match(job, /needs: \[verify\]/);
+  assert.match(job, /needs\.verify\.result == 'success' &&\s+needs\.verify\.outputs\.held != 'true'/);
+});

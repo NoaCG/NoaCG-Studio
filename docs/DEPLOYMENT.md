@@ -125,13 +125,17 @@ pass on it. Landing stays continuous; only the step from "built" to "live" waits
   `Main green` has passed on that commit. `ci.yml`'s push run on `main` makes that check, and
   passes it exactly when its `CI gate` passed. It has its own name because the merge queue's run
   leaves a `CI gate` on the same commit, already green when the commit lands, which would let
-  Vercel promote before `main`'s full suite has run. A red gate leaves production on the last green build, and
-  the next green commit carries everything since.
+  Vercel promote before `main`'s full suite has run. For the same reason no other run may leave a
+  check called `Main green`, not even a skipped one: Vercel counts a skipped check as passed, so
+  the job takes another name on every other event (#3814). A red gate leaves production on the last
+  green build, and the next green commit carries everything since.
 - **deploy-verify waits for the same verdict first** (`scripts/ci-gate.mjs`, the `CI gate` job of
   `ci.yml`'s push run on the commit, up to 45 minutes). Green: production must serve the commit
   within six minutes, or the rolling issue opens as before. Red, or no verdict in 45 minutes: a
   `Held on red` notice, and the production issue is neither opened nor closed, because a red
-  `main` is CI's alarm. The drift belt skips a commit whose gate is red the same way.
+  `main` is CI's alarm. A commit that is already live while its gate has not passed is a red run and
+  opens the production issue, also after a promotion by hand. The drift belt skips a commit when
+  neither its gate nor a later matured commit's is green.
 - **Setting it up (the owner, once, in Vercel):** project `noacg-studio` -> Settings -> **Deployment
   Checks** (if Vercel has moved it, search the project settings for "Deployment Checks") -> add a
   check -> GitHub -> `Main green` from `NoaCG/NoaCG-Studio`, for Production -> Save. The check appears in
@@ -264,8 +268,10 @@ Vercel build for every non-`main` branch unless the head commit message contains
 **`main` builds only when the commit can change what production serves.** The list of paths
 that can is `scripts/deploy-affecting-paths.mjs`, and the range measured is
 `VERCEL_GIT_PREVIOUS_SHA..HEAD` - the last SUCCESSFUL deployment, so a skipped change is
-carried into the next decision rather than forgotten. Vercel clones shallowly, so the script
-deepens once and builds if the diff still cannot be read.
+carried into the next decision rather than forgotten. It is measured from the commit the site
+serves as well, because a build held by a red or cancelled `main` run counts as successful without
+ever going live; the next landing then builds again, whatever it changes. Vercel clones shallowly,
+so the script deepens once and builds if the diff still cannot be read.
 
 Why: measured over the 2026-08-08..2026-09-07 billing cycle, `main` took 719 pushes and
 9.31K build CPU minutes for $32.39 against a $20 credit, and **48% of those pushes changed
