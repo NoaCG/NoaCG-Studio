@@ -461,6 +461,33 @@ function sanitizeXmlNodes(svg: Element): void {
   }
 }
 
+/** One step of a stylesheet: a comment, a string, an unquoted url(), an escape, a run of
+ *  characters that open none of them, or one character. Each is taken whole, so a semicolon in a
+ *  font address ("wght@400;700") does not read as the end of the statement around it. */
+const CSS_STEP = /\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]+|\\(?:[\s\S]|$))*"?|'(?:[^'\\\n]+|\\(?:[\s\S]|$))*'?|url\(\s*(?!["'\s])[^)]*\)?|\\[\s\S]|[^\\/"'u@;{}]+|[\s\S]/gi;
+
+/** The stylesheet without its `@import` statements. Each runs to its own semicolon, or, as a
+ *  browser reads one that lacks it, through the block that follows or to the end of the sheet. */
+function withoutCssImports(css: string): string {
+  if (!/@import/i.test(css)) return css;
+  let out = '';
+  let depth = 0;
+  let importing = false;
+  for (const { 0: step, index } of css.matchAll(CSS_STEP)) {
+    if (!importing) {
+      importing = step === '@' && /^@import(?![\w-])/i.test(css.slice(index, index + 8));
+      if (!importing) out += step;
+      continue;
+    }
+    if (step === '{') depth++;
+    else if (step === '}') {
+      // Closes the block the statement stands in, not one of its own.
+      if (!depth) { out += step; importing = false; } else if (!--depth) importing = false;
+    } else if (step === ';' && !depth) importing = false;
+  }
+  return out;
+}
+
 /**
  * Sanitize the parsed SVG in place. Returns user-facing notices for everything removed —
  * the import says what it did rather than silently altering someone's file.
@@ -548,7 +575,7 @@ function sanitize(svg: Element): string[] {
     if (tag === 'style' && el.textContent) {
       let cssText = el.textContent;
       const before = cssText;
-      cssText = cssText.replace(/@import[^;]+;/gi, '');
+      cssText = withoutCssImports(cssText);
       cssText = cssText.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi, 'none');
       if (cssText !== before) {
         external++;
