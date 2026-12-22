@@ -203,7 +203,7 @@ test('without a kept base the copy is made, as before', async () => {
   assert.equal(copies(local).length, 1);
 });
 
-test('a merge one tab pushed is merged again with another tab\'s edit made without it, not pushed over (#3374)', async () => {
+for (const retried of [false, true]) test(`a merge one tab pushed${retried ? ', at the second try,' : ''} is merged again with another tab's edit made without it, not pushed over (#3374)`, async () => {
   const meta = new Map();
   const T0 = await now();
   const before = [cue('a', 'A'), cue('b', 'B')];
@@ -219,6 +219,12 @@ test('a merge one tab pushed is merged again with another tab\'s edit made witho
   second.list = async (kind) => {
     if (!waited) {
       waited = true;
+      if (retried) {
+        const put = remote.put;
+        remote.put = async () => { throw new Error('did not answer'); };
+        await loadSync(meta).runSync(local, remote);
+        remote.put = put;
+      }
       await loadSync(meta).runSync(local, remote);
       local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B second tab')]));
     }

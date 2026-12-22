@@ -401,11 +401,13 @@ export async function runSync(
   let silent: unknown = null;
   const askCloud = <T>(ask: () => Promise<T>): Promise<T> => (silent === null ? ask() : Promise.reject(silent));
   // A record joined with the cloud's version is not noted (header): it holds a save made elsewhere,
-  // which a page that has not seen it would lack.
+  // which a page that has not seen it would lack. Nor is one whose last push failed: it may be such a
+  // record, or an edit of one.
   const joined = new Set<StoredRecord>();
+  const retried = new Set(meta.pendingPush);
   const send = (r: StoredRecord, over?: string): Promise<void> =>
     askCloud(() => {
-      if (!joined.has(r)) noteSent(recordKey(r), r.updatedAt);
+      if (!joined.has(r) && !retried.has(recordKey(r))) noteSent(recordKey(r), r.updatedAt);
       return remote.put(r, over);
     });
   const fail = (op: SyncFailure['op'], r: StoredRecord, e: unknown): void => {
