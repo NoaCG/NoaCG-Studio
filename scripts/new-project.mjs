@@ -6,7 +6,7 @@
 // WHY NOT `supabase db push`. It can stop at 0139 with SQLSTATE 57014: the CLI's ledger insert
 // carries the whole file and runs under the file's last statement_timeout, and five applied files are
 // too large to arrive in the 30 to 50 ms theirs allows (FIRST_LEDGER_ROOM_MIGRATION in db-push.mjs).
-// A push that keeps one busy connection may get past them; a retry starts a new one and never does.
+// A push that keeps one busy connection may get past them; a retry starts a new one and stops again.
 // This pushes the copy that local stacks start from, where those files end with room.
 //
 // ONLY A PROJECT NOBODY USES. The short endings bound how long a live table stays locked, so a

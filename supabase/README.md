@@ -24,7 +24,7 @@ npm run db:new -- --ref <your-ref>    # applies migrations/ (schema + RLS + auth
 ```
 
 **On a new hosted project use `db:new`, not a plain `supabase db push`.** The plain push can stop
-at `0139` with SQLSTATE `57014`, and then every retry stops there too: a few applied files are too
+at `0139` with SQLSTATE `57014`, and retries then stop there too: a few applied files are too
 large to be recorded over a network in the time they allow. `db:new` pushes a copy with room added.
 It refuses a project that already has an account, and it also finishes a first push that stopped
 halfway. Apply later migrations with
