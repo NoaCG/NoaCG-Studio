@@ -37,7 +37,9 @@ import { prepareGraphic } from './runtime';
 import './controls.css';
 import { readMatchBoard } from '../src/control/matchBoard';
 import { TourDesk } from '../src/components/TourDesk';
-import { projectTour } from './delivery';
+import { ProductionBoard } from '../src/components/ProductionBoard';
+import { boardFields } from '../src/control/showBoard';
+import { projectBoard, boardChanges, stageBoard, projectTour } from './delivery';
 import { readUrl, stageTour } from './tour';
 import { dashboardUpdates } from '../src/control/dashboardUpdates';
 import { tourChanges, tourFields, tourRoles } from '../src/control/tour';
@@ -479,22 +481,26 @@ function Board({ project, source, onChange, specs }) {
   }
   const dirty = isPending(current);
   const tour = useMemo(() => projectTour(project), [project]);
+  const board = useMemo(() => projectBoard(project), [project]);
   const scoreUpdates =
-    tour && dashboard && !list
+    (tour || board) && dashboard && !list
       ? dashboardUpdates(
           cues
-            .filter((c) => c.tourRole && isPending(c))
+            .filter(
+              (c) =>
+                (c.tourRole || board?.controls.some((item) => item.graphic === c.graphic)) && isPending(c),
+            )
             .map((c) => ({
               graphic: c.graphic,
               id: c.id,
               prepared: c.values,
-              shared: tourFields(tour, c.tourRole),
+              shared: board ? boardFields(board, c.graphic) : tourFields(tour, c.tourRole),
             })),
           live,
           aired,
         )
       : [];
-  const hasBoard = !!tour || !!current.machine.board;
+  const hasBoard = !!board || !!tour || !!current.machine.board;
   const showBoard = hasBoard && dashboard && !list;
   return (
     <div className="nc-controls">
@@ -613,7 +619,42 @@ function Board({ project, source, onChange, specs }) {
               onEdit={(patch) => stageValues(current.id, patch)}
             />
           )}
-          {tour ? (
+          {board ? (
+            <ProductionBoard
+              board={board}
+              active={current.graphic}
+              live={cues.filter((c) => live[c.graphic] === c.id).map((c) => c.graphic)}
+              changed={cues.filter(isPending).map((c) => c.graphic)}
+              updateTargets={scoreUpdates.map((item) => item.graphic)}
+              onUpdateAll={async () => send(scoreUpdates)}
+              readOnly={!onChange}
+              onSelect={(graphic) => select(cues.find((c) => c.graphic === graphic).id)}
+              onAir={(graphic, action) => {
+                const cue = cues.find((c) => c.graphic === graphic);
+                if (cue && (live[graphic] === cue.id) === (action === 'out'))
+                  press('take-cue', {
+                    cue: cue.id,
+                    pointer: true,
+                    repeat: false,
+                  });
+              }}
+              onStage={async (next) => {
+                if (!onChange || (await onChange(stageBoard(project, next))) === false)
+                  throw Error('Could not save dashboard changes. Reopen this project.');
+                setEdits((old) => {
+                  const kept = { ...old };
+                  for (const cue of cues)
+                    if (old[cue.id]) {
+                      const delta = boardChanges(board, next, cue.graphic);
+                      kept[cue.id] = Object.fromEntries(
+                        Object.entries(old[cue.id]).filter(([key]) => !(key in delta)),
+                      );
+                    }
+                  return kept;
+                });
+              }}
+            />
+          ) : tour ? (
             <TourDesk
               state={tour}
               updateTargets={scoreUpdates.map((item) => item.graphic)}
@@ -631,7 +672,11 @@ function Board({ project, source, onChange, specs }) {
               onAir={(role, action) => {
                 const cue = cues.find((c) => c.tourRole === role);
                 if ((live[cue.graphic] === cue.id) === (action === 'out'))
-                  press('take-cue', { cue: cue.id, pointer: true, repeat: false });
+                  press('take-cue', {
+                    cue: cue.id,
+                    pointer: true,
+                    repeat: false,
+                  });
               }}
               onStage={async (next) => {
                 const updated = stageTour(project, next);
@@ -663,7 +708,10 @@ function Board({ project, source, onChange, specs }) {
                   send([
                     {
                       graphic: current.graphic,
-                      msg: { t: 'update', data: { ...current.values, ...patch } },
+                      msg: {
+                        t: 'update',
+                        data: { ...current.values, ...patch },
+                      },
                     },
                   ]);
               }}
@@ -772,9 +820,11 @@ function Board({ project, source, onChange, specs }) {
         </div>
       )}
       <small className="nc-foot">
-        {tour
-          ? 'Local test · The scorecard saves to the project. Individual Fields are temporary.'
-          : 'Local test · Field changes reset when you leave.'}
+        {board
+          ? 'Local test · Dashboard data saves to the project. Individual Fields are temporary.'
+          : tour
+            ? 'Local test · The scorecard saves to the project. Individual Fields are temporary.'
+            : 'Local test · Field changes reset when you leave.'}
         {onChange && ' Pins and segments save to the project.'}
       </small>
     </div>

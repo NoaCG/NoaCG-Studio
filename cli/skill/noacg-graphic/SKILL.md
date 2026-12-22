@@ -1,9 +1,9 @@
 ---
 name: noacg-graphic
 description: >-
-  Make, critique or improve a broadcast graphic or show package (lower third, scoreboard,
-  ticker, countdown, any on-air graphic) and save it to NoaCG. Use when the user names NoaCG,
-  SPX, CasparCG or OGraf, wants graphics operated live, or asks what NoaCG can do.
+  Make, critique, improve or save broadcast graphics (lower thirds, scoreboards, tickers,
+  countdowns) and show packages for NoaCG. Design Creator operator boards.
+  Use for NoaCG, SPX, CasparCG, OGraf, live graphics or questions about what NoaCG can do.
 ---
 
 # Make a NoaCG graphic
@@ -13,8 +13,18 @@ operator drives from a control panel, and NoaCG saves, edits and plays out. Desi
 normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
 library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
-unless the user switches on one of the opt-in tools at the end of this file. If you were not told
-what the graphic is, ask before starting.
+unless the user switches on one of the opt-in tools at the end of this file. When making a
+graphic, ask what it is if the brief leaves that unclear.
+
+**A production board for NoaCG Creator.** When one choice should prepare several graphics,
+read `references/production-board.md`. For a board alone, skip the graphic creation and
+account steps. Use exact project graphic names and real field IDs.
+Read the host's field lists, local `FIELDS.md` or `inspection.descriptors` from
+`noacg inspect <dir> --json` after the setup checks for that command. Ask for missing
+mappings only when you cannot determine them. If also making graphics, use the loop
+below for those and inspect their final fields first. Write `production-board.json` beside
+the graphic folders for separate import into Creator. When the host collects the JSON
+directly, return the object alone. Keep it local, separate from save, pack and the rundown.
 
 ## The loop
 
@@ -427,6 +437,8 @@ does not apply to a fixed broadcast frame.
   authors resolve it.
 - `references/control.md` - how NoaCG derives the operator surface; the two markup conventions
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
+- `references/match-board.md` - dependent results inside a single tournament bracket graphic.
+- `references/production-board.md` - one operator selection shared across graphics in Creator.
 - `references/preview.md` - the live preview: showing it to the user, reading what they clicked
   or tuned (`noacg preview status`), and which values to give them as sliders.
 - `references/hand-in.md` - handing in a record when the host saves, not you: the coverage, a

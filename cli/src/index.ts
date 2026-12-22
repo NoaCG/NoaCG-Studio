@@ -25,7 +25,7 @@ import { runCoverage } from './commands/coverage.js';
 import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
-import { runDocs } from './commands/docs.js';
+import { docTopics, runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
@@ -100,7 +100,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
-  docs [skill|contract|package|validator|control|preview|setup|critique|hand-in|share|design-notes]
+  docs [${docTopics().join('|')}]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.

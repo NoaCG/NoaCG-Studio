@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { ProductionBoard } from '../ProductionBoard';
+import { boardUpdates, planBoardStage, readBoardProduction } from '../../control/boardProduction';
 import { TourDesk } from '../TourDesk';
 import { sendDashboardUpdates } from '../../control/dashboardUpdates';
 import { planTourStage, readTourProduction, tourUpdates } from '../../control/tourProduction';
@@ -26,7 +28,7 @@ import {
   productionsContaining,
   updateShowCue,
   updateShowCueChecked,
-  stageShowTour,
+  stageShowDashboard,
   playoutItemOf,
   productionPlayoutSystem,
   fillPlayoutItemFacts,
@@ -3077,8 +3079,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // structural guard they grey by, and the first step ⟲ Reset snaps it to. All parsed
   // from the same live template the editor's fields come from, so the panel can never describe
   // a different graphic than the fields do. Empty on a template with no explicit machine.
-  const tournament = useMemo(() => show && dataKey === null && authoringAllowed
-    ? readTourProduction(show) : null, [show, dataKey, authoringAllowed]);
+  const localDashboard = show && dataKey === null && authoringAllowed ? show : null;
+  const tournament = useMemo(() => localDashboard && localDashboard.data?.noacgBoard == null
+    ? readTourProduction(localDashboard) : null, [localDashboard]);
+  const productionBoard = useMemo(() => localDashboard && readBoardProduction(localDashboard), [localDashboard]);
   const matchBoard = useMemo(() => editorTemplate
     ? readMatchBoard(editorTemplate.js, editorTemplate.fields) : null, [editorTemplate]);
   const events = useMemo(() => (editorTemplate ? graphicButtons(eventButtons(editorTemplate.js), editorTemplate) : []), [editorTemplate]);
@@ -4166,8 +4170,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const unsentFields = [...unsent.fields, ...typedWaiting.editing, ...(place.editing ? [PLACE_UNSENT] : [])];
   const hasUnsent = unsentFields.length > 0;
   const unsentOnAir = new Set([...unsent.cues, ...typedWaiting.cues, ...place.cues]);
-  const scoreUpdates = tournament && unsentOnAir.size > 1
-    ? tourUpdates(tournament, { liveCue, aired: airedData }, cueView) : [];
+  const dashboardPatches = unsentOnAir.size < 2 ? []
+    : productionBoard ? boardUpdates(productionBoard, { liveCue, aired: airedData }, cueView)
+    : tournament ? tourUpdates(tournament, { liveCue, aired: airedData }, cueView) : [];
 
   /** A removal drops the draft as the page state it replaced went: after this task, so the save
    *  the removal waits for first (`writeRundown` flushes in the same tick) still writes it. */
@@ -5327,6 +5332,49 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
+  // Every local dashboard uses the dock's action-bound presses and the same
+  // explicit Update path. Staging edits the production and sends no air command.
+  const previewDashboardCue = (cue?: ShowCue) => {
+    if (!cue) return;
+    selectCue(cue.id);
+    if (spaceMode === 'preview-then-take') setStaged({ kind: 'cue', id: cue.id });
+  };
+  const airDashboardCue = (cue: ShowCue | undefined, action: DockAction) => {
+    if (!cue || !pageCanDispatch() || publishedRef.current) return;
+    void pressDockCue(cue, action).then(({ judged, outcome }) => {
+      if (!pageCanDispatch()) return;
+      if ('refused' in judged) setNote(judged.refused);
+      else if (outcome && !outcome.ok) setNote(outcome.note);
+    });
+  };
+  const flushDashboard = async () => {
+    if (!await flushDraft()) return false;
+    await history.closeGroup();
+    return pageCanDispatch() && canAuthorAccount() && !publishedRef.current && !hostedSlugRef.current
+      && !session.draft.get() && draftOwner.current === show.id;
+  };
+  const updateDashboard = () => sendDashboardUpdates(dashboardPatches, {
+    flush: flushDashboard,
+    current: () => {
+      const latest = loadShows().find(s => s.id === show.id);
+      if (!latest || readShowProfile(latest.profile).status === 'read-only') return [];
+      if (productionBoard) {
+        const board = readBoardProduction(latest, productionBoard);
+        return board ? boardUpdates(board, session.air.get()) : [];
+      }
+      const tour = latest.data?.noacgBoard == null && readTourProduction(latest);
+      return tour ? tourUpdates(tour, session.air.get()) : [];
+    },
+    send: items => runSent([items], 'Update all'),
+  });
+  const stageDashboard = async (key: 'noacgTour' | 'noacgBoard', plan: Parameters<typeof stageShowDashboard>[2]) => {
+    if (!await flushDashboard()) throw Error('Check the active production and finish saving the edited cue before staging changes.');
+    const result = stageShowDashboard(show.id, key, plan);
+    const failure = result.error ?? await commitDurableWrites();
+    if (pageCanDispatch()) setShows(loadShows());
+    if (failure) throw Error(failure);
+    if (!result.shows.some(s => s.id === show.id)) throw Error('This production was removed.');
+  };
   /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
    *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
    *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
@@ -6073,55 +6121,30 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
         {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
         <PanelBoundary name="control" resetKey={faultKey}>
+        {productionBoard && !readOnlyProfile && <ProductionBoard
+          key={show.id}
+          board={productionBoard.state}
+          active={productionBoard.rows.find(({ cue }) => cue.id === previewCue?.id)?.graphic ?? null}
+          changed={productionBoard.rows.filter(({ cue }) => unsentOnAir.has(cue.id)).map(row => row.graphic)}
+          live={productionBoard.rows.filter(({ cue }) => cueOnAirNow(cue)).map(row => row.graphic)}
+          updateTargets={dashboardPatches.map(item => item.graphic)}
+          onUpdateAll={updateDashboard}
+          onSelect={name => previewDashboardCue(productionBoard.rows.find(r => r.graphic === name)?.cue)}
+          onAir={(name, action) => airDashboardCue(productionBoard.rows.find(r => r.graphic === name)?.cue, action)}
+          onStage={next => stageDashboard('noacgBoard', current => planBoardStage(current, productionBoard, next))}
+        />}
         {tournament && !readOnlyProfile && <TourDesk
           key={show.id}
           state={tournament.state}
-          updateTargets={scoreUpdates.map(item => item.graphic)}
-          onUpdateAll={() => sendDashboardUpdates(scoreUpdates, {
-            flush: async () => {
-              if (!await flushDraft()) return false;
-              await history.closeGroup();
-              return pageCanDispatch() && !publishedRef.current && !hostedSlugRef.current
-                && !session.draft.get() && draftOwner.current === show.id;
-            },
-            current: () => {
-              const latest = loadShows().find(s => s.id === show.id);
-              const board = latest && readTourProduction(latest);
-              return board ? tourUpdates(board, session.air.get()) : [];
-            },
-            send: items => runSent([items], 'Update all'),
-          })}
           scope={'studio-' + show.id}
           active={tournament.rows.find(({ cue }) => cue.id === previewCue?.id)?.role ?? null}
           changed={tournament.rows.filter(({ cue }) => unsentOnAir.has(cue.id)).map(({ role }) => role)}
           live={tournament.rows.filter(({ cue }) => cueOnAirNow(cue)).map(({ role }) => role)}
-          onSelect={role => {
-            const row = tournament.rows.find(r => r.role === role);
-            if (!row) return;
-            selectCue(row.cue.id);
-            if (spaceMode === 'preview-then-take') setStaged({ kind: 'cue', id: row.cue.id });
-          }}
-          onAir={(role, action) => {
-            const row = tournament.rows.find(r => r.role === role);
-            if (!row || !pageCanDispatch()) return;
-            void pressDockCue(row.cue, action).then(({ judged, outcome }) => {
-              if (!pageCanDispatch()) return;
-              if ('refused' in judged) setNote(judged.refused);
-              else if (outcome && !outcome.ok) setNote(outcome.note);
-            });
-          }}
-          onStage={async next => {
-            if (!await flushDraft()) throw Error('Finish saving the edited cue before staging scores.');
-            await history.closeGroup();
-            if (!pageCanDispatch() || !canAuthorAccount() || session.draft.get() || draftOwner.current !== show.id) {
-              throw Error('The active production or cue changed. Check it before staging scores.');
-            }
-            const result = stageShowTour(show.id, current => planTourStage(current, tournament, next));
-            const failure = result.error ?? await commitDurableWrites();
-            if (pageCanDispatch()) setShows(loadShows());
-            if (failure) throw Error(failure);
-            if (!result.shows.some(s => s.id === show.id)) throw Error('This production was removed.');
-          }}
+          updateTargets={dashboardPatches.map(item => item.graphic)}
+          onUpdateAll={updateDashboard}
+          onSelect={role => previewDashboardCue(tournament.rows.find(r => r.role === role)?.cue)}
+          onAir={(role, action) => airDashboardCue(tournament.rows.find(r => r.role === role)?.cue, action)}
+          onStage={next => stageDashboard('noacgTour', current => planTourStage(current, tournament, next))}
         />}
         {lookOpen && (
           <ProductionLook

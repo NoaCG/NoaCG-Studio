@@ -13,6 +13,7 @@ const plusOptions = [
   ['logo', 'Upload files'],
   ['grid', 'Start from template'],
   ['brand', 'Choose brand'],
+  ['grid', 'Design dashboard'],
   ['table', 'Connect data'],
   ['chat', 'Interview me'],
 ];
@@ -52,6 +53,8 @@ function App() {
   const [project, setProject] = useState(() => newProject('Untitled show'));
   const [canBill, voiceAccess] = useState(false);
   const [loading, setLoading] = useState(true);
+  const validationFeedback = useRef(null);
+  const [designBoard, setDesignBoard] = useState(false);
   const [templatesOnly, limitCodex] = useState(false);
   const [checks, setChecks] = useState({});
   const [checking, setChecking] = useState(true);
@@ -111,6 +114,8 @@ function App() {
     toggle('');
   };
   function reset() {
+    setDesignBoard(false);
+    validationFeedback.current = null;
     open(null);
     review(null);
     post(null);
@@ -265,6 +270,7 @@ function App() {
         selection,
         brand: project.brand,
         exact: file,
+        board: options.board,
       });
       const n = result.affected;
       review({
@@ -289,6 +295,12 @@ function App() {
       phone(true);
       fail(e.message);
       if (options.brief) {
+        if (designBoard)
+          validationFeedback.current = {
+            provider,
+            brief: options.brief,
+            error: e.message.slice(0, 480),
+          };
         type(options.brief);
         post(null);
       }
@@ -304,6 +316,7 @@ function App() {
     };
     if (await persist(p)) {
       review(null);
+      setDesignBoard(false);
       post(null);
       compare(false);
       if (proposal.chatPair.length || proposal.usedFile) attach(null);
@@ -396,14 +409,26 @@ function App() {
     fail('');
     wait('Waiting for ' + active.label + '…');
     try {
-      let context = contextFor(project, selected, selection, {
+      let context = contextFor(project, designBoard ? [] : selected, designBoard ? null : selection, {
         mode,
+        designBoard,
         motion,
         look,
         brand: project.brand,
         attachment: file && { name: file.name, accent: file.accent },
       });
-      if (provider === 'codex' && !templatesOnly && !controls && selected.length <= 1) {
+      if (designBoard) {
+        const failed = validationFeedback.current;
+        context = {
+          ...context,
+          designBoard: true,
+          existingBoard: project.board,
+          previousValidationError:
+            failed?.provider === provider && failed.brief === brief ? failed.error : undefined,
+        };
+      }
+      validationFeedback.current = null;
+      if (!designBoard && provider === 'codex' && !templatesOnly && !controls && selected.length <= 1) {
         const original = project.graphics.find((g) => g.id === selected[0]);
         const timer = setInterval(async () => {
           try {
@@ -455,7 +480,12 @@ function App() {
         text: plan.message,
         usage,
       };
-      if (plan.changes.length) await stage(plan.changes, plan.message, [user, agent], { brief });
+      if (plan.board && !designBoard) throw Error('Choose Design dashboard in Add to review a dashboard.');
+      if (plan.changes.length || plan.board)
+        await stage(plan.changes, plan.message, [user, agent], {
+          brief,
+          board: plan.board,
+        });
       else {
         if (
           !(await persist({
@@ -487,6 +517,9 @@ function App() {
     if (name === 'Interview me') {
       ask([]);
       phone(true);
+    } else if (name === 'Design dashboard') {
+      setDesignBoard(true);
+      box.current?.focus();
     } else if (name === 'Upload files') upload.current.click();
     else pop(name);
   }
@@ -756,6 +789,16 @@ function App() {
                 )}
               </div>
             )}
+            {designBoard && (
+              <button
+                className="pickStyle"
+                disabled={locks}
+                onClick={() => setDesignBoard(false)}
+                title="Cancel dashboard design"
+              >
+                Design dashboard ×
+              </button>
+            )}
             <textarea
               ref={box}
               aria-label="Message"
@@ -765,15 +808,17 @@ function App() {
               placeholder={
                 proposal
                   ? 'Keep or discard your draft preview'
-                  : interview
-                    ? 'Or give your own answer…'
-                    : file
-                      ? 'Use as a logo or a reference?'
-                      : selected.length
-                        ? 'Describe a change…'
-                        : controls
-                          ? 'Describe your control panel…'
-                          : 'Tell me what you need…'
+                  : designBoard
+                    ? 'Describe your show and how you want to operate it…'
+                    : interview
+                      ? 'Or give your own answer…'
+                      : file
+                        ? 'Use as a logo or a reference?'
+                        : selected.length
+                          ? 'Describe a change…'
+                          : controls
+                            ? 'Describe your control panel…'
+                            : 'Tell me what you need…'
               }
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -800,11 +845,23 @@ function App() {
                 hidden
                 ref={upload}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,.zip"
+                accept="image/png,image/jpeg,image/webp,.zip,.json"
                 onChange={async (e) => {
                   try {
                     const chosen = e.target.files[0];
                     if (!chosen) return;
+                    e.target.value = '';
+                    if (/\.json$/i.test(chosen.name)) {
+                      if (chosen.size > 2000000) throw Error('Choose a production-board.json under 2 MB.');
+                      const board = JSON.parse(await chosen.text());
+                      if (!board) throw Error('Choose a production-board.json.');
+                      return await stage(
+                        [],
+                        'Review the imported dashboard in Controls before keeping it.',
+                        [],
+                        { board },
+                      );
+                    }
                     if (/\.zip$/i.test(chosen.name)) return await importGraphic(chosen);
                     attach(await picture(chosen));
                     box.current?.focus();

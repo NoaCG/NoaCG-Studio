@@ -1898,6 +1898,21 @@ test('every file or doc the printed docs name exists for a CLI user (issue #769)
   }
 });
 
+test('the production board example given to CLI and plugin users prepares the documented fields in Studio', async () => {
+  const { validateShowBoard, boardFields } = await import('../../src/control/showBoard.ts');
+  const topic = await readDoc('production-board');
+  const plugin = path.join(here, '..', 'plugin', 'skills', 'noacg-graphic', 'references', 'production-board.md');
+  assert.equal(topic.replace(/\r\n/g, '\n'), (await fs.readFile(plugin, 'utf8')).replace(/\r\n/g, '\n'));
+  const example = /```json\s+([\s\S]*?)```/.exec(topic);
+  assert.ok(example, 'the operator board guide needs a complete JSON import example');
+  const board = validateShowBoard(JSON.parse(example[1]));
+  assert.deepEqual(boardFields(board, 'Guest strap'), { f0: 'Alex Chen' });
+  const changed = validateShowBoard({ ...board, selected: 'g2' });
+  assert.deepEqual(boardFields(changed, 'Guest strap'), { f0: 'Sam Lee' });
+  assert.deepEqual(boardFields(changed, 'Guest bio'), { f0: 'Captain', f1: 'Sam Lee' });
+  assert.deepEqual(boardFields(changed, 'Clock'), {});
+});
+
 test('docs skill prints the procedure without its front matter, for a session with no plugin', async () => {
   const { readDoc, docTopics } = await import('../dist/commands/docs.js');
   assert.ok(docTopics().includes('skill'));

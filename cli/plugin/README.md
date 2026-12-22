@@ -49,6 +49,11 @@ at its captures before saving. Run noacg login for browser consent, then noacg w
 login or revoked key needs another login. Without an account, deliver a validated graphic ZIP
 or an offline .noacgpack.json; the user imports it in NoaCG Studio.
 
+For a local operator board, give the agent the graphics and data it may use. Try
+“/noacg:graphic Let me pick a guest once to prepare both their name strap and bio.
+Write production-board.json for NoaCG Creator.” Import the file separately into the
+matching Creator project and review the proposal before applying it.
+
 The optional noacg-mcp plugin supplies an always-on local tool. Install it separately when
 needed; it costs a process and context in every enabled session.
 

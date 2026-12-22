@@ -24,7 +24,7 @@ import { replaceDefinitionInHtml } from '../src/model/spxDefinition';
 import { fieldValue } from '../src/control/sheetSource';
 import { bindable } from './data';
 import { actionLabels, relabelActions } from './actionLabels';
-import { validateGraphic } from './delivery';
+import { checkedBoard, stageBoard, validateGraphic } from './delivery';
 export const catalog = types();
 export const looks = ['Minimal', 'Clean', 'Balanced', 'Bold', 'Super Hot'];
 export const motions = ['Static', 'Essential', 'Alive', 'Cinematic'];
@@ -216,7 +216,7 @@ function placeLogo(g, c, exact) {
   }
   t.html = '<!doctype html>\n' + doc.documentElement.outerHTML;
 }
-export async function makeDraft(project, changes, { selection, brand, exact } = {}) {
+export async function makeDraft(project, changes, { selection, brand, exact, board } = {}) {
   const next = { ...project, graphics: [...project.graphics] },
     affected = [],
     warnings = [];
@@ -267,7 +267,7 @@ export async function makeDraft(project, changes, { selection, brand, exact } = 
         c.create === 'custom' &&
         Array.isArray(c.fields) &&
         c.fields.length > 0 &&
-        c.fields.length <= 5
+        c.fields.length <= 32
       ) {
         const fields = c.fields.map((f) => ({
           label: str(f.label, 50) || 'Text',
@@ -300,6 +300,24 @@ export async function makeDraft(project, changes, { selection, brand, exact } = 
       }
     }
     const t = g.template;
+    if (c.css !== undefined) {
+      if (g.kind !== 'custom') throw Error('Use custom layout CSS only with custom graphics.');
+      const name = t.name;
+      if (
+        typeof c.css !== 'string' ||
+        c.css.length > 20000 ||
+        /[<>@\\]|\/\*|url\s*\(|image(?:-set)?\s*\(|(?:src|paint|element|expression)\s*\(/i.test(c.css)
+      )
+        throw Error('Use plain local CSS without external resources on ' + name + '.');
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(c.css);
+      if (!sheet.cssRules.length) throw Error('No usable styles for ' + name + '.');
+      if (!c.create) t.css += '\n' + c.css;
+      else
+        t.css +=
+          '\n.graphic-box{display:block;max-width:none;padding:0;background:transparent;border-radius:0}.graphic-stack{display:block}.graphic-mask>span{font:inherit;color:inherit;line-height:inherit}\n' +
+          c.css;
+    }
     if (c.layer !== undefined) {
       if (!Number.isInteger(c.layer) || c.layer < 1 || c.layer > 100)
         throw Error('Choose an output layer between 1 and 100.');
@@ -345,17 +363,62 @@ export async function makeDraft(project, changes, { selection, brand, exact } = 
     next.graphics = c.create ? [...next.graphics, g] : next.graphics.map((x) => (x.id === g.id ? g : x));
     affected.push(g.id);
   }
+  if (board !== undefined) {
+    Object.assign(next, stageBoard(next, board, true));
+    if (next.board.map) {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const areas = next.board.map.regions.map((r) => ({
+        r,
+        path: new Path2D(r.path),
+      }));
+      for (const { r, path } of areas) {
+        if (
+          !ctx ||
+          ![
+            [0, 0],
+            [0.01, 0],
+            [-0.01, 0],
+            [0, 0.01],
+            [0, -0.01],
+          ].every(([dx, dy]) => ctx.isPointInPath(path, r.x + dx, r.y + dy))
+        )
+          throw Error(
+            'Map label ' + r.short + ' needs a clickable region around it. Ask the agent to revise the map.',
+          );
+        const overlap = areas.find((other) => other.r !== r && ctx.isPointInPath(other.path, r.x, r.y));
+        if (overlap)
+          throw Error(
+            'Map region ' +
+              overlap.r.short +
+              ' overlaps label ' +
+              r.short +
+              '. Separate the clickable regions.',
+          );
+      }
+    }
+    for (const g of next.graphics)
+      if (next.board.controls.some((c) => c.graphic === g.template.name) && !affected.includes(g.id))
+        affected.push(g.id);
+  } else if (next.board) checkedBoard(next);
   const fixed = normalize(next);
   for (const g of fixed.graphics.filter((g) => affected.includes(g.id))) {
     const result = await validateGraphic(g.template);
     if (result.errors.length) throw Error(g.template.name + ': ' + result.errors.join(' ').slice(0, 480));
     warnings.push(...result.warnings);
   }
-  if (JSON.stringify(fixed.graphics) === JSON.stringify(project.graphics))
+  if (
+    JSON.stringify(fixed.graphics) === JSON.stringify(project.graphics) &&
+    JSON.stringify(fixed.board) === JSON.stringify(project.board)
+  )
     throw Error('That matches the current draft. No changes were made.');
   return { project: fixed, affected, warnings: [...new Set(warnings)] };
 }
-export function contextFor(project, selected, selection, { mode, motion, look, attachment, brand }) {
+export function contextFor(
+  project,
+  selected,
+  selection,
+  { mode, motion, look, attachment, brand, designBoard },
+) {
   const options = catalog.map((t) => [
     t.id,
     t.fields.map((f) => f.key).join(','),
@@ -394,6 +457,7 @@ export function contextFor(project, selected, selection, { mode, motion, look, a
     ].slice(0, 40);
     return {
       ...brief,
+      ...(designBoard && g.kind === 'custom' && { layout: g.template.css.slice(-4500) }),
       fields,
       motion: describeMotion(g.template),
       selectors,
