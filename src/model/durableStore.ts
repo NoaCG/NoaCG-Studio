@@ -359,9 +359,9 @@ export function landOnCommit(land: () => void): () => void {
  * no generic announcement follows), or null when everything landed. Text held by a box registered
  * with {@link landOnCommit} is written first, so it is part of what this waits for.
  *
- * This is what a surface calls when it would otherwise have branched on a synchronous quota
- * error: write, `await commitDurableWrites()`, and act on the answer - which is the same
- * decision it used to make, one await later.
+ * For a moment when EVERYTHING must be stored, as before a sync. It cannot answer for one save: a
+ * slower write of another key can outlast the refusal, which is then announced and not returned.
+ * A surface reporting its own save uses `keptWrite` (./keptWrite.ts).
  */
 export async function commitDurableWrites(): Promise<string | null> {
   for (const land of [...heldEdits]) land();
@@ -369,6 +369,25 @@ export async function commitDurableWrites(): Promise<string | null> {
   const failure = unclaimedFailure;
   unclaimedFailure = null;
   return failure?.message ?? null;
+}
+
+/**
+ * As {@link commitDurableWrites}, for the writes of one key: what Publish waits for, where a refused
+ * edit of the production must stop it. It waits for the other keys too, but each of this key's
+ * pending writes is claimed first, so a slower write cannot outlast its refusal and hide it.
+ */
+export async function commitDurableKey(key: DurableKey): Promise<string | null> {
+  for (const land of [...heldEdits]) land();
+  let refused: string | null = null;
+  // Refused already, and not announced yet: the next macrotask would.
+  if (unclaimedFailure?.key === key) {
+    refused = unclaimedFailure.message;
+    unclaimedFailure = null;
+  }
+  const answers = await Promise.all(unsettledWrites(key).map(commitDurableReceipt));
+  // An undo on its way has no receipt, and shows only once it is stored.
+  await flushDurableStore();
+  return refused ?? answers.find(Boolean) ?? null;
 }
 
 /** Reusable binary assets use the same account-scoped database, outside document JSON. */

@@ -8,7 +8,7 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
 import { readControl, type OscArg, type OscArgType, type OscControlV1, type OscDestination, type OscMessage } from '../../model/controlCue';
 import { removeOscDestination, saveOscDestination, setCueControl, updateShowCueChecked, type Show, type ShowCue } from '../../model/shows';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { uuid } from '../../model/id';
 import { oscBridgeState, type PlayoutSettings } from '../../control/playoutLink';
 import { useDeferredEdits } from './useDeferredEdits';
@@ -162,10 +162,10 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
   const saveDestination = async () => {
     if (!destDraft) return;
     const draft = destDraft;
-    const r = saveOscDestination(show.id, { id: draft.id, name: draft.name, host: draft.host, port: Number(draft.port) });
+    const r = keptWrite(() => saveOscDestination(show.id, { id: draft.id, name: draft.name, host: draft.host, port: Number(draft.port) }));
     setShows(r.shows);
     if (r.error) return setNote(r.error);
-    const failure = await commitDurableWrites();
+    const failure = await r.kept;
     if (failure) return setNote(`The destination was not saved: ${failure}`);
     writeControl((c) => (c.destinationId === draft.id ? c : { ...c, destinationId: draft.id }));
     setDestDraft(null);
@@ -238,9 +238,9 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
             <button type="button" className="btn-small" onClick={() => setDestDraft(null)}>Cancel</button>
             {destinations.some((d) => d.id === destDraft.id) && (
               <button type="button" className="btn-small" data-testid="osc-dest-remove" onClick={() => void (async () => {
-                const r = removeOscDestination(show.id, destDraft.id);
+                const r = keptWrite(() => removeOscDestination(show.id, destDraft.id));
                 setShows(r.shows);
-                const failure = r.error ?? (await commitDurableWrites());
+                const failure = await r.kept;
                 if (failure) return setNote(`The destination was not removed: ${failure}`);
                 setDestDraft(null);
               })()}>Remove</button>

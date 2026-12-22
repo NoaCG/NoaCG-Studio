@@ -24,7 +24,8 @@ import {
   recordOwnReaderStops,
   type Show,
 } from '../../model/shows';
-import { commitDurableWrites } from '../../model/durableStore';
+import { commitDurableKey } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { accountCasparDefault, casparDestinationId, destinationUrl, outputSetupForFirstPublish, readOutputSetup, wantsAccountOutputDefault } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
 import {
@@ -446,9 +447,9 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
         current.outputSetup, productionPlayoutSystem(current, legacyCasparActivity, defaultCaspar),
       );
       if (setup) {
-        const result = setShowOutputSetup(show.id, setup);
+        const result = keptWrite(() => setShowOutputSetup(show.id, setup));
         setShows(result.shows);
-        const failure = result.error ?? await commitDurableWrites();
+        const failure = await result.kept;
         if (failure) throw new Error(failure);
         current = loadShows().find(s => s.id === show.id);
       }
@@ -472,7 +473,8 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
             const flushError = await flushTeamProduction(show.id);
             if (flushError && teamSettleOwed(show.id)) throw new Error(flushError);
           } else {
-            const failure = await commitDurableWrites();
+            // Every edit of the production still on its way, not only the one above.
+            const failure = await commitDurableKey('spx-gfx-shows');
             if (failure) throw new Error(failure);
             // A personal production is settled against the cloud's record first, so a design an
             // older page pulled from the library never publishes (live-publishing G1 section 3).
