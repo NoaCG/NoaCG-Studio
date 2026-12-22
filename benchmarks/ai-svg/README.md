@@ -18,5 +18,10 @@ import offers 54. The same sample cropped to 16:9 plays, updates (JSON and Caspa
 replays from the single-file CasparCG export with no network request, in Chromium.
 
 `scripts/ai-svg-generate-spike.mjs` makes one paid generation from `cases.json` and records its cost, time and result.
-It refuses a call that could take the total in its ledger past the cap ($4 unless `--cap` says otherwise), and it
-reports a response without an SVG as a failure. It needs a Google key added to the request by the network layer.
+
+    node scripts/ai-svg-generate-spike.mjs station-bug --route vercel --out /tmp/ai-svg-run
+    node scripts/ai-svg-generate-spike.mjs station-bug --route google --out /tmp/ai-svg-run
+
+The routes read `AI_GATEWAY_API_KEY` and `GEMINI_API_KEY`. Use one output folder for the whole test, because its
+ledger holds the total. A call that could take the total past the cap ($4 unless `--cap` says otherwise) is refused,
+and a response without an SVG is reported as a failure.
