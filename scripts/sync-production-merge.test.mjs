@@ -202,3 +202,36 @@ test('without a kept base the copy is made, as before', async () => {
   assert.equal(result.conflicts, 1);
   assert.equal(copies(local).length, 1);
 });
+
+for (const retried of [false, true]) test(`a merge one tab pushed${retried ? ', at the second try,' : ''} is merged again with another tab's edit made without it, not pushed over (#3374)`, async () => {
+  const meta = new Map();
+  const T0 = await now();
+  const before = [cue('a', 'A'), cue('b', 'B')];
+  const remote = side([production(T0, before)]);
+  const local = side([production(T0, before)], { merges: true });
+  await loadSync(meta).runSync(local, remote);
+  // The other device edits cue a, and this tab, whose pass merges the two, cue b.
+  remote.rows.set('p1', production(await now(), [cue('a', 'A there'), cue('b', 'B')]));
+  local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B here')]));
+  // A second tab has read the meta. Its page never held the merge, and saves its own whole record.
+  const second = Object.assign(side([], { merges: true }), { rows: local.rows, bases: local.bases });
+  let waited = false;
+  second.list = async (kind) => {
+    if (!waited) {
+      waited = true;
+      if (retried) {
+        const put = remote.put;
+        remote.put = async () => { throw new Error('did not answer'); };
+        await loadSync(meta).runSync(local, remote);
+        remote.put = put;
+      }
+      await loadSync(meta).runSync(local, remote);
+      local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B second tab')]));
+    }
+    return local.list(kind);
+  };
+  for (const method of ['get', 'put', 'putMany', 'readBase', 'keepBase']) second[method] = local[method];
+  await loadSync(meta).runSync(second, remote);
+  const kept = [...remote.rows.values()].flatMap((r) => Object.values(labels(r)));
+  assert.ok(kept.includes('A there'), `the other device's edit is kept: ${kept}`);
+});
