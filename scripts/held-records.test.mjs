@@ -231,3 +231,11 @@ test('an edit stored after another tab\'s save is dated after it, so the sync se
     assert.ok(own().updatedAt > saved, `${own().updatedAt} is not after ${saved}`);
   }
 });
+
+test('two different versions of a production never share a time', () => {
+  const at = (ms) => new Date(1_800_000_000_000 + ms).toISOString();
+  assert.equal(shows.editTime(at(9), at(5), at(5)), at(9), 'nothing saved meanwhile: the time it was made');
+  assert.equal(shows.editTime(at(9), at(9), at(5)), at(10), 'the other tab saved in the same millisecond');
+  assert.equal(shows.editTime(at(9), at(12), at(5)), at(13), 'the other tab saved a later edit first');
+  assert.equal(shows.editTime(at(9), at(7), at(5)), at(10), 'this tab showed its edit without that save at 9');
+});
