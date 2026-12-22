@@ -25,7 +25,9 @@
 //
 // Usage:
 //   node scripts/fit-sweep-verdict.mjs --shards 4 --current ladder-1.json ladder-2.json ...
-//     [--baseline newest.json older.json ...] [--out findings.json] [--summary summary.md] [--accept]
+//     [--baseline newest.json older.json ...] [--out findings.json] [--summary summary.md]
+//     [--issue issue.md] [--accept]
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -89,6 +91,29 @@ export function judge(current, baselines = []) {
   const fixed = [...defects(newest)].filter(([key, d]) => !now.has(key) && sweptNow.has(d.file)).map(([, d]) => d);
   const lost = [...swept(newest)].filter((name) => !sweptNow.has(name));
   return { now, regressions, unjudged, fixed, lost, compared: baselines.length };
+}
+
+/** WHAT A RED NIGHT IS RED ABOUT, for the rolling issue: every cause the verdict fails on, and a
+ *  marker that changes only when the causes do. Null when the run passed. A row is named by the
+ *  key it is judged by, so its measurements may move without posting the same night twice. */
+export function issueBody({ current, verdict, missing, accepted }) {
+  if (!fails({ current, verdict, missing, accepted })) return null;
+  const lines = [];
+  if (!current.length) lines.push('- No shard sent any results.');
+  else if (missing > 0) lines.push(`- Shards that sent no results: ${missing}.`);
+  if (!accepted) {
+    for (const name of [...verdict.lost].sort()) {
+      const why = current.find((f) => f.name === name)?.skipped;
+      lines.push(`- No longer swept: ${name}${why ? ` (${why})` : ''}`);
+    }
+    for (const d of verdict.regressions) lines.push(`- New: ${d.file} ${d.field || '-'}: ${d.example}`);
+  }
+  const causes = [
+    current.length ? `missing ${missing}` : 'nothing',
+    ...(accepted ? [] : [...verdict.lost, ...verdict.regressions.map((d) => `${d.file}|${d.field}|${defectOf(d.example)}`)].sort()),
+  ];
+  const hash = createHash('sha256').update(causes.join('\n')).digest('hex').slice(0, 16);
+  return `${lines.slice(0, 60).join('\n')}\n${lines.length > 60 ? `- and ${lines.length - 60} more\n` : ''}\n<!-- fit-sweep-set: ${hash} -->\n`;
 }
 
 const list = (s) => [...s].join(', ') || '-';
@@ -160,6 +185,9 @@ function main(argv) {
   process.stdout.write(text);
   const summaryPath = one('--summary');
   if (summaryPath) appendFileSync(summaryPath, text);
+  const issuePath = one('--issue');
+  const issue = issueBody({ current, verdict, missing, accepted });
+  if (issuePath && issue) writeFileSync(issuePath, issue);
   const out = one('--out');
   if (out) writeFileSync(out, `${JSON.stringify(slim(current), null, 2)}\n`);
   return fails({ current, verdict, missing, accepted }) ? 1 : 0;

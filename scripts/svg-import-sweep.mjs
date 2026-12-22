@@ -472,7 +472,9 @@ async function readLadder(frame) {
     const nodes = w.svgFitNodes();
     const fields = [];
     for (const el of nodes) {
-      const panel = w.svgFitPanel(el);
+      // The box the runtime measured the line in, at rest. Asked again of a block painted wider than
+      // it, svgFitPanel answers the next box out, and a line that never moved reads as drifted.
+      const panel = w.svgFitPanelOf[el.id];
       const local = panel ? w.svgLocalBox(panel, el) : null;
       const bb = el.getBBox();
       const align = (w.svgFitAlign ?? {})[el.id] ?? null;

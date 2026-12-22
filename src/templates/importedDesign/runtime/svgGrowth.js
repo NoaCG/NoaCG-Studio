@@ -901,6 +901,13 @@ function svgLineRun(line) {
   return { left: left, right: left + w, top: r.top, bottom: r.bottom };
 }
 
+/** Does this line read down or up the screen (a strip label)? Its length then runs along the panel's
+ *  height, so widening the panel gives it none. */
+function svgRunsUpright(el) {
+  var m = el.getScreenCTM ? el.getScreenCTM() : null;
+  return !!m && Math.abs(m.b) > Math.abs(m.a);
+}
+
 function growOneRule(rule, index) {
   var panel = svgLayoutEl(rule.el);
   if (!panel) return;
@@ -933,6 +940,8 @@ function growOneRule(rule, index) {
     // line penned on its left alone (room.widens): the panel grows rightwards for a penned line
     // (svgGrowDir), its anchor travels with that edge, and the neighbour stays.
     if (svgFitRoom[el.id].penned && !svgFitRoom[el.id].widens) continue;
+    // Nor does a wider panel give a line that runs down or up the screen any length.
+    if (svgRunsUpright(el)) continue;
     // EVERY TRACE OF THE LAST PASS COMES OFF FIRST, or the measurement compounds - the same rule
     // measureSvgBudgets keeps. A line left squeezed from a floored value answers
     // getComputedTextLength with the TEXTLENGTH it was given, so a short value arriving after a
@@ -970,10 +979,11 @@ function growOneRule(rule, index) {
 
   svgApplyGrowth(rule, panel, rest, grant);
   for (var k = 0; k < svgPanelTexts.length; k++) {
-    // Same two skips as the measuring loop above, for the same reasons: a line nobody could
-    // measure is not given a share of the grant, and a penned one never asked for any.
+    // The skips of the measuring loop above, for the same reasons: a line nobody could measure
+    // is not given a share of the grant, and a penned or an upright one never asked for any.
     if (svgFitRoom[svgPanelTexts[k].id] == null) continue;
     if (svgFitRoom[svgPanelTexts[k].id].penned && !svgFitRoom[svgPanelTexts[k].id].widens) continue;
+    if (svgRunsUpright(svgPanelTexts[k])) continue;
     var scale = svgUserScale(svgPanelTexts[k]);
     svgFitExtra[svgPanelTexts[k].id] = grant / scale;
     // AND HOW FAR THIS LINE'S OWN ANCHOR TRAVELLED, which is not the same distance for every
