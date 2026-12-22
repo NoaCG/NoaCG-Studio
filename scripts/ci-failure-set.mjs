@@ -32,6 +32,8 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { withRetries } from './gh-retry.mjs';
+
 /** Conclusions that mean a job reported a fault about the code, rather than no verdict. */
 const FAILED = new Set(['failure', 'timed_out']);
 
@@ -163,8 +165,8 @@ export function isSuperseded(jobs, annotationsFor = () => []) {
   return !own.some((job) => job?.conclusion === 'cancelled' && says(job, 'exceeded the maximum execution time'));
 }
 
-/** `isSuperseded` for one run, read from GitHub. Anything unreadable answers no, so the alarm speaks. */
-export function runSuperseded(runId, { repo = process.env.GH_REPO, gh = (args) => ghJsonLines(args, { strict: true }) } = {}) {
+/** `isSuperseded` for one run, read from GitHub, a brief server error retried. Anything unreadable answers no, so the alarm speaks. */
+export function runSuperseded(runId, { repo = process.env.GH_REPO, gh = withRetries((args) => ghJsonLines(args, { strict: true })) } = {}) {
   if (!runId || !repo) return false;
   try {
     const jobs = gh([`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);

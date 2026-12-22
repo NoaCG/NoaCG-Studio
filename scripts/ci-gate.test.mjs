@@ -99,7 +99,7 @@ test('a failed deployment is held only when Vercel blames the checks and a newer
   const outcome = (description, superseded) => {
     const output = join(dir, 'output');
     writeFileSync(output, '');
-    const res = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, DESCRIPTION: description, SUPERSEDED: superseded, DEPLOY_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output } });
+    const res = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', windowsHide: true, env: { PATH: `${dir}:${process.env.PATH}`, DESCRIPTION: description, SUPERSEDED: superseded, DEPLOY_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output } });
     return [res.status, readFileSync(output, 'utf8').trim()];
   };
   const checks = 'Checks for Deployment have failed';
