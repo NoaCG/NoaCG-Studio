@@ -56,8 +56,9 @@
 // the production just published was copied, and the version before publishing came back over it, for
 // every open page. So a tab notes each version it is about to push (`noteSent`) before it goes, and
 // a pass reads the notes after it lists the cloud: a listed version found there came from this
-// library, which has held it, so the newer of the two is simply the later edit. A tab whose view of
-// the library is behind that version leaves the record alone, and pushes nothing older over it.
+// library, so the pass reads its own side of that record again, and an edit newer than that version
+// is simply the next edit. Anything the dates cannot tell, two clocks that disagree included, is
+// left to the rules above, which lose nothing.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -260,9 +261,11 @@ export function reconcile(
           : r.updatedAt > since) || owedPull;
     // An owed "(conflicted copy)" forces the conflict branch again until the copy materializes.
     const owedCopy = pending?.conflict?.has(key) === true;
-    // Another tab of this browser pushed the version the cloud holds since the meta was read (header).
-    if (remoteChanged && !owedPull && !owedCopy && !MERGED_ON_PULL.includes(l.kind) && pending?.sent?.get(key)?.includes(r.updatedAt)) {
-      if (l.updatedAt > r.updatedAt) plan.toRemote.push(l);
+    // Another tab of this browser pushed the version the cloud holds since the meta was read, and this
+    // is a later edit of it (header). The version the meta names is no edit, however it is dated.
+    const sentHere = remoteChanged && !owedPull && !owedCopy && pending?.sent?.get(key)?.includes(r.updatedAt) === true;
+    if (sentHere && localChanged && l.updatedAt > r.updatedAt && l.updatedAt !== cloudLeft && !MERGED_ON_PULL.includes(l.kind)) {
+      plan.toRemote.push(l);
       continue;
     }
     // Nothing happened here since the pull that failed, so the cloud's version is simply still
@@ -353,6 +356,15 @@ export async function runSync(
   // the bookmark stays put (correct — nothing was applied).
   const localRecs = (await Promise.all(SYNC_KINDS.map((k) => local.list(k)))).flat();
   const remoteRecs = (await Promise.all(SYNC_KINDS.map((k) => remote.list(k)))).flat();
+  // Read after the listing: a version it shows was noted before it was pushed.
+  const sent = sentVersions();
+  // The library was listed first, so a version another tab pushed since may be newer than that (header).
+  const listedInCloud = new Map(remoteRecs.map((r) => [recordKey(r), r.updatedAt]));
+  for (const [i, l] of localRecs.entries()) {
+    const there = listedInCloud.get(recordKey(l));
+    if (there === undefined || there === l.updatedAt || !sent.get(recordKey(l))?.includes(there)) continue;
+    localRecs[i] = (await local.get(l.kind, l.id)) ?? l;
+  }
 
   const plan = reconcile(localRecs, remoteRecs, meta.lastSyncedAt, {
     push: new Set(meta.pendingPush),
@@ -360,8 +372,7 @@ export async function runSync(
     pull: new Set(meta.pendingPull),
     local: new Map(Object.entries(meta.pendingLocal)),
     cloud: new Map(Object.entries(meta.cloud)),
-    // Read after the listing: a version it shows was noted before it was pushed.
-    sent: sentVersions(),
+    sent,
   }, tombstoneCutoff());
   onPlan?.(plan);
   // Before anything is applied: a summary is never written, and a fetch that fails must fail
@@ -610,11 +621,12 @@ export async function runSync(
           l = settled;
         }
       }
-      // Another tab pushed a later version meanwhile (header): this one would replace it.
-      const later = sentVersions().get(recordKey(l))?.filter((version) => version > l.updatedAt) ?? [];
-      if (later.length > 0) {
-        pendingLocal[recordKey(l)] = [leftInCloud.get(recordKey(l)) ?? '', ...later];
-        continue;
+      // Another tab may have pushed a later edit meanwhile (header), and this one would replace it. An
+      // edit the library no longer holds waits: the pass's end carries the one it does.
+      if (sentVersions().get(recordKey(l))?.some((version) => version !== l.updatedAt)) {
+        const current = await local.get(l.kind, l.id);
+        sameWorkspace();
+        if (current && current.updatedAt !== l.updatedAt) continue;
       }
       await send(l, leftInCloud.get(recordKey(l)));
       leftInCloud.set(recordKey(l), l.updatedAt);
@@ -649,12 +661,12 @@ export async function runSync(
   const bookmark = new Date().toISOString();
   const after = (await Promise.all(SYNC_KINDS.map((k) => local.list(k)))).flat();
   // Another tab may have pushed that edit already, so the cloud may hold either version.
-  const sent = sentVersions();
+  const sentByNow = sentVersions();
   for (const r of after) {
     const key = recordKey(r);
     const left = leftHere.get(key);
     if (left === undefined || left === r.updatedAt) continue;
-    pendingLocal[key] ??= [leftInCloud.get(key) ?? '', ...(sent.get(key)?.includes(r.updatedAt) ? [r.updatedAt] : [])];
+    pendingLocal[key] ??= [leftInCloud.get(key) ?? '', ...(sentByNow.get(key)?.includes(r.updatedAt) ? [r.updatedAt] : [])];
   }
   sameWorkspace();
   // The merge bases this pass found are kept, and the meta names the version of each body kept.
