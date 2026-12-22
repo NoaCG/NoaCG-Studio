@@ -9,6 +9,14 @@ description: >
   job must also run `node scripts/configured-stack.mjs down` with `if: always()`, which takes the
   stack down after a failure or a cancellation and proves nothing of it is left (cf04).
 
+inputs:
+  lane:
+    description: >
+      Which of the runner's stacks this is, when scripts/configured-lanes.mjs runs the tests: its URL
+      and keys are kept for that lane, because the next stack exports its own over them.
+    required: false
+    default: ''
+
 runs:
   using: composite
   steps:
@@ -248,3 +256,10 @@ runs:
           fi
           echo "$(basename "$f"): self-check passed with accounts."
         done
+
+    - name: Keep this stack for its lane
+      if: ${{ inputs.lane != '' }}
+      shell: bash
+      env:
+        LANE: ${{ inputs.lane }}
+      run: node scripts/configured-lanes.mjs save "$LANE"
