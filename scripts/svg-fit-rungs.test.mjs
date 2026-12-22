@@ -115,10 +115,7 @@ const JEV = root('e2e/fixtures/jev-svg/');
 const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
   .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
 /** The jev designs on which a rung asked of them breaks today, by rung. */
-const JEV_RUNG_FINDINGS = {
-  // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
-  overlap: ['jev/credits-3'],
-};
+const JEV_RUNG_FINDINGS = {};
 /** The rungs asked of the jev designs. */
 const JEV_RULES = ['overlap'];
 
