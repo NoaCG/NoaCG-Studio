@@ -212,3 +212,22 @@ test('a key stored by record is read and written as its records', () => {
     assert.deepEqual(heldReader('by-record')(list), [{ id: 'a', n: 1 }, { id: 'b', n: 2 }]);
   } finally { storeByRecord('by-record', false); }
 });
+
+test('an edit stored after another tab\'s save is dated after it, so the sync sends it', () => {
+  const now = Date.now();
+  for (const saved of [new Date(now + 60_000).toISOString(), new Date(now - 60_000).toISOString()]) {
+    kept.clear();
+    const show = shows.createShowNamed('Two tabs');
+    shows.addGraphicToShow(show.id, { name: 'Strap', type: 'lower-third', html: '<p id="f0"></p>', css: '', js: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }], resolution: { width: 1920, height: 1080 }, fps: 50 });
+    const own = () => shows.loadShows().find((s) => s.id === show.id);
+    if (!own().cues?.length) shows.addShowCue(show.id, own().graphics[0].id, { label: 'Cue' });
+    const stored = own();
+    // What the other tab saved: later than this tab's edit, as its write landed first.
+    kept.set('spx-gfx-shows', json([{ ...stored, updatedAt: saved }]));
+    const cue = own().cues[0];
+    const { error } = shows.updateShowCueChecked(show.id, cue.id, { label: 'Edited', note: null, values: cue.values }, rundownHistory.cueTextKey(own(), cue.id));
+    assert.equal(error, null);
+    assert.equal(own().cues[0].label, 'Edited');
+    assert.ok(own().updatedAt > saved, `${own().updatedAt} is not after ${saved}`);
+  }
+});
