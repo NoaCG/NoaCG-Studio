@@ -14,11 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: old-busy, busy: 1, spec: held-old, slow: '', times: 8 }
-          - { name: new-busy-a, busy: 1, spec: held-new, slow: '', times: 10 }
-          - { name: new-busy-b, busy: 2, spec: held-new, slow: '', times: 10 }
-          - { name: old-slow, busy: 0, spec: held-old, slow: '3000', times: 2 }
-          - { name: new-slow, busy: 0, spec: held-new, slow: '3000', times: 4 }
+          - { name: old-a, busy: 1, join: 4, times: 5 }
+          - { name: old-b, busy: 2, join: 4, times: 5 }
+          - { name: new-a, busy: 1, join: 2, times: 8 }
+          - { name: new-b, busy: 2, join: 2, times: 8 }
     env:
       E2E_EMAIL: e2e-s1@noacg.local
       E2E_PASSWORD: noacg-e2e-local-pw
@@ -26,8 +25,8 @@ jobs:
       E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
       SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
-      BUSY1: agent-access teams publish-guard live-ready
-      BUSY2: external-data-connector connector-send anonymous community-pack-review panel-production-page signed-in-ux teams agent-access
+      BUSY1: agent-access publish-guard live-ready
+      BUSY2: external-data-connector connector-send anonymous community-pack-review panel-production-page signed-in-ux agent-access
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -40,7 +39,7 @@ jobs:
         if: matrix.busy != 0
         with: { lane: '2' }
       - name: Suite
-        env: { TMPDIR: '${{ runner.temp }}', BUSY: '${{ matrix.busy }}', SLOW_PRESS: '${{ matrix.slow }}' }
+        env: { TMPDIR: '${{ runner.temp }}', BUSY: '${{ matrix.busy }}', JOIN: '${{ matrix.join }}' }
         run: |
           mkdir -p out
           lane() { node --input-type=module -e '
@@ -57,9 +56,10 @@ jobs:
             sleep 25
           fi
           lane 1 --reporter=list --retries=0 --repeat-each=${{ matrix.times }} --global-timeout=1500000 \
-            -g "still loading plays once" ${{ matrix.spec }} > out/tight.log 2>&1 || true
+            -g "five people on one production" teams > out/tight.log 2>&1 || true
           [ -z "${B:-}" ] || kill "$B" || true
-          tail -40 out/tight.log
+          grep -a WIZARD out/tight.log || true
+          tail -60 out/tight.log
       - name: Down
         if: always()
         run: node scripts/configured-stack.mjs down

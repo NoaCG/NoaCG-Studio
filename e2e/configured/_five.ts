@@ -168,7 +168,7 @@ async function build(owner: Page, editors: number): Promise<Omit<Scene, 'people'
 }
 
 /** How many members sign in and open the production at the same moment. */
-const JOIN_TOGETHER = 2;
+const JOIN_TOGETHER = Number(process.env.JOIN || 2);
 
 /** Sign a member in, join the team by its code, and open the production. */
 async function join(page: Page, email: string, code: string, showId: string, name: string): Promise<void> {

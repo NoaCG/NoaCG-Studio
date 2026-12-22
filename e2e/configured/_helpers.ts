@@ -101,7 +101,8 @@ export function ownBackendUrl(): string {
  */
 export async function dismissWizard(page: Page): Promise<void> {
   const modal = page.locator('.wz-modal');
-  await expect(modal).toBeVisible();
+  const t0 = Date.now();
+  await expect(modal).toBeVisible().finally(() => { if (Date.now() - t0 > 2500) console.log('WIZARD', Date.now() - t0); });
   await page.locator('.wz-modal .gallery-close').click();
   await expect(modal).toBeHidden();
 }
