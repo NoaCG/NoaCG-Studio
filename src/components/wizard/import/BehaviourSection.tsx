@@ -39,6 +39,7 @@ import { quizHasNoLock } from '../../../templates/behaviours/quiz';
 import { extraPrefixOf } from '../../../templates/behaviours/naming';
 import { formatClockTarget, localTimeZone, parseClockTarget, proposeClockTarget, resolveClockTarget, type ClockTargetResolution } from '../../../control/clockTarget';
 import { svgSourceRevision } from '../../../ai/svgInterpretation/contract';
+import { typeChoice } from './typeReading';
 import {
   clearFill,
   fillGap,
@@ -51,7 +52,7 @@ import {
   type FillLayer,
   type FillPick,
 } from './fieldAutoMap';
-import { drawnOutsideArtboard, measureLayers } from './stageMeasure';
+import { creditsListLayer, drawnOutsideArtboard, measureLayers, readStageType } from './stageMeasure';
 import { ClockFoldPick, targetFormat } from './ClockFold';
 import { CREDITS_CARD_SECONDS } from '../../../templates/behaviours/credits';
 import { CREDITS_RENDERED, creditsPreview, type CreditsListItem, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
@@ -76,6 +77,8 @@ const LEGACY_RECIPES = new Set(['quiz', 'score', 'countdown', 'vote']);
 const MORE_TYPES = BEHAVIOUR_RECIPES.filter((r) => !r.instanced && !LEGACY_RECIPES.has(r.id));
 /** The draft kinds with their own dropdown line, by the recipe whose description explains them. */
 const KIND_RECIPE: Record<string, string> = { quiz: 'quiz', poll: 'vote', score: 'score', timer: 'countdown' };
+/** The common types' names, in the dropdown and in the drawing's own offers. */
+const TYPE_NAMES: Record<string, string> = { quiz: 'Quiz', poll: 'Live vote', score: 'Scoreboard' };
 const LOWER_THIRD_LINE = 'Lower third: it comes on and off with the text you type.';
 
 /** How many answer rows a quiz board may carry, and the least it can carry. Written once
@@ -314,14 +317,6 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
       </div>
     </>
   );
-}
-
-/** Whether picking `creditsId` as Credits gives the editable list in the drawn styling, read as
- *  the preview reads it (either column answer counts). */
-function readsAsStyledList(root: Element, ids: readonly string[], creditsId: string): boolean {
-  const read = creditsPreview(root, ids, creditsId);
-  const lists = (p: CreditsPreview) => p.styled && CREDITS_RENDERED[p.layout].includes('roll');
-  return lists(read) || (read.ambiguous && lists(creditsPreview(root, ids, creditsId, { swap: true })));
 }
 
 /** What the operator gets for credits, for the author's Show as and Plays as answers (#2001). */
@@ -738,6 +733,95 @@ export default function BehaviourSection({
     setFill({ before: behaviour, picks });
     if (picks.length > 0) onDraft({ svgBehaviour: withFill(behaviour, picks, fillText) });
   };
+  const chooseType = (want: string) => {
+    /** Any answer about the type ends the drawing's own offers. */
+    const answer = (patch: DraftPatch) => onDraft({ svgTypeRead: { offers: [] }, ...patch });
+    // LEAVING THE COUNTDOWN PUTS BACK THE CLOCK ROW IT ARMED, and nothing else
+    // (draft.ts `disarmTimerClock`). Nothing downstream reads the BEHAVIOUR to decide
+    // whether a layer ticks - it reads the ROW - so an arming left behind would ship a
+    // graphic counting down on air under an author who had changed their mind.
+    const svgFields = want === 'timer' ? draft.svgFields : disarmTimerClock(draft.svgFields);
+    if (want === 'none') return answer({ svgBehaviour: null, svgFields });
+    // WHAT THE DRAWING READS AS THIS TYPE (typeReading.ts) comes with its boxes filled, whatever
+    // the drop made of it; the seeds below are for a drawing that does not read that way.
+    const held = behaviour && typeChoice(behaviour) === want ? behaviour : null;
+    const stage = stageRef.current;
+    const read =
+      !held && stage && draft.designSvg
+        ? readStageType(stage, draft.designSvg, onFields.map((f) => f.candidateId)).find((r) => typeChoice(r.behaviour) === want)
+        : undefined;
+    // Credits pick their own list below, by the reading their preview makes.
+    if (read && want !== 'credits') return answer({ svgBehaviour: read.behaviour, svgFields });
+    if (want === 'quiz') {
+      // ONE QUESTION, AND THE REST ARE ANSWERS (owner walk, 2026-09-03: "it defaults
+      // to two answers when you can clearly identify five text boxes, where one is
+      // the question. It should just default to four answers"). The count is read
+      // off the ticked text rows instead of being fixed at two, so a five-row board
+      // opens with four answers already bound. Asking a reader to add the rows their
+      // own artwork draws is asking a question the file answered.
+      // Bounded by the count picker's own range, so the seed is always a value that
+      // select can show, and never below the two the behaviour needs.
+      const seeded = Math.min(
+        Math.max(onFields.length - 1, MIN_QUIZ_ANSWERS),
+        MAX_QUIZ_ANSWERS,
+      );
+      return answer({
+        svgBehaviour: quiz ?? {
+          kind: 'quiz',
+          question: onFields[0]?.candidateId ?? '',
+          answers: Array.from({ length: seeded }, (_, i) => onFields[i + 1]?.candidateId ?? ''),
+          rows: Array.from({ length: seeded }, () => ({ selected: '', correct: '', wrong: '' })),
+          locked: '',
+        },
+        svgFields,
+      });
+    }
+    if (want === 'timer') {
+      // NOTHING IS GUESSED ABOUT THE DRAWINGS - the pickers are the road, and the
+      // proposal is the only shortcut. What the seed DOES do is bind the clock, using
+      // the same rule the drop applies to a PROPOSED timer (`armTimerClock`): a reader
+      // who picks "Countdown" and is then told to go back up the page and change a
+      // row's kind has been given homework by the step that asked the question.
+      const seeded = timer ?? emptyTimerDraft();
+      return answer({ svgBehaviour: seeded, svgFields: armTimerClock(svgFields, seeded) });
+    }
+    if (want === 'score') {
+      // Two empty team rows, for the poll's reason: the pickers are the road, and
+      // guessing which of somebody's fifteen layers is team one would put a team's
+      // points on the wrong figure without saying so.
+      return answer({ svgBehaviour: score ?? { kind: 'score', rows: [emptyScoreRow(), emptyScoreRow()], final: '' }, svgFields });
+    }
+    const wanted = recipeById(want);
+    if (wanted && !wanted.instanced) {
+      // Any other recipe is held generically. A recipe with rows opens on its minimum,
+      // every picker empty, for the poll's reason: guessing which of somebody's
+      // fifteen layers is row one would bind the wrong drawing without saying so.
+      // Choosing Credits is enough (row 36, AC-5): one text object is the list
+      // whatever Illustrator named it, and among several the first ticked layer that
+      // reads as the styled list is picked, shown at once in the preview below. A
+      // drawing nothing reads that way from still asks for the pick.
+      const root = stageRef.current?.querySelector('svg');
+      const ids = textLayers.map((c) => c.id);
+      const credits = want !== 'credits'
+        ? undefined
+        : creditsListLayer(root, ids, onFields.map((f) => f.candidateId));
+      const seeded: SvgRecipeDraft = {
+        kind: 'recipe',
+        recipe: want,
+        layers: {},
+        ...(credits ? { fields: { credits } } : {}),
+        ...(wanted.rows ? { rows: Array.from({ length: wanted.rows.min }, emptyRecipeRow) } : {}),
+        options: {},
+      };
+      return answer({ svgBehaviour: generic?.recipe === want ? generic : seeded, svgFields });
+    }
+    // A fresh vote starts with two empty option rows and nothing else picked. Empty
+    // rather than seeded from the first layers in the file: a poll's layers are
+    // display targets, and guessing which of somebody's fifteen layers is option one
+    // would put the count on the wrong drawing without saying so.
+    answer({ svgBehaviour: poll ?? { kind: 'poll', question: '', rows: [emptyPollRow(), emptyPollRow()], total: '', badge: '' }, svgFields });
+  };
+
   // UNDO EMPTIES THE BOXES THE FILL FILLED and nothing else: a box the reader changed since, a
   // row they added, an option they ticked all stay - the press is taken back, not the minutes
   // after it.
@@ -828,93 +912,15 @@ export default function BehaviourSection({
           <label className="save-field">
             <select
               aria-label="Graphic type"
-              value={behaviour ? (behaviour.kind === 'recipe' ? behaviour.recipe : behaviour.kind) : 'none'}
-              onChange={(e) => {
-                const want = e.target.value;
-                // LEAVING THE COUNTDOWN PUTS BACK THE CLOCK ROW IT ARMED, and nothing else
-                // (draft.ts `disarmTimerClock`). Nothing downstream reads the BEHAVIOUR to decide
-                // whether a layer ticks - it reads the ROW - so an arming left behind would ship a
-                // graphic counting down on air under an author who had changed their mind.
-                const svgFields = want === 'timer' ? draft.svgFields : disarmTimerClock(draft.svgFields);
-                if (want === 'none') return onDraft({ svgBehaviour: null, svgFields });
-                if (want === 'quiz') {
-                  // ONE QUESTION, AND THE REST ARE ANSWERS (owner walk, 2026-09-03: "it defaults
-                  // to two answers when you can clearly identify five text boxes, where one is
-                  // the question. It should just default to four answers"). The count is read
-                  // off the ticked text rows instead of being fixed at two, so a five-row board
-                  // opens with four answers already bound. Asking a reader to add the rows their
-                  // own artwork draws is asking a question the file answered.
-                  // Bounded by the count picker's own range, so the seed is always a value that
-                  // select can show, and never below the two the behaviour needs.
-                  const seeded = Math.min(
-                    Math.max(onFields.length - 1, MIN_QUIZ_ANSWERS),
-                    MAX_QUIZ_ANSWERS,
-                  );
-                  return onDraft({
-                    svgBehaviour: quiz ?? {
-                      kind: 'quiz',
-                      question: onFields[0]?.candidateId ?? '',
-                      answers: Array.from({ length: seeded }, (_, i) => onFields[i + 1]?.candidateId ?? ''),
-                      rows: Array.from({ length: seeded }, () => ({ selected: '', correct: '', wrong: '' })),
-                      locked: '',
-                    },
-                    svgFields,
-                  });
-                }
-                if (want === 'timer') {
-                  // NOTHING IS GUESSED ABOUT THE DRAWINGS - the pickers are the road, and the
-                  // proposal is the only shortcut. What the seed DOES do is bind the clock, using
-                  // the same rule the drop applies to a PROPOSED timer (`armTimerClock`): a reader
-                  // who picks "Countdown" and is then told to go back up the page and change a
-                  // row's kind has been given homework by the step that asked the question.
-                  const seeded = timer ?? emptyTimerDraft();
-                  return onDraft({ svgBehaviour: seeded, svgFields: armTimerClock(svgFields, seeded) });
-                }
-                if (want === 'score') {
-                  // Two empty team rows, for the poll's reason: the pickers are the road, and
-                  // guessing which of somebody's fifteen layers is team one would put a team's
-                  // points on the wrong figure without saying so.
-                  return onDraft({ svgBehaviour: score ?? { kind: 'score', rows: [emptyScoreRow(), emptyScoreRow()], final: '' }, svgFields });
-                }
-                const wanted = recipeById(want);
-                if (wanted && !wanted.instanced) {
-                  // Any other recipe is held generically. A recipe with rows opens on its minimum,
-                  // every picker empty, for the poll's reason: guessing which of somebody's
-                  // fifteen layers is row one would bind the wrong drawing without saying so.
-                  // Choosing Credits is enough (row 36, AC-5): one text object is the list
-                  // whatever Illustrator named it, and among several the first ticked layer that
-                  // reads as the styled list is picked, shown at once in the preview below. A
-                  // drawing nothing reads that way from still asks for the pick.
-                  const root = stageRef.current?.querySelector('svg');
-                  const ids = textLayers.map((c) => c.id);
-                  const credits = want !== 'credits'
-                    ? undefined
-                    : onFields.length === 1
-                      ? onFields[0].candidateId
-                      : root ? onFields.find((f) => readsAsStyledList(root, ids, f.candidateId))?.candidateId : undefined;
-                  const seeded: SvgRecipeDraft = {
-                    kind: 'recipe',
-                    recipe: want,
-                    layers: {},
-                    ...(credits ? { fields: { credits } } : {}),
-                    ...(wanted.rows ? { rows: Array.from({ length: wanted.rows.min }, emptyRecipeRow) } : {}),
-                    options: {},
-                  };
-                  return onDraft({ svgBehaviour: generic?.recipe === want ? generic : seeded, svgFields });
-                }
-                // A fresh vote starts with two empty option rows and nothing else picked. Empty
-                // rather than seeded from the first layers in the file: a poll's layers are
-                // display targets, and guessing which of somebody's fifteen layers is option one
-                // would put the count on the wrong drawing without saying so.
-                onDraft({ svgBehaviour: poll ?? { kind: 'poll', question: '', rows: [emptyPollRow(), emptyPollRow()], total: '', badge: '' }, svgFields });
-              }}
+              value={behaviour ? typeChoice(behaviour) : 'none'}
+              onChange={(e) => chooseType(e.target.value)}
               data-testid="map-svg-behaviour-kind"
             >
               <optgroup label="Common">
                 <option value="none">Lower third</option>
-                <option value="quiz">Quiz</option>
-                <option value="poll">Live vote</option>
-                <option value="score">Scoreboard</option>
+                {Object.entries(TYPE_NAMES).map(([kind, name]) => (
+                  <option key={kind} value={kind}>{name}</option>
+                ))}
                 {(timer || countdownDrawn) && <option value="timer">Countdown</option>}
               </optgroup>
               {/* Every other recipe, from the registry: a recipe added tomorrow is offered here
@@ -928,6 +934,18 @@ export default function BehaviourSection({
               </optgroup>
             </select>
           </label>
+          {/* THE DRAWING READS AS ONE OF THESE, but not surely enough to say so for the author
+              (typeReading.ts): the likely types, one press each, instead of the whole list. */}
+          {!!draft.svgTypeRead?.offers.length && (
+            <div className="map-svg-fill" data-testid="map-svg-type-offers">
+              <span className="hint">Looks like</span>
+              {draft.svgTypeRead.offers.map((o) => (
+                <button key={o.recipe} type="button" onClick={() => chooseType(typeChoice(o.behaviour))} data-testid={`map-svg-type-offer-${o.recipe}`}>
+                  {TYPE_NAMES[typeChoice(o.behaviour)] ?? recipeById(o.recipe)?.name}
+                </button>
+              ))}
+            </div>
+          )}
           {clockRows.length > 0 && (
             <div className="map-svg-row">
               <label className="save-field grow">

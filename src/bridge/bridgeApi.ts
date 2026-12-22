@@ -245,6 +245,8 @@ export type ScaffoldRequest =
       fileName?: string;
       /** Fill the empty behaviour boxes as the mapping step's "Fill them in" does (#768). */
       fill?: boolean;
+      /** The type the artwork is (a recipe id, or `none`), where the caller knows it. */
+      as?: string;
       name?: string;
       style?: ScaffoldStyle;
     };
@@ -278,29 +280,36 @@ function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
 export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
   if ('svg' in req) {
     // The studio SVG drop's own default (components/wizard/import/svgDefault.ts), not a copy of it.
-    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultImport, graphicNameFromFile }, { IMPORTED_SVG }] = await Promise.all([
+    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultImport, graphicNameFromFile, isSvgType }, { IMPORTED_SVG }, { BEHAVIOUR_RECIPES }] = await Promise.all([
       import('../assets/svgImport'),
       import('../assets/svgPictureShrink'),
       import('../components/wizard/import/svgDefault'),
       import('../templates/importedDesign/svg'),
+      import('../templates/behaviours/registry'),
     ]);
+    if (req.as && !isSvgType(req.as)) {
+      throw new Error(`"${req.as}" is not a type an SVG can be. Use one of: none, ${BEHAVIOUR_RECIPES.map((r) => r.id).filter(isSvgType).join(', ')}.`);
+    }
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
     const pictures = await shrinkSvgPictures(imported.markup);
     const { design: designSvg, mapping } = await svgDefaultImport(
       { ...imported, markup: pictures.markup },
       options.resolution ?? { width: 1920, height: 1080 },
-      { fill: req.fill },
+      { fill: req.fill, as: req.as },
     );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
     const empty = mapping.boxes.filter((b) => !b.layer);
     const notes = [
-      'Imported as the studio imports a dropped SVG by default: the layer names decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
+      'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
-        ? `Your layer names made this a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.`
+        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' If it is something else, scaffold again with --as.' : ''}`
         : mapping.proposed
-          ? `Your layer names point at a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
+          ? `${mapping.from === 'told' ? 'You said this is' : 'Your layer names point at'} a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
           : 'Plain artwork: its text layers are operator fields.',
+      ...(mapping.looksLike
+        ? [`It may be ${mapping.looksLike.map((id) => `"${id}"`).join(' or ')}. If so, scaffold again into a new folder with --as ${mapping.looksLike[0]}.`]
+        : []),
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']

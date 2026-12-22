@@ -25,8 +25,9 @@
 import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
-import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
+import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
 import { drawnStep, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
@@ -34,6 +35,7 @@ import type { SvgFontDraft, SvgOutlineDraft } from './draft';
 import { svgFontCss } from '../../../templates/importedDesign/svgFonts';
 import type { DesignSvg } from '../../../model/wizard';
 import type { FillLayer } from './fieldAutoMap';
+import { readGraphicType, type TypeReading } from './typeReading';
 
 /**
  * THE FACES THE STAGE LAYS ITS TEXT OUT IN: the template's own `@font-face` rules (`svgFontCss`),
@@ -168,6 +170,38 @@ export function measureBoxes(stage: HTMLElement, ids: string[]): Map<string, Fil
  *  answer row is its correct look, a red one its wrong look. */
 export function measureLayers(stage: HTMLElement, ids: string[]): Map<string, Pick<FillLayer, 'box' | 'color'>> {
   return measureStage(stage, ids, true);
+}
+
+/**
+ * WHAT KIND OF GRAPHIC THE DRAWING READS AS (typeReading.ts), over what a viewer sees: the ticked
+ * text and the shapes, never a layer exported hidden, which is a moment or a draft.
+ */
+export function readStageType(stage: HTMLElement, svg: SvgImportResult, onTextIds: string[]): TypeReading[] {
+  const root = stage.querySelector('svg');
+  if (!root) return [];
+  const frame = root.getBoundingClientRect();
+  if (!(frame.width > 0) || !(frame.height > 0)) return [];
+  const seen = (id: string) => {
+    const el = markerEl(stage, id);
+    if (!el) return null;
+    for (let n: Element | null = el; n && n !== root; n = n.parentElement) if (isHiddenNode(n, root)) return null;
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
+    const box = { left: r.left - frame.left, right: r.right - frame.left, top: r.top - frame.top, bottom: r.bottom - frame.top };
+    return { el, box };
+  };
+  const texts = onTextIds.flatMap((id) => {
+    const at = seen(id);
+    const text = (at?.el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!at || !text) return [];
+    const m = at.el instanceof SVGGraphicsElement ? at.el.getScreenCTM() : null;
+    return [{ id, text, box: at.box, size: parseFloat(getComputedStyle(at.el).fontSize) * (m ? Math.hypot(m.c, m.d) : 1) }];
+  });
+  const shapes = svg.shapes.flatMap((s) => {
+    const at = seen(s.id);
+    return at ? [{ id: s.id, box: at.box }] : [];
+  });
+  return readGraphicType(texts, shapes, { width: frame.width, height: frame.height });
 }
 
 /**
@@ -1389,4 +1423,19 @@ export function measureOutline(
     color,
     looksLikeText,
   };
+}
+
+/** Whether a credits reading is the editable list in the drawn styling. */
+export const readsAsStyledList = (p: CreditsPreview): p is Extract<CreditsPreview, { styled: true }> =>
+  p.styled && CREDITS_RENDERED[p.layout].includes('roll');
+
+/** The layer Credits start from: the only ticked text whatever it is called, or the first that
+ *  reads as the styled list, as the preview reads it (either column answer counts). */
+export function creditsListLayer(root: Element | null | undefined, ids: readonly string[], onIds: string[]): string | undefined {
+  if (onIds.length === 1) return onIds[0];
+  if (!root) return undefined;
+  return onIds.find((id) => {
+    const read = creditsPreview(root, ids, id);
+    return readsAsStyledList(read) || (read.ambiguous && readsAsStyledList(creditsPreview(root, ids, id, { swap: true })));
+  });
 }

@@ -2073,6 +2073,9 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   // --fill asks the mapping step's Fill them in; it means nothing without artwork.
   assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--fill', '--out', 'x'])), { svg: markup, fileName: 'board.svg', fill: true });
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--fill'])), /--fill belongs to --svg/);
+  // --as says what the artwork is; it means nothing without artwork either.
+  assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--as', 'vote', '--out', 'x'])), { svg: markup, fileName: 'board.svg', as: 'vote' });
+  assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--as', 'vote'])), /--as belongs to --svg/);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--type', 'scoreboard'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--set', 'question=Hi'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', path.join(dir, 'missing.svg')])), /cannot read/);
