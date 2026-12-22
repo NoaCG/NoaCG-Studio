@@ -188,7 +188,9 @@ specs into `e2e/quarantine.json` through the merge queue (`scripts/e2e-quarantin
 quarantined spec leaves the blocking shards and is released after twenty consecutive passes. A
 failed Build or Factory job on `main` also gets one re-run. A failure that survives its second run,
 on a `main` whose last verdict was green, is reverted: `scripts/revert-landing.mjs` reverts
-everything since that verdict on a branch and queues it, and the rolling red-main issue
+everything since that verdict on a branch and queues it, except migration files the range added
+(production may have applied them; a range the older code may not run beside is not reverted), and
+the rolling red-main issue
 (`scripts/red-main-issue.mjs`) names the pull request. These mechanical pull requests land through
 the same queue (`scripts/queue-pr.mjs`). `docs/VERIFICATION.md`, "A red main answers itself
 first", holds the rules.
