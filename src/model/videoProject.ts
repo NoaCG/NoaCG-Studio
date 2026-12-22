@@ -6,6 +6,7 @@
 
 import type { VideoProject } from './videoTypes';
 import { durable } from './durableStore';
+import { keptWrite } from './keptWrite';
 import { readHeld, writeHeld } from './heldRecords.ts';
 
 /** The current working video project - autosaved so a reload restores it. One slot. */
@@ -88,7 +89,7 @@ export function loadCurrentVideoProject(): VideoProject | null {
  * The boolean means ACCEPTED, not landed. The durable store takes a write and confirms it a
  * moment later (durableStore.ts), so `false` here is only the degraded localStorage path
  * refusing outright; a refusal from IndexedDB arrives afterwards. The shell's "could not save"
- * warning therefore waits on `commitDurableWrites()` in store/videoProjectStore.ts - trusting
+ * warning therefore waits on `keptWrite` in store/videoProjectStore.ts - trusting
  * this return value alone made a project that failed to save look saved.
  *
  * It still says more than SPX's `saveProject`, which fails silently: video assets are base64
@@ -159,6 +160,12 @@ export function upsertSavedVideoProject(project: VideoProject): boolean {
   };
   const rest = readSaved().filter((r) => r.id !== project.id);
   return writeSaved([rec, ...rest]);
+}
+
+/** The explicit keep: the project into the saved list, and why storage refused it, or null once the
+ *  browser's database holds it. The caller reports it (model/keptWrite.ts). */
+export function keepVideoProject(project: VideoProject): Promise<string | null> {
+  return keptWrite(() => ({ error: upsertSavedVideoProject(project) ? null : 'refused' }), [SAVED_KEY]).kept;
 }
 
 /** Tombstone a saved project (kept in storage for cloud-sync deletes). The payload is

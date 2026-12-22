@@ -16,7 +16,7 @@ import { awaitVideoPreview, expectOfflineAi, reloadVideoShell } from './_video';
 import { finishIntoNewEditor, startNewProject } from './_create';
 import { pickDesign } from './_browse';
 import { settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage } from './_storage';
+import { armStorageFailure, fillStorage, refuseNextSave } from './_storage';
 import { evaluateInPage } from './_evaluate';
 
 /** The player host iframe's content (Playwright reaches into sandboxed frames). */
@@ -414,6 +414,32 @@ test('an oversized project says so instead of losing the work silently', async (
     { name: 'd.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(bulky(1_000)) },
   ]);
   await expect(page.getByTestId('video-autosave-failed')).toBeVisible({ timeout: 10_000 });
+});
+
+test('a refused save of a video says so at both save buttons and in the autosave mark, even while another save is still landing', async ({ page }) => {
+  await createCountdownProject(page);
+  await waitForGeneration(page);
+  await settleDurableWrites(page);
+
+  await refuseNextSave(page, 'spx-gfx-video-saved');
+  await page.getByTestId('video-save').click();
+  await expect(page.getByTestId('video-save')).toContainText('✗ Storage full');
+
+  await page.getByTestId('video-my-videos').click();
+  await refuseNextSave(page, 'spx-gfx-video-saved');
+  await page.getByTestId('save-current-video').click();
+  await expect(page.getByTestId('saved-videos')).toContainText('Could not save');
+  await page.getByTestId('save-current-video').click();
+  await expect(page.getByTestId('saved-videos')).toContainText('Saved "');
+  await page.getByTestId('saved-videos').locator('.gallery-close').click();
+
+  await refuseNextSave(page, 'spx-gfx-video-project');
+  await page.evaluate(async () => {
+    const { useVideoProjectStore } = await __noacgImport('/src/store/videoProjectStore.ts');
+    const { project } = useVideoProjectStore.getState();
+    useVideoProjectStore.setState({ project: { ...project, name: 'Second cut' } });
+  });
+  await expect(page.getByTestId('video-autosave-failed')).toBeVisible();
 });
 
 test('the Remotion static rules read code, not comments', async ({ page }) => {
