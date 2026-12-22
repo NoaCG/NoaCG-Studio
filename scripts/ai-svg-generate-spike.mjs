@@ -9,6 +9,8 @@ import path from 'node:path'
 const [name, ...rest] = process.argv.slice(2)
 const option = (flag, fallback) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : fallback)
 const cases = JSON.parse(readFileSync(new URL('../benchmarks/ai-svg/cases.json', import.meta.url), 'utf8'))
+// A "-ruled" case also gets the shared house rules: our fonts, our layer names and sizes for television.
+if (name?.endsWith('-ruled')) cases[name] += '\n\n' + readFileSync(new URL('../benchmarks/ai-svg/house-rules.txt', import.meta.url), 'utf8')
 const dir = option('--out')
 const cap = Number(option('--cap', '4'))
 const route = option('--route', 'google')

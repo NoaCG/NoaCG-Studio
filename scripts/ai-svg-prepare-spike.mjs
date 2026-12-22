@@ -79,6 +79,12 @@ function prepare({ source, overlay, minText }) {
     else if (getComputedStyle(el).fill !== 'none') { el.remove(); report.done.push('removed a full-frame background'); }
   }
 
+  // The import guesses the alignment of a line that states none and can move it. In SVG no
+  // text-anchor means start, so write that down.
+  for (const text of svg.querySelectorAll('text')) {
+    if (!text.hasAttribute('text-anchor')) text.setAttribute('text-anchor', getComputedStyle(text).textAnchor);
+  }
+
   // 5. Text too small to read on air is decoration, never an operator field.
   let fields = 0, fixed = 0;
   for (const text of svg.querySelectorAll('text')) {
