@@ -41,8 +41,9 @@ may not hold a user name or password.
 The Bridge can now play a vMix clip from an in point to an out point, fade it in and out, end it
 by holding, clearing or looping, and play it at its own level. Set them on the cue in the NoaCG
 rundown. A fade goes to and from black, because NoaCG Clips shows one clip at a time. An in point
-or fade that does not fit the file is refused, and the clip on air plays on. For a WMV file, that
-refusal comes only after the clip before it has stopped.
+or fade that does not fit the file is refused, and the clip on air plays on. If the Bridge cannot
+read the file's length within two seconds, as on a slow disk, or cannot be sure of it, as with a WMV
+or MP3 file, that refusal comes only after the clip before it has stopped.
 
 These clip settings are tested against a simulated vMix, not yet on a real one. Try them on a clip
 before your show. If you use them, tell us how they worked with **Feedback** on the NoaCG home page.
