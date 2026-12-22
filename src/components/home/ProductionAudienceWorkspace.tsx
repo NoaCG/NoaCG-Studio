@@ -22,7 +22,7 @@ import {
   type Show,
   type YouTubeShowSource,
 } from '../../model/shows';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite, keptWrites } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { freeName } from '../../model/poolIdentity';
 import {
@@ -194,8 +194,8 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
   const stored = shows0.find((x) => x.id === show.id) ?? show;
   const name = freeName(stored.graphics.map((g) => g.name), built.name);
   const template = name === built.name ? built : { ...built, name };
-  const { shows, error } = addGraphicToShow(show.id, template, { pick: { catalog: variant.id } });
-  const failure = error ?? (await commitDurableWrites());
+  const { shows, kept } = keptWrite(() => addGraphicToShow(show.id, template, { pick: { catalog: variant.id } }));
+  const failure = await kept;
   if (failure) return { shows, graphicId: null, cueId: null, error: failure };
   const after = shows.find((x) => x.id === show.id);
   const before = new Set(stored.graphics.map((g) => g.id));
@@ -235,9 +235,9 @@ async function addSavedDesign(show: Show, savedId: string): Promise<{ shows: Sho
   let shows: Show[] = loadShows();
   const plan = savedCopyPlan(shows.find((x) => x.id === show.id) ?? show, doc);
   if ('name' in plan) {
-    const added = addGraphicToShow(show.id, plan.name === doc.template.name ? doc.template : { ...doc.template, name: plan.name }, { graphicId: doc.id, pick: {} });
+    const added = keptWrite(() => addGraphicToShow(show.id, plan.name === doc.template.name ? doc.template : { ...doc.template, name: plan.name }, { graphicId: doc.id, pick: {} }));
     shows = added.shows;
-    const failure = added.error ?? (await commitDurableWrites());
+    const failure = await added.kept;
     if (failure) return { shows, graphicId: null, cueId: null, error: failure };
   }
   const after = shows.find((x) => x.id === show.id);
@@ -355,17 +355,29 @@ const teamOwned = (showId: string) => teamShowIds().has(showId) || Boolean(loadS
 
 /** The stores staging writes through, and how a staged candidate is marked used. */
 function stagingDeps(backend: AudienceBackend, setShows: (shows: Show[]) => void) {
+  const { write, commit } = keptWrites();
   return {
-    addCue: addShowCue,
+    addCue: (...cue: Parameters<typeof addShowCue>) => write(() => addShowCue(...cue)),
     // A team production's write takes no expected text: the team merge keeps a teammate's edit of
     // the same cue over this one (model/teamShowMerge.ts `mergeItems`), and a cue-draft proof there
     // would lay the message over their cue without its receipt.
     updateCue: (showId: string, cueId: string, patch: Parameters<typeof updateShowCueChecked>[2], expected?: string) =>
-      updateShowCueChecked(showId, cueId, patch, teamOwned(showId) ? undefined : expected),
+      write(() => updateShowCueChecked(showId, cueId, patch, teamOwned(showId) ? undefined : expected)),
     storedCue: (showId: string, cueId: string) => loadShows().find((x) => x.id === showId)?.cues?.find((c) => c.id === cueId),
-    commit: commitDurableWrites,
+    commit,
     setShows,
     markUsed: (id: string, at: string) => backend.update(id, { status: 'approved', usedAt: at }),
+  };
+}
+
+/** The stores a result, a word cloud, an answer or a leaderboard is staged through. */
+function resultDeps(setShows: (shows: Show[]) => void) {
+  const { write, commit } = keptWrites();
+  return {
+    stage: (...cue: Parameters<typeof stageShowResult>) => write(() => stageShowResult(...cue)),
+    commit,
+    setShows,
+    reread: loadShows,
   };
 }
 
@@ -644,9 +656,10 @@ function MessageSources({
   const messageSources = (show.sources ?? []).filter((s): s is SheetShowSource | YouTubeShowSource => Boolean(s.inbox));
   const others = running.filter((r) => !r.sourceId);
 
-  const save = async (result: { shows: Show[]; error: string | null }, what: string): Promise<boolean> => {
+  const save = async (write: () => { shows: Show[]; error: string | null }, what: string): Promise<boolean> => {
+    const result = keptWrite(write);
     setShows(result.shows);
-    const failure = result.error ?? (await commitDurableWrites());
+    const failure = await result.kept;
     if (failure) setNote(`${what} was not saved: ${failure}`);
     return !failure;
   };
@@ -700,7 +713,7 @@ function MessageSources({
         config: { sheetId: link.sheetId, gid: link.gid, ...(link.published ? { published: true } : {}), shape: 'lines' },
         inbox: true,
       };
-      if (await save(addMessageSource(show.id, source), 'The message Sheet')) setSheetLink('');
+      if (await save(() => addMessageSource(show.id, source), 'The message Sheet')) setSheetLink('');
       return;
     }
     const videoId = normalizeYouTubeVideoId(video);
@@ -717,7 +730,7 @@ function MessageSources({
     // The tab the operator pressed Connect in reads it: claimed before the record is saved, so a
     // tab that hears of the new source first finds it taken.
     if (mode === 'chat') claimChatRead(source.id, Date.now(), true);
-    if (!same && !(await save(addMessageSource(show.id, source), 'The YouTube source'))) return;
+    if (!same && !(await save(() => addMessageSource(show.id, source), 'The YouTube source'))) return;
     setVideo('');
     setKey('');
     if (mode === 'chat') {
@@ -746,7 +759,7 @@ function MessageSources({
   const removeSource = async (sourceId: string) => {
     const runtime = intake.forSource(sourceId);
     if (runtime) intake.remove(runtime.id);
-    await save(removeMessageSource(show.id, sourceId), 'Removing the source');
+    await save(() => removeMessageSource(show.id, sourceId), 'Removing the source');
   };
 
   /** A chat that stopped on a refusal (not live yet, quota, key) reads again from the start. */
@@ -762,7 +775,7 @@ function MessageSources({
   const pauseSource = async (source: YouTubeShowSource) => {
     const runtime = intake.forSource(source.id);
     if (runtime) intake.setPaused(runtime.id, !source.paused);
-    await save({ shows: setShowSourcePaused(show.id, source.id, !source.paused), error: null }, 'Pause');
+    await save(() => ({ shows: setShowSourcePaused(show.id, source.id, !source.paused), error: null }), 'Pause');
   };
 
   const keyRow = (source: YouTubeShowSource) => (
@@ -1267,9 +1280,9 @@ export default function ProductionAudienceWorkspace({
 
   /** Write the list through one of model/questions.ts's edits; said only once it has landed. */
   const editList = async (edit: (list: ShowQuestion[]) => ShowQuestion[] | string, failed: string): Promise<boolean> => {
-    const { shows, error } = setShowQuestions(show.id, edit);
+    const { shows, kept } = keptWrite(() => setShowQuestions(show.id, edit));
     setShows(shows);
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await kept;
     if (failure) setNote(`${failed}: ${failure}`);
     return !failure;
   };
@@ -1447,16 +1460,16 @@ export default function ProductionAudienceWorkspace({
     if (q.type !== 'quiz') return null;
     const stored = showQuestions(loadShows().find((x) => x.id === show.id) ?? show).find((x) => x.id === q.id);
     if (!stored?.revealed) return null;
-    const { shows, error } = setShowQuizRevealed(show.id, q.id, null);
+    const { shows, kept } = keptWrite(() => setShowQuizRevealed(show.id, q.id, null));
     setShows(shows);
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await kept;
     // Its points leave every leaderboard cue too (AC-8). A leaderboard that could not follow says so
     // on its own; the take-back itself landed.
     if (!failure) followAndSay();
     return failure;
   };
 
-  const leaderboardDeps = { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows };
+  const leaderboardDeps = resultDeps(setShows);
 
   /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
    *  unreadable reading is null. */
@@ -1525,9 +1538,9 @@ export default function ProductionAudienceWorkspace({
         setNote(latest ? 'Stop the question first: the answer is revealed on a closed count.' : 'The count could not be read, so nothing was revealed. Try again.');
         return;
       }
-      const { shows, error } = setShowQuizRevealed(show.id, q.id, round.id);
+      const { shows, kept } = keptWrite(() => setShowQuizRevealed(show.id, q.id, round.id));
       setShows(shows);
-      const failure = error ?? (await commitDurableWrites());
+      const failure = await kept;
       if (failure) {
         setNote(`The answer was not revealed: ${failure}`);
         return;
@@ -1646,7 +1659,7 @@ export default function ProductionAudienceWorkspace({
     stageAnswerStrip(
       show,
       { questionId, answer: answer ? { id: answer.id, air: broadcastValues(answer) } : null, label: answerLabel(question), at: new Date().toISOString(), ...opts },
-      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+      resultDeps(setShows),
     );
 
   /** Rewrite a question's lower-third cue with its answer as the provider has it now: still
@@ -1716,7 +1729,7 @@ export default function ProductionAudienceWorkspace({
     stageAnswerWall(
       show,
       { questionId, roundId, question, answers, label: wallLabel(question), at: new Date().toISOString(), ...opts },
-      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+      resultDeps(setShows),
     );
 
   /** Rewrites of a wall run one after another, each reading the answers when its turn comes, so
@@ -2016,7 +2029,7 @@ export default function ProductionAudienceWorkspace({
         adopt: opts.adopt,
         closeOnly: opts.closeOnly,
       },
-      { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+      resultDeps(setShows),
     );
 
   /**
@@ -2092,10 +2105,7 @@ export default function ProductionAudienceWorkspace({
           joinLink: linkForResult,
         },
         {
-          stage: stageShowResult,
-          commit: commitDurableWrites,
-          setShows,
-          reread: loadShows,
+          ...resultDeps(setShows),
           // S29: once the write landed, the round is read again; closed meanwhile, it is finalised.
           recheck: async () => {
             const again = await read();
@@ -2147,10 +2157,7 @@ export default function ProductionAudienceWorkspace({
         joinLink: linkForResult,
       },
       {
-        stage: stageShowResult,
-        commit: commitDurableWrites,
-        setShows,
-        reread: loadShows,
+        ...resultDeps(setShows),
         // Gone live and stopped while this write was out: the closing write follows it at once.
         recheck: async () => {
           const again = await latestRoundOf(q);
@@ -2223,7 +2230,7 @@ export default function ProductionAudienceWorkspace({
       const result = await stageWords(
         show,
         { questionId: q.id, question: round.question, counts, label: wordCloudLabel(round.question), chosen, adopt },
-        { stage: stageShowResult, commit: commitDurableWrites, setShows, reread: loadShows },
+        resultDeps(setShows),
       );
       if (!result.ok && result.choose) {
         setChoosingResult(q.id);
@@ -2248,9 +2255,9 @@ export default function ProductionAudienceWorkspace({
     // Change), compared on the record before and after the write.
     const cuesOf = (list: Show[]) => JSON.stringify(list.find((x) => x.id === show.id)?.cues ?? []);
     const before = cuesOf(loadShows());
-    const { shows, error } = setShowWordHidden(show.id, q.id, key, hide);
+    const { shows, kept } = keptWrite(() => setShowWordHidden(show.id, q.id, key, hide));
     setShows(shows);
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await kept;
     if (failure) setNote(`${hide ? 'The word was not hidden' : 'The word was not shown again'}: ${failure}`);
     // A cue already on air keeps what it showed until the operator's Update (W8): say so.
     else if (hide && cuesOf(shows) !== before) {
@@ -2333,9 +2340,9 @@ export default function ProductionAudienceWorkspace({
   };
 
   const chooseTarget = async (graphicId: string | null): Promise<boolean> => {
-    const { shows, error } = setShowMessageTarget(show.id, graphicId);
+    const { shows, kept } = keptWrite(() => setShowMessageTarget(show.id, graphicId));
     setShows(shows);
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await kept;
     if (failure) setNote(`Where messages go was not saved: ${failure}`);
     return !failure;
   };
@@ -2478,9 +2485,9 @@ export default function ProductionAudienceWorkspace({
         const card = joinCardOf(show);
         adopt = storedSeededCue(show, card === 'choose' ? null : card);
       }
-      const staged = stageShowJoin(show.id, joinUrl, { chosen, adopt, question: selected?.text ?? null });
+      const staged = keptWrite(() => stageShowJoin(show.id, joinUrl, { chosen, adopt, question: selected?.text ?? null }));
       setShows(staged.shows);
-      const failure = staged.error ?? (await commitDurableWrites());
+      const failure = await staged.kept;
       const { plan, cueId, question: asked } = staged.outcome();
       if (!failure && plan?.kind === 'choose') {
         setChoosingJoin(true);
@@ -2515,9 +2522,10 @@ export default function ProductionAudienceWorkspace({
     if (!joinUrl || !show.joinSlug || qrBusy) return;
     setQrBusy(true);
     try {
-      const staged = relinkShowJoinCues(show.id, oldNames, show.joinSlug, joinUrl);
+      const joinSlug = show.joinSlug;
+      const staged = keptWrite(() => relinkShowJoinCues(show.id, oldNames, joinSlug, joinUrl));
       setShows(staged.shows);
-      const failure = staged.error ?? (await commitDurableWrites());
+      const failure = await staged.kept;
       const moved = staged.outcome();
       if (!failure) joinName?.onRelinked();
       setNote(

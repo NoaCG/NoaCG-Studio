@@ -28,7 +28,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 import { addQuestion, addRating, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
@@ -1799,6 +1799,14 @@ test('a message prepared while the rundown cannot save says so, stays unused, an
   expect(await cueLabels(audience)).toEqual(before);
 
   await freeStorage(audience);
+  // The same with a slower save of something else beside it: the answer is still the cue's own (#1360).
+  await refuseNextProductionSave(audience);
+  await first.getByTestId('audience-prepare').click();
+  await settleDurableWrites(audience);
+  await expect(audience.getByTestId('audience-note')).toContainText('No cue was prepared');
+  await expect(first.getByTestId('audience-used')).toHaveCount(0);
+  await expect(audience.getByTestId('storage-alert')).toHaveCount(0);
+
   await first.getByTestId('audience-prepare').click();
   await expect(audience.getByTestId('audience-note')).toContainText('✓ Cue');
   await expect(first.getByTestId('audience-used')).toBeVisible();
