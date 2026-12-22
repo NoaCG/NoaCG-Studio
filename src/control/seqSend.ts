@@ -203,7 +203,7 @@ export function isStale(e: unknown): boolean {
 }
 
 /**
- * WHAT A PAGE DOES WITH AN ANSWER: learn from it whatever it says, then
+ * WHAT A PAGE DOES WITH AN ANSWER: learn from it what it may, then
  *   landed      applied now, or a resend of a press that already applied (idempotent);
  *   superseded  this page's own LATER press on that graphic already stands, so this one must not
  *               air and nothing needs saying: what the operator pressed last is on air;
@@ -219,14 +219,19 @@ export function settleAnswer(
   /** #2655 R6a: an earlier attempt of this press ended without proof that it wrote nothing, so a
    *  copy may have landed. Its number: a refusal is then read against the head it carries. */
   uncertain?: { press: number },
+  /** The page follows this production's log. Another screen's change is then learnt from the log,
+   *  where its rows are drawn first, and never from a refusal. */
+  follows = false,
 ): { outcome: 'landed' | 'superseded'; skipped: string[] } {
   // An answer this page cannot read came after the server may have applied the press: `unread`.
   if (!answer) throw Object.assign(new Error('the server answered in a way this page cannot read'), { unread: true });
   // A duplicate's or a superseded press's head is the current one, which may hold another screen's
   // write made since: learnt, the next press would carry it as seen and pass without this page
   // ever hearing that change. Only this page's own writes are learnt from it (an All out's off
-  // among them).
-  const own = (answer.ok && answer.duplicate) || (!answer.ok && answer.refused === 'superseded');
+  // among them). A stale refusal's head is the same on a page that follows the log: learnt, an Out
+  // pressed again before the other screen's Take is drawn would take off what the operator has not
+  // seen yet.
+  const own = answer.ok ? answer.duplicate : answer.refused === 'superseded' || follows;
   learnHead(session, answer.epoch, own ? Object.fromEntries(Object.entries(answer.graphics).filter(([, h]) => h?.by === sender)) : answer.graphics);
   if (answer.ok) return { outcome: 'landed', skipped: answer.skipped };
   if (uncertain) {
