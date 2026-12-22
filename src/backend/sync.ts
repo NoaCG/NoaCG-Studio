@@ -57,7 +57,8 @@
 // every open page. So a tab notes each version it is about to push (`noteSent`) before it goes, and
 // a pass reads the notes after it lists the cloud: a listed version found there came from this
 // library, so the pass reads its own side of that record again, and an edit newer than that version
-// is simply the next edit. A push that joined a save made elsewhere is not noted. Anything the dates
+// is simply the next edit. A push that joined a save made elsewhere is not noted, nor is a later one
+// of that record until one lands (pendingJoined). Anything the dates
 // cannot tell, two clocks that disagree included, is left to the rules above, which lose nothing.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
@@ -401,13 +402,22 @@ export async function runSync(
   let silent: unknown = null;
   const askCloud = <T>(ask: () => Promise<T>): Promise<T> => (silent === null ? ask() : Promise.reject(silent));
   // A record joined with the cloud's version is not noted (header): it holds a save made elsewhere,
-  // which a page that has not seen it would lack. Nor is one whose last push failed: it may be such a
-  // record, or an edit of one.
+  // which a page that has not seen it would lack. Nor is one still owed from an earlier pass, or an
+  // edit of it. Any other push is noted, one the cloud refused before included: two tabs that edit one
+  // record at once refuse each other's pushes, and the next one read as a save made elsewhere would
+  // win over the edits made here since.
   const joined = new Set<StoredRecord>();
-  const retried = new Set(meta.pendingPush);
+  const joinedBefore = new Set(meta.pendingJoined);
+  const pendingJoined = new Set<string>();
+  const holdsSaveElsewhere = (r: StoredRecord): boolean => joined.has(r) || joinedBefore.has(recordKey(r));
+  /** The push of `r` did not land: the next pass owes it. */
+  const owePush = (r: StoredRecord): void => {
+    pendingPush.add(recordKey(r));
+    if (holdsSaveElsewhere(r)) pendingJoined.add(recordKey(r));
+  };
   const send = (r: StoredRecord, over?: string): Promise<void> =>
     askCloud(() => {
-      if (!joined.has(r) && !retried.has(recordKey(r))) noteSent(recordKey(r), r.updatedAt);
+      if (!holdsSaveElsewhere(r)) noteSent(recordKey(r), r.updatedAt);
       return remote.put(r, over);
     });
   const fail = (op: SyncFailure['op'], r: StoredRecord, e: unknown): void => {
@@ -624,7 +634,7 @@ export async function runSync(
           const current = await local.get(l.kind, l.id);
           sameWorkspace();
           if (JSON.stringify(current ?? undefined) !== JSON.stringify(pending)) {
-            pendingPush.add(recordKey(pending));
+            owePush(pending);
             pendingLocal[recordKey(pending)] = [leftInCloud.get(recordKey(pending)) ?? '', pending.updatedAt];
             continue;
           }
@@ -648,7 +658,7 @@ export async function runSync(
       pushed += 1;
     } catch (e) {
       if (isPutDenied(e) && l.deleted) continue; // a tombstone for a foreign row - nothing of ours to delete
-      pendingPush.add(recordKey(l));
+      owePush(l);
       // A kind this cloud does not hold yet (its migration not applied): the record stays here and
       // goes up on a later pass, and nothing is reported, because nothing is wrong on this side.
       if ((e as { putDeferred?: unknown } | null)?.putDeferred === true) continue;
@@ -712,6 +722,7 @@ export async function runSync(
   saveSyncMeta({
     lastSyncedAt: bookmark,
     pendingPush: [...pendingPush],
+    pendingJoined: [...pendingJoined],
     pendingConflict: [...pendingConflict],
     pendingPull: [...pendingPull],
     pendingLocal,
@@ -782,6 +793,8 @@ function makeConflictCopy(r: StoredRecord): StoredRecord {
 interface SyncMeta {
   lastSyncedAt: string;
   pendingPush: string[];
+  /** Of those, the ones that hold a save made elsewhere (header). Without it, from an older build, all do. */
+  pendingJoined: string[];
   pendingConflict: string[];
   pendingPull: string[];
   /** Record key -> the cloud `updatedAt`s the last pass may have left, for records whose local
@@ -809,6 +822,7 @@ function loadSyncMeta(): SyncMeta {
     return {
       lastSyncedAt: typeof m.lastSyncedAt === 'string' && m.lastSyncedAt ? m.lastSyncedAt : EPOCH,
       pendingPush: strings(m.pendingPush),
+      pendingJoined: strings(m.pendingJoined ?? m.pendingPush),
       pendingConflict: strings(m.pendingConflict),
       pendingPull: strings(m.pendingPull),
       pendingLocal: Object.fromEntries(
@@ -821,7 +835,7 @@ function loadSyncMeta(): SyncMeta {
       cloud: stringMap(m.cloud),
     };
   } catch {
-    return { lastSyncedAt: EPOCH, pendingPush: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
+    return { lastSyncedAt: EPOCH, pendingPush: [], pendingJoined: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
   }
 }
 
