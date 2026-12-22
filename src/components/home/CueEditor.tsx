@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
 import { saveAs } from 'file-saver';
-import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
+import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
@@ -38,7 +38,7 @@ import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../.
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
-import { columnsFor, connectorPlan, jsonOffers, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
+import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
 import { projectSource, type CollectionEntity } from '../../control/sourceMapping';
@@ -202,7 +202,8 @@ type ConnectRead =
   | { file: { name: string; format: FileFormat; handle: FileHandleLike }; rows: string[][] }
   | { api: true }
   | { json: string; sample: unknown; via?: 'agent' | 'hosted' }
-  | { error: string; fix: string };
+  /** `agent`: a new address only an agent may be able to read, offered for registration. */
+  | { error: string; fix: string; agent?: string };
 
 /** A connector sample is waited on in steps of this (control/connectorReview `readConnectorSample`). */
 const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -420,6 +421,7 @@ function CueConnectReview({
     cancelRead();
     setReading(true);
     setRead(null);
+    setSaveError(null);
     setChoices({});
     setColumns({});
     setFirstTab(false);
@@ -491,14 +493,28 @@ function CueConnectReview({
   };
   /** A connector's sample: through its agent when one holds the registered source of this
    *  published production, else the hosted fetcher for a public address. Never applied. */
-  const readJson = async (endpoint: string, registered: string | null) => {
+  const readJson = async (endpoint: string, source: ConnectorSource | null) => {
     const no = beginRead();
     const stop = (jsonRead.current = new AbortController());
-    const key = registered ? await productionDataKey(show.id).catch(() => null) : null;
-    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: registered, wait: waitMs, now: Date.now, signal: stop.signal });
+    const key = source ? await productionDataKey(show.id).catch(() => null) : null;
+    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: source?.id, agentOnly: source?.registered, wait: waitMs, now: Date.now, signal: stop.signal });
     if (no !== readNo.current) return;
     setReading(false);
-    setRead(answer.ok ? { json: endpoint, sample: answer.sample, via: answer.via } : { error: answer.error, fix: answer.fix });
+    setRead(answer.ok ? { json: endpoint, sample: answer.sample, via: answer.via } : { error: answer.error, fix: answer.fix, ...(source === null ? { agent: agentAddress(endpoint) ?? undefined } : {}) });
+  };
+  /** Register an address only its agent can read, before any sample: the review stays open on it,
+   *  so the agent's sample is read here once it runs. */
+  const register = async (endpoint: string) => {
+    const made = agentRegistration({ id: sourceId, label, endpoint, taken: (show.sources ?? []).map((s) => s.id) });
+    if ('error' in made) return setSaveError(made.error);
+    if (!(await land(connectConnectorSource(show.id, made.source, [], null)))) return;
+    setReuse(made.source);
+    setLabel(made.source.label);
+    setLinkText('');
+    setRead(null);
+  };
+  const removeRegistered = async (source: ConnectorSource) => {
+    if (await land(removeRegisteredSource(show.id, source.id))) close();
   };
   /** Connect: one write, and the review closes only once storage has agreed to it, so a
    *  refused save leaves the review here to try again (components AGENTS.md, the save rule). */
@@ -531,20 +547,22 @@ function CueConnectReview({
     if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
     return finish(connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
   };
-  /** The one write's outcome: the review closes only once storage has agreed to it. */
-  const finish = async (result: { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
+  /** One write, and whether storage has agreed to it; a refusal is said in the review. */
+  const land = async (result: { shows: Show[]; error: string | null }): Promise<boolean> => {
     if (result.error) {
       setSaveError(result.error);
-      return;
+      return false;
     }
     setShows(result.shows);
     setSaving(true);
     const failure = await commitDurableWrites();
     setSaving(false);
-    if (failure) {
-      setSaveError(`Not saved: ${failure}`);
-      return;
-    }
+    setSaveError(failure ? `Not saved: ${failure}` : null);
+    return !failure;
+  };
+  /** The one write's outcome: the review closes only once storage has agreed to it. */
+  const finish = async (result: { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
+    if (!(await land(result))) return;
     const fields = result.refused.map((r) => r.fieldId.toUpperCase()).join(', ');
     onRefused(
       result.refused.length === 0
@@ -579,9 +597,12 @@ function CueConnectReview({
   }, [auto, reading, read, clean]);
   /** Start a read of what the box says: a Sheet tab, a feed on a ticker, else a JSON address. */
   const startRead = (link: boolean) => {
-    const start = (go: () => Promise<void>) => {
+    const nameNew = () => {
       setLabel((l) => l || poolGraphic.name);
       setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
+    };
+    const start = (go: () => Promise<void>) => {
+      nameNew();
       // After go(): its read cancels the last one, which clears any earlier intent first.
       void go();
       setAuto(link);
@@ -592,9 +613,23 @@ function CueConnectReview({
     // Not a Sheet: on a ticker, any other web address is read as a news feed; on any other
     // graphic, as a JSON endpoint (a new connector), its sample read by the hosted fetcher.
     const address = normalizeFeedAddress(linkText);
+    // Another port is never read by the hosted fetcher, but an agent may read it.
+    const agent = takesFeed || !('error' in address) ? null : agentAddress(linkText);
+    if (agent) {
+      cancelRead();
+      nameNew();
+      return setRead({ error: 'NoaCG cannot read this address', fix: 'Only an agent on your network can.', agent });
+    }
     if ('error' in address) return setRead({ error: address.error.replace(/\.$/, '').replace('feed', 'web'), fix: takesFeed ? 'Copy the feed’s address from its site.' : 'Copy the address from the provider.' });
     start(() => (takesFeed ? readFeed(address.url) : readJson(address.url, null)));
   };
+
+  /** A registered source nothing reads can go, whether or not its agent answers. */
+  const removeButton = reusedConnector && canRemoveRegistered(show, reusedConnector) && (
+    <button type="button" disabled={saving} onClick={() => void removeRegistered(reusedConnector)} data-testid="cue-connect-unregister">
+      Remove
+    </button>
+  );
 
   return (
     <>
@@ -614,6 +649,7 @@ function CueConnectReview({
             // so Connect needs a fresh read of what the box now says.
             cancelRead();
             setLinkText(e.target.value);
+            setSaveError(null);
             setReuse(null);
             setRead(null);
             setReading(false);
@@ -643,7 +679,7 @@ function CueConnectReview({
             setReuse(source);
             setLabel(source?.label ?? '');
             setLinkText('');
-            if (source?.kind === 'external') void readJson(source.config.endpoint, source.id);
+            if (source?.kind === 'external') void readJson(source.config.endpoint, source);
             else if (source?.kind === 'feed') void readFeed(source.config.url);
             else if (source?.kind === 'file') void reuseFile(source);
             else if (source) void readTab({ sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published });
@@ -667,7 +703,7 @@ function CueConnectReview({
       )}
       {/* A CSV or Excel file on this computer (#2184): Chrome reads it while the page is open.
           Firefox and Safari have no way to keep a file linked, so they say what does. */}
-      {!read && !reading && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (
         <div className="pd-connect-other" data-testid="cue-connect-file">
           {canPickFiles() ? (
             <>
@@ -687,7 +723,7 @@ function CueConnectReview({
           read, every field offered its own path, reviewed and confirmed once like a Sheet. A
           separate choice, gone once a link is typed or read, so connecting a Sheet can never end
           wired to it (#2185). */}
-      {!read && !reading && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (
         <div className="pd-connect-other" data-testid="cue-connect-other">
           <p className="hint">Or let another program, such as scoring software, write these fields.</p>
           <button
@@ -710,6 +746,46 @@ function CueConnectReview({
           {read.error}. {read.fix}
         </p>
       )}
+      {/* An address only its agent can read (#1734): registered here with no sample, since an agent
+          can claim only a source the production lists; its sample is then read below. */}
+      {read && 'error' in read && read.agent && (
+        <div className="pd-connect-other" data-testid="cue-connect-agent">
+          <p className="hint">Read by your own agent? Register it here first.</p>
+          <label className="pd-field">
+            <span>Name</span>
+            <input value={label} onChange={(e) => setLabel(e.target.value)} data-testid="cue-connect-agent-label" />
+          </label>
+          <label className="pd-field">
+            <span>Source id</span>
+            <input
+              value={sourceId}
+              spellCheck={false}
+              onChange={(e) => {
+                setSourceId(e.target.value);
+                setSaveError(null);
+              }}
+              data-testid="cue-connect-agent-id"
+            />
+          </label>
+          <button type="button" className="primary" disabled={saving || sourceId.trim() === ''} onClick={() => void register(read.agent!)} data-testid="cue-connect-register">
+            Register
+          </button>
+        </div>
+      )}
+      {reusedConnector?.registered && !json && !reading && (
+        <div className="pd-connect-other" data-testid="cue-connect-registered">
+          <p className="hint">
+            {reusedConnector.label} is registered. Its agent’s configuration needs sourceId <code>{reusedConnector.id}</code> and configRevision{' '}
+            <code>{reusedConnector.config.configRevision}</code>.
+          </p>
+          <div className="row">
+            <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector)} data-testid="cue-connect-read-agent">
+              Read its data
+            </button>
+            {removeButton}
+          </div>
+        </div>
+      )}
       {autoHeld && reviewing && !api && (
         <p className="hint" data-testid="cue-connect-held">
           Check the matches below, then Connect.
@@ -719,6 +795,11 @@ function CueConnectReview({
         <p className="hint" data-testid="cue-connect-api-note">
           Another system fills these fields by writing their paths with the production’s data key. Data, Another system has the
           address, the key and an example.
+        </p>
+      )}
+      {!reviewing && saveError && (
+        <p className="status-warn" data-testid="cue-connect-save-error">
+          {saveError}
         </p>
       )}
       {reviewing && (
@@ -919,6 +1000,7 @@ function CueConnectReview({
             <button type="button" onClick={close} data-testid="cue-connect-cancel">
               Cancel
             </button>
+            {removeButton}
           </div>
         </>
       )}
