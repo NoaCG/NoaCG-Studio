@@ -271,6 +271,7 @@ export default function GraphicsSection({
    *  confirms it a moment later (model/keptWrite.ts), so the synchronous answer means accepted,
    *  not landed — and each of these verbs then tells the user what happened. */
   const claim = async (action: string, write: () => string | null, ok: string) => {
+    setNote(null);
     const error = await keptWrite(() => ({ error: write() }), ['spx-gfx-graphics']).kept;
     if (error) raiseStorageAlert({ action, error, outcome: 'Your graphics are unchanged in the library.' });
     else setNote(ok);
@@ -379,6 +380,7 @@ export default function GraphicsSection({
    *  bulk add that reported "✓ Added 12" after storing three would be worse than the silence it
    *  replaces. Returns how many actually landed. */
   const poolAll = async (showId: string, showName: string, list: GraphicDoc[]): Promise<number> => {
+    setNote(null);
     let added = 0;
     for (const g of list) {
       const { kept, refused } = keptWrite(() => addGraphicToShow(showId, g.template, { graphicId: g.id }));
