@@ -13,7 +13,7 @@
 
 import { closeBrowser } from './browser.js';
 import { cliVersion } from './config.js';
-import { EXIT_OK, EXIT_USAGE, Out, parseArgs, type ParsedArgs } from './output.js';
+import { EXIT_OK, EXIT_USAGE, Out, parseArgs, UsageError, type ParsedArgs } from './output.js';
 import { runDoctor } from './commands/doctor.js';
 import { runTypes } from './commands/types.js';
 import { runFonts } from './commands/fonts.js';
@@ -95,8 +95,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
                                  unless every frame of the current coverage has its verdict.
-  pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
+  pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--board <production-board.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
+                                 --board adds a shared operator board to a local --out file only.
+                                 See noacg docs production-board for the format.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
@@ -218,6 +220,9 @@ async function main(): Promise<number> {
     }
   }
   try {
+    if (args.flags.board !== undefined && name !== 'pack') {
+      throw new UsageError('--board is only supported by pack --out.');
+    }
     return await command(args, out);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

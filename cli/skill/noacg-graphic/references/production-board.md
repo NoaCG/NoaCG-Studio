@@ -13,6 +13,18 @@ For file import, write `production-board.json` beside the graphic folders. Open 
 matching project in Creator and import the file separately. If the host requests
 a direct response, return only the JSON object, without Markdown.
 
+For a local Studio production, you can also deliver the board with the graphics.
+Use a CLI and Studio build with board support.
+
+```sh
+noacg pack ./guest-strap ./guest-bio --board production-board.json --out interview.noacgpack.json
+```
+
+Include one native cue per controlled graphic. With `--rundown`, leave mapped
+fields unset or match the selected record. Check that the file contains only
+records intended for the operator. Board packs are local files only. Import as a
+new production and test selection, individual takes and updates before a show.
+
 This example assumes the project already contains two graphics named Guest strap
 and Guest bio. The same guest name feeds different field IDs in the two graphics.
 

@@ -115,7 +115,7 @@ npx @noacg/cli save ./football-scoreboard
 | `inspect <dir\|zip>` | The operator surface NoaCG derives from the graphic's own contract (inputs, buttons, steps). |
 | `screenshot <dir\|zip> --state off\|onair\|stress --out <png>` | One transparent frame. |
 | `preview <dir> [--open] [--port N] [--foreground]` | The graphic playing on a local page with its own control panel beside it, following every edit to the folder. Prints the address and returns; `--open` also opens it in your browser. No account and no network. The Tune tab has a slider or colour picker for each value in the stylesheet's `:root` block, for where the graphic sits and for the motion speed; a change shows at once and is written to the file when you let go, with Undo. Click any part of the graphic to select it, then tell your agent what to change: `noacg preview status <dir>` tells the agent what you selected and what you tuned. A second run for the same folder prints the same address. It stops with `preview stop <dir>`, or by itself after 30 minutes with no page open. |
-| `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
+| `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--board <production-board.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. `noacg docs production-board` gives the JSON format and an example for a local NoaCG Creator operator board. |
 | `mcp` | The same verbs as an MCP server over stdio. |
 | `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The key can only create graphics in your library; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
@@ -130,6 +130,25 @@ or self-host works), `NOACG_BROWSER` (a Chromium executable; otherwise the syste
 Playwright-installed Chromium is used), `NOACG_AGENT_KEY` (a key for CI - beats the stored one),
 `NOACG_CREDENTIALS_DIR` (the folder `login` keeps its key in, for more than one login on one
 account; default the per-user config directory).
+
+## Include a local operator board
+
+Use the example in `noacg docs production-board` to prepare a shared selection across
+graphics. Keep the JSON outside the graphic folders, then run
+
+```sh
+noacg pack ./guest-strap ./guest-bio --board production-board.json --out interview.noacgpack.json
+```
+
+Import the file as a **new local production** in Studio. The selected record fills
+the mapped text fields on one ordinary cue per controlled graphic. You can include
+`--rundown` for cue order, other values, folders and pins. Omit mapped cue values or
+match them to the selection. Conflicts, repeated controlled cues and missing or
+non-text fields stop the export. Review each selection in Studio before using it.
+
+This option writes a version 3 pack. Use it with the terminal command and `--out`
+only. Home delivery (`--save`) and community sharing (`--share`) do not accept boards.
+Omit `--board` for a regular version 1 pack.
 
 ## The package on disk
 

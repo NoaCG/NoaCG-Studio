@@ -11,7 +11,7 @@ export { packFileName } from '../src/packs/graphicsPack';
 
 import { readTourState, tourRoles, tourFields, type TourState, type TourRole } from '../src/control/tour';
 
-import { boardFields, validateShowBoard, type ShowBoard } from '../src/control/showBoard';
+import { boardFields, isBoardTextField, validateShowBoard, type ShowBoard } from '../src/control/showBoard';
 
 interface Graphic {
   tourRole?: TourRole;
@@ -48,10 +48,8 @@ export function checkedBoard(project: Project) {
     if (matches.length !== 1) throw Error('Dashboard needs one graphic named “' + graphic + '”.');
     const g = matches[0];
     for (const key of Object.keys(fields)) {
-      const defs = g.template.fields.filter((f) => f.field === key);
       if (
-        defs.length !== 1 ||
-        !['textfield', 'textarea'].includes(defs[0].ftype) ||
+        !isBoardTextField(g.template.fields, key) ||
         project.tables?.some((t) => t.links.some((l) => l.graphicId === g.id && l.field === key))
       )
         throw Error('Dashboard needs an unbound text field ' + key + ' on ' + graphic + '.');

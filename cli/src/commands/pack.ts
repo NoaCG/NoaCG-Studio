@@ -1,4 +1,4 @@
-// `noacg pack` - several graphics as ONE graphics package (`noacg-pack` v1, docs/GRAPHICS_PACKS.md):
+// `noacg pack` - several graphics as ONE graphics package (`noacg-pack` v1, v3 with --board, docs/GRAPHICS_PACKS.md):
 // the graphics, their playout layers and an optional prepared cue rundown - a whole production's
 // worth. Two ways out, either or both:
 //
@@ -33,6 +33,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { handoverProblem, type Handover } from '../handover.js';
 import { readRundown, type RundownCue } from '../rundown.js';
+import { boardFields, isBoardTextField, isNativeBoardCue, validateShowBoard, type ShowBoard } from '../showBoard.js';
 
 export interface PackOptions {
   name: string;
@@ -40,6 +41,8 @@ export interface PackOptions {
   /** One number = the first graphic's layer, the rest counting up; several = one per graphic. */
   layers?: number[];
   rundown?: RundownCue[];
+  /** Portable production data is for a new local Studio production only. */
+  board?: ShowBoard;
   /** Folders and pins over the rundown by cue label (cli/src/handover.ts, show-control-surfaces AC-6). */
   folders?: Handover['folders'];
   pins?: Handover['pins'];
@@ -106,10 +109,53 @@ export interface PackOutcome {
   share?: ShareOutcome;
 }
 
+const BOARD_LOCAL_ONLY = '--board needs a local pack --out file. It cannot be used with --save or --share.';
+
+async function readBoard(file: string, outFile: string): Promise<ShowBoard> {
+  try {
+    const source = await fs.stat(file);
+    if (!source.isFile() || source.size > 2 * 1024 * 1024) throw Error('Expected a JSON file up to 2 MiB.');
+    const dest = await fs.stat(outFile).catch(() => null);
+    if (dest && source.dev === dest.dev && source.ino === dest.ino) throw Error('Choose a different --out file.');
+    return validateShowBoard(JSON.parse(await fs.readFile(file, 'utf8')));
+  } catch (e) {
+    throw new UsageError(`--board ${file}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Materialize Studio's default rows in the same order, then seed only mapped
+ *  cue fields. The original artwork, item identities and manual values survive. */
+function boardRundown(board: ShowBoard, names: string[], templates: SpxTemplate[], rundown: RundownCue[] = []): RundownCue[] {
+  const cues = rundown.map((cue) => ({ ...cue }));
+  for (const graphic of names) {
+    if (!graphic || graphic !== graphic.trim()) throw Error('Dashboard needs graphic names without surrounding whitespace.');
+    if (!cues.some((cue) => cue.graphic === graphic)) cues.push({ graphic, label: graphic });
+  }
+  for (const { graphic } of board.controls) {
+    const template = templates[names.indexOf(graphic)];
+    if (!template) throw Error(`Dashboard needs a graphic named "${graphic}".`);
+    const rows = cues.filter((cue) => cue.graphic === graphic);
+    if (rows.length !== 1 || !isNativeBoardCue(rows[0])) throw Error(`Dashboard needs one ordinary cue for "${graphic}".`);
+    const cue = rows[0];
+    const mapped = boardFields(board, graphic);
+    for (const [field, value] of Object.entries(mapped)) {
+      if (!isBoardTextField(template.fields, field)) throw Error(`Dashboard needs one text field ${field} on "${graphic}".`);
+      if (cue.values?.[field] !== undefined && cue.values[field] !== value) {
+        throw Error(`Dashboard selection conflicts with ${field} on "${graphic}". Remove that rundown value or match the selected record.`);
+      }
+    }
+    cue.values = { ...cue.values, ...mapped };
+  }
+  return cues;
+}
+
 /** Build the package from package folders / zips, then send and/or write it. Shared by the
  *  terminal command and the MCP tool, the way `savePackages` is. */
 export async function makePack(inputs: string[], opts: PackOptions, bridge: BridgeClient, log: (line: string) => void): Promise<PackOutcome> {
   const base: PackOutcome = { ok: false, name: opts.name, graphics: inputs.length };
+  if (opts.board !== undefined && (!opts.outFile || opts.save || opts.share)) {
+    return { ...base, reason: 'invalid', error: BOARD_LOCAL_ONLY };
+  }
   const origin = noacgUrl();
   const key = opts.save ? await resolveKey(origin) : null;
   if (opts.save && !key) return { ...base, reason: 'not-logged-in', error: notLoggedIn(origin) };
@@ -154,13 +200,24 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const handover = handoverProblem(opts, opts.rundown, names);
   if (handover) return { ...base, reason: 'bad-rundown', error: handover };
 
+  let rundown = opts.rundown;
+  let board: ShowBoard | undefined;
+  if (opts.board !== undefined) {
+    try {
+      board = validateShowBoard(opts.board);
+      rundown = boardRundown(board, names, templates, rundown);
+    } catch (e) {
+      return { ...base, reason: 'invalid', error: e instanceof Error ? e.message : String(e) };
+    }
+  }
   const pack = {
     format: 'noacg-pack',
-    version: 1,
+    version: board ? 3 : 1,
+    ...(board ? { data: { noacgBoard: board } } : {}),
     name: opts.name,
     description: opts.description ?? '',
     graphics,
-    ...(opts.rundown?.length ? { cues: opts.rundown } : {}),
+    ...(rundown?.length ? { cues: rundown } : {}),
     ...(opts.folders?.length ? { folders: opts.folders } : {}),
     ...(opts.pins?.length ? { pins: opts.pins } : {}),
   };
@@ -297,12 +354,20 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
     : undefined;
   const outFile = flagString(args, 'out');
   if (!inputs.length) throw new UsageError('pack needs one or more package directories or .zip files.');
+  let board: ShowBoard | undefined;
+  if (args.flags.board !== undefined) {
+    if (!outFile || save || sharing) throw new UsageError(BOARD_LOCAL_ONLY);
+    if (typeof args.flags.board !== 'string' || !args.flags.board.trim()) {
+      throw new UsageError('--board needs one production-board.json file.');
+    }
+    board = await readBoard(args.flags.board, outFile);
+  }
   if (!outFile && !save) throw new UsageError('pack needs --save (send it to your NoaCG Home) and/or --out <file.noacgpack.json>.');
   const named = flagString(args, 'name');
   const name = named ?? (outFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : undefined);
   if (!name) throw new UsageError('pack --save needs --name "<the production\'s name>".');
   const rundownFile = flagString(args, 'rundown');
-  const { cues: rundown, ...handover } = rundownFile ? await readRundown(rundownFile) : { cues: undefined };
+  const { cues: rundown, ...handover } = rundownFile ? await readRundown(rundownFile, board) : { cues: undefined };
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);
@@ -336,6 +401,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
         description: flagString(args, 'description'),
         layers: flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n)),
         rundown,
+        board,
         ...handover,
         save,
         outFile,

@@ -2,7 +2,7 @@ import { readShowProfile } from '../model/profile';
 import type { Show, ShowCue } from '../model/shows';
 import { dashboardUpdates } from './dashboardUpdates';
 import type { AirPart } from './playoutSession';
-import { boardFields, readShowBoard, type ShowBoard } from './showBoard';
+import { boardFields, isBoardTextField, isNativeBoardCue, readShowBoard, type ShowBoard } from './showBoard';
 
 type BoardRow = { graphic: string; cue: ShowCue };
 export type BoardProduction = { state: ShowBoard; rows: BoardRow[] };
@@ -23,14 +23,13 @@ export function readBoardProduction(show: Show, expected?: BoardProduction): Boa
     const cues = show.cues?.filter(c => c.sourceId === source.id);
     if (cues?.length !== 1) return null;
     const cue = cues[0];
-    if (cue.source || cue.typed || cue.selection || cue.control || !cue.values || !cue.id
+    if (!isNativeBoardCue(cue) || !cue.values || !cue.id
       || show.cues?.filter(c => c.id === cue.id).length !== 1 || rows.some(row => row.cue.id === cue.id)) return null;
     const previous = expected?.rows[rows.length]?.cue;
     if (expected && (previous?.id !== cue.id || previous.sourceId !== source.id)) return null;
     const bindings = show.bindings?.[graphic] ?? {};
     for (const field of Object.keys(fields)) {
-      const targets = source.template.fields?.filter(f => f.field === field);
-      if (field in bindings || targets?.length !== 1 || !['textfield', 'textarea'].includes(targets[0].ftype)) return null;
+      if (field in bindings || !isBoardTextField(source.template.fields, field)) return null;
     }
     rows.push({ graphic, cue });
   }

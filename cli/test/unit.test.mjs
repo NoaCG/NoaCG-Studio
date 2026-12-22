@@ -2354,7 +2354,7 @@ test('save hands folders and pins over with a new production, and refuses one na
 });
 
 /** `makePack` over N0..N2 with the save bridge, writing to `out` only. */
-async function packWith(t, extra) {
+async function packWith(t, extra, fields = []) {
   const { makePack } = await import('../dist/commands/pack.js');
   const dir = await tmpdir();
   const inputs = [];
@@ -2363,7 +2363,15 @@ async function packWith(t, extra) {
     await fs.writeFile(path.join(dir, n, 'graphic.html'), `<p>${n}</p>`);
     inputs.push(path.join(dir, n));
   }
-  const bridge = { ...fakeBridge, packEntry: async (template) => ({ name: template.name }) };
+  const bridge = {
+    ...fakeBridge,
+    readPackage: async (...args) => {
+      const pkg = await fakeBridge.readPackage(...args);
+      pkg.imported.template.fields = fields;
+      return pkg;
+    },
+    packEntry: async (template) => ({ name: template.name }),
+  };
   const outFile = path.join(dir, 'show.noacgpack.json');
   const outcome = await makePack(inputs, { name: 'Match night', outFile, ...extra }, bridge, () => undefined);
   const written = await fs.readFile(outFile, 'utf8').then(JSON.parse, () => null);
@@ -2390,8 +2398,99 @@ test('pack writes folders and pins beside the rundown, and refuses a missing or 
 
   // Without them the file is exactly as before: no folders or pins keys.
   const plain = await packWith(t, { rundown: HANDOVER.cues });
+  assert.equal(plain.written.version, 1);
+  assert.equal('data' in plain.written, false);
   assert.equal('folders' in plain.written, false);
   assert.equal('pins' in plain.written, false);
+});
+
+const BOARD = {
+  version: 1, title: 'Interview', selector: 'Guest', selected: 'b',
+  records: [
+    { id: 'a', label: 'Alice', values: { name: 'Alice', role: 'Coach' } },
+    { id: 'b', label: 'Ben', values: { name: 'Ben', role: 'Player' } },
+  ],
+  controls: [
+    { graphic: 'N0', label: 'Strap', group: 'Guests', fields: { f0: 'name' } },
+    { graphic: 'N2', label: 'Bio', group: 'Guests', fields: { f0: 'role', f1: 'name' } },
+  ],
+};
+const BOARD_FIELDS = [{ field: 'f0', ftype: 'textfield' }, { field: 'f1', ftype: 'textarea' }];
+
+test('pack --board writes a local v3 production and prepares only mapped fields on unique cues', async (t) => {
+  const first = await packWith(t, { board: BOARD }, BOARD_FIELDS);
+  assert.equal(first.outcome.ok, true, first.outcome.error);
+  assert.equal(first.written.version, 3);
+  assert.deepEqual(first.written.data, { noacgBoard: BOARD });
+  assert.deepEqual(first.written.cues, [
+    { graphic: 'N0', label: 'N0', values: { f0: 'Ben' } },
+    { graphic: 'N1', label: 'N1' },
+    { graphic: 'N2', label: 'N2', values: { f0: 'Player', f1: 'Ben' } },
+  ]);
+  const rundown = [
+    { graphic: 'N1', label: 'Intro' },
+    { graphic: 'N0', label: 'Name', note: 'After intro', values: { f1: 'Keep me' } },
+    { graphic: 'N1', label: 'Outro' },
+  ];
+  const pins = [{ cue: 'Name' }, { folder: 'Guests' }];
+  const folders = [{ name: 'Guests', cues: ['Name', 'N2'] }];
+  const custom = await packWith(t, { board: BOARD, rundown, pins, folders }, BOARD_FIELDS);
+  assert.equal(custom.outcome.ok, true, custom.outcome.error);
+  assert.deepEqual(custom.written.cues, [
+    rundown[0], { ...rundown[1], values: { f0: 'Ben', f1: 'Keep me' } }, rundown[2], first.written.cues[2],
+  ]);
+  assert.deepEqual(rundown[1].values, { f1: 'Keep me' });
+  assert.deepEqual(custom.written.pins, pins);
+  assert.deepEqual(custom.written.folders, folders);
+});
+
+test('pack --board refuses invalid or ambiguous assignments before writing the file', async (t) => {
+  const row = { graphic: 'N0', label: 'Name' };
+  const missing = { ...BOARD.controls[0], graphic: 'Missing' };
+  for (const [extra, expected, fields] of [
+    [{ board: { ...BOARD, selected: 'missing' } }, /unknown selection/],
+    [{ board: { ...BOARD, controls: [missing] } }, /graphic named "Missing"/],
+    [{ rundown: [row, row] }, /one ordinary cue/],
+    [{ rundown: [{ ...row, selection: {} }] }, /one ordinary cue/],
+    [{ rundown: [{ ...row, values: { f0: 'Stale' } }] }, /conflicts with f0/],
+    [{}, /one text field f1/, [BOARD_FIELDS[0]]],
+    [{}, /one text field f0/, [...BOARD_FIELDS, BOARD_FIELDS[0]]],
+    [{}, /one text field f0/, [{ field: 'f0', ftype: 'dropdown' }]],
+    [{ save: true }, /local pack --out/],
+    [{ share: {} }, /local pack --out/],
+    [{ outFile: undefined }, /local pack --out/],
+  ]) {
+    const { outcome, written } = await packWith(t, { board: BOARD, ...extra }, fields ?? BOARD_FIELDS);
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.error, expected);
+    assert.equal(written, null);
+  }
+});
+
+test('the CLI rejects unsupported --board uses before starting a browser or checking credentials', async () => {
+  const dir = await tmpdir();
+  const file = path.join(dir, 'production-board.json');
+  const bad = path.join(dir, 'bad.json');
+  const rundown = path.join(dir, 'rundown.json');
+  await fs.writeFile(file, JSON.stringify(BOARD));
+  await fs.writeFile(bad, '{}');
+  await fs.writeFile(rundown, JSON.stringify([{ graphic: 'N0', label: 'Bound', source: {} }]));
+  const pack = ['pack', dir, '--out', path.join(dir, 'test.json'), '--board'];
+  for (const [args, expected] of [
+    [['save', dir, '--board', file], /only supported by pack --out/],
+    [[...pack, file, '--save'], /local pack --out/],
+    [[...pack, file, '--share'], /local pack --out/],
+    [pack, /one production-board.json/],
+    [[...pack, file, '--board', file], /one production-board.json/],
+    [[...pack, bad], /expected version 1/],
+    [[...pack, file, '--rundown', rundown], /ordinary cue/],
+    [['pack', dir, '--out', file, '--board', file], /different --out file/],
+  ]) {
+    const result = await run([...args, '--json']);
+    assert.equal(result.code, 2, result.stderr);
+    assert.match(JSON.parse(result.stdout).error, expected);
+  }
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), BOARD);
 });
 
 test('the MCP save and pack take folders and pins in the rundown, and refuse by name before anything is sent', async (t) => {
