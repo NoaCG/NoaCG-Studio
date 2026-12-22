@@ -52,6 +52,10 @@ function App() {
   const [project, setProject] = useState(() => newProject('Untitled show'));
   const [canBill, voiceAccess] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [templatesOnly, limitCodex] = useState(false);
+  const [checks, setChecks] = useState({});
+  const [checking, setChecking] = useState(true);
+  const record = (id, result) => setChecks((prev) => ({ ...prev, [id]: result }));
   const [providers, agents] = useState([]),
     [provider, connect] = useState(''),
     [saved, status] = useState('Local draft');
@@ -119,12 +123,21 @@ function App() {
     compare(false);
   }
   async function refresh() {
+    setChecking(true);
+    setChecks({});
     try {
       const info = await api('providers');
       agents(info.agents);
+      connect((prev) =>
+        info.agents.some((a) => a.id === prev && ['ready', 'experimental'].includes(a.status)) ? prev : '',
+      );
       voiceAccess(info.transcription);
     } catch (e) {
+      agents([]);
+      connect('');
       fail(e.message);
+    } finally {
+      setChecking(false);
     }
   }
   useEffect(() => {
@@ -316,7 +329,8 @@ function App() {
       if (ok) open(null);
     });
   }
-  function choose(id) {
+  function choose(id, limited = false) {
+    limitCodex(limited);
     connect(id);
     close();
     fail('');
@@ -376,6 +390,7 @@ function App() {
     };
     const controller = new AbortController();
     abort.current = controller;
+    record(provider, null);
     post(user);
     type('');
     fail('');
@@ -388,7 +403,7 @@ function App() {
         brand: project.brand,
         attachment: file && { name: file.name, accent: file.accent },
       });
-      if (provider === 'codex' && !controls && selected.length <= 1) {
+      if (provider === 'codex' && !templatesOnly && !controls && selected.length <= 1) {
         const original = project.graphics.find((g) => g.id === selected[0]);
         const timer = setInterval(async () => {
           try {
@@ -415,6 +430,7 @@ function App() {
           clearInterval(timer);
         }
         abort.current = null;
+        record(provider, { ok: true });
         wait('Verifying the draft in Studio…');
         await previewSource(draft.template, original, draft.message, [
           user,
@@ -432,6 +448,7 @@ function App() {
         { brief, context, provider, allowApi: provider === 'codex-api' },
         controller.signal,
       );
+      record(provider, { ok: true });
       const agent = {
         role: 'agent',
         from: active.label,
@@ -819,7 +836,9 @@ function App() {
             {provider === 'codex-api'
               ? 'OpenAI API · billed per request'
               : active
-                ? 'Proposals need your approval'
+                ? templatesOnly
+                  ? 'Template edits only'
+                  : 'Proposals need your approval'
                 : 'Local mode · Templates work without an agent'}
           </div>
         </aside>
@@ -912,6 +931,10 @@ function App() {
             choose,
             provider,
             list: providers,
+            checks,
+            record,
+            templatesOnly,
+            checking,
             refresh,
             save,
             selected,

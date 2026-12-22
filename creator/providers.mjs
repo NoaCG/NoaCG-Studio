@@ -15,13 +15,6 @@ const providers = [
       'Install the latest Codex CLI (npm install -g @openai/codex), then run codex login and choose ChatGPT. Restart Creator after installing.',
   },
   {
-    id: 'codex-api',
-    label: 'Codex · OpenAI API',
-    binary: 'codex',
-    setup:
-      'Install the Codex CLI and set OPENAI_API_KEY in the environment that launches Creator. Restart Creator. Each request is billed separately to your API account.',
-  },
-  {
     id: 'claude',
     label: 'Claude Code',
     binary: 'claude',
@@ -35,6 +28,13 @@ const providers = [
     setup:
       'Install the latest Antigravity CLI and run agy login. Use a trusted profile without custom hooks. This adapter is experimental.',
   },
+  {
+    id: 'codex-api',
+    label: 'Codex · OpenAI API',
+    binary: 'codex',
+    setup:
+      'Install the Codex CLI and set OPENAI_API_KEY in the environment that launches Creator. Restart Creator. Each request is billed separately to your API account.',
+  },
 ];
 const npmBins = { codex: '@openai/codex/bin/codex.js', claude: '@anthropic-ai/claude-code/cli.js' };
 const windows = process.platform === 'win32';
@@ -44,27 +44,34 @@ const store = 'cli_auth_credentials_store="auto"';
 
 async function executable(file) {
   try {
+    if (!(await fs.stat(file).catch(() => null))?.isFile()) return false;
     await fs.access(file, constants.X_OK);
-    return (await fs.stat(file)).isFile();
-  } catch {
-    return false;
+    return true;
+  } catch (e) {
+    return ['EACCES', 'EPERM'].includes(e.code) ? 'denied' : false;
   }
 }
 
 // Never run a .cmd/.ps1 via a command interpreter. Resolve the matching npm entry point
 // with this Node executable so prompts, JSON and Windows paths remain separate arguments.
 async function resolveCli(name) {
+  let issue = null;
   for (const raw of (process.env.PATH || '').split(path.delimiter)) {
     const dir = raw.replace(/^"|"$/g, '');
     if (!path.isAbsolute(dir)) continue;
     const native = path.join(dir, windows ? name + '.exe' : name);
-    if (await executable(native)) return [native];
+    const present = await executable(native);
+    if (present === true) return [native];
+    if (present === 'denied')
+      issue = 'Permission denied starting ' + name + '. Check file permissions under your account.';
     if (windows && npmBins[name] && (await executable(path.join(dir, name + '.cmd')))) {
       const file = path.join(dir, 'node_modules', npmBins[name]);
-      if (await executable(file)) return [process.execPath, file];
+      if ((await executable(file)) === true) return [process.execPath, file];
+      issue =
+        'Found a launcher but its npm entry point is missing or inaccessible. Repair the CLI installation and restart Creator.';
     }
   }
-  return null;
+  return issue ? { issue } : null;
 }
 
 function environment(id, dir) {
@@ -134,18 +141,31 @@ function stop(child) {
 
 async function invoke(cli, args, { id, signal, input = '', timeout = 8_000, limit = 2_000_000 }) {
   if (signal?.aborted) throw new Error('Agent request cancelled.');
-  const dir = await fs.mkdtemp(path.join(tmpdir(), 'noacg-agent-'));
+  let dir;
+  try {
+    dir = await fs.mkdtemp(path.join(tmpdir(), 'noacg-agent-'));
+  } catch {
+    throw Error(
+      'Cannot create a temporary agent folder. Check your temporary folder permissions and free space.',
+    );
+  }
   try {
     return await new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(new Error('Agent request cancelled.'));
-      const child = spawn(cli[0], [...cli.slice(1), ...args], {
-        shell: false,
-        windowsHide: true,
-        detached: !windows,
-        cwd: dir,
-        env: environment(id, dir),
-        stdio: 'pipe',
-      });
+      let child;
+      try {
+        child = spawn(cli[0], [...cli.slice(1), ...args], {
+          shell: false,
+          windowsHide: true,
+          detached: !windows,
+          cwd: dir,
+          env: environment(id, dir),
+          stdio: 'pipe',
+        });
+      } catch (e) {
+        reject(Error(startIssue(e)));
+        return;
+      }
       let out = '',
         err = '',
         size = 0,
@@ -161,7 +181,7 @@ async function invoke(cli, args, { id, signal, input = '', timeout = 8_000, limi
         timeout,
       );
       signal?.addEventListener('abort', abort, { once: true });
-      child.once('error', () => fail('The agent could not start. Check the installation and PATH.'));
+      child.once('error', (e) => fail(startIssue(e)));
       child.once('close', (code) => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
@@ -186,66 +206,151 @@ async function invoke(cli, args, { id, signal, input = '', timeout = 8_000, limi
   }
 }
 
-async function inspect({ id, label, setup, binary }, signal) {
-  const cli = await resolveCli(binary);
-  const state = (status, detail) => ({ id, label, status, detail, setup });
-  if (!cli) return state('missing', 'CLI not found on PATH.');
+const login = {
+  codex: 'Run codex login, choose ChatGPT, then click Check again.',
+  claude: 'Run claude auth login in a terminal, choose your personal Claude account, then click Check again.',
+  agy: 'Run agy login with your account, then click Check again.',
+};
+
+const canRun = (s) => ['ready', 'experimental'].includes(s.status);
+
+// Keep version labels strictly numeric, except for known CLI release suffixes.
+// Never pass a vendor's raw output (which may include account details) to the UI.
+async function cliVersion(cli, id) {
+  try {
+    const { code, out, err } = await invoke(cli, ['--version'], { id, timeout: 5000, limit: 16000 });
+    return code === 0
+      ? ((out || err).match(/\b\d{1,4}\.\d{1,4}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,4})?\b/)?.[0] ?? null)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function inspect({ id, label, setup, binary }, signal, cli, version = null) {
+  const state = (status, detail, authenticated = false) => ({
+    id,
+    label,
+    setup,
+    status,
+    detail,
+    installed: Boolean(cli),
+    authenticated,
+    version,
+  });
+  if (cli?.issue) return state('unknown', cli.issue);
+  if (!cli) return state('missing', 'Install ' + binary + ' or add it to PATH, then restart Creator.');
   if (id === 'codex-api')
     return process.env.OPENAI_API_KEY?.trim()
-      ? state('ready', 'API key configured. GPT-5.4 mini, separately billed. Access checked on use.')
-      : state('login', 'No API key configured. Separate billing required.');
+      ? state('ready', 'Key configured. Each message uses separately billed API credits.')
+      : state('login', 'No API key configured. Optional, separately billed.');
   const statusArgs = {
     codex: ['-c', store, 'login', 'status'],
     claude: ['auth', 'status'],
     agy: ['login', '--status'],
   };
-  const { code, out, err } = await invoke(cli, statusArgs[id], { id, signal });
-  if (code !== 0)
-    return state(code === 1 ? 'login' : 'unknown', 'Could not confirm sign-in. Check the CLI in a terminal.');
-  if (id === 'codex') {
-    if (!/Logged in using ChatGPT/i.test(out + err)) {
+  let check;
+  try {
+    check = await invoke(cli, statusArgs[id], { id, signal });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return state('unknown', e.message);
+  }
+  const { code, out, err } = check;
+  const raw = out + '\n' + err;
+  const problem = diagnostic(id, raw);
+  if (code !== 0 && problem && problem !== login[id]) return state('unknown', problem);
+  if (id === 'claude') {
+    const auth = parse(out);
+    // Inspect only the sanitized CLI result. Never rerun auth with environment credentials.
+    if (code === 0 && auth?.loggedIn === true && auth.authMethod === 'claude.ai') {
+      if (
+        (auth.apiProvider && auth.apiProvider !== 'firstParty') ||
+        /anthropic_api_key|api[_-]?key|console|helper/i.test(auth.apiKeySource || '')
+      )
+        return state(
+          'login',
+          'Claude reports a different billing source. Check claude auth status. ' + login.claude,
+        );
+      return state('experimental', 'Personal Claude account signed in.', true);
+    }
+    if (
+      auth?.authMethod === 'oauth_token' ||
+      ((auth?.loggedIn === false || (code === 1 && !out.trim())) &&
+        process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim())
+    )
       return state(
         'login',
-        'No ChatGPT login detected. A stored API key cannot be used in subscription mode.',
+        'An environment token is present without a usable saved Claude login. Creator ignores environment credentials. ' +
+          login.claude,
       );
-    }
+    if (auth?.loggedIn === false || (code === 1 && !out.trim()) || problem === login.claude)
+      return state('login', 'No saved Claude login. ' + login.claude);
+    if (auth?.loggedIn === true && typeof auth.authMethod === 'string')
+      return state(
+        'login',
+        'Creator requires a personal Claude login. API and other account methods are disabled. ' +
+          login.claude,
+      );
+    return state(
+      'unknown',
+      'Unrecognized Claude sign-in status. Update Claude Code and check claude auth status in a terminal.',
+    );
+  }
+  if (code !== 0)
+    return state(
+      code === 1 ? 'login' : 'unknown',
+      problem ||
+        (code === 1
+          ? login[id]
+          : 'CLI status check failed. Check the installed version and run the sign-in command in Setup.'),
+    );
+  if (id === 'codex') {
+    if (
+      problem === login.codex ||
+      !/Logged in using ChatGPT/i.test(raw) ||
+      /logged in using (?:an? )?api key/i.test(raw)
+    )
+      return state(
+        'login',
+        'No ChatGPT login detected. A stored API key cannot be used in subscription mode. ' + login.codex,
+      );
     try {
-      // The official CLI maintains installation state even for ephemeral runs.
       await fs.access(process.env.CODEX_HOME || path.join(homedir(), '.codex'), constants.W_OK);
     } catch {
       return state(
         'unknown',
         'ChatGPT login detected, but the CLI profile is not writable. Check access to CODEX_HOME.',
+        true,
       );
     }
-    return state('ready', 'ChatGPT login detected. Plan access checked on use.');
+    return state('ready', 'ChatGPT account signed in.', true);
   }
-  if (id === 'claude') {
-    const auth = parse(out);
-    if (!auth?.loggedIn) return state('login', 'Run claude auth login in a terminal.');
-    if (auth.authMethod !== 'claude.ai')
-      return state('unknown', 'Unable to verify personal Claude sign-in. Check claude auth status.');
-  }
-  return state(
-    'experimental',
-    'CLI login detected. Experimental integration. Verify account and usage in the CLI.',
-  );
+  if (
+    problem === login.agy ||
+    /(?:not signed in|logged out|(?:using|via|method[": ]+)\s*(?:an? )?api[ _-]?key|service account)/i.test(
+      raw,
+    )
+  )
+    return state('login', login.agy);
+  return state('experimental', 'CLI account signed in. Check your plan and quota in Antigravity.', true);
 }
 
 export async function discover() {
+  const probes = new Map();
   return Promise.all(
     providers.map(async (p) => {
-      try {
-        return await inspect(p);
-      } catch {
-        return {
-          id: p.id,
-          label: p.label,
-          setup: p.setup,
-          status: 'unknown',
-          detail: 'CLI status check failed. Check your installation.',
-        };
-      }
+      // Paid Codex and ChatGPT share a binary. The version probe uses no API key.
+      if (!probes.has(p.binary))
+        probes.set(
+          p.binary,
+          (async () => {
+            const cli = await resolveCli(p.binary);
+            return { cli, version: Array.isArray(cli) ? await cliVersion(cli, p.id) : null };
+          })(),
+        );
+      const { cli, version } = await probes.get(p.binary);
+      return inspect(p, undefined, cli, version);
     }),
   );
 }
@@ -351,26 +456,40 @@ function parse(json) {
   }
 }
 
-function report(id, raw) {
-  if (/read-only file system|permission denied.*installation_id/i.test(raw))
-    return 'CLI settings directory is read-only. Run on a machine with a writable CLI profile.';
+function startIssue(e) {
+  return ['EACCES', 'EPERM'].includes(e.code)
+    ? 'Permission denied starting the CLI. Check app permissions under your Windows account.'
+    : 'The agent could not start. Check its installation and PATH, then restart Creator.';
+}
+
+function diagnostic(id, raw) {
+  if (/could not find home directory|home directory is not set|cannot determine home/i.test(raw))
+    return 'CLI home folder unavailable. Start Creator under your normal Windows account and check the profile folder.';
+  if (/permission denied|access is denied|EACCES|EPERM|read-only file system/i.test(raw))
+    return 'CLI profile or application access denied. Verify that your account can launch the CLI and write its settings folder.';
   if (
-    /401\b|unauthenticated|unauthorized|authentication required|invalid.*(?:key|token)|expired.*token|not logged in/i.test(
+    /unknown option|unrecognized (?:option|argument|flag)|unexpected argument|invalid flag|unknown flag|error loading config|unsupported option/i.test(
+      raw,
+    )
+  )
+    return 'Incompatible agent CLI. Update the CLI, restart Creator and click Check again.';
+  if (
+    /401\b|unauthenticated|unauthorized|authentication required|invalid (?:api key|token)|(?:expired.*token|token.*expired)|not logged in|please (?:log|sign) in/i.test(
       raw,
     )
   )
     return id === 'codex-api'
       ? 'OpenAI rejected API credentials. Check OPENAI_API_KEY and restart Creator.'
-      : 'Agent sign-in failed or expired. Sign in again through the CLI.';
+      : login[id];
   if (/429\b|quota|rate limit|usage limit/i.test(raw))
     return 'Provider usage limit reached. Check the selected plan or billing account.';
-  if (/unknown option|unexpected argument|invalid flag|unknown flag|error loading config/i.test(raw))
-    return 'Incompatible agent CLI. Update to the latest version.';
   if (/403\b|forbidden|not supported|model_not_found/i.test(raw))
     return 'Provider access denied. Check account and model availability.';
   if (/timed? out|connection|certificate|network|dns error|sending request/i.test(raw))
     return 'Could not reach the provider. Check network and proxy settings.';
-  return 'The agent did not complete the request. Check the CLI in a terminal.';
+  if (/\b50[0234]\b|service unavailable|overloaded/i.test(raw))
+    return 'Provider temporarily unavailable. Retry later using the same account.';
+  return null;
 }
 
 export async function runAgent({ id, prompt, signal, onUsage, draft }) {
@@ -380,10 +499,9 @@ export async function runAgent({ id, prompt, signal, onUsage, draft }) {
   if (!p) throw new Error('Unsupported coding agent.');
   if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 160_000)
     throw new Error('Provide a message under 160 KB.');
-  const state = await inspect(p, signal);
-  if (!['ready', 'experimental'].includes(state.status)) throw new Error(state.detail);
   const cli = await resolveCli(p.binary);
-  if (!cli) throw new Error('CLI no longer installed.');
+  const state = await inspect(p, signal, cli);
+  if (!canRun(state)) throw new Error(state.detail);
   const input =
     id === 'agy' ? JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n' : prompt + '\n';
   const { code, out, err } = await invoke(cli, argsFor(id, draft), {
@@ -407,15 +525,38 @@ export async function runAgent({ id, prompt, signal, onUsage, draft }) {
       if (event.type === 'item.completed' && event.item?.type === 'agent_message') result = event.item.text;
       if (event.type === 'turn.completed' && event.usage) {
         const { input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens } = event.usage;
-        onUsage?.({ input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens });
+        const counts = { input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens };
+        if (Object.values(counts).every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0)))
+          onUsage?.(counts);
       }
     }
     if (!events.some((x) => x.type === 'turn.completed') || events.some((x) => x.type === 'turn.failed'))
       result = null;
   }
   if (code !== 0 || typeof result !== 'string' || !result.trim())
-    throw new Error(report(id, err + '\n' + out));
-  if (id === 'codex-api' && result.includes(process.env.OPENAI_API_KEY))
+    throw new Error(
+      diagnostic(id, err + '\n' + out) ||
+        'The agent did not complete the request. Check the CLI version and retry in Creator.',
+    );
+  if (
+    [
+      'OPENAI_API_KEY',
+      'CODEX_API_KEY',
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_AUTH_TOKEN',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'GEMINI_API_KEY',
+      'GOOGLE_API_KEY',
+    ].some((key) => {
+      const value = process.env[key]?.trim();
+      return (
+        value &&
+        (value.length >= 8 || (id === 'codex-api' && key === 'OPENAI_API_KEY')) &&
+        result.includes(value)
+      );
+    }) ||
+    /\b(?:sk-(?:ant-|proj-)?[a-zA-Z0-9_-]{20,}|Bearer\s+[a-zA-Z0-9._-]{16,})/.test(result)
+  )
     throw new Error('Discarded unsafe provider output.');
   return result.trim();
 }

@@ -951,3 +951,20 @@ dialog.wide {
   font: inherit;
   background: none;
 }
+
+.providerTitle,
+.agentChoices {
+  flex-wrap: wrap;
+}
+.providerTitle small {
+  white-space: nowrap;
+}
+.agentRow .verified {
+  color: #80dfac;
+}
+.agentRow .agentError {
+  color: #ffb79f;
+}
+.agentRow details[open] {
+  margin-bottom: 10px;
+}

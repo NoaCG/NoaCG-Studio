@@ -97,7 +97,12 @@ export async function serve({
         return json(await verifyExport(input));
       }
       if (route === '/author-status') return json({ progress });
-      if (route === '/author' || route === '/ask') {
+      if (route === '/author' || route === '/ask' || route === '/test-agent') {
+        if (
+          route === '/test-agent' &&
+          (input.consent !== true || !['codex', 'claude', 'agy'].includes(input.provider))
+        )
+          throw new RequestError('Testing requires an account connection and explicit consent.');
         if (busy)
           throw new RequestError('An agent is already working. Wait or stop the current request.', 409);
         if (route === '/author' && input.provider !== 'codex')
@@ -112,6 +117,18 @@ export async function serve({
         });
         busy = true;
         try {
+          if (route === '/test-agent') {
+            const answer = await runAgent({
+              id: input.provider,
+              signal: abort.signal,
+              prompt: 'Reply with exactly NOACG_READY and nothing else. Do not use any tools.',
+            });
+            if (answer !== 'NOACG_READY')
+              throw new RequestError(
+                'Received an unexpected reply. Try again or send a normal message to verify chat access.',
+              );
+            return json({ verified: true });
+          }
           if (route === '/author') {
             const proposal = await authorDraft(input, origin, abort.signal, (step) => {
               progress = step;
@@ -126,7 +143,6 @@ export async function serve({
             signal: abort.signal,
             onUsage: (data) => {
               usage = data;
-              console.log('[Creator] ' + input.provider + ' tokens', data);
             },
           });
           return json({ plan: readPlan(text), usage });

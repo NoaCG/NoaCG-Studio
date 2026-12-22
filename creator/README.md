@@ -7,8 +7,12 @@ A local, Windows-first workspace for designing and testing graphics with a codin
 1. Extract the **entire** ZIP to a local folder. Open **NoaCG Creator** and double-click **Start-Creator.cmd**. This is an unsigned development build. Keep the console window open while working.
 2. Open [Creator](http://127.0.0.1:4388/) in Chrome or Edge if your browser doesn't open automatically. If that port is in use, check whether Creator is already running. A different port creates a different browser origin for file permissions.
 3. Choose **Projects → Create project** after entering a name. You can also start in the empty show. **Browse templates and packages** works offline.
-4. Choose **Connect agent**. Open **Setup** for the provider. When installation changes your PATH, restart Creator. Use **Check again** after signing in. The first successful chat response confirms access.
+4. Choose **Connect agent**. Open **Setup** for the provider. When installation changes your PATH, restart Creator. Use **Check again** after signing in. Use **Test connection** to send one fixed message without project data, or try a normal chat message. Either uses account quota.
 5. Press Ctrl+C in the console when finished. Reopen with the same launcher. If you kept a tab open across restarts, refresh it.
+
+### Check the Windows build
+
+The Agents dialog shows the source revision. The full commit and both lockfile hashes are in `dist/build.json`. To test the installed accounts against a real lower third, run **Qualify-Agents.cmd**. Choose one agent or all three. It uses up to two messages per provider. See [the Windows test guide](QUALIFY.md) for what gets checked and where to find the results.
 
 ### Connect a coding agent
 
@@ -27,7 +31,7 @@ There is no automatic paid fallback. Use the agent menu to disconnect or reload 
 
 For **Codex · ChatGPT**, choose **Allow draft tools**. In Canvas clear the selection to create one graphic, or select one to revise. The agent can author HTML, CSS and JavaScript, inspect frames, test actions and iterate inside a temporary draft. Chrome or Edge is required for verification. Set `NOACG_BROWSER` to an installed Chromium executable if detection fails. Codex receives the selected source and may see the entire attached image, assets, rendered examples and visible data. Use material you are allowed to share. Review the result before keeping it.
 
-Multiple selections, Controls chat and other providers use the narrower structured editing path. A successful response there only verifies that path. To verify source access, try “Make a fresh four-team double-elimination bracket with a conditional reset and a match dashboard. Inspect both finals outcomes.” Check that it renders, then ask for a change to one team label.
+Choose **Setup → Use template edits only** under Codex to use the original structured editor without draft tools. Multiple selections, Controls chat and other providers also use this path. A successful response there only verifies that path. To verify source access, try “Make a fresh four-team double-elimination bracket with a conditional reset and a match dashboard. Inspect both finals outcomes.” Check that it renders, then ask for a change to one team label.
 
 ### Try an existing bracket offline
 
@@ -73,6 +77,6 @@ node creator/build.mjs
 node creator/server.mjs --no-open
 ```
 
-The optional `CREATOR_PORT` environment variable selects a fixed alternative port. The production client is a static build. No project-specific development server is needed. The source checkout includes the standalone Windows packager. Run `node creator/package-windows.mjs` after building to create a fresh ZIP. It verifies the pinned official Windows Node archive and refuses to overwrite an existing output.
+The optional `CREATOR_PORT` environment variable selects a fixed alternative port. The production client is a static build. No project-specific development server is needed. The source checkout includes the standalone Windows packager. Run `node creator/package-windows.mjs ../Creator-Windows.zip` from a clean Git checkout to rebuild and create a fresh ZIP. It verifies the pinned official Windows Node archive and refuses to overwrite an existing output.
 
 From the development checkout with Playwright Chromium installed, run `node --test --test-concurrency=1 creator/*.test.mjs` after building. You can set `CHROMIUM` to an installed browser executable. The automated tests do not send prompts to real providers. See the accompanying verification report for the separate live trials.

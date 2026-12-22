@@ -50,6 +50,13 @@ test('Loopback API rejects foreign requests, stale tokens and ambiguous billing 
     assert.match((await response.json()).error, /billing/);
     assert.equal(response.status, 400);
   }
+  for (const payload of [
+    { provider: 'codex-api', consent: true, allowApi: true },
+    { provider: 'agy' },
+    { provider: 'claude', consent: 'true' },
+  ]) {
+    assert.equal((await call('test-agent', payload)).status, 400);
+  }
   assert.equal((await call('transcribe', { consent: 'true' })).status, 422);
   assert.equal((await fetch(origin + '/server.mjs')).status, 404);
   const saved = await (await call('save', project())).json();

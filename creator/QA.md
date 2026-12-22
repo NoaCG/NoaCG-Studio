@@ -18,7 +18,7 @@ Creator is a sibling client of Studio in the same repository. It imports the Stu
 
 ## Bracket evaluation
 
-The original four-team editable package was authored with Codex in a development session using the shared CLI. The recorded session starts at import. The in-app source tools were tested separately with scripted provider responses, including an actual Codex CLI against a local test endpoint. Personal subscription access on Windows remains unverified. No paid fallback was used in this round.
+The original four-team editable package was authored with Codex in a development session using the shared CLI. The recorded session starts at import. The in-app source tools were tested separately with scripted provider responses, including an actual Codex CLI against a local test endpoint. The separate Windows trial covered structured edits. Source authoring through a personal subscription still needs a Windows run. No paid fallback was used in this round.
 
 `src/control/matchBoard.ts` reads a versioned declaration in graphic JS. `scripts/match-board.test.mjs` walks all 64 choices through the first final and tests both reset outcomes and dependent corrections. Creator and Studio share the React board. Repeat results and corrections in Studio and verify Program stays unchanged until Update. Verify ordinary field updates on an independent OGraf host. The exported bracket ran on SuperFlyTV ograf-server at 7a5bc8876. Other renderers remain unqualified.
 
@@ -38,8 +38,18 @@ The downloaded pack installed in a fresh offline Studio instance. Five Takes ver
 - `data.test.mjs` covers real CSV and XLSX input, reordered headers, stale values, invalid rows and missing files. The Google Sheets tests use controlled responses.
 - `server.test.mjs`, `providers.test.mjs` and `voice.test.mjs` test concurrency, interrupted writes, request checks, explicit billing consent, command-line protocols, cancellation, failure redaction, microphone recording and WAV limits. CLI fixtures and intercepted transcription responses in these tests are separate from the live trials.
 
+## Windows account qualification
+
+See [QUALIFY.md](QUALIFY.md) for the version-by-version evidence from the Windows test on 22 December 2026. All three account paths succeeded there after personal Claude sign-in. The report combined two source revisions. Repeat the test using the packaged runner on each release candidate. Keep a passing connection distinct from an installed CLI, a signed-in account and a verified end-to-end graphic.
+
+## Direction after the bracket review
+
+Keep the individual fields available alongside quick actions. A graphic-specific match board exercises one graphic. The next operator study should use a full production with different graphics sharing data, such as a disc golf player profile, group scores, rankings, leaderboard, hole and ticker. Measure the steps and elapsed time to change graphics or stage a correction while another graphic is on air. Compare the rundown, a segment board and both together. Preserve operator approval before a change reaches Program.
+
+Include a production-level connection for JSON files, an authenticated HTTP API or a workbook. Check field mapping, persistent identifiers, stale and missing values, manual broadcast overrides, reconnects and handoff to Studio. Keep credentials outside graphic packages. Current Creator spreadsheet import and handoff of mapped values do not implement this full feed workflow.
+
 ## Release limits and next checks
 
-This build is for local evaluation. The packaged server and web client were exercised using Node.js on Linux and Chromium. The Windows runtime was verified against Node's published checksum. Native Windows process launch, CLI discovery and authentication, SmartScreen, microphone hardware and persistent file prompts still need a Windows trial. A ChatGPT CLI login was detected in the build environment but failed authentication. Claude Code and Antigravity were absent. Verify each supported personal plan before broader distribution.
+This build is for local evaluation. The packaged server and web client were exercised using Node.js on Linux and Chromium. The Windows runtime was verified against Node's published checksum. The new build still needs a native Windows run, including SmartScreen, CLI discovery, account calls, microphone hardware and persistent file prompts. Verify each supported personal plan before broader distribution.
 
 Use a test production to evaluate hosted publishing, real Google access, a running Companion instance and Stream Deck feedback. No live service or hardware was paired in this run. Test long names, data refresh interruptions, logo placement and typography with the intended production kit. No universal text-fit guarantee is implied. The general show panel is local. Match controls also render in Studio on this branch. Studio receives its existing actions, pins, folders and bindings. General user-defined Studio layouts, Stream Deck match selections, custom macros, rehearsal observation, standalone shared tables, automatic feed polling, direct rundown insertion, account sync and managed credits remain future work.

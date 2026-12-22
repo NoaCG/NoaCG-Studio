@@ -80,77 +80,140 @@ export function Dialog({ title, children, close, wide = false }) {
   );
 }
 
-function Agents({ list, provider, choose, refresh }) {
+function Agents({ list, provider, choose, refresh, checks, record, templatesOnly, checking }) {
   const [confirm, set] = useState(false);
+  const [testing, test] = useState('');
+  const pending = useRef();
+  useEffect(() => () => pending.current?.abort(), []);
+  async function check(id) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    test(id);
+    record(id, null);
+    try {
+      const result = await api('test-agent', { provider: id, consent: true }, controller.signal);
+      if (!controller.signal.aborted && result.verified === true) record(id, { ok: true });
+    } catch (e) {
+      if (!controller.signal.aborted) record(id, { error: e.message });
+    } finally {
+      pending.current = null;
+      test('');
+    }
+  }
   return (
     <>
       <p>
-        Choose an installed coding agent. Each message shares recent chat, project and graphic details,
-        including visible data, with that provider. Codex source authoring shares the selected graphic’s
-        source, attached image and rendered frames. Other modes share image names and a sampled color.
+        Test connection sends one short message using your plan. Chat also shares recent messages and visible
+        project data. Paid API use is always opt-in.
       </p>
-      {list.map((a) => (
-        <div key={a.id} className="agentRow">
-          <div className="flex">
-            <b className="spacer">{a.label}</b>
-            <small>
-              {a.status === 'ready'
-                ? 'Detected'
-                : a.status === 'experimental'
-                  ? 'Experimental'
-                  : a.status === 'missing'
-                    ? 'Not installed'
-                    : 'Check setup'}
-            </small>
-          </div>
-          <p>{a.detail}</p>
-          {a.id === 'codex' && (
-            <small>
-              Using Codex lets it edit one temporary graphic, inspect rendered frames and test local controls.
-              You decide which drafts to keep. Select one graphic to revise it, or clear the selection to
-              create one.
-            </small>
-          )}
-          <details>
-            <summary>Setup</summary>
-            <p>{a.setup}</p>
-          </details>
-          {['ready', 'experimental'].includes(a.status) && (
-            <div className="flex">
-              <button
-                disabled={provider === a.id}
-                className="secondary"
-                onClick={() => (a.id === 'codex-api' ? set(true) : choose(a.id))}
-              >
-                {provider === a.id
-                  ? 'Selected'
-                  : a.id === 'codex-api'
-                    ? 'Review billing'
-                    : a.id === 'codex'
-                      ? 'Allow draft tools'
-                      : 'Use agent'}
-              </button>
-              {a.id === 'codex-api' && confirm && (
-                <button className="primary" onClick={() => choose(a.id)}>
-                  Use paid API for this session
+      {checking && <small role="status">Checking installed agents…</small>}
+      {list.map((a) => {
+        const ready = ['ready', 'experimental'].includes(a.status);
+        const paid = a.id === 'codex-api';
+        const chosen = provider === a.id;
+        const proof = checks[a.id];
+        const blocked = checking || !!testing;
+        return (
+          <section key={a.id} className="agentRow" data-provider={a.id} aria-label={a.label}>
+            <div className="flex providerTitle">
+              <strong className="spacer">{a.label}</strong>
+              <small role="status" className={proof?.ok ? 'verified' : ''}>
+                {testing === a.id
+                  ? 'Testing…'
+                  : proof?.ok
+                    ? 'Tested this session'
+                    : proof?.error
+                      ? 'Test failed'
+                      : !a.installed
+                        ? 'Not installed'
+                        : a.authenticated
+                          ? 'Signed in'
+                          : paid && ready
+                            ? 'Key configured'
+                            : 'Installed'}
+              </small>
+            </div>
+            {(!a.authenticated || !ready || a.id === 'agy') && <p>{a.detail}</p>}
+            {a.id === 'codex' && ready && (
+              <small>
+                Draft tools share selected source, attached images and rendered frames with Codex. You review
+                edits before saving.
+              </small>
+            )}
+            <details>
+              <summary>
+                Setup{a.version ? ' · ' + a.version : ''}
+                {['claude', 'agy'].includes(a.id) ? ' · Experimental' : ''}
+              </summary>
+              <p>{a.setup}</p>
+              {a.id === 'codex' && ready && (
+                <button
+                  className="secondary"
+                  disabled={blocked || (chosen && templatesOnly)}
+                  onClick={() => choose(a.id, true)}
+                >
+                  Use template edits only
                 </button>
               )}
-            </div>
-          )}
-        </div>
-      ))}
-      {provider && (
-        <button className="secondary" onClick={() => choose('')}>
-          Disconnect agent
+            </details>
+            {proof?.error && (
+              <p className="agentError" role="alert">
+                {proof.error}
+              </p>
+            )}
+            {ready && (
+              <div className="flex agentChoices">
+                <button
+                  disabled={blocked || (chosen && !(a.id === 'codex' && templatesOnly))}
+                  className="secondary"
+                  onClick={() => (paid ? set(true) : choose(a.id))}
+                >
+                  {paid
+                    ? chosen
+                      ? 'Selected'
+                      : 'Review billing'
+                    : a.id === 'codex'
+                      ? chosen && !templatesOnly
+                        ? 'Draft tools enabled'
+                        : 'Allow draft tools'
+                      : chosen
+                        ? 'Selected'
+                        : 'Use agent'}
+                </button>
+                {!paid &&
+                  (testing === a.id ? (
+                    <button onClick={() => pending.current?.abort()}>Stop test</button>
+                  ) : (
+                    <button disabled={blocked} className="secondary" onClick={() => check(a.id)}>
+                      Test connection
+                    </button>
+                  ))}
+                {paid && confirm && (
+                  <button className="primary" disabled={blocked} onClick={() => choose(a.id)}>
+                    Use paid API for this session
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <div className="flex agentChoices">
+        <button className="secondary" disabled={checking || !!testing} onClick={() => refresh()}>
+          Check again
         </button>
-      )}
-      <button className="secondary" onClick={() => refresh()}>
-        Check again
-      </button>
+        {provider && (
+          <button disabled={!!testing} className="secondary" onClick={() => choose('')}>
+            Disconnect agent
+          </button>
+        )}
+      </div>
       <small>
-        Detection checks local configuration. Only an agent response verifies access. No shared accounts or
-        automatically billed fallback.
+        Check again scans local sign-ins and clears previous tests. A successful reply verifies chat access in
+        this tab. Other tools and quota depend on your account.
       </small>
+      <small>Creator development build · {__CREATOR_REVISION__}</small>
     </>
   );
 }
@@ -634,6 +697,10 @@ export function Tools({
   provider,
   list,
   refresh,
+  checks,
+  record,
+  templatesOnly,
+  checking,
   save,
   selected,
   selection,
@@ -651,7 +718,9 @@ export function Tools({
           {problem}
         </div>
       )}
-      {name === 'Agents' && <Agents {...{ list, provider, choose, refresh }} />}
+      {name === 'Agents' && (
+        <Agents {...{ list, provider, choose, refresh, checks, record, templatesOnly, checking }} />
+      )}
       {name === 'Projects' && <ProjectList {...{ load, create, project }} />}
       {name === 'Adjust' && graphic && <Edit {...{ project, graphic, selection, stage, remove }} />}
       {name === 'Start from template' && <Templates stage={stage} />}

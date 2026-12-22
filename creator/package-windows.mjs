@@ -1,4 +1,5 @@
-// Run after node creator/build.mjs. The second argument is an optional offline
+import { identify } from './build-info.mjs';
+// Builds the UI from a clean Git checkout. The second argument is an optional offline
 // copy of the exact official archive. Both paths use the same pinned checksum.
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
@@ -6,10 +7,15 @@ import path from 'node:path';
 import JSZip from 'jszip';
 
 const root = import.meta.dirname;
+const originalDir = process.cwd();
 const [output = path.join(root, 'NoaCG-Creator-Windows-x64.zip'), offline] = process.argv.slice(2);
 if (!output.toLowerCase().endsWith('.zip') || process.argv.length > 4)
   throw new Error('Usage: node creator/package-windows.mjs [output.zip] [official-node.zip]');
 
+// Build from this checkout so a stale dist cannot be attributed to HEAD.
+const info = identify();
+if (!info.clean || !info.commit) throw Error('Package from a clean Git checkout at a known commit.');
+await import('./build.mjs');
 const version = 'v24.24.0';
 const release = 'node-' + version + '-win-x64';
 const url = 'https://nodejs.org/dist/' + version + '/' + release + '.zip';
@@ -20,7 +26,7 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 async function nodeRuntime() {
   let bytes;
   if (offline) {
-    bytes = await readFile(offline);
+    bytes = await readFile(path.resolve(originalDir, offline));
   } else {
     console.log('Downloading ' + url);
     const response = await fetch(url, { signal: AbortSignal.timeout(180_000) });
@@ -48,6 +54,9 @@ async function copy(name, source = name) {
 // project files, credentials, build metadata or a developer's environment.
 for (const name of [
   'Start-Creator.cmd',
+  'Qualify-Agents.cmd',
+  'qualify.mjs',
+  'QUALIFY.md',
   'README.md',
   'THIRD-PARTY-NOTICES.txt',
   'server.mjs',
@@ -61,6 +70,7 @@ for (const name of [
   'dist/draft-licenses.txt',
   'transcribe.mjs',
   'dist/index.html',
+  'dist/build.json',
   'dist/bridge.html',
   'dist/noacg-mark-512.png',
   'dist/skill.txt',
@@ -110,5 +120,7 @@ const archive = await zip.generateAsync({
   compression: 'DEFLATE',
   platform: 'DOS',
 });
-await writeFile(output, archive, { flag: 'wx' });
+if (JSON.stringify(info) !== JSON.stringify(identify())) throw Error('Checkout changed during packaging.');
+await writeFile(path.resolve(originalDir, output), archive, { flag: 'wx' });
+console.log('Source commit ' + info.commit);
 console.log('SHA-256 ' + sha256(archive) + '  ' + output);

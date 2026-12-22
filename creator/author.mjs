@@ -67,7 +67,10 @@ export async function authorDraft(input, origin, signal, report) {
     });
     if (signal.aborted) throw new Error('Agent request cancelled.');
     const result = await readFile(path.join(dir, 'checked.json'), 'utf8').catch(() => '');
-    if (!result) throw new Error('No checked draft was returned. ' + message.slice(0, 500));
+    if (!result)
+      throw new Error(
+        'No checked draft was returned. Ask Codex to run the graphic checks and repair any failures.',
+      );
     if (result.length > 24_000_000) throw new Error('This draft is too large for a local project.');
     return { template: JSON.parse(result), message: message.slice(0, 2000), usage };
   } finally {

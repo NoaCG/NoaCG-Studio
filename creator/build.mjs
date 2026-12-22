@@ -1,9 +1,11 @@
+import { identify } from './build-info.mjs';
 import { build } from 'vite';
 import { copyFile, cp, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('.', import.meta.url));
 process.chdir(root);
+const info = identify();
 const version = JSON.parse(await readFile('../cli/package.json', 'utf8')).version;
 // Local standalone client. No inherited deployment configuration, provider key,
 // cloud settings, API routes or full Studio build required.
@@ -14,6 +16,7 @@ await build({
   envPrefix: 'NOACG_CREATOR_PUBLIC_',
   publicDir: false,
   define: {
+    __CREATOR_REVISION__: JSON.stringify(info.revision),
     __NOACG_BUILD__: 'null',
     __NOACG_E2E__: 'false',
     __NOACG_CLI_VERSION__: JSON.stringify(version),
@@ -40,3 +43,4 @@ await cp('../cli/skill/noacg-graphic', 'dist/skill/noacg-graphic', {
   recursive: true,
 });
 await import('./build-tools.mjs');
+await writeFile(path.join(root, 'dist/build.json'), JSON.stringify(info, null, 2) + '\n');
