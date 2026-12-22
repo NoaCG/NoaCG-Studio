@@ -1,5 +1,6 @@
 // covers: src/blocks/**, src/components/{AssetsPanel.tsx,InsertTemplateDialog.tsx}
 // covers: src/components/editorFoundation/{EditorFoundation.tsx,operations.ts,session.ts,Inspector.tsx}
+// covers: src/components/home/{GraphicControlPage,GraphicRow}.tsx
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';
@@ -111,6 +112,55 @@ test('insert an info card into a lower third — project preserved, everything n
   await expect.poll(async () => (await state(page)).template).toEqual(after.template);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(async () => (await state(page)).template).toEqual(before.template);
+});
+
+test('operator values keep the saved host and inserted card independent on Play and Update', async ({ page }) => {
+  await bootstrapGraphic(page, 'Hairline');
+  await openWorkingGraphicInEditor(page);
+  await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
+  await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
+  await page.getByRole('textbox', { name: 'Artwork text', exact: true }).fill('Harbour bulletin');
+  await page.getByRole('button', { name: 'Apply text', exact: true }).click();
+  await expect(editorPreview(page).locator('.lower-third-name')).toHaveText('Harbour bulletin');
+
+  await openInsertDialog(page);
+  await page.locator('.insert-tpl-cats').getByRole('tab', { name: 'Info cards' }).click();
+  await page.getByTestId('insert-tpl-card-card01').click();
+  await expect(editorPreview(page).locator('.info-card-2-name')).toBeVisible();
+
+  const graphicName = 'Bulletin and card';
+  await page.getByTestId('save-graphic').click();
+  await page.getByTestId('save-name').fill(graphicName);
+  await page.getByTestId('save-confirm').click();
+  await expect(page.getByTestId('save-status')).toHaveText('Saved');
+  await page.getByTestId('open-home').click();
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  await page.reload();
+  await page.getByTestId('home-nav-graphics').click();
+  const savedGraphic = page.locator('.lib-row', { hasText: graphicName });
+  await savedGraphic.getByTestId('row-menu').click();
+  await savedGraphic.getByTestId('open-control').click();
+  await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+
+  // Locate the painted lines by their artwork classes, independently of the field ID mapping.
+  const preview = page.frameLocator('iframe[title="Graphic preview"]');
+  const hostLine = preview.locator('.lower-third-name');
+  const donorHeading = preview.locator('.info-card-2-name');
+  await expect(hostLine).toHaveText('Harbour bulletin');
+  await page.getByTestId('add-entry').click();
+  await page.getByTestId('entry-field-f0').fill('Nora West');
+  const headingInput = page.locator('.field-row')
+    .filter({ has: page.getByText('Heading (Hairline Card)', { exact: true }) }).getByRole('textbox');
+  await headingInput.fill('Numbers desk');
+  await page.getByTestId('control-play').click();
+  await expect(hostLine).toHaveText('Nora West');
+  await expect(donorHeading).toHaveText('Numbers desk');
+
+  await headingInput.fill('Market report');
+  await expect(donorHeading).toHaveText('Numbers desk');
+  await page.getByTestId('control-update').click();
+  await expect(donorHeading).toHaveText('Market report');
+  await expect(hostLine).toHaveText('Nora West');
 });
 
 test('insert as a NEW NEXT STEP — a named step reveals the graphic, retargetable afterwards', async ({ page }) => {
