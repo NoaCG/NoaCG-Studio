@@ -359,9 +359,9 @@ export function landOnCommit(land: () => void): () => void {
  * no generic announcement follows), or null when everything landed. Text held by a box registered
  * with {@link landOnCommit} is written first, so it is part of what this waits for.
  *
- * This is what a surface calls when it would otherwise have branched on a synchronous quota
- * error: write, `await commitDurableWrites()`, and act on the answer - which is the same
- * decision it used to make, one await later.
+ * For a moment when EVERYTHING must be stored, as before a sync. It cannot answer for one save: a
+ * slower write of another key can outlast the refusal, which is then announced and not returned.
+ * A surface reporting its own save uses `keptWrite` (./keptWrite.ts).
  */
 export async function commitDurableWrites(): Promise<string | null> {
   for (const land of [...heldEdits]) land();

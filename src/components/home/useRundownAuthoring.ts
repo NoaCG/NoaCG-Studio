@@ -216,7 +216,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // Replacing by NAME keeps the pool id, the layer and every cue already prepared against it.
     // Each step waits for its durable write, so no cue is written over a picture graphic that did
     // not land and the ✓ below is never said over a refused save
-    // (components/never-report-save-storage-layer-has).
+    // (components/surface-reports-save-only-once-storage).
     // With a folder held the pictures' cues go in it (#3398). Refused there as a drop of them would
     // be, it is asked before the first write, so a refused upload leaves the production as it was.
     const refused = into === undefined ? null : newGraphicCueIntoRefusal(show.id, into, added[0]?.label ?? template.name);
@@ -307,7 +307,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   };
 
   // ── THE RUNDOWN'S FOLDERS, as authored (plan §7). Making, moving and removing one tells the operator
-  // only once the durable write has landed (components/never-report-save-storage-layer-has). ──
+  // only once the durable write has landed (components/surface-reports-save-only-once-storage). ──
   /** One authoring write of the rundown, said only once it lands. True when it did. */
   const writeRundown = async (write: () => { shows: Show[]; error: string | null; refused?: string | null }, label: string, failed = 'The edit was not saved'): Promise<boolean> => {
     if (!(await flushDraft())) return false;
