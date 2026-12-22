@@ -62,8 +62,9 @@ const OutLine = memo(function OutLine({ row, state, note, canOut, onOut }: {
         type="button"
         disabled={!canOut}
         onPointerDown={() => (pressed.current = { seen: row.cueId })}
-        onClick={() => {
-          const seen = pressed.current ? pressed.current.seen : row.cueId;
+        onClick={(e) => {
+          // A key press (no click count) began now, whatever a pointer dragged off this button left.
+          const seen = pressed.current && e.detail > 0 ? pressed.current.seen : row.cueId;
           pressed.current = null;
           onOut(row.graphic, seen);
         }}
