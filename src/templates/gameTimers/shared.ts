@@ -318,22 +318,25 @@ export function badgeRingRuntimeJs(tick: 'bounce' | 'snap'): string {
       { scale: 1, duration: 0.18, ease: 'power2.out' });`;
   return `// ── Badge drain ring ────────────────────────────────────────────────────
 // The ring around the badge empties as the countdown runs. The clock runtime above owns
-// the time (clockTimer / clockSecondsLeft / clockDurationSeconds); this painter just looks
+// the time (clockTimer / clockSecondsLeft / clockTotalSeconds); this painter just looks
 // a few times a second, and the ring's CSS transition glides each one-second step.
 var RING_CIRCUMFERENCE = 1131;  // 2 × π × r for the ring circle (r = 180 in its viewBox)
 var ringPaintedSecond = null;   // the remaining-seconds value we last painted
+var ringPaintedTotal = null;
 
 function paintRing() {
   var ring = document.querySelector('.game-timer-ring-fill');
   var root = document.querySelector('.game-timer');
   if (!ring || !root) return;   // template.js loads in <head> — wait until the DOM exists
-  var total = clockDurationSeconds();
+  // Include operator adjustments. A held clock keeps its elapsed fraction.
+  var total = Math.max(1, clockTotalSeconds());
   // Off air the ring previews full; at zero it stays empty until the next play().
-  var left = clockTimer ? clockSecondsLeft
+  var left = clockTimer || clockPaused ? clockSecondsLeft
     : (root.classList.contains('game-timer-done') ? 0 : total);
-  if (left === ringPaintedSecond) return;   // nothing changed since the last look
+  if (left === ringPaintedSecond && total === ringPaintedTotal) return;   // nothing changed since the last look
   var ticked = !!clockTimer && ringPaintedSecond !== null && left < ringPaintedSecond;
   ringPaintedSecond = left;
+  ringPaintedTotal = total;
   // Hide exactly the elapsed fraction of the ring (the dashoffset covers the rest).
   ring.style.strokeDashoffset = (RING_CIRCUMFERENCE * (1 - left / total)) + 'px';
   // The last three ticking seconds get an urgency class the design's CSS can pulse.
