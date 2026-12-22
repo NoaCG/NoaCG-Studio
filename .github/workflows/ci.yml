@@ -107,21 +107,45 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the merge-group run's Build on this commit, below
     steps:
       - uses: actions/checkout@v5
         with:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
 
+      # BUILD REUSE ON MAIN, an A/B experiment (docs/work-specs/cicd-followup/evidence/
+      # build-reuse-experiment.md). The merge queue ran this job on the exact commit main now has,
+      # so for an even SHA on a push to main, a `Build` in that merge-group run that built and passed
+      # stands in and every step below is skipped; an odd SHA builds as the control. Anything else
+      # builds: no exact-SHA run, a Build not green, an API error, or the repository variable
+      # CI_REUSE_MAIN_BUILD=off (the kill switch). The step cannot fail the job. Each later step's
+      # condition names the main push itself, so no output can skip a pull request, merge group or
+      # dispatch Build, where this script's own test runs. On every event it writes one `Build reuse`
+      # notice with the decision, the commit's tree and parents, and the source run. The runner's
+      # own Node runs it, before setup-node, so a reused Build costs only the checkout.
+      - name: Reuse the merge group's Build on this commit
+        id: reuse
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REUSE_SWITCH: ${{ vars.CI_REUSE_MAIN_BUILD }}
+        run: node scripts/ci-build-reuse.mjs
+
       # Node 24 (LTS) is the version the project is developed on, so npm validates the
       # lockfile exactly the way the machine that wrote it does.
       - uses: actions/setup-node@v5
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         with:
           node-version: 24
           cache: npm
 
       # node_modules from cache, or `npm ci` on a miss - the action carries the measurement.
       - uses: ./.github/actions/node-modules
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
 
       # PROTECTION LEAVES THE GATE ON PURPOSE OR NOT AT ALL. A pull request or merge group that
       # deletes a spec, removes tests, adds an unconditional skip or raises a per-test timeout past
@@ -134,12 +158,13 @@ jobs:
       # HEAD^1, the main this run's merge ref was built on: the event's recorded base sha can be
       # older, and a diff from it would charge main's own later removals to the pull request.
       - name: E2E protection check
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         env:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/check-e2e-protection.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}"
 
       - name: Build (typecheck + lint + bundle)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         run: npm run build
 
   # Did Vercel even accept this commit? On main only, and deliberately outside the gate below.

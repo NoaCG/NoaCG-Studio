@@ -41,7 +41,7 @@ R4's built step, R3's match rule, R5's last write and R6/R7's annotation.
   leaves the experiment on. It is read when the Build job starts, so a job already running is not
   affected, and no commit is needed to set it. A re-run of a reused main run reuses again (the
   decision depends only on the SHA), so the switch is also how to force a real build of one
-  commit. Reverting this PR removes the mechanism.
+  commit: set it, re-run, then unset it, or the experiment stays off. Reverting this PR removes the mechanism.
 - R4. A reuse-half commit reuses only when a ci.yml `merge_group` run exists whose `head_sha`
   equals `github.sha` exactly, and in that run (latest attempt) exactly one job is named `Build`,
   it has `status: completed` and `conclusion: success`, and its step `Build (typecheck + lint +
