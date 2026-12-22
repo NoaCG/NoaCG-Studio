@@ -624,6 +624,13 @@ function CueConnectReview({
     start(() => (takesFeed ? readFeed(address.url) : readJson(address.url, null)));
   };
 
+  /** A registered source nothing reads can go, whether or not its agent answers. */
+  const removeButton = reusedConnector && canRemoveRegistered(show, reusedConnector) && (
+    <button type="button" disabled={saving} onClick={() => void removeRegistered(reusedConnector)} data-testid="cue-connect-unregister">
+      Remove
+    </button>
+  );
+
   return (
     <>
       <p className="hint">
@@ -775,11 +782,7 @@ function CueConnectReview({
             <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector)} data-testid="cue-connect-read-agent">
               Read its data
             </button>
-            {canRemoveRegistered(show, reusedConnector) && (
-              <button type="button" disabled={saving} onClick={() => void removeRegistered(reusedConnector)} data-testid="cue-connect-unregister">
-                Remove
-              </button>
-            )}
+            {removeButton}
           </div>
         </div>
       )}
@@ -997,6 +1000,7 @@ function CueConnectReview({
             <button type="button" onClick={close} data-testid="cue-connect-cancel">
               Cancel
             </button>
+            {removeButton}
           </div>
         </>
       )}

@@ -87,9 +87,9 @@ async function readAddress(page: Page) {
   return review;
 }
 
-async function reuseConnector(page: Page) {
+async function reuseConnector(page: Page, name = 'Guests') {
   const review = await openReview(page);
-  await review.getByTestId('cue-connect-reuse').selectOption({ label: 'Connector: Guests' });
+  await review.getByTestId('cue-connect-reuse').selectOption({ label: `Connector: ${name}` });
   await expect(review.getByTestId('cue-connect-map')).toBeVisible();
   return review;
 }
@@ -494,6 +494,22 @@ test('a source only its agent can read is registered with no sample, waits for i
   await awaitDurableReady(page);
   review = await openReview(page);
   await review.getByTestId('cue-connect-reuse').selectOption({ label: 'Connector: Results' });
+  await expect(review.getByTestId('cue-connect-error')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-unregister')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(review).toBeHidden();
+  // Its data read, it can still be removed: a public address stands in for an agent that answers.
+  await page.evaluate(async (sid) => {
+    const { connectConnectorSource, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const source = loadShows().find((s) => s.id === sid)!.sources![0];
+    connectConnectorSource(sid, { ...source, config: { v: 1, configRevision: 1, endpoint: 'https://results.example/live/guests' } } as never, [], JSON.stringify(source.config));
+  }, showId);
+  await settleDurableWrites(page);
+  await stubSample(page, GUESTS('Aino Virtanen', 'Mayor of Espoo'));
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  review = await reuseConnector(page, 'Results');
   await review.getByTestId('cue-connect-unregister').click();
   await expect(review).toBeHidden();
   expect((await stored(page, showId)).sources).toEqual([]);
