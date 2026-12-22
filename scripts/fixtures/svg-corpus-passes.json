@@ -7245,8 +7245,7 @@
   "geometry-unescaped-ampersand": {
    "inventory": {
     "refused": "That file could not be read as SVG: line 20, column 73 — EntityRef: expecting ';'. A bare \"&\" is the usual cause — in SVG it has to be written \"&amp;\", and one arrives whenever a web address is pasted in or a layer name contains one. Fix that spot and drop the file again."
-   },
-   "runtime": null
+   }
   },
   "illustrator-embedded-image-card": {
    "inventory": {
