@@ -1937,6 +1937,32 @@ export function updateShowCueChecked(
     undefined, undefined, draft, options, submitted ? { submitted, apply } : undefined);
 }
 
+/** One local scorecard and all its prepared cue fields in one rebased production
+ *  write. The data seed travels with the production. This never patches the live tree. */
+export function stageShowTour(showId: string, plan: (show: Show) => string | {
+  patches: { id: string; values: Record<string, string> }[];
+  state: JsonObject;
+}) {
+  return patchShowChecked(showId, show => {
+    if (show.hostedSlug || show.outputSlug || show.teamId || teamShowIds().has(show.id)
+      || readShowProfile(show.profile).status === 'read-only') return 'This tournament cannot be edited locally.';
+    const stage = plan(show);
+    if (typeof stage === 'string') return stage;
+    const prepared = new Map<string, ShowCue>();
+    for (const patch of stage.patches) {
+      const cue = show.cues?.find(c => c.id === patch.id);
+      if (!cue || !isGraphicCue(cue)) return RUNDOWN_CHANGED;
+      const copy = { ...cue };
+      const result = patchCueFields(show, copy, { values: patch.values });
+      if (typeof result === 'string') return result;
+      prepared.set(copy.id, copy);
+    }
+    show.cues = show.cues?.map(c => prepared.get(c.id) ?? c);
+    show.data = { ...show.data, noacgTour: stage.state };
+    return true;
+  }, true);
+}
+
 function patchCueFields(show: Show, cue: ShowCue, patch: Parameters<typeof updateShowCueChecked>[2]): boolean | string {
   const source = show.graphics.find((g) => g.id === cue.sourceId);
   const refused = source && boundMessageField(show, source, patch.stagedFrom);

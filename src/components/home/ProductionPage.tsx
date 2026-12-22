@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { TourDesk } from '../TourDesk';
+import { planTourStage, readTourProduction } from '../../control/tourProduction';
 import { MatchBoard } from '../MatchBoard';
 import { readMatchBoard } from '../../control/matchBoard';
 import { PanelBoundary } from '../PanelBoundary';
@@ -23,6 +25,7 @@ import {
   productionsContaining,
   updateShowCue,
   updateShowCueChecked,
+  stageShowTour,
   playoutItemOf,
   productionPlayoutSystem,
   fillPlayoutItemFacts,
@@ -3073,6 +3076,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // structural guard they grey by, and the first step ⟲ Reset snaps it to. All parsed
   // from the same live template the editor's fields come from, so the panel can never describe
   // a different graphic than the fields do. Empty on a template with no explicit machine.
+  const tournament = useMemo(() => show && dataKey === null && authoringAllowed
+    ? readTourProduction(show) : null, [show, dataKey, authoringAllowed]);
   const matchBoard = useMemo(() => editorTemplate
     ? readMatchBoard(editorTemplate.js, editorTemplate.fields) : null, [editorTemplate]);
   const events = useMemo(() => (editorTemplate ? graphicButtons(eventButtons(editorTemplate.js), editorTemplate) : []), [editorTemplate]);
@@ -6065,6 +6070,41 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
         {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
         <PanelBoundary name="control" resetKey={faultKey}>
+        {tournament && !readOnlyProfile && <TourDesk
+          key={show.id}
+          state={tournament.state}
+          scope={'studio-' + show.id}
+          active={tournament.rows.find(({ cue }) => cue.id === previewCue?.id)?.role ?? null}
+          changed={tournament.rows.filter(({ cue }) => unsentOnAir.has(cue.id)).map(({ role }) => role)}
+          live={tournament.rows.filter(({ cue }) => cueOnAirNow(cue)).map(({ role }) => role)}
+          onSelect={role => {
+            const row = tournament.rows.find(r => r.role === role);
+            if (!row) return;
+            selectCue(row.cue.id);
+            if (spaceMode === 'preview-then-take') setStaged({ kind: 'cue', id: row.cue.id });
+          }}
+          onAir={(role, action) => {
+            const row = tournament.rows.find(r => r.role === role);
+            if (!row || !pageCanDispatch()) return;
+            void pressDockCue(row.cue, action).then(({ judged, outcome }) => {
+              if (!pageCanDispatch()) return;
+              if ('refused' in judged) setNote(judged.refused);
+              else if (outcome && !outcome.ok) setNote(outcome.note);
+            });
+          }}
+          onStage={async next => {
+            if (!await flushDraft()) throw Error('Finish saving the edited cue before staging scores.');
+            await history.closeGroup();
+            if (!pageCanDispatch() || !canAuthorAccount() || session.draft.get() || draftOwner.current !== show.id) {
+              throw Error('The active production or cue changed. Check it before staging scores.');
+            }
+            const result = stageShowTour(show.id, current => planTourStage(current, tournament, next));
+            const failure = result.error ?? await commitDurableWrites();
+            if (pageCanDispatch()) setShows(loadShows());
+            if (failure) throw Error(failure);
+            if (!result.shows.some(s => s.id === show.id)) throw Error('This production was removed.');
+          }}
+        />}
         {lookOpen && (
           <ProductionLook
             look={panelLook}

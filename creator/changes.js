@@ -1,3 +1,4 @@
+import { addTour } from './tour';
 import { createGraphic, types } from './runtime';
 import { setMotion, describeMotion } from './motion';
 import {
@@ -220,6 +221,12 @@ export async function makeDraft(project, changes, { selection, brand, exact } = 
     affected = [],
     warnings = [];
   for (const c of changes) {
+    if (c.create === 'disc-golf') {
+      const full = await addTour(next);
+      affected.push(...full.graphics.slice(next.graphics.length).map((g) => g.id));
+      Object.assign(next, full);
+      continue;
+    }
     let g;
     if (c.create) {
       const kind = findType(c.create),

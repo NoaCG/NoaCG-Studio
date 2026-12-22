@@ -311,6 +311,17 @@ function Templates({ stage }) {
       {!filter && (
         <div className="flex wrap">
           <small>Packages</small>
+          <button
+            className="secondary"
+            onClick={() =>
+              stage(
+                [{ create: 'disc-golf' }],
+                'Disc golf · five graphics and a shared scorecard. Open Controls to select a player or import scores.',
+              )
+            }
+          >
+            Disc golf
+          </button>
           {[
             ['Tournament', ['scoreboard', 'countdown', 'lower-third', 'winner-card']],
             ['Quiz show', ['title-card', 'quiz-show', 'scoreboard', 'countdown']],
@@ -663,8 +674,11 @@ function Deliver({ project }) {
         </div>
       ))}
       <small>
-        Includes graphics, layers, rundown, segment folders, cue pins and mapped values. Match controls
-        require an updated Studio. Reconnect external feeds there.
+        Includes graphics, layers, rundown, segment folders, cue pins and mapped values.{' '}
+        {project.tour
+          ? 'The scorecard travels with the pack. Use the updated local Studio for the dashboard.'
+          : 'Match controls require an updated Studio.'}{' '}
+        Reconnect external feeds there.
       </small>
       <div className="flex wrap">
         <button className="secondary" disabled={!!busy} onClick={verify}>

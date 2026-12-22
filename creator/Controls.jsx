@@ -36,6 +36,10 @@ import { productionData } from './data';
 import { prepareGraphic } from './runtime';
 import './controls.css';
 import { readMatchBoard } from '../src/control/matchBoard';
+import { TourDesk } from '../src/components/TourDesk';
+import { projectTour } from './delivery';
+import { readUrl, stageTour } from './tour';
+import { tourChanges, tourRoles } from '../src/control/tour';
 import { MatchBoard } from '../src/components/MatchBoard';
 
 // Only a design change needs new documents. Pinning, grouping and changing a
@@ -468,11 +472,13 @@ function Board({ project, source, onChange, specs }) {
   function chooseScope(next) {
     setList(false);
     setSegment(next);
+    if (next) setDashboard(false);
     if (next) select(cues.find((c) => c.segment?.trim() === next).id);
     setEditId(null);
   }
   const dirty = isPending(current);
-  const hasBoard = !!current.machine.board;
+  const tour = useMemo(() => projectTour(project), [project]);
+  const hasBoard = !!tour || !!current.machine.board;
   const showBoard = hasBoard && dashboard && !list;
   return (
     <div className="nc-controls">
@@ -537,6 +543,7 @@ function Board({ project, source, onChange, specs }) {
               aria-pressed={showBoard}
               onClick={() => {
                 setDashboard(true);
+                setSegment(null);
                 setList(false);
                 setEditId(null);
               }}
@@ -590,23 +597,60 @@ function Board({ project, source, onChange, specs }) {
               onEdit={(patch) => stageValues(current.id, patch)}
             />
           )}
-          <MatchBoard
-            key={current.id}
-            spec={current.machine.board}
-            values={current.values}
-            bound={source.bindings?.[current.graphic]}
-            follow={view.allowed.out && !dirty}
-            onEdit={(patch) => {
-              stageValues(current.id, patch);
-              if (live[current.graphic] === current.id && !dirty)
-                send([
-                  {
-                    graphic: current.graphic,
-                    msg: { t: 'update', data: { ...current.values, ...patch } },
-                  },
-                ]);
-            }}
-          />
+          {tour ? (
+            <TourDesk
+              state={tour}
+              scope={'creator-' + project.id}
+              readUrl={readUrl}
+              readOnly={!onChange}
+              active={current.tourRole ?? null}
+              changed={cues
+                .filter(isPending)
+                .map((c) => c.tourRole)
+                .filter(Boolean)}
+              live={tourRoles.filter((role) => !!live[tour.roles[role]])}
+              onSelect={(role) => select(cues.find((c) => c.tourRole === role).id)}
+              onAir={(role, action) => {
+                const cue = cues.find((c) => c.tourRole === role);
+                if ((live[cue.graphic] === cue.id) === (action === 'out'))
+                  press('take-cue', { cue: cue.id, pointer: true, repeat: false });
+              }}
+              onStage={async (next) => {
+                const updated = stageTour(project, next);
+                if (!onChange || (await onChange(updated)) === false)
+                  throw Error('Could not save this scorecard. Reopen the project and try again.');
+                setEdits((old) => {
+                  const kept = { ...old };
+                  for (const cue of cues)
+                    if (cue.tourRole && old[cue.id]) {
+                      const delta = tourChanges(tour, next, cue.tourRole);
+                      kept[cue.id] = Object.fromEntries(
+                        Object.entries(old[cue.id]).filter(([key]) => !(key in delta)),
+                      );
+                    }
+                  return kept;
+                });
+              }}
+            />
+          ) : (
+            <MatchBoard
+              key={current.id}
+              spec={current.machine.board}
+              values={current.values}
+              bound={source.bindings?.[current.graphic]}
+              follow={view.allowed.out && !dirty}
+              onEdit={(patch) => {
+                stageValues(current.id, patch);
+                if (live[current.graphic] === current.id && !dirty)
+                  send([
+                    {
+                      graphic: current.graphic,
+                      msg: { t: 'update', data: { ...current.values, ...patch } },
+                    },
+                  ]);
+              }}
+            />
+          )}
         </div>
       ) : (
         <div className={'nc-cards' + (list ? ' nc-list' : '')}>
@@ -710,7 +754,9 @@ function Board({ project, source, onChange, specs }) {
         </div>
       )}
       <small className="nc-foot">
-        Local test · Field changes reset when you leave.
+        {tour
+          ? 'Local test · The scorecard saves to the project. Individual Fields are temporary.'
+          : 'Local test · Field changes reset when you leave.'}
         {onChange && ' Pins and segments save to the project.'}
       </small>
     </div>

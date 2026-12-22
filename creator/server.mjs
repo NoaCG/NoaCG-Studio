@@ -54,7 +54,9 @@ export async function serve({
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob: data:; connect-src 'self' data: blob: https://docs.google.com https://*.googleusercontent.com; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'",
+      /^\/assets\/tourWorker-[\w-]+\.js$/.test(req.url)
+        ? "default-src 'none'; connect-src https: http://127.0.0.1:* http://localhost:*"
+        : "default-src 'self'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob: data:; connect-src 'self' data: blob: https://docs.google.com https://*.googleusercontent.com; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'",
     );
     function json(data, status = 200) {
       res.writeHead(status, { 'Content-Type': 'application/json' });
