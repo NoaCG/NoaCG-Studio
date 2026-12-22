@@ -22,15 +22,22 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** The CLI's own state in a supabase folder, never copied. */
 const CLI_STATE = ['.temp', '.branches'];
 
-/** Copy the supabase folder `source` to `target`, leaving each migration's ledger insert room. */
+/** Appended to the newest migration of a copy. The CLI creates its seed table and seeds in the session
+ *  the migrations ran in, so the last file's timeouts stay in force: under a live file's 20 to 55 ms the
+ *  start failed now and then with "failed to create seed table" (SQLSTATE 57014, #3314, #3688). */
+export const SESSION_TIMEOUTS_RESET = '\nreset statement_timeout;\nreset lock_timeout;\n';
+
+/** Copy the supabase folder `source` to `target`, leaving each migration's ledger insert room and the
+ *  seed step the server's own timeouts. */
 export function copyWithLedgerRoom(source, target) {
   for (const entry of readdirSync(source)) {
     if (!CLI_STATE.includes(entry)) cpSync(join(source, entry), join(target, entry), { recursive: true });
   }
   const migrations = join(target, 'migrations');
-  for (const file of readdirSync(migrations).filter((f) => f.endsWith('.sql'))) {
+  const files = readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort();
+  for (const file of files) {
     const text = readFileSync(join(migrations, file), 'utf8');
-    const roomy = withLedgerRoom(text);
+    const roomy = withLedgerRoom(text) + (file === files.at(-1) ? SESSION_TIMEOUTS_RESET : '');
     if (roomy !== text) writeFileSync(join(migrations, file), roomy);
   }
 }
