@@ -1330,7 +1330,7 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await expect(cue).toContainText('ON AIR');
   obs.hidden = ['Strap'];
   await expect(cue).not.toContainText('ON AIR');
-  await page.getByTestId('verb-all-out').click();
+  await page.getByTestId('verb-out-all').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
   expect(obs.actions).toHaveLength(6);
   // Nothing of it went to CasparCG.
