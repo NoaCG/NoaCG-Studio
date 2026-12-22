@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { OGRAF_STEP_GOTO_MAX } from '../../control/ografSteps';
 
 /** The step controls of an imported OGraf package (#1775), as the page works them out. */
 export interface OgrafStepsView {
@@ -23,7 +24,8 @@ export default function OgrafSteps({ steps, head, tail }: { steps: OgrafStepsVie
   const [typed, setTyped] = useState('1');
   const { count, at, live, skip } = steps;
   const target = Number(typed);
-  const valid = Number.isInteger(target) && target >= 1 && (count < 0 || target <= count);
+  const last = count > 0 ? count : OGRAF_STEP_GOTO_MAX + 1;
+  const valid = Number.isInteger(target) && target >= 1 && target <= last;
   return (
     <div className="pd-actions pd-live-numbers" data-testid="ograf-steps">
       <span className="pd-actions-kicker">STEPS</span>
@@ -58,7 +60,7 @@ export default function OgrafSteps({ steps, head, tail }: { steps: OgrafStepsVie
             className="pd-step-input"
             type="number"
             min={1}
-            max={count > 0 ? count : undefined}
+            max={last}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             aria-label="Step"

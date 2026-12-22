@@ -141,14 +141,14 @@ test('a package the boot did not take is not stepped: its steps are read past un
   assert.equal(bootGap(false, new Set(['Board']), [], 4, () => false, ['Board']).batch([row('next')], true).readPast.size, 0);
 });
 
-test('after a restart a Goto replays, and says where the package is when the report could not', async () => {
+test('after a restart a Goto replays, and a step not known stays so until the graphic has taken it', async () => {
   const { heldSteps } = await import('../src/control/ografRecovery.ts');
   const step = (op) => ({ graphic: 'Board', msg: { t: 'step', step: op } });
   const goto = step({ goto: 2 });
   const forward = step({ delta: 1, skipAnimation: true });
   assert.deepEqual(ografRestore(report(up), true, [goto]), { play: true, steps: 1, unknown: null });
-  assert.deepEqual(ografRestore(report({ ...up, step: null }), true, [goto]), { play: true, steps: 0, unknown: null });
-  assert.deepEqual(ografRestore(report({ ...up, unknown: UNKNOWN_STEP }), true, [goto, forward]), { play: true, steps: 1, unknown: null });
+  assert.deepEqual(ografRestore(report({ ...up, step: null }), true, [goto]), { play: true, steps: 0, unknown: UNKNOWN_STEP });
+  assert.deepEqual(ografRestore(report({ ...up, unknown: UNKNOWN_STEP }), true, [goto, forward]), { play: true, steps: 1, unknown: UNKNOWN_STEP });
   // A step forward says nothing of where it started, as a Next.
   assert.deepEqual(ografRestore(report({ ...up, step: null }), true, [forward]), { play: true, steps: 0, unknown: UNKNOWN_STEP });
   // What else was not proven stays so: an action not repeated, a Take not confirmed.

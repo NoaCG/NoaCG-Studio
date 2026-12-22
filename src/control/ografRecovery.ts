@@ -13,15 +13,15 @@
 //     promises no Take or Out undoes an action, so neither, REPLAYED from the log, makes it known; the
 //     operator's own next Take or Out, live, does (output/stage.ts `markUnknown`): that is them
 //     deciding what goes to air;
-//   - a Goto after the bank replays like any step, and names where the package is, whatever the bank
-//     could not say;
+//   - a Goto after the bank replays like any step. It makes a step the bank could not say known only
+//     once the Graphic has taken it (output/stage.ts), since it can be refused;
 //   - a Take that was never confirmed (refused, unanswered, or no report) is not repeated by itself
 //     either: it is said to be not known, and the re-cue is the operator's.
 //
 // Pure and DOM-free: scripts/ograf-recovery.test.mjs runs it in Node.
 
 import { readOgrafOutcome } from './ografOutcome.ts';
-import { OGRAF_STEP_GOTO_MAX, readOgrafStep } from './ografSteps.ts';
+import { OGRAF_STEP_GOTO_MAX } from './ografSteps.ts';
 import { typedOutputGate, type TypedOutputState } from '../model/ografTyped.ts';
 
 export interface OgrafRestore {
@@ -45,9 +45,6 @@ export const UNKNOWN_REMOUNTED = 'mounted again, not answered yet';
  *  unanswered (output/foreignOgraf.ts PENDING_KEPT). Past this, one Goto goes there, as far as a
  *  Goto takes; past that the Take comes back at its first step, said not to be known. */
 export const RESTORE_STEPS_MAX = 32;
-
-/** A step that names where to be (a Goto), not a move from where the package was. */
-const isGoto = (msg: { t: string; step?: unknown }) => msg.t === 'step' && readOgrafStep(msg.step)?.goto !== undefined;
 
 const NOTHING: OgrafRestore = { play: false, steps: 0, unknown: null };
 
@@ -95,10 +92,8 @@ export function ografRestore(report: { state?: unknown } | null | undefined, hea
   }
   if (!o || o.i === null || !o.on) return { play: false, steps: 0, unknown: UNKNOWN_UNCONFIRMED };
   // A state an earlier restart could not prove stays unproven through the next one.
-  // A step not known is known again once a Goto among the rows has replayed.
   const known = typeof o.step === 'number' && o.step <= OGRAF_STEP_GOTO_MAX;
-  const why = o.unknown ?? (known ? null : UNKNOWN_STEP);
-  const unknown = why === UNKNOWN_STEP && rows.some((r) => isGoto(r.msg)) ? null : why;
+  const unknown = o.unknown ?? (known ? null : UNKNOWN_STEP);
   return { play: true, steps: known ? (o.step as number) : 0, unknown: acted ? UNKNOWN_ACTED : unknown };
 }
 

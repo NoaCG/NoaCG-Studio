@@ -585,7 +585,14 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await page.evaluate(() => (window as unknown as { __stage: { markUnknown(k: string, w: string): void } }).__stage.markUnknown('walk', 'its step was not confirmed before the restart'));
     await apply(page, 'walk', { t: 'step', step: { delta: -1 } });
     await expect.poll(() => outcome('walk')).toMatchObject({ step: 0, unknown: 'its step was not confirmed before the restart' });
-    await apply(page, 'walk', { t: 'step', step: { goto: 1 } });
+    await apply(page, 'walk', { t: 'step', step: { goto: 10_000 } });
+    await expect.poll(() => outcome('walk')).toMatchObject({ status: 'refused', step: 0, unknown: 'its step was not confirmed before the restart' });
+    // As a restart does it: the Goto replays, then the step is marked not known, then the answer comes.
+    await page.evaluate(() => {
+      const s = (window as unknown as { __stage: { apply(k: string, m: unknown): unknown; markUnknown(k: string, w: string): void } }).__stage;
+      s.apply('walk', { t: 'step', step: { goto: 1 } });
+      s.markUnknown('walk', 'its step was not confirmed before the restart');
+    });
     await expect.poll(() => outcome('walk')).toEqual({ i: instance, call: 'play', status: 'done', code: 200, step: 1, on: true });
     await apply(page, 'lt0', { t: 'step', step: { delta: -1 } });
     expect(await freshState(page, 'lt0'), 'a NoaCG graphic has no OGraf steps').toBe(upState);
