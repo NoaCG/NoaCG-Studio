@@ -113,7 +113,9 @@ export default function LibMenu({
     // control that wrapped to the far side of a phone's top bar (Sync), or off an icon mid-line
     // (an info tip), ran past the edge with nothing to scroll to. A box narrower than the menu
     // keeps its LEFT edge: the start of a name is what tells two productions apart.
-    // Measured untranslated, and again when the window changes size under an open menu.
+    // Measured untranslated, and again when the page around an open menu changes size. A resized
+    // window is not the last word: the rundown settles its own width after it, and moves Take.
+    const keepEl = keepClear ? document.querySelector(keepClear) : null;
     const placeSideways = () => {
       menu.style.translate = '';
       const rect = menu.getBoundingClientRect();
@@ -121,7 +123,7 @@ export default function LibMenu({
       let left = rect.left < min ? min : rect.right > max ? Math.max(max - rect.width, min) : rect.left;
       // Judged by the sides alone: the menu can still grow downwards while it is open, so a control
       // that is only just below it now is not clear of it.
-      const keep = keepClear ? document.querySelector(keepClear)?.getBoundingClientRect() : undefined;
+      const keep = keepEl?.getBoundingClientRect();
       if (keep && keep.width > 0 && keep.bottom > rect.top && left < keep.right && left + rect.width > keep.left) {
         const before = keep.left - MARGIN - rect.width;
         const after = keep.right + MARGIN;
@@ -132,8 +134,9 @@ export default function LibMenu({
       menu.style.translate = shift ? `${shift}px 0` : '';
     };
     placeSideways();
-    window.addEventListener('resize', placeSideways);
-    return () => window.removeEventListener('resize', placeSideways);
+    const observer = new ResizeObserver(placeSideways);
+    for (let el: Element | null = keepEl ?? host; el; el = el.parentElement) observer.observe(el);
+    return () => observer.disconnect();
   }, [open, keepClear]);
 
   // ── AN OUTSIDE PRESS CLOSES IT — listened for, never caught by a covering element.

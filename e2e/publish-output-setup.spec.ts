@@ -304,7 +304,8 @@ test('the panel the first publish opens leaves Take free, whatever the window an
   await page.setViewportSize({width:1920,height:900});
   await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
   await page.setViewportSize({width:1440,height:900});
-  await takeIsFree('narrowed while open');
+  // The browser reports the new size with its next frame, so this is where it settles.
+  await expect(()=>takeIsFree('narrowed while open')).toPass({timeout:5000});
   await page.setViewportSize({width:600,height:900});
   await expect.poll(async()=>(await panel.boundingBox())!.x,{message:'the sheet starts at the left edge'}).toBe(8);
   await page.keyboard.press('Escape');await expect(panel).toBeHidden();
