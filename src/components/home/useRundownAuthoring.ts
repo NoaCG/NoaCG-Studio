@@ -33,7 +33,7 @@ import {
 import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
-import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
+import { boundQuizFields, quizCueAuto, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
 import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
@@ -355,7 +355,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
     // Each question is a copy of the quiz cue as saved, as Duplicate makes one: its place and size,
-    // accent, timing and any other field stay; only the question changes. Loose, never a new folder.
+    // accent and any other field stay; only the question, and a timing the file gives, change. Loose, never a new folder.
     const copied = copyClip(await freshShow(), [cue.id]);
     const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
     if (!base || !stillFor(owner)) return;
@@ -364,7 +364,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       kind: 'copy',
       showId: show.id,
       folders: [],
-      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q) })),
+      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q), auto: quizCueAuto(template.auto, q) })),
     };
     if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
     const n = sheet.questions.length;
