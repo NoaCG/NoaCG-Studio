@@ -79,6 +79,20 @@ export const SCALE_MAX = 4;
  *  itself on the stage (Chromium throttles a frame moved wholly off-screen). */
 export const NUDGE_MAX = 4000;
 
+/** The nudges that move a cue, by axis (control/cueAdjust.ts `nudgeRange`). */
+export type NudgeRange = Record<'x' | 'y', readonly [number, number]>;
+
+const within = (n: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, n));
+
+/** A written x or y stops where the picture does, so the number never runs on past the edge. */
+export function patchWithin<P extends AdjustPatch>(patch: P, range: NudgeRange): P {
+  return {
+    ...patch,
+    ...(typeof patch.x === 'number' ? { x: within(patch.x, range.x) } : {}),
+    ...(typeof patch.y === 'number' ? { y: within(patch.y, range.y) } : {}),
+  };
+}
+
 const isZone = (z: unknown): z is Zone9 => typeof z === 'string' && (ZONES as readonly string[]).includes(z);
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
@@ -181,14 +195,23 @@ export function foldedMember(graphicRaw: unknown, cueRaw: unknown, key: 'x' | 'y
 }
 
 /** A STEP as a patch: each member added to its folded value (the cue's, else the graphic's, else
- *  identity), with `patch` riding along. One rule for the production page and the hosted page. */
-export function stepPatch(graphicRaw: unknown, cueRaw: unknown, step: { x?: number; y?: number; scale?: number }, patch: AdjustPatch = {}): AdjustPatch {
+ *  identity), with `patch` riding along. With `range`, a step starts and ends inside it, so
+ *  a nudge back from past the edge moves at once. One rule for the production page and the hosted page. */
+export function stepPatch(
+  graphicRaw: unknown,
+  cueRaw: unknown,
+  step: { x?: number; y?: number; scale?: number },
+  patch: AdjustPatch = {},
+  range?: NudgeRange,
+): AdjustPatch {
   const next: AdjustPatch = { ...patch };
   for (const key of ['x', 'y', 'scale'] as const) {
     const by = step[key];
-    if (by) next[key] = Math.round((foldedMember(graphicRaw, cueRaw, key) + by) * 1000) / 1000;
+    if (!by) continue;
+    const from = foldedMember(graphicRaw, cueRaw, key);
+    next[key] = Math.round(((range && key !== 'scale' ? within(from, range[key]) : from) + by) * 1000) / 1000;
   }
-  return next;
+  return range ? patchWithin(next, range) : next;
 }
 
 /** "USE FOR ALL" on the records: the members a cue's exception sets, to write onto its graphic's

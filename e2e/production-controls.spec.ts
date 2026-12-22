@@ -2908,6 +2908,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   // Closed, it says what the graphic is: as designed, and nothing is measured or moved.
   await expect(summary).toHaveText(/as designed/);
   expect(await look('preview')).toBeNull();
+  await expect(page.getByTestId('cue-adjusted-mark')).toHaveCount(0);
 
   // A MEASUREMENT NEVER RENDERS THE PAGE (src/components/home/AGENTS.md, "typing a value never
   // renders the page"): it redraws the block and PREVIEW, which subscribe to it themselves. Opening
@@ -3019,6 +3020,9 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   await page.getByTestId('adjust-only-this-cue').click();
   await page.getByTestId('adjust-place-bl').click();
   await expect(summary).toHaveText(/only this cue · bottom-left/);
+  // The rundown marks both cues, each with what it airs.
+  await expect(page.locator('.pd-cue', { hasText: 'Second guest' }).getByTestId('cue-adjusted-mark')).toHaveAttribute('aria-label', /^Adjusted: bottom-left, 95 %/);
+  await expect(page.locator('.pd-cue').first().getByTestId('cue-adjusted-mark')).toHaveAttribute('aria-label', /^Adjusted: bottom-right, 95 %/);
   await page.locator('.pd-cue').first().click();
   await expect(summary).toHaveText(/all 2 Hairline cues · bottom-right.*1 cue keeps its own/);
   await page.locator('.pd-cue', { hasText: 'Second guest' }).first().click();
@@ -3029,6 +3033,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   await page.locator('.pd-cue').first().click();
   await page.getByTestId('adjust-reset').click();
   await expect(summary).toHaveText(/as designed/);
+  await expect(page.getByTestId('cue-adjusted-mark')).toHaveCount(0);
   await page.getByTestId('verb-update').click();
   await expect.poll(() => look('program')).toBeNull();
   await expect(program).toHaveAttribute('data-plays', '1');
