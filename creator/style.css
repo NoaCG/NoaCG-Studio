@@ -968,3 +968,57 @@ dialog.wide {
 .agentRow details[open] {
   margin-bottom: 10px;
 }
+
+/* Use the same comparison on a new proposal and before exporting a saved show. */
+dialog:has(.fitComparison) {
+  width: min(810px, 95vw);
+}
+.fitResults {
+  border-block: 1px solid var(--stroke);
+}
+.fitResult {
+  width: 100%;
+  text-align: left;
+  padding: 11px 6px;
+}
+.fitResult span:first-child {
+  flex: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fitResult b {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--gold);
+}
+.fitResult b[data-clean='true'] {
+  color: var(--green);
+}
+.fitComparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 6px 16px;
+  overflow-wrap: anywhere;
+}
+.fitComparison ul {
+  padding-left: 18px;
+  font-size: 13px;
+  color: #d3d4dc;
+}
+.fitSamples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.fitSamples select {
+  max-width: 100%;
+  margin-left: auto;
+  font-size: 13px;
+}
+.fitSamples button[aria-pressed='true'] {
+  background: var(--soft);
+}
+.fitComparison button {
+  white-space: normal;
+}

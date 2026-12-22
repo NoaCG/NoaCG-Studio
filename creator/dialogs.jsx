@@ -4,7 +4,8 @@ import { Icon, Tool } from './Icons';
 import { Samples } from './frames';
 import { FONTS, adjustable, mapped, catalog, motions } from './changes';
 import { buildPack, forDelivery, packFileName } from './delivery';
-import { exportPackage, validate } from '../src/bridge/bridgeApi';
+import { DraftChecks, StudioChecks, useStudioChecks } from './LayoutReview';
+import { exportPackage } from '../src/bridge/bridgeApi';
 import { bindable } from './data';
 import Data from './Data.jsx';
 import Voice from './Voice.jsx';
@@ -598,10 +599,11 @@ function Brand({ project, save, stage, selected }) {
     </>
   );
 }
-function Deliver({ project }) {
+function Deliver({ project, onPrepare }) {
   const [busy, wait] = useState(''),
-    [status, report] = useState(''),
-    [checks, set] = useState([]);
+    [status, report] = useState('');
+  const checks = useStudioChecks(project);
+  const working = !!busy || !!checks.progress;
   async function run(g) {
     wait(g?.id || 'pack');
     report('');
@@ -629,35 +631,6 @@ function Deliver({ project }) {
       wait('');
     }
   }
-  async function verify() {
-    wait('check');
-    set([]);
-    report('');
-    try {
-      for (const g of project.graphics) {
-        report('Running Studio checks on ' + g.template.name + '…');
-        const result = await validate(forDelivery(g.template));
-        const good = result.ok && result.bench?.ok;
-        set((prev) => [
-          ...prev,
-          {
-            name: g.template.name,
-            ok: good,
-            notes: [
-              result.benchSkipped,
-              ...result.merged.errors.map((e) => e.message),
-              ...result.merged.warnings.map((e) => e.message),
-            ].filter(Boolean),
-          },
-        ]);
-      }
-      report('Checks finished. Inspect graphic fit and transitions in Controls before delivery.');
-    } catch (e) {
-      report(e.message);
-    } finally {
-      wait('');
-    }
-  }
   return (
     <>
       <p>
@@ -668,39 +641,38 @@ function Deliver({ project }) {
         <div key={g.id} className="flex">
           <span className="spacer clip">{g.template.name}</span>
           <small>Layer {g.layer}</small>
-          <button className="secondary" disabled={!!busy} onClick={() => run(g)}>
+          <button className="secondary" disabled={working} onClick={() => run(g)}>
             <Icon id="export" /> OGraf ZIP
           </button>
         </div>
       ))}
       <small>
-        Includes graphics, layers, rundown, segment folders, cue pins and mapped values.{' '}
+        Each OGraf ZIP exports one graphic. The Studio pack includes the rundown, layers, folders, pins and
+        mapped values.{' '}
         {project.tour
-          ? 'The scorecard travels with the pack. Use the updated local Studio for the dashboard.'
-          : 'Match controls require an updated Studio.'}{' '}
-        Reconnect external feeds there.
+          ? 'The pack includes your scorecard. Use the matching local Studio for the dashboard.'
+          : project.board
+            ? 'The pack includes all dashboard records. Use the matching local Studio for the dashboard.'
+            : 'Use the matching Studio build for custom controls.'}{' '}
+        Reconnect external feeds in Studio.
       </small>
+      <StudioChecks checks={checks} onPrepare={onPrepare} disabled={!!busy} />
       <div className="flex wrap">
-        <button className="secondary" disabled={!!busy} onClick={verify}>
-          Run Studio checks
-        </button>
-        <button className="primary" disabled={!!busy || checks.some((x) => !x.ok)} onClick={() => run()}>
+        <button
+          className="primary"
+          disabled={working || checks.stopped || checks.results.some((x) => !x.ok)}
+          onClick={() => run()}
+        >
           Download Studio pack
         </button>
       </div>
       {status && <p role="status">{status}</p>}
-      {checks.map((x) => (
-        <details key={x.name} open={!x.ok}>
-          <summary>
-            {x.name} · {x.ok ? 'Passed' : 'Check required'} {x.notes.length ? '(' + x.notes.length + ')' : ''}
-          </summary>
-          <p>{x.notes.join('\n')}</p>
-        </details>
-      ))}
     </>
   );
 }
 export function Tools({
+  onPrepare,
+  proposal,
   name,
   canBill,
   problem,
@@ -726,7 +698,11 @@ export function Tools({
 }) {
   const [title, set] = useState(project.title);
   return (
-    <Dialog title={name} close={close} wide={name === 'Connect data' || name === 'Start from template'}>
+    <Dialog
+      title={name}
+      close={close}
+      wide={name === 'Check fit' || name === 'Connect data' || name === 'Start from template'}
+    >
       {problem && (
         <div className="alert" role="alert">
           {problem}
@@ -743,7 +719,8 @@ export function Tools({
       )}
       {name === 'Choose brand' && <Brand {...{ project, save, stage, selected }} />}
       {name === 'Voice input' && <Voice onText={onText} onClose={close} canBill={canBill} />}
-      {name === 'Export to Studio' && <Deliver project={project} />}
+      {name === 'Check fit' && <DraftChecks proposal={proposal} onPrepare={onPrepare} />}
+      {name === 'Export to Studio' && <Deliver project={project} onPrepare={onPrepare} />}
       {name === 'Rename project' && (
         <form
           className="stack"

@@ -5,19 +5,22 @@ import { hasSteps } from '../src/control/controlModel';
 import { catalog, describeMotion } from './changes';
 import { Tool, Icon } from './Icons';
 
-export function Frame({ template: t, onPick, transport }) {
+export function Frame({ template: t, onPick, transport, data: sample }) {
   const wrap = useRef(),
     frame = useRef(),
     [scale, resize] = useState(1),
-    [doc, html] = useState(null),
+    [rendered, html] = useState(null),
     [err, error] = useState('');
+  // Never leave an earlier revision selectable while its replacement is
+  // loading, or after a render failure.
+  const doc = rendered?.template === t && rendered.pick === !!onPick ? rendered.src : null;
   const { width: w, height: h } = t.resolution;
   useEffect(() => {
     let stale = false;
     error('');
     renderGraphic(t, !!onPick).then(
       (src) => {
-        if (!stale) html(src);
+        if (!stale) html({ template: t, pick: !!onPick, src });
       },
       (e) => {
         if (!stale) error(e.message);
@@ -47,7 +50,7 @@ export function Frame({ template: t, onPick, transport }) {
   }, [onPick]);
   const send = (cmd) => {
     if (!frame.current?.contentWindow) return;
-    const data = JSON.stringify(Object.fromEntries(t.fields.map((f) => [f.field, f.value])));
+    const data = JSON.stringify(sample ?? Object.fromEntries(t.fields.map((f) => [f.field, f.value])));
     postPreviewCmd(frame.current.contentWindow, cmd === 'play' ? { cmd, data } : { cmd });
   };
   if (transport) transport.current = send;

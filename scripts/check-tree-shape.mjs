@@ -72,6 +72,9 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // typecheck and build, and copied into Bitfocus's repository when published. Its own
   // `yarn test` and `yarn lint` cover it.
   'companion-module',
+  // Creator ships a local launcher, agent adapters and an offline build of Studio's renderer.
+  // creator/README.md documents its independent build and browser tests.
+  'creator',
   'docs.html', 'tools.html', 'e2e',
   'eslint.config.js', 'index.html', 'join.html', 'ograf.html', 'output.html', 'package-lock.json',
   'package.json', 'packs', 'player-host', 'playwright.catalog.config.ts', 'playwright.config.ts',

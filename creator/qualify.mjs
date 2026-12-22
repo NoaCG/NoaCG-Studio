@@ -40,7 +40,9 @@ async function visibleFrame(page, name) {
     ['#f0', name],
     ['#f1', 'Head Coach'],
   ]) {
-    const field = view.locator(selector);
+    // The frame can be visible before play() has applied the edited values.
+    // Wait for this exact fixture text, then verify its visible rendering.
+    const field = view.locator(selector).filter({ hasText: new RegExp('^\\s*' + value + '\\s*$', 'i') });
     await field.waitFor({ state: 'visible' });
     requireCheck((await field.innerText()).trim().toLowerCase() === value.toLowerCase());
   }

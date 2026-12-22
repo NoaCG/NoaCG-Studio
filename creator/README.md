@@ -33,6 +33,14 @@ For **Codex · ChatGPT**, choose **Allow draft tools**. In Canvas clear the sele
 
 Choose **Setup → Use template edits only** under Codex to use the original structured editor without draft tools. Multiple selections, Controls chat and other providers also use this path. A successful response there only verifies that path. To verify source access, try “Make a fresh four-team double-elimination bracket with a conditional reset and a match dashboard. Inspect both finals outcomes.” Check that it renders, then ask for a change to one team label.
 
+If a Codex source turn loses its connection or finishes with an unchecked edit after a passing check, Creator can offer the **last checked version** from that turn. It labels the recovery because later changes may be missing. Review before keeping. Cancel discards the turn. Earlier saved revisions stay available through Undo.
+
+### Compare long text before accepting a draft
+
+Choose **Check fit** on a draft preview. Expand a graphic to compare **Current** with **Long text**. On a fixed graphic with scores or a clock, **Long labels** keeps those values unchanged so movement is easier to see. These samples use graphic defaults and generated test data. They do not change your project or send anything to an agent. For a mapped graphic, **Try a dashboard record** previews a real row across the linked graphics as you expand them. This is a visual preview only. Checks still use the defaults and generated samples. Repeat from **Studio pack → Run Studio checks** on saved work.
+
+**Review fit** flags potential readability or layout issues. For example, a name may fit its box by squeezing the letters. Inspect the result, especially on unusual designs, and try your real names in Controls. **Keep draft and prepare message** saves the entire proposal locally and selects the graphic for repair. On saved work, use **Prepare agent message**. Edit the message before sending. Only Send contacts your agent. Test all real records, fonts, motion and actions in the target output before air.
+
 ### Design one dashboard for several graphics
 
 1. Choose **+ → Design dashboard** in chat. Describe the show, what you frequently select and which graphics should follow. The connected agent receives all project field descriptions and the current dashboard records for this turn. Use only material you can share with that provider. This path uses structured proposals, including with Codex. The agent can design custom graphics in CSS and return a board in one proposal. It cannot see the rendered result in this mode.
