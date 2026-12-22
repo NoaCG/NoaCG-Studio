@@ -478,6 +478,120 @@ function withoutCssImports(css: string): string {
   return css.replace(CSS_IMPORT, '').replace(CSS_IMPORT_WORD, '@removed-import');
 }
 
+const REMOTE_REMOVED = 'References to files on the internet were removed — an exported graphic must play out with no network. Embed images into the SVG before exporting it, or add them as assets.';
+
+const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/gi;
+
+/** CSS text with its escapes read, as the browser reads it. */
+function cssText(raw: string): string {
+  return raw.replace(CSS_ESCAPE, (_, hex?: string, newline?: string, plain?: string) => {
+    if (newline) return '';
+    if (!hex) return plain ?? '';
+    const code = parseInt(hex, 16);
+    return !code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
+  });
+}
+
+/** Whether showing this address leaves the graphic's own page. The browser's own reading decides,
+ *  on a secure and a plain page, because the two read an address without slashes differently. */
+function leavesThePage(address: string): boolean {
+  if (/^\s*data:/i.test(address)) return false;
+  const text = cssText(address);
+  return ['https://graphic.invalid/', 'http://graphic.invalid/'].some((page) => {
+    try {
+      const url = new URL(text, page);
+      return url.protocol !== 'data:' && url.origin !== new URL(page).origin;
+    } catch {
+      return false; // Not an address, so nothing is requested.
+    }
+  });
+}
+
+// The parts of a stylesheet, as CSS divides it. None can fail after reading far, so the scan below
+// reads each character a fixed number of times.
+const CSS_SKIPPED = /\/\*[\s\S]*?(?:\*\/|$)|<!--/y;
+const CSS_STRING = /"((?:[^"\\\r\n\f]+|\\(?:\r\n|[\s\S]|$))*)("?)|'((?:[^'\\\r\n\f]+|\\(?:\r\n|[\s\S]|$))*)('?)/y;
+const CSS_NAME = /([#@]?(?:[-\w]+|[\u0080-\uffff]+|\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f0-9a-f]))+)(\(?)/iy;
+const CSS_SPACE = /[ \t\r\n\f]*/y;
+const CSS_BARE_ADDRESS = /((?:[^)\\]+|\\(?:[\s\S]|$))*)\)?/y;
+
+/**
+ * The CSS with every address that leaves the page taken out: a `url(...)` becomes `none`, and an
+ * address written as plain text, which `image-set()` also loads, becomes an empty one. Everything
+ * else is kept to the letter. A namespace is a name, never loaded, so it stays.
+ */
+function withoutRemoteAddresses(css: string): string {
+  let out = '';
+  let at = 0;
+  const read = (part: RegExp): RegExpExecArray | null => {
+    part.lastIndex = at;
+    const found = part.exec(css);
+    if (found) at = part.lastIndex;
+    return found;
+  };
+  const isNamespace = () => /@namespace\s+(?:[-\w]+\s+)?$/i.test(out.slice(-80));
+  while (at < css.length) {
+    const start = at;
+    let instead: string | null = null;
+    if (!read(CSS_SKIPPED)) {
+      const string = read(CSS_STRING);
+      if (string) {
+        // A string cut off by a line break is no string to a browser.
+        const whole = string[2] || string[4] || at === css.length;
+        if (whole && leavesThePage(string[1] ?? string[3] ?? '') && !isNamespace()) instead = '"data:,"';
+      } else {
+        const name = read(CSS_NAME);
+        if (!name) at++;
+        else if (name[2] && cssText(name[1]).toLowerCase() === 'url') {
+          const inside = at;
+          read(CSS_SPACE);
+          const quoted = read(CSS_STRING);
+          read(CSS_SPACE);
+          let address = quoted ? quoted[1] ?? quoted[3] : null;
+          if (quoted && css[at] === ')') at++;
+          else if (quoted) {
+            // Something follows the string: read it as a part of its own.
+            at = inside;
+            address = null;
+          } else address = read(CSS_BARE_ADDRESS)?.[1] ?? '';
+          if (address !== null && leavesThePage(address) && !isNamespace()) instead = 'none';
+        }
+      }
+    }
+    out += instead ?? css.slice(start, at);
+  }
+  return out;
+}
+
+/**
+ * Take out what the file's styles would load from elsewhere: its `<style>` blocks, the inline
+ * style the root keeps, and the attributes that are styles by another name (`fill`, `filter`).
+ * Runs AFTER `hoistInlineStyles`, on the text a browser will read: declarations that are harmless
+ * one by one can mean something else once they share a stylesheet. Answers whether any was removed.
+ */
+function removeRemoteStyles(svg: Element): boolean {
+  let removed = false;
+  const local = (css: string) => {
+    const kept = withoutRemoteAddresses(withoutCssImports(css));
+    if (kept !== css) removed = true;
+    return kept;
+  };
+  for (const el of [svg, ...Array.from(svg.querySelectorAll('*'))]) {
+    if (el.localName.toLowerCase() === 'style' && el.textContent) {
+      const kept = local(el.textContent);
+      if (kept !== el.textContent) el.textContent = kept;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      // `cursor` takes an address only with a named cursor after it.
+      const takesAddress = () => CSS.supports(attr.name, 'url(#a)') || CSS.supports(attr.name, 'url(#a), auto');
+      if (attr.name !== 'style' && !(attr.value.includes('(') && takesAddress())) continue;
+      const kept = local(attr.value);
+      if (kept !== attr.value) attr.value = kept;
+    }
+  }
+  return removed;
+}
+
 /**
  * Sanitize the parsed SVG in place. Returns user-facing notices for everything removed —
  * the import says what it did rather than silently altering someone's file.
@@ -560,18 +674,6 @@ function sanitize(svg: Element): string[] {
         }
       }
     }
-    // A <style> block survives (Illustrator writes class-based styles there), minus any
-    // external fetch it declares.
-    if (tag === 'style' && el.textContent) {
-      let cssText = el.textContent;
-      const before = cssText;
-      cssText = withoutCssImports(cssText);
-      cssText = cssText.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi, 'none');
-      if (cssText !== before) {
-        external++;
-        el.textContent = cssText;
-      }
-    }
   }
   for (const el of doomed) el.remove();
 
@@ -579,7 +681,7 @@ function sanitize(svg: Element): string[] {
   if (handlers) notices.push('Event-handler attributes inside the SVG were removed.');
   if (foreign) notices.push('A foreignObject block was removed — embedded HTML cannot ride into playout.');
   if (smil) notices.push('SVG-native (SMIL) animation was removed — motion is added in the Animation step, where the timeline and playout can drive it.');
-  if (external) notices.push('References to files on the internet were removed — an exported graphic must play out with no network. Embed images into the SVG before exporting it, or add them as assets.');
+  if (external) notices.push(REMOTE_REMOVED);
   return notices;
 }
 
@@ -1803,6 +1905,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // inventory all take an inline declaration first and a class second, and after this there are
   // no inline ones left for them to take.
   hoistInlineStyles(svg);
+  if (removeRemoteStyles(svg) && !notices.includes(REMOTE_REMOVED)) notices.push(REMOTE_REMOVED);
   dropIdleSpacePreserve(svg);
   // Before the text is read into fields: a line inside a look wrapper is not seen as a line.
   unwrapLookWrappers(svg);

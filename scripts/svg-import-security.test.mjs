@@ -47,6 +47,32 @@ const hiddenImports = [
   `@x xurl(a ")" );@import 'https://import.invalid/a.css';/*"*/`,
   `@x '\r;@import "https://import.invalid/a.css";/*'*/`,
 ];
+const REMOTE = 'https://import.invalid/p.png';
+// Styles that load a picture from elsewhere. Each has what the root carries, and what stands inside it.
+const remoteStyles = [
+  ['the style of the drawing', `style="background-image:url(${REMOTE})"`, ''],
+  ['the style of a shape', '', `<rect width="9" height="9" style="filter:url(${REMOTE}#a)"/>`],
+  ['a quoted address in a style', `style="background-image:url( '${REMOTE}' )"`, ''],
+  ['a style address without its scheme', 'style="background-image:url(//import.invalid/p.png)"', ''],
+  ['a style address with other slashes', 'style="background-image:url(https:\\\\import.invalid/p.png)"', ''],
+  ['a style address with one slash', 'style="background-image:url(http:/import.invalid/p.png)"', ''],
+  ['an escaped style address', 'style="background-image:u\\72l(\\68ttps://import.invalid/p.png)"', ''],
+  ['an image set', `style="background-image:image-set('${REMOTE}' 1x)"`, ''],
+  ['an image set through a variable', `style="--p:'${REMOTE}';background-image:image-set(var(--p) 1x)"`, ''],
+  ['a stylesheet', '', `<style>svg{background-image:url(${REMOTE})}</style>`],
+  ['an image set in a stylesheet', '', `<style>svg{background-image:image-set("${REMOTE}" 1x)}</style>`],
+  ['two styles that join up', '', `<g style="x:y/*"/><g style="a:'*/}svg{background-image:url(${REMOTE})}'"/>`],
+  ['a mask attribute', '', `<rect width="9" height="9" mask="url(${REMOTE})"/>`],
+  ['a fill attribute', '', `<rect width="9" height="9" fill="url(${REMOTE}#a)"/>`],
+  ['a cursor attribute', '', `<rect width="9" height="9" cursor="url(${REMOTE}), auto"/>`],
+  ['a filter attribute', '', `<rect width="9" height="9" filter="url(${REMOTE}#a)"/>`],
+];
+// What a file may keep, to the letter.
+const localStyles = [
+  'fill:url(#paint)', "fill:url('#paint') red", 'background-image:url(data:image/png;base64,AA==)', 'background-image:url( "data:image/svg+xml,%3Csvg/%3E" )',
+  'background-image:url(p.png)', "font-family:'DM Sans', \"Arial\"", '--a:"b \\"c\\" url(#d)"',
+];
+const NAMESPACES = `@namespace s "${SVG}";@namespace url(${SVG});`;
 const observations = await withBundledPage([
   { entry: fileURLToPath(new URL('../src/assets/svgImport.ts', import.meta.url)), globalName: 'SVG_IMPORT' },
   { entry: fileURLToPath(new URL('../src/templates/importedDesign/svg.ts', import.meta.url)), globalName: 'SVG_TEMPLATE' },
@@ -157,15 +183,36 @@ const observations = await withBundledPage([
     await show(read);
     importRequests.push({ raw, imported: requested.length });
   }
+  const styleRequests = [];
+  for (const [, root, inside] of remoteStyles) {
+    const source = `<svg xmlns="${SVG}" width="100" height="40" ${root}>${inside}<path d="M1 1L20 20"/></svg>`;
+    const read = await page.evaluate(source => { const { markup, notices } = window.SVG_IMPORT.importSvgMarkup(source); return { markup, notices: notices.length }; }, source);
+    requested.length = 0;
+    await show(source);
+    const raw = requested.length;
+    requested.length = 0;
+    await show(read.markup);
+    styleRequests.push({ raw, imported: requested.length, named: read.markup.includes('import.invalid'), notices: read.notices });
+  }
+  const kept = await page.evaluate(({ SVG, styles, NAMESPACES }) => {
+    const text = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const read = window.SVG_IMPORT.importSvgMarkup(`<svg xmlns="${SVG}" width="100" height="40"><style>${NAMESPACES}</style>${styles.map(style => `<g style="${text(style)}"/>`).join('')}<rect width="9" height="9" fill="url(#paint)" filter="url(#soft)" data-note="url(https://import.invalid/)"/></svg>`);
+    const doc = new DOMParser().parseFromString(read.markup, 'image/svg+xml');
+    const [own, hoisted] = Array.from(doc.querySelectorAll('style'), el => el.textContent);
+    const rect = doc.querySelector('rect');
+    return { own, styles: styles.filter(style => hoisted.includes(`{${style};}`)), attributes: ['fill', 'filter', 'data-note'].map(name => rect.getAttribute(name)), notices: read.notices };
+  }, { SVG, styles: localStyles, NAMESPACES });
   const importTimes = await page.evaluate(({ SVG }) => Object.fromEntries([
     ['followed by spaces', `@import url(${' '.repeat(5000)}`],
     ['written over and over', '@import url('.repeat(100000)],
+    ['with a string after each', 'url("a"'.repeat(100000)],
+    ['holding a large picture', `a{b:url(data:image/png;base64,${'A'.repeat(8000000)})}`],
   ].map(([name, css]) => {
     const started = performance.now();
     window.SVG_IMPORT.importSvgMarkup(`<svg xmlns="${SVG}" width="100" height="40"><style>${css}</style><text x="0" y="30">Name</text></svg>`);
     return [name, performance.now() - started];
   })), { SVG });
-  return { rows, control, aliases, envelope, precedence, labels, attributeText, imports, importRequests, importTimes };
+  return { rows, control, aliases, envelope, precedence, labels, attributeText, imports, importRequests, importTimes, styleRequests, kept };
 });
 
 for (const row of observations.rows) test(`SVG import removes ${row.name} before live insertion and HTML reparse`, () => {
@@ -210,6 +257,19 @@ for (const [i, [statement, kept = '']] of importStatements.entries()) test(`a st
 
 for (const [i, css] of hiddenImports.entries()) test(`a disguised stylesheet import requests nothing: ${JSON.stringify(css)}`, () => {
   assert.equal(observations.importRequests[i].imported, 0);
+});
+
+for (const [i, [name]] of remoteStyles.entries()) test(`a remote address in ${name} is removed, with a notice`, () => {
+  const { imported, named, notices } = observations.styleRequests[i];
+  assert.deepEqual({ imported, named, notices }, { imported: 0, named: false, notices: 1 });
+});
+
+test('the probe sees a request when a remote style is left in', () => {
+  assert.ok(observations.styleRequests.filter(row => row.raw > 0).length >= 10, JSON.stringify(observations.styleRequests.map(row => row.raw)));
+});
+
+test('local and embedded addresses, plain text and namespaces in styles are kept to the letter', () => {
+  assert.deepEqual(observations.kept, { own: NAMESPACES, styles: localStyles, attributes: ['url(#paint)', 'url(#soft)', 'url(https://import.invalid/)'], notices: [] });
 });
 
 for (const [name, ms] of Object.entries(observations.importTimes)) test(`an import whose address never closes, ${name}, does not hold the page up`, () => {
