@@ -358,12 +358,18 @@ export async function runSync(
   const remoteRecs = (await Promise.all(SYNC_KINDS.map((k) => remote.list(k)))).flat();
   // Read after the listing: a version it shows was noted before it was pushed.
   const sent = sentVersions();
-  // The library was listed first, so a version another tab pushed since may be newer than that (header).
-  const listedInCloud = new Map(remoteRecs.map((r) => [recordKey(r), r.updatedAt]));
-  for (const [i, l] of localRecs.entries()) {
-    const there = listedInCloud.get(recordKey(l));
-    if (there === undefined || there === l.updatedAt || !sent.get(recordKey(l))?.includes(there)) continue;
-    localRecs[i] = (await local.get(l.kind, l.id)) ?? l;
+  // The library was listed first, so where another tab pushed since the meta was read, it may hold a
+  // newer version than that listing (header). Each kind is listed again once, however many moved.
+  const pushedMeanwhile = new Map(
+    remoteRecs
+      .filter((r) => r.updatedAt !== meta.cloud[recordKey(r)] && sent.get(recordKey(r))?.includes(r.updatedAt))
+      .map((r) => [recordKey(r), r.updatedAt]),
+  );
+  const moved = localRecs.filter((l) => (pushedMeanwhile.get(recordKey(l)) ?? l.updatedAt) !== l.updatedAt);
+  if (moved.length > 0) {
+    const again = (await Promise.all([...new Set(moved.map((l) => l.kind))].map((k) => local.list(k)))).flat();
+    const now = new Map(again.map((l) => [recordKey(l), l]));
+    for (const [i, l] of localRecs.entries()) if (moved.includes(l)) localRecs[i] = now.get(recordKey(l)) ?? l;
   }
 
   const plan = reconcile(localRecs, remoteRecs, meta.lastSyncedAt, {
@@ -621,14 +627,16 @@ export async function runSync(
           l = settled;
         }
       }
-      // Another tab may have pushed a later edit meanwhile (header), and this one would replace it. An
-      // edit the library no longer holds waits: the pass's end carries the one it does.
-      if (sentVersions().get(recordKey(l))?.some((version) => version !== l.updatedAt)) {
+      // A record the cloud's listing did not show is pushed over nothing, so the cloud cannot refuse it
+      // as stale if another tab pushed a later edit meanwhile (header). One the library no longer holds
+      // waits: the pass's end carries the one it does.
+      const over = leftInCloud.get(recordKey(l));
+      if (over === undefined && sentVersions().get(recordKey(l))?.some((version) => version !== l.updatedAt)) {
         const current = await local.get(l.kind, l.id);
         sameWorkspace();
         if (current && current.updatedAt !== l.updatedAt) continue;
       }
-      await send(l, leftInCloud.get(recordKey(l)));
+      await send(l, over);
       leftInCloud.set(recordKey(l), l.updatedAt);
       landed(l);
       pushed += 1;
