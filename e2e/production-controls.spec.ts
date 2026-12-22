@@ -2799,8 +2799,9 @@ test('the EXPORTED controller lights a button the last press made possible witho
   // The PROGRAM monitor has read the log it booted with: from here only the controller makes it read.
   await expect.poll(() => ctl.evaluate(() => localStorage.getItem('noacg.relay.baseline.Quiz.program'))).not.toBeNull();
   await ctl.locator('#v-take').click();
-  await expect(button('⚡ Reveal correct')).toBeDisabled();
+  await expect(button('⚡ Reveal choice')).toBeDisabled();
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
+  await expect(button('⚡ Reveal correct')).toBeDisabled();
   await button('⚡ Lock it in').click();
   await expect(button('⚡ Reveal correct')).toBeEnabled();
   await expect(button('⚡ Lock it in')).toBeDisabled();
