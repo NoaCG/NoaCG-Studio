@@ -188,13 +188,14 @@ function readCredits(texts: ReadText[], frame: { width: number; height: number }
   return { recipe: 'credits', sure: false, behaviour: { kind: 'recipe', recipe: 'credits', layers: {}, options: {} } };
 }
 
-/** One line on a shallow band the width of the frame. */
+/** One line on a shallow band the width of the frame, and little else: a board may have such a
+ *  band as its heading. */
 function readCrawl(texts: ReadText[], shapes: ReadShape[], frame: { width: number; height: number }): TypeReading | null {
   const band = shapes.find((s) => w(s.box) >= frame.width * 0.9 && h(s.box) <= frame.height * 0.16);
-  if (!band) return null;
+  if (!band || texts.length > 4) return null;
   const words = texts.filter((t) => isWords(t) && holds(band.box, { ...t.box, left: cx(t.box), right: cx(t.box) }));
   const line = [...words].sort((a, b) => w(b.box) - w(a.box))[0];
-  if (!line || words.length > 3) return null;
+  if (!line) return null;
   return { recipe: 'crawl', sure: false, behaviour: { kind: 'recipe', recipe: 'crawl', layers: { crawl: line.id }, options: {} } };
 }
 
