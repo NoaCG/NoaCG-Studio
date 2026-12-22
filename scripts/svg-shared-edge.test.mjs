@@ -39,6 +39,8 @@ const BOARDS = {
   pair: board(line('A', 400, 130, 44, 'Presenter') + line('B', 400, 200, 40, 'Presenter A')),
   // Hebrew letters set from the right: the edge is the left one.
   hebrew: board(line('A', 390, 130, 40, 'שלום לכולם כאן') + line('B', 390, 200, 20, 'מגישה')),
+  // A heading centred in its panel, over a badge whose own words start on the heading's edge.
+  badge: board(line('A', 390, 130, 40, 'Aino Mäkelä') + '<rect x="380" y="180" width="140" height="30" fill="#333"/>' + line('B', 390, 200, 20, 'Presenter')),
   // A line on the same edge in another box.
   otherBox: board(line('A', 390, 130, 40, 'Aino Mäkelä') + '<rect x="100" y="260" width="800" height="36" fill="#333"/>' + line('B', 390, 285, 20, 'Presenter')),
 };
@@ -68,18 +70,24 @@ const seen = await withBundledPage(entries, async (page) => {
   const context = await page.context().browser().newContext({ viewport: { width: 1920, height: 1080 } });
   const gsap = readFileSync(root('src/assets/gsap.min.js'), 'utf8');
   let document_ = '';
+  let files_ = {};
   await context.route('**/*', (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: document_ });
+    const file = files_[pathname.split('/').pop()];
+    if (file) return route.fulfill(file);
     const font = /\/fonts\/([\w-]+\.woff2)$/.exec(pathname);
     return font ? route.fulfill({ path: root(`public/fonts/${font[1]}`), contentType: 'font/woff2' }) : route.abort();
   });
   const graphic = await context.newPage();
   const rows = {};
   for (const [name, { html, css, js }] of Object.entries(built)) {
-    document_ = html.replace(/<script[^>]*src=[^>]*><\/script>|<link[^>]*>/g, '')
-      .replace('</head>', () => `<style>${css}</style></head>`)
-      .replace('</body>', () => `<script>${gsap}</script><script>${js}</script></body>`);
+    document_ = html;
+    files_ = {
+      'gsap.min.js': { contentType: 'text/javascript', body: gsap },
+      'template.js': { contentType: 'text/javascript', body: js },
+      'template.css': { contentType: 'text/css', body: css },
+    };
     await graphic.goto(`${ORIGIN}/`);
     rows[name] = await graphic.evaluate(async () => {
       await Promise.all([...document.fonts].map((face) => face.load()));
@@ -101,7 +109,7 @@ const seen = await withBundledPage(entries, async (page) => {
       // What a behaviour does to a readout beside the line.
       for (const o of document.querySelectorAll('.imported-design-art text')) if (o !== f0) o.setAttribute('text-anchor', 'middle');
       window.refitSvgText();
-      return { first, longer, back, rewritten: drawn().f0 };
+      return { first, longer, back, rewritten: drawn().f0, room: window.svgFitRoom.f0?.width, size: window.svgFitSizes.f0 };
     });
   }
   await context.close();
@@ -130,6 +138,11 @@ for (const [name, what] of [
   assert.deepEqual(['f0', 'f1'].map((id) => seen[name].first[id].h), ['start', 'start']);
 });
 
+test('a line kept on its edge near the middle fills its box to half its type', () => {
+  const { room, size } = seen.pair;
+  assert.ok(Math.abs(room - (900 - 400 - size / 2)) < 1, `${room}`);
+});
+
 test('a line stays on its edge when the text beside it is rewritten on air', () => {
   assert.equal(seen.issue.rewritten.h, 'start');
 });
@@ -138,6 +151,7 @@ for (const [name, why] of [
   ['alone', 'a line with nothing beside it'],
   ['stated', 'a line that states another alignment'],
   ['sameWidth', 'a line of the same width'],
+  ['badge', 'the only line on its edge sits in a badge of its own'],
   ['otherBox', 'a line in another box'],
 ]) test(`a line near the middle is still centred by ${why}`, () => {
   assert.equal(seen[name].first.f0.h, 'middle');

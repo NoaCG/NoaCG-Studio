@@ -547,45 +547,55 @@ export function panelOfEachLine(
   markerIds: string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  const plates = svg.shapes
-    .map((s) => ({ id: s.id, box: markerEl(stage, s.id)?.getBoundingClientRect() }))
-    .filter((s): s is { id: string; box: DOMRect } => !!s.box && s.box.width > 0 && s.box.height > 0);
+  const plateId = new Map(svg.shapes.flatMap((s) => {
+    const el = markerEl(stage, s.id);
+    return el ? [[el, s.id] as const] : [];
+  }));
+  const frame = stage.querySelector('svg')?.getBoundingClientRect();
+  const frameArea = frame ? frame.width * frame.height : 0;
   for (const id of markerIds) {
     const node = markerEl(stage, id);
-    const r = node?.getBoundingClientRect();
-    if (!node || !r || !(r.width > 0) || !(r.height > 0)) continue;
-    // Held by its EM box vertically, as the runtime holds it (`svgEmTrim`): a line box pokes
-    // past a snug plate that the type itself sits inside.
-    const trim = emTrim(node);
-    // THE RUNTIME'S ORDER (`svgFitContainer`), so the checklist and the fit name one box: a
-    // plate that holds the line outright, then one it sits on (the one covering most of it, then
-    // the smallest), and a FRAME-SIZED shape last - an unfilled artboard rectangle holds every
-    // line, and asked first it beat the bar a tall name sits on.
-    const frame = stage.querySelector('svg')?.getBoundingClientRect();
-    const frameArea = frame ? frame.width * frame.height : 0;
-    const isBig = (b: DOMRect) => frameArea > 0 && b.width * b.height >= frameArea * SVG_BACKPLATE_SHARE;
-    const bigger = (b: DOMRect) => b.width * b.height > r.width * r.height;
-    const holds = (b: DOMRect) =>
-      r.left >= b.left - 1 && r.right <= b.right + 1 && r.top + trim >= b.top - 1 && r.bottom - trim <= b.bottom + 1;
-    const cover = (b: DOMRect) => Math.min(1, (Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / r.height);
-    const area = (b: DOMRect) => b.width * b.height;
-    const pick = (cands: { id: string; box: DOMRect }[], byCover: boolean) =>
-      cands.reduce<{ id: string; box: DOMRect } | null>((best, c) => {
-        if (!best) return c;
-        if (byCover) {
-          const d = cover(c.box) - cover(best.box);
-          if (d > 0.01) return c;
-          if (d < -0.01) return best;
-        }
-        return area(c.box) < area(best.box) ? c : best;
-      }, null);
-    const best =
-      pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && holds(p.box)), false) ??
-      pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box)), true) ??
-      pick(plates.filter((p) => isBig(p.box) && bigger(p.box) && holds(p.box)), false);
-    if (best) out[id] = best.id;
+    const best = node && panelOf(node, [...plateId.keys()], frameArea);
+    if (best) out[id] = plateId.get(best)!;
   }
   return out;
+}
+
+/** The one of `shapes` a line sits in, or null: the runtime's `svgFitPanel`. */
+function panelOf(node: Element, shapes: Element[], frameArea: number): Element | null {
+  const r = node.getBoundingClientRect();
+  if (!(r.width > 0) || !(r.height > 0)) return null;
+  const plates = shapes
+    .map((el) => ({ el, box: el.getBoundingClientRect() }))
+    .filter((s) => s.box.width > 0 && s.box.height > 0);
+  // Held by its EM box vertically, as the runtime holds it (`svgEmTrim`): a line box pokes
+  // past a snug plate that the type itself sits inside.
+  const trim = emTrim(node);
+  // THE RUNTIME'S ORDER (`svgFitContainer`), so the checklist and the fit name one box: a
+  // plate that holds the line outright, then one it sits on (the one covering most of it, then
+  // the smallest), and a FRAME-SIZED shape last - an unfilled artboard rectangle holds every
+  // line, and asked first it beat the bar a tall name sits on.
+  const isBig = (b: DOMRect) => frameArea > 0 && b.width * b.height >= frameArea * SVG_BACKPLATE_SHARE;
+  const bigger = (b: DOMRect) => b.width * b.height > r.width * r.height;
+  const holds = (b: DOMRect) =>
+    r.left >= b.left - 1 && r.right <= b.right + 1 && r.top + trim >= b.top - 1 && r.bottom - trim <= b.bottom + 1;
+  const cover = (b: DOMRect) => Math.min(1, (Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / r.height);
+  const area = (b: DOMRect) => b.width * b.height;
+  const pick = (cands: { el: Element; box: DOMRect }[], byCover: boolean) =>
+    cands.reduce<{ el: Element; box: DOMRect } | null>((best, c) => {
+      if (!best) return c;
+      if (byCover) {
+        const d = cover(c.box) - cover(best.box);
+        if (d > 0.01) return c;
+        if (d < -0.01) return best;
+      }
+      return area(c.box) < area(best.box) ? c : best;
+    }, null);
+  const best =
+    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && holds(p.box)), false) ??
+    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box)), true) ??
+    pick(plates.filter((p) => isBig(p.box) && bigger(p.box) && holds(p.box)), false);
+  return best?.el ?? null;
 }
 
 /**
@@ -761,21 +771,19 @@ function startsWithAnother(textEl: SVGGraphicsElement, boxEl: SVGGraphicsElement
   const toText = textEl.getScreenCTM();
   if (!toText || !(textEl instanceof SVGTextContentElement) || !textEl.getNumberOfChars() || getComputedStyle(textEl).textAnchor !== 'start') return false;
   const edge = textEdge(textEl, toText.inverse().multiply(toText));
-  const panel = boxEl.getBoundingClientRect();
+  const plates = [...(boxEl.ownerSVGElement?.querySelectorAll('rect:not([data-noacg-area]), path, polygon, ellipse, circle') ?? [])];
+  const frame = boxEl.ownerSVGElement?.getBoundingClientRect();
+  const frameArea = frame ? frame.width * frame.height : 0;
   const others = boxEl.ownerSVGElement?.querySelectorAll<SVGTextContentElement>('text, tspan[id], tspan[data-noacg-candidate]') ?? [];
   return [...others].some((o) => {
     if (o === textEl || o.contains(textEl) || textEl.contains(o) || !o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') return false;
-    const r = o.getBoundingClientRect();
-    if (!(r.width > 0) || !(r.height > 0)) return false;
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    if (x < panel.left || x > panel.right || y < panel.top || y > panel.bottom) return false;
     const ctm = o.getScreenCTM();
     if (!ctm) return false;
     const intoText = toText.inverse().multiply(ctm);
     const at = transformedBox(o.getBBox(), intoText);
     const near = Math.min(own.height, at.height) * 0.015;
-    return Math.abs(textEdge(o, intoText) - edge) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10;
+    return Math.abs(textEdge(o, intoText) - edge) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10
+      && panelOf(o, plates, frameArea) === boxEl;
   });
 }
 
@@ -806,16 +814,17 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const cy = own.y + own.height / 2;
   const boxCx = box.x + box.width / 2;
   const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL
-    ? (startsWithAnother(textEl, boxEl, own) ? 'left' : 'centred')
+    ? 'centred'
     : cx < boxCx ? 'left' : 'right';
+  const shared = placed === 'centred' && startsWithAnother(textEl, boxEl, own);
   // The vertical half is read in the band the line owns, exactly as the runtime reads it.
-  const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred');
+  const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred' && !shared);
   const bandH = band.bottom - band.top;
   const boxCy = band.top + bandH / 2;
   const anchorAttr = textEl.getAttribute('text-anchor');
   const stated = anchorAttr === 'middle' || anchorAttr === 'end' || anchorAttr === 'start' ? anchorAttr : null;
   const align = {
-    h: (stated ? SVG_ALIGN_WORD[stated] : placed) as
+    h: (stated ? SVG_ALIGN_WORD[stated] : shared ? 'left' : placed) as
       'left' | 'centred' | 'right',
     v: (Math.abs(cy - boxCy) <= bandH * SVG_ALIGN_TOL ? 'middle' : cy < boxCy ? 'top' : 'bottom') as
       'top' | 'middle' | 'bottom',
@@ -840,6 +849,7 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const roomAlign = roomAlignOf({
     stated,
     placed: word[placed],
+    shared,
     placedV: align.v,
     own,
     box: { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height },
