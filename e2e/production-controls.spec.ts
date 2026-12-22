@@ -2699,7 +2699,7 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     }
     return files;
   });
-  const { serve } = relayServe(new Map(Object.entries(exported)));
+  const { serve, rows } = relayServe(new Map(Object.entries(exported)));
   const origin = 'http://buttons-host.local';
   const ctl = await context.newPage();
   await routeOrigin(ctl, origin, serve);
@@ -2714,26 +2714,31 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     );
   const offAir = 'The graphic is not on air. Take the cue first.';
   const pinnedOff = ['⚡ Goal A', '⚡ Goal B', '⚡ Clear flag', '⚡ Full time'].map((t) => `${t} | true | ${offAir} | `);
-  const quizPressable = (pressed: [string, string]) => [
-    `A | false | Fires Pick, then lock Select answer on the live graphic with A. | ${pressed[0]}`,
-    `B | false | Fires Pick, then lock Select answer on the live graphic with B. | ${pressed[1]}`,
-    '⚡ Lock it in | false | Fires Pick, then lock Lock it in on the live graphic. | ',
-    '⚡ Reveal choice | false | Fires Pick, then lock Reveal choice on the live graphic. | ',
-    "⚡ Reveal correct | false | Fires Reveal correct on the live graphic, carrying this cue's Correct answer. | ",
-    "⚡ Audience result | false | Fires Reveal Audience result on the live graphic, carrying this cue's Audience results. | ",
-  ];
+  // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
+  const quiz = (pressed: [string, string], illegal: string[] = []) => {
+    const said = (name: string, fires: string) =>
+      illegal.includes(name) ? `true | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
+    return [
+      `A | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with A.')} | ${pressed[0]}`,
+      `B | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with B.')} | ${pressed[1]}`,
+      `⚡ Lock it in | ${said('Lock it in', 'Fires Pick, then lock Lock it in on the live graphic.')} | `,
+      `⚡ Reveal choice | ${said('Reveal choice', 'Fires Pick, then lock Reveal choice on the live graphic.')} | `,
+      `⚡ Reveal correct | ${said('Reveal correct', "Fires Reveal correct on the live graphic, carrying this cue's Correct answer.")} | `,
+      `⚡ Audience result | ${said('Audience result', "Fires Reveal Audience result on the live graphic, carrying this cue's Audience results.")} | `,
+    ];
+  };
 
   // Nothing on air: the pinned block is greyed and says why; the editor's cue still presses with
   // its layer empty (#2117), each control named under its section heading as the production page
   // names it.
   await ctl.locator('.cue', { hasText: 'Question 1' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'false'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
 
   // The cue on air: a pick press reads its option active once the relay has it.
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue', { hasText: 'Question 1' })).toHaveClass(/on-air/, { timeout: 10_000 });
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'true'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
   // Another cue of the graphic selected while this one holds its layer: a press there would be
   // refused, so every control is greyed and says so; the pick still reads the option on air.
@@ -2745,6 +2750,58 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     `B | true | ${other} | true`,
     ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
   ]);
+
+  // Locked: what the graphic now takes is pressable, the rest greyed. The pressed button greys
+  // under the operator's hand, and the keys still work: 0 takes the cue off.
+  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in'])]);
+  const sent = rows.length;
+  await ctl.keyboard.press('0');
+  await expect.poll(() => rows.slice(sent).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  // Off air no machine state greys the editor's cue.
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
+  await ctl.close();
+});
+
+// A press can make another button possible, and the operator's next press comes at once. So the
+// controller has its own monitors read the relay the moment it has the press, rather than at their
+// next poll. Here the monitors never poll by themselves, so only that read can light the button.
+test('the EXPORTED controller lights a button the last press made possible without waiting for a monitor poll (#1727)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const exported = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Quick Night');
+    shows.addGraphicToShow(show.id, { ...variantById('qz05')!.create({}), name: 'Quiz' });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const files: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) {
+      if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    }
+    return files;
+  });
+  const { serve } = relayServe(new Map(Object.entries(exported)));
+  const origin = 'http://quick-host.local';
+  const ctl = await context.newPage();
+  await ctl.addInitScript(() => {
+    if (window === window.top) return;
+    const real = window.setInterval.bind(window);
+    window.setInterval = ((run: TimerHandler, ms?: number) => (ms === 400 ? 0 : real(run, ms))) as typeof window.setInterval;
+  });
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  const button = (name: string) => ctl.locator('#editor-events').getByRole('button', { name });
+  await ctl.locator('#v-take').click();
+  await expect(button('⚡ Reveal correct')).toBeDisabled();
+  await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
+  await button('⚡ Lock it in').click();
+  await expect(button('⚡ Reveal correct')).toBeEnabled();
+  await expect(button('⚡ Lock it in')).toBeDisabled();
   await ctl.close();
 });
 

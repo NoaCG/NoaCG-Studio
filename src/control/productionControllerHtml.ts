@@ -352,7 +352,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .lb-number { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; }
   .lb-number .step { font:inherit; font-size:14px; color:var(--text); background:var(--panel-2);
     border:1px solid var(--line); border-radius:6px; min-width:34px; padding:4px 0; cursor:pointer; }
-  .live-block button:disabled { opacity:.4; cursor:default; }
+  .live-block button:disabled, .events button:disabled { opacity:.4; cursor:default; }
   /* A ONE-PRESS PICK: the control's word, then one button per option; the option the layer was
      last sent reads active. */
   .pick { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
