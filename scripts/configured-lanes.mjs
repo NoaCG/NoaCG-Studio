@@ -24,13 +24,12 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { isLocalStackUrl, KEY_VARS } from './configured-target.mjs';
 import { specFilterArg } from './e2e-spec-names.mjs';
 
-/** What the configured-stack action exports for one stack, and so what tells two lanes apart. */
-export const STACK_ENV = [
-  'VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_DB_URL',
-  'SUPABASE_WORKDIR', 'NOACG_STACK_PROJECT', 'NOACG_STACK_SLOT',
-];
+/** What the configured-stack action exports for one stack beside its admin key (KEY_VARS), and so
+ *  what tells two lanes apart. */
+export const STACK_ENV = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_DB_URL', 'SUPABASE_WORKDIR', 'NOACG_STACK_PROJECT', 'NOACG_STACK_SLOT'];
 
 /**
  * The bins one runner runs, first lane first. Throws on a runner with nothing to do: Playwright
@@ -55,7 +54,9 @@ export function lanesOf(bins, index, total) {
 /** A lane's own environment over the job's: its stack, and everything two runs would fight over. */
 export function laneEnv({ lane, files }, stack, base = process.env) {
   const missing = STACK_ENV.filter((k) => !stack[k]);
+  if (!KEY_VARS.some((k) => stack[k])) missing.push('admin key');
   if (missing.length) throw new Error(`lane ${lane}'s stack has no ${missing.join(', ')}`);
+  if (!isLocalStackUrl(stack.VITE_SUPABASE_URL)) throw new Error(`lane ${lane}'s stack is not a local one`);
   return {
     ...base,
     ...stack,
@@ -109,7 +110,7 @@ async function main([command, ...args]) {
   if (command === 'save') {
     const lane = Number(args[0]);
     if (!(lane >= 1)) throw new Error('save needs the lane number');
-    writeFileSync(stackFile(lane), JSON.stringify(Object.fromEntries(STACK_ENV.map((k) => [k, process.env[k] ?? '']))), { mode: 0o600 });
+    writeFileSync(stackFile(lane), JSON.stringify(Object.fromEntries([...STACK_ENV, ...KEY_VARS].filter((k) => process.env[k]).map((k) => [k, process.env[k]]))), { mode: 0o600 });
     return;
   }
   const lanes = lanesOf(JSON.parse(process.env.SHARD_SPECS || '[]'), Number(process.env.SHARD_INDEX), Number(process.env.SHARD_TOTAL));
