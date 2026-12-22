@@ -1,0 +1,159 @@
+# TIME TO AIR: after each CLI release, walk both roads from a graphic to a frame on a player.
+#
+# scripts/save-to-air-bench.mjs drives the wizard's road and the CLI's road, and writes a receipt:
+# every leg's commands, clicks, typed fields and seconds. AC-1 and AC-3 of
+# docs/work-specs/describe-to-on-air/spec.md. The run's summary shows the receipt.
+#
+# It runs on a local stack with throwaway accounts, as configured-suite.yml does, so it needs no
+# secret and writes nothing to production. The COUNTS are therefore the product's and the SECONDS
+# are this runner's and a dev server's: compare them with earlier runs here, not with noacg.studio.
+#
+# A road that stops, or that takes a person more than four actions from the production to a readable
+# frame, turns the run red and opens (or comments on) one issue with the receipt. The release itself
+# has already happened and is not affected.
+
+name: time-to-air
+
+on:
+  workflow_run:
+    workflows: ['Release CLI to npm']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: time-to-air
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write # the one issue a finding is filed in
+
+jobs:
+  # The release workflow also runs for a cli/package.json change that releases nothing, and it can
+  # turn red after npm took the version. So this asks npm: a version published since that run started
+  # is that run's release. The walk uses the commit npm says the version was published from.
+  released:
+    name: Did that run release a version?
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.released.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: released
+        env:
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION="$(node -p 'require("./cli/package.json").version')"
+          # npm takes a publish and shows it some minutes later (docs/AGENT_CLI.md, "Releasing to npm").
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            PUBLISHED="$(npm view @noacg/cli time --json | jq -r --arg v "$VERSION" '.[$v] // empty')"
+            [ -n "$PUBLISHED" ] && break
+            sleep 30
+          done
+          if [ -n "$PUBLISHED" ] && [ "$(date -d "$PUBLISHED" +%s)" -ge "$(date -d "$STARTED" +%s)" ]; then
+            echo "commit=$(npm view "@noacg/cli@$VERSION" gitHead)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Nothing released::That run published no @noacg/cli@$VERSION (npm has it from: ${PUBLISHED:-never})."
+          fi
+
+  walk:
+    name: Walk both roads to air
+    needs: released
+    if: ${{ needs.released.outputs.commit != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The local stack's throwaway accounts, as configured-suite.yml has them.
+      E2E_EMAIL: e2e-air@noacg.local
+      E2E_PASSWORD: noacg-e2e-local-pw
+      E2E_TEAMMATE_EMAIL: e2e-teammate-air@noacg.local
+      E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
+      # config.toml's [auth.external.google] reads these through env(); see configured-suite.yml.
+      SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
+      SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.released.outputs.commit }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: ./.github/actions/node-modules
+
+      - uses: ./.github/actions/playwright-chromium
+
+      - uses: ./.github/actions/configured-stack
+
+      - name: Build the CLI
+        run: npm --prefix cli ci && npm --prefix cli run build
+
+      # Its own log file, so a server that failed to start says why.
+      - name: Start the app on the local stack
+        run: |
+          npm run dev:worktree > "$RUNNER_TEMP/app.log" 2>&1 &
+          PORT="$(node -e 'import("./scripts/dev-port.mjs").then((m) => console.log(m.devPort()))')"
+          echo "NOACG_URL=http://localhost:$PORT" >> "$GITHUB_ENV"
+          if ! curl --silent --fail --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:$PORT/app"; then
+            cat "$RUNNER_TEMP/app.log"
+            exit 1
+          fi
+
+      - name: Walk
+        run: node scripts/save-to-air-bench.mjs --out time-to-air.txt
+
+      - name: Show the receipt
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f time-to-air.txt ] || exit 0
+          { echo '```'; cat time-to-air.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: time-to-air
+          path: |
+            time-to-air.txt
+            test-results/save-to-air/
+          retention-days: 90
+          if-no-files-found: ignore
+
+      # Only main's runs: a dispatch from a branch under repair says nothing about main.
+      - name: File the finding
+        if: ${{ failure() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Time to air: a road stopped or needs more than four actions"
+          {
+            echo "The walk after a CLI release did not end as docs/work-specs/describe-to-on-air/spec.md asks (AC-1, AC-3)."
+            echo
+            echo '```'
+            if [ -f time-to-air.txt ]; then cat time-to-air.txt; else echo "No receipt: the run stopped before the walk ended."; fi
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+          } > "$RUNNER_TEMP/finding.md"
+          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body-file "$RUNNER_TEMP/finding.md"
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/finding.md"
+          fi
+
+      - name: Take the local stack down and prove it gone
+        if: always()
+        run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
