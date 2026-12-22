@@ -276,9 +276,10 @@ function rooms({ markup, marker, ids }) {
 
 /** In the page: build the graphic from the studio's own import, with the harness's answers added. */
 async function build({ source, title, ink, limits, strip, fit }) {
-  const [{ importSvgMarkup, SVG_CANDIDATE_ATTR }, { svgDefaultImport }, { proposeBannerGrowth }, { IMPORTED_SVG }, { composeCasparHtml }, { stressData }, { validate }] = await Promise.all([
+  const [{ importSvgMarkup, SVG_CANDIDATE_ATTR }, { svgDefaultImport }, { proposeBannerGrowth }, { IMPORTED_SVG }, { composeCasparHtml }, { stressData }, { validate }, { replaceDefinitionInHtml }] = await Promise.all([
     import('/src/assets/svgImport.ts'), import('/src/components/wizard/import/svgDefault.ts'), import('/src/components/wizard/import/stageMeasure.ts'),
     import('/src/templates/importedDesign/svg.ts'), import('/src/export/targets/casparcg.ts'), import('/src/validation/stressValues.ts'), import('/src/bridge/bridgeApi.ts'),
+    import('/src/model/spxDefinition.ts'),
   ]);
   const imported = importSvgMarkup(source);
   const { design } = await svgDefaultImport(imported, { width: 1920, height: 1080 }, { fill: true });
@@ -325,6 +326,8 @@ async function build({ source, title, ink, limits, strip, fit }) {
   template.css += Object.entries(ink).map(([id, c]) => `\n#${id}, #${id} tspan { fill: ${c} !important; }  /* corrected: the drawn colour was too weak */`).join('');
   template.js += `\n// The sample values, until the first update.\nwindow.addEventListener('load', function () { update(${JSON.stringify(first)}); });\n`;
   for (const f of template.fields) if (limits[f.field]) f.title = `${f.title} (up to ${limits[f.field]} characters)`;
+  // The definition in the file must say the same, or a re-import and SPX offer the short text.
+  template.html = replaceDefinitionInHtml(template.html, template.settings, template.fields);
   const verdict = await validate(template, {}).catch((e) => ({ error: e.message }));
   return { html: await composeCasparHtml(template), fitted, fields: template.fields.map((f, i) => ({ id: f.field, title: f.title, value: samples[i] ?? '' })), stress: stressData(template), findings: verdict };
 }
