@@ -55,6 +55,9 @@ none of these; data arrives through `update()`.
 | `bench-occluded` | warn | a text element is hidden under another box | stacking/order |
 | `bench-unbacked-text` | warn | text sits on nothing (video) - a legibility risk | a plate, a shadow, or accept it deliberately |
 | `bench-line-wrap` | warn (opt-in) | an identity line wrapped | shorten, or let it wrap on purpose |
+| `bench-text-compression` | warn | the width-to-height proportion falls below 90% of the same field on default copy (below 70% is marked severe) | inspect the stress frame. Allow room before shrinking, or bind an approved distinct short label. Keep the chosen typeface. |
+| `bench-effective-size` | warn | transformed text renders below the category floor | inspect the field and its ancestors. Prefer more room, wrapping or another cue. |
+| `bench-anchor-shift` | warn | a protected value moves as other copy changes on a fixed score display | reserve stable score and clock positions. Compare the same values with short and long names. |
 | `bench-type-floor` | warn | a text FIELD renders below the category floor (20px at 1080p; 16px for a corner bug) | larger type |
 | `legibility-*` | warn | the on-air design rules: size per role (supporting text under about 24px at 1080p, more strongly under 20px), contrast, protection over video (a panel, glass included, a scrim, a shadow or an outline), safe area | read each message; they are measured numbers |
 | `bench-mark-unreadable` | warn | a brand mark with no plate of its own (bare ink: no tile, disc or shield behind it) does not read on the surface it sits on. A mark that brings its own plate is not judged | the mark's surface/ink, or the version of the mark on its own plate |

@@ -23,6 +23,7 @@ import { designRulesWarnings } from './designRulesWarnings';
 import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { paintsSurface } from './surface';
 import { benchValues } from './stressValues';
+import { captureLayout, nameStressData, adaptiveLayoutWarnings } from './adaptiveLayout';
 import type { ProjectLegibility } from '../model/designRules';
 
 export interface RuntimeBenchOptions {
@@ -1319,6 +1320,7 @@ export async function benchTemplateRuntime(
 
     phase = 'settled (default data)';
     const leaves = collectLeaves(win);
+    const defaultLayout = captureLayout(win, template, moving);
     const recordLayout = layoutRecorder(errors, warnings);
     const atRest = 'with the default field values';
     recordLayout(overlapIssues(leaves, exempt, atRest), atRest);
@@ -1537,6 +1539,22 @@ export async function benchTemplateRuntime(
     // this belongs in the stress pass as much as in the settled one - remapped to `bench-stress`
     // like its two neighbours, because what failed is the doubled value, not the design at rest.
     recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
+
+    // Measure effective type and content-driven distortion in the very frame that passed
+    // containment. A fit that only scales X can satisfy every box check while losing legibility.
+    const stressLayout = captureLayout(win, template, moving);
+    const names = nameStressData(template);
+    const adaptive = adaptiveLayoutWarnings(template, defaultLayout, stressLayout, opts.typeFloorPx);
+    if (names && call('update', JSON.stringify(names))) {
+      // Keep anchors such as scores and clocks at their original values to isolate the effect
+      // of longer labels. This runs last so no earlier lifecycle or stress check is changed.
+      await wait(SETTLE_MS);
+      const changed = adaptiveLayoutWarnings(template, defaultLayout, captureLayout(win, template, moving), opts.typeFloorPx);
+      warnings.push(...adaptive.filter(f => f.rule !== 'bench-anchor-shift'),
+        ...changed.filter(f => f.rule === 'bench-anchor-shift'));
+    } else {
+      warnings.push(...adaptive);
+    }
 
     // Let any trailing async errors arrive before we detach.
     await wait(50);

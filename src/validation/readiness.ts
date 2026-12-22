@@ -56,6 +56,9 @@ const ROWS: { id: string; label: string; rules: string[]; live: boolean }[] = [
     label: 'Reads where it will be watched',
     rules: [
       'legibility-size',
+      'bench-type-floor',
+      'bench-effective-size',
+      'bench-text-compression',
       // Supporting text and fine print have their own rule id (designRulesWarnings sizeRuleFor)
       // because the three legibility choices move THOSE floors and barely touch the primary
       // one. It is claimed HERE rather than given a row of its own: it is the same question -
@@ -75,7 +78,8 @@ const ROWS: { id: string; label: string; rules: string[]; live: boolean }[] = [
   {
     id: 'stress',
     label: 'Survives text twice as long',
-    rules: ['bench-stress'],
+    // A fit issue under stress also affects the overall legibility judgment.
+    rules: ['bench-stress', 'bench-anchor-shift', 'bench-text-compression', 'bench-effective-size'],
     live: true,
   },
   {

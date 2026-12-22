@@ -363,6 +363,14 @@ whether that person can keep up, and `noacg inspect` shows you the result.
 
 ## Made for the viewer
 
+Judge how the design responds to a change. Give copy more room before reducing type. Let a
+nameplate grow and wrap within safe limits. On a fixed board keep scores and clocks stationary.
+Use approved, distinct short names at binding time or flag the need for one. Never silently
+rename a team, truncate a name or squeeze the letters. For lists consider another page, for
+lyrics a phrase break, for tickers more travel time. Preserve logo proportions. Try real pairs
+with a shared prefix, empty and multilingual values, a correction and a return to the original.
+Check the rendered words and any fit warnings. The agent chooses the composition and motion.
+
 NoaCG sets no look, but every graphic gets these basics right before you hand it in:
 
 - **Ready is binding.** Every field the brief needs holds a realistic value, each live action it

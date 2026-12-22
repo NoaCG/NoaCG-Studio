@@ -1,4 +1,4 @@
-// covers: src/blocks/**, src/templates/**, src/assets/**
+// covers: src/blocks/**, src/templates/**, src/assets/**, src/validation/adaptiveLayout.ts, src/validation/runtimeBench.ts
 
 import { test, expect } from '@playwright/test';
 import { toApp, HELPERS, rules } from './_bench';
@@ -13,6 +13,66 @@ import { toApp, HELPERS, rules } from './_bench';
 // changes, same as type-floor.mjs/overflow-sweep.mjs/l3-sweep.mjs.
 
 test.describe('runtime bench detection fixtures', () => {
+  test('stress catches a squeezed name and a moved score even when the declared type and containment pass', async ({ page }) => {
+    await toApp(page);
+    const results = await page.evaluate(`(async () => { ${HELPERS}
+      const scorebug = fixture({
+        type: 'scoreboard',
+        html: doc('<div class="fx" style="position:absolute;left:200px;top:200px;font-size:44px;">' +
+          '<div id="mask"><span id="f0">Blue</span></div>' +
+          '<b id="f1" style="position:absolute;top:110px;">1</b>' +
+          '<div id="small" style="position:absolute;top:210px;"><span id="f2">Home</span></div></div>'),
+        fields: [
+          {field:'f0',ftype:'textfield',title:'Team',value:'Blue'},
+          {field:'f1',ftype:'number',title:'Score',value:'1'},
+          {field:'f2',ftype:'textfield',title:'Caption',value:'Home'},
+          {field:'f3',ftype:'textfield',title:'Optional sponsor',value:''},
+        ],
+        js: FIXTURE_JS +
+          "var apply=window.update; window.update=function(data){" +
+          "apply(data);var long=JSON.parse(data).f0.length>6;" +
+          // CSS individual scale on an ancestor combines with a transform on the child.
+          "document.getElementById('mask').style.scale=long?'0.8 1':'1';" +
+          "var name=document.getElementById('f0');name.style.display='inline-block';name.style.transform=long?'scaleX(0.625)':'none';" +
+          // Revealing an optional row is not a response to a longer name.
+          "document.getElementById('f1').style.left=JSON.parse(data).f3?'30px':long?'74px':'0';" +
+          "document.getElementById('small').style.transform=long?'scale(0.25)':'none';};",
+      });
+      return bench(scorebug, {houseContract:false, typeFloorPx:20});
+    })()`) as { ok: boolean; warnings: { rule: string; message: string }[] };
+    expect(results.ok).toBe(true);
+    expect(results.warnings.filter(w => w.rule === 'bench-text-compression').map(w => w.message))
+      .toEqual([expect.stringMatching(/f0 .*50%.*severe/)]);
+    expect(results.warnings.find(w => w.rule === 'bench-effective-size')?.message).toMatch(/f2 .*11px.*20px/);
+    expect(results.warnings.find(w => w.rule === 'bench-anchor-shift')?.message).toMatch(/f1 .*74px/);
+  });
+
+  test('a growing strap, authored condensation and temporary motion do not count as text compression', async ({ page }) => {
+    await toApp(page);
+    const results = await page.evaluate(`(async () => { ${HELPERS}
+      const strap = fixture({
+        type:'lower-third',
+        html:doc('<div class="fx" style="position:absolute;left:140px;top:200px;font-size:44px;">' +
+          '<div style="transform:scaleX(0.65);transform-origin:left;"><span id="f0">Blue</span></div>' +
+          '<div style="position:absolute;top:180px;right:0;"><span id="f1">3</span></div>' +
+          '<div id="f2" style="position:absolute;top:310px;">Guest</div></div>'),
+        fields:[
+          {field:'f0',ftype:'textfield',title:'Team',value:'Blue'},
+          {field:'f1',ftype:'number',title:'Score',value:'3'},
+          {field:'f2',ftype:'textfield',title:'Caption',value:'Guest'},
+        ],
+        js: FIXTURE_JS +
+          "var apply=window.update; window.update=function(data){apply(data);" +
+          "document.getElementById('f1').textContent='3';" +
+          "if(JSON.parse(data).f0.length>6)document.getElementById('f2').animate(" +
+          "[{transform:'scaleX(0.1)'},{transform:'scaleX(1)'}],{duration:5000});};",
+      });
+      return bench(strap,{houseContract:false,typeFloorPx:20});
+    })()`) as { ok: boolean; warnings: {rule:string}[] };
+    expect(results.ok).toBe(true);
+    expect(results.warnings.filter(w => /^bench-(anchor-shift|effective-size|text-compression)$/.test(w.rule))).toEqual([]);
+  });
+
   test('two overlapping text elements trip bench-overlap', async ({ page }) => {
     await toApp(page);
     const res = await page.evaluate(`(async () => { ${HELPERS}

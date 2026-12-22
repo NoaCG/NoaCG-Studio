@@ -137,3 +137,21 @@ test('the readiness report claims both legibility size rules on its row, as warn
   assert.deepEqual(row.messages, ['Primary text is small', 'Supporting text is small']);
   assert.deepEqual(readiness.unclaimedFindings(validation), []);
 });
+
+test('adaptive layout warnings reach operator readiness without blocking or claiming unplayed checks', () => {
+  for (const [rule, impacted] of [
+    ['bench-text-compression', ['legibility', 'stress']],
+    ['bench-effective-size', ['legibility', 'stress']],
+    ['bench-anchor-shift', ['stress']],
+    ['bench-type-floor', ['legibility']],
+  ]) {
+    const validation = { ok: true, errors: [], warnings: [{ rule, message: 'Inspect f0' }] };
+    assert.deepEqual(readiness.unclaimedFindings(validation), []);
+    for (const id of impacted) {
+      const row = played => readiness.readinessRows(validation, played).find(r => r.id === id);
+      assert.equal(row(true).state, 'warn');
+      assert.deepEqual(row(true).messages, ['Inspect f0']);
+      assert.equal(row(false).state, 'untested');
+    }
+  }
+});
