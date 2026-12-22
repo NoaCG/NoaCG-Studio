@@ -241,11 +241,16 @@ export function addLook(name: string, brand: ProjectBrand): SavedLook[] {
  *  the id (the brand creator's "use this for new graphics", model/brand.ts `setDefaultBrand`),
  *  and re-finding it by name in the list is a guess whenever two brands share one. */
 export function createLook(name: string, brand: ProjectBrand): SavedLook {
+  return createLookChecked(name, brand).look;
+}
+
+/** The same, with why storage refused it at once. The rest of the answer comes later
+ *  (`keptWrite` in model/keptWrite.ts). */
+export function createLookChecked(name: string, brand: ProjectBrand): { look: SavedLook; error: string | null } {
   const look: SavedLook = { id: newId(), name: name.trim() || 'Untitled look', brand, updatedAt: nowIso() };
   const all = loadAllLooks();
   all.push(look);
-  saveList(LOOKS_KEY, all);
-  return look;
+  return { look, error: saveList(LOOKS_KEY, all) };
 }
 
 /**
@@ -307,7 +312,8 @@ export function importLook(json: string): { looks: SavedLook[] | null; error: st
     if (!parsed.name || !brand?.palette?.accent || !brand.styleTag) {
       return { looks: null, error: 'Not a valid look file (missing name / palette / style).' };
     }
-    return { looks: addLook(parsed.name, brand), error: null };
+    const { error } = createLookChecked(parsed.name, brand);
+    return { looks: loadLooks(), error };
   } catch {
     return { looks: null, error: 'Could not read that file as JSON.' };
   }

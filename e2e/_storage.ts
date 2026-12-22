@@ -101,25 +101,29 @@ export async function durableValue(page: Page, key: string): Promise<string | nu
 }
 
 /**
- * Refuse the NEXT save of a production, once, while the save of another document is slower to
+ * Refuse the NEXT save under one key, once, while the save of another document is slower to
  * answer - an autosave beside it. A surface that waits for every pending save hears that the other
  * one landed after the refusal has already been handed to the app's general notice, and reads its
  * own save as landed (#1360).
  */
-export async function refuseNextProductionSave(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+export async function refuseNextSave(page: Page, refused: string): Promise<void> {
+  await page.evaluate(async (refusedKey) => {
     const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    const beside = refusedKey === 'spx-gfx-looks' ? 'spx-gfx-graphics' : 'spx-gfx-looks';
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function refuseOnce(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
-      if (!String(key).startsWith('spx-gfx-shows')) return put.call(this, value, key);
+      if (!String(key).startsWith(refusedKey)) return put.call(this, value, key);
       IDBObjectStore.prototype.put = put;
       // Saves run one after another, so this transaction keeps the one queued behind it waiting.
       const busy = this.transaction.db.transaction(this.name, 'readwrite').objectStore(this.name);
       const until = performance.now() + 400;
       const hold = () => { if (performance.now() < until) busy.get('noacg-none').onsuccess = hold; };
       hold();
-      durable.setItem('spx-gfx-looks', durable.getItem('spx-gfx-looks') ?? '[]');
+      durable.setItem(beside, durable.getItem(beside) ?? '[]');
       throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
     };
-  });
+  }, refused);
 }
+
+/** `refuseNextSave` for a production. */
+export const refuseNextProductionSave = (page: Page): Promise<void> => refuseNextSave(page, 'spx-gfx-shows');

@@ -9,7 +9,7 @@ import { createShowNamedChecked } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { dropsOnAdd } from '../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../store/storageAlert';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import GraphicThumb from './GraphicThumb';
 import ProductionPicker from './ProductionPicker';
 import RowMenu, { type RowMenuItem } from './RowMenu';
@@ -139,11 +139,11 @@ export default function GraphicRow({
    *  the ✓ off and say nothing else, so on a full quota the button simply did nothing - the
    *  acceptance pass reported it as "I can't add anything to even ongoing productions". */
   const addTo = async (showId: string, showName?: string): Promise<boolean> => {
-    const { error: written, refused } = addGraphicToShow(showId, g.template, { graphicId: g.id });
+    const { kept, refused } = keptWrite(() => addGraphicToShow(showId, g.template, { graphicId: g.id }));
     // The durable store confirms a write after the call returns, so "did it land?" is one
-    // await (model/durableStore.ts). Claiming the failure keeps THIS message, which names the
+    // await (model/keptWrite.ts). Claiming the failure keeps THIS message, which names the
     // graphic and the production, instead of the generic app-level announcement.
-    const error = written ?? (await commitDurableWrites());
+    const error = await kept;
     if (error) {
       raiseStorageAlert({
         action: `Adding “${g.name}” to ${showName ? `“${showName}”` : 'the production'}`,
@@ -162,8 +162,8 @@ export default function GraphicRow({
    *  quota the row never persists and the navigation would land on a production that is not
    *  there. */
   const addToNewProduction = async (rawName: string): Promise<boolean> => {
-    const { show, error: written } = createShowNamedChecked(rawName);
-    const error = written ?? (await commitDurableWrites());
+    const { show, kept } = keptWrite(() => createShowNamedChecked(rawName));
+    const error = await kept;
     if (error) {
       raiseStorageAlert({
         action: `Creating the production “${show.name}”`,
