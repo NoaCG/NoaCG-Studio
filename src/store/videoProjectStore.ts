@@ -11,8 +11,7 @@ import type { ReferencePurpose } from '../model/imagePurpose';
 import type { VideoChatMessage, VideoInput, VideoProject } from '../model/videoTypes';
 import { createDefaultVideoProject, withVideoSource } from '../model/videoTypes';
 import { loadCurrentVideoProject, saveCurrentVideoProject } from '../model/videoProject';
-import { canAuthorAccount } from '../model/durableStore';
-import { keptWrite } from '../model/keptWrite';
+import { canAuthorAccount, captureDurableWrites, commitDurableReceipt, type DurableWriteReceipt } from '../model/durableStore';
 
 export type VideoPanelTab = 'chat' | 'content' | 'settings' | 'assets' | 'export';
 
@@ -266,20 +265,35 @@ export const useVideoProjectStore = create<VideoProjectState>((rawSet) => {
 //
 // The write is CONFIRMED, not assumed: the durable store takes it optimistically and reports a
 // refusal a moment later (model/durableStore.ts), so `saveCurrentVideoProject` returning true
-// only means it was accepted. `keptWrite` waits for the real answer and claims it -
+// only means it was accepted. `commitDurableReceipt` waits for the real answer and claims it -
 // which is also what keeps the shell's own warning the thing the user sees, rather than the
 // app-level "Could not save" dialog talking over it about a background autosave.
 let videoSaveTimer: ReturnType<typeof setTimeout> | null = null;
-/** The project autosaved last, until storage is known to hold it. */
-let unkept: VideoProject | null = null;
+/** The last autosave, until storage is known to hold it. */
+let unkept: symbol | null = null;
 /** Whether storage holds the last autosave. Not while its answer is on its way, or was a refusal: a
  *  page that would reload itself stays open then (main.tsx). */
 export const videoAutosaveKept = (): boolean => unkept === null;
+
+/** `answer` waits for one write: claiming its refusal, or leaving it to whoever waits for them all. */
+function autosaveVideo(answer: (receipt: DurableWriteReceipt) => Promise<string | null>) {
+  videoSaveTimer = null;
+  const mine = (unkept = Symbol('autosave'));
+  const { result: accepted, receipts } = captureDurableWrites('spx-gfx-video-project', () =>
+    saveCurrentVideoProject(useVideoProjectStore.getState().project));
+  void Promise.all(receipts.map(answer)).then((refusals) => {
+    if (unkept !== mine) return; // a newer autosave answers
+    const failedNow = !accepted || refusals.some(Boolean);
+    if (!failedNow) unkept = null;
+    if (useVideoProjectStore.getState().autosaveFailed !== failedNow) {
+      useVideoProjectStore.getState().setAutosaveFailed(failedNow);
+    }
+  });
+}
 function flushPendingVideo() {
   if (!videoSaveTimer) return;
   clearTimeout(videoSaveTimer);
-  videoSaveTimer = null;
-  saveCurrentVideoProject(useVideoProjectStore.getState().project);
+  autosaveVideo((receipt) => receipt.settled);
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('noacg-account-authoring-pausing', flushPendingVideo);
@@ -289,18 +303,5 @@ useVideoProjectStore.subscribe((state, prev) => {
   if (state.project === prev.project) return;
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-account-edit-pending'));
   if (videoSaveTimer) clearTimeout(videoSaveTimer);
-  videoSaveTimer = setTimeout(() => {
-    videoSaveTimer = null;
-    const { project } = useVideoProjectStore.getState();
-    const { kept } = keptWrite(() => ({ error: saveCurrentVideoProject(project) ? null : 'refused' }), ['spx-gfx-video-project']);
-    unkept = project;
-    void kept.then((failure) => {
-      if (unkept !== project) return; // a newer autosave answers
-      if (!failure) unkept = null;
-      const failedNow = !!failure;
-      if (useVideoProjectStore.getState().autosaveFailed !== failedNow) {
-        useVideoProjectStore.getState().setAutosaveFailed(failedNow);
-      }
-    });
-  }, 800);
+  videoSaveTimer = setTimeout(() => autosaveVideo(commitDurableReceipt), 800);
 });

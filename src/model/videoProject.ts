@@ -89,7 +89,7 @@ export function loadCurrentVideoProject(): VideoProject | null {
  * The boolean means ACCEPTED, not landed. The durable store takes a write and confirms it a
  * moment later (durableStore.ts), so `false` here is only the degraded localStorage path
  * refusing outright; a refusal from IndexedDB arrives afterwards. The shell's "could not save"
- * warning therefore waits on `keptWrite` in store/videoProjectStore.ts - trusting
+ * warning therefore waits on the write's receipt in store/videoProjectStore.ts - trusting
  * this return value alone made a project that failed to save look saved.
  *
  * It still says more than SPX's `saveProject`, which fails silently: video assets are base64
