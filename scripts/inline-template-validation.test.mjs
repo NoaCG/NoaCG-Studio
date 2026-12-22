@@ -97,6 +97,12 @@ test('pictures and fonts written into the code count as media, and come back byt
   assert.equal(liftEmbeddedMedia(mentions), mentions);
 });
 
+test('a picture after an oddly closed script is still taken out, and one inside a script is not', () => {
+  const url = fill => `data:image/png;base64,${fill.repeat(600 * 1024)}`;
+  const template = { ...fixture(), html: fixture().html + `<script>var a="${url('A')}"</script\n x><img src="${url('B')}">` };
+  assert.deepEqual(liftEmbeddedMedia(template).assets.map(a => a.data), [url('B')]);
+});
+
 test('the media and code limits still hold for embedded pictures', () => {
   const rules = t => runBench(t, true).errors.map(e => e.rule);
   const heavy = { ...fixture(), css: `a{background:url(data:image/png;base64,${'A'.repeat(12 * 1024 * 1024)})}` };

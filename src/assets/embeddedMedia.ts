@@ -31,7 +31,7 @@ const MIN_LENGTH = 1024;
 /** Any long picture or font data URL, in a form that can be taken out or not. */
 const ANY_MEDIA = /data:(?:image|font|application\/(?:x-)?font)[^,"'()<>]{0,100},[^"'()<>]{1024,}/gi;
 /** Scripts stay as written: the page's readers parse the SPX definition out of the HTML. */
-const SCRIPT = /(<script\b[\s\S]*?<\/script>)/i;
+const SCRIPT = /(<script\b[\s\S]*?<\/script\b[^>]*>)/i;
 
 const bytesOf = (text: string): number => (typeof text === 'string' ? new TextEncoder().encode(text).byteLength : 0);
 
