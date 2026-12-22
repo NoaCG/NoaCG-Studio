@@ -116,14 +116,6 @@ test('the ring keeps the last states by version', () => {
   assert.equal(r.get(2).selected, 'cue_b');
 });
 
-test('a page judges a press against its last 64 states and its last 64 offers (protocol §6.2, §10.4)', () => {
-  for (const ring of [new SnapshotRing(), new ActionsRing()]) {
-    for (let ver = 1; ver <= 65; ver++) ring.put(ver, { ver });
-    assert.equal(ring.get(1), undefined, 'the 65th drops the first');
-    assert.deepEqual(ring.get(2), { ver: 2 });
-  }
-});
-
 test('a state changes for what a key shows, never for the clock drifting between renders', () => {
   const clip = (end, remaining = 20) => ({ cue: 'vt', label: 'VT', phase: 'counting', start: null, end, remaining, estimated: false, next: null });
   assert.equal(snapshotChanged(null, snap()), true);
@@ -463,6 +455,14 @@ test('a capability presses the graphic\'s own control: a pick as its option set,
   assert.deepEqual(capabilityPress(run('step:away', { delta: -1 }), quizButtons, pickOf), { step: 'away', delta: -1 });
   // A control the graphic no longer declares presses nothing.
   assert.equal(capabilityPress(run('event:goal', {}), quizButtons.slice(1), pickOf), null);
+});
+
+test('a page judges a press against its last 64 states and its last 64 offers (protocol §6.2, §10.4)', () => {
+  for (const ring of [new SnapshotRing(), new ActionsRing()]) {
+    for (let ver = 1; ver <= 65; ver++) ring.put(ver, { ver });
+    assert.equal(ring.get(1), undefined, 'the 65th drops the first');
+    assert.deepEqual(ring.get(2), { ver: 2 });
+  }
 });
 
 test('a native press runs on the instance its key named, an event and a step alike', async () => {
