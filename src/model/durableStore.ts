@@ -371,6 +371,23 @@ export async function commitDurableWrites(): Promise<string | null> {
   return failure?.message ?? null;
 }
 
+/**
+ * As {@link commitDurableWrites}, for the writes of one key: what Publish waits for, where a refused
+ * edit of the production must stop it. Each of the key's pending writes is claimed, so a slower
+ * write of another key cannot outlast the refusal and hide it.
+ */
+export async function commitDurableKey(key: DurableKey): Promise<string | null> {
+  for (const land of [...heldEdits]) land();
+  let refused: string | null = null;
+  // Refused already, and not announced yet: the next macrotask would.
+  if (unclaimedFailure?.key === key) {
+    refused = unclaimedFailure.message;
+    unclaimedFailure = null;
+  }
+  const answers = await Promise.all(unsettledWrites(key).map(commitDurableReceipt));
+  return refused ?? answers.find(Boolean) ?? null;
+}
+
 /** Reusable binary assets use the same account-scoped database, outside document JSON. */
 export async function readAudioBlob(hash: string): Promise<Blob | null> {
   await hydrateDurableStore();

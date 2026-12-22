@@ -24,7 +24,7 @@ import {
   removeShowCuesChecked,
   removeShowGraphicChecked,
   takeCuesOutOfFolders,
-  updateShowCue,
+  updateShowCueChecked,
   type PlayoutItem,
   type Show,
   type ShowCue,
@@ -34,7 +34,8 @@ import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
 import { boundQuizFields, quizCueAuto, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
-import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
+import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
 import { serverCueLive, type ServerOnAir } from '../../control/serverPlayout';
@@ -148,7 +149,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     try {
       window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
       await history.settle();
-      const storageError = await commitDurableWrites();
+      const storageError = await commitDurableKey(show.teamId ? 'spx-gfx-team-outbox' : 'spx-gfx-shows');
       if (storageError) throw new Error(storageError);
       if (show.teamId) {
         const saveError = await flushTeamProduction(id);
@@ -223,9 +224,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       setNote(refused);
       return;
     }
-    const { shows: afterPool, error } = addGraphicToShow(show.id, template, { into });
+    const { shows: afterPool, kept } = keptWrite(() => addGraphicToShow(show.id, template, { into }));
     setShows(afterPool);
-    const poolFailure = error ?? (await commitDurableWrites());
+    const poolFailure = await kept;
     if (poolFailure) {
       setNote(`The pictures were not added: ${poolFailure}`);
       return;
@@ -237,22 +238,26 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       // A NEW graphic arrives with one cue already seeded from its field defaults, and the first
       // picture IS that default — so only the pictures after it need cues of their own.
       const needCues = existing ? added : added.slice(1);
-      let next = afterPool;
-      if (!existing && added.length > 0) {
-        // That seeded cue is labelled after the GRAPHIC ("Pictures"), which is the right default
-        // for a lower third and the wrong one here: an operator scanning the rundown is looking
-        // for the picture's own name.
-        const seeded = next.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
-        if (seeded) next = updateShowCue(show.id, seeded.id, { label: added[0].label });
-      }
-      for (const picture of needCues) {
-        next = addShowCue(show.id, poolId, {
-          label: picture.label,
-          values: { [PICTURE_FIELD]: picture.path },
-        }, undefined, into).shows;
-      }
-      setShows(next);
-      const cueFailure = await commitDurableWrites();
+      const labelled = keptWrite(() => {
+        let next: { shows: Show[]; error: string | null } = { shows: afterPool, error: null };
+        if (!existing && added.length > 0) {
+          // That seeded cue is labelled after the GRAPHIC ("Pictures"), which is the right default
+          // for a lower third and the wrong one here: an operator scanning the rundown is looking
+          // for the picture's own name.
+          const seeded = afterPool.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
+          if (seeded) next = updateShowCueChecked(show.id, seeded.id, { label: added[0].label });
+        }
+        for (const picture of needCues) {
+          if (next.error) break;
+          next = addShowCue(show.id, poolId, {
+            label: picture.label,
+            values: { [PICTURE_FIELD]: picture.path },
+          }, undefined, into);
+        }
+        return next;
+      });
+      setShows(labelled.shows);
+      const cueFailure = await labelled.kept;
       if (cueFailure) {
         setNote(`The pictures were added, but not all of their cues were saved: ${cueFailure}`);
         return;
