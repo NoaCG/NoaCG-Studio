@@ -2720,9 +2720,13 @@ export async function followControlLog(opts: {
   if (opts.seq) {
     const plan = opts.seq;
     const { showId } = opts;
+    let readLog: (() => void) | undefined;
     const stop = followSeqLog({
       showId,
-      onFollower: (read) => followReads.set(plan.session, read),
+      onFollower: (read) => {
+        readLog = read;
+        followReads.set(plan.session, read);
+      },
       from: plan.from,
       epoch: plan.epoch,
       tail: plan.tail,
@@ -2757,7 +2761,8 @@ export async function followControlLog(opts: {
       onStatus: opts.onStatus,
     });
     return () => {
-      followReads.delete(plan.session);
+      // A later follow of the same session may have started before this one ended.
+      if (followReads.get(plan.session) === readLog) followReads.delete(plan.session);
       stop();
     };
   }
