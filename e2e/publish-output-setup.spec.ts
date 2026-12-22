@@ -300,6 +300,22 @@ test('the panel the first publish opens leaves Take free, whatever the window an
       await page.keyboard.press('Escape');await expect(panel).toBeHidden();
     }
   }
+  // A window resized under the open panel places it again, down to the phone's full-width sheet.
+  await page.setViewportSize({width:1920,height:900});
+  await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await takeIsFree('narrowed while open');
+  await page.setViewportSize({width:600,height:900});
+  await expect.poll(async()=>(await panel.boundingBox())!.x,{message:'the sheet starts at the left edge'}).toBe(8);
+  await page.keyboard.press('Escape');await expect(panel).toBeHidden();
+  // The widest rundown puts Take too far left for the panel to fit before it, so it opens after it.
+  await page.setViewportSize({width:1440,height:900});
+  for(let i=0;i<60;i++)await page.getByTestId('rail-resizer').press('ArrowLeft');
+  await page.getByTestId('production-status').click();await expect(panel).toBeVisible();
+  await takeIsFree('widest rundown');
+  const [t,m]=[(await take.boundingBox())!,(await panel.boundingBox())!];
+  expect(m.x,'the panel sits right of Take').toBeGreaterThan(t.x+t.width);
+  await page.keyboard.press('Escape');await expect(panel).toBeHidden();
   // One press does both: the panel closes and the cue goes to air.
   await page.setViewportSize({width:1440,height:900});
   await page.getByTestId('production-status').click();await expect(panel).toBeVisible();

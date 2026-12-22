@@ -82,8 +82,8 @@ export default function LibMenu({
   className?: string;
   /** An additional opener outside the host owns its toggle, just like the host's button. */
   triggerRef?: RefObject<HTMLElement | null>;
-  /** Selector of a control the menu must not lie over: the menu moves left until it is free, when
-   *  the screen has the room. */
+  /** Selector of a control the menu must not lie over: the menu moves left until it is free, or
+   *  right when only that side has the room. */
   keepClear?: string;
   children: ReactNode;
 }) {
@@ -111,25 +111,29 @@ export default function LibMenu({
     setUp(!fitsBelow && fitsAbove);
     // SIDEWAYS it is nudged back inside the same box by exactly its overflow. A menu hung off a
     // control that wrapped to the far side of a phone's top bar (Sync), or off an icon mid-line
-    // (an info tip), ran past the edge with nothing to scroll to. The menu is freshly mounted
-    // here, so `menuRect` is its untranslated place. A box narrower than the menu keeps its
-    // LEFT edge: the start of a name is what tells two productions apart.
-    let shift =
-      menuRect.left < bounds.left
-        ? bounds.left - menuRect.left
-        : menuRect.right > bounds.right
-          ? Math.max(bounds.right - menuRect.right, bounds.left - menuRect.left)
-          : 0;
-    // Judged by the sides alone: the menu can still grow downwards while it is open, so a control
-    // that is only just below it now is not clear of it.
-    const keep = keepClear ? document.querySelector(keepClear)?.getBoundingClientRect() : undefined;
-    if (keep && keep.width > 0 && keep.bottom > menuRect.top) {
-      const left = menuRect.left + shift;
-      const covers = left < keep.right && left + menuRect.width > keep.left;
-      const clearLeft = keep.left - MARGIN - menuRect.width;
-      if (covers && clearLeft >= bounds.left) shift = clearLeft - menuRect.left;
-    }
-    menu.style.translate = shift ? `${Math.round(shift)}px 0` : '';
+    // (an info tip), ran past the edge with nothing to scroll to. A box narrower than the menu
+    // keeps its LEFT edge: the start of a name is what tells two productions apart.
+    // Measured untranslated, and again when the window changes size under an open menu.
+    const placeSideways = () => {
+      menu.style.translate = '';
+      const rect = menu.getBoundingClientRect();
+      const { left: min, right: max } = clipBounds(host);
+      let left = rect.left < min ? min : rect.right > max ? Math.max(max - rect.width, min) : rect.left;
+      // Judged by the sides alone: the menu can still grow downwards while it is open, so a control
+      // that is only just below it now is not clear of it.
+      const keep = keepClear ? document.querySelector(keepClear)?.getBoundingClientRect() : undefined;
+      if (keep && keep.width > 0 && keep.bottom > rect.top && left < keep.right && left + rect.width > keep.left) {
+        const before = keep.left - MARGIN - rect.width;
+        const after = keep.right + MARGIN;
+        if (before >= min) left = before;
+        else if (after + rect.width <= max) left = after;
+      }
+      const shift = Math.round(left - rect.left);
+      menu.style.translate = shift ? `${shift}px 0` : '';
+    };
+    placeSideways();
+    window.addEventListener('resize', placeSideways);
+    return () => window.removeEventListener('resize', placeSideways);
   }, [open, keepClear]);
 
   // ── AN OUTSIDE PRESS CLOSES IT — listened for, never caught by a covering element.
