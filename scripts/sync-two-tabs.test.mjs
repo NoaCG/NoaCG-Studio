@@ -18,8 +18,9 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/backend/sync.ts
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-/** One tab: its own copy of the engine, over the localStorage every tab of the browser shares. */
-function tab(storage) {
+/** One tab: its own copy of the engine, over the localStorage every tab of the browser shares. `seen`
+ *  is what the tab reads of it, where another tab's write has not reached it yet. */
+function tab(storage, seen = () => storage) {
   const exports = {};
   const stubs = {
     './assets': { hasStorageSentinel: () => false },
@@ -34,7 +35,10 @@ function tab(storage) {
       assert.ok(name in stubs, `unexpected dependency: ${name}`);
       return stubs[name];
     },
-    localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    localStorage: {
+      getItem: (k) => seen().get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k),
+      key: (i) => [...seen().keys()][i] ?? null, get length() { return seen().size; },
+    },
     Date,
     JSON,
   });
@@ -228,7 +232,7 @@ test('tab B never puts a new record\'s first version back over the one tab A pus
   assert.equal(cloud.get('new').body.name, 'Second');
   assert.equal(b.failures.length, 0);
   // Tab B's meta, written last, still lets the next edit through once the notes of what was pushed are gone.
-  storage.delete('spx-gfx-sync-sent@owner');
+  for (const key of [...storage.keys()]) if (key.startsWith('spx-gfx-sync-sent')) storage.delete(key);
   library.set('new', graphic('new', 'Third', await now()));
   await A.runSync(access(library), access(cloud, { cloud: true }));
   assert.deepEqual(copies(library), []);
@@ -370,4 +374,42 @@ test('an edit of a merge whose push was refused is not taken for this browser\'s
   library.set('p', owed);
   await A.runSync(here(), access(cloud, { cloud: true }));
   assert.ok(!sentVersions().includes(owed.updatedAt), 'a push an older build owes is not noted');
+});
+
+for (const idle of [false, true]) test(`two tabs that push at the same moment both keep their note of it${idle ? ', after a day without a push' : ''}`, async () => {
+  const storage = new Map(), library = new Map(), cloud = new Map();
+  let late = null;
+  const A = tab(storage), B = tab(storage, () => late ?? storage);
+  const there = () => access(cloud, { cloud: true });
+  library.set('shared', graphic('shared', 'Shared', await now()));
+  await A.runSync(access(library), there());
+  if (idle) for (const [key, notes] of storage) {
+    if (key.startsWith('spx-gfx-sync-sent')) storage.set(key, notes.replace(/":\d+/g, '":1'));
+  }
+  // Tab A pushes and notes it; tab B, about to push too, has not seen that note when it adds its own.
+  library.set('shared', graphic('shared', 'One', await now()));
+  const bThere = there();
+  bThere.onList[1] = async () => {
+    late = new Map(storage);
+    await A.runSync(access(library), there());
+    library.set('shared', graphic('shared', 'Two', await now()));
+    await A.runSync(access(library), there());
+  };
+  assert.equal((await B.runSync(access(library), bThere)).stale, 1);
+  late = null;
+  library.set('shared', graphic('shared', 'Three', await now()));
+  assert.equal((await B.runSync(access(library), there())).conflicts, 0);
+  assert.deepEqual(copies(library), []);
+  assert.equal(library.get('shared').body.name, 'Three');
+  assert.equal(cloud.get('shared').body.name, 'Three');
+});
+
+test('the notes of a tab that pushed nothing for a day are dropped, and another account\'s are left', async () => {
+  const storage = new Map(), library = new Map([['g', graphic('g', 'G', await now())]]), cloud = new Map();
+  const old = JSON.stringify({ 'graphic:g': { '2020-01-01T00:00:00.000Z': 1 } });
+  storage.set('spx-gfx-sync-sent-gone@owner', old);
+  storage.set('spx-gfx-sync-sent-gone@other', old);
+  await tab(storage).runSync(access(library), access(cloud, { cloud: true }));
+  assert.equal(storage.has('spx-gfx-sync-sent-gone@owner'), false);
+  assert.equal(storage.has('spx-gfx-sync-sent-gone@other'), true);
 });
