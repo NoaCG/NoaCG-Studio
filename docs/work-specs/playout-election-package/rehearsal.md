@@ -35,8 +35,9 @@ are typed by the operator; no result fills them.
    paste the replay server's address, press **Connect**, then under "Read by your own agent?" give
    it the source id `election` and press **Register**. The pack's bindings already follow
    `external.election.*`, so no field is connected by hand. Registered this way the figures arrive
-   as the provider sends them (`225000`, and the full time of the count), because Connect data has
-   no number or time formats. For the formatted figures, write the whole `replay-source.json`
+   as the provider sends them (`225000`), because Connect data has no number or time formats, and
+   the time of the count keeps its starting value: the provider sends it as `observed_at`, so it
+   needs connecting to **observed at** once the agent runs, and then shows the full date. For the formatted figures, write the whole `replay-source.json`
    record instead, with `endpoint` set to the replay server's address. That needs a development
    build of NoaCG (`npm run dev`): with the production open, run in the browser console
 

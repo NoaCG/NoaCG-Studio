@@ -2932,7 +2932,7 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
 
 /** Whether anything reads a source: a field, an inbox, or a collection recipe (E7.2b), which is a
  *  use though no field binds it. */
-export function sourceInUse(show: Pick<Show, 'bindings' | 'collections'>, source: ShowSource): boolean {
+function sourceInUse(show: Pick<Show, 'bindings' | 'collections'>, source: ShowSource): boolean {
   return (
     Boolean(source.inbox) ||
     (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === source.id) ||
@@ -3037,14 +3037,26 @@ export function connectConnectorSource(
   return { ...result, refused };
 }
 
-/** Remove a connector registered for its agent that nothing reads. One in use stays: its fields are
- *  disconnected first. */
+/** The connections graphics no longer in the production left on a source. */
+const leftBindings = (show: Pick<Show, 'bindings' | 'graphics'>, sourceId: string) =>
+  sourcePaths(show.bindings, sourceId).filter((p) => !show.graphics.some((g) => g.name === p.graphic));
+
+/** Whether a connector registered for its agent can go: no graphic of the production, inbox or
+ *  collection reads it. A connection a removed graphic left behind does not hold it. */
+export function canRemoveRegistered(show: Pick<Show, 'bindings' | 'collections' | 'graphics'>, source: ShowSource): boolean {
+  if (source.kind !== 'external' || !source.registered) return false;
+  const kept = Object.fromEntries(Object.entries(show.bindings ?? {}).filter(([name]) => show.graphics.some((g) => g.name === name)));
+  return !sourceInUse({ ...show, bindings: kept }, source);
+}
+
+/** Remove a connector registered for its agent that nothing reads (`canRemoveRegistered`). */
 export function removeRegisteredSource(showId: string, sourceId: string): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     const source = show.sources?.find((s) => s.id === sourceId);
-    if (source?.kind !== 'external' || !source.registered || sourceInUse(show, source)) return false;
-    delete source.registered;
-    pruneSources(show);
+    if (!source || !canRemoveRegistered(show, source)) return false;
+    applyBindings(show, leftBindings(show, sourceId).map((p) => ({ graphic: p.graphic, fieldId: p.fieldId, path: null })));
+    show.sources = show.sources!.filter((s) => s.id !== sourceId);
+    if (show.sources.length === 0) delete show.sources;
     return true;
   }, true);
 }

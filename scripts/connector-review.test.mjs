@@ -53,6 +53,8 @@ describe('registering a source only its agent can read (#1734)', () => {
   test('an id a path cannot hold, an id in use, and an address the agent would refuse are errors', () => {
     for (const id of ['', 'a.b', 'two words', '-x', 'x'.repeat(65)]) assert.match(make({ id }).error, /source id takes/);
     assert.match(make({ taken: ['election'] }).error, /already has a source/);
+    for (const query of ['api_key=1', 'token=1', 'access_token=1', 'key=1']) assert.match(make({ endpoint: `https://results.example/v1?${query}` }).error, /carries a key/);
+    assert.equal(make({ endpoint: 'https://results.example/v1?race=7' }).source.config.endpoint, 'https://results.example/v1?race=7');
     for (const endpoint of ['http://10.0.0.5/results', 'https://user:pass@results.example/', 'results']) assert.match(make({ endpoint }).error, /https addresses only/);
   });
 });
@@ -501,6 +503,13 @@ describe('the write door checks the recipe it writes (#1691)', () => {
       assert.deepEqual(listed(), ['results']);
       shows.removeRegisteredSource(agents.id, 'results');
       assert.deepEqual(listed(), []);
+      // A graphic taken out of the production leaves its connections behind: they do not hold it.
+      assert.equal(shows.connectConnectorSource(agents.id, made, [{ graphic: 'Strap', fieldId: 'f0', path: 'external.results.status' }], null).error, null);
+      shows.removeShowGraphic(agents.id, shows.loadShows().find((s) => s.id === agents.id).graphics[0].id);
+      assert.deepEqual(listed(), ['results']);
+      shows.removeRegisteredSource(agents.id, 'results');
+      assert.deepEqual(listed(), []);
+      assert.equal(shows.loadShows().find((s) => s.id === agents.id).bindings, undefined);
     } finally {
       globalThis.localStorage = previous;
     }
@@ -568,11 +577,23 @@ describe('reading a sample', () => {
     assert.equal(asked.length, 1);
   });
 
-  test('a registered source neither can read says what its agent needs; another port never reaches the hosted fetcher', async () => {
+  test('a source only its agent can read says what is missing; another port never reaches the hosted fetcher; any other source keeps the hosted fix', async () => {
+    const denied = { status: 502, body: { ok: false, error: 'the address needs a credential', fix: 'x' } };
+    for (const [first, error, fix] of [
+      [{ status: 404, body: { ok: false, refused: 'gone', message: 'm' } }, /does not have this source yet/, /in a moment/],
+      [{ status: 409, body: { ok: false, refused: 'config', message: 'The production holds another revision.' } }, /^The production holds another revision$/, /in a moment/],
+      [{ status: 500, body: {} }, /could not ask its agent \(500\)/, /in a moment/],
+    ]) {
+      const read = await review.readConnectorSample({ ...base, fetcher: doors([first, denied]).fetcher, key: 'K', sourceId: 'e1', agentOnly: true });
+      assert.match(read.error, error);
+      assert.match(read.fix, fix);
+    }
+    const hosted = await review.readConnectorSample({ ...base, fetcher: doors([{ status: 409, body: { ok: false, refused: 'read_by_noacg' } }, denied]).fetcher, key: 'K', sourceId: 'e1' });
+    assert.deepEqual(hosted, { ok: false, error: 'the address needs a credential', fix: 'x' });
     const refusedBoth = doors([{ body: { ok: false, agent: false } }, { status: 502, body: { ok: false, error: 'the address needs a credential', fix: 'x' } }]);
-    assert.deepEqual(await review.readConnectorSample({ ...base, fetcher: refusedBoth.fetcher, key: 'K', sourceId: 'e1' }), {
+    assert.deepEqual(await review.readConnectorSample({ ...base, fetcher: refusedBoth.fetcher, key: 'K', sourceId: 'e1', agentOnly: true }), {
       ok: false,
-      error: 'no agent is reading it, and NoaCG cannot: the address needs a credential',
+      error: 'no agent is reading it',
       fix: 'Start its agent, then read again.',
     });
     const local = doors([]);

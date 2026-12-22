@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
 import { saveAs } from 'file-saver';
-import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceInUse, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
+import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
@@ -493,11 +493,11 @@ function CueConnectReview({
   };
   /** A connector's sample: through its agent when one holds the registered source of this
    *  published production, else the hosted fetcher for a public address. Never applied. */
-  const readJson = async (endpoint: string, registered: string | null) => {
+  const readJson = async (endpoint: string, registered: string | null, agentOnly = false) => {
     const no = beginRead();
     const stop = (jsonRead.current = new AbortController());
     const key = registered ? await productionDataKey(show.id).catch(() => null) : null;
-    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: registered, wait: waitMs, now: Date.now, signal: stop.signal });
+    const answer = await readConnectorSample({ fetcher: (u, init) => fetch(u, init), endpoint, key, sourceId: registered, agentOnly, wait: waitMs, now: Date.now, signal: stop.signal });
     if (no !== readNo.current) return;
     setReading(false);
     setRead(answer.ok ? { json: endpoint, sample: answer.sample, via: answer.via } : { error: answer.error, fix: answer.fix, ...(registered === null ? { agent: agentAddress(endpoint) ?? undefined } : {}) });
@@ -670,7 +670,7 @@ function CueConnectReview({
             setReuse(source);
             setLabel(source?.label ?? '');
             setLinkText('');
-            if (source?.kind === 'external') void readJson(source.config.endpoint, source.id);
+            if (source?.kind === 'external') void readJson(source.config.endpoint, source.id, source.registered);
             else if (source?.kind === 'feed') void readFeed(source.config.url);
             else if (source?.kind === 'file') void reuseFile(source);
             else if (source) void readTab({ sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published });
@@ -758,17 +758,17 @@ function CueConnectReview({
           </button>
         </div>
       )}
-      {reusedConnector && !json && !reading && (
+      {reusedConnector?.registered && !json && !reading && (
         <div className="pd-connect-other" data-testid="cue-connect-registered">
           <p className="hint">
             {reusedConnector.label} is registered. Its agent’s configuration needs sourceId <code>{reusedConnector.id}</code> and configRevision{' '}
             <code>{reusedConnector.config.configRevision}</code>.
           </p>
           <div className="row">
-            <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector.id)} data-testid="cue-connect-read-agent">
+            <button type="button" className="primary" disabled={saving} onClick={() => void readJson(reusedConnector.config.endpoint, reusedConnector.id, reusedConnector.registered)} data-testid="cue-connect-read-agent">
               Read its data
             </button>
-            {reusedConnector.registered && !sourceInUse(show, reusedConnector) && (
+            {canRemoveRegistered(show, reusedConnector) && (
               <button type="button" disabled={saving} onClick={() => void removeRegistered(reusedConnector)} data-testid="cue-connect-unregister">
                 Remove
               </button>

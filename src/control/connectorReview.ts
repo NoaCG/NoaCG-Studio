@@ -216,6 +216,10 @@ export function agentAddress(text: string): string | null {
   return url.href;
 }
 
+/** A query name that carries a key. The record is synced and published, so a key never goes in it:
+ *  it is the agent's own credential (docs/DATA_API.md `credentialRef`). */
+const KEY_IN_QUERY = /^(x[-_])?(api|access|auth|client|subscription)?[-_]?(key|token|secret|auth|password|sig|signature)$/i;
+
 /**
  * The record of a source only its agent can read (a private address, or one behind a credential),
  * written before any sample: the agent can claim only a source the production already lists.
@@ -225,6 +229,7 @@ export function agentRegistration(o: { id: string; label: string; endpoint: stri
   const id = o.id.trim();
   const endpoint = agentAddress(o.endpoint);
   if (endpoint === null) return { error: 'An agent reads https addresses only.' };
+  if ([...new URL(endpoint).searchParams.keys()].some((name) => KEY_IN_QUERY.test(name))) return { error: 'This address carries a key. Remove it here and give it to the agent as its credential.' };
   const source: ConnectorSource = { id, kind: 'external', label: o.label.trim() || id, config: { v: 1, configRevision: 1, endpoint }, registered: true };
   if (!readExternalRegistration(source).ok) return { error: 'The source id takes letters, digits, _ and - only, 64 at most, and starts with a letter or digit.' };
   if (o.taken.includes(id)) return { error: `This production already has a source with the id ${id}.` };
@@ -433,13 +438,15 @@ const OFFLINE = failed('NoaCG could not be reached', 'Check this computer is onl
  * provider with its own credential and the review waits for what it posts (the browser never holds
  * the provider's credential). Otherwise (no agent, or any refusal of the source), and for a new
  * endpoint, the hosted fetcher reads the public address (`/api/data/feed?as=json`, the feed reader's guard).
- * A registered source neither can read says what its agent needs. `wait` is the timer.
+ * A source only its agent can read (`agentOnly`, or an address the hosted fetcher never takes) says
+ * what is missing instead of the hosted refusal. `wait` is the timer.
  */
 export async function readConnectorSample(o: {
   fetcher: Fetcher;
   endpoint: string;
   key?: string | null;
   sourceId?: string | null;
+  agentOnly?: boolean;
   wait: (ms: number) => Promise<void>;
   now: () => number;
   signal?: AbortSignal;
@@ -453,6 +460,7 @@ export async function readConnectorSample(o: {
       return null;
     }
   };
+  let agentGap = failed('no agent is reading it', 'Publish this production and start its agent, then read again.');
   if (o.key && o.sourceId) {
     const ask = (asked: string | null) =>
       answer('/api/data/source', {
@@ -474,19 +482,22 @@ export async function readConnectorSample(o: {
       }
       return failed('its agent did not answer', 'Check the agent is running, then read again.');
     }
+    agentGap =
+      first.body.agent === false
+        ? failed('no agent is reading it', 'Start its agent, then read again.')
+        : first.body.refused === 'gone'
+          ? failed('the published production does not have this source yet', 'Read again in a moment.')
+          : failed(typeof first.body.message === 'string' ? first.body.message.replace(/\.$/, '') : `NoaCG could not ask its agent (${first.status})`, 'Read again in a moment.');
     // No agent holds it, or the production cannot use its record yet (not synced, say): the
     // public address is read the hosted way, which needs nothing of the production.
   }
   if (o.signal?.aborted) return OFFLINE;
-  const noAgent = (why: string) =>
-    failed(`no agent is reading it${why}`, o.key ? 'Start its agent, then read again.' : 'Publish this production and start its agent, then read again.');
   // An address the hosted fetcher never takes (another port, say) is its agent's alone.
-  if (o.sourceId && 'error' in normalizeFeedAddress(o.endpoint)) return noAgent('');
+  if (o.sourceId && 'error' in normalizeFeedAddress(o.endpoint)) return agentGap;
   const hosted = await answer(`/api/data/feed?as=json&url=${encodeURIComponent(o.endpoint)}`);
   if (!hosted) return OFFLINE;
   if (hosted.status === 429) return failed('too many reads from this computer', 'Read again in a moment.');
   if (hosted.body.ok === true) return { ok: true, sample: hosted.body.sample, via: 'hosted' };
-  const error = typeof hosted.body.error === 'string' ? hosted.body.error : `NoaCG answered ${hosted.status}`;
-  if (o.sourceId) return noAgent(`, and NoaCG cannot: ${error}`);
-  return failed(error, typeof hosted.body.fix === 'string' ? hosted.body.fix : 'Read again in a moment.');
+  if (o.agentOnly) return agentGap;
+  return failed(typeof hosted.body.error === 'string' ? hosted.body.error : `NoaCG answered ${hosted.status}`, typeof hosted.body.fix === 'string' ? hosted.body.fix : 'Read again in a moment.');
 }
