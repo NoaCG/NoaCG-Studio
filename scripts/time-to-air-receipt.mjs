@@ -87,9 +87,15 @@ function total(legs) {
   return cost(sum) || 'nothing';
 }
 
-/** The receipt as plain text. `facts` is the head: deployment, CLI version, date and so on. */
-export function formatReceipt(facts, walks) {
-  const lines = ['TIME TO AIR', ...Object.entries(facts).map(([key, value]) => `${key}: ${value}`)];
+/** The receipt as plain text. `facts` is the head: deployment, CLI version, date and so on.
+ *  `problems` are the run's own failures, a road's or not (sign-in, cleanup): a receipt never looks
+ *  clean on a run that was not. */
+export function formatReceipt(facts, walks, problems = []) {
+  const lines = [
+    'TIME TO AIR',
+    ...Object.entries(facts).map(([key, value]) => `${key}: ${value}`),
+    ...problems.map((line) => `PROBLEM: ${line}`),
+  ];
   for (const walk of walks) {
     lines.push('', walk.door);
     const width = Math.max(0, ...walk.legs.map((leg) => leg.name.length));

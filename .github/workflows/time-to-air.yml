@@ -30,36 +30,45 @@ permissions:
   issues: write # the one issue a finding is filed in
 
 jobs:
-  # The release workflow also runs for a cli/package.json change that releases nothing. npm records
-  # the commit each version was published from, so only the commit of a release goes on.
+  # The release workflow also runs for a cli/package.json change that releases nothing, and it can
+  # turn red after npm took the version. So this asks npm: a version published since that run started
+  # is that run's release. The walk uses the commit npm says the version was published from.
   released:
     name: Did that run release a version?
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      walk: ${{ steps.released.outputs.walk }}
+      commit: ${{ steps.released.outputs.commit }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: released
         env:
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           VERSION="$(node -p 'require("./cli/package.json").version')"
-          SOURCE="$(npm view "@noacg/cli@$VERSION" gitHead 2>/dev/null || true)"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ "$SOURCE" = "$HEAD_SHA" ]; then
-            echo "walk=true" >> "$GITHUB_OUTPUT"
+          # npm takes a publish and shows it some minutes later (docs/AGENT_CLI.md, "Releasing to npm").
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            PUBLISHED="$(npm view @noacg/cli time --json | jq -r --arg v "$VERSION" '.[$v] // empty')"
+            [ -n "$PUBLISHED" ] && break
+            sleep 30
+          done
+          if [ -n "$PUBLISHED" ] && [ "$(date -d "$PUBLISHED" +%s)" -ge "$(date -d "$STARTED" +%s)" ]; then
+            echo "commit=$(npm view "@noacg/cli@$VERSION" gitHead)" >> "$GITHUB_OUTPUT"
           else
-            echo "walk=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Nothing released::@noacg/cli@$VERSION was not published from $HEAD_SHA."
+            echo "::notice title=Nothing released::That run published no @noacg/cli@$VERSION (npm has it from: ${PUBLISHED:-never})."
           fi
 
   walk:
     name: Walk both roads to air
     needs: released
-    if: ${{ needs.released.outputs.walk == 'true' }}
+    if: ${{ needs.released.outputs.commit != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -74,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.released.outputs.commit }}
 
       - uses: actions/setup-node@v5
         with:

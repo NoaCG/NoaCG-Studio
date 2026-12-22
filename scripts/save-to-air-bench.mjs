@@ -53,8 +53,8 @@ const receiptPath = outFlag > 0 ? path.resolve(process.argv[outFlag + 1]) : path
 // Six digits of the clock would repeat every 16m40s, and a leftover production keeps its address,
 // so a collision would hand this run the previous one's rows. Four random characters after it.
 const stamp = `${String(Date.now()).slice(-6)}${Math.random().toString(36).slice(2, 6)}`;
-const graphicName = `Air probe ${stamp}`;
-const showName = `Air probe show ${stamp}`;
+// One pair per road: `save --production` adds to a production that already has the name.
+const names = (road) => ({ graphic: `Air ${road} ${stamp}`, show: `Air ${road} show ${stamp}` });
 
 const fileEnv = loadEnv('development', root, '');
 const EMAIL = process.env.E2E_EMAIL || fileEnv.E2E_EMAIL;
@@ -129,11 +129,14 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 const viewers = [];
 const walks = [];
-/** What this run made, deleted at the end whatever happened. The wizard shows no graphic id, so its
- *  graphic is the one the library did not list before the walk. */
-const made = { productions: new Set(), graphics: new Set() };
-let libraryBefore = null;
-let failed = false;
+/** Everything that went wrong, for the receipt as well as the console. */
+const problems = [];
+const problem = (what, e) => {
+  const line = `${what}: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}`;
+  problems.push(line);
+  console.error(`[air] ${line}\n${e instanceof Error ? e.stack : ''}`);
+};
+let loggedIn = false;
 let warm = null;
 
 const shot = async (target, name) => {
@@ -149,13 +152,6 @@ const type = async (did, locator, text) => {
   await locator.fill(text);
   did('field');
 };
-
-/** The ids of the graphics the library lists. */
-async function libraryIds() {
-  await page.goto(`${origin}/app#/home/graphics`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.sync-status.sync-synced').waitFor({ timeout: 60_000 });
-  return page.locator('[data-testid^="graphic-row-"]').evaluateAll((rows) => rows.map((row) => row.dataset.testid.slice('graphic-row-'.length)));
-}
 
 /**
  * What a viewer sees of the graphic's first text line: `on` when it is painted at all, and `key`, which
@@ -280,9 +276,9 @@ async function takeAgain(output) {
   return (await readable(output)) - pressed;
 }
 
-/** The app's shortest road: five clicks and a search from the wizard to the production page. */
+/** The app's shortest road, five clicks and a search from the wizard to the production page, plus the
+ *  two names: they carry this run's stamp, which is how the cleanup knows what is its own. */
 async function appWalk(run) {
-  libraryBefore = new Set(await libraryIds());
   await run.leg('Open the wizard', 'person', async (did) => {
     await page.goto(`${origin}/app#/new`, { waitUntil: 'domcontentloaded' });
     did('link');
@@ -302,15 +298,14 @@ async function appWalk(run) {
       await where.selectOption('new');
       did('click');
     }
+    await type(did, page.getByTestId('wz-finish-name'), names('app').graphic);
+    await type(did, page.getByTestId('wz-finish-production-name'), names('app').show);
     await click(did, page.getByTestId('wz-finish-production-go'));
     await click(did, page.getByTestId('wz-finish-production-confirm-go'));
     await page.getByTestId('production-page').waitFor({ timeout: 60_000 });
-    const id = /#\/production\/([^/?#]+)/.exec(page.url())?.[1];
-    if (!id) throw new Error(`no production in ${page.url()}`);
-    made.productions.add(decodeURIComponent(id));
   });
   run.delivered();
-  await takeToAir(run, 'app');
+  return takeToAir(run, 'app');
 }
 
 /** The agent's road: the CLI delivers a production, and a person takes its link to air. */
@@ -324,7 +319,7 @@ async function agentWalk(run) {
     });
 
   // `--set` takes the type's logical field keys. The stamp makes the frame on air identifiably ours.
-  await cliLeg('noacg scaffold', ['scaffold', '--type', 'lower-third', '--design', 'lt11', '--name', graphicName, '--set', `name=Air ${stamp}`, '--out', work]);
+  await cliLeg('noacg scaffold', ['scaffold', '--type', 'lower-third', '--design', 'lt11', '--name', names('agent').graphic, '--set', `name=Air ${stamp}`, '--out', work]);
   await cliLeg('noacg validate', ['validate', work]);
 
   // `--no-browser` because the consent page is opened here, in the person's own browser.
@@ -349,12 +344,11 @@ async function agentWalk(run) {
     await click(did, page.getByTestId('agent-consent-allow'));
     const { code, said } = await login;
     if (code !== 0) throw new Error(`login exited ${code}:\n${said}`);
+    loggedIn = true;
   });
 
-  const { stdout } = await cliLeg('noacg save --production', ['save', work, '--production', showName, '--player', 'browser']);
+  const { stdout } = await cliLeg('noacg save --production', ['save', work, '--production', names('agent').show, '--player', 'browser']);
   const saved = JSON.parse(stdout);
-  made.graphics.add(saved.id);
-  made.productions.add(saved.production.id);
   run.delivered();
 
   await run.leg('Open the production link', 'person', async (did) => {
@@ -362,36 +356,58 @@ async function agentWalk(run) {
     did('link');
     await page.getByTestId('production-publish').waitFor({ timeout: 60_000 });
   });
-  warm = await takeAgain(await takeToAir(run, 'agent'));
+  return takeToAir(run, 'agent');
 }
 
-/** Put the account back, as its owner would on Home. Deleting a production also unpublishes it. */
-async function cleanUp() {
-  await page.goto(`${origin}/app#/home/productions`, { waitUntil: 'domcontentloaded' });
+/** The rows of one Home section that carry this run's stamp. Nothing else is ever deleted: the
+ *  account may be shared. */
+async function ourRows(section, prefix) {
+  await page.goto(`${origin}/app#/home/${section}`, { waitUntil: 'domcontentloaded' });
   await page.locator('.sync-status.sync-synced').waitFor({ timeout: 60_000 });
-  for (const id of made.productions) {
-    const row = page.getByTestId(`production-row-${id}`);
-    await row.getByRole('button', { name: /^Delete / }).click();
-    const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/rest/v1/control_shows'), { timeout: 20_000 }).catch(() => null);
-    const live = (await row.getByTestId('production-badge').innerText()).includes('Live');
-    await row.getByTestId('production-delete-confirm').click();
-    await row.waitFor({ state: 'detached', timeout: 20_000 });
-    if (live && !(await answered)?.ok()) throw new Error('a deleted production was not unpublished');
-  }
-  const listed = await libraryIds();
-  if (libraryBefore) for (const id of listed) if (!libraryBefore.has(id)) made.graphics.add(id);
-  for (const id of made.graphics) {
-    const row = page.getByTestId(`graphic-row-${id}`);
-    await row.getByTestId('row-menu').click();
-    await page.getByTestId('delete-graphic').click();
-    await page.getByTestId('delete-graphic').click();
-    await row.waitFor({ state: 'detached', timeout: 20_000 });
+  return page.locator(`[data-testid^="${prefix}"]`, { hasText: stamp }).evaluateAll((rows) => rows.map((row) => row.dataset.testid));
+}
+
+async function deleteProduction(row) {
+  const live = (await row.getByTestId('production-badge').innerText()).includes('Live');
+  await row.getByRole('button', { name: /^Delete / }).click();
+  // Deleting a published production also unpublishes it, in a request the page does not wait for.
+  const unpublished = live
+    ? page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/rest/v1/control_shows'), { timeout: 20_000 })
+    : null;
+  await row.getByTestId('production-delete-confirm').click();
+  await row.waitFor({ state: 'detached', timeout: 20_000 });
+  if (unpublished && !(await unpublished).ok()) throw new Error('it was deleted and not unpublished');
+}
+
+async function deleteGraphic(row) {
+  await row.getByTestId('row-menu').click();
+  await page.getByTestId('delete-graphic').click();
+  await page.getByTestId('delete-graphic').click();
+  await row.waitFor({ state: 'detached', timeout: 20_000 });
+}
+
+/** Put the account back, as its owner would on Home. One refused delete does not stop the rest. */
+async function cleanUp() {
+  const sections = [['productions', 'production-row-', deleteProduction], ['graphics', 'graphic-row-', deleteGraphic]];
+  let deleted = 0;
+  for (const [section, prefix, remove] of sections) {
+    for (const id of await ourRows(section, prefix)) {
+      try {
+        await remove(page.getByTestId(id));
+        deleted += 1;
+      } catch (e) {
+        problem(`Cleanup of ${id} (${stamp})`, e);
+      }
+    }
   }
   // A fresh load reads the account, not this page's memory: the deletes have to have reached it.
   await page.waitForTimeout(3_000);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const left = (await libraryIds()).filter((id) => made.graphics.has(id));
-  if (left.length) throw new Error(`${left.length} deleted graphic(s) came back from the account`);
+  for (const [section, prefix] of sections) {
+    const left = await ourRows(section, prefix);
+    if (left.length) throw new Error(`${left.length} of this run's ${section} still in the account (${stamp})`);
+  }
+  console.log(`[air] account cleaned: ${deleted} item(s) deleted`);
 }
 
 try {
@@ -411,29 +427,31 @@ try {
   ]) {
     const run = startWalk(door);
     walks.push(run.walk);
+    let output = null;
     try {
-      await road(run);
+      output = await road(run);
     } catch (e) {
-      failed = true;
-      console.error(`[air] ${name} FAILED: ${e instanceof Error ? e.message : String(e)}`);
+      problem(`The ${name} road`, e);
       await shot(page, `${name}-failure`);
     }
+    if (output && warm === null) warm = await takeAgain(output).catch((e) => problem('The second Take', e) ?? null);
   }
 } catch (e) {
-  failed = true;
-  console.error(`[air] FAILED before the first road: ${e instanceof Error ? e.message : String(e)}`);
+  problem('Before the first road', e);
   await shot(page, 'failure');
 } finally {
-  try {
-    await cleanUp();
-    console.log(`[air] account cleaned: ${made.productions.size} production(s) and ${made.graphics.size} graphic(s) deleted`);
-  } catch (e) {
-    failed = true;
-    console.error(`[air] CLEANUP INCOMPLETE, look for "${showName}", "${graphicName}" and "Hairline": ${e instanceof Error ? e.message : String(e)}`);
+  await cleanUp().catch((e) => problem('Cleanup', e));
+  if (loggedIn) {
+    // `logout` revokes the key on the deployment, and exits 0 even when the deployment refused.
+    const out = await noacg(['logout']);
+    let revoked = false;
+    try {
+      revoked = JSON.parse(out.stdout).revoked === true;
+    } catch {
+      /* no readable answer: not revoked, as far as anyone can tell */
+    }
+    if (!revoked) problem('The agent key was not revoked', out.stdout.trim() || out.stderr.trim());
   }
-  // `logout` revokes the key on the deployment.
-  const out = await noacg(['logout']);
-  console.log(`[air] logout exit ${out.code}`);
   for (const viewer of viewers) await viewer.close();
   await context.close();
   await browser.close();
@@ -445,10 +463,10 @@ const receipt = formatReceipt({
   CLI: cliVersion,
   Date: new Date().toISOString(),
   ...(warm === null ? {} : { 'A second Take, output already open': `${(warm / 1000).toFixed(1)} s to a readable frame` }),
-}, walks);
+}, walks, problems);
 mkdirSync(path.dirname(receiptPath), { recursive: true });
 writeFileSync(receiptPath, receipt);
 console.log(`\n${receipt}\n[air] receipt: ${receiptPath}`);
 
 const answer = verdict(walks);
-process.exit(failed || answer === 'incomplete' ? 1 : answer === 'over' ? 3 : 0);
+process.exit(problems.length || answer === 'incomplete' ? 1 : answer === 'over' ? 3 : 0);

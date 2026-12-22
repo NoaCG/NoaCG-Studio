@@ -69,3 +69,7 @@ test('a wait that presses something is refused, so a press cannot hide in one', 
   const run = startWalk('App');
   await assert.rejects(run.leg('Settle', 'wait', (did) => did('click')), /is a wait/);
 });
+
+test('a failure outside the roads is on the receipt too', async () => {
+  assert.match(formatReceipt({}, [await toAir()], ['Cleanup: 1 production left']), /^PROBLEM: Cleanup: 1 production left$/m);
+});
