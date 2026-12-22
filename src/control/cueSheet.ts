@@ -43,8 +43,14 @@ function cellValue(d: FieldDescriptor, cell: string, images: readonly string[]):
   if (d.kind === 'text') return cell.replace(/\s*[\r\n]+\s*/g, ' ');
   // A choice may be written as the operator reads it.
   if (d.kind === 'select') return fieldValue(d, cell) ?? d.options?.find((o) => norm(o.label) === norm(cell))?.value ?? null;
-  // A picture the graphic does not have would air as a gap.
-  if (d.kind === 'image') return /^https?:\/\//i.test(cell) ? cell : (images.find((path) => path === cell || path.split('/').pop() === cell) ?? null);
+  // The hex the colour control writes, # or not: any other text would paint nothing.
+  if (d.kind === 'color') return /^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(cell) ? `#${cell.replace('#', '')}` : null;
+  // A picture the graphic does not have would air as a gap, and a file name two pictures share is a guess.
+  if (d.kind === 'image') {
+    if (/^https?:\/\//i.test(cell) || images.includes(cell)) return cell;
+    const named = images.filter((path) => path.split('/').pop() === cell);
+    return named.length === 1 ? named[0] : null;
+  }
   return fieldValue(d, cell);
 }
 
@@ -64,6 +70,9 @@ export function readCueSheet(rows: readonly (readonly string[])[], fields: reado
     const names = [...new Set(fields.map((d) => d.label))];
     return { ok: false, error: `The first row must name columns after this graphic's fields: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ' and more' : ''}.` };
   }
+  // Filling both would air one text twice.
+  const shared = matched.find((c) => c.fields.length > 1);
+  if (shared) return { ok: false, error: `This graphic has ${shared.fields.length} fields named ${shared.fields[0].label}, so a column cannot fill just one. Rename them first.` };
   const isDuration = (c: (typeof columns)[number]) => !c.fields.length && norm(c.name) === 'duration';
   const used = columns.filter((c) => c.fields.length || isDuration(c));
   // Two columns for one field would leave one of them unread, silently.

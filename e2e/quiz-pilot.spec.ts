@@ -287,4 +287,18 @@ test('a guest list becomes one lower-third cue per row, a file it cannot match i
   await page.keyboard.press('Control+z');
   await expect.poll(labels).toEqual([source]);
   await expect(note).toHaveText('✓ Undid: Import cues');
+
+  // An All together folder takes one cue of a graphic, so from a cue in one the guests land after it.
+  await page.evaluate(async (id) => {
+    const { addFolderFromSelection, loadShows, setFolderMode } = await __noacgImport('/src/model/shows.ts');
+    addFolderFromSelection(id, [loadShows().find((s) => s.id === id)!.cues![0].id]);
+    setFolderMode(id, loadShows().find((s) => s.id === id)!.folders![0].id, 'together');
+  }, showId);
+  await settleDurableWrites(page);
+  await importFile('Name\nAnna Berg\n');
+  await expect(note).toHaveText('✓ 1 cue added.');
+  expect(await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.id === id)!.cues!.map((c) => !!c.folderId);
+  }, showId)).toEqual([true, false]);
 });

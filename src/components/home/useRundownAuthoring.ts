@@ -30,7 +30,7 @@ import {
   type ShowCue,
   type ShowFolder,
 } from '../../model/shows';
-import type { Movable, Place } from '../../model/showFolders';
+import { folderMode, type Movable, type Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
 import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile, sheetCueAuto } from '../../control/quizSheet';
@@ -344,7 +344,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     setRangeEnd(null);
     return true;
   };
-  /** CUES FROM A SPREADSHEET (issue #764): one cue per row of the file, right after this cue, in file
+  /** CUES FROM A SPREADSHEET (issue #764): one cue per row of the file, after this cue, in file
    *  order, as ONE paste, so one undo takes them all back. A quiz board reads questions
    *  (control/quizSheet.ts), any other graphic fills its fields by column name (control/cueSheet.ts).
    *  The file is read and checked whole first: a wrong row refuses it and nothing is written. */
@@ -383,8 +383,10 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       ignored = sheet.ignored;
     }
     // Each row is a copy of the cue as saved, as Duplicate makes one: its place and size, accent and
-    // any other field stay; only what the file gives changes. Loose, never a new folder.
-    const copied = copyClip(await freshShow(), [cue.id]);
+    // any other field stay; only what the file gives changes. They join its folder, never a new one,
+    // except an All together folder, which takes one cue of a graphic: there they go after it.
+    const saved = await freshShow();
+    const copied = copyClip(saved, [cue.id]);
     const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
     if (!base || !stillFor(owner)) return;
     const { folderKey: _loose, ...template } = base;
@@ -394,7 +396,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       folders: [],
       cues: rows.map((r) => ({ ...template, label: r.label, values: r.values(template.values), auto: sheetCueAuto(template.auto, r) })),
     };
-    if (!(await pasteAt(clip, { after: cue.id }, quiz ? 'Import questions' : 'Import cues'))) return;
+    const home = saved.folders?.find((f) => f.id === saved.cues?.find((c) => c.id === cue.id)?.folderId);
+    const place: Place = home && folderMode(home) === 'together' ? { afterFolder: home.id } : { after: cue.id };
+    if (!(await pasteAt(clip, place, quiz ? 'Import questions' : 'Import cues'))) return;
     const n = rows.length;
     setRundownNote(`✓ ${n} ${quiz ? 'question' : 'cue'}${n === 1 ? '' : 's'} added.${ignored.length ? ` Ignored column${ignored.length === 1 ? '' : 's'}: ${ignored.join(', ')}.` : ''}`);
   };

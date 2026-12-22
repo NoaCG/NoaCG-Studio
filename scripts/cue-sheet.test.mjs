@@ -63,12 +63,20 @@ test('each kind of field takes a cell in its own form, and a colour, choice or s
   bad(['many'], 'Row 2: Score cannot be "many".');
   bad(['', '', 'maybe'], 'Row 2: Live cannot be "maybe".');
   bad(['', '', '', 'bo.png'], 'Row 2: Photo cannot be "bo.png".');
+  assert.equal(read('', 'ff0000').c, '#ff0000');
+  bad(['', 'banana'], 'Row 2: Colour cannot be "banana".');
+  // Two pictures of one file name: the full path says which, the name alone is refused.
+  const logos = ['images/home/logo.png', 'images/away/logo.png'];
+  refused([head, ['', '', '', 'logo.png']], 'Row 2: Photo cannot be "logo.png".', fields, logos);
+  assert.equal(readCueSheet([head, ['', '', '', logos[1]]], fields, logos).cues[0].values.p, logos[1]);
   bad(['', '', '', '', 'Up'], 'Row 2: Side cannot be "Up".');
 });
 
 test('a file that does not fit is refused whole, naming what is wrong', () => {
   refused([], 'That file has no rows.');
   refused([['Anna Berg', 'Host'], ['Bo Lind', 'Chef']], "The first row must name columns after this graphic's fields: Name, Title.");
+  refused([['Name'], ['Anna']], 'This graphic has 2 fields named Name, so a column cannot fill just one. Rename them first.',
+    sheetFields({ fields: [field('f0', 'Name'), field('f1', 'Name')] }));
   refused([['Name', 'Title']], 'That file has no rows under its header.');
   refused([['Name', 'Title', 'name'], ['a', 'b', 'c']], 'The header row has name twice.');
   refused([['Name', 'Duration', 'Duration'], ['a', '1', '2']], 'The header row has Duration twice.');
