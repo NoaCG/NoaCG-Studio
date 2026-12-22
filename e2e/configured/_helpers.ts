@@ -59,9 +59,9 @@ export async function unpublishForCleanup(page: Page): Promise<void> {
 // THE ADMIN KEY IS HANDED OUT, NOT EXPORTED (issues #2495, #2504). It ignores every row-level rule,
 // so `serviceRoleKey()` checks the backend each time a spec takes the key. `ownBackendUrl()` does the
 // same for a client built on the public key, and the sign-ins below check before they type an
-// account's password. `e2e/_configured-guard.ts` has already refused a
-// run whose backend is not one it owns; this repeats the check because a spec file can also be
-// reached without that globalSetup, through another config.
+// account's password. `e2e/_configured-guard.ts` has already refused a run whose backend is not one
+// it owns; this repeats the check because a spec file can also be reached without that globalSetup,
+// through another config.
 //
 // The check runs on USE, never when this module loads: Playwright loads every spec file to resolve
 // a `grep`, and playwright.production.config.ts shares this folder without touching a backend. So
