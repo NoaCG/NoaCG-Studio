@@ -700,10 +700,10 @@ setInterval(readOverflow, 1000);
 // ── WHERE EACH LIVE GRAPHIC STANDS (#1727), asked of the PROGRAM monitor the same way: it runs the
 // relay's log as the output does. A ⚡ button the machine would ignore there reads grey and still
 // presses (paintGrey): the monitor lags a press by a poll, and NoaCG Bridge can move the output
-// without this log, so only the graphic on air knows, and its own guard drops what it ignores. A graphic whose monitor has not answered, or has
-// not taken the cue in yet (still off), greys nothing: the graphic's own guard decides. Nor does a
-// group that a TIMER moves: the log holds no timer, and a monitor in a hidden tab or loaded
-// mid-show runs its own late, so where that group stands on air is not known here. ──
+// off this log, so only the graphic on air knows, and its own guard drops what it ignores.
+// Nothing reads grey while the monitor has not answered or not taken the cue in yet (still off),
+// nor by a group that a TIMER moves: the log holds no timer, and a monitor in a hidden tab or
+// loaded mid-show runs its own late. ──
 // graphic -> group -> its state on PROGRAM ('' for a timed group), or null while not known
 var airStates = {};
 function groupsOnAir(groups) {
