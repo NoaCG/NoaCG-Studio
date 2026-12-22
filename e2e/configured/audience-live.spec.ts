@@ -1085,7 +1085,7 @@ test.describe(() => {
       for (let i = 0; i < RUNS; i++) times.push(await coldLoad(browser, `${origin}/j/${name}`, question));
       const median = [...times].sort((a, b) => a - b)[Math.floor(RUNS / 2)];
       const line = `cold load to the live question, ms: ${times.map(Math.round).join(', ')}; median ${Math.round(median)}`;
-      console.log(line);
+      console.log(`MARGIN cold-load ${Math.round(median)} of ${BUDGET_MS}`);
       test.info().annotations.push({ type: 'cold-load', description: line });
       expect(median, line).toBeLessThan(BUDGET_MS);
 

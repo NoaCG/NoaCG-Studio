@@ -770,6 +770,7 @@ test('a Presence channel closed by the server mid-burst costs the renderer no Ta
     await op.waitForTimeout(800);
   }
   expect(realtime.faults.closed, 'the Presence channel was closed').toBe(1);
+  console.log(`MARGIN press-to-air ${Math.max(...late)} of 2000`);
   // Every Take aired within 2 s of its press (a quiet Take is well under 0.5 s here).
   expect(Math.max(...late), `press to air per Take: ${late.join(', ')} ms; sends: ${sends.join(' ')}`).toBeLessThan(2_000);
   await expect(debug).toContainText('realtime: following');

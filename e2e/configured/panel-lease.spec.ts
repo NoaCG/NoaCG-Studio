@@ -406,7 +406,9 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await expect(row).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
   await armFirstPaint(row, 'dock-out');
   await row.getByTestId('dock-out').click();
-  expect(await firstPaintMs(dock), 'first painted feedback after the input').toBeLessThan(100);
+  const paintMs = await firstPaintMs(dock);
+  console.log(`MARGIN first-paint ${paintMs} of 100`);
+  expect(paintMs, 'first painted feedback after the input').toBeLessThan(100);
   await expect(row).toHaveAttribute('data-on', 'false', { timeout: 15_000 });
   await expect(row).toHaveAttribute('data-state', 'idle');
   const off = await deck.state((s) => !(s.live as string[]).includes(cueId), 'Hairline off');

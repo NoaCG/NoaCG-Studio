@@ -1,0 +1,67 @@
+# TEMPORARY MEASUREMENT for #3873, never merged. Tests with tight limits, alone and beside a busy stack.
+name: Measure tight limits
+on:
+  push:
+    branches: [claude/measure-tight-limits]
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: alone, busy: 0 }
+          - { name: neighbour-a, busy: 1 }
+          - { name: neighbour-b, busy: 2 }
+    env:
+      E2E_EMAIL: e2e-s1@noacg.local
+      E2E_PASSWORD: noacg-e2e-local-pw
+      E2E_TEAMMATE_EMAIL: e2e-teammate-s1@noacg.local
+      E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
+      SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
+      SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
+      BUSY1: agent-access teams publish-guard live-ready
+      BUSY2: external-data-connector connector-send anonymous community-pack-review panel-production-page signed-in-ux teams agent-access
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: ./.github/actions/node-modules
+      - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/configured-stack
+        with: { lane: '1' }
+      - uses: ./.github/actions/configured-stack
+        if: matrix.busy != 0
+        with: { lane: '2' }
+      - name: Suite
+        env: { TMPDIR: '${{ runner.temp }}', BUSY: '${{ matrix.busy }}' }
+        run: |
+          mkdir -p out
+          lane() { node --input-type=module -e '
+            import { readFileSync } from "node:fs"; import { spawnSync } from "node:child_process";
+            import { laneEnv } from "./scripts/configured-lanes.mjs";
+            const [lane, ...args] = process.argv.slice(1);
+            const env = laneEnv({ lane: Number(lane), files: [] }, JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/configured-lane-${lane}.json`, "utf8")));
+            delete env.NOACG_E2E_EXPECTED_SPECS;
+            process.exit(spawnSync("npx", ["--no-install", "playwright", "test", "--config=playwright.live.config.ts", `--output=test-results/lane-${lane}`, ...args], { env, stdio: "inherit" }).status ?? 1);
+          ' "$@"; }
+          if [ "$BUSY" != 0 ]; then
+            v="BUSY$BUSY"
+            (while :; do lane 2 --reporter=list ${!v}; done) > out/busy.log 2>&1 & B=$!
+            sleep 25
+          fi
+          lane 1 --reporter=list --retries=0 --repeat-each=8 --global-timeout=1500000 \
+            -g "paint within 100 ms|within 3 seconds on a slow phone|closed by the server mid-burst|AC-4 .E7.2b" panel-lease audience-live command-sequence election-selection > out/tight.log 2>&1 || true
+          [ -z "${B:-}" ] || kill "$B" || true
+          grep MARGIN out/tight.log | sort | uniq -c
+          tail -40 out/tight.log
+      - name: Down
+        if: always()
+        run: node scripts/configured-stack.mjs down
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'tight-${{ matrix.name }}', path: out/, retention-days: 5 }

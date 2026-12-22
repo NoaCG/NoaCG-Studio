@@ -660,6 +660,7 @@ test.describe('live candidates', () => {
         replay.at(i);
         await check();
         timings[name] = Date.now() - started;
+        console.log(`MARGIN election-${name} ${timings[name]} of ${limitMs}`);
         expect(timings[name], `${name} took ${timings[name]} ms`).toBeLessThan(limitMs);
         await capture(name);
       };
