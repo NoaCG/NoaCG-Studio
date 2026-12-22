@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { createObsAdapter, graphicMarker, readPageHead } from '../dist/playout/adapters/obs.js';
 import { obsConfigDirs, readObsSettings } from '../dist/playout/obsSettings.js';
 import { startFakeObs } from './_fakeObs.mjs';
@@ -452,7 +453,7 @@ test('state reports each browser source in the scene, shown or hidden, its page,
 
 // ── The adapter wired into the Bridge (#761 step 1) ─────────────────────────────────────────
 
-const ENTRY = new URL('../dist/playoutEntry.js', import.meta.url).pathname;
+const ENTRY = fileURLToPath(new URL('../dist/playoutEntry.js', import.meta.url));
 
 /** A loopback port that was free a moment ago. */
 const freePort = () =>
