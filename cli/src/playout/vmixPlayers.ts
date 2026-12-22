@@ -16,6 +16,8 @@ interface Mixer {
   before: VmixXml;
   until: number;
   session?: string;
+  /** The first file's length, read off the file before the turn (`fileLength`). */
+  lengthMs?: number;
   read: () => Promise<AdapterResult<VmixXml>>;
   send: (name: string, params: Record<string, string>) => Promise<AdapterResult<null>>;
 }
@@ -46,8 +48,8 @@ interface Timing {
   held?: true;
   /** The alpha this Bridge last set; on the audio player, how far a fade to a Clear has come. */
   alpha: number;
-  /** The fader position the take plays at. */
-  fader: number;
+  /** The fader position this Bridge set for the take. Absent: the vMix operator's own, untouched. */
+  fader?: number;
   /** Paused during its fade to the Clear at the end: Resume plays on from there, and the fade too. */
   fadePaused?: true;
   /** A running alpha fade; `clear` empties the player at its end. */
@@ -116,8 +118,10 @@ const selectedFile = (list: VmixVideoList) => list.items[list.selected - 1];
 const otherPlayer = (player: VmixPlayer): VmixPlayer => player === 'clips' ? 'audio' : 'clips';
 const poll = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const POLL_MS = 125;
-/** The longest a Take waits to read its file's length before anything is sent. */
-const LENGTH_READ_MS = 4_000;
+/** The longest a Take waits to read its file's length: most of its deadline stays for vMix. */
+const LENGTH_READ_MS = 2_000;
+/** The longest a timed step waits to note a level on disk. */
+const LEVEL_NOTE_MS = 1_000;
 /** How far the length vMix reports may be from the one read off the file, for a fade that fills it. */
 const LENGTH_SLACK_MS = 100;
 /** Timed steps that find no connection to vMix for this long stop. */
@@ -321,16 +325,22 @@ export function createVmixPlayers(media: VmixMedia, options: {
   /** As `touchLevel`, where the player's own functions matter more than the note. */
   async function noteLevel(port: number, player: VmixPlayer, touched: boolean, until: number): Promise<void> {
     try {
-      await touchLevel(port, player, touched, until);
+      await touchLevel(port, player, touched, Math.min(until, Date.now() + LEVEL_NOTE_MS));
     } catch (error) {
       log(VMIX_PLAYER_TITLE[player] + ': its level could not be noted. ' + (error instanceof Error ? error.message : String(error)));
     }
   }
 
-  /** Read a file's length without touching vMix. */
-  async function fileLength(file: string, until: number): Promise<number | undefined> {
+  /** The length of the file a verb starts, where its settings need one: read off the file, without
+   *  touching vMix. Called outside the port's turn, so the clip on air keeps its out point and fades
+   *  meanwhile. Undefined: not needed or not readable, and vMix's own length decides after selecting. */
+  async function fileLength(port: number, action: VmixAction, until: number): Promise<number | undefined> {
+    const first = action.verb === 'take' ? action : action.verb === 'sequence' ? action.entries[0] : undefined;
+    const playback = first?.playback;
+    if (!first || !((playback?.trim?.in ?? 0) > 0 || (playback?.fadeIn ?? 0) > 0 || (playback?.fadeOut ?? 0) > 0)) return;
     try {
-      return await withinVmixDeadline(Math.min(until, Date.now() + LENGTH_READ_MS), async () => options.clipLength?.(file));
+      return await withinVmixDeadline(Math.min(until, Date.now() + LENGTH_READ_MS), async () =>
+        options.clipLength?.(await media.file(port, first.item.name)));
     } catch {
       return;
     }
@@ -451,17 +461,21 @@ export function createVmixPlayers(media: VmixMedia, options: {
 
   /** Start the fade to nothing that ends in a Clear: the volume natively, the picture in steps. */
   async function fadeToClear(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink, durationMs: number): Promise<AdapterResult<null>> {
-    take.timing.endWatch += 1;
-    await noteLevel(port, player, true, link.until);
-    if (take.timing.fadePaused) {
-      // vMix's own sound fade ran on during the pause: back to where the picture is.
-      const back = await link.send('SetVolume', { Input: take.key, Value: String(Math.round(take.timing.fader * take.timing.alpha / 255)) });
+    const { timing } = take;
+    timing.endWatch += 1;
+    memory(port, player).levelTouched = true;
+    if (timing.fadePaused && timing.fader !== undefined) {
+      // vMix's own sound fade ran on during the pause: back to where the picture is. A level this
+      // Bridge did not set is not known, so that sound stays faded rather than come back too loud.
+      const back = await link.send('SetVolume', { Input: take.key, Value: String(Math.round(timing.fader * timing.alpha / 255)) });
       if (!back.ok) return back;
-      delete take.timing.fadePaused;
     }
+    delete timing.fadePaused;
     const sent = await link.send('SetVolumeFade', { Input: take.key, Value: '0,' + Math.round(durationMs) });
     if (!sent.ok) return sent;
     ramp(port, player, take, { from: take.timing.alpha, to: 0, at: clock.now(), durationMs, clear: true });
+    // After the fade has started: a slow disk must not hold it back.
+    await noteLevel(port, player, true, link.until);
     return sent;
   }
 
@@ -850,17 +864,10 @@ export function createVmixPlayers(media: VmixMedia, options: {
     run?: SequenceStart,
   ): Promise<VmixActResult> {
     const initialPath = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
-    const settings = action.playback;
-    if ((settings?.trim?.in ?? 0) > 0 || (settings?.fadeIn ?? 0) > 0 || (settings?.fadeOut ?? 0) > 0) {
-      // Settings that do not fit the file are refused here, while the clip on air plays on: vMix
-      // reports a length only for the selected file. Play next has already ended the clip before.
-      const lengthMs = await fileLength(initialPath, mixer.until);
-      const problem = lengthMs !== undefined ? lengthProblem(action.item.name, settings, lengthMs)
-        : current?.list.items.length && !run?.instance
-          ? 'Bridge could not read the length of ' + action.item.name + ', so it cannot check its start and fades. Press Out first, or take it without them.'
-          : undefined;
-      if (problem) return refused(problem + ' Nothing changed in vMix.');
-    }
+    // Settings that do not fit the file are refused here, while the clip on air plays on: vMix
+    // reports a length only for the selected file.
+    const misfit = mixer.lengthMs !== undefined ? lengthProblem(action.item.name, action.playback, mixer.lengthMs) : undefined;
+    if (misfit) return refused(misfit + ' Nothing changed in vMix.');
     const prepared = await readyPlayer(port, player, current, setup, mixer, saved);
     if ('error' in prepared) return prepared;
     const { key, list: preparedList } = prepared;
@@ -967,7 +974,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     if (!playing || !readyForPlayback(player, playing)) return uncertain('playing the file');
     const instance = run?.instance ?? (mixer.session ? mixer.session + '.' : '') + randomUUID();
     const timing: Timing = {
-      inMs: segment.inMs, trimmed, end, alpha: fadeInMs > 0 && player === 'clips' ? 0 : 255, fader: level.fader, endWatch: 0, rampWatch: 0,
+      inMs: segment.inMs, trimmed, end, alpha: fadeInMs > 0 && player === 'clips' ? 0 : 255, ...(sendLevel ? { fader: level.fader } : {}), endWatch: 0, rampWatch: 0,
       ...(trim?.out !== undefined ? { outMs: segment.outMs } : {}),
       ...(playback?.fadeOut !== undefined ? { fadeOutMs: Math.round(playback.fadeOut * 1000) } : {}),
     };
@@ -1164,5 +1171,5 @@ export function createVmixPlayers(media: VmixMedia, options: {
     if (take) endSequence(take);
   }
 
-  return { act, states, settled, endPlayNext };
+  return { act, states, settled, endPlayNext, fileLength };
 }

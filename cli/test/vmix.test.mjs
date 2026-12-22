@@ -3370,7 +3370,7 @@ async function timedFixture(t, fakeOptions = {}, mediaOptions = {}) {
   const durations = { 'clip A.mp4': 10_000, ...fakeOptions.durations };
   /** What reading each file's length answers; a file left out cannot be read. */
   const lengths = { ...durations };
-  const clipLength = async file => lengths[basename(file)];
+  const clipLength = fakeOptions.clipLength ?? (async file => lengths[basename(file)]);
   const fixture = await playerFixture(t, { now: clock.now, ...fakeOptions, durations }, { clock, clipLength, log: line => logs.push(line) }, mediaOptions);
   const clips = () => fixture.fake.inputs.find(input => input.title === 'NoaCG Clips');
   let mark = 0;
@@ -3550,15 +3550,30 @@ test('vMix settings that do not fit the file are refused before the clip on air 
     assert.equal(reply.ok, false);
     assert.equal(reply.error.detail, detail);
   }
-  // A length that cannot be read is no reason to risk the clip on air either.
-  delete f.lengths['clip B.mp4'];
-  const unread = await f.take('clip B.mp4', { playback: { trim: { in: 1 } } });
-  assert.match(unread.error.detail, /^Bridge could not read the length of clip B\.mp4, .* Nothing changed in vMix\.$/);
   assert.deepEqual(f.sent(), []);
   assert.equal(f.clips().state, 'Running');
   assert.equal((await f.state()).instance, onAir.instance);
-  // Without a start or fade there is nothing to check.
-  assert.equal((await f.take('clip B.mp4', { playback: { trim: { out: 2 } } })).ok, true);
+  // A length that cannot be read (a WMV, a Bridge without its audio tools) does not stop the Take.
+  delete f.lengths['clip B.mp4'];
+  assert.equal((await f.take('clip B.mp4', { playback: { trim: { in: 1 }, fadeIn: 0.5 } })).ok, true);
+});
+
+test('vMix reading the next file\'s length holds back no out point, and verbs keep their order', async t => {
+  let read;
+  const f = await timedFixture(t, { clipLength: () => new Promise(resolve => { read = resolve; }) });
+  assert.equal((await f.take('clip A.mp4', { playback: { trim: { out: 2 } } })).ok, true);
+  f.sent();
+  const taking = f.take('clip B.mp4', { playback: { fadeIn: 0.5 } });
+  const out = f.adapter.act(f.target, { verb: 'out', slot: f.player() });
+  while (!read) await new Promise(resolve => setTimeout(resolve, 5));
+  await f.advance(2_000);
+  assert.deepEqual(f.sent(), ['Pause'], 'the clip on air stops at its out point');
+  read(4_000);
+  assert.equal((await taking).ok, true);
+  assert.equal((await out).ok, true);
+  const names = f.sent();
+  assert.ok(names.indexOf('Play') >= 0 && names.indexOf('Play') < names.lastIndexOf('ListRemoveAll'), JSON.stringify(names));
+  assert.equal((await f.state()).producer, 'empty');
 });
 
 test('vMix a level or an interrupted fade is reset by the first Take after the Bridge restarts', async t => {
@@ -3612,18 +3627,21 @@ test('vMix Pause holds the fade of a Clear at the end, and Resume plays it to it
 });
 
 test('vMix audio: Pause holds the fade of a Clear at the end too', async t => {
-  const f = await timedFixture(t, { durations: { 'sting.wav': 4_000 } });
-  assert.equal((await f.take('sting.wav', { playback: { end: 'clear', fadeOut: 2 } })).ok, true);
-  await f.advance(3_000);
-  f.sent();
-  assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player('audio') })).ok, true);
-  await f.advance(5_000);
-  assert.deepEqual(f.sent(), ['Pause']);
-  assert.equal((await f.adapter.act(f.target, { verb: 'resume', slot: f.player('audio') })).ok, true);
-  await f.advance(1_500);
-  const resumed = f.sent();
-  assert.match(resumed[1], /^SetVolume (4|5)\d$/);
-  assert.deepEqual(resumed.slice(-4), ['Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
+  for (const gain of [undefined, 1]) {
+    const f = await timedFixture(t, { durations: { 'sting.wav': 4_000 } });
+    assert.equal((await f.take('sting.wav', { playback: { end: 'clear', fadeOut: 2, ...(gain ? { gain } : {}) } })).ok, true);
+    await f.advance(3_000);
+    f.sent();
+    assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player('audio') })).ok, true);
+    await f.advance(5_000);
+    assert.deepEqual(f.sent(), ['Pause']);
+    assert.equal((await f.adapter.act(f.target, { verb: 'resume', slot: f.player('audio') })).ok, true);
+    await f.advance(1_500);
+    const resumed = f.sent();
+    // A cue without a level left the vMix operator's own fader: nothing guesses it back up.
+    assert.match(resumed[1], gain ? /^SetVolume (4|5)\d$/ : /^SetVolumeFade 0,/);
+    assert.deepEqual(resumed.slice(-4), ['Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
+  }
 });
 
 test('vMix connection dropped during a fade in: the clip still reaches full view and its out point', async t => {

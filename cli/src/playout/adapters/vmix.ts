@@ -148,11 +148,20 @@ function otherOverlay(xml: VmixXml, input: VmixInput, overlay: number): number |
   }
 }
 
-/** Undefined without the audio tools (a Bridge run from npm) or for a file they cannot open. */
+/** Undefined without the audio tools (a Bridge run from npm), for a file they cannot open (WMV), and
+ *  for an MP3, whose length ffprobe may only estimate. */
 async function probedLength(file: string): Promise<number | undefined> {
+  if (/\.mp3$/i.test(file)) return;
   const tools = await audioTools();
   const read = tools && await probe(tools, file, { signal: AbortSignal.timeout(VMIX_TIMEOUT_MS) });
   return read?.seconds ? Math.round(read.seconds * 1000) : undefined;
+}
+
+/** Run after everything already queued under this key. */
+function queued<K, T>(queue: Map<K, Promise<unknown>>, key: K, run: () => Promise<T>): Promise<T> {
+  const next = (queue.get(key) ?? Promise.resolve()).then(run, run);
+  queue.set(key, next.catch(() => undefined));
+  return next;
 }
 
 export function createVmixAdapter(options: {
@@ -182,11 +191,9 @@ export function createVmixAdapter(options: {
   const opening = new Map<string, (at: number) => void>();
   /** Keep each vMix request's TCP turn through the final read and any channel command. */
   const turns = new Map<number, Promise<unknown>>();
-  const exclusive = <T>(port: number, run: () => Promise<T>): Promise<T> => {
-    const next = (turns.get(port) ?? Promise.resolve()).then(run, run);
-    turns.set(port, next.catch(() => undefined));
-    return next;
-  };
+  const exclusive = <T>(port: number, run: () => Promise<T>): Promise<T> => queued(turns, port, run);
+  /** One player's verbs in the order they came, also while a Take reads its file before its turn. */
+  const verbs = new Map<string, Promise<unknown>>();
 
   const timedOut = (): { ok: false; error: AgentError } =>
     ({ ok: false, error: { hop: 'target', code: 'unreachable', detail: 'vMix did not answer within the request deadline.' } });
@@ -376,16 +383,20 @@ export function createVmixAdapter(options: {
         const problem = options.ownershipProblem?.();
         if (problem) return refused(problem);
         const until = (context?.receivedAt ?? Date.now()) + timeoutMs;
-        return exclusive(portOf(target), async () => {
-          try {
-            const s = await begin(target, until, 'diagnostic');
-            if (!('conn' in s)) return s;
-            return await players.act(portOf(target), slot.player, action, {
-              ...link(s.conn, until), before: s.xml, session: context?.session,
-            });
-          } catch (error) {
-            return mediaFailure(error, 'The vMix player setup could not be read or kept.');
-          }
+        const port = portOf(target);
+        return queued(verbs, port + '/' + slot.player, async () => {
+          const lengthMs = await players.fileLength(port, action, until);
+          return exclusive(port, async () => {
+            try {
+              const s = await begin(target, until, 'diagnostic');
+              if (!('conn' in s)) return s;
+              return await players.act(port, slot.player, action, {
+                ...link(s.conn, until), before: s.xml, session: context?.session, lengthMs,
+              });
+            } catch (error) {
+              return mediaFailure(error, 'The vMix player setup could not be read or kept.');
+            }
+          });
         });
       }
       // Everything vMix cannot do from here is refused before anything is sent: the cues play inside
