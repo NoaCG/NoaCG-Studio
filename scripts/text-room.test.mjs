@@ -57,6 +57,18 @@ const CASES = {
   tag: graphic('.p{width:200px;overflow:hidden;white-space:nowrap}', { title: 'Team tag', value: 'TPS' }),
 };
 
+test('a line that no step shows costs the time budget at most', async () => {
+  await withBundledPage(SPECS, async (page) => {
+    const got = await page.evaluate(async (template) => {
+      const from = Date.now();
+      const rooms = await window.NOACG_ROOM.measureTextRoom(template, 20);
+      return { ms: Date.now() - from, line: window.NOACG_ROOM.textRoomLine(rooms[0]) };
+    }, { ...graphic('#f0{display:none}'), settings: { steps: '60' } });
+    assert.ok(got.ms < 20_000, `took ${got.ms} ms`);
+    assert.match(got.line, /not measured, the graphic took too long/);
+  });
+});
+
 test('each field says how much text it takes, and what the design does with more', async (t) => {
   await withBundledPage(SPECS, async (page) => {
     const got = await page.evaluate(async (cases) => {

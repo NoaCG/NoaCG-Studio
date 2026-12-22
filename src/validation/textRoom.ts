@@ -185,7 +185,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
     const enter = async (step: number, field: string) => {
       win.play!();
       await wait(300);
-      for (let i = 0; i < step; i++) {
+      for (let i = 0; i < step && Date.now() < until; i++) {
         win.next?.();
         await wait(80);
       }
@@ -251,7 +251,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
     for (const f of left.slice(MAX_FIELDS)) skip(f, `only the first ${MAX_FIELDS} text fields are`);
     left = left.slice(0, MAX_FIELDS);
     send(base);
-    for (let step = 0; step < steps && left.length > 0; step++) {
+    for (let step = 0; step < steps && left.length > 0 && Date.now() < until; step++) {
       await enter(step, left[0].field);
       for (const f of left) {
         if (Date.now() > until) break;
