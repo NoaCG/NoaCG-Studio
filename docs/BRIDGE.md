@@ -314,10 +314,16 @@ In the production's Playout panel the OBS row reads that source every three seco
   **Not answering**.
 
 Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
-scenes in OBS. Adding exported graphics from OBS to the rundown (**From OBS…**) is not built yet
-([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)). Until then an exported HTML
-overlay inside OBS is driven by its launcher's page, a dock, or Bitfocus Companion with the
-`noacg` payload below (§3a).
+scenes in OBS.
+
+An exported HTML overlay that already sits in that scene can be cued in the rundown (**From OBS…** in
+its **+ Add** menu). While the rundown has such a cue, the page reads its scene every three seconds,
+and twice a second while one is up, and **ON AIR** follows OBS. A cue leaves ON AIR when its source
+is hidden, removed or switched to another page, or when OBS closes, and is ON AIR again when OBS shows
+the same graphic again with no Take or Out in between. After OBS restarts, the graphic shows the text
+saved in it until the cue is taken again. The row does not say whether the scene is on program.
+Without the page, the overlay can be driven by its launcher's page, a dock, or Bitfocus Companion
+with the `noacg` payload below (§3a).
 
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 

@@ -114,7 +114,7 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /** The ownership part, re-using every piece that did not change, and the whole object when none did. */
-function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwnership {
+export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwnership {
   const merged: ServerOwnership = {
     onAir: same(prev.onAir, next.onAir) ? prev.onAir : next.onAir,
     generations: same(prev.generations, next.generations) ? prev.generations : next.generations,

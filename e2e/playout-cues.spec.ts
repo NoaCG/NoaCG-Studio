@@ -2,7 +2,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
-// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts
+// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts, src/control/obsTally.ts
 // covers: src/control/bridgeWatch.ts
 // focus
 //
@@ -118,8 +118,9 @@ interface FakeBridge {
   holdCopy?: boolean;
   refuseCopy?: string;
   /** With OBS on this Bridge: the NoaCG graphics `/list` finds in OBS (graphic and source), the
-   *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones. */
-  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[] };
+   *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones.
+   *  `hidden` are the sources hidden by hand in OBS; `closed` is OBS not running. */
+  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[]; hidden?: string[]; closed?: boolean };
 }
 
 /** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
@@ -166,7 +167,17 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
       if (path === '/list') {
         await json(route, 200, { ok: true, v: 2, items: obs.graphics.map((g) => ({ ...g, kind: 'template' })) });
       } else if (path === '/state') {
-        const slots = obs.scene.map((source) => ({ source, shown: true, producer: 'html', page: `http://127.0.0.1:8000/${source}.html`, generation: 0 }));
+        if (obs.closed) {
+          await json(route, 200, { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: 'OBS is not answering on port 4455. Start OBS.', setup: 'not-running' } });
+          return;
+        }
+        const sent = obs.actions as { verb: string; slot: { source: string }; cueId?: string }[];
+        const slots = obs.scene.map((source) => {
+          const shown = !obs.hidden?.includes(source);
+          const last = sent.findLastIndex((a) => a.slot.source === source && (a.verb === 'take' || a.verb === 'out'));
+          const up = shown && sent[last]?.verb === 'take' ? { instance: `obs-1.${last + 1}`, cueId: sent[last].cueId } : {};
+          return { source, shown, producer: shown ? 'html' : 'empty', page: `http://127.0.0.1:8000/${source}.html`, generation: sent.filter((a) => a.slot.source === source).length, ...up };
+        });
         await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: true, onPreview: false, slots });
       } else if (path === '/act') {
         obs.actions.push(body.action);
@@ -1254,7 +1265,7 @@ test('a server template takes the next free layer, carries its typed fields as J
 
 test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, and Take, Update, Next and Out go to that source', async ({ page }, info) => {
   await seedSettings(page, { obs: { scene: 'Game' } });
-  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[] };
+  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[], hidden: [] as string[], closed: false };
   const bridge = await fakeBridge(page, { obs });
   await productionPage(page, { saved: true });
 
@@ -1298,6 +1309,18 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'update', slot, data: expect.objectContaining({ [field]: 'Bo Berg' }) });
   await page.getByTestId('verb-next').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'next', slot, item });
+  // ON AIR follows OBS: hidden by hand or with OBS closed it goes, shown again it is back, and
+  // nothing is sent for either (#3194).
+  obs.hidden = ['Strap'];
+  await expect(cue).not.toContainText('ON AIR');
+  await page.screenshot({ path: info.outputPath('obs-hidden.png') });
+  obs.hidden = [];
+  await expect(cue).toContainText('ON AIR');
+  obs.closed = true;
+  await expect(cue).not.toContainText('ON AIR');
+  obs.closed = false;
+  await expect(cue).toContainText('ON AIR');
+  expect(obs.actions).toHaveLength(3);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
   await expect(cue).not.toContainText('ON AIR');

@@ -76,6 +76,7 @@ import {
   playoutConfigured,
   readState,
   readVmixPlayers,
+  readObsCues,
   slotAddress,
   slotOf,
   stateReadable,
@@ -453,6 +454,8 @@ const BRIDGE_IO: BridgeWatchIo = {
   subscribeTargetStatus,
   readState,
   readVmixPlayers,
+  bridgePaired,
+  readObsCues,
   listLibrary,
   listVmixMedia,
   vmixMediaRevision: vmixMediaFolderRevision,
@@ -4259,7 +4262,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const intent = {
       cue, item, verb, label, options,
       blocked: verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null,
-      // Nothing reads OBS sources for cues: a take stands as accepted.
+      // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
     };

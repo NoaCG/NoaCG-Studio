@@ -50,6 +50,8 @@ export interface ServerLive {
   /** What the Take sent for the clip's end, which the clip clock says: the cue's setting may have
    *  changed since, and applies only at the next Take. Absent after a reload. */
   end?: ClipEnd;
+  /** OBS: the page its source showed when a reading first found it up (./obsTally.ts). */
+  page?: string;
 }
 
 /**
@@ -78,7 +80,7 @@ export function withTaken(
   itemId: string,
   cueId: string,
   slot: Slot,
-  extra: Pick<ServerLive, 'instance' | 'takenAt' | 'end'> = {},
+  extra: Pick<ServerLive, 'instance' | 'takenAt' | 'end' | 'page'> = {},
 ): ServerOnAir {
   const next: Record<string, ServerLive> = {};
   for (const [id, l] of Object.entries(onAir)) if (slotAddress(l.slot) !== slotAddress(slot)) next[id] = l;
@@ -914,8 +916,8 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  // Nothing reads an OBS source back for a cue, as the CasparCG state poll does: a Take OBS may have
-  // done is held as up, so Out and All out still reach its source.
+  // A Take OBS may have done is held as up, so Out and All out still reach its source until a
+  // reading says OBS does not show it (./obsTally.ts).
   if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);
   if (result.state !== 'ok') {
     // Only a Take opens a file; every other verb acts on what is already on the slot.
