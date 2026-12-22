@@ -86,10 +86,10 @@ interface Show {
 - Both fields are additive optional — no version bump, no migration, an older build reads and
   writes the record untouched (rule 6). `makeConflictCopy` strips `outputSlug` exactly as it
   strips `hostedSlug`: the published pages belong to the original record.
-- Adding a graphic to a production auto-creates one cue seeded from the template's field
-  defaults, so the cue rundown is never empty-but-working. Entries (`ControlEntry`) remain the
-  per-graphic saved rows; the cue editor offers "from entry…" as a starting point, but a cue
-  OWNS its values — editing a cue never writes back to an entry.
+- Adding a graphic to a production turns each of its saved entries (`ControlEntry`) into a cue
+  with the entry's name and values. A graphic with none gets one cue seeded from the template's
+  field defaults, so the cue rundown is never empty-but-working. A cue OWNS its values: editing
+  one never writes back to an entry (docs/SAVED_CONTENT_MODEL.md §4).
 
 ### The published payload (server, migration 0029)
 

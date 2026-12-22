@@ -162,6 +162,12 @@ preview (sample data), the in-app control panel's Play, and the exported standal
 `controlpanel.html` (entries are baked into the panel spec as a switcher). Entries live
 ON the GraphicDoc, so they save, reopen, and sync with the graphic.
 
+Adding a graphic to a production turns its entries into rundown cues, one each, in order
+(`addGraphicToShow`). A cue remembers its entry (`ShowCue.entryId`). For a graphic that was already
+in the production, **+ Add** in the rundown offers the entries of the selected graphic that no cue
+holds yet (`savedEntriesToAdd`): not made from the entry, and no cue of that graphic with the same
+values. Adding a graphic again lands no cue.
+
 Publishing carries them the same way: `publishControlShow` reads each show graphic's entries out
 of the library into the `panel` spec. The hosted control page (retired 2026-11) rendered them as
 a read-only switcher that loaded an entry's values into the shared staging buffer, airing only on
