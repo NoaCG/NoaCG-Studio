@@ -20,7 +20,7 @@ import { modelResultPatch } from './aiLiteStore.js';
 import { readUserAiKeys, userAiKeysCookie } from './aiCredentials.js';
 import { surfaceRoutePolicy } from './aiSurfacePolicy.js';
 import { APPROVED_MODEL_CATALOG } from './aiModelCatalog.js';
-import { REASONING_HEADROOM_TOKENS, type AiGatewayRequestBody, type AiProviderId } from '../../src/ai/modelTypes.js';
+import { outputBudget, type AiGatewayRequestBody, type AiProviderId } from '../../src/ai/modelTypes.js';
 
 const CONTROLLED_ENV = [
   'AI_KEY_ENCRYPTION_SECRET',
@@ -1536,7 +1536,7 @@ for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-5.5'
   }
   assert.equal(sent.system, request.request.system);
   // Sonnet 5.5 always thinks, and thinking counts toward the limit (#3842).
-  assert.equal(sent.max_tokens, model === 'claude-sonnet-5-5' ? REASONING_HEADROOM_TOKENS : 100);
+  assert.equal(sent.max_tokens, model === 'claude-sonnet-5-5' ? outputBudget(100) : 100);
   assert.deepEqual(result.output, { title: 'Exact title' });
   assert.equal(result.model, model); assert.equal(result.provider, 'anthropic');
   assert.equal(result.attempts.length, 1); assert.equal(result.usage.totalTokens, 15);
@@ -1546,7 +1546,7 @@ test('native Sonnet unstructured request adds only room to think', async () => {
   const request = body('anthropic', 'claude-sonnet-5-5');
   const result = await executeGatewayRequest(request, { keyFor, fetchImpl: async (_url, init) => {
     const sent = JSON.parse(String(init?.body));
-    assert.deepEqual(sent, { model: request.route.model, max_tokens: REASONING_HEADROOM_TOKENS, system: request.request.system, messages: request.request.messages });
+    assert.deepEqual(sent, { model: request.route.model, max_tokens: outputBudget(100), system: request.request.system, messages: request.request.messages });
     return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Plain answer' }], stop_reason: 'end_turn' }));
   } });
   assert.equal(result.output, 'Plain answer');
@@ -1637,10 +1637,10 @@ const served = (stop: string, ...content: unknown[]) => ({ content, stop_reason:
 const textBlock = (value: string) => ({ type: 'text', text: value });
 
 for (const [model, forced] of [
-  ['claude-opus-5-5', false], ['claude-opus-5-6', false], ['claude-sonnet-5-6', false], ['claude-haiku-5-5', false],
+  ['claude-opus-5-5', false], ['claude-opus-5-6', false], ['claude-sonnet-5-6', false],
   ['claude-fable-5-1', false], ['claude-fable-5-2', false], ['claude-mythos-5-2', false], ['claude-opus-6', false],
   ['claude-newfamily-6-1', false], ['claude-opus-5-6-20261221', false],
-  ['claude-sonnet-5', true], ['claude-opus-5', true], ['claude-opus-4-8', true], ['claude-fable-5', true],
+  ['claude-haiku-5-5', true], ['claude-sonnet-5', true], ['claude-opus-5', true], ['claude-opus-4-8', true], ['claude-fable-5', true],
   ['claude-haiku-4-5-20251001', true], ['claude-sonnet-4-20250514', true], ['claude-3-5-sonnet-20241022', true],
 ] as const) test(`${model} ${forced ? 'is forced to call the result tool' : 'is never sent a forced tool call'} (#3842)`, async () => {
   const { sent, outcome } = await structuredCall(model, titleSchema, forced
@@ -1648,7 +1648,7 @@ for (const [model, forced] of [
     : served('end_turn', { type: 'thinking', thinking: '' }, textBlock('{"title":"Now"}')));
   assert.equal('tool_choice' in sent, forced);
   assert.equal('output_config' in sent, !forced);
-  assert.equal(sent.max_tokens, forced ? 100 : REASONING_HEADROOM_TOKENS);
+  assert.equal(sent.max_tokens, forced && model !== 'claude-haiku-5-5' ? 100 : outputBudget(100));
   assert.deepEqual((outcome as { output: unknown }).output, { title: 'Now' });
 });
 
@@ -1670,6 +1670,34 @@ test('a tool that was asked for and missed is tried once more (#3842)', async ()
     served('tool_use', { type: 'tool_use', name: 'result', input: { p0: 'a' } }));
   assert.equal(calls, 2);
   assert.deepEqual((outcome as { output: unknown }).output, { p0: 'a' });
+});
+
+test('the allowed values of a schema reach the JSON output format (#3842)', async () => {
+  const schema = { type: 'object', additionalProperties: false, required: ['kind', 'items'], properties: {
+    kind: { type: 'string', enum: ['type', 'family'] },
+    items: { type: 'array', items: { oneOf: [{ type: 'object', additionalProperties: false, required: ['id'],
+      properties: { id: { type: 'string', const: 'move' } } }] } },
+  } };
+  const { sent } = await structuredCall('claude-opus-5-6', schema, served('end_turn', textBlock('{"kind":"type","items":[]}')));
+  type Wire = { enum?: unknown; const?: unknown; items: Wire; anyOf: Wire[]; properties: Record<string, Wire> };
+  const wire = (sent.output_config as { format: { schema: Wire } }).format.schema;
+  assert.deepEqual(wire.properties.kind.enum, ['type', 'family']);
+  assert.equal(wire.properties.items.items.anyOf[0].properties.id.const, 'move');
+});
+
+test('a refusal is not repeated on the same model but goes to the configured fallback (#3842)', async () => {
+  const request = body('anthropic', 'claude-opus-5-6');
+  request.fallbacks = [{ provider: 'anthropic', model: 'claude-opus-4-8' }];
+  request.request.structuredOutput = { name: 'result', description: 'A title.', schema: titleSchema };
+  const models: string[] = [];
+  const result = await executeGatewayRequest(request, { keyFor, sleep: async () => {}, fetchImpl: async (_url, init) => {
+    models.push(JSON.parse(String(init?.body)).model);
+    return Response.json(models.length === 1 ? served('refusal')
+      : served('tool_use', { type: 'tool_use', name: 'result', input: { title: 'Now' } }));
+  } }, { retryLimit: 1 });
+  assert.deepEqual(models, ['claude-opus-5-6', 'claude-opus-4-8']);
+  assert.deepEqual(result.output, { title: 'Now' });
+  assert.equal(result.usage.totalTokens, 30, 'the declined call is still counted');
 });
 
 test('the JSON is read from the last text block (#3842)', async () => {

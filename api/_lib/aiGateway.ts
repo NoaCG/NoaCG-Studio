@@ -1,6 +1,7 @@
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import {
   isAiProviderId,
+  outputBudget,
   REASONING_HEADROOM_TOKENS,
   type AiGatewayErrorCode,
   type AiGatewayRequestBody,
@@ -48,17 +49,21 @@ export class GatewayError extends Error {
   servedUsage?: ModelUsage;
   /** The HTTP status the provider answered with, when the failure was its answer. `status` is ours. */
   providerStatus?: number;
+  /** Not worth repeating on this route, but another configured model may still serve it. */
+  readonly otherRouteMayServe: boolean;
 
   constructor(
     code: AiGatewayErrorCode,
     message: string,
     status: number,
     retryable: boolean,
+    otherRouteMayServe = false,
   ) {
     super(message);
     this.code = code;
     this.status = status;
     this.retryable = retryable;
+    this.otherRouteMayServe = otherRouteMayServe;
   }
 }
 
@@ -69,7 +74,7 @@ export class ServedAttemptError extends GatewayError {
   readonly usage: ModelUsage;
 
   constructor(error: GatewayError, usage: ModelUsage) {
-    super(error.code, error.message, error.status, error.retryable);
+    super(error.code, error.message, error.status, error.retryable, error.otherRouteMayServe);
     this.usage = usage;
   }
 }
@@ -361,7 +366,29 @@ function providerCost(value: unknown): ModelUsage['estimatedCost'] {
 function nativeAnthropicFormat(schema: Record<string, unknown>) {
   if (schema.type !== 'object') throw new GatewayError('invalid_request', 'This native model requires an object-root structured schema.', 400, false);
   const format = jsonSchemaOutputFormat({ ...schema, type: 'object' });
-  return { type: format.type, schema: format.schema };
+  return { type: format.type, schema: withAllowedValues(format.schema, schema) };
+}
+
+/** The SDK moves `enum` and `const` into the description, where nothing holds the model to them.
+ *  The API enforces both, so put them back. */
+function withAllowedValues(lowered: unknown, original: unknown): unknown {
+  if (!lowered || typeof lowered !== 'object' || !original || typeof original !== 'object') return lowered;
+  const node = { ...(lowered as Record<string, unknown>) };
+  const source = original as Record<string, unknown>;
+  if ('enum' in source) node.enum = source.enum;
+  if ('const' in source) node.const = source.const;
+  if ('items' in node) node.items = withAllowedValues(node.items, source.items);
+  if (node.properties && typeof node.properties === 'object') {
+    const properties = source.properties as Record<string, unknown> | undefined;
+    node.properties = Object.fromEntries(Object.entries(node.properties)
+      .map(([name, child]) => [name, withAllowedValues(child, properties?.[name])]));
+  }
+  for (const [key, variants] of [['anyOf', source.anyOf ?? source.oneOf], ['allOf', source.allOf]] as const) {
+    if (Array.isArray(node[key]) && Array.isArray(variants)) {
+      node[key] = (node[key] as unknown[]).map((child, index) => withAllowedValues(child, variants[index]));
+    }
+  }
+  return node;
 }
 
 /** The version in a Claude id such as `claude-opus-5-6`, or null for any other shape. */
@@ -370,13 +397,18 @@ function claudeVersion(model: string): { family: string; version: number } | nul
   return match ? { family: match[1], version: Number(match[2]) * 100 + Number(match[3] ?? 0) } : null;
 }
 
-/** Claude 5.5 and later always think and answer a forced tool call with a 400, as do Fable and
- *  Mythos from 5.1. Haiku 5.5 still accepts one, and reads the newer form as well. A family not
- *  known here follows the same version line, so a new model gets the form new models accept. */
-function refusesForcedTool(model: string): boolean {
+/** Claude 5.5 and later, and Fable and Mythos from 5.1, think unless told not to. A family not
+ *  known here follows the same version line, so a new model gets what the newest ones accept. */
+function thinksByDefault(model: string): boolean {
   const claude = claudeVersion(model);
   if (!claude) return false;
   return claude.version >= (claude.family === 'fable' || claude.family === 'mythos' ? 501 : 505);
+}
+
+/** The same models answer a forced tool call with a 400, except Haiku 5.5. */
+function refusesForcedTool(model: string): boolean {
+  const claude = claudeVersion(model);
+  return thinksByDefault(model) && !(claude?.family === 'haiku' && claude.version === 505);
 }
 
 /** Anthropic's published limits on a JSON output schema, for Claude 5.5 and earlier: 24 optional
@@ -427,9 +459,9 @@ export const anthropicAdapter: ProviderAdapter = {
     const maxTokens = request.maxTokens ?? 16000;
     const body = {
       model: route.model,
-      // Thinking counts toward this limit and comes first, so on a model that always thinks a
-      // limit sized for the answer alone cuts the answer off.
-      max_tokens: refusesForcedTool(route.model) ? Math.max(maxTokens, REASONING_HEADROOM_TOKENS) : maxTokens,
+      // Thinking counts toward this limit and comes first, so a limit sized for the answer alone
+      // cuts the answer off. One built with `outputBudget` already has the room.
+      max_tokens: thinksByDefault(route.model) && maxTokens < REASONING_HEADROOM_TOKENS ? outputBudget(maxTokens) : maxTokens,
       system: request.cacheSystem
         ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }]
         : system,
@@ -469,9 +501,9 @@ export const anthropicAdapter: ProviderAdapter = {
       if (data.stop_reason === 'max_tokens') {
         throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
       }
-      // A safety stop: the same request would be declined again, so it is not retried.
+      // A safety stop: this model would decline the same request again, but a fallback may not.
       if (data.stop_reason === 'refusal') {
-        throw new GatewayError('malformed_response', 'The model declined this request. Reword it or pick another model.', 502, false);
+        throw new GatewayError('malformed_response', 'The model declined this request. Reword it or pick another model.', 502, false, true);
       }
       // Claude 5.6 and later can stop without output that matches; the same request can then succeed.
       if (data.stop_reason === 'schema_enforcement_failed') {
@@ -1425,7 +1457,7 @@ export async function executeGatewayRequest(
         }
       }
       attempts.push({ route, attempts: routeAttempts });
-      if (lastError && !lastError.retryable) break;
+      if (lastError && !lastError.retryable && !lastError.otherRouteMayServe) break;
     }
 
     throw lastError ?? new GatewayError('unavailable', 'No AI route was available.', 503, false);
