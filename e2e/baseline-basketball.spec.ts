@@ -144,6 +144,19 @@ test('the lower third grows and wraps before shrinking, and unfit table cells na
       return [edit('W'.repeat(90)), edit('Taylor')];
     }, key);
     expect(warnings).toEqual([[key], []]);
+    if (graphic === 'Baseline Game Card') {
+      // Invalid or incomplete feed data cannot enable an empty comparison panel.
+      const result = await frame.evaluate(win => {
+        const player = win as Window & { update(data: string): void };
+        const compare = (f10: string) => {
+          player.update(JSON.stringify({ f10 }));
+          return !!win.document.querySelector('.scoreboard-compare .scoreboard-stats:not(:empty)');
+        };
+        player.update(JSON.stringify({ f10: 'Incomplete row' }));
+        return [!!win.document.querySelector('.scoreboard-compare'), compare('7|Rebounds|2')];
+      });
+      expect(result).toEqual([false, true]);
+    }
   }
 });
 

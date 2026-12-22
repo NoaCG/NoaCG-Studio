@@ -45,7 +45,7 @@ async function reviewFile(file: File, board: ShowBoard, base: string): Promise<P
     for (const field of fields) {
       const was = prior?.values[field];
       const now = row.values[field];
-      if (was !== now) diff.push(field + ' ' + (was || '—') + ' → ' + (now || '—'));
+      if (was !== now) diff.push(field + ' ' + (was || '(empty)') + ' → ' + (now || '(empty)'));
     }
     if (diff.length) changes.push(row.label + ' · ' + diff.join(', '));
   }
