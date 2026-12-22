@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import type { SvgImportDraft } from './draft';
+import type { DraftPatch, WizardDraft } from '../draft/core';
+import { useSvgClockFold } from './ClockFold';
 import { savedOverRunsNothing, svgTypeReadPatch } from './draft';
 import { readSvgType } from './svgDefault';
 
@@ -8,7 +9,7 @@ import { readSvgType } from './svgDefault';
  * give it. Held by the shell rather than the Fields step, because the author may go from the drop
  * straight to Finish. Any answer about the type before it lands is the author's and ends it.
  */
-export function useSvgTypeRead(draft: SvgImportDraft & { name: string }, patch: (p: ReturnType<typeof svgTypeReadPatch>) => void): void {
+function useSvgTypeRead(draft: WizardDraft, patch: (p: DraftPatch) => void): void {
   useEffect(() => {
     if (!draft.designSvg || draft.svgTypeRead) return;
     let stale = false;
@@ -24,4 +25,10 @@ export function useSvgTypeRead(draft: SvgImportDraft & { name: string }, patch: 
     // The callback is the shell's patch of this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
+}
+
+/** What the shell holds for an imported drawing on every step: its type, and Finish's clock question. */
+export function useSvgImport(draft: WizardDraft, patch: (p: DraftPatch) => void): ReturnType<typeof useSvgClockFold> {
+  useSvgTypeRead(draft, patch);
+  return useSvgClockFold(draft, patch);
 }
