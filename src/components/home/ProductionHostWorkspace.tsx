@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isBackendConfigured } from '../../backend/config';
 import { HOST_NOTE_MAX, hostSet, type HostGraphic } from '../../audience/hostSetup';
 import { draftAfterSend, latestWrites } from '../../audience/hostWrites';
-import { hostGraphics } from '../../control/hostGraphics';
+import { MAX_GRAPHICS, hostChoices, hostGraphics, type HostChoice } from '../../control/hostGraphics';
 import { presenterPageUrl } from '../../control/hostedControl';
-import { setShowHostPage, type Show } from '../../model/shows';
+import { setShowHostPage, setShowHostPick, type Show } from '../../model/shows';
 
 /**
- * THE HOST TAB (docs/work-specs/host-page/spec.md D2, phase 1): what the presenter's tablet shows on
+ * THE HOST TAB (docs/work-specs/host-page/spec.md D2): what the presenter's tablet shows on
  * the presenter link, and a short note to the host for a broken earpiece. A workspace beside Data
  * and Interaction, in its own browser tab. It is the only writer of the host page's state
- * (`host_set`, migration 0150): the playout page writes nothing new, and the host page reads the
+ * (`host_set`, migrations 0150 and 0168): the playout page writes nothing new, and the host page reads the
  * taken items off the command log by itself.
  *
  * Opening it marks the production as having a host page (`Show.hostPage`), so the switcher lists
@@ -29,6 +29,7 @@ export default function ProductionHostWorkspace({
   const slug = show.hostedSlug;
   const live = Boolean(slug) && isBackendConfigured();
   const graphics = useMemo(() => hostGraphics(show), [show]);
+  const choices = useMemo(() => hostChoices(show), [show]);
   const listKey = JSON.stringify(graphics);
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<string | null>(null);
@@ -95,13 +96,20 @@ export default function ProductionHostWorkspace({
     }
   };
 
+  const pick = (choice: HostChoice, on: boolean) => {
+    // Back to how it starts is no choice of the operator's, so nothing is kept for it.
+    const wrote = setShowHostPick(show.id, choice.graphicId, on === choice.start ? null : on);
+    setShows(wrote.shows);
+    setError(wrote.error);
+  };
+
   return (
     // `pd-data`: the sub-page frame Data has (the whole width, its own scroll and padding).
     <section className="pd-data pd-host" data-testid="production-host">
       <div className="pd-live">
       <div className="pd-live-head">
         <h2>Host</h2>
-        <p className="hint">The presenter link shows your note and each message and quiz item while it is on air, with the quiz answer.</p>
+        <p className="hint">The presenter link shows your note, the graphics ticked here while they are on air, and vote counts before they air.</p>
       </div>
       {error && (
         <p className="status-bad pd-data-note" data-testid="host-error">
@@ -160,13 +168,17 @@ export default function ProductionHostWorkspace({
       </div>
       <div className="pd-host-graphics" data-testid="host-graphics">
         <h3>Reaches the host when taken</h3>
-        {graphics.length === 0 ? (
-          <p className="hint">No message graphic or quiz board in this production yet.</p>
+        {choices.length === 0 ? (
+          <p className="hint">No graphic with text in this production yet.</p>
         ) : (
           <ul>
-            {graphics.map((g) => (
-              <li key={g.g}>
-                {g.g} <span className="hint">{g.kind === 'quiz' ? 'Quiz, with the answer' : 'Messages'}</span>
+            {choices.map((c) => (
+              <li key={c.graphicId}>
+                <label>
+                  <input type="checkbox" checked={c.on} disabled={!c.on && graphics.length >= MAX_GRAPHICS} onChange={(e) => pick(c, e.target.checked)} />
+                  {c.item.g}
+                  {c.item.kind !== 'chosen' && <span className="hint">{c.item.kind === 'quiz' ? 'Quiz, with the answer' : 'Messages'}</span>}
+                </label>
               </li>
             ))}
           </ul>

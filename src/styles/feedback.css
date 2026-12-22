@@ -122,7 +122,8 @@
 .pd-host-note textarea { width: 100%; resize: vertical; }
 .pd-host-note-row { display: flex; align-items: center; gap: 8px; }
 .pd-host-note-row > :first-child { margin-right: auto; }
-.pd-host-graphics ul { margin: 6px 0 18px; padding-left: 18px; }
+.pd-host-graphics ul { margin: 6px 0 18px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pd-host-graphics label { display: inline-flex; align-items: center; gap: 8px; }
 .pd-host-graphics h3, .pd-host-preview h3 { font-size: 13px; margin: 0 0 6px; }
 .pd-host-preview a { font-weight: 400; margin-left: 8px; }
 .pd-host-preview iframe { display: block; width: 100%; max-width: 620px; aspect-ratio: 4 / 3; border: 1px solid var(--border); border-radius: 8px; background: #0b0b0d; }

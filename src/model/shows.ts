@@ -627,6 +627,11 @@ export interface Show {
    *  by the playout page. ADDITIVE OPTIONAL; absent = the switcher leaves Host to Setup. Not
    *  published (model/publishedRecord.ts): the host page reads its own server state. */
   hostPage?: true;
+  /** Graphics the operator ticked (true) or unticked (false) for the host page, by pool graphic id
+   *  (docs/work-specs/host-page/spec.md D2). A graphic not here keeps its start: ticked for the
+   *  message graphic and a quiz board, unticked for any other (control/hostGraphics.ts). ADDITIVE
+   *  OPTIONAL, not published. */
+  hostPicks?: Record<string, boolean>;
   /** Where messages go: the pool graphic id the operator chose in Messages, remembered so the
    *  next "Prepare cue on <graphic>" names it. Never guessed (control/messageStaging.ts).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
@@ -3534,6 +3539,18 @@ export function setShowHostPage(showId: string): Show[] {
   return patchShow(showId, (show) => {
     if (show.hostPage) return false;
     show.hostPage = true;
+    return true;
+  });
+}
+
+/** Tick or untick a graphic for the host page (`Show.hostPicks`); `null` gives it back its start. */
+export function setShowHostPick(showId: string, graphicId: string, on: boolean | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if ((show.hostPicks?.[graphicId] ?? null) === on) return false;
+    const { [graphicId]: _was, ...rest } = show.hostPicks ?? {};
+    const picks = on === null ? rest : { ...rest, [graphicId]: on };
+    if (Object.keys(picks).length) show.hostPicks = picks;
+    else delete show.hostPicks;
     return true;
   });
 }
