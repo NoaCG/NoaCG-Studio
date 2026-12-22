@@ -12,7 +12,7 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const EMAIL = 'e2e-all-out-once@example.test';
@@ -61,7 +61,7 @@ test.describe('All out applied once (configured)', () => {
     const made = await admin.from('control_shows').insert({ id, owner_id: userId, title, output }).select('slug').single();
     expect(made.error, 'the production is published').toBeNull();
     const slug = made.data!.slug as string;
-    const operator = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const operator = createClient(ownBackendUrl(), ANON_KEY, noSession);
     const send = async (items: unknown[], sender: Sender): Promise<Answer> => {
       const { data, error } = await operator.rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender });
       expect(error, `control_send_seq answered ${JSON.stringify(error)}`).toBeNull();

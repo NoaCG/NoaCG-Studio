@@ -11,7 +11,7 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
-import { E2E_EMAIL, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { E2E_EMAIL, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const canRun = Boolean(SUPABASE_URL && ANON_KEY && haveServiceKey && E2E_EMAIL);
@@ -20,7 +20,7 @@ test.skip(!canRun, 'set VITE_SUPABASE_URL/_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY a
 type Json = Record<string, unknown>;
 const clients: SupabaseClient[] = [];
 const client = () => {
-  const c = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const c = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   clients.push(c);
   return c;
 };

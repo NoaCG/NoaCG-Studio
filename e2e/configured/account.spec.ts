@@ -18,6 +18,7 @@ import {
   signIn,
   signInAs,
   signInOnHome,
+  ownBackendUrl,
   SUPABASE_URL,
   wipeMyGraphics,
 } from './_helpers';
@@ -172,7 +173,7 @@ test.describe('username', () => {
   const ids: Record<'a' | 'b' | 'c', string> = { a: '', b: '', c: '' };
 
   async function as(who: 'a' | 'b' | 'c'): Promise<SupabaseClient> {
-    const sb = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const sb = createClient(ownBackendUrl(), ANON_KEY, noSession);
     const { error } = await sb.auth.signInWithPassword({ email: emails[who], password });
     expect(error, `${who} signs in`).toBeNull();
     return sb;
@@ -216,7 +217,7 @@ test.describe('username', () => {
     }
     expect((await b.from('usernames').select('username').eq('user_id', ids.a)).data).toEqual([{ username: `ANA_${run}` }]);
     expect((await c.from('usernames').select('username')).data).toEqual([]);
-    const anon = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
     expect((await anon.from('usernames').select('username')).error?.code).toBe('42501');
     await a.from('teams').delete().eq('id', team.data!.id);
   });
@@ -293,7 +294,7 @@ test.describe('improve-NoaCG setting', () => {
   }
 
   test('the database keeps a record the account cannot forge or rewrite', async () => {
-    const b = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const b = createClient(ownBackendUrl(), ANON_KEY, noSession);
     expect((await b.auth.signInWithPassword({ email: emails.b, password })).error).toBeNull();
 
     const on = await b.from('improvement_consent').insert({ allowed: true }).select('user_id, allowed, changed_at').single();
@@ -306,11 +307,11 @@ test.describe('improve-NoaCG setting', () => {
     expect((await b.from('improvement_consent').update({ allowed: false }).eq('user_id', ids.b)).error?.code).toBe('42501');
     expect((await b.from('improvement_consent').delete().eq('user_id', ids.b)).error?.code).toBe('42501');
     // A stranger and anon see nothing of it; the value is for the service key only.
-    const a = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const a = createClient(ownBackendUrl(), ANON_KEY, noSession);
     expect((await a.auth.signInWithPassword({ email: emails.a, password })).error).toBeNull();
     expect((await a.from('improvement_consent').select('allowed').eq('user_id', ids.b)).data).toEqual([]);
     expect((await a.rpc('improvement_consent_on', { p_user: ids.b })).error).not.toBeNull();
-    const anon = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
     expect((await anon.from('improvement_consent').select('allowed')).error?.code).toBe('42501');
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.b })).data).toBe(true);
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.a })).data).toBe(false);

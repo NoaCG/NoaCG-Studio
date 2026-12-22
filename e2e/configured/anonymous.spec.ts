@@ -35,7 +35,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, haveServiceKey, serviceRoleKey, signInOnHome, SUPABASE_URL, unpublishForCleanup } from './_helpers';
+import { deleteAccountByEmail, dismissWizard, E2E_EMAIL, mintAccount, haveServiceKey, serviceRoleKey, signInOnHome, ownBackendUrl, SUPABASE_URL, unpublishForCleanup } from './_helpers';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 import { chooseNoacgAgent } from '../_ai-step';
@@ -479,7 +479,7 @@ test.describe('signing up (configured)', () => {
         // hosted-latency.yml skipped here on 2026-10-09), so a real sign-up could send an email. Serve the reply confirmations off would give instead: the account,
         // made through the admin API, and a real session for it.
         await mintAccount(admin, email, password);
-        const anon = createClient(SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY ?? '', { auth: { persistSession: false } });
+        const anon = createClient(ownBackendUrl(), process.env.VITE_SUPABASE_ANON_KEY ?? '', { auth: { persistSession: false } });
         const { data, error } = await anon.auth.signInWithPassword({ email, password });
         if (error || !data.session) throw new Error(`could not open a session for ${email}: ${error?.message}`);
         const session = data.session;

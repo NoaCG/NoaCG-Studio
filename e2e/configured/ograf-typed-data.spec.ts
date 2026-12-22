@@ -21,7 +21,7 @@ import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
 import { bootstrapGraphic } from '../_create';
 import { awaitDurableReady, settleDurableWrites } from '../_durable';
-import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, ownBackendUrl, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { ANON_KEY } from './_panel';
 import { installDoor } from '../_door';
 
@@ -226,7 +226,7 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('7', { timeout: 30_000 });
 
   // AN OLDER OUTPUT on the live topic (no `typed` in its entry): nothing typed is sent, one line says why.
-  const old = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
+  const old = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
   const channel = old.channel(`live-${showId}`, { config: { private: true, presence: { key: 'oldoutput01', enabled: true } } });
   await new Promise<void>((resolve, reject) => channel.subscribe((status) => (status === 'SUBSCRIBED' ? resolve() : status === 'CHANNEL_ERROR' ? reject(new Error(status)) : undefined)));
   await channel.track({ kind: 'output', id: 'oldoutput01', engine: 'CasparCG · Chromium 71', build: 'old', proto: 1, surface: 'output', log: true, cmd: true, at: Date.now(), name: 'Old output' });

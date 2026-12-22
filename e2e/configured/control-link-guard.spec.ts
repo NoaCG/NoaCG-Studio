@@ -12,7 +12,7 @@
 
 import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { mintAccount, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const EMAIL = 'e2e-guard@example.test';
@@ -56,7 +56,7 @@ test.describe('control link and suspension guards (configured)', () => {
       .select('id, slug')
       .single();
     expect(error, 'the owner production is made').toBeNull();
-    const operator = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const operator = createClient(ownBackendUrl(), ANON_KEY, noSession);
     const press = (patch: unknown) => operator.rpc('control_data_patch_by_slug', { p_slug: show!.slug, p_patch: patch });
     const stored = async () => (await admin.from('control_shows').select('data').eq('id', show!.id).single()).data?.data;
 
@@ -101,7 +101,7 @@ test.describe('control link and suspension guards (configured)', () => {
   });
 
   test('a suspended account cannot rename its team, rotate its code or file a report', async () => {
-    const member = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const member = createClient(ownBackendUrl(), ANON_KEY, noSession);
     const { error: signInError } = await member.auth.signInWithPassword({ email: EMAIL, password: PASSWORD });
     expect(signInError).toBeNull();
     const { data: team, error: teamError } = await member.from('teams').insert({ name: 'E2E guard team' }).select('id, join_code').single();

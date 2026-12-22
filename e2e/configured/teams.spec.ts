@@ -47,6 +47,7 @@ import {
   shot,
   signIn,
   signInAs,
+  ownBackendUrl,
   SUPABASE_URL,
 } from './_helpers';
 import { settleDurableWrites } from '../_durable';
@@ -1434,7 +1435,7 @@ test.describe('a refused team save reads only what changed', () => {
     test.setTimeout(60_000);
     const client = async (email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> => {
       // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
-      const sb = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
+      const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) throw error;
       return { sb, userId: data.user.id };

@@ -43,7 +43,7 @@
 // cover `playwright.production.config.ts`, whose whole point is the deployed site: that suite is
 // anonymous, writes nothing, and runs with no Supabase variables set (`deploy-verify.yml`). It
 // shares a directory with the configured specs, but loading them asks this rule nothing:
-// `_helpers.ts` asks it when a spec takes the admin key or signs in (#2504).
+// `_helpers.ts` asks it when a spec takes the admin key, takes the URL for a client or signs in (#2504).
 //
 // THE MEASUREMENT BUILD (#2508). `e2e/configured/measure/measure.config.ts` with MEASURE_BUILD=prod
 // puts a switch in front of two servers, and the served-backend probe reads the development one,

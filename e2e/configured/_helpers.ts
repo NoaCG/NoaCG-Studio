@@ -57,15 +57,16 @@ export async function unpublishForCleanup(page: Page): Promise<void> {
 }
 
 // THE ADMIN KEY IS HANDED OUT, NOT EXPORTED (issues #2495, #2504). It ignores every row-level rule,
-// so `serviceRoleKey()` checks the backend each time a spec takes the key, and the sign-ins below
-// check before they type an account's password. `e2e/_configured-guard.ts` has already refused a
+// so `serviceRoleKey()` checks the backend each time a spec takes the key. `ownBackendUrl()` does the
+// same for a client built on the public key, and the sign-ins below check before they type an
+// account's password. `e2e/_configured-guard.ts` has already refused a
 // run whose backend is not one it owns; this repeats the check because a spec file can also be
 // reached without that globalSetup, through another config.
 //
 // The check runs on USE, never when this module loads: Playwright loads every spec file to resolve
 // a `grep`, and playwright.production.config.ts shares this folder without touching a backend. So
-// never call `serviceRoleKey()` at module scope or in a skip condition; `haveServiceKey` answers
-// "is there a key" there. The rules are in scripts/configured-target.mjs.
+// never call either accessor at module scope or in a skip condition: read `haveServiceKey` and
+// `SUPABASE_URL` there. The rules are in scripts/configured-target.mjs.
 const refuseForeignBackend = () => assertConfiguredTarget(process.env, 'a configured spec');
 
 /** Is an admin key set? For skip conditions only; it says nothing about which backend it is for. */
@@ -80,6 +81,12 @@ export function serviceRoleKey(): string {
 }
 
 export const SUPABASE_URL = process.env.VITE_SUPABASE_URL ?? '';
+
+/** The backend's URL for a client built without the admin key. Throws unless this run owns it. */
+export function ownBackendUrl(): string {
+  refuseForeignBackend();
+  return SUPABASE_URL;
+}
 
 /**
  * Close the creation wizard and WAIT until it is gone.

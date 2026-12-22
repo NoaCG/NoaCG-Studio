@@ -271,6 +271,14 @@ test('the admin key is read in one place, the accessor that checks the backend f
   assert.deepEqual(readers, ['e2e/configured/_helpers.ts'], 'take the key from serviceRoleKey() in e2e/configured/_helpers.ts');
 });
 
+test('a client built without the admin key takes its URL from the accessor that checks it', () => {
+  // The admin key's own accessor covers a client built with it; one built on the public key signs
+  // in and writes as an account, and nothing else would check its backend.
+  const unchecked = /createClient\(\s*(?:SUPABASE_URL|process\.env\b[^,]*),(?!\s*serviceRoleKey\(\))/;
+  const offenders = globSync('e2e/**/*.ts', { cwd: ROOT }).filter((name) => unchecked.test(file(name)));
+  assert.deepEqual(offenders, [], 'build these clients on ownBackendUrl() from e2e/configured/_helpers.ts');
+});
+
 test('what the page serves is judged by the same rule, in THIS environment', () => {
   // Leg 2 of the model, tested without a server: `servedTarget` is what the guard calls once it
   // has read the page, so the judgement is exercised here rather than only described there.
@@ -503,7 +511,7 @@ test("the deployed site's own suite lists under an environment that names produc
   assert.doesNotMatch(file('playwright.production.config.ts'), /delete process\.env|process\.env[^;\n]*[^=!<>]=[^=>]/, 'and it gets there without editing the environment');
 });
 
-test('a spec reached without the globalSetup is refused when it takes the admin key or signs in', (t) => {
+test('a spec reached without the globalSetup is refused when it takes the admin key, takes the URL or signs in', (t) => {
   // THE SECOND LINE OF DEFENCE, RUN. The fixture's config has no globalSetup, so the only thing
   // between its tests and the backend is the check inside the helper they call.
   const run = (env) => {
@@ -521,13 +529,14 @@ test('a spec reached without the globalSetup is refused when it takes the admin 
 
   const production = run(CLOUD_WORKER);
   assert.equal(production.status, 1, production.output);
-  assert.match(production.output, /3 failed/, production.output);
-  assert.equal(count(production.output, /Error: Refusing to start a configured spec\..*PRODUCTION project/g), 3, production.output);
-  assert.doesNotMatch(production.output, /^HANDED OUT A KEY$|Error: REACHED THE PAGE/m);
+  assert.match(production.output, /4 failed/, production.output);
+  assert.equal(count(production.output, /Error: Refusing to start a configured spec\..*PRODUCTION project/g), 4, production.output);
+  assert.doesNotMatch(production.output, /^HANDED OUT|Error: REACHED THE PAGE/m);
 
-  // A stack of the run's own: the key is handed out and both sign-ins get as far as the page.
+  // A stack of the run's own: the key and the URL are handed out and both sign-ins get as far as the page.
   const local = run(LOCAL_STACK);
   assert.match(local.output, /^HANDED OUT A KEY$/m, local.output);
+  assert.match(local.output, /^HANDED OUT A URL$/m, local.output);
   assert.equal(count(local.output, /Error: REACHED THE PAGE/g), 2, local.output);
   assert.doesNotMatch(local.output, /Refusing to start/);
 

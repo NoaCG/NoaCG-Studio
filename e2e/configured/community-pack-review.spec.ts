@@ -19,7 +19,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, signInOnHome, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { mintAccount, signInOnHome, haveServiceKey, serviceRoleKey, ownBackendUrl, SUPABASE_URL } from './_helpers';
 import { settleDurableWrites } from '../_durable';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
@@ -477,7 +477,7 @@ test.describe('community pack review (configured)', () => {
     test.skip(!ANON_KEY, 'set VITE_SUPABASE_ANON_KEY to sign in as the two accounts');
     const pack = { format: 'noacg-pack', version: 1, name: 'x', graphics: [{ name: 'A' }] };
     const signIn = async (email: string) => {
-      const client = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
+      const client = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
       const { error: signInError } = await client.auth.signInWithPassword({ email, password: PASSWORD });
       if (signInError) throw new Error(signInError.message);
       return client;
