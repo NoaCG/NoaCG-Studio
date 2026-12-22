@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { commitDurableWrites, readBringSlot, writeBringSlot } from '../../model/durableStore';
+import { commitDurableKey, readBringSlot, writeBringSlot } from '../../model/durableStore';
 import { loadShows, setCueAdjust, setGraphicAdjust, setRundownColor, setShowLook, setShowLookApplied, setShowLoudnessTarget, setShowOutputSetup, type Show } from '../../model/shows';
 import { readAdjust, type AdjustPatch } from '../../model/adjust';
 import { buildPack, installPack, parsePack } from '../../packs/graphicsPack';
 import { BRING_KEY, bringFor, bringSettings, readBringStash, type BringNote, type BringSettings } from './bringOnSignIn';
+import { raiseStorageAlert } from '../../store/storageAlert';
 import { clearBringSlotFor, pendingBring, setPublishOnOpen, spendBring } from './signInBringNote';
 
 /**
@@ -14,7 +15,8 @@ import { clearBringSlotFor, pendingBring, setPublishOnOpen, spendBring } from '.
 export async function prepareBring(show: Show, publish: boolean, flush: () => Promise<unknown>): Promise<string | null> {
   try {
     await flush();
-    const saveError = await commitDurableWrites();
+    // The package takes the production's own record and, for its designs, the library's.
+    const saveError = (await Promise.all([commitDurableKey('spx-gfx-shows'), commitDurableKey('spx-gfx-graphics')])).find(Boolean);
     if (saveError) return saveError;
     const current = loadShows().find((s) => s.id === show.id) ?? show;
     const token = crypto.randomUUID();
@@ -59,7 +61,15 @@ async function applySettings(made: Show, settings: BringSettings): Promise<boole
     const patch = adjustPatch(raw);
     ok = !!cue && !!patch && !setCueAdjust(showId, cue.id, patch).error && ok;
   });
-  return !(await commitDurableWrites()) && ok;
+  const refused = await commitDurableKey('spx-gfx-shows');
+  if (refused) {
+    raiseStorageAlert({
+      action: `Moving “${made.name}” into your account`,
+      error: refused,
+      outcome: 'The production is in your account, but some of its settings were not saved. Check them before you publish.',
+    });
+  }
+  return !refused && ok;
 }
 
 /**
@@ -101,8 +111,8 @@ export function useBroughtProduction(io: {
         setError(`This production could not be moved into your account (${e instanceof Error ? e.message : String(e)}). It is still on this device: sign out to find it there.`);
         return;
       }
-      // The production is in the account now, whatever follows: it opens. A refused setting is
-      // announced by the app's storage alert, and stops the publish it would have changed.
+      // The production is in the account now, whatever follows: it opens. A setting storage
+      // refused is said in the storage alert, and stops the publish it would have changed.
       const settled = await applySettings(made, settings);
       if (due.publish && settled) setPublishOnOpen(made.id);
       open(made.id);

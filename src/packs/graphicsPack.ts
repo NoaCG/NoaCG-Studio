@@ -18,7 +18,7 @@ import {
   DEFAULT_GRAPHICS_FORMAT,
   DEFAULT_GRAPHICS_RESOLUTION,
 } from '../model/projectFormat';
-import { commitDurableWrites } from '../model/durableStore';
+import { commitDurableKey } from '../model/durableStore';
 import { parseDefinition } from '../model/spxDefinition';
 import {
   addFolderFromSelection,
@@ -672,78 +672,88 @@ export async function installPack(
   const installed = loadShows().find((s) => s.id === show.id);
   if (!installed) throw new Error('The production could not be read back after saving.');
 
-  // The whole-show rundown, when the pack carries one: ONE ordered write (setShowCues).
-  // A pool graphic the rundown never names keeps a seeded default cue at the end - the
-  // rundown is the production's only list, so a row-less graphic would be unreachable.
-  if (pack.rundown?.length) {
-    const byName = new Map(installed.graphics.map((p) => [p.name, p]));
-    const ordered = pack.rundown.map((cue) => ({
-      sourceId: byName.get(cue.graphic)!.id,
-      label: cue.label,
-      values: cue.values,
-      ...(cue.note ? { note: cue.note } : {}),
-      ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
-    }));
-    const covered = new Set(pack.rundown.map((c) => c.graphic));
-    for (const p of installed.graphics) {
-      if (!covered.has(p.name)) ordered.push({ sourceId: p.id, label: p.name, values: {} });
-    }
-    const { error } = setShowCues(show.id, ordered);
-    if (error) throw new Error(error);
-  }
-
-  // The production's data (v3). Its production is new (refused above otherwise), so a step that
-  // fails takes the production back out: never one whose candidate cues landed as plain cues.
+  const showsKey = installed.teamId ? 'spx-gfx-team-outbox' : 'spx-gfx-shows';
   try {
+    // The whole-show rundown, when the pack carries one: ONE ordered write (setShowCues).
+    // A pool graphic the rundown never names keeps a seeded default cue at the end - the
+    // rundown is the production's only list, so a row-less graphic would be unreachable.
+    if (pack.rundown?.length) {
+      const byName = new Map(installed.graphics.map((p) => [p.name, p]));
+      const ordered = pack.rundown.map((cue) => ({
+        sourceId: byName.get(cue.graphic)!.id,
+        label: cue.label,
+        values: cue.values,
+        ...(cue.note ? { note: cue.note } : {}),
+        ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
+      }));
+      const covered = new Set(pack.rundown.map((c) => c.graphic));
+      for (const p of installed.graphics) {
+        if (!covered.has(p.name)) ordered.push({ sourceId: p.id, label: p.name, values: {} });
+      }
+      const { error } = setShowCues(show.id, ordered);
+      if (error) throw new Error(error);
+    }
+
     installData(pack, show.id);
     installHandover(pack, show.id);
+
+    for (const g of pack.graphics) {
+      const pooled = installed.graphics.find((p) => p.name === g.template.name);
+      if (!pooled) continue;
+      if (g.sounds) { const result = setGraphicSounds(show.id,pooled.id,g.sounds,JSON.stringify(pooled.soundConfig ?? null)); if(result.error) throw new Error(result.error); }
+      if (g.layer !== undefined) setShowGraphicLayer(show.id, pooled.id, g.layer);
+      if (g.accentColor) setGraphicColor(show.id, pooled.id, g.accentColor);
+      if (g.cues.length) {
+        // Every new pool graphic arrives with one auto-seeded cue (docs/CLOUD_PLAYOUT.md §2).
+        // The pack's FIRST cue takes that slot over rather than leaving a default beside it;
+        // the rest append in order.
+        const [first, ...rest] = g.cues;
+        const seeded = loadShows()
+          .find((s) => s.id === show.id)
+          ?.cues?.find((c) => c.sourceId === pooled.id);
+        if (seeded) {
+          updateShowCue(show.id, seeded.id, {
+            label: first.label,
+            values: first.values,
+            ...(first.note ? { note: first.note } : {}),
+            ...(accentColor(first.accentColor) ? { accentColor: accentColor(first.accentColor) } : {}),
+          });
+        } else {
+          addPackCue(show.id, pooled.id, first);
+        }
+        for (const cue of rest) addPackCue(show.id, pooled.id, cue);
+      }
+    }
+
+    // The production is IN the pack's brand when this account has that look (a file from another
+    // account carries the look's data, already applied above, but not a look this one can name).
+    const brandId = pack.brand?.id;
+    if (brandId && loadLooks().some((l) => l.id === brandId)) setShowBrand(show.id, brandId);
+
+    // One claim for the whole layer/cue pass — reporting success on the synchronous answer
+    // would navigate to a production whose rundown never landed.
+    const writeError = await commitDurableKey(showsKey);
+    if (writeError) throw new Error(writeError);
   } catch (error) {
-    deleteShow(show.id);
-    clearLiveData(show.id);
-    await commitDurableWrites();
+    // A new production that could not be finished is taken back out, so a failed import leaves
+    // no half-built rundown behind and a retry makes no second one. One that was there already
+    // stays: a pack carrying data never installs into one (refused above).
+    if (dest?.kind !== 'existing') {
+      deleteShow(show.id);
+      clearLiveData(show.id);
+      await commitDurableKey(showsKey);
+    }
     throw error;
   }
 
-  for (const g of pack.graphics) {
-    const pooled = installed.graphics.find((p) => p.name === g.template.name);
-    if (!pooled) continue;
-    if (g.sounds) { const result = setGraphicSounds(show.id,pooled.id,g.sounds,JSON.stringify(pooled.soundConfig ?? null)); if(result.error) throw new Error(result.error); }
-    if (g.layer !== undefined) setShowGraphicLayer(show.id, pooled.id, g.layer);
-    if (g.accentColor) setGraphicColor(show.id, pooled.id, g.accentColor);
-    if (g.cues.length) {
-      // Every new pool graphic arrives with one auto-seeded cue (docs/CLOUD_PLAYOUT.md §2).
-      // The pack's FIRST cue takes that slot over rather than leaving a default beside it;
-      // the rest append in order.
-      const [first, ...rest] = g.cues;
-      const seeded = loadShows()
-        .find((s) => s.id === show.id)
-        ?.cues?.find((c) => c.sourceId === pooled.id);
-      if (seeded) {
-        updateShowCue(show.id, seeded.id, {
-          label: first.label,
-          values: first.values,
-          ...(first.note ? { note: first.note } : {}),
-          ...(accentColor(first.accentColor) ? { accentColor: accentColor(first.accentColor) } : {}),
-        });
-      } else {
-        addShowCue(show.id, pooled.id, first);
-      }
-      for (const cue of rest) addShowCue(show.id, pooled.id, cue);
-    }
-  }
-
-  // The production is IN the pack's brand when this account has that look (a file from another
-  // account carries the look's data, already applied above, but not a look this one can name).
-  const brandId = pack.brand?.id;
-  if (brandId && loadLooks().some((l) => l.id === brandId)) setShowBrand(show.id, brandId);
-
-  // One claim for the whole layer/cue pass — reporting success on the synchronous answer
-  // would navigate to a production whose rundown never landed.
-  const writeError = await commitDurableWrites();
-  if (writeError) throw new Error(writeError);
-
   const final = loadShows().find((s) => s.id === show.id);
   return final ?? show;
+}
+
+/** One of the pack's prepared cues, last in the rundown. Throws when it is refused. */
+function addPackCue(showId: string, graphicId: string, cue: PackCue): void {
+  const { error } = addShowCue(showId, graphicId, cue);
+  if (error) throw new Error(error);
 }
 
 /** A v3 pack's production data onto its new production: the seed, which the live tree starts from

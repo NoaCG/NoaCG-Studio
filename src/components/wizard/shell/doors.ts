@@ -14,7 +14,6 @@
  */
 import type { Route } from '../../../app/router';
 import type { addReadyGraphicToShow } from '../../../control/productionAdmission';
-import type { commitDurableWrites } from '../../../model/durableStore';
 import type { captureLookFromTemplate } from '../../../model/packets';
 import type { createShowNamedChecked, loadShows, setShowLook, Show } from '../../../model/shows';
 import type { ProductionDest, saveTemplateSetToProduction } from '../../../model/templateSet';
@@ -55,7 +54,8 @@ export interface DoorIo {
   publishGate: typeof publishGate;
   loadShows: typeof loadShows;
   createShowNamedChecked: typeof createShowNamedChecked;
-  commitDurableWrites: typeof commitDurableWrites;
+  /** Whether storage kept the last production write made above (model/keptWrite.ts `keptWrites`). */
+  commitProductionWrite: () => Promise<string | null>;
   addGraphicToShow: typeof addReadyGraphicToShow;
   setShowLook: typeof setShowLook;
   captureLookFromTemplate: typeof captureLookFromTemplate;
@@ -140,10 +140,10 @@ export function makeDoors(io: DoorIo) {
       const made = io.createShowNamedChecked(dest.name);
       show = made.show;
       // The durable store confirms a write after the call returns, so every "did that land?"
-      // question here is one await (model/durableStore.ts's claim protocol) - claiming the
+      // question here is one await (model/keptWrite.ts) - claiming the
       // failure is also what keeps THIS message, which names the production, rather than the
       // generic announcement the app makes for an unclaimed one.
-      created = made.error ?? (await io.commitDurableWrites());
+      created = made.error ?? (await io.commitProductionWrite());
     }
     // A picked production deleted mid-wizard (another tab/device): fall back to a NEW one rather
     // than dropping the work on the floor. UNNAMED, so the model's own floor answers - naming it
@@ -153,7 +153,7 @@ export function makeDoors(io: DoorIo) {
     if (!show) {
       const made = io.createShowNamedChecked('');
       show = made.show;
-      created = made.error ?? (await io.commitDurableWrites());
+      created = made.error ?? (await io.commitProductionWrite());
     }
     const target = show;
     if (created) {
@@ -167,7 +167,7 @@ export function makeDoors(io: DoorIo) {
       return;
     }
     const pooled = io.addGraphicToShow(target.id, s.template, { graphicId: s.graphicId ?? undefined });
-    const pooledError = pooled.error ?? (await io.commitDurableWrites());
+    const pooledError = pooled.error ?? (await io.commitProductionWrite());
     if (pooledError) {
       io.raiseStorageAlert({
         action: `Adding “${name}” to “${target.name}”`,
