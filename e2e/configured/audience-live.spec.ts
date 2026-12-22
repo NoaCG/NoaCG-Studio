@@ -842,6 +842,10 @@ test.describe(() => {
     // The donut's legend carries both options, under the question the room voted on.
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
+    // Taken, the board shows the options without their figures, so the host still reads "Not on
+    // air"; the Result step puts the figures on air and takes the mark away.
+    await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();
+    await page.getByTestId('verb-next').click();
     await expect(hostVote.getByTestId('host-not-on-air')).toHaveCount(0, { timeout: 5_000 });
     await testInfo.attach('program-result-donut', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
     // Out takes the message off the host page too (AC-2); the vote board was never listed for it.

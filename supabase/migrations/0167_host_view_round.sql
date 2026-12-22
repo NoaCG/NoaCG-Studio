@@ -2,17 +2,26 @@
 --
 -- host_view_by_slug (0150, 0151) gains one key, `round`: the production's open question, else the
 -- one asked last, so a host sees a vote's counts before the operator takes the result to air.
---   null when nothing was asked, or while audience participation is switched off for the owner (the
---   rule every audience read keeps); else { question, options, counts, total, open, onAir, at }
+--   null when there is nothing to show: nothing was asked, the last question is closed and holds no
+--   votes (cleared results included) or closed over 12 hours ago (last week's show), or audience
+--   participation is switched off for the owner (the rule every audience read keeps); else
+--   { question, options, counts, total, open, onAir, at }
 --     options   the choices, empty for an Open or a Word question
 --     counts    votes per option, phones and chat together, counted on read as audience_tally does
 --     open      still taking votes
---     onAir     a graphic on air shows this vote: what it holds now has the question as one value
---               and every option in some value, which is what a result cue carries on every vote
---               board and quiz board (control/resultStaging.ts tallyValues, quizBoardValues). A
---               Join card carries the question alone, so it does not count. A question reworded by
---               hand on the cue reads as not on air, and so does a result left on air for
---               more than 20000 later log rows.
+--     onAir     viewers can read these counts: a graphic on air carries this vote AND shows its
+--               figures. A vote board taken while voting runs shows the options alone until Show
+--               result (templates/types/livePoll.ts), and a host told "on air" then would read out
+--               counts nobody has seen.
+--                 carries: the question as one value and each option as a "Label | count" line
+--                 (control/resultStaging.ts tallyValues) or, on a quiz answer board, as a value of
+--                 its own (quizBoardValues); or counts sent for this round since its Take
+--                 (`msg.vote`, control/voteMark.ts), so a question shortened on the cue is known
+--                 once its counts move
+--                 shows: a vote board past its first step, sent `result` or `call`, or with its
+--                 Live figures on; a quiz answer board sent `audience`
+--               Where neither can be told, it reads as not on air: the host then holds back
+--               counts viewers have, never the other way round.
 --     at        when it last changed state (closed, else opened), in the clock of the items' `at`
 -- The correct option is not here because it is not on the server: a quiz goes live without it
 -- (docs/work-specs/audience-question-types/spec.md D3). A taken quiz board still carries its
@@ -40,6 +49,8 @@ declare
   v_play   bigint;
   v_take   bigint;
   v_data   jsonb;
+  v_marked boolean;
+  v_events text[];
 begin
   select s.owner_id into v_owner from public.control_shows s where s.id = p_show;
   if public.feature_denied_for(v_owner, 'audience') then
@@ -56,6 +67,9 @@ begin
     from generate_series(0, jsonb_array_length(v_round.options) - 1) i(i)
     left join (select v.option_index, count(*) as n from public.audience_votes v
                 where v.round_id = v_round.id group by v.option_index) c on c.option_index = i.i;
+  if v_round.closed_at is not null and (v_total = 0 or v_round.closed_at < now() - interval '12 hours') then
+    return null;
+  end if;
   select h.graphics, h.seq - 20000 into v_heads, v_floor from public.control_heads h where h.show_id = p_show;
   if jsonb_array_length(v_round.options) > 0 and jsonb_typeof(v_heads) = 'object' then
     for v_name in select h.key from jsonb_each(v_heads) h where h.value->>'on' = 'true' loop
@@ -72,16 +86,29 @@ begin
       select e.seq into v_take from public.control_events e
        where e.show_id = p_show and e.seq > v_floor and e.seq < v_play and e.graphic = v_name and e.msg->>'t' = 'update'
        order by e.seq desc limit 1;
-      select coalesce(jsonb_object_agg(d.key, d.value order by r.seq), '{}'::jsonb) into v_data
+      select coalesce(jsonb_object_agg(d.key, d.value order by r.seq), '{}'::jsonb),
+             coalesce(bool_or(r.seq > v_play and split_part(r.msg->'vote'->>'round', '@', 1) = v_round.id::text), false)
+        into v_data, v_marked
         from (select e.seq, e.msg from public.control_events e where e.show_id = p_show and e.seq = v_take
               union all
               (select e.seq, e.msg from public.control_events e
                 where e.show_id = p_show and e.seq > v_play and e.graphic = v_name and e.msg->>'t' = 'update'
                 order by e.seq desc limit 200)) r
         cross join lateral jsonb_each(case when jsonb_typeof(r.msg->'data') = 'object' then r.msg->'data' else '{}'::jsonb end) d;
-      v_on_air := exists (select 1 from jsonb_each_text(v_data) d where btrim(d.value) = v_round.question)
-        and not exists (select 1 from jsonb_array_elements_text(v_round.options) o(label)
-                         where not exists (select 1 from jsonb_each_text(v_data) d where strpos(d.value, o.label) > 0));
+      select coalesce(array_agg(distinct e.msg->>'event'), '{}') into v_events from public.control_events e
+       where e.show_id = p_show and e.seq > v_play and e.graphic = v_name and e.msg->>'t' = 'event';
+      with v as (select btrim(d.value) as value from jsonb_each_text(v_data) d),
+           o as (select x.label from jsonb_array_elements_text(v_round.options) x(label)),
+           l as (select regexp_replace(btrim(x.line), '\s*\|\s*\d+$', '') as label
+                   from v cross join lateral regexp_split_to_table(v.value, '\n') x(line)
+                  where x.line ~ '\|\s*\d+\s*$'),
+           asked as (select exists (select 1 from v where v.value = v_round.question) as yes)
+      select (v_marked or (asked.yes and not exists (select 1 from o where o.label not in (select l.label from l))))
+               and (coalesce((v_heads->v_name->>'step')::numeric, 0) > 0 or v_events && array['result', 'call']
+                    or exists (select 1 from v where v.value = 'live'))
+             or (asked.yes and 'audience' = any(v_events)
+                 and not exists (select 1 from o where o.label not in (select v.value from v)))
+        into v_on_air from asked;
       exit when v_on_air;
     end loop;
   end if;
@@ -242,35 +269,51 @@ begin
     end if;
 
     insert into public.audience_rounds (id, show_id, kind, question, options, question_id)
-      values (v_vote, v_show, 'poll', 'Who wins?', '["Home","Away"]', 'q-0167');
+      values (v_vote, v_show, 'poll', 'Home or Away?', '["Home","Away"]', 'q-0167');
     insert into public.audience_votes (round_id, device_token, option_index) values
       (v_vote, 'device-0167-a', 1), (v_vote, 'device-0167-b', 1), (v_vote, 'device-0167-c', 0);
-    -- On air: a chosen strap, and a Join card that carries the question without its options.
+    -- On air: a chosen strap, and a Join card, whose question names both options.
     insert into public.control_events (show_id, graphic, msg) values
       (v_show, 'Strap', '{"t":"update","data":{"f0":"Mia Virtanen"}}'),
       (v_show, 'Strap', '{"t":"play"}'),
-      (v_show, 'Join', '{"t":"update","data":{"f0":"Who wins?"}}'),
+      (v_show, 'Join', '{"t":"update","data":{"f0":"Home or Away?"}}'),
       (v_show, 'Join', '{"t":"play"}');
     v_ans := public.host_view_by_slug(v_pv);
     if (v_ans->'round') - 'at' is distinct from
-         '{"question":"Who wins?","options":["Home","Away"],"counts":[1,2],"total":3,"open":true,"onAir":false}'::jsonb
+         '{"question":"Home or Away?","options":["Home","Away"],"counts":[1,2],"total":3,"open":true,"onAir":false}'::jsonb
        or jsonb_typeof(v_ans->'round'->'at') <> 'number'
        or v_ans->'items'->0->>'kind' is distinct from 'chosen'
        or v_ans->'items'->0->'fields' is distinct from '[{"label":"Name","value":"Mia Virtanen"}]'::jsonb then
       raise exception '0167 self-check failed: the host read answered %', v_ans;
     end if;
 
-    -- The result taken: on air. Its counts moving on keep it so; Out ends it.
+    -- The board taken: its options are on air, its figures are not, until Show result. Its counts
+    -- moving on keep it so; Out ends it.
     insert into public.control_events (show_id, graphic, msg) values
-      (v_show, 'Vote', '{"t":"update","data":{"f0":"Who wins?","f1":"Home | 1\nAway | 2"}}'),
-      (v_show, 'Vote', '{"t":"play"}'),
+      (v_show, 'Vote', '{"t":"update","data":{"f0":"Home or Away?","f1":"Home | 1\nAway | 2"}}'),
+      (v_show, 'Vote', '{"t":"play"}');
+    if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from false then
+      raise exception '0167 self-check failed: a board still hiding its figures read as on air';
+    end if;
+    insert into public.control_events (show_id, graphic, msg) values
+      (v_show, 'Vote', '{"t":"event","event":"result"}'),
       (v_show, 'Vote', '{"t":"update","data":{"f1":"Home | 5\nAway | 9"}}');
     if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from true then
-      raise exception '0167 self-check failed: a taken result still read as not on air';
+      raise exception '0167 self-check failed: a shown result still read as not on air';
     end if;
     insert into public.control_events (show_id, graphic, msg) values (v_show, 'Vote', '{"t":"stop"}');
     if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from false then
       raise exception '0167 self-check failed: a result taken out still read as on air';
+    end if;
+    -- A shortened question, known by the counts sent for the round; Continue shows the figures.
+    insert into public.control_events (show_id, graphic, msg) values
+      (v_show, 'Vote', '{"t":"update","data":{"f0":"Who?","f1":"Home | 1\nAway | 2"}}'),
+      (v_show, 'Vote', '{"t":"play"}'),
+      (v_show, 'Vote', jsonb_build_object('t', 'update', 'data', '{"f1":"Home | 5\nAway | 9"}'::jsonb,
+        'vote', jsonb_build_object('round', v_vote || '@1', 'total', 14))),
+      (v_show, 'Vote', '{"t":"next"}');
+    if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from true then
+      raise exception '0167 self-check failed: a shown result with a shortened question read as not on air';
     end if;
 
     -- The public join read carries no count and no host data.

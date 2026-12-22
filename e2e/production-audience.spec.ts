@@ -1915,14 +1915,17 @@ test('the host page draws the note first, then each item newest first, a quiz wi
   // mark goes once the result is on air. A chosen graphic is headed by its own name.
   const strap = { g: 'Guest strap', kind: 'chosen', answer: null, at: 300, fields: [{ label: 'Name', value: 'Mia Virtanen' }] };
   const older = { g: 'Q&A', kind: 'message', answer: null, at: 100, fields: [{ label: 'Message', value: 'Who scores first?' }] };
-  const round = { question: 'Who wins?', options: ['Home', 'Away'], counts: [1, 12], total: 13, open: true, onAir: false, at: 200 };
+  const round = { question: 'Who wins?', options: ['Home', 'Away with a label long enough to fill the whole line'], counts: [1, 1234], total: 1235, open: true, onAir: false, at: 200 };
   await draw({ name: 'Friday Night Live', setup: true, note: '', items: [strap, older], round });
   await expect(blocks).toHaveCount(3);
   await expect(blocks.nth(0)).toContainText('Guest strap');
   await expect(blocks.nth(0)).toContainText('Mia Virtanen');
   await expect(blocks.nth(1)).toHaveAttribute('data-testid', 'host-round');
-  await expect(blocks.nth(1).locator('li')).toHaveText(['Home1', 'Away12']);
-  await expect(blocks.nth(1)).toContainText('13 votes');
+  await expect(blocks.nth(1).locator('li')).toHaveText(['Home1', 'Away with a label long enough to fill the whole line1234']);
+  // A long label wraps; its count stays on one line.
+  const countHeights = await blocks.nth(1).locator('b').evaluateAll((all) => all.map((n) => n.getClientRects().length && Math.round(n.getBoundingClientRect().height)));
+  expect(countHeights[1]).toBe(countHeights[0]);
+  await expect(blocks.nth(1)).toContainText('1235 votes');
   await expect(page.getByTestId('host-not-on-air')).toHaveText('Not on air');
   await draw({ name: 'Friday Night Live', setup: true, note: '', items: [], round: { ...round, open: false, onAir: true } });
   await expect(page.getByTestId('host-round')).toContainText('Question, closed');

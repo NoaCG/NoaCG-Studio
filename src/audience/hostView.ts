@@ -28,7 +28,7 @@ export interface HostRound {
   options: { label: string; count: number }[];
   total: number;
   open: boolean;
-  /** A graphic on air shows this vote. */
+  /** Viewers can read these counts: a graphic on air shows them. */
   onAir: boolean;
   /** When it opened or closed, in server milliseconds. */
   at: number;
@@ -97,7 +97,7 @@ function el(tag: string, className: string, words: string): HTMLElement {
   return node;
 }
 
-/** The audience question: each option with its count, and whether the room's result is on air yet. */
+/** The audience question: each option with its count, and whether viewers can read them yet. */
 function roundCard(round: HostRound): HTMLElement {
   const card = el('div', 'nj-card', '');
   card.dataset.testid = 'host-round';
@@ -136,12 +136,11 @@ export function renderHost(root: HTMLElement, view: HostView): void {
     note.appendChild(el('p', 'nj-prompt', view.note));
     root.appendChild(note);
   }
-  let round = view.round;
-  for (const item of view.items) {
-    if (round && item.at <= round.at) {
-      root.appendChild(roundCard(round));
-      round = null;
-    }
+  // Below every graphic taken since the question opened or closed.
+  const round = view.round;
+  const under = view.items.map((item) => !!round && item.at > round.at).lastIndexOf(true);
+  if (round && under < 0) root.appendChild(roundCard(round));
+  for (const [i, item] of view.items.entries()) {
     const card = el('div', 'nj-card', '');
     card.dataset.testid = 'host-item';
     card.dataset.kind = item.kind;
@@ -160,8 +159,8 @@ export function renderHost(root: HTMLElement, view: HostView): void {
       card.appendChild(line);
     }
     root.appendChild(card);
+    if (round && i === under) root.appendChild(roundCard(round));
   }
-  if (round) root.appendChild(roundCard(round));
   if (!view.note && view.items.length === 0 && !view.round?.onAir) {
     root.appendChild(el('p', 'nj-note', view.setup ? 'Nothing on air for you yet.' : 'The operator has not set up this page yet.'));
   }
