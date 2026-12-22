@@ -57,8 +57,8 @@
 // every open page. So a tab notes each version it is about to push (`noteSent`) before it goes, and
 // a pass reads the notes after it lists the cloud: a listed version found there came from this
 // library, so the pass reads its own side of that record again, and an edit newer than that version
-// is simply the next edit. Anything the dates cannot tell, two clocks that disagree included, is
-// left to the rules above, which lose nothing.
+// is simply the next edit. A push that joined a save made elsewhere is not noted. Anything the dates
+// cannot tell, two clocks that disagree included, is left to the rules above, which lose nothing.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -365,11 +365,10 @@ export async function runSync(
       .filter((r) => r.updatedAt !== meta.cloud[recordKey(r)] && sent.get(recordKey(r))?.includes(r.updatedAt))
       .map((r) => [recordKey(r), r.updatedAt]),
   );
-  const moved = localRecs.filter((l) => (pushedMeanwhile.get(recordKey(l)) ?? l.updatedAt) !== l.updatedAt);
-  if (moved.length > 0) {
-    const again = (await Promise.all([...new Set(moved.map((l) => l.kind))].map((k) => local.list(k)))).flat();
-    const now = new Map(again.map((l) => [recordKey(l), l]));
-    for (const [i, l] of localRecs.entries()) if (moved.includes(l)) localRecs[i] = now.get(recordKey(l)) ?? l;
+  const behind = (l: StoredRecord): boolean => (pushedMeanwhile.get(recordKey(l)) ?? l.updatedAt) !== l.updatedAt;
+  for (const kind of new Set(localRecs.filter(behind).map((l) => l.kind))) {
+    const again = new Map((await local.list(kind)).map((l) => [l.id, l]));
+    for (const [i, l] of localRecs.entries()) if (l.kind === kind && behind(l)) localRecs[i] = again.get(l.id) ?? l;
   }
 
   const plan = reconcile(localRecs, remoteRecs, meta.lastSyncedAt, {
@@ -401,9 +400,12 @@ export async function runSync(
   // behind, the next edit of a pushed record reads as a concurrent edit and loses to its own past.
   let silent: unknown = null;
   const askCloud = <T>(ask: () => Promise<T>): Promise<T> => (silent === null ? ask() : Promise.reject(silent));
+  // A record joined with the cloud's version is not noted (header): it holds a save made elsewhere,
+  // which a page that has not seen it would lack.
+  const joined = new Set<StoredRecord>();
   const send = (r: StoredRecord, over?: string): Promise<void> =>
     askCloud(() => {
-      noteSent(recordKey(r), r.updatedAt);
+      if (!joined.has(r)) noteSent(recordKey(r), r.updatedAt);
       return remote.put(r, over);
     });
   const fail = (op: SyncFailure['op'], r: StoredRecord, e: unknown): void => {
@@ -516,6 +518,7 @@ export async function runSync(
         leftInCloud.set(key, winner!.updatedAt);
         // The cloud's version is under the merged one on both sides: the base until the push lands.
         landed(winner!);
+        joined.add(merge.record);
         plan.toRemote.push(merge.record);
         merged.push(said);
       } catch (e) {
@@ -625,6 +628,7 @@ export async function runSync(
           }
           await local.put(settled);
           l = settled;
+          joined.add(l);
         }
       }
       // A record the cloud's listing did not show is pushed over nothing, so the cloud cannot refuse it
