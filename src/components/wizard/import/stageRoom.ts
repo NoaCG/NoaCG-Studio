@@ -245,7 +245,7 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
     const b = turnedLocal(o, toText);
     if (!b || b.width * b.height >= panel.width * panel.height) continue;
     if (!insidePanel(b, panel, loose ? o : null)) continue;
-    const run = runIn(o, toText, pending);
+    const run = runIn(o, toText, pending, bound);
     if (run) { b.left = Math.min(b.left, run.left); b.right = Math.max(b.right, run.right); }
     if (b.right < (span ? span.left : own.x) + 1 || b.left > (span ? span.right : own.x + own.width) - 1) continue;
     if (b.top < bottom - 1) continue;
@@ -255,8 +255,8 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
 }
 
 /** `svgRunIn`: the run a bound line's block may fill, in another line's own frame, or null. */
-function runIn(o: Element, toText: DOMMatrix, pending: Pending[]): Span | null {
-  const q = pending.find((p) => p.run && (p.el === o || p.el.contains(o)));
+function runIn(o: Element, toText: DOMMatrix, pending: Pending[], bound: Element[]): Span | null {
+  const q = pending.find((p) => p.run && bound.includes(p.el) && (p.el === o || p.el.contains(o)));
   const from = q?.el.getScreenCTM?.();
   if (!q?.run || !from) return null;
   const r = mapRect(toText.inverse().multiply(from), q.run.left, q.own.y, q.run.right - q.run.left, q.own.height);

@@ -321,6 +321,7 @@ export default tseslint.config(
         svgTurned: 'readonly',
         svgTurnedLocal: 'readonly',
         svgMapRect: 'readonly',
+        svgInsidePanel: 'readonly',
         svgFitRoom: 'readonly',
         svgFitValue: 'readonly',
         svgHardLines: 'readonly',
