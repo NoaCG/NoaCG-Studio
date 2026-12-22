@@ -10,7 +10,7 @@ import {
   STANDINGS_FIELDS,
   STANDINGS_RUNTIME_JS,
   STANDINGS_STEPS,
-  boardStructureCss,
+  standingsStructureCss,
   defineResultsVariant,
   standingsMarkup,
 } from './shared';
@@ -50,7 +50,7 @@ export const st03: TemplateVariant = defineResultsVariant(
     stageWidth: 1000,
     runtimeExtraJs: STANDINGS_RUNTIME_JS,
     revealSteps: STANDINGS_STEPS,
-    css: `${boardStructureCss()}
+    css: `${standingsStructureCss()}
 
 /* The board — a frosted panel holding frosted rows. */
 .${P}-box {
@@ -156,10 +156,10 @@ export const st03: TemplateVariant = defineResultsVariant(
 }
 
 /* FINAL — the leader is ringed in the accent and its position chip fills. */
-.${P}-final .${P}-row:first-child {
+.${P}-final .${P}-row[data-row="1"] {
   box-shadow: inset 0 0 0 calc(3px * var(--scale)) var(--accent);
 }
-.${P}-final .${P}-row:first-child .${P}-row-index {
+.${P}-final .${P}-row[data-row="1"] .${P}-row-index {
   background: var(--accent);
   color: var(--accent-ink);        /* the family's ink on an accent-filled chip */
 }

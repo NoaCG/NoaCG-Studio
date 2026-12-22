@@ -1,4 +1,4 @@
-// covers: src/landing/**, index.html, src/site-chrome.css, scripts/site-nav.mjs
+// covers: src/landing/**, index.html, obs-scoreboard.html, src/site-chrome.css, scripts/site-nav.mjs
 // focus
 //
 // The public docs home (docs.html + src/docs/, docs/AGENT_CLI.md's landing half).
@@ -205,10 +205,46 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
+test('the OBS scoreboard guide opens Club Scorebug on Fields and ends with optional dock help', async ({ page }) => {
+  await page.goto('/templates#scoreboard');
+  await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Add a free, editable scoreboard to OBS');
+  await expect(page.locator('.doc-body > :last-child')).toHaveId('dock');
+  await expect(page.locator('main')).not.toContainText('We haven’t verified these steps on the public service');
+  await expect(page.locator('#publish code')).toHaveText('/output?production=');
+  await expect(page.locator('#browser')).toContainText('Add a new Browser');
+  await expect(page.locator('#dock code')).toHaveText('/app#/dock');
+  await expect(page.locator('#score')).toContainText('Ready for playout');
+  await expect(page.locator('main')).not.toContainText(/export|rehears|offline/i);
+  await expect(page.locator('.score-intro .account')).toContainText('Use a free account to play out in OBS');
+  await expect(page.locator('.score-intro a:has(img)')).toHaveAttribute('href', '/app#/new/sb08');
+  await page.locator('#blank summary').click();
+  await expect(page.locator('#blank')).toContainText('Nothing on air');
+  const template = page.getByRole('link', { name: 'Open Club Scorebug in NoaCG Studio' });
+  await expect(template).toHaveAttribute('href', '/app#/new/sb08');
+  const opened = page.waitForEvent('popup');
+  await template.click();
+  const editor = await opened;
+  await expect(editor.getByTestId('creation-wizard')).toBeVisible();
+  await expect(editor.locator('.wz-dot.active')).toHaveText(/Fields/);
+  await expect(editor.locator('.wz-title-doc')).toContainText('Club Scorebug');
+});
+
+test('both OBS and Scoreboard docs lead to the guide and keep file setup in Docs', async ({ page }) => {
+  await page.goto('/docs#scoreboards');
+  await expect(page.locator('#scoreboards a[href="/obs-scoreboard"]')).toBeVisible();
+  await page.goto('/docs#obs');
+  await expect(page.locator('#obs + p a[href="/obs-scoreboard"]')).toBeVisible();
+  await expect(page.locator('a[href="/obs-scoreboard#offline"]')).toHaveCount(0);
+  const local = page.locator('p').filter({ hasText: 'The Windows and Mac launchers are unverified for Club Scorebug' });
+  await expect(local).toBeVisible();
+  await expect(local).toContainText('A file opened directly from disk won’t receive those changes');
+});
+
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
 // to break it: a browser policy name in the Downloads page's body pushed the page 16px past a
 // 320px screen. The eight pages share the site's chrome, so one sweep holds them all.
-const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
+const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/obs-scoreboard', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
 for (const width of [320, 375, 860, 1280]) {
   test(`every public page fits ${width}px without scrolling sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

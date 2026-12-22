@@ -14,7 +14,8 @@
 // covers: src/output/stage.ts, src/output/main.ts, src/output/foreignOgraf.ts, src/control/ografOutcome.ts
 // covers: src/control/hostedControl.ts, src/backend/productionOgraf.ts, api/_lib/outputOgraf.ts, api/output/assets.ts
 // covers: supabase/migrations/0105_output_ograf_files.sql, src/components/home/PlayoutMonitors.tsx
-// covers: src/control/ografRecovery.ts, src/components/home/CueAdjust.tsx
+// covers: src/control/ografRecovery.ts, src/components/home/CueAdjust.tsx, src/components/home/OgrafSteps.tsx
+// covers: supabase/migrations/0166_step_command.sql
 //
 // RESTART AND TRUTHFUL RECOVERY (E3.2b, AC-3) and the foreign frame adjust (playout adjustments
 // AC-10's foreign case), the second test: an output that reloads after a newer NoaCG graphic's report
@@ -32,15 +33,15 @@ import { publishProduction } from '../_publish';
 import { bootstrapGraphic } from '../_create';
 import { parkFocusOffControls } from '../_keys';
 import { settleDurableWrites } from '../_durable';
-import { clearPublishedShows, haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, haveServiceKey, serviceRoleKey, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
 
-test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
+test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
 
-const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const admin = () => createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 const PACKAGE = fileURLToPath(new URL('../fixtures/foreign-ograf/rundown/', import.meta.url));
 
 async function packageZip(): Promise<string> {
@@ -181,6 +182,33 @@ test('a mixed rundown takes a foreign package on a real output: per-child outcom
   await page.getByTestId('verb-next').click();
   await expect(board).toHaveAttribute('data-step', '1', { timeout: 20_000 });
   await expect(confirmed.locator('li[data-graphic="Board"]')).toHaveText('Board: on air on the output, step 2', { timeout: 20_000 });
+
+  // STEP CONTROLS (#1775): Go to step and « Back, each confirmed by the output, with and without the
+  // animation; Back is offered only where the output says there is a step before.
+  await page.getByTestId('ograf-step-3').click();
+  await expect(board).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await expect(board).toHaveAttribute('data-skip', 'false');
+  await expect(page.getByTestId('ograf-step-3')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+  await page.getByTestId('ograf-step-skip').check();
+  await page.getByTestId('verb-back').click();
+  await expect(board).toHaveAttribute('data-step', '1', { timeout: 20_000 });
+  await expect(board).toHaveAttribute('data-skip', 'true');
+  await expect(confirmed.locator('li[data-graphic="Board"]')).toHaveText('Board: on air on the output, step 2', { timeout: 20_000 });
+  await page.getByTestId('verb-next').click();
+  await expect(board).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await expect(board).toHaveAttribute('data-skip', 'true');
+  await page.getByTestId('ograf-step-skip').uncheck();
+  await page.getByTestId('ograf-step-1').click();
+  await expect(board).toHaveAttribute('data-step', '0', { timeout: 20_000 });
+  await expect(page.getByTestId('ograf-step-1')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+  await expect(page.getByTestId('verb-back')).toBeDisabled();
+  expect((await commands(showId)).filter((r) => r.msg.t === 'step').map((r) => (r.msg as unknown as { step: unknown }).step)).toEqual([
+    { goto: 2 },
+    { goto: 1, skipAnimation: true },
+    { delta: 1, skipAnimation: true },
+    { goto: 0 },
+  ]);
+
   await page.getByTestId('cue-args-mark-v').fill('from the rundown');
   await page.getByTestId('cue-args-mark-v').blur();
   await page.getByTestId('cue-action-mark').click();

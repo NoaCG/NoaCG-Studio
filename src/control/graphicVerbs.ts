@@ -65,6 +65,7 @@ import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
+import type { OgrafStepOp } from './ografSteps.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
@@ -232,6 +233,8 @@ export interface GraphicPage {
    *  the outputs' capability for typed actions asked (model/ografTyped.ts `typedActionFor`; E2.1),
    *  or from `args` when a panel key carries its own (E6.2). Absent: this page sends no typed action. */
   typedActionFor?: (cue: ShowCue, graphic: string, action: string, args?: Record<string, unknown>) => TypedActionSend;
+  /** Why a step may not go now: an output this page sees that does not take one (#1775). */
+  stepOutputs?: () => string | null;
   /** The graphic airs typed data now, by what was last applied to it (control/airState.ts
    *  `typedAired`), whatever its cue's switch says since. */
   typedAiring?: (graphic: string) => boolean;
@@ -342,6 +345,9 @@ export interface GraphicVerbs {
    *  page's own buttons ignore it, since the note line already says it. */
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
   next: (sel: VerbSelection) => Promise<void>;
+  /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
+   *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
+  step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }) => Promise<void>;
@@ -357,6 +363,9 @@ export interface GraphicVerbs {
    *  markers, which it writes from its answers (`applied`: the page already applied it, so a
    *  second arrival moves nothing). */
   heard: <T extends { graphic: string; msg: { t: string } }>(items: readonly T[], applied?: (msg: unknown) => boolean) => T[];
+  /** Read right after a send of `graphic`'s look: whether no later send has set it or taken the
+   *  graphic off (`placeTaken`'s `latest`), for a Take sent outside these verbs (./cueArmEngine.ts). */
+  lookStands: (graphic: string) => () => boolean;
   /** The graphics whose marker a press of this page moved and whose answer is not back yet: the
    *  marker says nothing yet about what airs there. */
   markersOut: () => string[];
@@ -486,6 +495,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, how many sends that set its look or take it off have left this page
    *  (`placeTaken`'s `latest`): a hinted Take's measurement stands only while none followed it. */
   const looksSent = new Map<string, number>();
+  const lookStands = (graphic: string) => {
+    const mark = looksSent.get(graphic);
+    return () => looksSent.get(graphic) === mark;
+  };
   /** Per graphic, how many sends that take it off have left this page: a Take held for a reloaded
    *  page's resolve is not sent over an Out pressed after it (`takeSent`). */
   const outsSent = new Map<string, number>();
@@ -902,7 +915,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         else takesOut.delete(graphic);
       });
     }
-    const mark = looksSent.get(graphic);
+    const latest = lookStands(graphic);
     const sent = await sending;
     if (!sent.ok) {
       for (const { c } of captured) c.undo(sent);
@@ -910,7 +923,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     // A capture lands only with its press on the output; a later press that overtook it stands.
     for (const { g, c } of captured) if (reachedOutput(sent, g)) c.landed(); else c.undo();
-    if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, () => looksSent.get(graphic) === mark);
+    if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, latest);
     p.clearMisses([cue.id]);
     const named = namedOnce(label, cue.label);
     const off = s.published ? s.offOutputs?.(graphic) : null;
@@ -1149,6 +1162,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     await afterPress(graphic, async () => {
       if (still()) await runWith(s, [[...figuresFor(p, sel, graphic), { graphic, msg: { t: 'next' } }]], 'Next');
     });
+  };
+
+  const step = async (sel: VerbSelection, op: OgrafStepOp) => {
+    const s = sender();
+    const graphic = sel.selectedGraphic;
+    if (!graphic || !sel.selectedLayerLive) return;
+    const outputs = page().stepOutputs?.() ?? null;
+    if (outputs) return s.note(outputs);
+    const sent = await sendWith(s, [[{ graphic, msg: { t: 'step', step: op } }]], 'Step');
+    if (sent.ok) return;
+    // Migration 0166 waits for a quiet moment on the live database, so a page can be ahead of it.
+    s.note(sent.note.includes('not a control command') ? 'Step controls are not available yet: the server has not been updated.' : sent.note);
   };
 
   /** One graphic off; the sender moves its marker from the answer. */
@@ -1529,5 +1554,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out };
 }

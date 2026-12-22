@@ -34,7 +34,7 @@ of this era.
 - **Repo shape: private gateway split, refined.** This repo stays the complete, self-hostable app
   under **AGPL-3.0**. It **carries the full `supabase/` folder** - `config.toml`, `migrations/`
   (schema + RLS + auth hook for the open features), `seed.sql`, and `.env.example` - so any
-  self-hoster can `supabase db push` and stand up a working instance. **Only** billing, the metered
+  self-hoster can run `npm run db:new` and stand up a working instance. **Only** billing, the metered
   AI gateway, and social-ingestion Edge Functions (plus all secrets: `service_role`, Stripe, social
   API keys) live in a **separate private repo**, wired in at deploy time on the hosted instance.
   Rationale: schema and RLS are not secrets; withholding them would break the self-hostability pillar

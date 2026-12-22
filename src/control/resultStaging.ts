@@ -338,11 +338,30 @@ export function resultCueSaysOpen(show: Pick<Show, 'graphics' | 'cues' | 'result
   return found ? cueSays(found, 'open') : false;
 }
 
-/** Whether a result cue says its vote closed, as the closing sweep writes it with the final counts.
- *  True for a cue that is gone or no longer on a result graphic: there is nothing to wait for. */
-export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string): boolean {
+/** The Options lines of a vote board's cue that says its vote closed, else null. Read while a vote
+ *  runs, it is the result an earlier Stop left (a reopened question, or one that went live again). */
+export function closedCueOptions(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string): string | null {
   const found = show ? resultCueMap(show, cueId) : null;
-  return found ? cueSays(found, 'closed') : true;
+  return found && cueSays(found, 'closed') ? (found.cue.values[found.map.options] ?? '') : null;
+}
+
+/** Whether a result cue carries its closed vote's result, as the closing sweep writes it with the
+ *  final counts. A vote board says closed, and its Options are not the ones an `earlier` Stop left
+ *  (`closedCueOptions` while the vote ran) unless those are the final ones too. A catalog answer
+ *  board, which has no words for it, holds the shares in `finals` (null: not read yet, so not
+ *  known). True where there is nothing to wait for: a cue that is gone, no longer on a result
+ *  graphic, or on an answer board that does not fit the vote's `options`, which the sweep does not
+ *  write to. */
+export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null, cueId: string, options: number, finals: Record<string, string> | null, earlier: string | null): boolean {
+  const found = show ? resultCueMap(show, cueId) : null;
+  if (found) {
+    const held = closedCueOptions(show, cueId);
+    return held !== null && (held !== earlier || held === finals?.[found.map.options]);
+  }
+  const cue = show?.cues?.find((c) => c.id === cueId);
+  const board = cue ? quizBoardMap(show?.graphics.find((g) => g.id === cue.sourceId)?.template.fields ?? []) : null;
+  if (!cue || !fitsQuizBoard(board, options) || !board.audience) return true;
+  return finals !== null && cue.values[board.audience] === finals[board.audience];
 }
 
 /**

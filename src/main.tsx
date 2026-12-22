@@ -2,7 +2,10 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/index.css';
 import { trackPageVisit } from './backend/events';
-import { commitDurableWrites, hydrateDurableStore } from './model/durableStore';
+import { getAccessToken, subscribeAuth } from './backend/auth';
+import { mountAdMeasurement, measureRegistration, hostedAdMeasurement } from './backend/adMeasurement';
+import './landing/adMeasurement.css';
+import { commitDurableWrites, hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
@@ -30,7 +33,10 @@ const diagMode = new URLSearchParams(window.location.search).has('diag');
 
 // One report per page load, before React mounts so a slow first render cannot cost the
 // datapoint. Inert without a backend and inert for a visitor who opted out or sends DNT.
-if (!diagMode) trackPageVisit();
+if (!diagMode) {
+  trackPageVisit();
+  if (hostedAdMeasurement()) mountAdMeasurement();
+}
 
 // A page left open across a deploy asks for code files the new deploy no longer has: reload it at
 // a safe moment (app/deploySkew.ts, issue #758).
@@ -65,6 +71,11 @@ async function boot(): Promise<void> {
   const [{ startAutoSync }, { followProductionsGone }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience')]);
   followProductionsGone();
   startAutoSync();
+  if (hostedAdMeasurement()) {
+    subscribeAuth((state) => {
+      if (state.status === 'signed-in') void getAccessToken().then(measureRegistration).catch(() => undefined);
+    });
+  }
   const { default: App } = await import('./App');
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
@@ -72,6 +83,12 @@ async function boot(): Promise<void> {
     </React.StrictMode>,
   );
   window.__noacgBootStage = 'mounted';
+  // A production's own pages can have a graphic on air, so the library's stored form changes on Home only.
+  // Not awaited: the app is open, and a failure here leaves the library as it is.
+  void import('./backend/sync').then(({ makeConflictCopy }) => settleLibraryFormat(
+    () => window.location.hash.startsWith('#/home'),
+    (body) => makeConflictCopy({ kind: 'graphic', id: '', updatedAt: '', deleted: false, body }).body as Record<string, unknown>,
+  )).catch(() => undefined);
 }
 
 /** Plain-DOM boot failure screen: no React, no classes from blocked stylesheets. */

@@ -24,7 +24,7 @@ import {
   removeShowCuesChecked,
   removeShowGraphicChecked,
   takeCuesOutOfFolders,
-  updateShowCue,
+  updateShowCueChecked,
   type PlayoutItem,
   type Show,
   type ShowCue,
@@ -33,8 +33,9 @@ import {
 import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
-import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
-import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
+import { boundQuizFields, quizCueAuto, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
+import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
 import { serverCueLive, type ServerOnAir } from '../../control/serverPlayout';
@@ -49,7 +50,7 @@ import {
   pictureLabel,
 } from '../../templates/picture';
 import { pictureUploadTarget } from '../../templates/pictureTarget';
-import { flushTeamProduction, refreshTeams, getTeamState } from '../../backend/teamProductions';
+import { flushTeamProduction, refreshTeams, getTeamState, teamNoteText } from '../../backend/teamProductions';
 import { syncNow, getSyncState } from '../../backend/syncController';
 import { revealCue, stepSelection, type PlayoutVerb } from '../playoutKeys';
 import type { AuthUiState } from '../auth/useAuthState';
@@ -148,14 +149,14 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     try {
       window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
       await history.settle();
-      const storageError = await commitDurableWrites();
+      const storageError = await commitDurableKey(show.teamId ? 'spx-gfx-team-outbox' : 'spx-gfx-shows');
       if (storageError) throw new Error(storageError);
       if (show.teamId) {
         const saveError = await flushTeamProduction(id);
         if (saveError) throw new Error(saveError);
         await refreshTeams();
         const fresh = getTeamState();
-        if (fresh.loadError || fresh.saving[id]) throw new Error(fresh.loadError ?? fresh.notes[id] ?? 'Saving is not yet confirmed.');
+        if (fresh.loadError || fresh.saving[id]) throw new Error(fresh.loadError ?? teamNoteText(fresh.notes[id]) ?? 'Saving is not yet confirmed.');
         if (!fresh.heads[id]) throw new Error('This production is no longer available to your account.');
       } else {
         // Applying a cloud pull announces a durable change and schedules a confirmation
@@ -215,7 +216,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // Replacing by NAME keeps the pool id, the layer and every cue already prepared against it.
     // Each step waits for its durable write, so no cue is written over a picture graphic that did
     // not land and the ✓ below is never said over a refused save
-    // (components/never-report-save-storage-layer-has).
+    // (components/surface-reports-save-only-once-storage).
     // With a folder held the pictures' cues go in it (#3398). Refused there as a drop of them would
     // be, it is asked before the first write, so a refused upload leaves the production as it was.
     const refused = into === undefined ? null : newGraphicCueIntoRefusal(show.id, into, added[0]?.label ?? template.name);
@@ -223,9 +224,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       setNote(refused);
       return;
     }
-    const { shows: afterPool, error } = addGraphicToShow(show.id, template, { into });
+    const { shows: afterPool, kept } = keptWrite(() => addGraphicToShow(show.id, template, { into }));
     setShows(afterPool);
-    const poolFailure = error ?? (await commitDurableWrites());
+    const poolFailure = await kept;
     if (poolFailure) {
       setNote(`The pictures were not added: ${poolFailure}`);
       return;
@@ -237,22 +238,26 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       // A NEW graphic arrives with one cue already seeded from its field defaults, and the first
       // picture IS that default — so only the pictures after it need cues of their own.
       const needCues = existing ? added : added.slice(1);
-      let next = afterPool;
-      if (!existing && added.length > 0) {
-        // That seeded cue is labelled after the GRAPHIC ("Pictures"), which is the right default
-        // for a lower third and the wrong one here: an operator scanning the rundown is looking
-        // for the picture's own name.
-        const seeded = next.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
-        if (seeded) next = updateShowCue(show.id, seeded.id, { label: added[0].label });
-      }
-      for (const picture of needCues) {
-        next = addShowCue(show.id, poolId, {
-          label: picture.label,
-          values: { [PICTURE_FIELD]: picture.path },
-        }, undefined, into).shows;
-      }
-      setShows(next);
-      const cueFailure = await commitDurableWrites();
+      const labelled = keptWrite(() => {
+        let next: { shows: Show[]; error: string | null } = { shows: afterPool, error: null };
+        if (!existing && added.length > 0) {
+          // That seeded cue is labelled after the GRAPHIC ("Pictures"), which is the right default
+          // for a lower third and the wrong one here: an operator scanning the rundown is looking
+          // for the picture's own name.
+          const seeded = afterPool.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
+          if (seeded) next = updateShowCueChecked(show.id, seeded.id, { label: added[0].label });
+        }
+        for (const picture of needCues) {
+          if (next.error) break;
+          next = addShowCue(show.id, poolId, {
+            label: picture.label,
+            values: { [PICTURE_FIELD]: picture.path },
+          }, undefined, into);
+        }
+        return next;
+      });
+      setShows(labelled.shows);
+      const cueFailure = await labelled.kept;
       if (cueFailure) {
         setNote(`The pictures were added, but not all of their cues were saved: ${cueFailure}`);
         return;
@@ -302,7 +307,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   };
 
   // ── THE RUNDOWN'S FOLDERS, as authored (plan §7). Making, moving and removing one tells the operator
-  // only once the durable write has landed (components/never-report-save-storage-layer-has). ──
+  // only once the durable write has landed (components/surface-reports-save-only-once-storage). ──
   /** One authoring write of the rundown, said only once it lands. True when it did. */
   const writeRundown = async (write: () => { shows: Show[]; error: string | null; refused?: string | null }, label: string, failed = 'The edit was not saved'): Promise<boolean> => {
     if (!(await flushDraft())) return false;
@@ -355,7 +360,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
     // Each question is a copy of the quiz cue as saved, as Duplicate makes one: its place and size,
-    // accent, timing and any other field stay; only the question changes. Loose, never a new folder.
+    // accent and any other field stay; only the question, and a timing the file gives, change. Loose, never a new folder.
     const copied = copyClip(await freshShow(), [cue.id]);
     const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
     if (!base || !stillFor(owner)) return;
@@ -364,7 +369,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       kind: 'copy',
       showId: show.id,
       folders: [],
-      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q) })),
+      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q), auto: quizCueAuto(template.auto, q) })),
     };
     if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
     const n = sheet.questions.length;

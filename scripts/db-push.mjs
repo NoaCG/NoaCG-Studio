@@ -84,6 +84,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 import { EMPTY as NO_CLIENT, liveSurface } from './live-surface.mjs';
 import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
@@ -204,12 +205,13 @@ export function splitStatements(text) {
 }
 
 /**
- * A statement reduced to what the rules may look at: comments gone, string and identifier contents
- * blanked, whitespace collapsed, lowercased. Dollar-quoted bodies are lifted OUT into `bodies`
+ * A statement reduced to what the rules may look at: comments gone, string contents blanked,
+ * whitespace collapsed and text lowercased. Readers comparing exact object identities can retain
+ * quoted identifiers with their original case. Dollar-quoted bodies are lifted into `bodies`
  * rather than blanked, because a `do $$ begin drop table x; end $$` executes its body and a trigger
  * function's body executes later - both have to be scanned, and neither is visible in `code`.
  */
-export function normalize(raw) {
+export function normalize(raw, { preserveQuotedIdentifiers = false } = {}) {
   let code = '';
   const bodies = [];
   let i = 0;
@@ -249,6 +251,7 @@ export function normalize(raw) {
       continue;
     }
     if (ch === '"') {
+      const start = i;
       let ident = '';
       i++;
       while (i < raw.length) {
@@ -262,7 +265,7 @@ export function normalize(raw) {
       }
       // A quoted identifier keeps its text: `alter table "documents" drop column "x"` must read
       // exactly like the unquoted form to the rules below.
-      code += ident;
+      code += preserveQuotedIdentifiers ? raw.slice(start, i) : ident;
       continue;
     }
     if (ch === '$') {
@@ -280,7 +283,12 @@ export function normalize(raw) {
     i++;
   }
   return {
-    code: code.replace(/\s+/g, ' ').trim().toLowerCase(),
+    code: preserveQuotedIdentifiers
+      ? code.replace(/"(?:[^"]|"")*"|\s+|[^"\s]+/g, (part) => {
+        if (part.startsWith('"')) return part;
+        return part.trim() ? part.toLowerCase() : ' ';
+      }).trim()
+      : code.replace(/\s+/g, ' ').trim().toLowerCase(),
     // A body is normalized the same way, minus its own nesting: prose in a body's comment reads
     // exactly like SQL to a regex, and `raise exception 'we do not drop tables'` is not a DROP.
     bodies: bodies.map((b) => normalize(b).code),
@@ -617,6 +625,61 @@ function missingTimeouts(version, statements) {
       `${problems.join(', and ')}. Start the file with \`set lock_timeout = '2s';\` and ` +
       "`set statement_timeout = '30s';` (a longer statement_timeout is the file's own override, for a " +
       'real backfill). supabase/AGENTS.md, "Every migration sets its own timeouts"',
+  };
+}
+
+/**
+ * FROM THIS VERSION ON, A LARGE FILE LEAVES THE LEDGER INSERT ROOM TO ARRIVE. After a file's last
+ * statement the CLI sends an insert that carries the whole file's text into its ledger. The insert
+ * runs under the file's last `statement_timeout`, and Postgres starts that clock at the insert's
+ * first bytes. A TCP connection that sat idle through a self-check sends about 14.5 KB (ten segments)
+ * and then waits a network round trip before it sends the rest, so a larger insert under 30 ms fails
+ * whenever the database is further away than that, and a retry meets the same wait. 0164 first
+ * shipped at 55 KB with a 30 ms ending and failed every production push (#3677). Measured with CLI
+ * 2.111.0 and 100 ms of delay: 8 KB applied, 16 KB and up did not. A local stack on Docker Desktop
+ * for Windows has no distance and still waits about 40 ms there: 13 KB took 1 ms, 16 KB 43 ms. The
+ * older files that end short (0075, 0139, 0140, 0142, 0143) are applied and never edited, so a
+ * local stack and a new hosted project apply copies with room added (withLedgerRoom).
+ */
+export const FIRST_LEDGER_ROOM_MIGRATION = '0164';
+/** The largest file that may end under a statement_timeout shorter than LEDGER_ROOM_MS: it fits that
+ *  first send, with room for the quoting the insert adds. */
+export const LEDGER_SHORT_MAX_BYTES = 12_000;
+/** The shortest last statement_timeout that leaves a larger file's ledger insert room. */
+export const LEDGER_ROOM_MS = 1000;
+
+/** The size and last statement_timeout of a file whose ledger insert has no room, or null. */
+function shortLedger(statements, text) {
+  const bytes = Buffer.byteLength(text);
+  if (bytes <= LEDGER_SHORT_MAX_BYTES) return null;
+  let last = Infinity;
+  for (const { raw, code } of statements) {
+    for (const [name, ms] of timeoutSettings(raw, code) ?? []) if (name === 'statement_timeout') last = ms;
+  }
+  return last >= LEDGER_ROOM_MS ? null : { bytes, last };
+}
+
+/** The text a local stack or a new hosted project (scripts/new-project.mjs) applies: a file whose
+ *  ledger insert has no room gets a last statement_timeout that covers only that insert; any other
+ *  file is returned as it is. Never for a project in use: there the short ending bounds how long a
+ *  live table stays locked. */
+export function withLedgerRoom(text) {
+  return shortLedger(splitStatements(text), text) ? `${text}\nset statement_timeout = '${LEDGER_ROOM_MS}ms';\n` : text;
+}
+
+/** The refusal for a large file that ends under a short statement_timeout, or null. */
+function missingLedgerRoom(version, statements, text) {
+  if (!/^[0-9]+$/.test(version) || version < FIRST_LEDGER_ROOM_MIGRATION) return null;
+  const short = shortLedger(statements, text);
+  if (!short) return null;
+  const { bytes, last } = short;
+  return {
+    id: 'ledger-room',
+    why:
+      `ends under statement_timeout = ${last} ms, and the CLI's ledger insert, which carries all ${bytes} bytes of ` +
+      `this file over the network, runs under it. Above ${LEDGER_SHORT_MAX_BYTES} bytes the last statement_timeout is at ` +
+      `least ${LEDGER_ROOM_MS / 1000}s; if the file locks a live-path table, put that lock in its own small file. ` +
+      'supabase/AGENTS.md, "A large file leaves the ledger insert room"',
   };
 }
 
@@ -1065,8 +1128,9 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
       tailStatements.push(s.raw);
     }
   }
+  const ledgerInTail = livePath && tail !== null;
   if (livePath) closeTail(true);
-  return { problems, tail: tailStatements };
+  return { problems, tail: tailStatements, ledgerInTail };
 }
 
 // ── The live-path kinds (L2, AC-2) ───────────────────────────────────────────────────────────────
@@ -1679,16 +1743,25 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   if (timeouts) {
     findings.push({ verdict: 'dangerous', line: statements[0]?.line ?? 1, index: 1, excerpt: statements[0]?.code.slice(0, 140) ?? '', reasons: [timeouts] });
   }
+  const room = missingLedgerRoom(version, statements, text);
+  if (room) {
+    const end = statements.at(-1);
+    findings.push({ verdict: 'dangerous', line: end.line, index: end.index, excerpt: end.code.slice(0, 140), reasons: [room] });
+  }
   // The live-path lock gate, from FIRST_LIVE_SAFE_MIGRATION on. Its row rule reads every file
   // there, since a locking read of a live table does not make a file live-path by itself.
   const gated = /^[0-9]+$/.test(version) && version >= FIRST_LIVE_SAFE_MIGRATION;
   let tail = [];
+  let ledgerInTail = false;
   if (gated) {
     const budgetMs = liveTailBudget(lockFloorMs ?? checkoutLockFloor());
     const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier: earlierTables ?? checkoutTablesBefore(version) });
     // A file the gate refused (applied with --allow) may hold slow work in its tail, so its 57014 is
     // not read as a lock wait.
-    if (!gate.problems.length) tail = gate.tail;
+    if (!gate.problems.length) {
+      tail = gate.tail;
+      ledgerInTail = gate.ledgerInTail;
+    }
     for (const p of gate.problems) {
       findings.push({
         verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
@@ -1720,7 +1793,11 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
       });
     }
   }
-  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath, liveTail: gated && livePath.is && tail.length ? tail : null };
+  return {
+    version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath,
+    liveTail: gated && livePath.is && tail.length ? tail : null,
+    liveLedgerIndex: ledgerInTail && !findings.length ? statements.length : null,
+  };
 }
 
 /**
@@ -1765,19 +1842,90 @@ from on_air
 where no_head or graphic_on or cue_on or commanded
 order by output_seen_at desc`;
 
+// ── The daily update window (docs/work-specs/live-safe-migrations/spec.md) ──────────────────────
+
+/**
+ * THE DAILY UPDATE WINDOW, 04:45 to 04:50 Europe/Helsinki (owner decision of 2026-12-17). Productions
+ * are live almost all the time, and an open output with a graphic left on counts as on air under
+ * QUIET_WINDOW_SQL, so live-path files sat held for days (0152 to 0159). Inside the window only an
+ * operator command in the last WINDOW_COMMAND_MINUTES holds them (WINDOW_QUIET_SQL); outside it,
+ * nothing changes. The window counts at the moment the push reads it, whatever started the run.
+ * api/_lib/updateWindow.ts starts a run at that minute and computes the same window
+ * (scripts/update-window.test.mjs proves they agree).
+ */
+export const WINDOW_ZONE = 'Europe/Helsinki';
+export const WINDOW_START_MINUTE = 4 * 60 + 45;
+export const WINDOW_MINUTES = 5;
+export const WINDOW_COMMAND_MINUTES = 15;
+/** The Live dashboard's skip switch: `{ "date": "YYYY-MM-DD" }`, the Helsinki date of the window to skip. */
+export const WINDOW_SKIP_KEY = 'update_window_skip';
+/** What the last read of the window held, for the dashboard's "would apply". */
+export const HELD_KEY = 'held_migrations';
+
+const windowClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: WINDOW_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+/** Whether `now` (ms) is inside the window, and the Helsinki date it falls on. Pure. */
+export function updateWindow(now = Date.now()) {
+  const p = Object.fromEntries(windowClock.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  const minute = Number(p.hour) * 60 + Number(p.minute);
+  return { open: minute >= WINDOW_START_MINUTE && minute < WINDOW_START_MINUTE + WINDOW_MINUTES, date: `${p.year}-${p.month}-${p.day}` };
+}
+
+/**
+ * QUIET INSIDE THE WINDOW: a production holds live-path files only while an operator has sent it a
+ * command in the last WINDOW_COMMAND_MINUTES, whether or not its output is open. A command is any
+ * `control_events` row except a renderer's own report (`t = 'live'`) and a data feed's rows (`src`):
+ * Take, Out, Update, an action, staging, a path check. A heartbeat, a graphic left on, a live cue
+ * and a missing command head do not hold here.
+ */
+export const WINDOW_QUIET_SQL = `
+select s.id::text as id, 'recent command' as why
+from public.control_shows s
+where exists (select 1 from public.control_events e
+              where e.show_id = s.id and e.created_at > now() - interval '${WINDOW_COMMAND_MINUTES} minutes'
+                and not (e.msg ? 'src') and coalesce(e.msg->>'t', '') <> 'live')
+order by s.id`;
+
+export const WINDOW_SKIP_SQL = `select value->>'date' as date from public.system_settings where key = '${WINDOW_SKIP_KEY}'`;
+
 /**
  * The quiet window, read through the same Management API query the push uses: which productions
- * are on air (QUIET_WINDOW_SQL). `read` is injected so the decision is testable. Any failure is
+ * are on air. Outside the daily window that is QUIET_WINDOW_SQL; inside it, WINDOW_QUIET_SQL, unless
+ * the skip switch names today's window or cannot be read (then QUIET_WINDOW_SQL, as outside). `read`
+ * and `now` are injected so the decision is testable. Any failure to read the productions is
  * `ok: false`, and that HOLDS: a window nobody could read is not a quiet one.
  */
-export async function readQuietWindow(read) {
-  try {
-    const rows = await read(QUIET_WINDOW_SQL);
-    if (!Array.isArray(rows) || rows.some((r) => typeof r?.id !== 'string')) throw new Error('unexpected answer shape');
-    return { ok: true, shows: rows.map((r) => r.id), why: Object.fromEntries(rows.map((r) => [r.id, r.why])) };
-  } catch (error) {
-    return { ok: false, error: error?.message || String(error) };
+export async function readQuietWindow(read, { now = Date.now() } = {}) {
+  const window = updateWindow(now);
+  let rule = 'normal';
+  let skip = null;
+  if (window.open) {
+    try {
+      const rows = await read(WINDOW_SKIP_SQL);
+      if (!Array.isArray(rows)) throw new Error('unexpected answer shape');
+      skip = rows.some((r) => r?.date === window.date) ? 'skipped' : null;
+    } catch {
+      skip = 'unreadable';
+    }
+    if (!skip) rule = 'window';
   }
+  const how = { rule, ...(skip ? { skip } : {}) };
+  try {
+    const rows = await read(rule === 'window' ? WINDOW_QUIET_SQL : QUIET_WINDOW_SQL);
+    if (!Array.isArray(rows) || rows.some((r) => typeof r?.id !== 'string')) throw new Error('unexpected answer shape');
+    return { ok: true, shows: rows.map((r) => r.id), why: Object.fromEntries(rows.map((r) => [r.id, r.why])), ...how };
+  } catch (error) {
+    return { ok: false, error: error?.message || String(error), ...how };
+  }
+}
+
+/** The `held_migrations` row this read leaves for the Live dashboard: the versions held, and when. */
+export function heldRecordSql(held, at = Date.now()) {
+  const value = JSON.stringify({ at: new Date(at).toISOString(), held: held.map((m) => m.version) }).replace(/'/g, "''");
+  return `insert into public.system_settings (key, value) values ('${HELD_KEY}', '${value}'::jsonb) ` +
+    'on conflict (key) do update set value = excluded.value, updated_at = now()';
 }
 
 // ── Which objects a file touches (L7) ────────────────────────────────────────────────────────────
@@ -2172,7 +2320,7 @@ export function unreachable(error) {
 /** One Management API query. An explicit AbortController with a timer this CLEARS, rather than
  *  `AbortSignal.timeout()`: that helper leaves a live libuv handle behind and exiting while it is
  *  closing aborts the process on Windows (the trap scripts/migration-drift.mjs hit first). */
-async function query(ref, token, sql) {
+export async function query(ref, token, sql) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
@@ -2294,7 +2442,7 @@ let cliCommand = null;
 export const PUSH_ARGS = ['db', 'push', '--linked', '--yes', '--include-all'];
 export const DRY_RUN_ARGS = [...PUSH_ARGS.filter((a) => a !== '--yes'), '--dry-run'];
 
-function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
+export function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   for (const arg of args) {
     if (!/^[A-Za-z0-9._-]+$/.test(arg)) throw new Error(`refusing to run the CLI with argument "${arg}"`);
   }
@@ -2326,10 +2474,31 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   return { status: result.status ?? 1, output: `${result.stdout || ''}\n${result.stderr || ''}` };
 }
 
+const STATEMENT_TIMEOUT_ERROR = 'canceling statement due to statement timeout (SQLSTATE 57014)';
+// Supabase CLI 2.111.0 appends this SQL at the zero-based index after all file statements.
+const MIGRATION_LEDGER_INSERT = 'INSERT INTO supabase_migrations.schema_migrations(version, name, statements) VALUES($1, $2, $3)';
+
+function ledgerStatementTimedOut(output, ledgerIndex) {
+  if (!Number.isInteger(ledgerIndex)) return false;
+  const lines = stripVTControlCharacters(output).split(/\r?\n/).map((line) => line.trim());
+  const start = lines.findIndex((line) => line.startsWith('ERROR: ') || line.startsWith('{"error"'));
+  if (start < 0) return false;
+  let detail = lines.slice(start, start + 3);
+  if (lines[start].startsWith('{')) {
+    try {
+      const message = JSON.parse(lines[start]).error?.message;
+      if (typeof message !== 'string') return false;
+      detail = message.split(/\r?\n/).map((line) => line.trim());
+    } catch { return false; }
+  }
+  const [error, at, statement] = detail;
+  return error === `ERROR: ${STATEMENT_TIMEOUT_ERROR}`
+    && at === `At statement: ${ledgerIndex}` && statement === MIGRATION_LEDGER_INSERT;
+}
+
 /**
- * Did the push fail because a migration could not get its lock in time (SQLSTATE 55P03)? Returns
- * the file the CLI was applying, or null for any other outcome. Pure, so it is tested on the CLI's
- * real words (scripts/db-push.test.mjs).
+ * Find the file the CLI was applying if it hit a lock timeout or a gate-accepted tail timeout.
+ * The final ledger insert gets the same bounded retry when the CLI identifies that exact statement.
  *
  * That failure is not a broken migration. The file runs in one transaction, so none of it applied;
  * the files before it did, with their ledger rows. Running the same push again later is the fix.
@@ -2338,20 +2507,25 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
  */
 export function lockTimeoutFailure(output, gated = new Map()) {
   const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
-  const file = applying.length ? applying[applying.length - 1][1] : null;
+  const application = applying.at(-1);
+  const file = application?.[1] ?? null;
   // The server's words only: the CLI also echoes the failing statement, and a migration's own text
   // may mention a lock timeout.
   if (/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return { file: file || 'a pending migration' };
+  if (!application) return null;
   // A statement timeout (57014) on a TAIL statement of a file the live-path lock gate passed is a
   // lock wait too (L3): a tail holds only catalog statements, and its first statement's
   // statement_timeout is above its lock_timeout, so only a wait can run it out. Anywhere else it
   // may be slow work, or an operator's cancel, which a retry would only repeat.
-  const tail = gated.get(file && /^([0-9]+)_/.exec(file)?.[1]);
-  if (!tail || !/canceling statement due to statement timeout \(SQLSTATE 57014\)/.test(output)) return null;
+  const tail = gated.get(/^([0-9]+)_/.exec(file)?.[1]);
+  if (!tail || !output.includes(STATEMENT_TIMEOUT_ERROR)) return null;
+  const { statements, ledgerIndex } = Array.isArray(tail) ? { statements: tail } : tail;
+  if (!Array.isArray(statements) || !statements.length) return null;
+  if (ledgerStatementTimedOut(output.slice(application.index), ledgerIndex)) return { file, ledger: true };
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
   // The CLI echoes the statement JSON-escaped, after the error.
   const echoed = flat(output.slice(output.indexOf('SQLSTATE 57014')).replace(/\\[nt]/g, ' '));
-  return tail.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
+  return statements.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
 }
 
 /** Waits before the second and third attempt after a lock timeout. A reader that holds a table
@@ -2360,7 +2534,7 @@ export function lockTimeoutFailure(output, gated = new Map()) {
 export const LOCK_RETRY_WAITS_MS = [10_000, 30_000];
 
 /**
- * Push, and push again after a lock wait, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
+ * Push, and push again after a retryable timeout, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
  * answers `{ status, output }`; `sleep` waits. Both are injected so the test can hold a lock.
  * Returns the last status and the lock failure that ended it, or null.
  */
@@ -2369,7 +2543,10 @@ export async function pushWithLockRetries(runOnce, { waits = LOCK_RETRY_WAITS_MS
     const run = await runOnce();
     const locked = run.status === 0 ? null : lockTimeoutFailure(run.output, gated);
     if (!locked || attempt >= waits.length) return { status: run.status, locked, attempts: attempt + 1 };
-    say(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${waits[attempt] / 1000}s…\n`);
+    const reason = locked.ledger
+      ? `${locked.file}'s final ledger write timed out.`
+      : `${locked.file} could not get a lock in time; nothing in it was applied.`;
+    say(`\n${reason} Trying again in ${waits[attempt] / 1000}s…\n`);
     await sleep(waits[attempt]);
   }
 }
@@ -2491,6 +2668,14 @@ function describe(migration) {
 
 /** Who was live, for a CI log: production ids only, never titles. */
 function describeWindow(ref, quiet) {
+  const rule = quiet.rule === 'window'
+    ? `\nUpdate window open (04:45 Helsinki): only an operator command in the last ${WINDOW_COMMAND_MINUTES} minutes holds a live-path file.`
+    : quiet.skip === 'skipped' ? '\nUpdate window open, but skipped for today on the Live dashboard, so the usual rule applies.'
+      : quiet.skip === 'unreadable' ? '\nUpdate window open, but its skip switch could not be read, so the usual rule applies.' : '';
+  return rule + windowLine(ref, quiet);
+}
+
+function windowLine(ref, quiet) {
   if (!quiet.ok) return `\nQuiet window on ${ref}: could not be read (${quiet.error}), so it counts as NOT quiet.`;
   if (!quiet.shows.length) return `\nQuiet window on ${ref}: no production on air.`;
   const shown = quiet.shows.slice(0, 20).map((id) => (quiet.why?.[id] ? `${id} (${quiet.why[id]})` : id)).join(', ');
@@ -2506,6 +2691,10 @@ function describeWindow(ref, quiet) {
  *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */
 export function retryNotice({ ref, why, held = [], alarm = null }) {
   return `::notice title=${RETRY_TITLE}::${JSON.stringify({ ref, why, held, alarm })}`;
+}
+
+export function timeoutRetryDetails(ref, { file }) {
+  return { ref, why: 'lock', held: [/([0-9]+)_/.exec(file)?.[1]].filter(Boolean) };
 }
 
 /** Whether this process leaves notices (in Actions, not with --json or --dry-run), and whether it
@@ -2564,7 +2753,7 @@ export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], re
   const past = apply.filter((m) => m.version > first.version);
   if (past.length) console.error(`  Applied past the hold, touching nothing held: ${past.map((m) => m.file).join(', ')}`);
   console.error(`  In the repository since ${since || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
-  console.error('  The next landing, or the retry every 30 minutes, applies it once the window is quiet. To apply it now,');
+  console.error('  The next landing, the retry every 30 minutes or the daily update window (04:45 Helsinki) applies it once quiet. To apply it now,');
   console.error(`  at a moment you judge safe: ${command}`);
   if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.${stillStanding ? ' (An earlier run already raised this alarm, so this run does not fail again.)' : ''}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
@@ -2686,6 +2875,14 @@ async function main(argv) {
     else if (hold.held.includes(m)) console.log(`\n  --live ${version}: still HELD, behind ${hold.why.get(version).behind}, which it touches; name that one too.`);
     else console.log(`\n  --live ${version}: applying it now, whatever the quiet window says.`);
   }
+  // For the Live dashboard's update-window line; a failure here never stops the push.
+  if (quiet && !dryRun) {
+    try {
+      await query(ref, token, heldRecordSql(hold.held));
+    } catch (error) {
+      console.log(`\n  Could not record the held list for the Live dashboard: ${error?.message || error}`);
+    }
+  }
   decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), why: Object.fromEntries(hold.why), window: quiet };
   const holdStatus = (retry = true) => reportHold(hold, { quiet, ref, target, dryRun, retry, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });
   if (hold.held.length) {
@@ -2737,14 +2934,17 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
     sayRetry({ ref, why: 'unreachable' });
     return linked;
   }
-  // A LOCK TIMEOUT IS RETRIED, anything else is not. Every migration from 0068 on gives up on a
+  // A LOCK OR ACCEPTED TAIL TIMEOUT IS RETRIED. Every migration from 0068 on gives up on a
   // lock after a couple of seconds rather than queueing Takes behind it, so "could not get the
   // lock" is an expected, harmless outcome at a busy moment, and pushing again picks up exactly
   // the files still pending.
   const { status: pushed, locked } = await pushWithLockRetries(
     () => runSupabase(PUSH_ARGS, token, { capture: true, cwd }),
     {
-      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, m.liveTail])),
+      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, {
+        statements: m.liveTail,
+        ledgerIndex: m.liveLedgerIndex,
+      }])),
       say: (text) => console.error(text),
     },
   );
@@ -2766,7 +2966,11 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   }
 
   if (locked) {
-    console.error(
+    if (locked.ledger) console.error(
+      `\nLEDGER TIMEOUT: ${locked.file}'s final ledger write timed out ${LOCK_RETRY_WAITS_MS.length + 1} times. ` +
+        'The final transaction rolled back. The next landing or the 30-minute retry tries again.',
+    );
+    else console.error(
       `\nLOCK TIMEOUT: ${locked.file} could not get a lock within its lock_timeout, ` +
         `${LOCK_RETRY_WAITS_MS.length + 1} times. Nothing in that file was applied (unless it builds an ` +
         'index concurrently: then the statements before the build were, and a failed build leaves an ' +
@@ -2775,7 +2979,7 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
         'migration may wait, which is the guard working, not a broken migration. The next landing ' +
         'or the 30-minute retry tries again, or re-run this job.',
     );
-    sayRetry({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) });
+    sayRetry(timeoutRetryDetails(ref, locked));
     return pushed;
   }
   if (pushed !== 0) {

@@ -83,6 +83,49 @@ test.beforeEach(async ({ page }) => {
   await page.clock.pauseAt(new Date('2026-11-12T10:01:00Z'));
 });
 
+test('a change blends filled slots without dimming the stage or leaving a second logo on replay', async ({ page }) => {
+  await boot(page, 'a');
+  await call(page, 'a', `
+    const images = w.document.querySelectorAll('.corner-bug-media img');
+    const mark = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    w.update({ [images[0].id]: mark, [images[2].id]: mark });
+    w.play();
+  `);
+  // Start the handover on Resume, away from the next wall-clock boundary.
+  await page.clock.runFor(1500);
+  await call(page, 'a', 'w.noacgDispatch("hold");');
+  await page.clock.runFor(700);
+  const opacity = async () => await call(page, 'a', `
+    const stage = w.document.querySelector('.corner-bug-stage');
+    return Array.from(stage.children, el => {
+      const style = w.getComputedStyle(el);
+      return style.display === 'none' ? 0 : Number(style.opacity) * Number(w.getComputedStyle(stage).opacity);
+    });
+  `) as number[];
+  const initial = [1, 0, 0];
+  expect(await opacity()).toEqual(initial);
+  await call(page, 'a', 'w.noacgDispatch("resume");');
+  await page.clock.runFor(224);
+  const [first, empty, third] = await opacity();
+  expect(first).toBeGreaterThan(0.2);
+  expect(third).toBeGreaterThan(0.2);
+  expect(first + third).toBeCloseTo(1);
+  expect(empty).toBe(0);
+  await call(page, 'a', 'w.stop()');
+  await page.clock.runFor(144);
+  expect(await opacity()).toEqual([first, empty, third]);
+  await page.clock.runFor(1456);
+  await call(page, 'a', 'w.play()');
+  await page.clock.runFor(1200);
+  expect(await opacity()).toEqual(initial);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await call(page, 'a', 'w.noacgDispatch("hold"); w.noacgDispatch("resume");');
+  await page.clock.runFor(176);
+  expect(await opacity()).toEqual(initial);
+  await page.clock.runFor(400);
+  expect(await opacity()).toEqual([0, 0, 1]);
+});
+
 test('two copies loaded at different times show the same partner, the wall clock\'s, every cycle', async ({ page }) => {
   await boot(page, 'a');
   await call(page, 'a', 'w.play();');

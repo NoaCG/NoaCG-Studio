@@ -40,7 +40,7 @@
     "trial:key-tick-resume-after-reload": "node scripts/configured-trial.mjs --spec e2e/configured/production-data-key-tick.spec.ts --grep \"a Sheet connected after publishing\" --repeat 75",
     "dev:bench": "node scripts/dev-bench.mjs",
     "build": "node scripts/build-lanes.mjs \"node scripts/gates.mjs run\" \"tsc && tsc -p tsconfig.api.json && eslint . --max-warnings 0 && depcruise --config .dependency-cruiser.cjs src\" && node scripts/build-player-host.mjs && node scripts/build-production-pack.mjs && vite build && node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/check-client-secrets.mjs dist && node scripts/gates.mjs run --gate after-build",
-    "build:vercel": "node scripts/check-vercel-config.mjs && node scripts/check-function-budget.mjs && node scripts/check-api-route-depth.mjs && node scripts/check-client-secrets.mjs && node scripts/build-production-pack.mjs && vite build && node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/check-client-secrets.mjs dist",
+    "build:vercel": "node scripts/check-vercel-config.mjs && node scripts/report-function-count.mjs && node scripts/check-api-route-depth.mjs && node scripts/check-client-secrets.mjs && node scripts/build-production-pack.mjs && vite build && node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/check-client-secrets.mjs dist",
     "build:player-host": "node scripts/build-player-host.mjs --force",
     "check:shared-instructions": "node scripts/check-shared-instructions.mjs",
     "check:tree-shape": "node scripts/check-tree-shape.mjs",
@@ -68,7 +68,7 @@
     "check:example-layers": "node scripts/check-example-layers.mjs",
     "check:svg-example-coverage": "node scripts/check-svg-example-coverage.mjs",
     "write:layer-cheat-sheet": "node scripts/check-example-layers.mjs --write",
-    "check:function-budget": "node scripts/check-function-budget.mjs",
+    "report:function-count": "node scripts/report-function-count.mjs",
     "check:file-budgets": "node scripts/check-file-budgets.mjs",
     "check:api-route-depth": "node scripts/check-api-route-depth.mjs",
     "check:client-neutral": "node scripts/check-client-neutral.mjs",
@@ -194,6 +194,8 @@
     "build:packs": "node scripts/build-production-pack.mjs",
     "check:migration-drift": "node scripts/migration-drift.mjs",
     "db:push": "node scripts/db-push.mjs",
+    "db:new": "node scripts/new-project.mjs",
+    "db:start": "node scripts/local-stack.mjs",
     "test:db-push": "node --test scripts/db-push.test.mjs",
     "test:feedback-digest": "node --test scripts/feedback-digest.test.mjs",
     "feedback:digest:dry": "node scripts/feedback-digest.mjs --dry-run",
@@ -248,6 +250,9 @@
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.10"
+    },
+    "dependency-cruiser": {
+      "semver": "7.8.6"
     }
   },
   "dependencies": {
@@ -261,7 +266,7 @@
     "file-saver": "^2.0.5",
     "jszip": "^3.10.1",
     "monaco-editor": "^0.56.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "prettier": "^3.9.5",
     "qrcode-generator": "2.0.4",
     "react": "^19.2.7",
@@ -294,6 +299,6 @@
     "rolldown": "1.1.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.63.0",
-    "vite": "^8.3.5"
+    "vite": "^8.3.7"
   }
 }

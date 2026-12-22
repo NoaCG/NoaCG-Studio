@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { adRequest, registrationPayload, handleAdRequest } from './adConversions.js';
 import {
   FUNNEL_EVENTS,
   funnelEventRow,
@@ -75,4 +76,29 @@ test('a detail slug is bounded in length and charset', () => {
   assert.equal(funnelEventRow({ event: 'export', visitorId: VISITOR, detail: 'a'.repeat(41) }, null)?.detail, null);
   assert.equal(funnelEventRow({ event: 'export', visitorId: VISITOR, detail: 'has space' }, null)?.detail, null);
   assert.equal(funnelEventRow({ event: 'export', visitorId: VISITOR, detail: 'UPPER' }, null)?.detail, 'upper');
+});
+
+test('ad registration preserves the click and deduplicates with an opaque event id', () => {
+  const row = { event_id: VISITOR, oppref: 'OpP+ref/100%Q=', registered_at: '2026-12-19T10:00:00Z' };
+  const payload = registrationPayload(row);
+  assert.deepEqual(payload, {
+    validate_only: false,
+    events: [{ id: VISITOR, type: 'registration_completed', timestamp_ms: Date.parse(row.registered_at),
+      oppref: row.oppref, source_url: 'https://noacg.studio/app', action_source: 'web', opt_out: true,
+      data: { type: 'customer_action' } }],
+  });
+  assert.deepEqual(registrationPayload(row).events, registrationPayload(row, true).events);
+  assert.equal(registrationPayload(row, true).validate_only, true);
+  assert.equal(adRequest({ action: 'withdraw' }), null);
+  assert.equal(adRequest({ action: 'ad-register', userId: 'untrusted' })?.action, 'ad-register');
+});
+
+test('ad consent rejects other origins before reading server credentials', async () => {
+  const body = adRequest({ action: 'ad-consent', oppref: 'test-click' })!;
+  const result = await handleAdRequest(new Request('https://noacg.studio/api/events', {
+    method: 'POST', headers: { origin: 'https://example.test' },
+  }), body);
+  assert.equal(result.status, 204);
+  assert.equal(result.headers.get('set-cookie'), null);
+  assert.equal(result.headers.get('x-noacg-ad-consent'), null);
 });

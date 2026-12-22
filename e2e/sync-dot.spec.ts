@@ -21,7 +21,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreEr
 
 /** A cloud behind the app: `silent` holds every document and team-save request unanswered, `down`
  *  refuses them, and `rows` is what the account keeps. */
-async function cloud(page: Page) {
+async function cloud(page: Page, teammate?: { id: string; joinName: string }) {
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
   await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
@@ -32,7 +32,7 @@ async function cloud(page: Page) {
   }, { owner, user, token, expires });
   const state = {
     rows: new Map<string, Row>(), reads: 0, saves: 0, savesOut: 0, mostSavesOut: 0, saveTimeout: false, other: null as { id: string } | null, otherToken: '2026-10-06T00:00:00.000Z', otherSaves: 0, otherOut: 0, silent: false, silentWrites: false, silentStorage: false, goneStorage: false, silentReads: false, held: 0, down: false,
-    doc: null as { id: string } | null, token: '2026-10-06T00:00:00.000Z', revision: 0,
+    doc: null as { id: string } | null, token: '2026-10-06T00:00:00.000Z', revision: 0, updatedBy: owner,
     authUser: user, beforeWrite: null as ((row: Row) => Promise<void>) | null,
   };
   const hold = () => {
@@ -45,14 +45,17 @@ async function cloud(page: Page) {
     if (url.pathname === '/auth/v1/user') return respond(state.authUser);
     if (url.pathname === '/auth/v1/logout') return respond({});
     const teamRow = () => [
-      ...(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []),
+      ...(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: state.updatedBy, doc: state.doc }] : []),
       ...(state.other ? [{ id: state.other.id, team_id: team, updated_at: state.otherToken, updated_by: owner, doc: state.other }] : []),
     ];
     if (url.pathname === '/rest/v1/teams' || url.pathname === '/rest/v1/team_members' || url.pathname === '/rest/v1/team_productions') {
       if (state.silentReads) await hold();
       if (state.down) return route.abort('connectionfailed').catch(() => {});
       if (url.pathname === '/rest/v1/teams') return respond(state.doc ? [{ id: team, name: 'Dot team', join_code: 'testcode', owner_id: owner, created_at: state.token }] : []);
-      if (url.pathname === '/rest/v1/team_members') return respond(state.doc ? [{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }] : []);
+      if (url.pathname === '/rest/v1/team_members') return respond(state.doc ? [
+        { team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token },
+        ...(teammate ? [{ team_id: team, user_id: teammate.id, display_name: teammate.joinName, role: 'member', joined_at: state.token }] : []),
+      ] : []);
       return respond(teamRow());
     }
     // A database without team designs (live-publishing G5): its team reads go as before.
@@ -88,8 +91,9 @@ async function cloud(page: Page) {
       if (state.silent) await hold();
       if (state.down) return route.abort('connectionfailed').catch(() => {});
       const { p_expected, p_doc } = request.postDataJSON();
-      if (p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: owner, doc: state.doc });
+      if (p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: state.updatedBy, doc: state.doc });
       state.doc = p_doc;
+      state.updatedBy = owner;
       state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++state.revision).toISOString();
       return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
     }
@@ -339,6 +343,45 @@ test('a team save that fails says why, and its line goes when it lands', async (
   await expect(chip(page)).toHaveText('Synced', { timeout: 15_000 });
   expect(cueLabel(state.doc)).toBe('Team failure');
   await expect(page.getByTestId('production-team-note')).toHaveCount(0);
+});
+
+test('a team merge note names the teammate by their username even when the name read waits', async ({ page }) => {
+  const teammate = { id: '00000000-0000-4000-8000-000000000002', joinName: 'Anna Owner' };
+  const username = 'anna_x';
+  const state = await cloud(page, teammate);
+  const nameRead = Promise.withResolvers<void>();
+  await page.route(url => url.pathname === '/rest/v1/usernames' && (url.searchParams.get('user_id') ?? '').includes(teammate.id), async route => {
+    await nameRead.promise;
+    await route.fulfill({ json: [{ user_id: teammate.id, username }] });
+  });
+  const theirsName = 'Team rundown';
+  const note = page.getByTestId('production-team-note');
+  try {
+    await page.clock.install();
+    await teamProduction(page, state);
+    // Both edits rename the same production. The teammate's save advances the server's token,
+    // so this tab's write receives the normal stale-write response and loses the rename.
+    const theirs = { ...state.doc!, name: theirsName };
+    state.doc = theirs;
+    state.updatedBy = teammate.id;
+    state.token = new Date(Date.parse(state.token) + 1).toISOString();
+    state.revision++;
+    await page.getByTestId('production-name').click();
+    await page.getByTestId('production-name-input').fill('My rundown');
+    await page.getByTestId('production-name-input').press('Enter');
+    await page.clock.fastForward(1_000);
+
+    await expect(note).toContainText('A teammate saved a newer version');
+    await expect(note).not.toContainText(teammate.joinName);
+    await expect(note).toContainText('Your change to the name was replaced by theirs.');
+  } finally {
+    nameRead.resolve();
+  }
+  await expect(note).toContainText(`${username} saved a newer version`);
+  await expect(note).not.toContainText(teammate.joinName);
+  await expect(page.getByTestId('production-name')).toHaveText(theirsName);
+  await note.getByRole('button', { name: 'OK' }).click();
+  await expect(note).toHaveCount(0);
 });
 
 test('a failed team save goes again by itself within its backoff, one at a time, with no read to start it (#2618)', async ({ page }) => {

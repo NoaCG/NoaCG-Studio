@@ -84,11 +84,21 @@
 #     measured (scripts/configured-shards.mjs: the packer ci.yml and the nightly use), so the long
 #     live-behaviour specs spread out rather than following the alphabet.
 #   - Each `shard` brings up its OWN local Supabase stack and mints its OWN accounts, and runs its
-#     files on one worker in file order, as before. A shard stops itself at `--global-timeout`,
-#     fifteen minutes under the cap, so a shard that runs long still uploads its report and traces.
+#     files on one worker in file order, as before. Since #3873 it holds two such stacks when that
+#     is quicker, each running its own half of the shard's files (scripts/configured-lanes.mjs).
+#     A shard stops itself at `--global-timeout`, fifteen minutes under the cap, so a shard that runs long still uploads its report and traces.
 #   - `configured` merges the shards' reports and judges the whole run ONCE, with the same
 #     verdict, floor, skip rules and quarantine as before. It keeps the job name the alarms and
 #     failure sets know. A shard that sent no report, or did not finish, fails it.
+
+# ── ONE FULL RUN PER COMMIT (issue #1871) ─────────────────────────────────────────────────────
+#
+# The cron tests main's newest commit, which its landing run has usually just tested: of the 60
+# scheduled runs from 2026-10-22 to 2026-12-21, every one. At about 76 runner-minutes a night that
+# was most of the backend tier's daily cost. So the cron first looks for that run
+# (scripts/configured-covered.mjs) and leaves the suite out when it is green on the same commit,
+# first attempt, and less than 12 hours old, as nightly.yml does for the main suite. A red, re-run,
+# old or unreadable one runs everything as before, so a day with no landing keeps its run.
 
 name: configured-suite
 
@@ -134,11 +144,14 @@ jobs:
   plan:
     name: Configured shard plan
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # On the cron, room to wait for a landing run still going on this commit (WAIT_MINUTES).
+    timeout-minutes: ${{ github.event_name == 'schedule' && 50 || 5 }}
     permissions:
       contents: read
-      actions: read # earlier runs' report artifacts
+      actions: read # earlier runs' report artifacts, and main's push run on this commit
+      issues: write # closes the rolling issue when that run is green
     outputs:
+      covered: ${{ steps.covered.outputs.covered }}
       shardSpecs: ${{ steps.plan.outputs.shardspecs }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -148,8 +161,33 @@ jobs:
         with:
           node-version: 24
 
+      # A failed lookup leaves the answer empty, and the suite runs.
+      - name: Look for a green landing run on this commit
+        id: covered
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/configured-covered.mjs
+
+      # The verdict job's own close, for the night it does not run: a red landing that finished after
+      # a newer green one leaves the issue open, and this run is what clears it.
+      - name: Close the rolling issue
+        if: ${{ steps.covered.outputs.covered != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COVERED: ${{ steps.covered.outputs.covered }}
+        run: |
+          TITLE="Configured (authenticated) E2E suite is red"
+          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Configured suite green at ${{ github.sha }}, main's newest commit: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${COVERED}"
+          fi
+
       - name: Pack the suite into shards
         id: plan
+        if: ${{ steps.covered.outputs.covered == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,6 +208,7 @@ jobs:
   shard:
     name: Configured E2E shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
     needs: plan
+    if: ${{ needs.plan.outputs.covered == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -219,17 +258,31 @@ jobs:
 
       # The local stack, its schema/grant/realtime assertions and the test accounts: one copy,
       # shared with ci.yml's selected configured job (.github/actions/configured-stack).
+      # Two stacks when the plan gave this runner two bins of files (scripts/configured-lanes.mjs,
+      # issue #3873): the tests mostly wait, so two isolated runs fit beside each other.
+      - name: How many stacks this runner needs
+        id: lanes
+        env:
+          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: node scripts/configured-lanes.mjs count
       - uses: ./.github/actions/configured-stack
+        with:
+          lane: '1'
+      - uses: ./.github/actions/configured-stack
+        if: ${{ steps.lanes.outputs.lanes == '2' }}
+        with:
+          lane: '2'
 
       # playwright.live.config.ts starts its own Vite dev server; the env exported above is what
       # puts the app in configured mode, signs the specs in, and gives api/ its server-side half.
       # A red suite still ends this step green and reaches the verdict - the real outcome is read
       # from the merged report there.
       #
-      # This shard's files from the plan, as the anchored filters ci.yml's shards use
-      # (`specFilterArg`); `$SPECS` is unquoted for the same reason. An empty list is refused:
-      # Playwright reads no filter as EVERY test. 1500000 ms stops the run fifteen minutes inside
-      # the job cap, room for a cold install and the stack's image pulls, so an overrun ends as a
+      # This shard's files from the plan, one Playwright run per stack (scripts/configured-lanes.mjs);
+      # an empty list is refused, because Playwright reads no filter as EVERY test.
+      # 1500000 ms stops the run fifteen minutes inside the job cap, room for a cold install and the stack's image pulls, so an overrun ends as a
       # report naming what it did not reach, not a cancelled job.
       #
       # TMPDIR ON THE RUNNER'S DISK, as hosted-latency.yml has it (issue 1574). The runner's /tmp
@@ -242,27 +295,9 @@ jobs:
         env:
           SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
           TMPDIR: ${{ runner.temp }}
-        run: |
-          SPECS="$(node -e '
-            const bins = JSON.parse(process.env.SHARD_SPECS ?? "[]");
-            const mine = bins[Number(process.env.SHARD_INDEX) - 1];
-            if (!Array.isArray(mine) || mine.length === 0) {
-              console.error(`shard ${process.env.SHARD_INDEX} has no spec files in the plan`);
-              process.exit(1);
-            }
-            import("./scripts/e2e-affected.mjs").then((m) => console.log(mine.map(m.specFilterArg).join(" ")));
-          ')" || exit 1
-          echo "::notice title=Configured E2E ${SHARD_INDEX}::$(echo "$SPECS" | wc -w) spec file(s)"
-          code=0
-          npm run test:e2e:live -- --global-timeout=1500000 --reporter=list,blob $SPECS || code=$?
-          echo "exit=${code}" >> "$GITHUB_OUTPUT"
-          # One blob name per shard: without --shard every shard writes the same file name, and the
-          # verdict's download would keep only one of them.
-          for blob in blob-report/*.zip; do
-            [ -f "$blob" ] && mv "$blob" "blob-report/report-${SHARD_INDEX}.zip"
-          done
-          true
+        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob
 
       # Container logs are the difference between "the playout specs are red" and "realtime never
       # came up". Only on failure, and only the stack's own logs.
@@ -302,7 +337,7 @@ jobs:
     needs: [plan, shard]
     # Also after a shard failed or was cut off: its tests are then missing from the merged report,
     # the floor says so, and the last step names the shard job's result.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.covered == '' }}
     runs-on: ubuntu-latest
     # Room for an uncached install (7.7 minutes measured, see the header) before the verdict.
     timeout-minutes: 20
@@ -336,15 +371,15 @@ jobs:
         id: merge
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          MATRIX: ${{ needs.plan.outputs.matrix }}
+          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
         run: |
           # The nightly's own check, for the same `report-<n>.zip` names.
           missing="$(node --input-type=module -e '
             import { existsSync, readdirSync } from "node:fs";
             import { missingShards } from "./scripts/nightly-triage.mjs";
             const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            const shards = JSON.parse(process.env.MATRIX || "{}").shardTotal?.[0] ?? 0;
-            console.log(missingShards(names, shards).join(" "));
+            // One report per bin of files, so per stack rather than per runner.
+            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
           ')"
           if [ -n "$missing" ]; then
             echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."
@@ -501,7 +536,7 @@ jobs:
   quarantine:
     name: Configured quarantine
     needs: configured
-    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.configured.outputs.enter != '[]' || needs.configured.outputs.outcomes != '{}') }}
+    if: ${{ always() && needs.configured.result != 'skipped' && github.ref == 'refs/heads/main' && (needs.configured.outputs.enter != '[]' || needs.configured.outputs.outcomes != '{}') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The specs whose failure could not be posted as a status, for the `unposted` job below.

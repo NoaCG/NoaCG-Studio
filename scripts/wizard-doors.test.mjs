@@ -240,6 +240,7 @@ test('production door, refused by the publish gate: before any rundown write, th
   assert.deepEqual(s.alerts[0], {
     action: 'Adding “Guest Strap” to a production',
     error: 'Built is broken.',
+    refused: true,
     outcome: 'The graphic is preserved in your library. Correct it before adding it to the rundown.',
   });
   assert.equal(s.productions.length, 0);

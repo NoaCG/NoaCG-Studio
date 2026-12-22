@@ -26,8 +26,9 @@
 # two runs of one tree (37998979439, 38001827740) differed by over 200 findings. Prove it the same
 # way, on a throwaway branch, after changing how the sweep waits.
 #
-# NOT WATCHED BY nightly-drift.yml YET. Its watch alarms on the first check after a schedule lands
-# if the cron has not fired, so the entry goes in once a scheduled run exists.
+# A RED NIGHT FILES ONE ROLLING ISSUE, and the next green run closes it. This sweep was red from
+# 2026-10-15 to 2026-12-22 (#3827) and nothing said so. nightly-drift.yml watches for a night that
+# did not run at all.
 
 name: fit-sweep
 
@@ -51,6 +52,7 @@ concurrency:
 permissions:
   contents: read
   actions: read # the verdict downloads the recent green runs' findings
+  issues: write # the verdict job files and closes the rolling issue
 
 jobs:
   sweep:
@@ -135,8 +137,11 @@ jobs:
         run: |
           set -uo pipefail
           : > baselines.txt
-          for ID in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow fit-sweep.yml --branch main --status success \
-            --limit 6 --json databaseId --jq ".[] | select(.databaseId != ${RUN_ID}) | .databaseId" | head -5); do
+          # A list that cannot be read stops here: judged against nothing, a regression would pass
+          # and become the baseline.
+          IDS="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow fit-sweep.yml --branch main --status success \
+            --limit 6 --json databaseId --jq "[.[] | select(.databaseId != ${RUN_ID}) | .databaseId][:5][]")" || exit 1
+          for ID in $IDS; do
             if gh run download "$ID" --repo "$GITHUB_REPOSITORY" --name fit-sweep-findings --dir "baseline/$ID"; then
               echo "baseline/$ID/fit-sweep-findings.json" >> baselines.txt
             else
@@ -147,13 +152,19 @@ jobs:
 
       # `$(cat baselines.txt)` unquoted on purpose: one argument per path, none holding a space.
       - name: Judge
+        id: judge
         env:
           ACCEPT: ${{ inputs.accept && '--accept' || '' }}
         run: |
+          CODE=0
           node scripts/fit-sweep-verdict.mjs --shards 4 \
             --current shards/ladder-*.json \
             --baseline $(cat baselines.txt) \
-            --out fit-sweep-findings.json --summary "$GITHUB_STEP_SUMMARY" $ACCEPT
+            --out fit-sweep-findings.json --summary verdict.md --issue issue.md $ACCEPT || CODE=$?
+          cat verdict.md >> "$GITHUB_STEP_SUMMARY" || true
+          # Green with nothing to compare with is not a verdict, so it may not close the issue.
+          if [ -s baselines.txt ] || [ -n "$ACCEPT" ]; then echo "judged=true" >> "$GITHUB_OUTPUT"; fi
+          exit "$CODE"
 
       # Uploaded whatever the verdict, so a red night can be read; only a GREEN run's copy is
       # ever used as a baseline, because the fetch above asks for successful runs alone.
@@ -164,3 +175,42 @@ jobs:
           path: fit-sweep-findings.json
           retention-days: 90
           if-no-files-found: ignore
+
+      # The rolling-issue pattern every alarm here follows (docs/DEPLOYMENT.md). It is a statement
+      # about main, so a run on a branch neither files nor closes it. One comment per CHANGE: the
+      # verdict writes what failed, with a marker that moves only when that does (`issueBody`).
+      - name: File or update the fit sweep issue
+        if: ${{ failure() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="Nightly fit sweep is red"
+          [ -s issue.md ] || printf 'The verdict itself did not run. See the run.\n\n<!-- fit-sweep-set: none -->\n' > issue.md
+          MARKER="$(grep -o 'fit-sweep-set: [a-z0-9]*' issue.md)"
+          BODY="$(printf 'The fit sweep failed on %s.\n\nRun: %s\n\n%s' "$GITHUB_SHA" "$RUN_URL" "$(cat issue.md)")"
+          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -z "$EXISTING" ]; then
+            gh issue create --title "$TITLE" --body "$BODY"
+            exit 0
+          fi
+          LAST="$(gh issue view "$EXISTING" --json comments,body --jq '(.comments | map(.body) | last) // .body')"
+          if printf '%s' "$LAST" | grep -qF "$MARKER"; then
+            echo "Issue #$EXISTING already lists these defects."
+          else
+            gh issue comment "$EXISTING" --body "$BODY"
+          fi
+
+      - name: Close the fit sweep issue
+        if: ${{ success() && steps.judge.outputs.judged == 'true' && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          EXISTING="$(gh issue list --state open --search '"Nightly fit sweep is red" in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Green again: $RUN_URL"
+          fi

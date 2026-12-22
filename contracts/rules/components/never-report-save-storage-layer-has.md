@@ -3,7 +3,7 @@ v: 1
 scope: src/components/**
 kind: invariant
 fires: contract
-status: active
+status: retired
 since: 2026-09-07
 record: contracts/records/components/2026-09-07-never-report-save-storage-layer-has.md
 ---

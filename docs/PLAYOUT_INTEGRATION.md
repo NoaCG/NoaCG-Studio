@@ -307,13 +307,15 @@ With Bridge 0.12.0 or newer, the rundown's media files play in vMix too.
 4. NoaCG never cuts Program. Put **NoaCG Clips** where you want it in your vMix setup, and cut to
    it yourself, the way you would to any other input.
 
-A vMix cue has Take, Out, Pause and Resume, and Loop or Hold at the end. Out stops the player and
+A vMix cue has Take, Out, Pause and Resume, and Hold, Clear or Loop at the end. With Bridge 0.15.0 or
+later a clip also has a start and end point, fades and a level. A fade goes to and from black. These
+settings are tested against a simulated vMix, not yet on a real one, so try them before a show. Out stops the player and
 empties its list. A new Take on the same player replaces the clip that is playing. The clip clock
 follows the player, and a reload finds a clip this running Bridge started. If someone plays other
 media in that input from vMix, the cue says **replaced on the server** and its controls no
 longer act on that player. After restarting Bridge, check the players in vMix before taking the cue again.
 
-Not on vMix yet: trim, fades, level, Play next and folders that play through. There is one
+Not on vMix yet: Play next and folders that play through. There is one
 player per kind, so two clips cannot crossfade. vMix Basic HD has no Video List, so it cannot
 play clips this way.
 
@@ -437,7 +439,10 @@ than one that admits the gaps.
   `docs/VMIX_ON_A_REAL_HOST.md`): the cloud output URL in a Web Browser input on an overlay
   channel, with a lower third, a clock bug and a ticker taken, updated, replaced and taken out
   from the control link (retired 2026-11), each seen in vMix's Program; and the engine, Chromium 115.
-- **Not yet verified on hardware**: a Decklink card, a LAN hop between the Bridge and CasparCG,
+- **Used on real live streams, not measured** (December 2026, the owner's report): fill and key from
+  CasparCG with DeckLink cards into an ATEM mixer. Key edges and timing were not measured -
+  `docs/BRIDGE.md` §8.
+- **Not yet verified on hardware**: a LAN hop between the Bridge and CasparCG,
   vMix with an exported file, a Linux CasparCG and whether its media scanner is running, and the hosted studio's
   local-network permission prompt with a person at the keyboard.
 

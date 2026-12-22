@@ -378,8 +378,8 @@ vocabulary is only shapes it already has:
 - a `counter`'s legality riding the machine-state answer the way `noacgTextOverflow()` does, so a
   Next-page button greys on the last page with no arrow evaluating anything.
 
-No new control widget. The exported controller, the hosted page, the in-app tab, the simulator
-strip and the production controller render these as they render every button today.
+No new control widget. The exported controller, the in-app tab, the simulator strip and the
+production controller render these as they render every button today.
 
 ---
 

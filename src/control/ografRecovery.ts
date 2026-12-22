@@ -6,25 +6,28 @@
 // What the Graphic itself did is known only from its answers, so only that is put back:
 //
 //   - a Take the Graphic ACCEPTED (the report's `ograf.on`), at the step its answers reached, through
-//     its own lifecycle calls (`playAction` to the first step, then one step at a time);
+//     its own lifecycle calls (`playAction` to the first step, then one step at a time, or one Goto far along);
 //   - never a custom action: its effect lives in the Graphic alone and may not be repeatable, so a
 //     row of one in the catch-up is not sent, and a package whose instance an action reached is put
 //     back as far as its Take and step, or left off, and said to be NOT KNOWN (`unknown`). OGraf
 //     promises no Take or Out undoes an action, so neither, REPLAYED from the log, makes it known; the
 //     operator's own next Take or Out, live, does (output/stage.ts `markUnknown`): that is them
 //     deciding what goes to air;
+//   - a Goto after the bank replays like any step. It makes a step the bank could not say known only
+//     once the Graphic has taken it (output/stage.ts), since it can be refused;
 //   - a Take that was never confirmed (refused, unanswered, or no report) is not repeated by itself
 //     either: it is said to be not known, and the re-cue is the operator's.
 //
 // Pure and DOM-free: scripts/ograf-recovery.test.mjs runs it in Node.
 
 import { readOgrafOutcome } from './ografOutcome.ts';
+import { OGRAF_STEP_GOTO_MAX } from './ografSteps.ts';
 import { typedOutputGate, type TypedOutputState } from '../model/ografTyped.ts';
 
 export interface OgrafRestore {
   /** Take it again on its new instance (its report says the Graphic accepted its Take). */
   play: boolean;
-  /** Then step it this many times, to where its answers had it. */
+  /** Then to this step, from 0, where its answers had it: walked, or one Goto past RESTORE_STEPS_MAX. */
   steps: number;
   /** Why its state is not proven, or null when it is. */
   unknown: string | null;
@@ -39,8 +42,8 @@ export const UNKNOWN_REMOUNTED = 'mounted again, not answered yet';
 
 /** The most steps a restore walks. A step is a stranger's own answer, so it is bounded before it
  *  becomes calls: each is one `playAction` sent without waiting, and a frame holds at most 64 calls
- *  unanswered (output/foreignOgraf.ts PENDING_KEPT). Past this, the Take comes back at its first
- *  step and the step is said not to be known. */
+ *  unanswered (output/foreignOgraf.ts PENDING_KEPT). Past this, one Goto goes there, as far as a
+ *  Goto takes; past that the Take comes back at its first step, said not to be known. */
 export const RESTORE_STEPS_MAX = 32;
 
 const NOTHING: OgrafRestore = { play: false, steps: 0, unknown: null };
@@ -89,9 +92,9 @@ export function ografRestore(report: { state?: unknown } | null | undefined, hea
   }
   if (!o || o.i === null || !o.on) return { play: false, steps: 0, unknown: UNKNOWN_UNCONFIRMED };
   // A state an earlier restart could not prove stays unproven through the next one.
-  const carried = o.unknown ?? null;
-  if (typeof o.step !== 'number' || o.step > RESTORE_STEPS_MAX) return { play: true, steps: 0, unknown: acted ? UNKNOWN_ACTED : (carried ?? UNKNOWN_STEP) };
-  return { play: true, steps: o.step, unknown: acted ? UNKNOWN_ACTED : carried };
+  const known = typeof o.step === 'number' && o.step <= OGRAF_STEP_GOTO_MAX;
+  const unknown = o.unknown ?? (known ? null : UNKNOWN_STEP);
+  return { play: true, steps: known ? (o.step as number) : 0, unknown: acted ? UNKNOWN_ACTED : unknown };
 }
 
 /**
@@ -133,7 +136,7 @@ export function bootGap<R extends { graphic: string; msg: { t: string } }>(
   const readsPast = (row: R): boolean => {
     if (!gap || !packages.has(row.graphic) || covered(row)) return false;
     if (row.msg.t === 'play' || row.msg.t === 'stop') off.delete(row.graphic);
-    if (row.msg.t === 'next') return off.has(row.graphic);
+    if (row.msg.t === 'next' || row.msg.t === 'step') return off.has(row.graphic);
     if (row.msg.t !== 'event') return false;
     held.add(row.graphic);
     return true;
@@ -188,7 +191,7 @@ export function heldSteps<R extends { graphic: string; msg: { t: string } }>(row
   for (const row of rows) {
     if (!still.has(row.graphic)) continue;
     if (row.msg.t === 'play' || row.msg.t === 'stop') still.delete(row.graphic);
-    else if (row.msg.t === 'next') held.add(row);
+    else if (row.msg.t === 'next' || row.msg.t === 'step') held.add(row);
   }
   return { held, untaken: still };
 }

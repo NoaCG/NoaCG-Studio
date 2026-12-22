@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addPlayoutItems,
+  addSavedEntryCues,
   addShowCue,
   addHttpCue,
   addOscCue,
   graphicLayer,
+  savedEntriesToAdd,
   type PlayoutItem,
   type Show,
   type ShowCue,
@@ -26,6 +28,7 @@ import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type 
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
 import { verbWords } from '../../control/panelFeedback';
+import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
 import { useStorePart } from './useStorePart';
 import {
@@ -64,7 +67,7 @@ import { addAgainDrops } from '../../control/addAgainDrops';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { httpControlOf } from '../../control/httpSend';
@@ -725,6 +728,8 @@ export default function CueRundown({
     setObsPickerOpen(false);
     setPickerOpen(o => !o);
   };
+  // Read only while the menu is open: a graphic added before its saved entries came with it.
+  const entriesToAdd = addOpen && selectedGraphicId ? savedEntriesToAdd(show, selectedGraphicId, library).length : 0;
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
@@ -734,6 +739,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    ...(entriesToAdd ? [{ id: 'add-saved-entries', label: entriesToAdd === 1 ? 'Saved entry of selected graphic' : `${entriesToAdd} saved entries of selected graphic`, help: undefined, disabled: false, footer: false, run: () => {
+      const result = addSavedEntryCues(show.id, selectedGraphicId!, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueIds.length) selectCue(result.cueIds[0]);
+    } }] : []),
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
       const doc = library.find(g => g.id === addPick);
       if (doc) {
@@ -862,13 +873,13 @@ export default function CueRundown({
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
               const settings = loadPlayoutSettings();
-              const { shows: next, cueIds, error: writeError } = addPlayoutItems(
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
                 items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
                 { output: { channel: settings.channel, layer: settings.layer }, into: heldFolderId ?? undefined },
-              );
+              ));
               setShows(next);
-              const error = await commitDurableWrites() ?? writeError;
+              const error = await kept;
               setRundownNote(error);
               return !error && cueIds.length > 0;
             }}
@@ -882,13 +893,13 @@ export default function CueRundown({
             onAdd={async (items) => {
               if (!authoring) return false;
               // The scene the list was read from: the source is one of its own.
-              const { shows: next, cueIds, error: writeError } = addPlayoutItems(
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
                 items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
                 { into: heldFolderId ?? undefined },
-              );
+              ));
               setShows(next);
-              const error = await commitDurableWrites() ?? writeError;
+              const error = await kept;
               setRundownNote(error);
               return !error && cueIds.length > 0;
             }}
@@ -1015,7 +1026,9 @@ export default function CueRundown({
           // ON AIR ONLY WHEN IT IS, as the program monitor says it (studio-day-playout AC-9): a server
           // cue plays through NoaCG Bridge whether or not the production is started (D16), a graphic
           // reaches air only once it is. Not started, a graphic that is up is UP, in the monitor's grey.
-          const cueAirs = cueIsLive && (started || !!playoutItem);
+          // An OBS cue whose scene is not on program is up there, and no viewer sees it.
+          const offProgram = cueIsLive && !!playoutItem && !!serverOnAir[playoutItem.id]?.offProgram;
+          const cueAirs = cueIsLive && !offProgram && (started || !!playoutItem);
           const isSelected = cue.id === (selectedCueId ?? '');
           // The amber tally is the cue ON PREVIEW - the selection in 'take' mode, and in
           // 'preview-then-take' mode the cue SPACE put there, which the cursor may have left.
@@ -1085,6 +1098,7 @@ export default function CueRundown({
           const laneArm = lane?.cue === cue.id ? lane : undefined;
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
+          const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
           const rowMenuId = row.id;
           const inFolder = !!row.folderId;
           const ownFolder = row.folderId ? rundown.folders.get(row.folderId) : undefined;
@@ -1168,6 +1182,13 @@ export default function CueRundown({
                 {timing?.trim && (
                   <span className={`pd-cue-mark pd-cue-mark--timing pd-cue-mark--${kind.tone}`} role="img" aria-label={timing.trim.says} title={timing.trim.says} data-testid="cue-trim-mark">
                     {'\u2702\uFE0E'}
+                  </span>
+                )}
+                {/* ADJUSTED (playout adjustments, "Finding it"): this cue airs moved, resized or
+                    restyled, by its own exception or its graphic's default. */}
+                {adjusted && (
+                  <span className="pd-cue-mark" role="img" aria-label={adjusted} title={adjusted} data-testid="cue-adjusted-mark">
+                    ✥
                   </span>
                 )}
                 {/* The OPERATOR NOTE ("after the intro") is a mark with the note in its tooltip
@@ -1272,6 +1293,8 @@ export default function CueRundown({
               ))}
               {cueAirs ? (
                 <span className="pd-tag air">ON AIR</span>
+              ) : offProgram ? (
+                <span className="pd-tag off pd-tag--two-line" data-testid="cue-off-program">Scene not on program</span>
               ) : cueIsLive ? (
                 <span
                   className="pd-tag up"
@@ -1456,7 +1479,7 @@ export default function CueRundown({
                   {menuRowId === rowMenuId && poolEntry && quizFields(poolEntry.template) && (
                     <button
                       role="menuitem"
-                      title="One row per question: Question, the answers, the correct letter. A header row is optional."
+                      title="One row per question: Question, the answers, the correct letter. A header row is optional and can add Duration, in seconds."
                       onClick={() => {
                         setMenuRowId(null);
                         questionsFor.current = cue;

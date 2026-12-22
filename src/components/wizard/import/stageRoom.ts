@@ -35,6 +35,8 @@ export interface RoomAlign {
   band: { top: number; bottom: number; trimmed: boolean; textAbove: boolean; textBelow: boolean };
   /** Where the line grows from sideways, or null for a start line drawn where it stands. */
   anchor: number | null;
+  /** Set from the left but standing near the middle, so its left gap is no margin (`align.open`). */
+  open: boolean;
   /** The room the box gives a middle or end line (`align.width`), 0 where it gives none. */
   width: number;
   /** The middle a centred block is put back on. */
@@ -226,7 +228,7 @@ function turnedLocal(o: Element, toText: DOMMatrix): Rect | null {
 }
 
 /** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame. */
-function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean, span: Span | null): number | null {
+function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean, span: Span | null, pending: Pending[]): number | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
   const panel = turnedLocal(boxEl, toText);
@@ -245,11 +247,31 @@ function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphi
     const b = turnedLocal(o, toText);
     if (!b || b.width * b.height >= panel.width * panel.height) continue;
     if (!insidePanel(b, panel, loose ? o : null)) continue;
+    const run = runIn(o, toText, pending, bound);
+    if (run) { b.left = Math.min(b.left, run.left); b.right = Math.max(b.right, run.right); }
     if (b.right < (span ? span.left : own.x) + 1 || b.left > (span ? span.right : own.x + own.width) - 1) continue;
     if (b.top < bottom - 1) continue;
     if (bottom < floor) floor = bottom;
   }
   return Math.max(own.height, floor - own.y);
+}
+
+/** `svgRunIn`: the run a bound line's block may fill, in another line's own frame, or null. */
+function runIn(o: Element, toText: DOMMatrix, pending: Pending[], bound: Element[]): Span | null {
+  const q = pending.find((p) => p.run && bound.includes(p.el) && (p.el === o || p.el.contains(o)));
+  const from = q?.el.getScreenCTM?.();
+  if (!q?.run || !from) return null;
+  const r = mapRect(toText.inverse().multiply(from), q.run.left, q.own.y, q.run.right - q.run.left, q.own.height);
+  return { left: r.left, right: r.right };
+}
+
+/** `svgSameSlope`: a tilted line and its box are drawn on one slope, so the box is square to it. */
+function sameSlope(boxEl: SVGGraphicsElement, el: SVGGraphicsElement): boolean {
+  const from = boxEl.getScreenCTM?.();
+  const to = el.getScreenCTM?.();
+  if (!from || !to) return false;
+  const m = to.inverse().multiply(from);
+  return Math.min(Math.abs(m.a), Math.abs(m.b)) <= Math.max(Math.abs(m.a), Math.abs(m.b)) * 0.001;
 }
 
 /** `svgTurnedExit`: how far the line runs along its own length from x before it leaves `r`, the
@@ -277,7 +299,7 @@ function turnedExit(r: Omit<Rect, 'width' | 'height'>, x: number, top: number, b
 /** `svgTurnedReach`: a start-anchored turned line's neighbour, mirrored margin and frame cut,
  *  asked along its own length. `gap` is half the drawn type in screen px; the frame is cut from
  *  `anchor` where the snap moves the line. */
-function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, loose: boolean, anchor: number | null): { width: number; most: number; penned: boolean } | null {
+function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'>, gap: number, { loose, anchor, open }: RoomAlign): { width: number; most: number; penned: boolean } | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
   const panel = turnedLocal(boxEl, toText);
@@ -297,7 +319,7 @@ function turnedReach(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsEle
   }
   const penned = edge < panel.right - 0.5 && !cap;
   const inset = own.x - panel.left;
-  const reach = edge - (penned || inset < 0 ? localGap : inset) - own.x;
+  const reach = edge - (penned || inset < 0 || (open && localGap < inset) ? localGap : inset) - own.x;
   const most = turnedExit(frame, anchor ?? own.x, own.y, own.y + own.height, toText);
   return { width: Math.min(reach, most), most, penned };
 }
@@ -312,6 +334,112 @@ function turnedMost(el: SVGGraphicsElement, frame: Omit<Rect, 'width' | 'height'
   const ahead = turnedExit(frame, x, own.y, own.y + own.height, m);
   const behind = turnedExit(frame, -x, own.y, own.y + own.height, back);
   return h === 'middle' ? 2 * Math.min(ahead, behind) : h === 'end' ? behind : ahead;
+}
+
+/** `svgTilted`: the line is drawn on a slope, short of turned. */
+function tilted(el: SVGGraphicsElement): boolean {
+  const m = el.getScreenCTM?.();
+  return !!m && Math.abs(m.b) > Math.abs(m.a) * 0.001 && !turned(el);
+}
+
+type Point = [number, number];
+const corners = (left: number, right: number, top: number, bottom: number): Point[][] => [[[left, top], [right, top], [right, bottom], [left, bottom]]];
+
+/** `svgOutline`: a drawn thing's outline in its own units, a compound path's contours kept apart. */
+function outline(o: SVGGraphicsElement): Point[][] {
+  if (o instanceof SVGPolygonElement && o.points.numberOfItems) return [[...o.points].map((p): Point => [p.x, p.y])];
+  if (o instanceof SVGPathElement) {
+    const contours: Point[][] = [];
+    const count = 64 * Math.min(8, (o.getAttribute('d') ?? '').match(/m/gi)?.length || 1);
+    const step = o.getTotalLength() / count;
+    let last: DOMPoint | null = null;
+    for (let i = 0; i < count; i++) {
+      const at = o.getPointAtLength(step * i);
+      if (!last || Math.hypot(at.x - last.x, at.y - last.y) > step * 1.01) contours.push([]);
+      contours[contours.length - 1].push([at.x, at.y]);
+      last = at;
+    }
+    return contours;
+  }
+  const bb = o.getBBox();
+  return corners(bb.x, bb.x + bb.width, bb.y, bb.y + bb.height);
+}
+
+/** `svgOnRows`: how far an outline reaches onto the rows of a line's own frame, or null. */
+function onRows(m: DOMMatrix, contours: Point[][], top: number, bottom: number): Span | null {
+  const xs: number[] = [];
+  const mapped = contours.map((pts) => pts.map(([x, y]) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f })));
+  for (const pts of mapped) pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    if (p.y >= top && p.y <= bottom) xs.push(p.x);
+    for (const row of [top, bottom]) {
+      if ((p.y < row) !== (q.y < row)) xs.push(p.x + (q.x - p.x) * (row - p.y) / (q.y - p.y));
+    }
+  });
+  return xs.length ? { left: Math.min(...xs), right: Math.max(...xs) } : null;
+}
+
+/** `svgSlopeStop`: where a line whose drawn end is at `to` must stop ahead of it. */
+function slopeStop(hit: Span | null, run: Span | null, to: number): number {
+  const drawn = hit && hit.left >= to - 1 ? hit.left : Infinity;
+  if (!run || run.right < to) return drawn;
+  if (run.left >= to - 1) return Math.min(drawn, run.left);
+  return drawn < Infinity ? (to + drawn) / 2 : drawn;
+}
+
+/** `svgSlopeRoom`: a tilted line stops half its type short of what its slope runs into (#3667). A
+ *  row kept as artwork is met where it is drawn; only a BOUND line fills a run. */
+function slopeRoom(drawn: Drawn, p: Pending, pending: Pending[], bound: Set<Element>, textW: number) {
+  const { el, own, panel, align, room } = p;
+  const toText = el.getScreenCTM?.();
+  if (!toText || p.at == null) return;
+  const inverse = toText.inverse();
+  const localPanel = turnedLocal(p.boxEl, toText);
+  const gap = p.size * 0.5;
+  const top = own.y + 1;
+  const bottom = own.y + own.height - 1;
+  let ahead = Infinity;
+  let behind = Infinity;
+  let pennedAhead = false;
+  let pennedBehind = false;
+  const flip = (r: Span | null): Span | null => (r ? { left: -r.right, right: -r.left } : null);
+  for (const { o, r } of drawn) {
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    if (r.width * r.height >= panel.width * panel.height) continue;
+    if (!insidePanel(r, panel, align.loose ? o : null)) continue;
+    const g = o as SVGGraphicsElement;
+    const local = turnedLocal(o, toText);
+    const from = g.getScreenCTM?.();
+    if (!local || !from) continue;
+    const m = inverse.multiply(from);
+    // The outline is only walked where its box reaches the rows at all.
+    const hit = local.bottom < top || local.top > bottom ? null : onRows(m, outline(g), top, bottom);
+    const line = bound.has(o) ? pending.find((q) => q.el === o) : undefined;
+    const run = line?.run ? onRows(m, corners(line.run.left, line.run.right, line.own.y, line.own.y + line.own.height), top, bottom) : null;
+    const cap = (dir: 1 | -1) => !!localPanel && isEndCap(o, local, localPanel, dir);
+    const on = slopeStop(hit, run, own.x + own.width);
+    if (on < ahead) { ahead = on; pennedAhead = !cap(1); }
+    const back = slopeStop(flip(hit), flip(run), -own.x);
+    if (back < behind) { behind = back; pennedBehind = !cap(-1); }
+  }
+  const forth = ahead - gap - p.at;
+  const back = behind - gap + p.at;
+  const most = Math.max(textW, p.h === 'middle' ? 2 * Math.min(forth, back) : p.h === 'end' ? back : forth);
+  if (!(most < room.width)) return;
+  room.width = most;
+  if (p.h === 'end' ? pennedBehind : pennedAhead || (p.h === 'middle' && pennedBehind)) room.penned = true;
+}
+
+/** `svgFillSpans`: the run each line's block may fill, on the screen, and each line's own `run`. */
+function fillSpans(pending: Pending[]): Map<Element, Span> {
+  const spans = new Map<Element, Span>();
+  for (const p of pending) {
+    const w = p.room.width;
+    if (p.at == null && p.ax != null) p.at = p.own.x + (p.ax - p.box.left) * p.scale;
+    if (p.at != null) p.run = spanFrom(p.h, p.at, w, p.own.x, p.own.x + p.own.width);
+    if (p.lx == null && p.ax != null) spans.set(p.el, spanFrom(p.h, p.ax, w / p.scale, p.box.left, p.box.right));
+  }
+  return spans;
 }
 
 function cut(out: Omit<Rect, 'width' | 'height'>, r: Omit<Rect, 'width' | 'height'>) {
@@ -413,11 +541,11 @@ export function roomsOf(
     const bnd = neighbour(drawn, el, panel, 1, align.loose);
     room.penned = bnd.edge < panel.right - 0.5 && !bnd.cap;
     const gap = (size * 0.5) / scale;
-    const pad = room.penned || inset < 0 ? gap : inset;
+    const pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : inset;
     room.width = Math.max(textW, (bnd.edge - pad - box.left) * scale);
     // A START-anchored TURNED line runs along its own length (`svgTurnedReach`).
     const fr = frameOf(root, el);
-    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align.loose, align.anchor) : null;
+    const reach = align.h === 'start' && turned(el) ? turnedReach(drawn, el, boxEl, fr, gap, align) : null;
     if (reach) {
       room.width = Math.max(textW, reach.width);
       room.penned = reach.penned;
@@ -447,14 +575,15 @@ export function roomsOf(
         }
       }
     }
-    const entry: Pending = { el, boxEl, align, box, scale, panel, own, size, room, h: align.h, ax: null, lx: null };
+    const entry: Pending = { el, boxEl, align, box, scale, panel, own, size, room, h: align.h, ax: null, lx: null, at: null };
     pending.push(entry);
     // Never past the frame (a turned start line was cut along its own length; any other turned
     // line is cut along its own length here, `svgTurnedMost`).
     // Where the block grows from, for the room below it (`svgFillSpans`).
+    const lx = align.anchor ?? (align.h === 'middle' ? own.x + own.width / 2 : align.h === 'end' ? own.x + own.width : own.x);
+    // A turned or tilted line's anchor is never read back off the screen.
+    if (turned(el) || tilted(el)) entry.at = lx;
     if (turned(el)) {
-      let lx = align.h === 'middle' ? own.x + own.width / 2 : align.h === 'end' ? own.x + own.width : own.x;
-      if (align.anchor != null) lx = align.anchor;
       entry.lx = lx;
       const most = reach ? null : turnedMost(el, fr, lx, align.h);
       if (most != null && most < room.width) room.width = Math.max(textW, most);
@@ -487,21 +616,17 @@ export function roomsOf(
   }
   // THE ROOM BELOW EACH LINE, once every width is settled (#3652): `svgFillSpans`, then the
   // heights `svgRoomHeight` measures, searched under the run each block fills.
-  const spans = new Map<Element, Span>();
-  for (const p of pending) {
-    const w = p.room.width;
-    if (p.lx != null) p.run = spanFrom(p.h, p.lx, w, p.own.x, p.own.x + p.own.width);
-    else if (p.ax != null) {
-      spans.set(p.el, spanFrom(p.h, p.ax, w / p.scale, p.box.left, p.box.right));
-      p.run = spanFrom(p.h, p.own.x + (p.ax - p.box.left) * p.scale, w, p.own.x, p.own.x + p.own.width);
-    }
-  }
+  let spans = fillSpans(pending);
+  // A tilted line's width is settled last, against the runs the others fill (#3667).
+  const sloped = pending.filter((p) => p.run && tilted(p.el));
+  for (const p of sloped) slopeRoom(drawn, p, pending, boundSet, widths.get(p.el) ?? 0);
+  if (sloped.length) spans = fillSpans(pending);
   // A bound line the step finds no box for has no run here, where the runtime gives it one: such a
   // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
-  for (const { el, boxEl, align, box, scale, panel, own, size, room, run, lx } of pending) {
+  for (const { el, boxEl, align, box, scale, panel, own, size, room, run } of pending) {
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
-    // A TURNED line is measured in its own frame (`svgTurned`).
-    const turnedHeight = turned(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, lx != null ? run ?? null : null) : null;
+    // A TURNED line, or one tilted with its box, is measured in its own frame (`svgSameSlope`).
+    const turnedHeight = turned(el) || (tilted(el) && sameSlope(boxEl, el)) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null, pending) : null;
     const ownHeight = turnedHeight != null ? own.height : box.height * scale;
     room.height = turnedHeight ?? Math.max(ownHeight, (ceiling(drawn, el, panel, topPads.get(boxEl) ?? 0, align.loose, spans, bound) - box.top) * scale);
     // Under another line of its stack the block is held: painted downward from where it stands.
@@ -546,6 +671,8 @@ interface Pending {
   /** Where the block grows from: on the screen, or in its own units for a turned line. */
   ax: number | null;
   lx: number | null;
+  /** The same, always in its own units. */
+  at: number | null;
   /** The run the block fills, in the line's own units. */
   run?: Span;
 }
@@ -561,11 +688,13 @@ export interface SaidAlign {
  * HOW THE RUNTIME ALIGNS ONE LINE IN ITS BOX (`svgAlignOf`), in the line's own units: the anchor
  * a longer value grows from, the room the box gives it sideways, the middle a centred block is put
  * on, and how far a line the author sent to an edge stands from where it was drawn. `stated` is
- * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band.
+ * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band,
+ * and `shared` that another line starts on its left edge (`svgStartsWithAnother`).
  */
 export function roomAlignOf(p: {
   stated: RoomAlign['h'] | null;
   placed: RoomAlign['h'];
+  shared: boolean;
   placedV: RoomAlign['v'];
   own: DOMRect;
   box: RoomAlign['box'];
@@ -577,7 +706,7 @@ export function roomAlignOf(p: {
   said?: SaidAlign;
 }): RoomAlign {
   const { own, box, band, type, said } = p;
-  const read = p.stated ?? p.placed;
+  const read = p.stated ?? (p.shared ? 'start' : p.placed);
   const h = said?.h ?? read;
   const v = said?.v ?? p.placedV;
   const keepNudge = !!said?.nudge;
@@ -625,6 +754,7 @@ export function roomAlignOf(p: {
     box,
     band,
     anchor,
+    open: p.shared && !p.stated && h === 'start',
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
     loose: p.loose,

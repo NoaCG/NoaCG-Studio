@@ -115,5 +115,6 @@ instruction that still names one.
   alone. **Nobody has to run it** (owner, 2026-10-08): session start and every landing start an
   unattended sweep that removes landed worktrees under `.claude/worktrees/` once quiet (agent
   worktrees 2 hours, desktop chats 24 hours, no-commit worktrees 3 days), and GitHub deletes the
-  branch at merge (`delete_branch_on_merge`). Full contract in
+  branch at merge (`delete_branch_on_merge`). A branch that never merged is archived and deleted by
+  the same sweep (`scripts/stale-branches.mjs`). Full contract in
   `.agent-workflows/cleanup-worktrees.md`; `scripts/cleanup-worktrees.mjs` is dry-run by default.

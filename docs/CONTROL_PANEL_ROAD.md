@@ -86,8 +86,8 @@ structural guard mirrored as greying. A graphic with no machine gets the derived
 honest panel. The generated panel is NoaCG's zero-configuration default, and it must always be
 complete and usable on every surface, for every graphic, with no per-graphic code.
 
-This is the property that keeps five renderers in parity, keeps exported and hosted panels working
-(everything travels inside the template), and gives a stranger's OGraf package the same treatment
+The shared contract keeps the renderers in parity, keeps the panels working in production and
+export, and gives a stranger's OGraf package the same treatment
 as our catalog. It is also our lead: generated-from-the-machine with structural legality beats
 hand-built panels (MXMZ), promoted-property forms (Singular) and per-target definition files
 (Loopic) - `docs/EDITOR_RESEARCH.md` §3.
@@ -153,9 +153,9 @@ than an emergent property.
 > the SAME graphic replaces it, and a bug, a strap and a ticker are three layers up at once. I
 > edit the NEXT cue while another is live - typing stages, and stages only. » Next advances the
 > live graphic's own machine; its ⚡ actions and ± live numbers act on air and say so. ■ Out takes
-> one layer off; ■■ All out is the panic control and clears the frame. A second operator on the
-> hosted page sees what I staged, what aired and who did what (the activity feed); we divide the
-> show by layers, and the log serializes whatever we both send. When a renderer or a panel
+> one layer off; ■■ All out is the panic control and clears the frame. A second signed-in
+> operator on another production page sees what I staged, what aired and who did what (the
+> activity feed); we divide the show by layers, and the log serializes whatever we both send. When a renderer or a panel
 > reloads mid-show, it rebuilds to the exact on-air state from the log and reports - including the
 > match clock, which carries its own time origin. When the show is over, Out, and the production
 > keeps its URL for next week.
@@ -283,16 +283,16 @@ Unchanged in substance from v1; ratified by the owner 2026-08-27 with credits fi
 **Intent is a declared OPERATOR STORY per type, and proving is driving the generated panel through
 that story.** Each type with real playout behaviour gets a short story - one paragraph, in verbs,
 start to finish, owner-confirmable prose, not a DSL (the sample is far too small to freeze a
-schema). The proving round, one type at a time, per the standing rule that a category is proven in
-cloud, dashboard AND offline export:
+schema). The proving round covers the signed-in production page on a published production
+and the offline export. Use a second signed-in production page to check shared state.
 
 1. Write the operator story and get it confirmed - the design work that must not be guessed.
 2. Author or verify the type's machine and controls against it; persist a machine only where the
    derived one is wrong.
 3. Create the graphic through the wizard AND the import road where the type is import-shaped.
-4. Drive the story on all three planes: hosted control page, production dashboard, offline
-   exported panel - now including the §7 torture pass and, where the type binds data, a shared
-   §5 data write.
+4. Drive the story on the production page and the offline exported panel, including the §7
+   torture pass and, where the type binds data, a shared §5 data write. The original plan also
+   called for the hosted control page (retired 2026-11).
 5. Pin the walk as a spec; file the owner-queue item - "operable" is a judgement a person makes by
    operating it.
 

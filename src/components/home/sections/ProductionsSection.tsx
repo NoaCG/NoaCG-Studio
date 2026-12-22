@@ -884,6 +884,7 @@ export default function ProductionsSection({
             >
               <IconUpload /> Import a package file…
             </button>
+            <p className="hint" data-testid="import-pack-adjust">Cue adjustments are not in a package.</p>
             {packNote && <p className="status-bad">{packNote}</p>}
           </div>
         )}

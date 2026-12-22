@@ -42,7 +42,17 @@ test('the policy explains the improve-NoaCG setting before anything is collected
   await expect(policy).toContainText('Only those reviewers see your request and graphic, through the service providers in section 5');
   await expect(policy).toContainText('deleted after 12 months');
   await expect(policy).toContainText('Turning it off stops collection at once');
-  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 15, 2026');
+  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 19, 2026');
+});
+
+test('the policy discloses the optional ad conversion and private publication measurement', async ({ page }) => {
+  await page.goto('/privacy');
+  const policy = page.locator('main');
+  await expect(policy).toContainText('you can separately allow ad measurement');
+  await expect(policy).toContainText('No customer email, account identifier, IP address, user agent or production content is included');
+  await expect(policy).toContainText('first publish a hosted production within 14 days');
+  await expect(policy).toContainText('Ad measurement is optional and separate from product analytics');
+  await expect(policy).toContainText('withdraw it under Settings / Privacy');
 });
 
 test('the landing page links both public policies', async ({ page }) => {

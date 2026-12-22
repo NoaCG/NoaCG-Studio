@@ -24,6 +24,7 @@ import { MAX_CATCH_UP_PAGES, monitorBelowPages, monitorRecovery, monitorReplay, 
 import type { Resolution, SpxField, SpxTemplate, SoundAssetRef } from '../model/types';
 import { DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
 import { fileToDataUrl, isImageAsset } from '../assets/assetUtils';
+import { liftEmbeddedMedia } from '../assets/embeddedMedia';
 // The audience plane owns the shape of its own brand (docs/ARCHITECTURE.md §3, control ->
 // audience): publish is the courier, not the author.
 import { publishJoinLogo } from './joinLogo';
@@ -193,18 +194,15 @@ export interface OutputCue {
    *  before timed cues, and the hosted page then takes it as one. */
   auto?: CueAuto;
   next?: string;
-  /** ADDITIVE OPTIONAL (playout adjustments, phase 1): the place and size this cue's Take and
-   *  Update carry, resolved at Publish against the box the production page measured. The hosted
-   *  page applies it and does not edit it. Absent: the cue's graphic was never adjusted. */
+  /** ADDITIVE OPTIONAL (playout adjustments, phase 1): the place and size resolved at Publish
+   *  against the box the production page measured. Absent when the cue has no published appearance. */
   appearance?: AppliedAppearance;
-  /** ADDITIVE OPTIONAL (playout adjustments, phase 3): the records, the production look and the
-   *  measured box the hosted page's Adjust block folds and stages over (control/hostedAdjust.ts).
-   *  Absent: nobody adjusted its graphic and no look reaches it. */
+  /** ADDITIVE OPTIONAL (playout adjustments, phase 3): the adjustment records, production look
+   *  and measured box carried for this cue (control/hostedAdjust.ts). */
   adjust?: PublishedAdjust;
 }
 
-/** What Publish carries beside one cue for the hosted page: its applied appearance and the
- *  records its Adjust block edits. */
+/** The applied appearance and adjustment inputs Publish carries beside one cue. */
 export type CuePublished = (cue: ShowCue) => { appearance?: AppliedAppearance; adjust?: PublishedAdjust } | undefined;
 
 /** Announce on the live log that this page's saved copy of the production moved, so every other
@@ -216,9 +214,6 @@ export async function announceSaved(slug: string, graphic: string, data: Record<
   const { error } = await sb.rpc('control_stage', { p_slug: slug, p_graphic: graphic, p_data: data });
   if (error) throw new Error(error.message);
 }
-
-/** What the hosted page airs for one cue, scoped to its own staged edits (cueStaging.ts). */
-export { cueStageData, hostedCueValues } from './cueStaging';
 
 /** One cue over the playout server's own library (docs/BRIDGE.md §5), as published. The
  *  renderer ignores these - nothing here renders in a browser - and the hosted control page
@@ -503,6 +498,7 @@ async function serializeAssets(template: SpxTemplate): Promise<OutputGraphicSpec
 /** One graphic as the output renders it: the payload's entry, and what its version digest covers. */
 export async function graphicSpec(g: Show['graphics'][number], template: SpxTemplate): Promise<OutputGraphicSpec> {
   if (isForeignGraphic(template)) return foreignSpec(g, template);
+  template = liftEmbeddedMedia(template);
   return {
     key: g.name,
     html: template.html,

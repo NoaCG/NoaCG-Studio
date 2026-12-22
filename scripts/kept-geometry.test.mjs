@@ -19,6 +19,10 @@ const { storePart } = await import('../src/control/storePart.ts');
 const HD = { width: 1920, height: 1080 };
 const box = (y) => ({ info: { x: 120, y, w: 410, h: 89 }, paint: { x: 120, y, w: 410, h: 89 }, minText: 26 });
 
+test('an unadjusted cue publishes its frame without adjustment records or a box', () => {
+  assert.deepEqual(H.publishedAdjustOf({ id: 'g' }, {}, undefined, null, HD, HD), { graphicId: 'g', frame: HD, stage: HD });
+});
+
 /** A browser's storage and clock, shared by the pages it opens; timers run when `flush` says. */
 function browser(build = 'abc1234') {
   const items = new Map();

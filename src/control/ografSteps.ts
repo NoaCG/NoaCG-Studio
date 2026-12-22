@@ -22,6 +22,16 @@
 /** One step the operator asks for: exactly one of `delta` and `goto`. */
 export type OgrafStepOp = ({ delta: number; goto?: undefined } | { goto: number; delta?: undefined }) & { skipAnimation?: boolean };
 
+/** A step as it came off the wire, or null when it is not one. Its numbers are judged by `ografStepFor`. */
+export function readOgrafStep(value: unknown): (OgrafStepOp & { skipAnimation?: true }) | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { delta, goto, skipAnimation } = value as Record<string, unknown>;
+  const skip = skipAnimation === true ? { skipAnimation: true as const } : {};
+  if (typeof goto === 'number' && delta === undefined) return { goto, ...skip };
+  if (typeof delta === 'number' && goto === undefined) return { delta, ...skip };
+  return null;
+}
+
 /** Where the runtime is, as far as its answers say: a step, played to its end, or not known. */
 export type OgrafStepAt = number | 'end' | null;
 
@@ -54,6 +64,12 @@ export function declaredSteps(declared: unknown): number | null {
 
 /** A step for the operator: OGraf counts from 0, people from 1. */
 const stepWord = (i: number) => `step ${i + 1}`;
+
+/** A step in the operator's words, for the log. */
+export function ografStepWords(op: OgrafStepOp): string {
+  const what = op.goto !== undefined ? `Went to ${stepWord(op.goto)}` : op.delta === 1 ? 'Next step' : op.delta === -1 ? 'Back one step' : `Moved ${op.delta} steps`;
+  return op.skipAnimation ? `${what}, no animation` : what;
+}
 
 /** Judge one step against the runtime: the `playAction` parameters to send, or why it is refused. */
 export function ografStepFor(op: OgrafStepOp, runtime: OgrafStepRuntime): OgrafStepJudged {

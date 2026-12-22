@@ -17,16 +17,28 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+An in point or fade that does not fit a WMV or MP3 file, or a file on a slow or sleeping disk, is now
+refused before the clip on air stops. In 0.15.0 that clip had already stopped. If a file with an in
+point or a fade does not open within about five seconds, the Take is refused, the clip on air plays
+on, and the disk is usually awake when you press Take again. A file that opens but whose length
+cannot be read, such as a damaged one, still plays, and is still refused only after the clip before it
+has stopped if its settings do not fit. The media list also shows the length of WMV files. This is
+tested against a simulated vMix, not yet on a real one.
+
+## 0.15.0 - 2026-12-22
+
 The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
 the server's port and password from OBS's settings, so there is nothing to type. A portable OBS
 keeps its settings in its own folder: start the Bridge with `--obs-config` and that folder. After
 pairing, the NoaCG page connects to OBS by itself, Settings > Playout has an OBS section, and a
-production's Playout panel can put its output on air in an OBS scene and take it off.
+production's Playout panel can put its output on air in an OBS scene and take it off. This is tested
+against a simulated OBS, not yet on a real one.
 
 The first Load to vMix could show a moment of black over Program while vMix started the new
 Browser input. Load now waits until that Browser has started opening the NoaCG output, and gives
 the page a second to draw, before putting it on the overlay. If vMix has not started opening it in
-time, nothing goes on air and Load asks you to remove the new Browser in vMix and load again.
+time, nothing goes on air and Load asks you to remove the new Browser in vMix and load again. This
+fix is tested against a simulated vMix, not yet on a real one.
 
 NoaCG Bridge can now send the HTTP cues of the NoaCG rundown: one web request (GET, POST, PUT,
 PATCH or DELETE, with an optional body) to a media server, show controller or any device with a web
@@ -37,17 +49,21 @@ started with `--allow-public-osc`, which now covers both kinds. Redirects are no
 may not hold a user name or password.
 
 The Bridge can now play a vMix clip from an in point to an out point, fade it in and out, end it
-by holding, clearing or looping, and play it at its own level. NoaCG Studio does not offer these
-settings for vMix yet, so nothing changes in your vMix rundown with this version; they arrive with
-a later Studio update after they are checked on a real vMix. A setting vMix cannot play is refused
-with its name, for example an in point past the end of the file.
+by holding, clearing or looping, and play it at its own level. Set them on the cue in the NoaCG
+rundown. A fade goes to and from black, because NoaCG Clips shows one clip at a time. An in point
+or fade that does not fit the file is refused, and the clip on air plays on. If the Bridge cannot
+read the file's length within two seconds, as on a slow disk, or cannot be sure of it, as with a WMV
+or MP3 file, that refusal comes only after the clip before it has stopped.
+
+These clip settings are tested against a simulated vMix, not yet on a real one. Try them on a clip
+before your show. If you use them, tell us how they worked with **Feedback** on the NoaCG home page.
 
 The Bridge can now play a list of vMix clips or audio files one after another, and loop back to
 the first after the last: Play next. At each file's out point, or its end, the Bridge selects the
 next file in NoaCG Clips or NoaCG Audio and plays it. If vMix refuses the next file or the
 connection drops between files, the list stops there, nothing is sent again, and the Bridge logs
-what vMix shows: usually the file that ended, holding where it ended. NoaCG Studio does not offer Play next for vMix yet, so nothing changes in
-your vMix rundown with this version.
+what vMix shows: usually the file that ended, holding where it ended. NoaCG Studio does not offer
+Play next for vMix yet, so nothing changes in your vMix rundown with this version.
 
 ## 0.14.0 - 2026-12-04
 

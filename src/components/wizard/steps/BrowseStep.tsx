@@ -69,7 +69,7 @@ interface Props {
   kitSelected: string[];
   onKitPack: (pack: TemplatePack) => void;
   onKitSelected: (keys: string[]) => void;
-  /** A community pack was installed: the production exists and the wizard opens it. */
+  /** A ready production was installed and the wizard opens it. */
   onPackInstalled: (show: Show) => void;
 }
 
@@ -505,7 +505,7 @@ export default function BrowseStep({
           data-build-mode="kit"
         >
           <strong>A whole kit</strong>
-          <span className="hint">About ten graphics for one kind of show, in one Style.</span>
+          <span className="hint">Build a matching set or open a ready production.</span>
         </button>
         <button
           className={`wz-buildmode-opt ${buildMode === 'community' ? 'active' : ''}`}
@@ -560,6 +560,7 @@ export default function BrowseStep({
           pack={kitPack}
           selected={kitSelected}
           onPack={onKitPack}
+          onInstalled={onPackInstalled}
           onSelected={onKitSelected}
           query={filters.query}
           onClearQuery={() => set({ query: '' })}

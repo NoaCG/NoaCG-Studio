@@ -2,7 +2,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
-// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts
+// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts, src/control/obsTally.ts
 // covers: src/control/bridgeWatch.ts
 // focus
 //
@@ -118,8 +118,10 @@ interface FakeBridge {
   holdCopy?: boolean;
   refuseCopy?: string;
   /** With OBS on this Bridge: the NoaCG graphics `/list` finds in OBS (graphic and source), the
-   *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones. */
-  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[] };
+   *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones.
+   *  `hidden` are the sources hidden by hand in OBS; `closed` is OBS not running;
+   *  `offProgram`, another scene on program. */
+  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[]; hidden?: string[]; closed?: boolean; offProgram?: boolean };
 }
 
 /** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
@@ -166,8 +168,18 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
       if (path === '/list') {
         await json(route, 200, { ok: true, v: 2, items: obs.graphics.map((g) => ({ ...g, kind: 'template' })) });
       } else if (path === '/state') {
-        const slots = obs.scene.map((source) => ({ source, shown: true, producer: 'html', page: `http://127.0.0.1:8000/${source}.html`, generation: 0 }));
-        await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: true, onPreview: false, slots });
+        if (obs.closed) {
+          await json(route, 200, { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: 'OBS is not answering on port 4455. Start OBS.', setup: 'not-running' } });
+          return;
+        }
+        const sent = obs.actions as { verb: string; slot: { source: string }; cueId?: string }[];
+        const slots = obs.scene.map((source) => {
+          const shown = !obs.hidden?.includes(source);
+          const last = sent.findLastIndex((a) => a.slot.source === source && (a.verb === 'take' || a.verb === 'out'));
+          const up = shown && sent[last]?.verb === 'take' ? { instance: `obs-1.${last + 1}`, cueId: sent[last].cueId } : {};
+          return { source, shown, producer: shown ? 'html' : 'empty', page: `http://127.0.0.1:8000/${source}.html`, generation: sent.filter((a) => a.slot.source === source).length, ...up };
+        });
+        await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: !obs.offProgram, onPreview: false, slots });
       } else if (path === '/act') {
         obs.actions.push(body.action);
         await json(route, 200, { ok: true, v: 2, raw: 'sent', generation: obs.actions.length, session: 'obs-1', instance: `obs-1.${obs.actions.length}` });
@@ -1254,7 +1266,7 @@ test('a server template takes the next free layer, carries its typed fields as J
 
 test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, and Take, Update, Next and Out go to that source', async ({ page }, info) => {
   await seedSettings(page, { obs: { scene: 'Game' } });
-  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[] };
+  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[], hidden: [] as string[], closed: false, offProgram: false };
   const bridge = await fakeBridge(page, { obs });
   await productionPage(page, { saved: true });
 
@@ -1298,10 +1310,40 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'update', slot, data: expect.objectContaining({ [field]: 'Bo Berg' }) });
   await page.getByTestId('verb-next').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'next', slot, item });
+  // ON AIR follows OBS: hidden by hand or with OBS closed it goes, shown again it is back, and
+  // nothing is sent for either (#3194).
+  obs.hidden = ['Strap'];
+  await expect(cue).not.toContainText('ON AIR');
+  await page.screenshot({ path: info.outputPath('obs-hidden.png') });
+  obs.hidden = [];
+  await expect(cue).toContainText('ON AIR');
+  obs.closed = true;
+  await expect(cue).not.toContainText('ON AIR');
+  obs.closed = false;
+  await expect(cue).toContainText('ON AIR');
+  // Another scene on program: the row says so instead, and Out still reaches the cue.
+  obs.offProgram = true;
+  await expect(cue.getByTestId('cue-off-program')).toHaveText('Scene not on program');
+  await expect(cue).not.toContainText('ON AIR');
+  await expect(editor).not.toContainText('ON AIR');
+  await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('obs-off-program.png') });
+  obs.offProgram = false;
+  await expect(cue).toContainText('ON AIR');
+  expect(obs.actions).toHaveLength(3);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
   await expect(cue).not.toContainText('ON AIR');
   expect(obs.actions).toHaveLength(4);
+  // All out stops a cue hidden in OBS too, so showing its source again does not bring it back.
+  await page.getByTestId('verb-take').click();
+  await expect(cue).toContainText('ON AIR');
+  obs.hidden = ['Strap'];
+  await expect(cue).not.toContainText('ON AIR');
+  await page.getByTestId('verb-out-all').click();
+  await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
+  expect(obs.actions).toHaveLength(6);
   // Nothing of it went to CasparCG.
   expect(bridge.actions).toEqual([]);
 });
@@ -2088,6 +2130,89 @@ test('vMix media browses the selected folder and plays on separate clip and audi
   }, { folderId: mixed.folderId, cueId: clips.cueId });
   await folderRow.getByTestId('select-folder').click();
   await expect(page.getByTestId('verb-take')).toBeDisabled();
+});
+
+test('a vMix clip takes its trim, fades and level, changes its ending on air, and fades out', async ({ page }, info) => {
+  const movie = 'Opening.mp4';
+  const still = 'Hold.png';
+  const vmix = fakeVmix(8, {
+    folder: 'C:\\Videos',
+    files: { 'C:\\Videos': { '': [{ name: movie, kind: 'movie', frames: 1500, fps: 25 }, { name: still, kind: 'still' }] } },
+    timed: true,
+  });
+  const media = vmix.media!;
+  await slotBridge(page.context(), { vmix });
+  await seedSettings(page);
+  await productionPage(page);
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('vmix-switch').click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-from-vmix').click();
+  for (const name of [movie, still]) {
+    await page.getByTestId('picker-row').filter({ hasText: name }).getByTestId('picker-add').click();
+    await expect(page.getByTestId('picker-added')).toHaveText('Added 1 cue');
+  }
+  await page.getByTestId('picker-done').click();
+
+  // A still has no fade in or level on vMix, and says so where they would be set.
+  const row = (name: string) => page.locator('.pd-cue', { hasText: name });
+  await row('Hold').getByTestId('select-cue').click();
+  await expect(page.getByTestId('clip-fade-in-short')).toBeDisabled();
+  await expect(page.getByTestId('clip-fade-in-short')).toHaveAttribute('title', 'A still on vMix has no fade in or level.');
+  await expect(page.getByTestId('clip-level')).toBeDisabled();
+  await expect(page.getByTestId('clip-fade-out-short')).toBeEnabled();
+
+  const clip = row('Opening');
+  await clip.getByTestId('select-cue').click();
+  await page.getByTestId('clip-trim-in').fill('0:10');
+  await page.getByTestId('clip-trim-out').fill('0:50');
+  await page.getByTestId('clip-trim-out').press('Enter');
+  await page.getByTestId('clip-fade-in-short').click();
+  await page.getByTestId('clip-fade-out-long').click();
+  await page.getByTestId('clip-level').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('−1 dB');
+  await page.getByTestId('clip-end-clear').click();
+  await expect(page.getByTestId('clip-end-hint')).toContainText('Clears the player at its end, fading out over its last 1 s');
+  // Play next is not vMix's yet.
+  await expect(page.getByTestId('clip-end-next')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('vmix-clip-settings.png') });
+  await page.getByTestId('verb-take').click();
+  await expect(clip).toContainText('ON AIR');
+  const instance = vmix.players.clips.instance!;
+  expect(media.actions[0].action).toMatchObject({
+    verb: 'take', item: { name: movie }, playback: { end: 'clear', fadeIn: 0.5, fadeOut: 1, trim: { in: 10, out: 50 } },
+  });
+  expect(media.actions[0].action!.playback!.gain).toBeCloseTo(10 ** (-1 / 20));
+
+  // The ending reaches the clip that is playing, and the hint stops deferring to the next Take.
+  await expect(page.getByTestId('clip-end-hint')).not.toContainText('next Take');
+  await page.getByTestId('clip-end-loop').click();
+  await expect.poll(() => media.actions.at(-1)?.action).toEqual({
+    verb: 'ending-player-held', slot: { adapter: 'vmix', player: 'clips' }, item: { kind: 'media', name: movie },
+    playback: { end: 'loop' }, expectedPlayerInstance: instance,
+  });
+  await expect(clip).toContainText('ON AIR');
+  await page.screenshot({ path: info.outputPath('vmix-clip-live-ending.png') });
+
+  // A clip that clears at its end hears a new fade out as it plays.
+  await page.getByTestId('clip-end-clear').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 1 });
+  await page.getByTestId('clip-fade-out-short').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 0.5 });
+  await page.getByTestId('clip-fade-out-long').click();
+  await expect.poll(() => media.actions.at(-1)?.action?.playback).toEqual({ end: 'clear', fadeOut: 1 });
+
+  // A faded Out takes the cue off air at once, and the readings while it fades do not bring it back.
+  const sent = media.actions.length;
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => media.actions.length).toBe(sent + 1);
+  expect(media.actions.at(-1)!.action).toMatchObject({ verb: 'out-player-held', fadeOut: 1, expectedPlayerInstance: instance });
+  await expect(clip).not.toContainText('ON AIR');
+  expect(vmix.players.clips.playerLeaving).toBe(true);
+  await expect.poll(() => vmix.players.clips.producer).toBe('empty');
+  await expect(clip).not.toContainText('ON AIR');
 });
 
 test('an accepted vMix All out finishes both original players after leaving the production', async ({ page }) => {

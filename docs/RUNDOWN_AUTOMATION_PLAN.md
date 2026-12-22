@@ -10,7 +10,9 @@ plan because a clip ending is the most natural auto-advance trigger there is.
 **Updated 2026-09-27:** build 2 was planned in full with the owner and now lives in
 [`CLIP_PLAYBACK_PLAN.md`](CLIP_PLAYBACK_PLAN.md); §3 summarises it, and it is built before build 1.
 
-Every claim about the code cites `file:line`, checked at `19518e21`.
+The original code references were checked at `19518e21`. The hosted control page was retired
+in 2026-11. A second operator now signs in and opens the same production page on their device.
+See [the retirement decision](work-specs/retire-hosted-control/spec.md).
 
 ---
 
@@ -20,7 +22,7 @@ Every claim about the code cites `file:line`, checked at `19518e21`.
 |---|---|---|---|---|
 | **Build 1** | A cue can end by itself: a duration, then Out, Next or Out and next. A countdown on the live row, the next cue marked armed, **H** to hold, one click to go manual. The deadline lives in the command log, so a reload, a phone and a second operator see the same second, and the end action fires exactly once. (§2) | large, three landable phases | both | **Decided 2026-10-02: build now, as planned**, with the countdown starting when the cue airs (picks below). It is the gap felt in every show. |
 | **Build 2** | Clip and audio playback: a clip's ending, fades, level and trim, audio on its own layer, folders, the clip clock and a resizable rundown. (§3, and `CLIP_PLAYBACK_PLAN.md`) | large, five phases | both | **Decided 2026-09-27: build first**, then build 1. **Built 2026-09-28.** |
-| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). |
+| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). **Built for quiz graphics 2026-12-22**, `Duration` included (`src/control/quizSheet.ts`); other graphics are not. |
 | 10 | Linked cues: one press takes a graphic and a clip. | small | your productions | **Next after build 1, beside 6** (owner, 2026-10-02), through a folder's All together reaching server cues, not as a new concept (Combined controls were removed 2026-10-02). |
 | 9 | As-run log export. | small | TV station, sponsors | **After 6 and 10**, as a CSV of the last seven days. |
 | 7 | A Bitfocus Companion module for a Stream Deck. | weeks | both | **Under way; continues whenever it fits** (owner, 2026-10-02), not held back for the items above. |
@@ -66,9 +68,10 @@ Every claim about the code cites `file:line`, checked at `19518e21`.
   `control_shows.live_cue` as `{ v: 2, layers: { <graphic>: { cue, at } } }`, `at` being the server's
   `now()` (`supabase/migrations/0034_live_cue_layers.sql:25-56`, called from
   `supabase/migrations/0057_command_topic_keeps_live_cue.sql:69-76`). A reloading page recovers the
-  on-air map from that column (`src/components/home/ProductionPage.tsx:1060`,
-  `src/components/HostedControlPage.tsx:326`) through `readLiveCue`
-  (`src/control/hostedControl.ts:589-603`), which reads `cue` and ignores anything else.
+  on-air map from that column (`src/components/home/ProductionPage.tsx:1060`) through
+  `readLiveCue` (`src/control/hostedControl.ts:589-603`), which reads `cue` and ignores anything
+  else. The hosted control page (retired 2026-11) recovered the map the same way
+  (`src/components/HostedControlPage.tsx:326`).
 - **Renderers ignore cue rows**; only pages read them (`src/control/hostedControl.ts:202-203`). The
   database accepts exactly seven row kinds (`supabase/migrations/0057_command_topic_keeps_live_cue.sql:51-56`)
   and at most eight items per batch (`src/control/hostedControl.ts:944`).
@@ -80,7 +83,7 @@ Every claim about the code cites `file:line`, checked at `19518e21`.
   and comes back through the log follower.
 - **Server cues go through NoaCG Bridge and never into the log** (`docs/BRIDGE.md` §5). What is on
   air on the server is page memory only (`src/components/home/ProductionPage.tsx:376`), so a reload
-  forgets it, and the hosted page lists server cues as disabled with no on-air state
+  forgets it. The hosted page (retired 2026-11) listed server cues as disabled, with no on-air state
   (`src/components/HostedControlPage.tsx:1190-1219`).
 - **The Bridge protocol is adapter-neutral**: target, item, slot, verb (`src/control/playoutProtocol.ts:15-49`),
   and an adapter declares its verbs (`cli/src/playout/adapters/casparcg.ts:146-151`). An OGraf
@@ -111,14 +114,14 @@ and its folder since build 2), so `CueAuto.after` is a number of seconds only, t
 **Ends** `Manual` / `After [ 8 ] s` on a graphic cue and nothing on a server cue, and nothing in
 build 1 reads `PlayoutItem.frames` or `mediaKind`. With no server cue ever timed, phase 3 (server
 cue markers in the log, §2.7) no longer carries anything build 1 needs: it stays a separate,
-later item for what it fixes on its own (a reload knowing which server cues are up, the hosted page
-showing them on air).
+later item so a reloaded production page can know which server cues are on air.
 
 **Next takes the next graphic cue.** `Next` arms the first GRAPHIC cue after the timed cue in the
 rundown's order (`Show.cues`), looking past server cues the way a clip's Play next looks past
-graphics (`CLIP_PLAYBACK_PLAN.md` §6.6), so every end action is log rows that both pages can
-send. A cue in a folder is taken on its own, as a press on its own row would take it. No graphic
-cue after it: nothing is armed, and the editor says that `Next cue` has nothing to take.
+graphics (`CLIP_PLAYBACK_PLAN.md` §6.6). Each signed-in production page can send the end action
+as log rows. A cue in a folder is taken on its own, as a press on its own row would take it.
+With no graphic cue after it, nothing is armed, and the editor says that `Next cue` has nothing
+to take.
 
 **The words.** In this product **» Next** (N) is a graphic's own step, so the end actions read
 **Out**, **Next cue** and **Out and next cue** in the editor, the rundown (`0:08 → Out`,
@@ -186,9 +189,9 @@ an end that will not come.
   it reaches every follower on `seq-` in order; `auto` is the arm as it now stands, absent once it
   has ended. An answer carries the head's seq it stands at, and a page applies it only when no
   newer row has moved that lane. The `aired` row is not worded in the activity log.
-- Both pages run one engine, `cueArmWire.ts`, over the same rows, with the clock offset of §2.4.
-  The hosted page reads a cue's end and its next cue off the payload (`OutputCue.auto`, `next`),
-  so a change to a cue's Ends reaches it with Publish changes, as every authored change does.
+- Production pages run one engine, `cueArmWire.ts`, over the same rows, with the clock offset
+  of §2.4. The hosted page (retired 2026-11) read a cue's end and next cue off the payload
+  (`OutputCue.auto`, `next`), so changes reached it when published.
 - Server cues are not timed (above), so no lane is a server cue and the playout map of §2.3 and
   §2.7 is not built. The hardware panel has no Hold verb yet.
 
@@ -255,8 +258,8 @@ export interface CueAuto {
 - **Seconds, not frames.** Every rundown tool counts seconds, and an OGraf target has no frame rate
   to count in. `'clip'` is resolved to milliseconds at Take from `frames / fps`.
 - **The published payload carries it**: `OutputCue.auto` and `OutputPlayoutCue.auto`, additive, so
-  the hosted page arms a cue it takes. Each carries `next`, the cue after it, resolved at publish
-  from the production's own interleaved order, because the payload splits the rundown into
+  the hosted page (retired 2026-11) could arm a cue it took. Each carried `next`, the cue after
+  it, resolved at publish from the production's interleaved order because the payload splits the rundown into
   graphic cues and server cues and loses that order (`src/control/hostedControl.ts:315-343`).
   `OutputPayload.v` stays 1.
 - **Packs and the exported controller** do not carry it in build 1 (§2.8, §2.9).
@@ -300,9 +303,10 @@ interface CueArm {
   `layers.<graphic> = { cue, at, auto: { then, ms, next?, from? } }`. `from` absent means held.
 - **`next` is resolved when the cue is armed** and travels in the arm, so every surface agrees
   which cue will be taken and can mark it armed. The production page resolves it from its own
-  rundown order at the Take; the hosted page takes the `next` its payload carries (§2.2), since it
-  cannot see the interleaved order. Reordering after the Take does not change an armed next. The
-  last cue in the rundown arms no next, and its editor says that `Next` has nothing to take.
+  rundown order at the Take. The hosted page (retired 2026-11) took the `next` in the published
+  payload (§2.2) because it could not see the interleaved order. Reordering after the Take does
+  not change an armed next. The last cue in the rundown arms no next, and its editor says
+  that `Next` has nothing to take.
 - **Rejected: a new row kind** (`t: 'arm'`). The database whitelists seven kinds, every consumer
   switches on them, and an arm is a fact about a cue on a layer, which is exactly what the cue row
   already is. **Rejected: the deadline in page state**, which was the removed combined control's
@@ -384,7 +388,7 @@ The surfaces:
   cuts the exit short; `Next` alone already replaces a cue on its own layer, and the editor says so
   when the armed cue shares the timed cue's graphic.
 - **A surface attempts only an end action it can perform whole.** A graphic end action is log rows,
-  so the production page and the hosted page can both fire it. An end action that includes a server
+  so a signed-in production page can fire it. An end action that includes a server
   cue needs the Bridge, so only a page whose Bridge answers `/health` attempts it (§2.7).
 - **Unpublished**, the production page is the only surface. It runs the same state machine locally,
   from the same pure module, and fires through `runVerb`. Nothing leaves the machine, as today.
@@ -416,8 +420,8 @@ it trims the clip's tail.
   On a page with a Bridge, its chip offers **Pause** instead of Hold, and H does the same when it is
   the chip's countdown: the clip's Pause verb, then `hold`; Resume is the clip's Resume, then
   `resume`. The ordinary Pause and Resume buttons of a clip with a clip-end arm do the same, so a
-  paused clip is never taken off at the moment it would have ended. On a page without a Bridge (the
-  hosted page) such a chip offers **Manual** only, and H there says "Pause needs NoaCG Bridge".
+  paused clip is never taken off at the moment it would have ended. On a page without a Bridge,
+  such a chip offers **Manual** only, and H says "Pause needs NoaCG Bridge".
   **Rejected: Hold on a clip-end arm alone**, which would leave the clip running to its end with
   the end action frozen.
 - **Manual has no key**, because it is final and rarer than Hold, and each key is one intention
@@ -441,20 +445,20 @@ it trims the clip's tail.
 
 ### 2.7 What a second operator sees
 
-The hosted control page (`?control=<slug>`) and a second production page follow the same log, so
-they show the same countdown, the same armed next cue and the same Held or Missed state, and they
-can hold, resume or go manual from a phone: those are log-only operations (a clip-end countdown
-offers Manual only there, §2.5). They fire graphic end
-actions like any surface.
+Both signed-in production pages follow the same log, so they show the same countdown, armed
+next cue and Held or Missed state. An operator can hold, resume or go manual from a phone
+because those operations use the log (a clip-end countdown offers Manual only there, §2.5).
+Either page can fire graphic end actions.
 
 **Server cues get their on-air marker in the log.** The VERB still goes only through the Bridge,
 as `docs/BRIDGE.md` §5 says; after the Bridge accepts a Take, the page writes the status marker
 `{ t: 'cue', cue, playout: <slot>, auto? }` under the item id, and after an accepted Out,
 `{ t: 'cue', cue: null, playout: <slot> }`. The mirror keeps them in the `playout` map, apart from
 the graphics' `layers`, so no consumer of `layers` ever meets a lane that is not a graphic. **The
-log followers route them the same way**: today both pages apply every cue row to the graphic map
-by its `graphic` (`src/components/home/ProductionPage.tsx:713`,
-`src/components/HostedControlPage.tsx:262`), so a row carrying `playout` goes to the server-cue map
+log followers route them the same way**. In the original code every cue row went to the graphic
+map by its `graphic` (`src/components/home/ProductionPage.tsx:713`). The hosted control page
+(retired 2026-11) did the same (`src/components/HostedControlPage.tsx:262`). Under this plan,
+a row carrying `playout` goes to the server-cue map
 (`livePlayout`, `src/components/home/ProductionPage.tsx:376`) and never through `withLiveCue`.
 **Keyed by the item id**, because the page's server-cue state is already keyed that way and one
 item is one slot. **Rejected: keyed by the slot address**, which moves when the operator changes a
@@ -463,8 +467,8 @@ one slot. The
 slot is the protocol's own `Slot` object, stored whole, so an OGraf slot
 (`{ adapter: 'ograf', rendererId, renderTarget }`) needs nothing new. This is what lets a timed
 clip's deadline live in the log at all, and it also fixes two gaps found above: a reload now knows
-which server cues are up and where they went, so Out after a reload goes to the right slot, and the
-hosted page can show a server cue as ON AIR (still not takeable there).
+which server cues are up and where they went, so Out after a reload goes to the right slot.
+The proposed marker would also let a second production page show a server cue as ON AIR.
 
 For a fire that involves a server cue, the order is CAS first, Bridge second, marker third: the
 surface wins `fire` (which writes the timed lane's rows), then sends the Bridge action, then writes
@@ -484,8 +488,8 @@ row needs nothing from this plan. A native clip end is an adapter capability in 
 
 ### 2.8 Surfaces, keys and the cue editor
 
-- **The production page and the hosted control page** get the countdown on the live row, the armed
-  mark, the PROGRAM chip and H. `usePlayoutVerbKeys` gains `h: 'hold'` for both
+- **Each production page** gets the countdown on the live row, the armed mark, the PROGRAM chip
+  and H. `usePlayoutVerbKeys` gains `h: 'hold'`
   (`src/components/playoutKeys.ts:43-68`).
 - **H acts on the chip's countdown**: the running arm that fires soonest, or when none is running,
   the most recently held one. Every other verb acts on the selected cue's layer; H does not, because
@@ -511,11 +515,11 @@ Three phases, committed in order; phases 1 and 2 land together, phase 3 lands on
 1. **Model, module, unpublished engine.** `CueAuto` and `mediaKind` on the record, `auto` on the
    payload, the editor row, the rundown words, the countdown, H, Hold and Manual, all running
    locally on an unpublished production, graphic cues and server cues alike.
-2. **The wire.** The migration, `readLiveArms`, the RPC calls on both pages, the hosted page's
-   countdown, and recovery. Landing it with phase 1 means no build ever offers a timed cue that
-   does nothing once published.
-3. **Server cue markers** in the log (§2.7), on both pages. **Until it lands**, a server cue's Ends
-   row on a PUBLISHED production is disabled with the sentence "Timed server cues on a published
+2. **The wire.** The migration, `readLiveArms`, the RPC calls, the shared countdown and recovery.
+   This phase originally included the hosted control page (retired 2026-11). Landing it with
+   phase 1 means no build ever offers a timed cue that does nothing once published.
+3. **Server cue markers** in the log (§2.7), visible across production pages. **Until it lands**,
+   a server cue's Ends row on a PUBLISHED production is disabled with the sentence "Timed server cues on a published
    production arrive with the next update", because its deadline would have nowhere to live but
    the page. Unpublished, server cues time as in phase 1.
 
@@ -532,14 +536,14 @@ four files named in §2.8.
   fires 2 s later; Manual leaves the cue on air for good; a server clip timed `At clip end` sends
   exactly one `out` action to the fake Bridge at its length; the selection has not moved.
 - **`e2e/configured/rundown-timing-recovery.spec.ts`** (the configured suite, a real backend): a
-  published production takes a timed cue; a second page on the hosted control URL shows the same
+  published production takes a timed cue; a second signed-in production page shows the same
   count within a second; the production page reloads mid-countdown and resumes the same count;
   at zero, with both pages open to race, the log read back through `hostedControlTail` holds
   exactly one `fire` row, one `stop` for the timed graphic and one `play` for the next, and the
   renderer's `data-plays` for the next graphic moved by exactly one (the arithmetic
   `e2e/configured/playout-both-roads.spec.ts` uses; `data-plays` counts entrances only, so the Out
-  is counted in the log); a hold pressed on the hosted page freezes the count on the production
-  page; a reload after a missed deadline still reads Missed.
+  is counted in the log); holding on the second production page freezes the count on the first;
+  a reload after a missed deadline still reads Missed.
 - **The migration's self-check block**: arm, fire, fire again (`gone`), early (`early` with the
   wait), late (`late`, and the arm kept as `missed`), fire on a held arm (`held`), hold then resume
   (the remainder carried, `at` unchanged), cancel of a missed arm, a manual Out then a fire
@@ -557,7 +561,7 @@ four files named in §2.8.
 | `Show.version` stays 2, payload `v` stays 1, `live_cue` `v` stays 2 | a version bump | every change is an additive optional field |
 | the arm rides the cue status row | a new row kind | the database whitelists seven kinds, and an arm is a fact about a cue on a layer |
 | deadline = the row's server time + ms | a deadline stamped by the client, or kept in the page | the match clock's rule; the page's copy dies on reload |
-| `next` resolved at arm time, and at publish for the hosted page | resolved at fire time | every surface agrees on the armed cue; the payload has lost the interleaved order |
+| `next` resolved at arm time (at publish for the hosted page, retired 2026-11) | resolved at fire time | every surface agrees on the armed cue; the payload has lost the interleaved order |
 | `mediaKind` recorded in build 1 | wait for build 2 | a still reports a length on 2.3.2 and would get a 40 ms clip end |
 | every capable surface counts down, one RPC fires | a server scheduler, the renderer, only the taking page | the RPC is exactly-once by construction; the others miss the Bridge, write nothing, or stop when a phone sleeps |
 | the send body locks the production's row first | insert first, update after, as today | a manual Out and a fire could both land |

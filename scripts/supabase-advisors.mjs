@@ -93,6 +93,9 @@ const ACCEPTED_CLASSES = {
     'control_data_presses (0125, #2617) holds the ids of the operator presses control_data_adjust_by_slug ' +
     'applied, so a resend counts once; only that function reads or writes it, with every client ' +
     'privilege revoked and the absence asserted by 0125\'s self-check. ' +
+    'control_data_paused_deletions (0164, #3677) records only the branches a paused feed deleted ' +
+    'and their restore tokens. Access is confined to the database functions, with no table grants ' +
+    'to clients or the service role. ' +
     'control_output_sessions (0140, one row per connection of an output page) is written only by ' +
     'control_output_checkin and usage_daily (0140, per-day usage counts) only by the nightly counts; ' +
     'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
@@ -101,6 +104,9 @@ const ACCEPTED_CLASSES = {
     'production_typed_follows (0139, which typed graphics the server is following for a show) is ' +
     'read and written only by 0139\'s control_typed_follow_* functions, with every client ' +
     'privilege revoked. ' +
+    'ad_click_conversions (0160, #3742) holds consented ad click references and private registration ' +
+    'and first-publication cohorts. Only the server service role can access the ledger, and production ' +
+    'metadata on 2026-12-19 confirmed RLS enabled and no table access for anon or authenticated. ' +
     'agent_review_items (0158, #3436) holds the briefs of agent deliveries from accounts that allow ' +
     'NoaCG to use their data to improve it; only the service role writes (the set door) and reads ' +
     '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check.',
@@ -151,7 +157,8 @@ const ACCEPTED_CLASSES = {
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
     'host_view_by_slug (0150, the host page, #2300) is audience_presenter_by_slug\'s door again: ' +
     'keyed by the private presenter slug, it answers the note to the host and the listed field values ' +
-    'of the listed graphics on air (a quiz\'s answer among them), or null for an unknown slug. It ' +
+    'of the listed graphics on air (a quiz\'s answer among them), and since 0167 the open or last ' +
+    'audience question with its vote counts, or null for an unknown slug. It ' +
     'writes nothing and returns no show id, other slug or device. ' +
     'host_set (0150) is its write, by the CONTROL slug, as audience_set_join is: it merges a checked ' +
     'note (200 characters at most) and a checked list of graphics into that production\'s own host ' +
@@ -221,6 +228,9 @@ const ACCEPTED_CLASSES = {
     'nothing the owner\'s row policy and the control slug do not already allow. ' +
     'control_data_owner_set (0149, the same edit with its list leaves addressed by path, #885) makes ' +
     'control_data_owner_patch\'s own check, word for word, and ends in the same apply. ' +
+    'control_data_restore_choices and control_data_restore_branch (0165, #3677) use control_may_publish ' +
+    'to restrict access to the production\'s editors. They expose only eligible paths and their tokens ' +
+    'and restore only the explicitly selected on-air branch to the held tree. ' +
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +
     'doors above, reached by a signed-in operator; audience_submit and audience_vote (0111) are the ' +
     'join-slug phone doors, reached by a viewer who happens to be signed in. ' +

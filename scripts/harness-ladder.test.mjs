@@ -297,7 +297,7 @@ function standInClaude({ review = true, readAll = true, lastLine = 'DELIVERED', 
 }
 
 const arm = (claude, opts = {}) => subscriptionArm({ claude: path.join(tmp(), 'claude.exe'), token: 'tok', model: 'claude-haiku-5-5', effort: 'high', url: 'https://noacg.studio', run: claude.run, ...opts });
-const cellOf = (a, { cellDir = path.join(tmp(), 'cell'), ledger = heldLedger(), requireReview = true } = {}) => runCell({ arm: a, brief: BRIEF, cellDir, cli: standInCli(), ledger, entry: { phase: 'L0', stage: 'arm', requireReview }, shape: api.shape, runId: 't' });
+const cellOf = (a, { cellDir = path.join(tmp(), 'cell'), ledger = heldLedger(), requireReview = true, brief = BRIEF } = {}) => runCell({ arm: a, brief, cellDir, cli: standInCli(), ledger, entry: { phase: 'L0', stage: 'arm', requireReview }, shape: api.shape, runId: 't' });
 
 test('the subscription arm runs claude -p with the rung\'s model and effort, the web off, the 5.4 environment and the local CLI', async () => {
   const claude = standInClaude();
@@ -324,6 +324,20 @@ test('the subscription arm runs claude -p with the rung\'s model and effort, the
   assert.deepEqual(cell.digest.problems, []);
 });
 
+test('the sponsor hand-in declares sample artwork without changing the frame decision', async () => {
+  const { briefs } = JSON.parse(readFileSync(path.join(ROOT, 'benchmarks/harness/short/briefs.json'), 'utf8'));
+  const brief = briefs.find((b) => b.id === 'short-sponsor-strip');
+  assert.equal(brief.sponsorArtworkSupplied, false);
+  for (const readAll of [true, false]) {
+    const cellDir = tmp();
+    const cell = await cellOf(arm(standInClaude({ readAll })), { cellDir, brief });
+    const text = readFileSync(path.join(cellDir, 'hand-in.md'), 'utf8');
+    assert.match(text, /^No sponsor artwork was supplied\. Any logos shown are samples only\.\n/);
+    assert.match(text, readAll ? /Opened 2 of 2 required frames\.\n\nDELIVERED/ : /Opened 1 of 2 required frames\.\n\nNOT READY/);
+    assert.equal(cell.outcome, readAll ? 'delivered' : 'not-ready');
+  }
+});
+
 test('required reviews use the same logged frame count and decision in the hand-in, cell and ledger', async () => {
   const cellDir = tmp();
   const ledger = heldLedger();
@@ -338,7 +352,7 @@ test('required reviews use the same logged frame count and decision in the hand-
   assert.match(handIn(), /Opened 1 of 2 required frames\.\n\nNOT READY/);
   const complete = await cellOf(arm(standInClaude()), { cellDir });
   assert.equal(complete.outcome, 'delivered');
-  assert.match(handIn(), /Opened 2 of 2 required frames\.\n\nDELIVERED/);
+  assert.match(handIn(), /^Opened 2 of 2 required frames\.\n\nDELIVERED/);
   const declined = await cellOf(arm(standInClaude({ readAll: false, lastLine: 'NOT READY: overlap' })), { cellDir });
   assert.equal(declined.reason, 'the session said NOT READY');
   assert.match(handIn(), /NOT READY: the session said NOT READY/);

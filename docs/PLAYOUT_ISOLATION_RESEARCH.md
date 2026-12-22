@@ -16,7 +16,10 @@ reliable on air while NoaCG keeps being developed, deployed, migrated and synced
 **[measured]** run for this document, method in §5. **[doc]** claimed in a repo document and not
 re-checked. **[web]** an external source, linked. **[inferred]** reasoning, not observed.
 
-Read `docs/CLOUD_PLAYOUT.md` and `docs/BRIDGE.md` first; this document assumes them.
+The incidents, source references and measurements describe the September 2026 system. The hosted
+control page was retired in 2026-11. The production page is now the shared operator surface.
+See [the retirement decision](work-specs/retire-hosted-control/spec.md), `docs/CLOUD_PLAYOUT.md`
+and `docs/BRIDGE.md` for current guidance.
 
 ---
 
@@ -151,7 +154,7 @@ The owner's decisions are collected in §18.
 | All out | `clearAllCueBatches` | 2 per live layer, 4 layers per call | one call per 4 layers |
 | Custom action | `fireEvent` | event | `control_data_patch_by_slug` when a bound value moves (`ProductionPage.tsx:2987-2989`) |
 | Snap | `snapTo` | snap, update | none |
-| Hosted typing | `stageShared` | - | `control_stage` in parallel with a Take when typing is pending (`HostedControlPage.tsx:674-676`) |
+| Hosted typing (retired 2026-11) | `stageShared` | - | `control_stage` in parallel with a Take when typing is pending (`HostedControlPage.tsx:674-676`) |
 | Server clip/template | Bridge `act` over loopback | - | none: the only verbs that never touch Postgres (`playoutLink.ts:383,589`) |
 
 ### 2.3 The renderer (`/output?production=<output slug>`)
@@ -178,15 +181,15 @@ The owner's decisions are collected in §18.
 - **Re-publish** [code]: reaches an open renderer only when it reloads, and the reload swaps every
   graphic at once and snaps the old state into the new frames (`main.ts:363-379`).
 
-### 2.4 Operator surfaces
+### 2.4 Operator surfaces at the time of research
 
 - **Production page** (signed in, `authenticated` role): sends through `sendControlVerb`; health is
   `output_seen_at` under 90 s, polled every 30 s ("● output connected / ○ output not answering",
   `ProductionPage.tsx:1372-1377,4256-4273`).
-- **Hosted control page / phone** (signed out, `anon` role, `/app?control=<slug>`): the same sender;
-  no renderer health at all [code], although CLOUD_PLAYOUT.md §4 says both surfaces show it.
-- **Resolve on error** [code]: `controlShowBySlug` returns `null` on any error
-  (`hostedControl.ts:559-563`), so an outage reads as "invalid or unpublished" on the hosted page.
+- **Hosted control page** (retired 2026-11): while signed out it used the same sender and
+  had no renderer health at all [code]. CLOUD_PLAYOUT.md §4 then said both surfaces showed it.
+- **Resolve on error** [code]: at the time, `controlShowBySlug` returned `null` on any error
+  (`hostedControl.ts:559-563`), so the hosted page called an outage "invalid or unpublished".
   The renderer's resolve does not have this defect: it uses `RpcAnswer` and retries
   (`hostedControl.ts:619-626,664-684`).
 
@@ -243,7 +246,7 @@ The owner's decisions are collected in §18.
 | "Retries cannot air a stale Take" | **False.** The guard stops retries, not the attempt in flight; waiting sends commit in any order when a lock releases | [code] `failedSends.ts:68-91`; [measured] §5.3 |
 | "The log's id order is delivery order" | **False.** Ids are allocated at insert and commit in a different order | [code]; [measured] §5.3 |
 | "NoaCG graphics on CasparCG do not depend on the cloud" | **False** for the documented workflow (the cloud URL on a layer); Bridge can drive server templates without it | [code] `playoutLink.ts:608-610`, `casparcg.ts:276-308` |
-| "Output health is shown to operators" | **Only on the production page**, from one timestamp any renderer overwrites | [code] `ProductionPage.tsx:1372-1377`; hosted page has none |
+| "Output health is shown to operators" | **Only on the production page**, from one timestamp any renderer overwrites | [code] `ProductionPage.tsx:1372-1377`; the hosted page (retired 2026-11) had none |
 | "A renderer boot cache would carry a restart through an outage" | **Depends on the host**: yes on CasparCG 2.5 (storage persists), no on CasparCG 2.3 | [measured] §5.4 |
 
 ### 3.2 Where the documents disagree with the code
@@ -257,9 +260,11 @@ Found by the trace for this document; none is fixed here.
   The concurrency table still names the retired `control-<showId>` channel.
 - `CLOUD_PLAYOUT.md` §4 says a published production applies nothing locally; the sender applies its
   fast items to its own monitor first (`applyHere`).
-- `CLOUD_PLAYOUT.md` §4 says staged edits do not ride a cue Take; on the hosted page they do
+- `CLOUD_PLAYOUT.md` §4 then said staged edits did not ride a cue Take. They did on the hosted
+  page (retired 2026-11)
   (`hostedCueValues`, `HostedControlPage.tsx:729`).
-- `CLOUD_PLAYOUT.md` §4 says both operator surfaces show renderer status; the hosted page shows none.
+- `CLOUD_PLAYOUT.md` §4 then said both operator surfaces showed renderer status. The hosted page
+  (retired 2026-11) showed none.
 - `CLOUD_PLAYOUT.md` §6 and `CONTROL_LAYER.md` say exports bake the hosted receiver; exports strip
   it (`showExport.ts:93`), which `CLOUD_PLAYOUT.md`'s own known-limits section agrees with.
 - `CONTROL_LAYER.md` says Postgres Changes deliver the rows and there is "no second command path";
@@ -293,7 +298,7 @@ is what the output shows. Evidence in brackets; §5 has the numbers.
 | 9 | **An output open across a frontend deploy** | nothing | nothing: it keeps its code | a reload gets the new build, not the one it was prepared on | none while open [code; §5.5] |
 | 10 | **A migration locks a control table** | every press fails after 3 s (hosted) or 8 s (production page); the notice as in 2 | nothing new for the length of the lock, then a burst of late commands **in any order**, so a stale Take can end on air | the migration finishes; with `lock_timeout` it gives up after 2 s instead | every production [measured §5.3] |
 | 11 | **A function or schema change under open pages** | behaviour change: nothing visible (0056 dropped the `live_cue` mirror silently); signature change: every press fails with the server's words (`PGRST202`) | nothing new | a forward fix; the next press after it works with no reload | every page on the old contract [code; measured §5.3] |
-| 12 | **Auth expires** | outputs and the hosted page use the anon key plus a slug and do not expire; the production page's session refreshes in the background; if the refresh fails (auth outage, offline), its sends are refused with a JWT error, which is not retried | nothing new from that page | the session refreshes or the operator signs in again | that operator [inferred from code] |
+| 12 | **Auth expires** | outputs use the anon key plus a slug and do not expire, as did the hosted page (retired 2026-11); the production page's session refreshes in the background; if the refresh fails (auth outage, offline), its sends are refused with a JWT error, which is not retried | nothing new from that page | the session refreshes or the operator signs in again | that operator [inferred from code] |
 | 13 | **Rate limits and quotas** | "Too many commands. Slow down a moment." at 50 rows per 5 s per production, which renderer reports also consume; Realtime past its connection cap refuses new joins, past its message cap disconnects | a refused command does not air | wait; the Realtime client reconnects under the cap | one production (burst cap); every production (Realtime) [code, web] |
 | 14 | **Commands duplicated, reordered or late** | duplicates: nothing; late: nothing, the own monitor already moved | a duplicate airs once (measured); a late or reordered command airs when it arrives, even after a later press | none built in: no staleness check, no revision | that production [measured §5.3, §5.6] |
 | 15 | **Many outputs reconnect at once** | nothing | each output catches up after the rejoin | in lockstep: every output retries at the same instants (1, 3, 8, 18 s) and refills together; up to 10 s after Realtime is back before they rejoin | the project's Postgres and Realtime join rate [measured §5.7] |
@@ -584,7 +589,7 @@ mislead: a chip that says "on air" for a graphic that is on no screen but their 
 reached it after **18.3, 25.9, 18.9 and 11.8 s**, through the poll floor (an earlier run: 18.7,
 26.0, 18.8, 11.9 s). Its heartbeat goes over REST and kept succeeding, so the production page's "● output connected" would have stayed green
 the whole time: **the one health signal an operator has says nothing about the path commands
-take.** The hosted page shows nothing at all.
+take.** The hosted page showed nothing at all in this walk.
 
 **A late Take** (the Take's request held 6 s in the browser, as a slow uplink or a queue in front of
 the database would; Out pressed 1.5 s after the Take): the Out committed at 1.7 s, the Take at
@@ -871,8 +876,8 @@ should announce.
 | Not answering | no presence for longer than a threshold | "CasparCG ch1 not answering (40 s)" | red |
 
 The production summary counts expected outputs: "Ready for Live · 2 of 2 outputs · checked
-14:02". Both operator surfaces show it; today the hosted page and the phone show no output health
-at all.
+14:02". The September design proposed showing it on both operator surfaces because the hosted
+page (retired 2026-11) had no output health at the time.
 
 ### 9.4 Prepare for Live
 
@@ -1278,11 +1283,11 @@ the ones marked *filed* have a backlog item.
    puts a full-frame grey error page on air (§5.8). A path-scoped exemption plus a test that reads
    `vercel.json`. The most urgent item here: it is the only one measured putting something wrong
    on air by itself. *Filed:* [`docs/backlog/output-embed-blocked-by-frame-headers.md`](https://github.com/NoaCG/NoaCG-Studio/blob/7fd2b99f470c65c83081e8df7cbdee2ae14c6ad4/docs/backlog/output-embed-blocked-by-frame-headers.md).
-2. **Tell the operator the truth during an outage.** The hosted page's resolve collapses an error
+2. **Tell the operator the truth during an outage.** The hosted page's resolve collapsed an error
    into "invalid or unpublished"; use the renderer's `RpcAnswer` pattern and retry. The production
    page's follow gives up silently until reload. *Done 2026-09-30:* `controlShowBySlug` answers
-   with `RpcAnswer`; the hosted page says the server is not answering and retries, the production
-   page's follow retries and says so in its header, and
+   with `RpcAnswer`; the hosted page (retired 2026-11) told the operator that the server was
+   not answering and retried. The production page's follow retries and says so in its header, and
    `e2e/configured/operator-outage-not-unpublished.spec.ts` replays the 503.
 3. **A renderer that cannot fail at boot on a chunk.** Bundle supabase-js into the output entry or
    stop caching a rejected import; make the "Output not available" card transparent, or show it
@@ -1325,8 +1330,8 @@ the ones marked *filed* have a backlog item.
     without exempting `/output`; never ship a live-path function change without a behaviour
     self-check (already a `supabase/AGENTS.md` rule, not yet tied to a named contract). *Done
     2026-09-29:* `docs/DEPLOYMENT.md`, "Two things never to do while outputs may be on air".
-11. **Show output health on the hosted page and the phone**, the one line the production page
-    already has. *Done 2026-09-30:* one component on both surfaces
+11. **Show output health on the hosted control page** (retired 2026-11), matching the production
+    page. *Done 2026-09-30:* both surfaces used one component
     (`src/components/control/OutputHealth.tsx`, words in `src/control/livePath.ts`), from the
     outputs' Presence entries on `live-<show id>` once migration 0068 is on the server and from
     `output_seen_at` until then (Phase 6 Step 1, spec D1).

@@ -6,17 +6,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { mintAccount, signInOnHome, settleSync, SERVICE_ROLE_KEY, SUPABASE_URL } from '../configured/_helpers';
+import { mintAccount, signInOnHome, settleSync, haveServiceKey, serviceRoleKey, SUPABASE_URL } from '../configured/_helpers';
 import { seedAuthoringProject, editProjectText, flushAuthoringProject } from '../_authoringProject';
 
 // No hosted tenant is accepted for this qualification: users, documents and publications
 // below belong only to the disposable Actions stack, whose unchanged guards prove auth.
 test('real isolated auth persists project drafts/history and independent installed copies into a fresh browser', async ({ page, browser, baseURL }, info) => {
-  expect(SERVICE_ROLE_KEY).not.toBe('');
+  expect(haveServiceKey).toBe(true);
   expect(process.env.E4_PROJECTS_SOURCE).toMatch(/^[a-f0-9]{40}$/);
   expect(process.env.E4_PROJECTS_RECEIPT).not.toBe('');
   expect(['127.0.0.1', 'localhost']).toContain(new URL(SUPABASE_URL).hostname);
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false, autoRefreshToken: false } });
   const nonce = randomUUID(), email = `e4-${nonce}@noacg.local`, password = `E4-${nonce}-fixture`;
   const uid = await mintAccount(admin, email, password);
   let second: Awaited<ReturnType<typeof browser.newContext>> | undefined;

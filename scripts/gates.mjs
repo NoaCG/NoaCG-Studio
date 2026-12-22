@@ -37,7 +37,7 @@
 // static half does and does not establish is written out over `judgeMeasurement`, where the next
 // reader meets it.
 //
-// CHECKS are the entry files of the `check:*` and `test:*` scripts of package.json - each file
+// CHECKS are the entry files of the `check:*`, `report:*`, and `test:*` scripts of package.json - each file
 // judged once, however many scripts name it; the script is how a person runs the check, the
 // header is how the build finds it. A gate-shaped script with no script file at all (a bare
 // `playwright test`) has no header to carry, so it must be named by a workflow. TEST FILES are
@@ -55,6 +55,7 @@
 import { spawnSync } from 'node:child_process';
 import { enforceCloudBuildAdmission } from './execution-profile.mjs';
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +73,7 @@ export const TIERS = ['build', 'factory', 'after-build', 'workflow', 'none'];
 const RUNNABLE = ['build', 'factory', 'after-build'];
 
 /** A script whose name starts with one of these is a promise that something runs it. */
-export const GATE_PREFIXES = ['check:', 'test:'];
+export const GATE_PREFIXES = ['check:', 'report:', 'test:'];
 
 const ENTRY_POINT = /(?:cli\/)?scripts\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.mjs/g;
 
@@ -242,7 +243,7 @@ export function measuresNothing(header) {
 
 /**
  * A RUNNABLE TIER MAY NOT SILENTLY HOLD NOTHING. Each tier's checks are the entry files of
- * package.json's `check:`/`test:` scripts and its test files are a `scripts/**\/*.test.mjs` glob
+ * package.json's `check:`, `report:`, and `test:` scripts and its test files are a `scripts/**\/*.test.mjs` glob
  * filtered by header - both RESOLVED populations, and a resolved population that comes back empty
  * is the same claim as `measured(0, ...)`: the tier ran and looked at nothing.
  *
@@ -534,13 +535,13 @@ export function auditGates({ checks, entryless = [], tests, tracked, workflowTex
   }
 
   // A header nobody reads is decoration that will drift: a script file that declares a tier must
-  // be the entry of some check:/test: script, or a test file. This is also what keeps every
+  // be the entry of a check:, report:, or test: script, or a test file. This is also what keeps every
   // scripts/check-*.mjs on a `check:` script - the prefix is a convention, the header is the rule.
   const entries = new Set(checks.map((c) => c.entry));
   for (const file of scriptFiles) {
     if (entries.has(file)) continue;
     const header = parseHeader(read(file) ?? '');
-    if (header.gate) problems.push(`${file} declares \`gate: ${header.gate}\` but no check: or test: script names it - add the script so the build can discover it and a person can run it, or drop the header`);
+    if (header.gate) problems.push(`${file} declares \`gate: ${header.gate}\` but no npm script with a build prefix (${GATE_PREFIXES.join(', ')}) names it - add the script so the build can discover it and a person can run it, or drop the header`);
   }
 
   problems.push(...tierMechanisms({ buildLine, ciText: workflowText('ci.yml') ?? '' }));
@@ -585,7 +586,19 @@ function loadAll() {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const scripts = pkg.scripts ?? {};
   const { checks, entryless } = discoverChecks(scripts);
-  return { scripts, buildLine: scripts.build ?? '', checks, entryless, tests: discoverTests() };
+  return { pkg, scripts, buildLine: scripts.build ?? '', checks, entryless, tests: discoverTests() };
+}
+
+/** Probe installed manifests without resolving the package's export map or loading its code. */
+function missingDependencies({ dependencies, devDependencies, optionalDependencies = {} }) {
+  return Object.keys({ ...dependencies, ...devDependencies }).sort().filter((name) => {
+    if (Object.hasOwn(optionalDependencies, name)) return false;
+    try {
+      return !findPackageJSON(name, import.meta.url);
+    } catch (error) {
+      return error.code === 'ERR_MODULE_NOT_FOUND';
+    }
+  });
 }
 
 /** The audit over the real repository: the problems, or none. `check:gate-coverage` is this. */
@@ -773,7 +786,7 @@ function main(argv) {
     return 0;
   }
 
-  const { checks, tests } = loadAll();
+  const { pkg, checks, tests } = loadAll();
   const ref = flags.get('--changed');
   let changed = null;
   try {
@@ -820,6 +833,11 @@ function main(argv) {
       console.error(`gates run: --gate must be ${RUNNABLE.join(', ')} (got ${tier}); a ${tier} gate is run by what its header names`);
       return 2;
     }
+    const locallyTargeted = narrowed && !process.env.CI && process.env.GITHUB_ACTIONS !== 'true';
+    const missing = locallyTargeted ? missingDependencies(pkg) : [];
+    if (missing.length > 0) {
+      console.error(`[gates] Missing declared dependencies: ${missing.join(', ')}. Run npm ci in the checkout that owns the install, using the current lockfile.`);
+    }
     let failed = [];
     if (only !== 'tests' && !(narrowed && tierChecks.length === 0)) {
       const empty = emptyPopulation(tier, 'checks', tierChecks.length);
@@ -831,13 +849,15 @@ function main(argv) {
       failed = runChecks(tierChecks);
     }
     if (failed.length > 0) {
-      console.error(`\n[gates] ${failed.length} check(s) failed: ${failed.join(', ')}${only === 'checks' ? '' : ' - tests not run'}`);
-      return 1;
+      const continueTests = missing.length > 0 && only !== 'checks' && tierTests.length > 0;
+      const next = only === 'checks' ? '' : continueTests ? ' - running selected tests' : ' - tests not run';
+      console.error(`\n[gates] ${failed.length} check(s) failed: ${failed.join(', ')}${next}`);
+      if (!continueTests) return 1;
     }
     if (only === 'checks' || (narrowed && tierTests.length === 0)) return 0;
     const status = runTests(tierTests.map((t) => t.entry), tier);
     if (status !== 0) console.error(`\n[gates] tests failed (exit ${status})`);
-    return status;
+    return failed.length > 0 ? 1 : status;
   }
 
   console.error('usage: gates.mjs run [--gate build|factory|after-build] [--only checks|tests] [--changed <ref>] | list [--gate <tier>] [--changed <ref>] [--json] | audit');

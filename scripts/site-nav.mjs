@@ -42,6 +42,7 @@ export const SITE_FOOTER = [
 export const SITE_PAGES = {
   '/': { file: 'index.html', name: 'Broadcast graphics and playout' },
   '/ograf': { file: 'ograf.html', name: 'OGraf' },
+  '/obs-scoreboard': { file: 'obs-scoreboard.html', name: 'OBS scoreboard' },
   '/casparcg': { file: 'casparcg.html', name: 'CasparCG' },
   '/compare': { file: 'compare.html', name: 'Compare' },
   '/compare/spx-graphics': { file: 'compare/spx-graphics.html', name: 'SPX Graphics and NoaCG' },

@@ -173,7 +173,7 @@ Each tier answers a different question. All of them live in `.github/workflows/`
 | Every push to `main` | `ci.yml` | the full E2E suite (a run whose commit `main` has already moved past cancels itself), a check that Vercel accepted the commit, and the red-main answers below |
 | Every push to `main` | `post-land.yml`, `quarantine.yml`, `configured-suite.yml` | migrations for production and staging, then the Supabase advisors; each quarantined spec in its own job, reported as a commit status; the suite that needs a real backend, against a local Supabase stack |
 | Production deployments, and four times a day | `deploy-verify.yml` | that the deployed commit is the one live, and that the site answers |
-| Scheduled | `nightly.yml`, `catalog-gates.yml`, `nightly-drift.yml`, `weekly-audit.yml` and others | the full sweep and the catalog-wide gates; the catalog battery; a watch that those schedules actually ran; the weekly dependency and freshness audit |
+| Scheduled | `nightly.yml`, `catalog-gates.yml`, `nightly-drift.yml`, `weekly-audit.yml`, `newer-claude-models.yml` and others | the full sweep and the catalog-wide gates; the catalog battery; a watch that those schedules actually ran; the weekly dependency and freshness audit; a weekly pull request when a newer Claude model passes a real request |
 | On demand | `landing-hold.yml` | sets or lifts the landing hold, which fails every pull request's and merge group's `CI gate` while on (`docs/LANDING_HOLD.md`) |
 | On demand, for a branch | `rerecord-screenshots.yml` | one screenshot spec run with `--update-snapshots` on a runner, its `*-linux.png` baselines uploaded for the branch to take in (`gh workflow run rerecord-screenshots.yml --ref <branch>`) |
 
@@ -188,7 +188,9 @@ specs into `e2e/quarantine.json` through the merge queue (`scripts/e2e-quarantin
 quarantined spec leaves the blocking shards and is released after twenty consecutive passes. A
 failed Build or Factory job on `main` also gets one re-run. A failure that survives its second run,
 on a `main` whose last verdict was green, is reverted: `scripts/revert-landing.mjs` reverts
-everything since that verdict on a branch and queues it, and the rolling red-main issue
+everything since that verdict on a branch and queues it, except migration files the range added
+(production may have applied them; a range the older code may not run beside is not reverted), and
+the rolling red-main issue
 (`scripts/red-main-issue.mjs`) names the pull request. These mechanical pull requests land through
 the same queue (`scripts/queue-pr.mjs`). `docs/VERIFICATION.md`, "A red main answers itself
 first", holds the rules.

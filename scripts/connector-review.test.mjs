@@ -40,6 +40,25 @@ const SAMPLE = {
   ],
 };
 
+describe('registering a source only its agent can read (#1734)', () => {
+  const make = (over = {}) => review.agentRegistration({ id: 'election', label: 'Results', endpoint: 'https://127.0.0.1:8443/results', taken: [], ...over });
+
+  test('its id, name and address, at config revision 1, with no mapping', () => {
+    assert.deepEqual(make(), {
+      source: { id: 'election', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'https://127.0.0.1:8443/results' }, registered: true },
+    });
+    assert.equal(make({ label: ' ' }).source.label, 'election');
+  });
+
+  test('an id a path cannot hold, an id in use, and an address the agent would refuse are errors', () => {
+    for (const id of ['', 'a.b', 'two words', '-x', 'x'.repeat(65)]) assert.match(make({ id }).error, /source id takes/);
+    assert.match(make({ taken: ['election'] }).error, /already has a source/);
+    for (const query of ['api_key=1', 'token=1', 'access_token=1', 'key=1']) assert.match(make({ endpoint: `https://results.example/v1?${query}` }).error, /carries a key/);
+    assert.equal(make({ endpoint: 'https://results.example/v1?race=7' }).source.config.endpoint, 'https://results.example/v1?race=7');
+    for (const endpoint of ['http://10.0.0.5/results', 'https://user:pass@results.example/', 'results']) assert.match(make({ endpoint }).error, /https addresses only/);
+  });
+});
+
 describe('what a sample offers', () => {
   test('every value under the fewest words that name it alone, a field id as its stable key, and each list of records whole', () => {
     const { scalars, collections } = review.jsonOffers('e1', SAMPLE);
@@ -467,6 +486,30 @@ describe('the write door checks the recipe it writes (#1691)', () => {
       assert.equal(shows.connectConnectorSource(other.id, replay, entries('election', 'summary.updated'), null).error, null);
       assert.equal(shows.loadShows().find((s) => s.id === other.id).sources[0].id, 'election');
       assert.equal(mapping.readSourceRecipe(replay.config.mapping, replay.id, replay.config.configRevision).status, 'ok');
+      // A source registered for its agent stays while nothing follows it, through another field's
+      // binding write and its own last field; only Remove takes it, and never one in use (#1734).
+      const agents = shows.createShowNamed('Agent night');
+      shows.addGraphicToShow(agents.id, template);
+      const listed = () => (shows.loadShows().find((s) => s.id === agents.id).sources ?? []).map((s) => s.id);
+      const { source: made } = review.agentRegistration({ id: 'results', label: 'Results', endpoint: 'https://127.0.0.1:8443/results', taken: [] });
+      assert.equal(shows.connectConnectorSource(agents.id, made, [], null).error, null);
+      assert.deepEqual(listed(), ['results']);
+      assert.equal(shows.connectConnectorSource(agents.id, source({ mapping: recipe }), entries('e1', 'match.home.score'), null).error, null);
+      shows.setFieldBinding(agents.id, 'Strap', 'f0', 'external.results.status');
+      assert.deepEqual(listed(), ['results'], 'the other source went with its last field');
+      shows.removeRegisteredSource(agents.id, 'results');
+      assert.deepEqual(listed(), ['results'], 'in use');
+      shows.setFieldBinding(agents.id, 'Strap', 'f0', null);
+      assert.deepEqual(listed(), ['results']);
+      shows.removeRegisteredSource(agents.id, 'results');
+      assert.deepEqual(listed(), []);
+      // A graphic taken out of the production leaves its connections behind: they do not hold it.
+      assert.equal(shows.connectConnectorSource(agents.id, made, [{ graphic: 'Strap', fieldId: 'f0', path: 'external.results.status' }], null).error, null);
+      shows.removeShowGraphic(agents.id, shows.loadShows().find((s) => s.id === agents.id).graphics[0].id);
+      assert.deepEqual(listed(), ['results']);
+      shows.removeRegisteredSource(agents.id, 'results');
+      assert.deepEqual(listed(), []);
+      assert.equal(shows.loadShows().find((s) => s.id === agents.id).bindings, undefined);
     } finally {
       globalThis.localStorage = previous;
     }
@@ -532,6 +575,34 @@ describe('reading a sample', () => {
     const { asked, fetcher } = doors([{ status: 502, body: { ok: false, error: 'the address needs a credential', fix: 'Its agent reads it.' } }]);
     assert.deepEqual(await review.readConnectorSample({ ...base, fetcher }), { ok: false, error: 'the address needs a credential', fix: 'Its agent reads it.' });
     assert.equal(asked.length, 1);
+  });
+
+  test('a source only its agent can read says what is missing; another port never reaches the hosted fetcher; any other source keeps the hosted fix', async () => {
+    const denied = { status: 502, body: { ok: false, error: 'the address needs a credential', fix: 'x' } };
+    for (const [first, error, fix] of [
+      [{ status: 404, body: { ok: false, refused: 'gone', message: 'm' } }, /does not have this source yet/, /in a moment/],
+      [{ status: 409, body: { ok: false, refused: 'config', message: 'The production holds another revision.' } }, /^The production holds another revision$/, /in a moment/],
+      [{ status: 500, body: {} }, /could not ask its agent \(500\)/, /in a moment/],
+    ]) {
+      const read = await review.readConnectorSample({ ...base, fetcher: doors([first, denied]).fetcher, key: 'K', sourceId: 'e1', agentOnly: true });
+      assert.match(read.error, error);
+      assert.match(read.fix, fix);
+    }
+    const hosted = await review.readConnectorSample({ ...base, fetcher: doors([{ status: 409, body: { ok: false, refused: 'read_by_noacg' } }, denied]).fetcher, key: 'K', sourceId: 'e1' });
+    assert.deepEqual(hosted, { ok: false, error: 'the address needs a credential', fix: 'x' });
+    const refusedBoth = doors([{ body: { ok: false, agent: false } }, { status: 502, body: { ok: false, error: 'the address needs a credential', fix: 'x' } }]);
+    assert.deepEqual(await review.readConnectorSample({ ...base, fetcher: refusedBoth.fetcher, key: 'K', sourceId: 'e1', agentOnly: true }), {
+      ok: false,
+      error: 'no agent is reading it',
+      fix: 'Start its agent, then read again.',
+    });
+    const local = doors([]);
+    assert.deepEqual(await review.readConnectorSample({ ...base, endpoint: 'https://127.0.0.1:8443/results', fetcher: local.fetcher, key: null, sourceId: 'e1' }), {
+      ok: false,
+      error: 'no agent is reading it',
+      fix: 'Publish this production and start its agent, then read again.',
+    });
+    assert.equal(local.asked.length, 0);
   });
 
   test('an agent that never answers is given up at 45 seconds, polled every 1.5', async () => {

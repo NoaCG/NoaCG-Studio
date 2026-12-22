@@ -33,6 +33,7 @@ import { replaceDefinitionInHtml } from './spxDefinition';
 import type { SpxField, SpxTemplate, TemplateType } from './types';
 import { extOf, isFontAsset } from '../assets/assetUtils';
 import { durable } from './durableStore';
+import { readHeld, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 
 // ── Packets (graphics collections) ───────────────────────────────────────────
@@ -146,7 +147,7 @@ function notifyDataChanged(): void {
 
 function loadList<T>(key: string): T[] {
   try {
-    return JSON.parse(durable.getItem(key) ?? '[]') as T[];
+    return readHeld<T[]>(key, durable.getItem(key) ?? '[]');
   } catch {
     return [];
   }
@@ -155,7 +156,7 @@ function loadList<T>(key: string): T[] {
 /** Persist; returns an error message when the browser storage quota is hit. */
 function saveList(key: string, list: unknown): string | null {
   try {
-    durable.setItem(key, JSON.stringify(list));
+    durable.setItem(key, writeHeld(key, list));
     notifyDataChanged();
     return null;
   } catch {
@@ -334,7 +335,8 @@ export function captureLookFromTemplate(template: SpxTemplate): ProjectBrand {
 
   // The font: match the css font-family against the bundled registry, else treat it as
   // an imported font whose file lives in the template's assets.
-  const family = (css.match(/font-family:\s*"([^"]+)"/) || [])[1];
+  // Its own block first: a label or number face may be declared before it.
+  const family = ((css.match(FONT_BLOCK_RE)?.[0] ?? css).match(/font-family:\s*"([^"]+)"/) || [])[1];
   const bundled = FONTS.find((f) => f.family === family);
   let customFont: CustomFont | null = null;
   if (!bundled && family) {

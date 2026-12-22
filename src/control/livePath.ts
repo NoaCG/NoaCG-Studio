@@ -267,7 +267,7 @@ export interface LiveSummary {
 
 /** Only these reach the stage. Status rows ('cue', 'staged', 'live') are the operator pages' and
  *  are neither counted nor timed. */
-const RENDERER_COMMANDS = new Set(['update', 'play', 'stop', 'next', 'event', 'snap']);
+const RENDERER_COMMANDS = new Set(['update', 'play', 'stop', 'next', 'step', 'event', 'snap']);
 const isRendererCommand = (msg: unknown) => RENDERER_COMMANDS.has((msg as { t?: string } | null)?.t ?? '');
 
 export interface LiveStats {

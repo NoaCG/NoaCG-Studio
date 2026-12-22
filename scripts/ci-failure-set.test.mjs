@@ -3,6 +3,7 @@
 // docs/CI_STABILITY.md actually produced between 2026-08-15 and 2026-08-29.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { describeFailureSet, failureSet, jobIdentity } from './ci-failure-set.mjs';
@@ -284,4 +285,56 @@ test('both remote forms parse, and a non-GitHub remote answers null', () => {
   assert.equal(repoFromRemote('https://gitlab.com/NoaCG/NoaCG-Studio.git'), null);
   assert.equal(repoFromRemote(''), null);
   assert.equal(repoFromRemote(undefined), null);
+});
+
+// A MAIN RUN A NEWER LANDING REPLACED (#3860), with the jobs and annotations of run 51049317930.
+import { isSuperseded, runSuperseded } from './ci-failure-set.mjs';
+
+const REPLACED = [
+  { id: 1, name: 'E2E plan', conclusion: 'cancelled' },
+  { id: 2, name: 'Build', conclusion: 'cancelled' },
+  { id: 3, name: 'CI gate', conclusion: 'cancelled' },
+  { id: 4, name: 'Main green', conclusion: 'failure' },
+  { id: 5, name: 'After the gate', conclusion: null },
+];
+const CANCELLED = { message: 'The operation was canceled.' };
+const REPLACED_NOTICE = { message: `main is already at ${'b'.repeat(40)} - this run for ${'a'.repeat(40)} is superseded and cancels itself.` };
+const TIMED_OUT = { message: 'The job has exceeded the maximum execution time of 20m0s' };
+const notes = (byId = {}) => (id) => byId[id] ?? (id === 1 ? [CANCELLED, REPLACED_NOTICE] : [CANCELLED]);
+const withJob = (id, conclusion) => REPLACED.map((job) => (job.id === id ? { ...job, conclusion } : job));
+
+test('a run that cancelled itself for a newer landing is superseded', () => {
+  assert.equal(isSuperseded(REPLACED, notes()), true);
+});
+
+test('a job that failed or ran out of time before the cancel keeps the run a fault', () => {
+  assert.equal(isSuperseded(withJob(2, 'failure'), notes()), false);
+  assert.equal(isSuperseded(withJob(2, 'timed_out'), notes()), false);
+  assert.equal(isSuperseded(REPLACED, notes({ 2: [TIMED_OUT, CANCELLED] })), false);
+});
+
+test('a cancelled run without the notice, or whose plan finished, is not superseded', () => {
+  assert.equal(isSuperseded(REPLACED, () => [CANCELLED]), false);
+  assert.equal(isSuperseded(withJob(1, 'success'), notes()), false, 'the cancel did not take and the run went on');
+  assert.equal(isSuperseded(withJob(1, 'failure'), notes()), false);
+  assert.equal(isSuperseded([], notes()), false);
+});
+
+test('a run GitHub cannot describe is never called superseded', () => {
+  const gh = ([path]) => (path.includes('/jobs') ? REPLACED : notes()(Number(path.match(/check-runs\/(\d+)/)[1])));
+  assert.equal(runSuperseded(9, { repo: 'o/r', gh }), true);
+  assert.equal(runSuperseded(9, { repo: 'o/r', gh: (args) => { if (args[0].includes('check-runs/2/')) throw new Error('502'); return gh(args); } }), false);
+  assert.equal(runSuperseded(undefined, { repo: 'o/r', gh }), false);
+});
+
+test('ci.yml writes the notice this reads', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.match(ci, /^ {4}name: E2E plan$/m);
+  assert.match(ci, /::notice title=E2E plan::.* is superseded and cancels itself\./);
+});
+
+test('Main green repeats the gate, so it names no fault and hides no timeout', () => {
+  const set = failureSet([{ id: 1, name: 'E2E 2/9 (full)', conclusion: 'cancelled' }, { id: 2, name: 'Main green', conclusion: 'failure' }]);
+  assert.deepEqual(set.items, []);
+  assert.equal(set.exhausted, true);
 });

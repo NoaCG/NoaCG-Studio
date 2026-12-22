@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
+import * as heldRecords from '../src/model/heldRecords.ts';
 import * as draftSaveOrderModule from '../src/model/draftSaveOrder.ts';
 
 const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
@@ -21,8 +22,9 @@ function harness() {
   const recovery = deferred();
   const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
   /** Store reads: `count` every one, `whole` those of the whole store (`loadShows`), which parse every
-   *  production in this browser; `loadEditableShow` reads the page's own production only (#3189). */
-  const reads = { count: 0, whole: 0 };
+   *  production in this browser; `loadEditableShow` reads the page's own production only (#3189).
+   *  `slices`: the copies of a rundown the hook asked for. */
+  const reads = { count: 0, whole: 0, slices: 0 };
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
   const put = next => {
@@ -57,7 +59,8 @@ function harness() {
         put([show]); return { status: 'saved' };
       },
     },
-    '../../model/rundownHistory': history,
+    '../../model/rundownHistory': { ...history, rundownSlice: show => { reads.slices += 1; return history.rundownSlice(show); } },
+    '../../model/heldRecords': heldRecords,
     '../../model/draftSaveOrder': draftSaveOrderModule,
   };
   const module = { exports: {} }, events = {};
@@ -397,9 +400,9 @@ test('a change elsewhere is judged without a whole-store read or a copy, with a 
     h.elsewhere(change);
     let copies = 0;
     globalThis.structuredClone = value => { copies += 1; return clone(value); };
-    h.reads.count = 0; h.reads.whole = 0;
+    h.reads.count = 0; h.reads.whole = 0; h.reads.slices = 0;
     try { h.dataChanged(); } finally { globalThis.structuredClone = clone; }
-    return { copies, read: h.reads.count, whole: h.reads.whole, reported: h.notes.length > notes };
+    return { copies: copies + h.reads.slices, read: h.reads.count, whole: h.reads.whole, reported: h.notes.length > notes };
   };
   // One step, the typing on cue a: the first change elsewhere is read and clears the history.
   h.hook.beginGroup('a:name', h.cue('a'));

@@ -14,28 +14,15 @@
 name: Toolkit distribution
 
 on:
-  pull_request:
-    paths:
-      - 'cli/skill/**'
-      - 'cli/plugin/**'
-      - 'cli/plugin-mcp/**'
-      - 'cli/scripts/build-skill.mjs'
-      - 'cli/scripts/toolkit-distribution.mjs'
-      - 'cli/scripts/plugin-skill.mjs'
-      - 'cli/scripts/publish-toolkit-distribution.mjs'
-      - 'cli/package.json'
-      - 'cli/package-lock.json'
-      - 'cli/LICENSE'
-      - 'cli/NOTICE'
-      - '.claude-plugin/marketplace.json'
-      - '.github/workflows/toolkit-distribution.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: toolkit-distribution-${{ github.ref }}
+  # A manual run on the same ref cannot cancel a job CI requires for landing.
+  group: toolkit-distribution-${{ github.workflow == 'CI' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

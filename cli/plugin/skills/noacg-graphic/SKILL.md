@@ -91,7 +91,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
-2. **Design and build.** Edit the sources with your ordinary tools. Keep the contract
+2. **Design and build.** Map the operator's actions to In, Hold and Out first
+   (see "Motion follows the show"). Edit the sources with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields, one element `id="fN"` per
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
@@ -379,6 +380,32 @@ NoaCG sets no look, but every graphic gets these basics right before you hand it
   track that gives every word time. Shoot a very long and an accented value with `--data` before
   hand-in. The long shots repeat whole words to reach length, so a ragged ending there is test
   input, not clipping.
+
+## Motion follows the show
+
+Start with what the operator does. Take and Out run the transitions. A score button or a
+text edit updates the live graphic in place. Keep deliberate actions like Reveal, and never
+make the operator fire an extra cue for an effect.
+
+For every family, recommend restrained motion by default without asking first. Design **In**
+to direct attention, **Hold** to give people time to read and **Out** to clear the picture.
+Loop only when it serves the content. Keep a settled hold where movement distracts. Avoid
+flashes and keep type readable throughout. Offer a still or reduced-motion version on request.
+
+- Reveal a lower third cleanly. Let a brief sheen touch the accent once, clear of the name.
+- In a scorebug, animate only the changed digit. Keep the clock running and the panel still.
+- Hide a quiz answer until Reveal, including during entry and on the next Take. For multiple
+  choice, show the choices together and give no clue which is correct.
+- Join a ticker's last item to its first at constant speed. Crossfade between sponsors.
+- Transition between verses and keep lyrics still while people sing. Save a bigger entrance
+  for a full-screen opener or a winner reveal, then let the result hold.
+
+Watch one continuous run at viewing size in a test browser. Take, let it settle, update a
+live value during Hold if there is one, watch any loop across its join, Out, then Take again.
+Also press Out during In. Look for
+jumps, clipping, stale content, unexpected restarts and flashes. Check that overlays stay
+transparent after Out. Report the path watched and any gaps. If you have only stills, say
+motion is unverified. A browser run leaves real OBS timing unverified.
 
 ## What is fixed and what is yours
 

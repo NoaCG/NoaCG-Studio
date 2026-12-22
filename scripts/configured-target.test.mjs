@@ -1,10 +1,10 @@
-// guards: scripts/configured-target.mjs, e2e/_configured-guard.ts, e2e/configured/_helpers.ts, playwright.live.config.ts, scripts/ograf-walk-common.mjs, .github/workflows/hosted-latency.yml
+// guards: scripts/configured-target.mjs, e2e/_configured-guard.ts, e2e/configured/_helpers.ts, playwright.live.config.ts, playwright.production.config.ts, scripts/ograf-walk-common.mjs, .github/workflows/hosted-latency.yml
 //
 // THE REFUSAL THAT KEEPS A CONFIGURED RUN OFF PRODUCTION (issue #2495), pinned from both ends:
 // the rule itself, and the wiring that makes a run actually meet it. The wiring half is the half
 // that rots - a guard nothing calls reads exactly like a guard that works - so the globalSetup
-// line in the live config, the import in the specs' shared helper and hosted-latency.yml (which
-// declares no hosted target since it moved to a local stack) are each read off disk here.
+// line in the live config and hosted-latency.yml (which declares no hosted target since it moved to
+// a local stack) are read off disk here, and the check in the specs' shared helper is run.
 //
 // A SOURCE-TEXT ASSERTION IS A WIRING CHECK AND IS NEVER THE TEST FOR A BEHAVIOUR. It cannot go
 // red when the behaviour is reverted unless the behaviour happens to be a spelling, and twice in
@@ -186,18 +186,7 @@ test('a capital letter is not a disguise: hostnames fold before they are judged'
   assert.equal(configuredTarget({ VITE_SUPABASE_URL: 'HTTP://LOCALHOST:54321' }).kind, 'local');
 });
 
-test("the deployed site's own suite ends up with no backend rather than a word that means 'do not check'", () => {
-  // playwright.production.config.ts shares e2e/configured/ as its directory, so collecting it
-  // imports _helpers.ts. It is anonymous and writes nothing, and it says so by unsetting the
-  // backend variables for its own process - which this rule then reads as `unconfigured`.
-  const config = file('playwright.production.config.ts');
-  assert.match(config, /for \(const name of \[\.\.\.URL_VARS, \.\.\.KEY_VARS, DECLARATION\]\) delete process\.env\[name\];/);
-  // The declaration goes with them: "hosted-staging, and no backend URL" is a refusal, not an
-  // absence, and the suite that owns no backend would abort over a project it never touches.
-  const after = { ...CLOUD_WORKER, [DECLARATION]: HOSTED_STAGING };
-  for (const name of [...URL_VARS, ...KEY_VARS, DECLARATION]) delete after[name];
-  assert.equal(configuredTarget(after).kind, 'unconfigured');
-  // And no word admits a hosted backend except the staging declaration.
+test('no declaration admits a hosted backend except the staging one', () => {
   assert.equal(configuredTarget({ ...CLOUD_WORKER, [DECLARATION]: 'deployed-site' }).kind, 'refused');
 });
 
@@ -274,19 +263,20 @@ test('with nothing listening, the guard says so loudly - and probes the origin i
   assert.match(warned[0], /local: VITE_SUPABASE_URL=127\.0\.0\.1:54321/);
 });
 
-test('a configured spec reads the backend through the guarded helper, not around it', () => {
-  // _helpers.ts is where the check sits, so a spec that reads a backend variable of its own would
-  // walk past it. (analytics.spec.ts reads VITE_SUPABASE_URL to gate itself and imports no
-  // helper; it stubs its network and writes nothing, so it is listed here rather than silently
-  // allowed.) The globalSetup covers every RUN; this keeps the second line honest.
-  const allowed = new Set(['analytics.spec.ts']);
-  const offenders = globSync('*.spec.ts', { cwd: path.join(ROOT, 'e2e/configured') })
-    .filter((name) => !allowed.has(name))
-    .filter((name) => {
-      const text = file(path.join('e2e/configured', name));
-      return /process\.env\.(VITE_)?SUPABASE_URL/.test(text) && !/from '\.\/_helpers'/.test(text);
-    });
-  assert.deepEqual(offenders, [], 'these specs read a backend URL without importing the guarded helper');
+test('the admin key is read in one place, the accessor that checks the backend first', () => {
+  // A spec that read the key from the environment itself would walk past the check. An assignment
+  // is not a read: feed-route.spec.ts hands the accessor's key to the api/ handler it runs.
+  const read = new RegExp(`process\\.env(?:\\.|\\[['"])(?:${KEY_VARS.join('|')})\\b(?!['"\\]]*\\s*=[^=])`);
+  const readers = globSync('e2e/**/*.ts', { cwd: ROOT }).map((name) => name.replaceAll('\\', '/')).filter((name) => read.test(file(name)));
+  assert.deepEqual(readers, ['e2e/configured/_helpers.ts'], 'take the key from serviceRoleKey() in e2e/configured/_helpers.ts');
+});
+
+test('a client built without the admin key takes its URL from the accessor that checks it', () => {
+  // The admin key's own accessor covers a client built with it; one built on the public key signs
+  // in and writes as an account, and nothing else would check its backend.
+  const unchecked = /createClient\(\s*(?:SUPABASE_URL|process\.env\b[^,]*),(?!\s*serviceRoleKey\(\))/;
+  const offenders = globSync('e2e/**/*.ts', { cwd: ROOT }).filter((name) => unchecked.test(file(name)));
+  assert.deepEqual(offenders, [], 'build these clients on ownBackendUrl() from e2e/configured/_helpers.ts');
 });
 
 test('what the page serves is judged by the same rule, in THIS environment', () => {
@@ -432,7 +422,7 @@ test('every config that spreads the live one still loads, and finds the guard', 
   }
 });
 
-test('the guard is wired to every configured run and to the specs themselves', () => {
+test('the guard is wired to every configured run', () => {
   // A guard nothing calls is the failure this test exists for.
   const config = file('playwright.live.config.ts');
   // Absolute, because the path travels into configs in other folders - see the test above.
@@ -441,18 +431,10 @@ test('the guard is wired to every configured run and to the specs themselves', (
   assert.match(file('e2e/_configured-guard.ts'), /assertConfiguredTarget\(process\.env/);
   // playwright.instrument.config.ts spreads the live config, so it inherits that globalSetup.
   assert.match(file('playwright.instrument.config.ts'), /\.\.\.live,/);
-  // The specs' shared helper, where the service-role key is handed out.
-  const helpers = file('e2e/configured/_helpers.ts');
-  assert.match(helpers, /assertConfiguredTarget\(process\.env/);
-  assert.ok(
-    helpers.indexOf('assertConfiguredTarget(process.env') < helpers.indexOf('export const SERVICE_ROLE_KEY'),
-    'the check must run before the key is exported',
-  );
   // The workflow that used to own the one declared exception runs on a local stack since
   // 2026-12-07 (scripts/hosted-like.mjs) and must not declare a hosted target any more: a
   // declaration left in it would admit staging on a run that means to be local.
   assert.doesNotMatch(file('.github/workflows/hosted-latency.yml'), /NOACG_CONFIGURED_TARGET/);
-
 });
 
 test('URL_VARS names every backend URL this repository reads from the environment', () => {
@@ -510,14 +492,12 @@ test('the configs that must refuse a backend they do not own actually refuse it,
   }
 });
 
-test('the suite with no backend still lists under an environment that names one', () => {
-  // playwright.production.config.ts measures the DEPLOYED site and writes nothing, but it shares
-  // e2e/configured/ as its directory, so Playwright parses those spec files to resolve its grep
-  // and reaches the helper's refusal. Its answer is to hold no backend at all; this is that answer
-  // exercised rather than simulated, under the environment that would otherwise stop it.
-  // The declaration is in the environment too: it is what a staging run exports (hosted-latency.yml
-  // did until 2026-12-07), and a shell reproducing one carries it. Left standing it says "hosted-staging, and no backend
-  // URL", which the rule refuses rather than reading as no backend at all.
+test("the deployed site's own suite lists under an environment that names production", () => {
+  // playwright.production.config.ts signs in nowhere and writes nothing, but it shares
+  // e2e/configured/ as its directory, so Playwright loads every spec file there to resolve its
+  // grep. Loading one must therefore refuse nothing (#2504). A `serviceRoleKey()` call at module
+  // scope in any of those specs turns this red. The staging declaration is set too: beside a
+  // production URL it is refused as well.
   const listed = spawnSync('npx', ['playwright', 'test', '--config', 'playwright.production.config.ts', '--list'], {
     cwd: ROOT,
     encoding: 'utf8',
@@ -528,27 +508,42 @@ test('the suite with no backend still lists under an environment that names one'
   assert.doesNotMatch(output, /Refusing to start/, `the production suite refused: ${output.slice(0, 400)}`);
   assert.match(output, /@production/);
   assert.equal(listed.status, 0, output.slice(0, 400));
+  assert.doesNotMatch(file('playwright.production.config.ts'), /delete process\.env|process\.env[^;\n]*[^=!<>]=[^=>]/, 'and it gets there without editing the environment');
 });
 
-test('the configured suite itself refuses the incident environment, collecting a spec file', () => {
-  // THE SECOND LINE OF DEFENCE, RUN. Both of the live suite's own pins - the globalSetup line in
-  // the config and the assertion in the module that hands out the admin key - were source text,
-  // and text cannot see either swallowed. A spec file is reachable without the globalSetup (a
-  // one-off `npx playwright test <file>`, another config), which is why the helper checks too, so
-  // the one that matters is pinned by the invocation that reaches both: `--list` collects every
-  // spec in the directory, which imports the helper, and runs no test and starts no server.
-  const listed = spawnSync('npx', ['playwright', 'test', '--config', 'playwright.live.config.ts', '--list'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    env: { ...process.env, ...CLOUD_WORKER },
-    windowsHide: true,
-  });
-  const output = `${listed.stdout}${listed.stderr}`;
-  // `a configured spec` is the helper's own wording, used at one call site: a refusal from the
-  // config's globalSetup, or from anywhere else, says something different.
-  assert.match(output, /Refusing to start a configured spec/, output.slice(0, 400));
-  assert.match(output, /PRODUCTION project/, output.slice(0, 400));
-  assert.notEqual(listed.status, 0, `the suite listed under a production environment: ${output.slice(0, 400)}`);
+test('a spec reached without the globalSetup is refused when it takes the admin key, takes the URL or signs in', (t) => {
+  // THE SECOND LINE OF DEFENCE, RUN. The fixture's config has no globalSetup, so the only thing
+  // between its tests and the backend is the check inside the helper they call.
+  const run = (env) => {
+    const output = mkdtempSync(path.join(tmpdir(), 'noacg-key-use-'));
+    t.after(() => rmSync(output, { recursive: true, force: true }));
+    const ran = spawnSync('npx', ['playwright', 'test', '--config', 'scripts/fixtures/configured-key/playwright.config.ts', '--output', output], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', [DECLARATION]: '', ...env },
+      windowsHide: true,
+    });
+    return { status: ran.status, output: `${ran.stdout}${ran.stderr}` };
+  };
+  const count = (text, pattern) => [...text.matchAll(pattern)].length;
+
+  const production = run(CLOUD_WORKER);
+  assert.equal(production.status, 1, production.output);
+  assert.match(production.output, /4 failed/, production.output);
+  assert.equal(count(production.output, /Error: Refusing to start a configured spec\..*PRODUCTION project/g), 4, production.output);
+  assert.doesNotMatch(production.output, /^HANDED OUT|Error: REACHED THE PAGE/m);
+
+  // A stack of the run's own: the key and the URL are handed out and both sign-ins get as far as the page.
+  const local = run(LOCAL_STACK);
+  assert.match(local.output, /^HANDED OUT A KEY$/m, local.output);
+  assert.match(local.output, /^HANDED OUT A URL$/m, local.output);
+  assert.equal(count(local.output, /Error: REACHED THE PAGE/g), 2, local.output);
+  assert.doesNotMatch(local.output, /Refusing to start/);
+
+  // No key where a test takes one is a failure that names the variable, never an empty string.
+  const keyless = run({ ...LOCAL_STACK, SUPABASE_SERVICE_ROLE_KEY: '' });
+  assert.match(keyless.output, /Error: SUPABASE_SERVICE_ROLE_KEY is unset/, keyless.output);
+  assert.doesNotMatch(keyless.output, /^HANDED OUT A KEY$/m);
 });
 
 // #2508: a measurement build carries the backend it was BUILT against, which no probe of a running

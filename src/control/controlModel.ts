@@ -9,6 +9,7 @@ import type { SpxField } from '../model/types';
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
 import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';
 import type { VoteMark } from './voteMark';
+import type { OgrafStepOp } from './ografSteps';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
@@ -816,6 +817,10 @@ export type ControlMessage =
   | { t: 'play'; settled?: true }
   | { t: 'stop'; sound?: false }
   | { t: 'next' }
+  // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that
+  // skips its animation (./ografSteps.ts). The output judges it against the package's own last answer;
+  // a NoaCG graphic has a state machine, not steps, and every renderer of one reads past it.
+  | { t: 'step'; step: OgrafStepOp }
   // `at` is WHEN this event happened, in epoch ms — the log row's own server time, which every
   // renderer of a production sees identically. A graphic that runs a clock of its own anchors it
   // to that instant instead of to its local `Date.now()`, so two renderers that receive the same

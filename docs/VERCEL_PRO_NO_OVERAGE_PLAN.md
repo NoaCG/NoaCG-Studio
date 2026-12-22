@@ -50,7 +50,7 @@ fixed platform fee. Review it when Vercel changes pricing or before enabling ano
 
 - Keep Fluid Compute enabled and retain explicit maximum durations. Waiting on network I/O is
   cheaper than active CPU, but abandoned work must still time out.
-- Track the routed function count with `npm run check:function-budget`. Group endpoints when
+- Track the routed function count with `npm run report:function-count`. Group endpoints when
   they share configuration, and track actual function usage against the infrastructure credit.
 - Use runtime logs and the included Observability surface before buying Speed Insights or another
   monitoring add-on.

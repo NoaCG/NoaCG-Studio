@@ -6,6 +6,8 @@ import { paletteById } from '../../../model/wizard';
 import type { Palette } from '../../../model/templateVocabulary';
 import { kitPaletteFor } from '../template/kitPlan';
 import MiniPreview from '../MiniPreview';
+import ReadyProduction, { readyProductions } from './ReadyProduction';
+import type { Show } from '../../../model/shows';
 
 /** The palette a kit builds this design in (`kitPaletteFor`), as the value a preview takes. */
 function kitPalette(pack: TemplatePack, variant: TemplateVariant): Palette | undefined {
@@ -100,6 +102,7 @@ interface Props {
   /** The ticked contents, by `KitChoice.key`. */
   selected: string[];
   onPack: (pack: TemplatePack) => void;
+  onInstalled: (show: Show) => void;
   onSelected: (keys: string[]) => void;
   /** The Browse step's search box, shared with the one-graphic side. */
   query: string;
@@ -124,7 +127,7 @@ interface Props {
  * comes from the SELECTION, because the whole point of the picker is that the user can move it
  * in either direction.
  */
-export default function KitPicker({ pack, selected, onPack, onSelected, query, onClearQuery }: Props) {
+export default function KitPicker({ pack, selected, onPack, onInstalled, onSelected, query, onClearQuery }: Props) {
   /** What this kit can contain. Resolution can throw on a config error (an unfilled matrix
    *  cell) - that is a build-time bug, not a user error, so it degrades to an empty offer
    *  rather than taking the step down. */
@@ -146,6 +149,7 @@ export default function KitPicker({ pack, selected, onPack, onSelected, query, o
   // A kit matches on its NAME, on what it is for, and on the reference formats it serves -
   // which is what makes "wedding" find Worship & Ceremony and "auction" find Creator Stream.
   const shows = PACKS.filter((p) => matches(query, p.name, p.description, p.formats.join(' ')));
+  const ready = readyProductions.filter((kit) => matches(query, kit.name, kit.description, kit.keywords));
   // A row matches on the design's name AND on its graphic TYPE, because those are two
   // different words for the same thing and a person types either: the ticker type's minimal
   // design is called "Wire Rotator", so searching "ticker" has to find it.
@@ -177,7 +181,7 @@ export default function KitPicker({ pack, selected, onPack, onSelected, query, o
 
   return (
     <div className="wz-kit" data-testid="kit-picker">
-      {shows.length === 0 && (
+      {ready.length === 0 && shows.length === 0 && (
         <div className="wz-browse-empty" data-testid="kit-no-shows">
           <p className="hint">No kit matches “{query.trim()}”.</p>
           <button className="wz-filter" onClick={onClearQuery}>✕ Clear the search</button>
@@ -185,6 +189,7 @@ export default function KitPicker({ pack, selected, onPack, onSelected, query, o
       )}
 
       <div className="wz-kit-grid" role="list">
+        {ready.map((kit) => <ReadyProduction key={kit.id} kit={kit} onInstalled={onInstalled} />)}
         {shows.map((p) => {
           const active = p.id === pack?.id;
           const cover = covers.get(p.id);

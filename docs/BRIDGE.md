@@ -314,10 +314,18 @@ In the production's Playout panel the OBS row reads that source every three seco
   **Not answering**.
 
 Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
-scenes in OBS. Adding exported graphics from OBS to the rundown (**From OBS…**) is not built yet
-([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)). Until then an exported HTML
-overlay inside OBS is driven by its launcher's page, a dock, or Bitfocus Companion with the
-`noacg` payload below (§3a).
+scenes in OBS.
+
+An exported HTML overlay that already sits in that scene can be cued in the rundown (**From OBS…** in
+its **+ Add** menu). While the rundown has such a cue, the page reads its scene every three seconds,
+and twice a second while one is up, and **ON AIR** follows OBS. A cue leaves ON AIR when its source
+is hidden, removed or switched to another page, or when its scene is gone or OBS closes, and is ON AIR again when OBS shows
+the same graphic again with no Take or Out in between. After OBS restarts, the graphic shows the text
+saved in it until the cue is taken again. **All out** also stops a cue that is hidden in OBS.
+A cue up in a scene that is not on program says **Scene not on program** instead of ON AIR, and Out
+still takes it off. A scene nested inside the program scene counts as not on program.
+Without the page, the overlay can be driven by its launcher's page, a dock, or Bitfocus Companion
+with the `noacg` payload below (§3a).
 
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 
@@ -592,6 +600,34 @@ address's destination and the Bridge HTTP port associated with the kept input. K
 Bridge's data folder and use the same port when reopening presets. On another port,
 the Bridge reports the original port. A present kept key blocks Load even on the original port.
 Unload still uses the key when the selected overlay holds the matched Browser.
+
+The `vmix-player-timed` feature marks Bridges whose player readings and verbs cover trimmed and
+faded clips. `ending-player-held` changes how a playing clip ends, and needs the clip's
+`expectedPlayerInstance` as the other `-player-held` verbs do. `out-player-held` may carry
+`fadeOut`: it answers as the fade starts, with the instance that is still playing. `/state` reads
+`playerLeaving` until the player is empty, or until the Bridge gives the fade up. A clip the Bridge paused at its out point reads
+`playerCompleted`, not `paused`. A Bridge without the feature gets a cut instead of a faded Out and
+no live ending. Which clip settings the page offers follows `/status` `capabilities`: from 0.15.0
+vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`. They are tested against
+the simulated vMix only; the checks on a real one are open (issue #760).
+
+vMix reports a length only for the selected file, so a Take with a start point or a fade first reads
+the length off the file (`vmixClipLength.ts`), while the clip on air keeps its own out point and
+fades, and is refused before anything is sent when they do not fit. An MP3 is counted frame by frame,
+because ffprobe may only estimate it, and only as far as the settings need. A WMV's length comes from
+its header, which the Bridge's ffprobe cannot open. Every other file is read with that ffprobe, or
+without it (a Bridge run from npm) from its MP4, MOV or WAV header. The Take waits for the file to
+open until 2 s of its 7 s are left (2 s at most once another verb waits behind it), then up to 2 s for
+its length. A file whose disk or share has delivered nothing by then is refused with nothing sent:
+vMix could not have opened it in time either, and the attempt wakes a sleeping disk for the next
+press. A file that opens but gives no sure length in that time (a damaged file, a share too slow for
+that, an AVI, MPEG or MXF on a Bridge run from npm) is not refused, since its settings may fit: vMix's
+length decides after the file is selected, so a refusal then comes after the clip before has stopped.
+Play next reads the next file's length while the one before it plays. All of this is tested against
+the simulated vMix only (issue #760).
+Pause during the fade of a Clear at the end holds the fade with the clip; a faded Out goes on. On
+Resume the sound comes back only for a cue with its own level: the operator's fader is not known. That a
+player's level was changed is kept in `vmix-setup.json`, so a restarted Bridge still resets it.
 
 If another Bridge already owns the vMix data folder, the second can still detect vMix and
 run CasparCG or OGraf. To control vMix, pair with the first Bridge or close it and start
@@ -950,8 +986,8 @@ the server, and the machine that owns the file plays it. Nothing is uploaded, ev
     their own; the rest of the page re-renders only when what is on air changes. What the page
     shows is described in `PLAYOUT_DASHBOARD.md`.
   - **Still planned** (`docs/RUNDOWN_AUTOMATION_PLAN.md` §2.7): after an accepted Take or Out the
-    page writes the cue's ON AIR marker, never the verb, to the command log, so the hosted page and
-    a timed clip's deadline can read it. The verb still goes only through the Bridge.
+    page writes the cue's ON AIR marker to the command log so a second production page can show
+    it and a timed clip can recover its deadline. The verb still goes only through the Bridge.
 
 ### 5a. Clip playback: what CasparCG already does, and what NoaCG uses
 
@@ -1224,6 +1260,15 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **In production, 2026-09-25** (an operator, Firefox on Windows, a shared laptop set to forget
   everything on close): the Bridge paired and drove a multi-channel show. Firefox's prompt came
   once at pairing and again in the production tab when clips were first listed (§1b-ff).
+- **On real live streams, December 2026, as the owner reports it**: a CasparCG server with DeckLink
+  cards sent NoaCG graphics as fill and key to an ATEM mixer, and it worked very well. In that setup
+  the card has two SDI outputs, one with the graphic (fill) and one with its transparency (key), and
+  the mixer lays the graphic over the picture. The report does not name the CasparCG version, the
+  card, the video format or the mixer's key settings. **Not measured:** whether soft text edges and
+  semi-transparent shapes key without dark or light fringes, and the timing of Take, Update and Out
+  against the screen consumer. NoaCG's output is premultiplied, so the mixer's key should run with
+  Pre Multiplied Key on. That setting follows from the recorded mixer frames, not from a test on a
+  card (`docs/work-specs/studio-day-playout/evidence/server-media-routing.md`, Limits).
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
   prompt on that laptop; a Linux server (whether its media scanner is running there); Safari;
@@ -1250,8 +1295,7 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   <slug>`: the Bridge follows the durable command log with the output-slug capability and
   executes `{ t: 'playout' }` rows only after its start cursor, so a phone can roll a clip and a
   recovery never re-rolls one. The vMix and OBS adapters are in (§2 and §3a); OBS still needs
-  **From OBS…** in the item picker ([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)),
-  a round against a real OBS and a release.
+  a round against a real OBS.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved against a fake server by `e2e/bridge-ograf.spec.ts`. Still to come: a playout target of
   kind OGraf in Settings, a cue's "Plays on" pick of renderer and render target built from the

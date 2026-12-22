@@ -16,7 +16,9 @@
 //
 // THE LEGS, in this order on one stack:
 //   old schema   the branch head's live-client calls must exist in the old schema, with the
-//                argument names they pass, so new code works before its migration applies.
+//                argument names they pass, so new code works before its migration applies. A call
+//                to a missing function that the old builds already make, with the same argument
+//                names, is not this branch's: it is reported and does not fail the leg.
 //   snapshot     each held file applied as `db push` applies it (one transaction with its ledger
 //                row); the surface catalog before and after must need no stronger kind than the
 //                file's `-- live-path <kind>:` header declares.
@@ -49,7 +51,7 @@ const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
 export const LEGS_FILES = [
   'scripts/surface-legs.mjs', 'scripts/surface-legs.seeded.mjs', 'scripts/surface-legs-fixtures/',
   // What the legs stand on: the surface, the kinds, the stack and the job itself.
-  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
+  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', 'scripts/local-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
 ];
 export const COMPANION_ENTRY = 'companion-module/src/main.ts';
 export const KINDS = ['add', 'change', 'cleanup'];
@@ -326,6 +328,7 @@ export function kindProblems(file, text, changes) {
 /**
  * What a build's live clients use: its client surface, the words its live code holds, and the
  * argument names each of its `rpc('name', { ... })` calls passes (where the object is literal).
+ * `mentions` counts how often its live strings name a function, so a call through a helper shows.
  */
 export function buildCalls(tree, entries = LIVE_CLIENTS) {
   if (!entries.some((e) => tree.read(e) !== null)) throw new Error(`none of ${entries.join(', ')} is in this build: nothing to check it by`);
@@ -338,7 +341,9 @@ export function buildCalls(tree, entries = LIVE_CLIENTS) {
       if (names) args.set(m[1], [...(args.get(m[1]) ?? []), names]);
     }
   }
-  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args };
+  const mentions = new Map();
+  for (const s of reach.strings) for (const w of s.value.match(/[a-z_][a-z0-9_]*/g) ?? []) mentions.set(w, (mentions.get(w) ?? 0) + 1);
+  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args, mentions };
 }
 
 /** The keys of an object literal whose body starts at `from` in masked source (strings blanked),
@@ -372,12 +377,21 @@ const accepts = (fns, names) => fns.some((f) => {
   return names.every((n) => ins.some((a) => a.name === n)) && ins.every((a) => a.defaulted || names.includes(a.name));
 });
 
+/** Whether every build in `live` calls `name` exactly as this build does: the same argument names in
+ *  the calls that can be read, and the name in as many strings, so an added call that cannot be
+ *  read (through a helper, or with a spread) is not taken as theirs. */
+const alreadyLive = (calls, live, name) => {
+  const use = (c) => [c.mentions?.get(name) ?? 0, ...(c.args.get(name) ?? []).map((names) => [...names].sort().join()).sort()].join(' ');
+  return live.length > 0 && calls.args.has(name) && live.every((b) => use(b) === use(calls));
+};
+
 /**
  * Where a build's calls stop working between two catalogs: problems for what worked on `before`
  * and does not on `after`. The old-schema leg passes (old catalog, old catalog) as a single
- * catalog check through `onlyAfter`.
+ * catalog check through `onlyAfter`, with the old builds' calls as `live`: a function both lack and
+ * every one of those builds already calls the same way is not a call the branch adds.
  */
-export function callProblems(calls, before, after, { label, onlyAfter = false } = {}) {
+export function callProblems(calls, before, after, { label, onlyAfter = false, live = [] } = {}) {
   const problems = [];
   const reads = (name) => calls.words.has(name) || calls.strings.has(name);
   const fb = group(before.functions);
@@ -386,6 +400,7 @@ export function callProblems(calls, before, after, { label, onlyAfter = false } 
   const ta = byName(after.tables);
   for (const name of calls.surface.functions) {
     const now = fa.get(name);
+    if (!now && onlyAfter && alreadyLive(calls, live, name)) continue;
     if (!now) { if (onlyAfter || fb.has(name)) problems.push(`${label} calls ${name}, which ${onlyAfter ? 'the old schema lacks' : 'the new schema drops'}`); continue; }
     for (const names of calls.args.get(name) ?? []) {
       if (!accepts(now, names) && (onlyAfter || accepts(fb.get(name) ?? [], names))) {
@@ -603,7 +618,11 @@ export function companionTag(root = ROOT) {
 export async function runLegs({ stack, held, branch, builds, companion, say = () => {} }) {
   const legs = { 'old schema': [], snapshot: [], 'old build': [], companion: [], join: [] };
   const s0 = snapshot(stack.db);
-  legs['old schema'] = callProblems(buildCalls(branch.tree), s0, s0, { label: `the branch (${branch.label})`, onlyAfter: true });
+  const branchCalls = buildCalls(branch.tree);
+  const live = builds.map((b) => buildCalls(b.tree));
+  const oldSchema = (over) => callProblems(branchCalls, s0, s0, { label: `the branch (${branch.label})`, onlyAfter: true, ...over });
+  legs['old schema'] = oldSchema({ live });
+  for (const p of oldSchema()) if (!legs['old schema'].includes(p)) say(`old schema: allowed, the old builds already make this call: ${p}`);
   say(`old schema: ${legs['old schema'].length ? 'FAILED' : 'passed'}`);
 
   const moduleCalls = companion ? buildCalls(companion.tree, [COMPANION_ENTRY]) : null;
@@ -623,7 +642,7 @@ export async function runLegs({ stack, held, branch, builds, companion, say = ()
   }
   await reloadApi(stack);
 
-  for (const b of builds) legs['old build'].push(...callProblems(buildCalls(b.tree), s0, before, { label: `the ${b.label} build` }));
+  for (const [i, b] of builds.entries()) legs['old build'].push(...callProblems(live[i], s0, before, { label: `the ${b.label} build` }));
   say(`old build (${builds.map((b) => b.label).join(', ')}): ${legs['old build'].length ? 'FAILED' : 'passed'}`);
   if (companion) {
     legs.companion.push(...callProblems(moduleCalls, s0, before, { label: `Companion ${companion.label}` }));

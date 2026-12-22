@@ -5,7 +5,7 @@ import { installDoor } from '../_door';
 import { settleDurableWrites } from '../_durable';
 import { publishProduction } from '../_publish';
 import { openWorkspace } from '../_workspace';
-import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, readyOf, SERVICE_ROLE_KEY, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, readyOf, serviceRoleKey, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 import { shutStatusPanel } from './_panel';
 import { FRAME_LOADS, framePlays, instrument, NET, nowOn, readLpm, throttle } from './measure/_measure';
 
@@ -63,7 +63,7 @@ const memberEmail = (i: number) => `e2e-five-${i}${domain()}`;
 /** The service client for the scene's own accounts: local stack only. */
 function admin() {
   if (!isLocalStack()) throw new Error('the five-person scene mints accounts: only against a local stack');
-  return createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  return createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 }
 
 /** Delete the scene's extra accounts (their documents go with them). */
@@ -167,6 +167,9 @@ async function build(owner: Page, editors: number): Promise<Omit<Scene, 'people'
   return { showId: made.id, teamId: team.id, code: team.code, takes: made.takes, edits: made.edits, score: made.score };
 }
 
+/** How many members sign in and open the production at the same moment. */
+const JOIN_TOGETHER = 2;
+
 /** Sign a member in, join the team by its code, and open the production. */
 async function join(page: Page, email: string, code: string, showId: string, name: string): Promise<void> {
   await signInAs(page, email, E2E_PASSWORD);
@@ -197,7 +200,7 @@ export async function setSwitch(key: 'auto_publish' | 'partial_writes' | 'team_d
   if (!isLocalStack()) throw new Error('switches are written only on a local stack');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/system_settings?on_conflict=key`, {
     method: 'POST',
-    headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
+    headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ key, value: { on } }),
   });
   if (!res.ok) throw new Error(`switch ${key}: ${res.status} ${await res.text()}`);
@@ -225,13 +228,15 @@ export async function setUp(browser: Browser, owner: Page, pages: number): Promi
   await instrument(owner.context());
   await owner.reload();
   await openProduction(owner, built.showId);
-  // Members join and open the production in parallel, a few at a time.
+  // Members join and open the production two at a time. Each one is a cold browser that loads about a
+  // thousand source files from the dev server, and four at once took past the 9 s after which the
+  // app says it could not finish loading, on a runner that also drives a second stack (#3892).
   const joiners = roles.slice(1).map((role, k) => ({ role, email: emails[k + 1], i: k + 1 }));
   const opened: Person[] = [];
-  for (let at = 0; at < joiners.length; at += 4) {
+  for (let at = 0; at < joiners.length; at += JOIN_TOGETHER) {
     opened.push(
       ...(await Promise.all(
-        joiners.slice(at, at + 4).map(async ({ role, email, i }) => {
+        joiners.slice(at, at + JOIN_TOGETHER).map(async ({ role, email, i }) => {
           const context = await browser.newContext();
           contexts.push(context);
           await installDoor(context);

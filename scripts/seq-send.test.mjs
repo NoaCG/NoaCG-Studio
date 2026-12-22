@@ -295,6 +295,7 @@ test('R1: which presses are sent until they land', () => {
   assert.equal(seq.heldPress(take, 'E1', false), true, 'a Take');
   assert.equal(seq.heldPress(out, 'E1', false), true, 'an Out');
   assert.equal(seq.heldPress([{ graphic: 'S', msg: { t: 'next' } }], 'E1', false), true, 'a Next');
+  assert.equal(seq.heldPress([{ graphic: 'S', msg: { t: 'step', step: { goto: 1 } } }], 'E1', false), true, 'a step: 0166 counts it in the revision');
   assert.equal(seq.heldPress(out, 'E1', true), false, 'All out, before the server said all_out_once: the 4 s window');
   assert.equal(seq.heldPress(out, 'E1', true, true), true, 'All out, on a server that answers a covered copy as a duplicate (#2656)');
   assert.equal(seq.heldPress(out, null, true, true), false, 'All out with no epoch: the 4 s window');
@@ -307,7 +308,7 @@ test('R1: which presses are sent until they land', () => {
 test('R7: a Take and an Out replace their graphic; an Update, Next, event and Back or Reset only modify it', () => {
   assert.equal(seq.replacesGraphic([{ graphic: 'S', msg: { t: 'update' } }, { graphic: 'S', msg: { t: 'play' } }], 'S'), true);
   assert.equal(seq.replacesGraphic([{ graphic: 'S', msg: { t: 'stop' } }], 'S'), true);
-  for (const t of ['update', 'next', 'event', 'snap', 'cue']) assert.equal(seq.replacesGraphic([{ graphic: 'S', msg: { t } }], 'S'), false, t);
+  for (const t of ['update', 'next', 'step', 'event', 'snap', 'cue']) assert.equal(seq.replacesGraphic([{ graphic: 'S', msg: { t } }], 'S'), false, t);
   assert.equal(seq.replacesGraphic([{ graphic: 'T', msg: { t: 'stop' } }], 'S'), false, 'per graphic');
 });
 

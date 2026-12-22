@@ -25,6 +25,7 @@ import type { Page } from 'playwright-core';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
+import { readStandings, standingsProblem } from './standings.js';
 
 export interface ShotOptions {
   width?: number;
@@ -56,8 +57,8 @@ export const TERMINAL_ARGS: ArgNames = { event: (op) => `--event ${op}`, backgro
 const JPEG_QUALITY = 85;
 
 /** Take the shutter: PNG with transparency kept, or JPEG for a compact frame over an opaque ground. */
-async function capture(page: Page, outPath: string | undefined, opts: ShotOptions): Promise<Uint8Array> {
-  const to = outPath ? { path: outPath } : {};
+async function capture(page: Page, outPath: string | undefined, opts: ShotOptions, style?: string): Promise<Uint8Array> {
+  const to = { path: outPath, style };
   const buffer = opts.compact && opaqueGround(opts.background)
     ? await page.screenshot({ ...to, type: 'jpeg', quality: JPEG_QUALITY })
     : await page.screenshot({ ...to, omitBackground: true, type: 'png' });
@@ -302,6 +303,9 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
 }
 
 export interface SequenceOptions extends ShotOptions {
+  /** Check these sponsor slots only in settled coverage renders. */
+  sponsorStrip?: string[];
+  standings?: true | 'headings';
   /** Read the ticker category at the final shutter of a settled coverage render. */
   readTickerLabel?: boolean;
   /** The data the Take airs (and every later update starts from). */
@@ -327,6 +331,8 @@ export interface SequenceOptions extends ShotOptions {
 }
 
 export interface SequenceShot {
+  sponsorStripProblem?: string | null;
+  standingsProblem?: string | null;
   /** One entry per visible label block, including a block left blank on screen. */
   tickerLabels?: string[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
@@ -552,7 +558,56 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
   const machine = await machineState(page);
   const crops = await cropFields(page, opts.crops ?? [], opts);
-  return { image: strip[strip.length - 1].image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels };
+  const image = strip[strip.length - 1].image;
+  const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
+  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
+  if (opts.standings) {
+    const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
+    if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');
+    else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
+    else shot.standingsProblem = null;
+  }
+  return shot;
+}
+
+/** Compare at the same paused instant. The ground is painted on html, outside the body. */
+async function onlyBackground(page: Page, opts: ShotOptions, image: Uint8Array): Promise<boolean> {
+  return Buffer.from(image).equals(await capture(page, undefined, opts, 'body { opacity: 0 !important }'));
+}
+
+/** Hiding just one image keeps the layout intact and tests that it contributed pixels. */
+async function checkSponsorStrip(page: Page, opts: SequenceOptions, keys: string[], image: Uint8Array): Promise<string | null> {
+  const supplied = keys.filter((key) => opts.data[key]?.trim());
+  const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, undefined, opts, style));
+  if (!supplied.length) {
+    return await onlyBackground(page, opts, image) ? null : 'Hide the entire sponsor strip when no logos are supplied.';
+  }
+  const slots = await page.evaluate((keys) => keys.map((key) => {
+    const img = document.getElementById(key);
+    const slot = img?.closest('.corner-bug-media') ?? img;
+    const box = slot?.getBoundingClientRect();
+    const sameSource = keys.find((other) => {
+      const peer = document.getElementById(other);
+      return img instanceof HTMLImageElement && peer instanceof HTMLImageElement && img.currentSrc === peer.currentSrc;
+    });
+    return {
+      reserved: box && box.width > 0 && box.height > 0,
+      loaded: img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0,
+      sameSource,
+      selector: '#' + CSS.escape(key),
+    };
+  }), keys);
+  for (const [i, key] of keys.entries()) {
+    const slot = slots[i];
+    if (!supplied.includes(key)) {
+      if (slot.reserved) return `Collapse the unused sponsor slot ${key}.`;
+    } else if (!slot.loaded || await unchanged(`${slot.selector} { visibility: hidden !important }`)) {
+      return `Show the supplied logo in sponsor slot ${key}. Check that it loads and is visible.`;
+    } else if (slot.sameSource && supplied.includes(slot.sameSource) && opts.data[slot.sameSource] !== opts.data[key]) {
+      return `Sponsor slots ${slot.sameSource} and ${key} show the same image for different inputs.`;
+    }
+  }
+  return null;
 }
 
 /** Runs in the graphic's page. A padded wrapper can stay visible after its text disappears. */
@@ -623,7 +678,17 @@ export async function composeStrip(moments: Array<{ atMs: number; image: Uint8Ar
     .map((m) => `<figure><img src="data:${mimeTypeOf(m.image)};base64,${Buffer.from(m.image).toString('base64')}"><figcaption>${momentLabel(m.atMs)}</figcaption></figure>`)
     .join('');
   const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}img{display:block;width:100%;height:${tileH}px;object-fit:fill}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
-  const context = await (await launchBrowser()).newContext({ viewport: { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) }, javaScriptEnabled: false });
+  return picturePage(html, { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) });
+}
+
+/** Reduce the exact settled picture, without a second render or a different layout. */
+export function viewingFrame(image: Uint8Array) {
+  const src = `data:${mimeTypeOf(image)};base64,${Buffer.from(image).toString('base64')}`;
+  return picturePage(`<!doctype html><body style="margin:0;background:black"><img style="display:block;width:100vw;height:100vh;object-fit:contain" src="${src}">`, { width: 640, height: 360 });
+}
+
+async function picturePage(html: string, viewport: { width: number; height: number }) {
+  const context = await (await launchBrowser()).newContext({ viewport, javaScriptEnabled: false });
   try {
     const page = await context.newPage();
     // Only data: images: nothing in this page reaches the network.

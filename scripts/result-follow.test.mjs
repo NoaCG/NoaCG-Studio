@@ -384,6 +384,98 @@ test('a closed vote stops going on air; its final counts stay over the cue until
   follow.dispose();
 });
 
+test('a reopened vote keeps its final counts over the cue after its second Stop until they are saved, not the first stop\u2019s (#3805)', async () => {
+  const closedCue = (a, b) => {
+    const s = show();
+    s.cues[0].values = { f0: 'Who wins?', f1: `Home | ${a}\nAway | ${b}`, f2: `${a + b} votes · voting closed`, f3: 'closed' };
+    return s;
+  };
+  // The first stop saved 3 and 1. [what is saved after the second stop, whether it is let go]
+  for (const [saved, why] of [
+    [closedCue(10, 2), 'the final counts are saved'],
+    [closedCue(8, 4), 'a correction by hand is saved instead'],
+  ]) {
+    const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(9, 2), record: closedCue(3, 1) });
+    await settle();
+    state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+    state.counts = new Error('offline');
+    await tick();
+    assert.equal(follow.figures.get().c1?.f1, 'Home | 9\nAway | 2', 'the last counts stay while the final ones cannot be read');
+    state.counts = tally(10, 2);
+    assert.equal(await tick(), FOLLOW_LIVE_MS);
+    assert.deepEqual(follow.figures.get(), { c1: { f1: 'Home | 10\nAway | 2', f2: '12 votes · voting closed' } });
+    assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+    state.record = saved;
+    await tick();
+    assert.deepEqual(follow.figures.get(), {}, why);
+    assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+    follow.dispose();
+  }
+  // Reopened and stopped with no new votes: the first stop's counts are the final ones.
+  const { follow, state, settle, tick } = rig({ counts: tally(3, 1), record: closedCue(3, 1) });
+  await settle();
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  follow.dispose();
+});
+
+test('a catalog answer board keeps its final shares over the cue until the final write lands, however late it is (#3697)', async () => {
+  const record = (audience) => {
+    const s = show();
+    s.graphics[0].template.fields = [f('f0', 'Question'), f('f1', 'Answer A'), f('f2', 'Answer B'), f('f3', 'Correct answer'), f('f4', 'Audience results')];
+    s.cues[0].values = { f0: 'Who wins?', f1: 'Home', f2: 'Away', f3: '', f4: audience };
+    return s;
+  };
+  const { follow, state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 1), record: record('0 | 0') });
+  await settle();
+  assert.deepEqual(follow.figures.get(), { c1: { f4: '75 | 25' } });
+  // Stop, with the final write still out: the saved cue holds the shares it was prepared with.
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  state.counts = new Error('offline');
+  await tick();
+  assert.deepEqual(follow.figures.get(), { c1: { f4: '75 | 25' } }, 'the last shares stay while the final counts cannot be read');
+  state.counts = tally(4, 1);
+  await tick();
+  assert.deepEqual(follow.figures.get(), { c1: { f4: '80 | 20' } }, 'the final shares');
+  // An older press's write lands meanwhile: still not the final one.
+  state.record = record('75 | 25');
+  assert.equal(await tick(), FOLLOW_LIVE_MS);
+  assert.deepEqual(follow.figures.get(), { c1: { f4: '80 | 20' } });
+  assert.equal(state.sent.length, 1, 'nothing goes on air after the close');
+  // The final write lands: the saved cue shows, and the follow goes back to asking now and then.
+  state.record = record('80 | 20');
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+  // The operator's own edit afterwards is not covered.
+  state.record = record('50 | 50');
+  await tick();
+  assert.deepEqual(follow.figures.get(), {});
+  follow.dispose();
+});
+
+test('a closed answer board that no final write can reach is let go: its cue deleted, or its rows not fitting the quiz (#3697)', async () => {
+  const answerBoard = (...answers) => {
+    const s = show();
+    s.graphics[0].template.fields = [f('f0', 'Question'), ...answers.map((a, i) => f(`a${i}`, `Answer ${a}`)), f('f3', 'Correct answer'), f('f4', 'Audience results')];
+    s.cues[0].values = { f4: '0 | 0' };
+    return s;
+  };
+  const gone = { ...answerBoard('A', 'B'), cues: [] };
+  for (const [before, after] of [[answerBoard('A', 'B'), gone], [answerBoard('A', 'B', 'C'), answerBoard('A', 'B', 'C')]]) {
+    const { follow, state, settle, tick } = rig({ counts: tally(3, 1), record: before });
+    await settle();
+    assert.deepEqual(follow.figures.get(), { c1: { f4: '75 | 25' } });
+    state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+    state.record = after;
+    await tick();
+    assert.deepEqual(follow.figures.get(), {});
+    assert.equal(state.timers[0].ms, FOLLOW_IDLE_MS);
+    follow.dispose();
+  }
+});
+
 test('a Finnish graphic follows in Finnish, open and then closed, as its saved cue is worded (#3419)', async () => {
   const record = show();
   record.graphics[0].template.html = '<!DOCTYPE html>\n<html lang="fi-FI">\n<body></body></html>';

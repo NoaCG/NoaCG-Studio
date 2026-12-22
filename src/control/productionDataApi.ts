@@ -70,9 +70,10 @@ async function readError(response: Response): Promise<string> {
 }
 
 /** When the database last said it has no control_data_owner_set (before 0149, which a landing may
- *  hold for a quiet window); it is asked again after OWNER_SET_RETRY_MS, as a page stays open. */
+ *  hold for a quiet window); it is asked again after OPTIONAL_RPC_RETRY_MS, as a page stays open. */
 let ownerSetMissingAt = -Infinity;
-const OWNER_SET_RETRY_MS = 5 * 60_000;
+// Live-path migrations can be held for the quiet window. Retry optional RPCs on an open page.
+const OPTIONAL_RPC_RETRY_MS = 5 * 60_000;
 
 /** GET the production's current tree and bindings. Null = the key was refused. */
 export async function fetchProductionData(key: string): Promise<ProductionDataState | null> {
@@ -108,7 +109,7 @@ export async function patchProductionData(
     // The same edit with the leaves it changed inside a list addressed by path (migration 0149,
     // #885), so a stale copy of the rest of the list cannot overwrite a feed's figures. A database
     // without 0149 answers PGRST202, and the whole patch goes the old way for a few minutes.
-    if (sb && addressed && addressed.writes.length > 0 && Date.now() - ownerSetMissingAt > OWNER_SET_RETRY_MS) {
+    if (sb && addressed && addressed.writes.length > 0 && Date.now() - ownerSetMissingAt > OPTIONAL_RPC_RETRY_MS) {
       const { data, error, status } = await sb.rpc('control_data_owner_set', { p_show: ownerShowId, p_patch: addressed.patch, p_writes: addressed.writes });
       if (!error) return ((data as { data?: Record<string, unknown> } | null)?.data ?? {});
       if (error.code !== 'PGRST202') throw Object.assign(rpcFailure('control_data_owner_set', error, status), { status });
@@ -198,10 +199,23 @@ export async function adjustProductionDataBySlug(slug: string, presses: BoundPre
 
 // ── Another system's Pause and receipt (data-sources C5, migration 0100) ─────
 
+export interface RestoreBranchChoice {
+  path: string[];
+  token: string;
+}
+
 /** What the "Another system" card shows: whether the API is paused and when it last wrote. */
 export interface AnotherSystemState {
   paused: boolean;
   receivedAt: string | null;
+}
+
+let restoreChoicesMissingAt = -Infinity;
+
+function isRestoreChoice(value: unknown): value is RestoreBranchChoice {
+  const choice = value as Partial<RestoreBranchChoice> | null;
+  return typeof choice?.token === 'string' && Array.isArray(choice.path)
+    && choice.path.length > 0 && choice.path.every((segment) => typeof segment === 'string');
 }
 
 /** The owner's own row, read over RLS like the key. Null when it cannot be read: no backend, not
@@ -213,6 +227,31 @@ export async function readAnotherSystem(showId: string): Promise<AnotherSystemSt
   if (error || !data) return null;
   const row = data as { data_paused: boolean | null; data_received_at: string | null };
   return { paused: row.data_paused === true, receivedAt: row.data_received_at ?? null };
+}
+
+/** A separate optional read, so a held migration or a slow reply never blocks Pause or Resume. */
+export async function readAnotherSystemRestoreChoices(showId: string): Promise<RestoreBranchChoice[]> {
+  if (Date.now() - restoreChoicesMissingAt <= OPTIONAL_RPC_RETRY_MS) return [];
+  const sb = await getSupabase();
+  if (!sb) return [];
+  const { data, error, status } = await sb.rpc('control_data_restore_choices', { p_show: showId });
+  if (error?.code === 'PGRST202') {
+    restoreChoicesMissingAt = Date.now();
+    return [];
+  }
+  if (error) throw rpcFailure('control_data_restore_choices', error, status);
+  return Array.isArray(data) ? data.filter(isRestoreChoice) : [];
+}
+
+/** Keep the current on-air branch in the held tree using the exact feed deletion's token. */
+export async function restoreAnotherSystemBranch(showId: string, choice: RestoreBranchChoice): Promise<boolean> {
+  const sb = await getSupabase();
+  if (!sb) throw new Error('This production is not connected to a backend.');
+  const { data, error, status } = await sb.rpc('control_data_restore_branch', {
+    p_show: showId, p_path: choice.path, p_token: choice.token,
+  });
+  if (error) throw rpcFailure('control_data_restore_branch', error, status);
+  return data === true;
 }
 
 /** Pause or Resume what the data key sends, on the control slug. Resume appends the final values

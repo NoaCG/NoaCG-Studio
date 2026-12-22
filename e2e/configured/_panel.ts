@@ -8,7 +8,7 @@ import { expect, type Page } from '@playwright/test';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, signIn, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, signIn, ownBackendUrl } from './_helpers';
 
 export const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 
@@ -17,7 +17,7 @@ type Heard = { event: string; payload: Json; at: number };
 
 /** The module's side: a panel key, the feedback topic, and presses. */
 export async function panelModule(code: string) {
-  const sb: SupabaseClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const sb: SupabaseClient = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const call = async (name: string, args: Json) => {
     const { data, error } = await sb.rpc(name, args);
     if (error) throw new Error(`${name}: ${error.message}`);

@@ -67,6 +67,9 @@ const CASES = {
     <text id="Headline" x="100" y="200" font-size="60">Season finale</text>`),
   tallBox: svg(`<rect id="Board" x="100" y="700" width="1000" height="300" fill="#123"/>
     <text id="Question" x="130" y="760" font-size="40">Who won?</text>`),
+  nameBesideScore: svg(`<rect id="Board" x="100" y="700" width="1000" height="300" fill="#123"/>
+    <text id="Name" x="130" y="766" font-size="48">Team name</text>
+    <text id="Score" x="1020" y="845" font-size="36" text-anchor="end">17</text>`),
   curved: svg(`<defs><path id="arc" d="M200,600 Q960,300 1720,600"/></defs>
     <rect id="Board" x="100" y="300" width="1720" height="500" fill="#123"/>
     <text id="Headline" font-size="80"><textPath href="#arc">CHAMPIONS</textPath></text>`),
@@ -98,7 +101,10 @@ const ASK = async (markup) => {
   const byTitle = Object.fromEntries(draft.svgFields.map((f) => [f.title, label(boxes[f.candidateId] ?? null)]));
   // The step asks with the line's HOLDER, a backplate included, as the runtime measures it.
   const holders = S.panelOfEachLine(stage, dsvg, on);
-  const wraps = Object.fromEntries(draft.svgFields.map((f) => [f.title, S.lineCanWrap(stage, f.candidateId, holders[f.candidateId] ?? null, on)]));
+  const fits = S.boxFitsOf(stage, Object.entries(holders), on);
+  const wraps = Object.fromEntries(draft.svgFields.map((f) => [
+    f.title, S.lineCanWrap(stage, f.candidateId, holders[f.candidateId] ?? null, on, fits[f.candidateId]),
+  ]));
   stage.remove();
   style.remove();
   return { banner: label(banner), boxes: byTitle, wraps };
@@ -143,6 +149,12 @@ test('wrap: offered where the room holds two lines, never where both answers pai
   assert.equal(Object.values(answers.curved.wraps).some(Boolean), false, JSON.stringify(answers.curved.wraps));
   // A headline on nothing but a full-frame backplate wraps into it on air, so it is asked.
   assert.equal(answers.onBackplate.wraps.Headline, true, JSON.stringify(answers.onBackplate.wraps));
+});
+
+test('wrap: a score below the run a name can fill leaves no room for a second line', () => {
+  const { boxes, wraps } = answers.nameBesideScore;
+  assert.equal(boxes.Name, 'Board');
+  assert.equal(wraps.Name, false);
 });
 
 test('the step and the runtime agree on where a value starts being reported too long', () => {

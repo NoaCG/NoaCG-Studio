@@ -323,7 +323,7 @@ export function referencePrompt(brief) {
 }
 
 /** `noacg` on the child's PATH: runs the built CLI, keeps every call and the digest it printed. */
-export function writeShim(binDir, ledgerFile, entry = CLI_ENTRY) {
+export function writeShim(binDir, ledgerFile, entry = CLI_ENTRY, { codexSession = false } = {}) {
   mkdirSync(binDir, { recursive: true });
   const node = process.execPath;
   const js = path.join(binDir, 'noacg-ledger.mjs');
@@ -331,12 +331,20 @@ export function writeShim(binDir, ledgerFile, entry = CLI_ENTRY) {
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (${codexSession} && ['save', 'login', 'logout', 'whoami'].includes(args[0])) process.exit(2);
 const started = Date.now();
 const r = spawnSync(${JSON.stringify(node)}, [${JSON.stringify(entry)}, ...args], { stdio: ['inherit', 'pipe', 'pipe'], env: process.env, maxBuffer: 64 * 1024 * 1024 });
 process.stdout.write(r.stdout ?? '');
 process.stderr.write(r.stderr ?? '');
 const digest = /sha256:[0-9a-f]{64}/.exec(String(r.stdout ?? '') + String(r.stderr ?? ''));
 appendFileSync(${JSON.stringify(ledgerFile)}, JSON.stringify({ at: new Date(started).toISOString(), ms: Date.now() - started, args, exit: r.status ?? 1, digest: digest ? digest[0] : null }) + '\\n');
+if (${codexSession} && args[0] === 'coverage' && digest) {
+  const fs = await import('node:fs');
+  const source = new URL('../outputs/coverage/', import.meta.url);
+  if (fs.existsSync(new URL('review.json', source))) {
+    fs.cpSync(source, new URL('../passes/' + started + '/', import.meta.url), { recursive: true, errorOnExist: true, force: false });
+  }
+}
 process.exit(r.status ?? 1);
 `);
   writeFileSync(path.join(binDir, 'noacg'), `#!/bin/sh\nexec "${node.replace(/\\/g, '/')}" "${js.replace(/\\/g, '/')}" "$@"\n`);
@@ -556,4 +564,3 @@ export async function deleteLeftCliUploads(api, log = console.log) {
   }
   return left.map((f) => f.id);
 }
-

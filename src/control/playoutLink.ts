@@ -27,6 +27,7 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import type { ObsSceneAnswer } from './obsTally';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowFolder } from '../model/shows';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
@@ -73,9 +74,10 @@ import {
   type ObsSetupState,
   type ObsSlot,
   type ObsSlotState,
+  type ObsStateReply,
 } from './playoutProtocol';
 
-import { vmixPairing } from './playoutStatus';
+import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
 
 export { vmixPairing } from './playoutStatus';
 
@@ -438,6 +440,8 @@ export interface PlayoutResult {
   warning?: string;
   /** A dispatched vMix player action may have changed the player's selection. */
   playerUncertain?: true;
+  /** vMix may have carried out the action: its answer never came, or did not say. */
+  unknownAction?: true;
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
@@ -627,7 +631,7 @@ export async function reachBridge(bridgeUrl: string): Promise<PlayoutResult | nu
  *  current Bridge's (in memory, this page load only). A server action to an address here does not
  *  ask `/health` first (live-publishing W1); its failure asks again (`through`). */
 const currentBridges = new Map<string, BridgeFeature[]>();
-export type VmixPlayerReadContract = 'current' | 'staged';
+export type { VmixPlayerReadContract };
 
 interface VmixMediaEvidence {
   requested: number;
@@ -1392,7 +1396,7 @@ async function probeVmix(bridgeUrl: string): Promise<VmixHealth> {
         hasOnlyPayloadFields(body, ['agent', 'version', 'adapters', 'features']) &&
         Array.isArray(adapters) && adapters.every(adapter => typeof adapter === 'string') &&
         (features === undefined || (Array.isArray(features) && features.every(feature => typeof feature === 'string'))) &&
-        (adapters.includes('vmix') || !features?.some(feature => feature === 'vmix-output-key' || feature === 'vmix-media' || feature === 'vmix-player-out-guard' || feature === 'vmix-player-transport-guard'))) {
+        (adapters.includes('vmix') || !features?.some(feature => feature === 'vmix-output-key' || feature === 'vmix-media' || feature === 'vmix-player-out-guard' || feature === 'vmix-player-transport-guard' || feature === 'vmix-player-timed'))) {
         return { kind: 'current', adapters, features: features ?? [] };
       }
     }
@@ -1416,7 +1420,7 @@ async function probeVmixMediaPairing(settings: PlayoutSettings): Promise<VmixHea
   if (currentVmixMediaPairings.get(pairing) === evidence && request > (evidence.latest?.request ?? 0)) {
     evidence.latest = { request, health };
     const contract = health.kind === 'current' && health.adapters.includes('vmix') && health.features.includes('vmix-media')
-      ? (health.features.includes('vmix-player-transport-guard') ? 'current' : 'staged')
+      ? vmixPlayerReadContract(health.features)
       : undefined;
     if (evidence.playerReading?.contract !== contract) evidence.playerReading = contract ? { contract } : undefined;
   }
@@ -1531,7 +1535,7 @@ const vmixReplyFields = {
 } as const satisfies Record<string, readonly BridgePayloadField[]>;
 
 type VmixRoute = keyof typeof vmixReplyFields;
-type VmixActionResult = PlayoutResult & { unknownAction?: true; browserAdded?: true };
+type VmixActionResult = PlayoutResult & { browserAdded?: true };
 
 /** vMix output controls depend on an observed result, so validate this adapter's wire replies. */
 function readVmixReply(
@@ -1637,6 +1641,7 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
     !whole(row.generation, 0) || typeof row.paused !== 'boolean' || typeof row.loop !== 'boolean' ||
     row.arriving !== undefined || row.queued !== undefined || row.transition !== undefined || row.sequence !== undefined) return false;
   if (row.playerCompleted !== undefined && (row.playerCompleted !== true || row.paused)) return false;
+  if (row.playerLeaving !== undefined && (row.playerLeaving !== true || contract !== 'timed' || row.instance === undefined)) return false;
   if (row.producer === 'empty' || row.producer === 'other') {
     const occupied = row.producer === 'other';
     const confirmed = row.playerOccupied === occupied && !row.paused && !row.loop;
@@ -1648,8 +1653,10 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
   const kind = vmixMediaKind(row.file);
   if (!kind || row.producer !== (kind === 'still' ? 'still' : 'video') ||
     row.player !== (kind === 'audio' ? 'audio' : 'clips') ||
-    !row.segment || row.segment.start !== 0 || !Number.isFinite(row.segment.length) || row.segment.length < 0 ||
+    !row.segment || !Number.isFinite(row.segment.start) || row.segment.start < 0 || !Number.isFinite(row.segment.length) || row.segment.length < 0 ||
     row.position === undefined || !Number.isFinite(row.position) || row.position < 0 || row.position > row.segment.length) return false;
+  // Only a take this Bridge trimmed starts inside its file.
+  if (row.segment.start > 0 && (contract !== 'timed' || kind === 'still' || row.instance === undefined)) return false;
   if (row.instance === undefined) return row.cueId === undefined && row.playerSource === undefined;
   return row.generation > 0 && vmixInstance(row.instance, session) &&
     (row.cueId === undefined || (nonblank(row.cueId) && row.cueId.length <= 200)) &&
@@ -1788,7 +1795,9 @@ function validVmixTransportSuccess(result: PlayoutResult, action: PlayoutAction)
   if (!session || !vmixIdentityPart.test(session) || !whole(generation, 1)) return false;
   if (action.verb === 'take') return vmixInstance(instance, session);
   const expected = 'expectedPlayerInstance' in action ? action.expectedPlayerInstance : undefined;
-  return vmixInstance(expected, session) && (action.verb === 'out' ? instance === undefined : instance === expected);
+  // A faded Out answers as the fade starts, while its clip still plays.
+  const fading = action.verb === 'out' && action.fadeOut !== undefined && instance === expected;
+  return vmixInstance(expected, session) && (action.verb === 'out' ? instance === undefined || fading : instance === expected);
 }
 
 /** A player uses the paired token and rechecks dispatch after any capability probe. */
@@ -1818,26 +1827,33 @@ export async function actVmixMedia(
   const transport = guardedTransport && (action.verb === 'out' || action.verb === 'pause' || action.verb === 'resume');
   if (transport && !guarded) return { state: 'config', detail: 'This cue has no confirmed vMix playback instance.' };
   const guardedOut = guarded && action.verb === 'out' && !transport;
+  const timed = vmixPlayerReadContract(health.features) === 'timed';
+  const ending = action.verb === 'ending';
+  if (ending && !guarded) return { state: 'config', detail: 'This cue has no confirmed vMix playback instance.' };
+  if (ending && !timed) return { state: 'outdated', detail: 'Update NoaCG Bridge to change how a playing vMix clip ends.' };
   if ((transport && !health.features.includes('vmix-player-transport-guard')) ||
     (guardedOut && !health.features.includes('vmix-player-out-guard'))) {
     return { state: 'outdated', detail: 'Update NoaCG Bridge to safely control the vMix player.' };
   }
   if (!canSend()) return null;
   // A Bridge that lost this capability since health rejects the distinct wire verb outright.
-  const request = transport ? { ...action, verb: action.verb + '-player-held' }
-    : guardedOut ? { ...action, verb: 'out-player-instance' } : action;
+  // One that cannot fade a player gets the cut: an Out always takes the clip off.
+  const sent = action.verb === 'out' && !(timed && transport) ? { ...action, fadeOut: undefined } : action;
+  const request = transport || ending ? { ...sent, verb: action.verb + '-player-held' }
+    : guardedOut ? { ...sent, verb: 'out-player-instance' } : sent;
   const call = await counted(() => callBridge(
     settings.agentUrl, '/act', { target: vmixTarget, action: request }, ACT_TIMEOUT_MS, settings.agentToken, 'vmix',
   ));
   const { result: reply } = readVmixReply(settings, call, '/act', action.verb === 'take', true);
-  const inconsistent = (transport || (guardedTransport && action.verb === 'take'))
+  const inconsistent = (transport || ending || (guardedTransport && action.verb === 'take'))
     && reply.state === 'ok' && !validVmixTransportSuccess(reply, action);
   const result: VmixActionResult = inconsistent
     ? { state: 'bridge', detail: 'The vMix action result is unknown. Check the player before trying again.', unknownAction: true }
     : reply;
   // vMix can refuse cleanup after the requested clip has started. A failed dispatched action
   // cannot authorize transport on the previous cue without a fresh accepted Take.
-  const refusedBeforeDispatch = 'http' in call && (call.http === 401 || call.http === 403) && !result.unknownAction;
+  // A refused ending leaves the same clip playing, whatever the reason.
+  const refusedBeforeDispatch = 'http' in call && (ending || call.http === 401 || call.http === 403) && !result.unknownAction && !result.uncertain;
   if (result.state !== 'ok' && !refusedBeforeDispatch) {
     if (currentVmixMediaPairings.get(pairing) === evidence) currentVmixMediaPairings.delete(pairing);
     if (known && !('http' in call) && canSend()) {
@@ -1900,7 +1916,7 @@ function validObsSlot(row: ObsSlotState): boolean {
 }
 
 /** An OBS reply, checked field by field: only a whole, expected reply says Connected or On air. */
-function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState } {
+function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState; missing?: true } {
   if (!('http' in call)) {
     const { result } = readReply(settings, call, 'NoaCG Bridge');
     if (route !== '/act') return { result };
@@ -1912,7 +1928,9 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
     (body.error.hop === 'agent' || body.error.hop === 'target') && nonblank(body.error.detail) &&
     (body.error.setup === undefined || OBS_SETUP_STATES.includes(body.error.setup as ObsSetupState))) {
     const reply = readReply(settings, call);
-    return body.error.setup ? { ...reply, setup: body.error.setup as ObsSetupState } : reply;
+    if (body.error.setup) return { ...reply, setup: body.error.setup as ObsSetupState };
+    // The scene (or, for a verb, the source) is not in OBS.
+    return body.error.hop === 'target' && body.error.code === 'not-found' ? { ...reply, missing: true } : reply;
   }
   if (bodyKind === 'object' && body.v === PLAYOUT_V && http === 200 && body.ok === true && body.error === undefined &&
     hasOnlyPayloadFields(body, obsReplyFields[route])) {
@@ -1979,13 +1997,25 @@ export function obsSourceName(settings: PlayoutSettings, outputSlug: string): st
   return settings.obs?.source ?? `NoaCG ${outputSlug}`.slice(0, OBS_NAME_MAX);
 }
 
+/** One OBS scene as the Bridge reads it (`/state`), or why it could not be read. */
+async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean }> {
+  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
+  const { result, body, setup, missing } = readObsReply(settings, call, '/state');
+  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running' };
+}
+
 /** What the configured scene holds, and where `source` is in it. */
 export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<{ result: PlayoutResult; reading?: ObsSceneReading }> {
-  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
-  const { result, body } = readObsReply(settings, call, '/state');
-  if (result.state !== 'ok' || !body) return { result };
-  const slots = body.slots as unknown as ObsSlotState[];
-  return { result, reading: { onProgram: body.onProgram === true, slot: slots.find(row => row.source === source) } };
+  const { result, reply } = await readObsState(settings, scene);
+  return { result, ...(reply ? { reading: { onProgram: reply.onProgram, slot: reply.slots.find(row => row.source === source) } } : {}) };
+}
+
+/** One scene for the rundown's OBS cues (./obsTally.ts): its reading, or that OBS is closed or
+ *  has no such scene. Any other failure says nothing about what OBS shows. */
+export async function readObsCues(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }> {
+  const { result, reply, gone } = await readObsState(settings, scene);
+  if (reply) return reply.scene === scene ? { result, reply } : { result };
+  return { result, ...(gone ? { reply: { scene, gone: true as const } } : {}) };
 }
 
 /** Put on air (a take of the output URL) or Take off (an out), once. */
@@ -2026,14 +2056,15 @@ export async function listObsGraphics(settings: PlayoutSettings): Promise<{ resu
   const scene = settings.obs?.scene;
   if (!bridgePaired(settings) || !scene) return { result: { state: 'config', detail: 'Set up OBS in Settings > Playout first.' } };
   // Neither read needs the other: both go at once.
-  const [call, { result, reading }] = await Promise.all([
+  const [call, { result, reply }] = await Promise.all([
     callBridge(settings.agentUrl, '/list', { target: obsTarget, kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken, 'obs'),
-    readObsSceneSources(settings, scene),
+    readObsState(settings, scene),
   ]);
   const listed = readObsList(settings, call);
   if (!listed.items) return { result: listed.result };
-  if (!reading) return { result };
-  return { result, graphics: listed.items.filter(item => reading.has(item.source)).map(item => ({ ...item, scene })) };
+  if (!reply) return { result };
+  const sources = new Set(reply.slots.map(row => row.source));
+  return { result, graphics: listed.items.filter(item => sources.has(item.source)).map(item => ({ ...item, scene })) };
 }
 
 /** A `/list` reply for OBS, checked item by item. Kept apart from `readObsReply`, which Put on air
@@ -2049,14 +2080,6 @@ function readObsList(settings: PlayoutSettings, call: Call): { result: PlayoutRe
     return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS list. Try again.' } };
   }
   return { result: readReply(settings, call).result, items: (items as ListItem[]).map(row => ({ graphic: row.name, source: row.label! })) };
-}
-
-/** The sources of one OBS scene, through the same `/state` reading the Playout panel uses. */
-async function readObsSceneSources(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reading?: Set<string> }> {
-  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
-  const { result, body } = readObsReply(settings, call, '/state');
-  if (result.state !== 'ok' || !body) return { result };
-  return { result, reading: new Set((body.slots as unknown as ObsSlotState[]).map(row => row.source)) };
 }
 
 /** One verb of an OBS cue (take, update, next, out) on its slot, sent once when `canSend` still

@@ -57,9 +57,9 @@ export function typedSendFor(cue: { typed?: unknown; selection?: unknown }, fact
 /** Why this page's outputs may not be sent typed values now, or null: every output it sees on its
  *  own production's live topic must read them. Peers of another production (the view before its
  *  rejoin) are not this one's outputs. */
-export function typedOutputsFor(facts: Pick<TypedSendFacts, 'published' | 'presence' | 'showId'>): string | null {
+export function typedOutputsFor(facts: Pick<TypedSendFacts, 'published' | 'presence' | 'showId'>, need?: number): string | null {
   const { presence } = facts;
-  return typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers);
+  return typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers, need);
 }
 
 /**

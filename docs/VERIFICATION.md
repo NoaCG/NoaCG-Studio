@@ -22,11 +22,10 @@ the GitHub Actions schema: a misspelled key, a wrong-typed value, a `needs:` nam
 not exist - the last being exactly what editing the CI gate's dependency set can introduce. Never
 wait for GitHub to catch it instead; during the 2026-08-06 outage two pushes produced no run at all.
 
-**The gates are discovered, never listed.** The build line starts with `node scripts/gates.mjs
-run`, which runs every `check:*` script whose entry file declares `// gate: build` in its header,
-then one `node --test` over every `scripts/**/*.test.mjs` on disk that does not declare another
-tier. A new test runs from the moment it exists; a new check needs a `check:*` script (so a person
-can run it by name) and a header. The header is the registry:
+`node scripts/gates.mjs run` discovers entries from the `check:*`, `report:*`, and `test:*` scripts
+in `package.json` and runs those whose header declares `// gate: build`. It also runs
+`scripts/**/*.test.mjs` in the build tier with `node --test`. A new check or report needs an npm
+script and a header:
 
 ```
 // gate: build | factory | after-build | workflow <file.yml> | none - <why>
@@ -129,7 +128,7 @@ it against the local production `.env`.
 and holds an admin key, so the backend is a checked precondition, not a convention: the run starts
 only against `127.0.0.1`, `localhost` or `[::1]` with a port - and the dev server it drives must
 serve that same stack, which `e2e/_configured-guard.ts` reads from the page, so a server left
-running on the live port cannot smuggle another backend in. `supabase start`, then take the
+running on the live port cannot smuggle another backend in. `npm run db:start`, then take the
 settings from `supabase status` (`scripts/configured-trial.mjs` does exactly that, and
 `.github/actions/configured-stack` is CI's copy). The one hosted exception is the staging project,
 and a run must say so with `NOACG_CONFIGURED_TARGET=hosted-staging`. No workflow declares it while

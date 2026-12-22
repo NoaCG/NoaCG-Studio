@@ -29,12 +29,20 @@
 # run is read back like a scheduled one. Only `main` pushes: a dispatch from another branch stops at
 # `held`, so it never applies that branch's migrations, and its own concurrency group keeps it from
 # replacing a pending tick on `main`.
+#
+# THE DAILY UPDATE WINDOW (docs/work-specs/live-safe-migrations/spec.md). At 04:45 Helsinki
+# Vercel's cron dispatches this workflow through /api/data/update-window, the dependable start;
+# db-push then applies a held file unless an operator sent a command in the last 15 minutes.
 name: Held migrations retry
 
 on:
   schedule:
     # Twice an hour, off the :00 and :30 rush and off the repo's other crons.
     - cron: '22,52 * * * *'
+    # The daily update window, 04:45 Helsinki (02:45 UTC in winter, 01:45 UTC in summer; db-push
+    # reads which one is open). Best effort like the ticks above: the window's dependable start is
+    # Vercel's cron calling /api/data/update-window, which dispatches this workflow.
+    - cron: '45 1,2 * * *'
   workflow_dispatch: {}
 
 concurrency:

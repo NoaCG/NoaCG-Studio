@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, scripts/ladder-values.mjs
+// guards: src/templates/importedDesign/**, src/assets/svgImport.ts, src/templates/behaviours/**, src/components/wizard/import/**, src/model/fonts.ts, public/fonts/**, e2e/fixtures/svg-corpus/**, e2e/fixtures/jev-svg/**, docs/svg-samples/alert.svg, docs/tutorials/template-library/SVG/**, docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg, scripts/ladder-values.mjs
 //
 // THE FIT LADDER'S RUNGS AND THE STEP'S MIRROR OF THEM, ON EVERY CORPUS FILE, WITHOUT THE WIZARD.
 //
@@ -36,7 +36,8 @@
 //   overlap       no two bound lines paint over each other unless one of them is reported (#3652):
 //                 a block wraps only into room already drawn, so a long value never covers another
 //                 line on air with no warning. Two lines the designer drew overlapping are left out.
-//                 Asked on the corpus and on the jev-svg development designs
+//                 Asked on the corpus, on the jev-svg development designs and on the sample designs
+//                 whose long text once covered another line (#3812), which are asked `room` too
 //
 // Every rule must hold on at least MIN_FILES corpus files, so a corpus or a rule that stops
 // reaching the case it is about fails here rather than passing on nothing. Where the runtime
@@ -115,12 +116,37 @@ const JEV = root('e2e/fixtures/jev-svg/');
 const jev = JSON.parse(readFileSync(`${JEV}manifest.json`, 'utf8')).files
   .map((f) => ({ name: `jev/${f.id}`, markup: readFileSync(`${JEV}${f.path}`, 'utf8') }));
 /** The jev designs on which a rung asked of them breaks today, by rung. */
-const JEV_RUNG_FINDINGS = {
-  // credits-3: a tilted line runs up its slope into the title, its room read on its screen rows (#3667).
-  overlap: ['jev/credits-3'],
-};
+const JEV_RUNG_FINDINGS = {};
 /** The rungs asked of the jev designs. */
 const JEV_RULES = ['overlap'];
+
+/** Sample designs whose long text covered another line with neither reported (#3812): a word on a
+ *  chip inside a wider card, a title shrunk onto two lines over its subtitle, a tilted scoreboard. */
+const SAMPLES = [
+  'docs/svg-samples/alert.svg',
+  'docs/tutorials/template-library/SVG/match-event.svg',
+  'docs/tutorials/template-library/SVG/switch.svg',
+  'docs/tutorials/template-library/SVG/choice.svg',
+  'docs/tutorials/template-library/SVG/alert.svg',
+  'docs/tutorials/template-library/SVG/qr-card.svg',
+  'docs/research/editor-design-review-2026-09-17/f2-nested-scorebug.svg',
+].map((path) => ({ name: path, markup: readFileSync(root(path), 'utf8') }));
+/** A card grown by the author's choice under a small box drawn on other rows, at its right edge. */
+const PLAYER_CARD = 'docs/tutorials/template-library/SVG/player-card.svg';
+SAMPLES.push({ name: PLAYER_CARD, markup: readFileSync(root(PLAYER_CARD), 'utf8'), grow: 'Stats card' });
+/** A strip whose label reads up the screen, told to widen. */
+const STRIP = 'a strip label reading up the screen';
+/** The same faults in the shapes no sample is drawn in, one drawing each. */
+const board = (name, body) => ({ name, markup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="Inter">${body}</svg>` });
+SAMPLES.push(
+  board('a chip over the headline that wraps under it', '<rect x="120" y="760" width="1300" height="220" fill="#123"/><rect x="150" y="780" width="160" height="44" fill="#c22"/><text x="165" y="812" font-size="28" fill="#fff">LIVE</text><text x="150" y="890" font-size="56" fill="#fff">Mayor resigns</text><text x="150" y="950" font-size="32" fill="#ccc">City hall</text>'),
+  board('a chip with a dot over the headline that wraps under it', '<rect x="120" y="700" width="1300" height="260" fill="#123"/><rect x="150" y="725" width="170" height="50" fill="#c22"/><text x="190" y="760" font-size="28" fill="#fff">LIVE</text><circle cx="172" cy="750" r="8" fill="#fff"/><text x="150" y="860" font-size="56" fill="#fff">Mayor resigns</text><text x="150" y="925" font-size="32" fill="#ccc">City hall</text>'),
+  board('two lines on one inner plate beside a tile', '<rect x="120" y="760" width="1300" height="200" fill="#123"/><rect x="120" y="760" width="200" height="200" fill="#c22"/><rect x="330" y="760" width="1000" height="200" fill="#345"/><text x="360" y="850" font-size="60" fill="#fff">Anna Virtanen</text><text x="360" y="920" font-size="34" fill="#ccc">Mayor</text>'),
+  board('a tilted bar that widens over a strip below it', '<g transform="rotate(-4 700 500)"><rect x="200" y="400" width="600" height="110" fill="#123"/><text x="230" y="470" font-size="48" fill="#fff">Name</text><rect x="900" y="530" width="400" height="60" fill="#c22"/><text x="920" y="572" font-size="34" fill="#fff">Tag</text></g>'),
+  board('a tilted label over a line filling towards it', '<g transform="rotate(-5 700 500)"><rect x="300" y="400" width="900" height="240" fill="#123"/><text x="330" y="470" font-size="44" fill="#fff">Name</text><text x="1170" y="590" font-size="44" text-anchor="end" fill="#fff">Role</text></g>'),
+  { ...board(STRIP, '<rect id="Strip" x="0" y="0" width="120" height="1080" fill="#123"/><text transform="matrix(0 -1 1 0 74 880)" font-size="30" fill="#fff">RESULTS LIVE</text><text x="400" y="500" font-size="48" fill="#123">Round one</text>'), grow: 'Strip' },
+);
+const SAMPLE_RULES = ['room', 'overlap'];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
 // The token values are read from the files that declare them, and the page checks that every
@@ -150,7 +176,7 @@ const CODE = { fit: filled('svgFit.js'), growth: filled('svgGrowth.js'), shapes:
 /** Runs in the browser: one corpus file built as the wizard builds it, the step's mirror measured
  *  on the step's own stage, then the runtime loaded alone over the bound artwork and every rung
  *  driven and checked. Returns the observations; the assertions are made in Node. */
-const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [] }) => {
+const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null, untick = [], grow = null }) => {
   const code = window.__RUNG_CODE;               // the filled runtime, sent once (below)
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_STAGE: S, NOACG_IMPORTED: B, NOACG_FONTS: FONTS } = window;
   let svg;
@@ -211,6 +237,11 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
   const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
   draft.svgStretch = grows ? { on: true, shapeId: banner, axis: 'xy' } : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
+  if (grow) {
+    const chosen = dsvg.shapes.find((c) => c.label === grow);
+    if (!chosen) throw new Error(`no shape is called "${grow}"`);
+    draft.svgStretch = { on: true, shapeId: chosen.id, axis: 'xy' };
+  }
 
   // THE STEP'S HALF OF THE MIRROR: the box each row is grouped under and what `boxFitsOf` reads in
   // it, exactly as the step's layout effect asks (every text row, ticked or not, for the grouping).
@@ -591,6 +622,11 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       if (d > 1) say('overlap', `${key}: ${a.id} and ${b.id} paint over each other (${r2(d)} px deep), neither reported`);
     }
   };
+  /** Where every line is painted at each length, as [top, bottom]. */
+  const paintedAt = {};
+  /** Where every line's box stands at each length, as [left, right]. */
+  const boxAt = {};
+  const boxesNow = () => Object.fromEntries(laidOut.filter((el) => containers[el.id]).map((el) => [el.id, [rect(containers[el.id]).left, rect(containers[el.id]).right]]));
   const values = Object.entries(ladder);
   for (const [key, value] of values) {
     // Does the value fit the room at the drawn size, as one line? And would it cross a neighbour?
@@ -658,6 +694,8 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
 
     sideways(key, drawnNodes, reaching);
     overlaps(key);
+    paintedAt[key] = Object.fromEntries(laidOut.map((el) => [el.id, [rect(el).top, rect(el).bottom]]));
+    boxAt[key] = boxesNow();
 
     // SNAP: a centred line stays on its box's middle, sideways and down.
     for (const el of drawnNodes) {
@@ -761,6 +799,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   frame.remove();
 
   return {
+    paintedAt, boxAt, restAt: Object.fromEntries(laidOut.map((el) => [el.id, [restRects[el.id].top, restRects[el.id].bottom]])),
     shipped, sameShapes, unfitted, penned: Object.keys(pens), grew, atCap, notCompared,
     lines: lineOf.map((l) => l.id), stepSide, runtimeSide, rules: rulesOut, exercised,
   };
@@ -823,6 +862,7 @@ const SCALED = async ({ prefix }) => {
 let scaled = null;
 const declaredRaws = {};
 const jevRaws = {};
+const sampleRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -842,6 +882,10 @@ const raws = await withBundledPage(SPECS, async (page) => {
   }
   for (const file of jev) {
     jevRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of SAMPLES) {
+    sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, grow: file.grow })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
@@ -980,6 +1024,35 @@ for (const rule of JEV_RULES) {
     assert.ok(reached.length >= MIN_FILES, `the "${rule}" rung reaches only ${reached.length} jev designs`);
   });
 }
+
+for (const rule of SAMPLE_RULES) {
+  test(`rung "${rule}" holds on every sample design`, () => {
+    for (const { name } of SAMPLES) {
+      assert.ok(sampleRaws[name].exercised?.[rule], `${name} does not reach the "${rule}" rung`);
+      assert.deepEqual(sampleRaws[name].rules[rule], [], name);
+    }
+  });
+}
+
+test("a tile's long word does not push the lines beside it apart", () => {
+  const raw = sampleRaws['docs/tutorials/template-library/SVG/match-event.svg'];
+  const { f0, f1, f2 } = raw.paintedAt.over2;
+  assert.ok(f0[1] - f0[0] > 180, 'the word on the tile no longer makes the card grow, so this proves nothing');
+  const drawn = raw.restAt.f2[0] - raw.restAt.f1[1];
+  assert.ok(Math.abs(f2[0] - f1[1] - drawn) <= 2, `the player and the detail stand ${f2[0] - f1[1]} px apart, drawn ${drawn}`);
+});
+
+test('a box drawn above a card stays where it is when the card widens', () => {
+  // f2 is the number on the box, f3 the first line on the card.
+  const { short, over2 } = sampleRaws[PLAYER_CARD].boxAt;
+  assert.ok(over2.f3[1] - short.f3[1] > 50, 'the card no longer widens, so this proves nothing');
+  assert.deepEqual(over2.f2, short.f2);
+});
+
+test('a strip does not widen for a label that runs along its height', () => {
+  const { short, over1, unbroken } = sampleRaws[STRIP].boxAt;
+  assert.deepEqual([over1.f0, unbroken.f0], [short.f0, short.f0]);
+});
 
 test('the mirror gate covers every bound line', () => {
   assert.ok(mirrorLines > 0, 'no bound line was mirrored');

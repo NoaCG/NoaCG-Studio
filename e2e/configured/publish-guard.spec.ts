@@ -52,7 +52,8 @@ import {
   haveCreds,
   haveTeammateCreds,
   openSecondProductionPage,
-  SERVICE_ROLE_KEY,
+  haveServiceKey,
+  serviceRoleKey,
   signIn,
   signInAs,
   SUPABASE_URL,
@@ -69,7 +70,7 @@ test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
 /** The switch writes below use the service key: they run only against a local stack, so a shell
  *  whose variables name a hosted project can never turn a production setting. */
-const LOCAL_STACK = !!SERVICE_ROLE_KEY && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(SUPABASE_URL);
+const LOCAL_STACK = haveServiceKey && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(SUPABASE_URL);
 
 /** A catalog lower third, by its variant name (`bootstrapGraphic`), saved under that name. */
 const STRAP = 'Hairline';
@@ -412,7 +413,7 @@ test.describe('production copies (live-publishing W2)', () => {
   const service = (path: string, init: { method?: string; body?: unknown; prefer?: string } = {}) =>
     fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       method: init.method ?? 'GET',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
 
@@ -663,7 +664,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   const service = (path: string, init: { method?: string; body?: unknown; prefer?: string } = {}) =>
     fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       method: init.method ?? 'GET',
-      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json', ...(init.prefer ? { prefer: init.prefer } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   const setSwitch = async (key: string, on: boolean): Promise<void> => {
@@ -866,9 +867,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   // covers: supabase/migrations/0130_all_out_once.sql, supabase/migrations/0134_publish_parts_head_only.sql
   test('a Take reaches the output while a publish write is held open, and a held command head is seen', async ({ page, browser }) => {
     test.setTimeout(240_000);
-    // The local stack's own database container (e2e/instruments/take-window.ts reaches it the same
-    // way): this describe runs only on a local stack, and the lock needs a session of its own.
-    const db = execSync(`docker ps --filter name=supabase_db_ --format '{{.Names}}'`).toString().trim().split('\n')[0];
+    // THIS run's own database container, by its stack's name: a CI runner can hold two stacks. This
+    // describe runs only on a local stack, and the lock needs a session of its own.
+    const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
     expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
     /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
     const hold = (lock: string, seconds: number) => {
@@ -1524,7 +1525,22 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const oldServed = await served(showId);
       expect(oldServed?.ver?.n, 'the old page\'s write is served').toBe(stale.ver.n);
       expect(JSON.stringify(oldServed?.graphics), 'a stale head is not served').toContain(marker);
-      // The Publish press, automatic updates off, goes in parts too (R21).
+      // The Publish press, automatic updates off, goes in parts too (R21). It writes whole, with no
+      // word on the page, when the switch read or a read before the parts call fails, so a failure
+      // here names what the page was answered from the reload on (#3800; the first attempt keeps no trace).
+      const answers: string[] = [];
+      const onResponse = (r: import('@playwright/test').Response) => {
+        const path = r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160);
+        if (path.includes('/rpc/partial_writes_state')) void r.text().catch(() => 'no body').then((body) => answers.push(`${r.status()} ${path} ${body.slice(0, 160)}`));
+        else if (r.status() >= 400) answers.push(`${r.status()} ${path}`);
+      };
+      const onFailed = (r: import('@playwright/test').Request) => answers.push(`${r.failure()?.errorText} ${r.url().slice(0, 160)}`);
+      const onConsole = (m: import('@playwright/test').ConsoleMessage) => {
+        if (m.text().includes('went whole')) answers.push(m.text());
+      };
+      page.on('response', onResponse);
+      page.on('requestfailed', onFailed);
+      page.on('console', onConsole);
       await page.reload();
       await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
       const press = watch(page.context());
@@ -1532,7 +1548,10 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       await pressPublishChanges(page);
       await expect.poll(async () => (await server(showId)).labels.includes('Pressed'), { timeout: 60_000 }).toBe(true);
       press.stop();
-      expect(rpcs(press.seen, 'control_publish_parts').length, 'the press went in parts').toBeGreaterThan(0);
+      page.off('response', onResponse);
+      page.off('requestfailed', onFailed);
+      page.off('console', onConsole);
+      expect(rpcs(press.seen, 'control_publish_parts').length, `the press went in parts; answered: ${answers.join(' | ')}`).toBeGreaterThan(0);
       // The press path's bytes, reported beside AC-5 (coordinator, #2361): this press follows a reload
       // and a stale head, so it reads the stored stamp.
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));

@@ -544,14 +544,15 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     beside `state` (`preview/previewProtocol.ts`, `output/stage.ts`, and the exported graphic's
     BroadcastChannel reply in `control/receiverScript.ts`). A template that answers one of the
     two questions and not the other still answers the one it has.
-  - **The monitor showing the cue is the one asked.** The in-app cockpit and the hosted page
-    both keep PREVIEW's report apart from PROGRAM's: an editor pointed at the live cue must warn
-    about what is on air, one pointed at a staged cue about what a TAKE would put up. Reading one
+  - **The monitor showing the cue is the one asked.** The in-app cockpit keeps PREVIEW's
+    report apart from PROGRAM's. An editor pointed at the live cue warns about what is on air.
+    An editor pointed at a staged cue warns about what a TAKE would put up. Reading one
     for both would warn about a cue nobody is typing into.
-  - **All five surfaces in the same change** (docs/CONTROL_PANEL_PARITY.md §4): the in-app
-    production page, the hosted control page, the exported production controller, the exported
-    standalone `controlpanel.html`, and `#/control/<id>`. The exported controller asks its own
-    monitor frames directly - they are same-origin pages it built, and the relay log is a COMMAND
+  - **All five surfaces were covered in the original change** (docs/CONTROL_PANEL_PARITY.md §4):
+    the in-app production page, the hosted control page (retired 2026-11), the exported production
+    controller, the exported standalone `controlpanel.html`, and `#/control/<id>`. The exported
+    controller asks its own monitor frames directly. It built those same-origin pages, and the
+    relay log is a COMMAND
     log with no report direction. Opened over `file://` the frames are opaque and no warning is
     available, which is where that surface stood before.
   - Pinned by `e2e/import-svg-behaviour.spec.ts` ("copy the design cannot hold is WARNED about"),

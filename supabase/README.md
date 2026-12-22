@@ -18,11 +18,17 @@ a stable HTTP contract, never by importing their code. See `../docs/ERA5_PLAN.md
 
 ```bash
 # Local stack (needs Docker):
-supabase start          # applies migrations/ + seed.sql
-# or push to a hosted project:
-supabase link --project-ref <your-ref>
-supabase db push        # applies migrations/ (schema + RLS + auth hook)
+npm run db:start        # supabase start on a copy of this folder: applies migrations/ + seed.sql
+# or a new hosted project (needs SUPABASE_ACCESS_TOKEN in .env, see ../.env.example):
+npm run db:new -- --ref <your-ref>    # applies migrations/ (schema + RLS + auth hook)
 ```
+
+**On a new hosted project use `db:new`, not a plain `supabase db push`.** The plain push can stop
+at `0139` with SQLSTATE `57014`, and retries then stop there too: a few applied files are too
+large to be recorded over a network in the time they allow. `db:new` pushes a copy with room added.
+It refuses a project that already has an account, and it also finishes a first push that stopped
+halfway. Apply later migrations with
+`npm run db:push -- --ref <your-ref>`.
 
 **The published output compresses with lz4** (`0122_output_lz4.sql`). Supabase's Postgres is built
 with it. To restore a dump onto a Postgres built without lz4, take it with

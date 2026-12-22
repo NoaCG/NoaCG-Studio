@@ -1199,11 +1199,12 @@ export function typedUnsupportedAt(node: TypedNode): string | null {
 }
 
 /** What an output reads, advertised in its Presence entry (control/livePath.ts `LiveEntry.typed`):
- *  1, values envelopes on an `update` (E1.2a); 2, action envelopes on an `event` too (E2.1). Both are
- *  envelope version 1. An output that says none, or less than a send needs, is sent no envelope. */
+ *  1, values envelopes on an `update` (E1.2a); 2, action envelopes on an `event` too (E2.1); 3, the
+ *  `step` command of an imported package (#1775). Both envelopes are version 1. An output that says none, or less than a send needs, is sent no envelope. */
 export const TYPED_VALUES_READER = 1;
 export const TYPED_ACTIONS_READER = 2;
-export const TYPED_READER = TYPED_ACTIONS_READER;
+export const OGRAF_STEPS_READER = 3;
+export const TYPED_READER = OGRAF_STEPS_READER;
 
 /** What the capability check reads of one Presence entry. */
 export interface TypedPeer {
@@ -1221,10 +1222,10 @@ export interface TypedPeer {
  */
 export function typedOutputsRefusal(published: boolean, status: string, peers: readonly TypedPeer[], need: number = TYPED_VALUES_READER): string | null {
   if (!published) return null;
-  if (status !== 'joined') return 'Typed data waits until this page can see its outputs.';
+  if (status !== 'joined') return `${need >= OGRAF_STEPS_READER ? 'Step controls wait' : 'Typed data waits'} until this page can see its outputs.`;
   const old = peers.filter((p) => p.kind === 'output' && !(typeof p.typed === 'number' && p.typed >= need));
   if (!old.length) return null;
   const names = old.map((p) => p.name || p.engine || 'an output');
-  const what = need >= TYPED_ACTIONS_READER ? 'typed actions' : 'typed data';
+  const what = need >= OGRAF_STEPS_READER ? 'step controls' : need >= TYPED_ACTIONS_READER ? 'typed actions' : 'typed data';
   return names.length === 1 ? `Reload ${names[0]}: it cannot read ${what} yet.` : `Reload ${names.length} outputs (${names.slice(0, 3).join(', ')}): they cannot read ${what} yet.`;
 }

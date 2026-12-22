@@ -5,9 +5,10 @@
 //
 //   values   the sample values; text at the brief's long value or 1.7x its sample (a ticker
 //            label stays at its configured value unless the brief replaces it); every
-//            field but the first text empty, numbers included; on a two-sided board the long values on one side
+//            field but the first text empty, or the sole headline or story cleared when
+//            that would repeat the sample; on a two-sided board the long values on one side
 //            at a time; a list (a `lines` field) at the most items a brief allows, a decimal
-//            leader first
+//            leader first; the middle logo alone in a three-slot sponsor strip
 //   grounds  the video plate and a light plate (and a busy plate when the brief's background is
 //            `busy:`), so dark and bright backgrounds are both seen
 //   states   off; the Take as a strip (0, 120, 300, 600 ms, settled, and 10 s later for a clock);
@@ -26,6 +27,7 @@
 
 import type { ControlButton, SpxTemplate } from './bridgeClient.js';
 import { safe, type FrameOp } from './screenshot.js';
+import { editorialTable, headingControlProblem, standingsCases, tableNameCases } from './standings.js';
 
 /** The strip's times after the op that starts it: the entrance or transition, then settled. */
 export const STRIP_MS = [0, 120, 300, 600, 1500] as const;
@@ -68,9 +70,14 @@ export interface CoverageRender {
   crops?: string[];
   /** Expected category in a settled ticker frame. An empty string requires the slot to close. */
   tickerLabel?: string;
+  /** Image fields of the standard sponsor row, in slot order. */
+  sponsorStrip?: string[];
+  /** Check team identities, original positions and statistics in this settled frame. */
+  standings?: true | 'headings';
 }
 
 export interface CoveragePlan {
+  headingProblem?: string;
   /** The data each value set airs, by name. */
   valueSets: Record<string, Record<string, string>>;
   grounds: Ground[];
@@ -92,6 +99,7 @@ export type StressPlacement =
 
 export interface CoverageInput {
   type: SpxTemplate['type'];
+  html: SpxTemplate['html'];
   fields: SpxTemplate['fields'];
   /** Every data field at its default (the bridge's `defaultData`). */
   defaults: Record<string, string>;
@@ -276,9 +284,16 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const byKey = new Map(input.fields.map((f) => [f.field, f]));
   // The ticker contract (src/templates/tickers/shared.ts) assigns f0 to the
   // story list and f1 to its category. Titles and sample text are editable.
-  const ticker = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea' && byKey.get('f1')?.ftype === 'textfield';
+  const stories = input.type === 'ticker' && byKey.get('f0')?.ftype === 'textarea';
+  const ticker = stories && byKey.get('f1')?.ftype === 'textfield';
+  const fixedTicker = stories && byKey.get('f1')?.ftype === 'hidden' && /\bticker-(?:label|masthead)\b/.test(input.html);
   const textKeys = dataKeys.filter((k) => TEXT.has(byKey.get(k)?.ftype ?? ''));
   const imageKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === IMAGE);
+  // A sponsor rotation has the same fields but a stage instead of a row.
+  const sponsors = input.type === 'bug' && imageKeys.length === 3 && /\bcorner-bug-row\b/.test(input.html)
+    ? input.fields.filter((f) => imageKeys.includes(f.field) && holdsPictures(f.extension)).map((f) => f.field)
+    : [];
+  const sponsorStrip = sponsors.length === 3;
   const { values: stress, unmapped, homeless, placement } = mapStress(input.stress ?? {}, dataKeys, imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension)));
   if (unmapped.length) notes.push(`stress keys with no field here: ${unmapped.join(', ')}`);
   if (homeless.length) notes.push(`stress pictures with no image field free to show them, left out of every text field: ${homeless.join(', ')}`);
@@ -313,10 +328,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   }
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
-  // shows a stand-in photo there; the empty set keeps the look without one.
+  // shows a stand-in photo there, or numbered marks to distinguish the sponsors.
   for (const key of imageKeys) {
-    if (long[key] || stress[key] !== undefined || !holdsPictures(byKey.get(key)?.extension)) continue;
-    long[key] = fixturePhoto();
+    if (sponsorStrip) {
+      if (!long[key]?.trim()) long[key] = svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="white"/><text x="100" y="80" text-anchor="middle" font-size="80">${sponsors.indexOf(key) + 1}</text></svg>`);
+    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) long[key] = fixturePhoto();
   }
   // A number nobody has entered (a judge who has not scored) is empty too: a design that must
   // not air it as 0 is shown doing so (#3213).
@@ -324,7 +340,32 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const empty = { ...sample };
   const first = ticker ? 'f0' : textKeys[0];
   for (const key of [...textKeys, ...numberKeys, ...imageKeys]) if (key !== first) empty[key] = '';
+  // With only a headline or story and fixed wording, the empty shot would repeat the sample.
+  if ((input.type === 'blank' || stories) && textKeys.length === 1 && dataKeys.every((k) => empty[k] === sample[k])) {
+    empty[first] = '';
+  }
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
+  // Rosters and timing towers also use results-board, but have no standings columns.
+  const standings = input.type === 'results-board' && byKey.get('f2')?.ftype === 'textarea' &&
+    byKey.has('f3') && input.html.includes('results-board-columns') && input.html.includes('results-board-rows');
+  let headingProblem: string | null = null;
+  if (standings) {
+    if (byKey.get('f3')?.ftype !== 'hidden') headingProblem = headingControlProblem(sample.f3, stress.f3);
+    empty.f2 = '';
+    Object.assign(valueSets, standingsCases(sample));
+    notes.push('The standings cases change the teams and columns only. The sample title and subtitle may refer to a different competition or round.');
+    if (sample.f2?.trim()) valueSets.editorial = editorialTable(sample);
+  } else if (textKeys.length === 1 && byKey.get(first)?.ftype === 'textarea' && !ticker &&
+      sample[first].includes('\n') && sample[first].includes('|')) {
+    // When the only text is a table, keeping the first text just repeats the sample.
+    empty[first] = '';
+    if (input.type === 'blank') Object.assign(valueSets, tableNameCases(sample, first));
+  }
+  if (sponsorStrip) {
+    // A middle logo exposes empty space left on either side. Keep the heading.
+    const [left, middle, right] = sponsors;
+    valueSets['one-sponsor'] = { ...sample, [left]: '', [middle]: sample[middle]?.trim() || long[middle], [right]: '' };
+  }
   // A list at its most items: the sample's own lines, so this frame shows the count and nothing
   // else the long frame already shows.
   const most = { ...sample };
@@ -349,7 +390,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
 
   const settled = (values: string) => ({
     values, offsets: [SETTLED_MS],
-    ...(ticker ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
+    // A fixed category can leave with the last story. An editable category still gets its own clear test.
+    ...(ticker || (fixedTicker && valueSets[values].f0?.trim()) ? { tickerLabel: valueSets[values].f1 ?? '' } : {}),
+    ...(sponsorStrip ? { sponsorStrip: sponsors } : {}),
+    ...(standings && (values === 'empty' || values.startsWith('standings-')) ? { standings: true as const }
+      : standings && ['sample', 'editorial', 'long'].includes(values) ? { standings: 'headings' as const } : {}),
   });
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];
@@ -381,6 +426,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   if (steps > 1) {
     renders.push({ name: 'long-end', ...settled('long'), ground: 'video', state: `long values at ${end}, settled`, ops: path, crops: [...textKeys, ...numberKeys, ...imageKeys] });
     renders.push({ name: 'empty-end', ...settled('empty'), ground: 'video', state: `empty values at ${end}, settled`, ops: path });
+    if (standings) {
+      for (const values of ['long', 'empty']) {
+        renders.push({ name: `${values}-end-light`, ...settled(values), ground: 'light', state: `${values} values at ${end}, settled`, ops: path });
+      }
+    }
   }
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
@@ -399,7 +449,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes, placement };
+  return { valueSets, grounds, renders, notes, placement, ...(headingProblem ? { headingProblem } : {}) };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

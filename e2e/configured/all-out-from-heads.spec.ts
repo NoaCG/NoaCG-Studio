@@ -21,7 +21,7 @@ import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { SERVICE_ROLE_KEY, SUPABASE_URL, clearPublishedShows, haveCreds, openSecondProductionPage, signIn, unpublishForCleanup, wipeMyGraphics } from './_helpers';
+import { serviceRoleKey, SUPABASE_URL, clearPublishedShows, haveCreds, openSecondProductionPage, signIn, unpublishForCleanup, wipeMyGraphics } from './_helpers';
 
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset — configured-mode spec');
 
@@ -36,7 +36,7 @@ test('All out clears a graphic the server says is on that this page holds no cue
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await page.keyboard.press('Escape');
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const headOn = async (graphic: string) => {
     const { data } = await admin.from('control_heads').select('graphics').eq('show_id', showId).single();
     return ((data?.graphics ?? {}) as Record<string, { on?: boolean }>)[graphic]?.on ?? false;

@@ -353,7 +353,7 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
  * need every row, and reordering or dropping any of them changes what the operator meant (a
  * clockStart before a stop, a snap used as recovery). The one thing safe to leave out is an
  * ENTRANCE nobody would see finish: a `play` of a graphic that a later `play` or `stop` of the same
- * graphic in the same batch replaces, with no `event`, `next` or `snap` of that graphic between
+ * graphic in the same batch replaces, with no `event`, `next`, `step` or `snap` of that graphic between
  * them (those depend on the machine being where the play left it). An exit is never skipped: a
  * graphic's stop does more than animate (a debate board's stop halts its speaking clocks, and a
  * play does not undo that). So a graphic taken and taken out twice while this surface was away
@@ -371,7 +371,7 @@ export function supersededAnimations(rows: readonly SeqRowLike[]): Set<number> {
       if (before !== undefined) skip.add(before);
       if (t === 'play') entrance.set(row.graphic, row.seq);
       else entrance.delete(row.graphic);
-    } else if (t === 'event' || t === 'next' || t === 'snap') {
+    } else if (t === 'event' || t === 'next' || t === 'step' || t === 'snap') {
       entrance.delete(row.graphic);
     }
   }

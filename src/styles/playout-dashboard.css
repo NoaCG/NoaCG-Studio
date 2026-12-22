@@ -1596,6 +1596,31 @@ span.pd-mv-name { cursor: default; }
    sent mid-show must not move the buttons under the operator's finger, and a long one truncates
    rather than wrapping - the hover carries it whole. */
 .pd-actions-row > button.named { width: 9.5em; }
+/* A fixed two-line name slot keeps the scoring targets still across live edits.
+   At phone widths the name gets a full line above the same button order. */
+.pd-score-section { width: 100%; }
+.pd-score-rows { flex: 1; min-width: 0; width: 100%; display: grid; gap: 5px; }
+.pd-score-row { display: grid; grid-template-columns: minmax(0, 16rem) 1fr; gap: 10px; align-items: center; }
+.pd-score-row > span {
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 16px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+}
+.pd-score-row bdi {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.pd-score-row > div { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.pd-score-row .pd-action { width: 62px; min-height: 32px; padding: 5px; font-variant-numeric: tabular-nums; }
+@container (max-width: 600px) {
+  .pd-score-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 /* PINNED — the controls this production put above the fold (the profile's ARRANGE,
    docs/CONTROL_PANEL_ANY_GRAPHIC.md §6b). The HAIRLINE IS THE FOLD: everything under it is the
    full generated panel in its sections, so the operator's handful reads as the top of one list
@@ -1777,6 +1802,9 @@ span.pd-mv-name { cursor: default; }
   padding: 4px 10px;
   min-width: 32px; /* a press target under pressure, not a hairline glyph */
 }
+
+.pd-step-input { width: 4.5em; }
+.pd-step-skip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); }
 
 /* The production workspaces: Playout | Data (docs/INTERACTIVE_PLAYOUT_PLAN.md D6). */
 /* THE SEGMENTED CONTROL IS ADDRESSED BY POSITION, NOT BY TAG. Playout is a `<button>` (it
@@ -2337,6 +2365,8 @@ span.pd-mv-name { cursor: default; }
 .pd-cue-label strong { font-size: 13.5px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-cue-label .muted { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; flex: none; padding: 2px 6px; border-radius: 4px; }
+/* A longer state on two lines, so the cue's name keeps its room. */
+.pd-tag--two-line { max-width: 74px; padding-block: 0; line-height: 1.2; letter-spacing: 0; text-align: center; white-space: normal; }
 .pd-tag.air { color: #fff; background: #ef4444; }
 .pd-tag.pvw { color: #1a1205; background: var(--amber); }
 .pd-tag.up { color: var(--text); box-shadow: inset 0 0 0 1px var(--text-dim); }

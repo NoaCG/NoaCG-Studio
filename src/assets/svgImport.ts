@@ -15,7 +15,7 @@
 // but the import must hand clean markup to the preview in the first place.
 
 import { matchesOf } from '../model/regexMatches.js';
-import { boxInUserSpace } from './svgGeometry';
+import { boxInUserSpace, type Box } from './svgGeometry';
 
 export interface SvgTextCandidate {
   /** Entirely outside the exported artboard. Kept as artwork, never silently made a field. */
@@ -64,15 +64,15 @@ export interface SvgImageCandidate {
   marked: boolean;
 }
 
-/** One group of glyph-shaped paths that LOOKS like outlined text (docs/SVG_IMPORT_PLAN.md
- *  §1.A): a `<g>` holding nothing but path/polygon shapes. Type converted to outlines at
- *  export has nothing to bind, so the recovery is the raster flow's — hide the group and
+/** One group of glyph-shaped paths or a Figma layer flattened to a compound path
+ *  (docs/SVG_IMPORT_PLAN.md §1.A). Type converted to outlines at export has nothing to
+ *  bind, so the recovery is the raster flow's — hide the artwork and
  *  place an HTML field over its box. Offered OFF by default: a logo is also a group of paths,
  *  and only the user can tell the two apart (the mapping step's hover highlight shows which
  *  shapes a row means). The box itself is measured in the mapping step, from its rendered
  *  artwork — DOMParser has no layout. */
 export interface SvgOutlineCandidate {
-  /** Stable marker id ("o0", "o1", …) — the value of data-noacg-candidate on the group. */
+  /** Stable marker id ("o0", "o1", …) — the value of data-noacg-candidate on the target. */
   id: string;
   /** Operator-facing label, prefilled from the layer name like a text candidate's. */
   label: string;
@@ -461,6 +461,137 @@ function sanitizeXmlNodes(svg: Element): void {
   }
 }
 
+/** An `@import` with its address read whole: a font address ("wght@400;700") holds semicolons,
+ *  so the first one is not the end of the statement. No two parts can claim the same characters, so
+ *  an address that never closes is read once. */
+const CSS_IMPORT = /@import\s*(?:url\((?:\s*(?:"[^"\r\n]*"|'[^'\r\n]*')\s*|[^"'()]*)\)|"[^"\r\n]*"|'[^'\r\n]*')[^;{}]*;?/gi;
+
+/** The word `@import` as a browser reads it: each letter plain, or written as a CSS escape. */
+const CSS_IMPORT_WORD = new RegExp(`@${Array.from('import', (letter) => {
+  const hex = [letter.toUpperCase(), letter].map((c) => c.charCodeAt(0).toString(16)).join('|');
+  return `(?:\\\\?${letter}|\\\\0{0,4}(?:${hex})(?:\\r\\n|\\s)?)`;
+}).join('')}`, 'gi');
+
+/** The stylesheet with no `@import` a browser would follow. One the removal cannot read (escaped
+ *  letters, or joined up by a removal) loses its name: a browser skips a statement it does not know. */
+function withoutCssImports(css: string): string {
+  return css.replace(CSS_IMPORT, '').replace(CSS_IMPORT_WORD, '@removed-import');
+}
+
+const REMOTE_REMOVED = 'References to files on the internet were removed — an exported graphic must play out with no network. Embed images into the SVG before exporting it, or add them as assets.';
+
+const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/gi;
+
+/** CSS text with its escapes read, as the browser reads it. */
+function cssText(raw: string): string {
+  return raw.replace(CSS_ESCAPE, (_, hex?: string, newline?: string, plain?: string) => {
+    if (newline) return '';
+    if (!hex) return plain ?? '';
+    const code = parseInt(hex, 16);
+    return !code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
+  });
+}
+
+/** Whether showing this address leaves the graphic's own page. The browser's own reading decides,
+ *  on a secure and a plain page, because the two read an address without slashes differently. */
+function leavesThePage(address: string): boolean {
+  if (/^\s*data:/i.test(address)) return false;
+  const text = cssText(address);
+  return ['https://graphic.invalid/', 'http://graphic.invalid/'].some((page) => {
+    try {
+      const url = new URL(text, page);
+      return url.protocol !== 'data:' && url.origin !== new URL(page).origin;
+    } catch {
+      return false; // Not an address, so nothing is requested.
+    }
+  });
+}
+
+// The parts of a stylesheet, as CSS divides it. None can fail after reading far, so the scan below
+// reads each character a fixed number of times.
+const CSS_SKIPPED = /\/\*[\s\S]*?(?:\*\/|$)|<!--/y;
+const CSS_STRING = /"((?:[^"\\\r\n\f]+|\\(?:\r\n|[\s\S]|$))*)("?)|'((?:[^'\\\r\n\f]+|\\(?:\r\n|[\s\S]|$))*)('?)/y;
+const CSS_NAME = /([#@]?(?:[-\w]+|[\u0080-\uffff]+|\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f0-9a-f]))+)(\(?)/iy;
+const CSS_SPACE = /[ \t\r\n\f]*/y;
+const CSS_BARE_ADDRESS = /((?:[^)\\]+|\\(?:[\s\S]|$))*)\)?/y;
+
+/**
+ * The CSS with every address that leaves the page taken out: a `url(...)` becomes `none`, and an
+ * address written as plain text, which `image-set()` also loads, becomes an empty one. Everything
+ * else is kept to the letter. A namespace is a name, never loaded, so it stays.
+ */
+function withoutRemoteAddresses(css: string): string {
+  let out = '';
+  let at = 0;
+  const read = (part: RegExp): RegExpExecArray | null => {
+    part.lastIndex = at;
+    const found = part.exec(css);
+    if (found) at = part.lastIndex;
+    return found;
+  };
+  const isNamespace = () => /@namespace\s+(?:[-\w]+\s+)?$/i.test(out.slice(-80));
+  while (at < css.length) {
+    const start = at;
+    let instead: string | null = null;
+    if (!read(CSS_SKIPPED)) {
+      const string = read(CSS_STRING);
+      if (string) {
+        // A string cut off by a line break is no string to a browser.
+        const whole = string[2] || string[4] || at === css.length;
+        if (whole && leavesThePage(string[1] ?? string[3] ?? '') && !isNamespace()) instead = '"data:,"';
+      } else {
+        const name = read(CSS_NAME);
+        if (!name) at++;
+        else if (name[2] && cssText(name[1]).toLowerCase() === 'url') {
+          const inside = at;
+          read(CSS_SPACE);
+          const quoted = read(CSS_STRING);
+          read(CSS_SPACE);
+          let address = quoted ? quoted[1] ?? quoted[3] : null;
+          if (quoted && css[at] === ')') at++;
+          else if (quoted) {
+            // Something follows the string: read it as a part of its own.
+            at = inside;
+            address = null;
+          } else address = read(CSS_BARE_ADDRESS)?.[1] ?? '';
+          if (address !== null && leavesThePage(address) && !isNamespace()) instead = 'none';
+        }
+      }
+    }
+    out += instead ?? css.slice(start, at);
+  }
+  return out;
+}
+
+/**
+ * Take out what the file's styles would load from elsewhere: its `<style>` blocks, the inline
+ * style the root keeps, and the attributes that are styles by another name (`fill`, `filter`).
+ * Runs AFTER `hoistInlineStyles`, on the text a browser will read: declarations that are harmless
+ * one by one can mean something else once they share a stylesheet. Answers whether any was removed.
+ */
+function removeRemoteStyles(svg: Element): boolean {
+  let removed = false;
+  const local = (css: string) => {
+    const kept = withoutRemoteAddresses(withoutCssImports(css));
+    if (kept !== css) removed = true;
+    return kept;
+  };
+  for (const el of [svg, ...Array.from(svg.querySelectorAll('*'))]) {
+    if (el.localName.toLowerCase() === 'style' && el.textContent) {
+      const kept = local(el.textContent);
+      if (kept !== el.textContent) el.textContent = kept;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      // `cursor` takes an address only with a named cursor after it.
+      const takesAddress = () => CSS.supports(attr.name, 'url(#a)') || CSS.supports(attr.name, 'url(#a), auto');
+      if (attr.name !== 'style' && !(attr.value.includes('(') && takesAddress())) continue;
+      const kept = local(attr.value);
+      if (kept !== attr.value) attr.value = kept;
+    }
+  }
+  return removed;
+}
+
 /**
  * Sanitize the parsed SVG in place. Returns user-facing notices for everything removed —
  * the import says what it did rather than silently altering someone's file.
@@ -543,18 +674,6 @@ function sanitize(svg: Element): string[] {
         }
       }
     }
-    // A <style> block survives (Illustrator writes class-based styles there), minus any
-    // external fetch it declares.
-    if (tag === 'style' && el.textContent) {
-      let cssText = el.textContent;
-      const before = cssText;
-      cssText = cssText.replace(/@import[^;]+;/gi, '');
-      cssText = cssText.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi, 'none');
-      if (cssText !== before) {
-        external++;
-        el.textContent = cssText;
-      }
-    }
   }
   for (const el of doomed) el.remove();
 
@@ -562,7 +681,7 @@ function sanitize(svg: Element): string[] {
   if (handlers) notices.push('Event-handler attributes inside the SVG were removed.');
   if (foreign) notices.push('A foreignObject block was removed — embedded HTML cannot ride into playout.');
   if (smil) notices.push('SVG-native (SMIL) animation was removed — motion is added in the Animation step, where the timeline and playout can drive it.');
-  if (external) notices.push('References to files on the internet were removed — an exported graphic must play out with no network. Embed images into the SVG before exporting it, or add them as assets.');
+  if (external) notices.push(REMOTE_REMOVED);
   return notices;
 }
 
@@ -669,7 +788,7 @@ function hiddenClasses(root: Element): Set<string> {
   if (cached) return cached;
   const names = new Set<string>();
   for (const style of Array.from(root.querySelectorAll('style'))) {
-    for (const rule of matchesOf(style.textContent ?? '', /([^{}]+)\{([^{}]*)\}/g)) {
+    for (const rule of matchesOf(style.textContent ?? '', /(?<![^{}])([^{}]+)\{([^{}]*)\}/g)) {
       if (!HIDES.test(`;${rule[2]};`)) continue;
       for (const selector of rule[1].split(',')) {
         const cls = /\.([A-Za-z0-9_-]+)\s*$/.exec(selector.trim());
@@ -1004,7 +1123,7 @@ function unwrapLookWrappers(svg: Element): void {
 function classFontSizes(svg: Element): Map<string, number> {
   const sizes = new Map<string, number>();
   for (const style of Array.from(svg.querySelectorAll('style'))) {
-    for (const rule of matchesOf(style.textContent ?? '', /([^{}]+)\{([^{}]*)\}/g)) {
+    for (const rule of matchesOf(style.textContent ?? '', /(?<![^{}])([^{}]+)\{([^{}]*)\}/g)) {
       const size = /font-size\s*:\s*([\d.]+)/i.exec(rule[2]);
       if (!size) continue;
       const px = parseFloat(size[1]);
@@ -1546,12 +1665,78 @@ const MAX_OUTLINE_CANDIDATES = 24;
  *  kept as well, because a behaviour binds those (see the inventory). */
 const MAX_SHAPE_CANDIDATES = 12;
 
+/** Contour boxes inside other contours are counters. The remaining shapes need to be
+ * separate, side by side, with most of their bottoms on a common baseline. */
+function outlinesFormLine(paths: SVGPathElement[]): boolean {
+  // SVG getBBox only provides x/y/width/height in some browsers.
+  const right = (box: Box) => box.x + box.width;
+  const bottom = (box: Box) => box.y + box.height;
+  const contours = paths.map((path) => ({ path, box: path.getBBox() }))
+    .filter(({ box }) => box.width > 0 && box.height > 0);
+  const outer = contours.filter(({ box }) => !contours.some(({ box: other }) =>
+    (other.width > box.width || other.height > box.height) &&
+    other.x <= box.x && other.y <= box.y &&
+    right(other) >= right(box) && bottom(other) >= bottom(box),
+  ));
+  // A row of bars can share a baseline. Require an enclosed counter and several
+  // non-panel shapes before offering a flattened layer as recoverable text.
+  if (outer.length === contours.length || outer.filter(({ path }) =>
+    !panelPathGeometry(path.getAttribute('d') ?? ''),
+  ).length < 2) return false;
+  const glyphs = outer.map(({ box }) => box).sort((a, b) => a.x - b.x);
+  if (glyphs.length < 3 || glyphs.some((box, i) => i > 0 && box.x < right(glyphs[i - 1]))) return false;
+  const height = Math.max(...glyphs.map(bottom)) - Math.min(...glyphs.map((box) => box.y));
+  const width = right(glyphs[glyphs.length - 1]) - glyphs[0].x;
+  return width >= 1.5 * height && glyphs.some((box) =>
+    glyphs.filter((other) => Math.abs(bottom(other) - bottom(box)) <= height * 0.1).length >= 0.6 * glyphs.length,
+  );
+}
+
+/** Figma can flatten a named text layer to one compound path inside its clipped frame.
+ * Measure just the closed contours on a temporary SVG. The original drawing, including
+ * its fill rule and counters, keeps its exact path data. */
+function figmaOutlinePaths(svg: Element, groups: Set<Element>, limit: number): Element[] {
+  if (svg.getAttribute('fill') !== 'none') return [];
+  const clips = new Set(Array.from(svg.querySelectorAll('clipPath[id]'), (clip) => clip.id)
+    .filter((id) => /^clip0_\d+_\d+$/.test(id))
+    .map((id) => `url(#${id})`));
+  if (!clips.size) return [];
+  const probe = document.createElementNS(SVG_NS, 'svg');
+  probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none';
+  const entries: { path: Element; contours: SVGPathElement[] }[] = [];
+  for (const path of svg.querySelectorAll('path[id][fill]')) {
+    const name = layerName(path);
+    const clip = path.closest('g[clip-path]')?.getAttribute('clip-path');
+    if (!clip || !clips.has(clip) || !name || isDefaultObjectName(name) || extraPrefixOf(name)) continue;
+    if (path.hasAttribute(SVG_CANDIDATE_ATTR) || (path.parentElement && groups.has(path.parentElement)) || !isOffered(path, svg)) continue;
+    const fill = (path.getAttribute('fill') ?? '').trim().toLowerCase();
+    if (!fill || fill === 'none' || fill.startsWith('url(')) continue;
+    const data = (path.getAttribute('d') ?? '').trim();
+    const parts = data.split(/(?=M)/).map((part) => part.trim());
+    if (parts.length < 3 || parts.length > 64 || !parts.every((part) => /^M[^MmZz]*[Zz]$/.test(part))) continue;
+    const contours = parts.map((part) => {
+      const contour = document.createElementNS(SVG_NS, 'path');
+      contour.setAttribute('d', part);
+      probe.append(contour);
+      return contour;
+    });
+    entries.push({ path, contours });
+    if (entries.length === MAX_OUTLINE_CANDIDATES) break;
+  }
+  if (!entries.length) return [];
+  document.body.append(probe);
+  try {
+    return entries.filter(({ contours }) => {
+      try { return outlinesFormLine(contours); }
+      catch { return false; } // A contour the browser cannot measure stays as artwork.
+    }).slice(0, limit).map(({ path }) => path);
+  } finally { probe.remove(); }
+}
+
 /**
- * Groups that may be OUTLINED TEXT (plan §1.A): the `<g>`s whose children are all glyph
- * shapes, at least two of them (one path alone is a shape; a word is several). The root's
- * own loose paths are not offered — a group is what a text object exports as in every
- * editor, and a group is what can be hidden as one thing. Named groups survive the cap
- * first, because a designer who named the layer "Name" has told us what it is.
+ * Existing groups keep their slots: a `<g>` whose children are all glyph shapes, at least
+ * two of them, can be hidden as one thing. Named groups survive the cap first. Recognized
+ * Figma text-layer paths can fill spare slots without taking an existing group's marker.
  */
 function outlineCandidates(svg: Element): Element[] {
   const groups = Array.from(svg.querySelectorAll('g')).filter((g) => {
@@ -1561,7 +1746,9 @@ function outlineCandidates(svg: Element): Element[] {
     const children = Array.from(g.children);
     return children.length >= 2 && children.every((c) => GLYPH_TAGS.has(c.tagName.toLowerCase()));
   });
-  if (groups.length <= MAX_OUTLINE_CANDIDATES) return groups;
+  if (groups.length < MAX_OUTLINE_CANDIDATES) {
+    return [...groups, ...figmaOutlinePaths(svg, new Set(groups), MAX_OUTLINE_CANDIDATES - groups.length)];
+  }
   const named = groups.filter((g) => layerName(g));
   const rest = groups.filter((g) => !layerName(g));
   // Keep document order inside the cap, so the rows read like the file does.
@@ -1718,6 +1905,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // inventory all take an inline declaration first and a class second, and after this there are
   // no inline ones left for them to take.
   hoistInlineStyles(svg);
+  if (removeRemoteStyles(svg) && !notices.includes(REMOTE_REMOVED)) notices.push(REMOTE_REMOVED);
   dropIdleSpacePreserve(svg);
   // Before the text is read into fields: a line inside a look wrapper is not seen as a line.
   unwrapLookWrappers(svg);

@@ -11,6 +11,7 @@ import { useAuthState } from './auth/useAuthState';
 import { useAuthUi } from './auth/authUi';
 import { ACCOUNT_IS_FOR, NO_ACCOUNT_NEEDED } from './auth/accountCopy';
 import AiProviderSettings from './AiProviderSettings';
+import AdMeasurementSetting from './AdMeasurementSetting';
 import PlayoutSettingsPanel from './PlayoutSettingsPanel';
 import DefaultOutputPreference from './DefaultOutputPreference';
 import ProfileSettings from './profile/ProfileSettings';
@@ -428,6 +429,7 @@ export default function SettingsDialog({ onClose }: Props) {
                       : 'Not allowed. No analytics identifier or milestones are stored by NoaCG.'}
                   {' '}<a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a>
                 </p>
+                <AdMeasurementSetting />
                 {signedIn && <ImprovementConsentSetting />}
               </section>
             )}

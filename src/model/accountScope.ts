@@ -27,6 +27,9 @@ export const LIBRARY_ACCOUNT_KEY = 'spx-gfx-account';
  * computer must not see or use:
  *
  *   spx-gfx-sync                  the sync bookmark and its pending debts
+ *   spx-gfx-sync-sent             the versions this browser pushed lately (backend/sync.ts);
+ *                                 each tab's own is under the same name with `-<tab>` after
+ *                                 it, and is not moved: only a signed-in library syncs
  *   spx-gfx-brand                 the retired anonymous brand, which still syncs as a singleton
  *   spx-gfx-default-brand         the old default-brand pointer, read until the profile answers
  *   spx-gfx-profile               the account profile: working mode, default brand, favourites
@@ -43,6 +46,7 @@ export const LIBRARY_ACCOUNT_KEY = 'spx-gfx-account';
  */
 export const ACCOUNT_LOCAL_KEYS = [
   'spx-gfx-sync',
+  'spx-gfx-sync-sent',
   'spx-gfx-brand',
   'spx-gfx-default-brand',
   'spx-gfx-profile',

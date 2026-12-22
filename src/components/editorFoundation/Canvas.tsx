@@ -58,6 +58,10 @@ export default function Canvas({ template, sampleData, session, time, selection,
   const [marquee, setMarquee] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const marqueeStart = useRef<{ instance: string; x: number; y: number; selection: string[]; additive: boolean; revision: Revision; hit?: string; moved: boolean } | null>(null);
   const clickSelection = useRef<string | null>(null);
+  /** A double-click made while a change was being drawn, with the layer it was on. */
+  const heldDoubleClick = useRef<{ x: number; y: number; selector: string } | null>(null);
+  /** Whether the last two presses, newest first, were on a panel over the canvas. */
+  const panelPresses = useRef([false, false]);
   const space = useRef(false);
   const spaceTap = useRef(false);
   const drag = useRef<{ x: number; y: number; pan: typeof pan } | null>(null);
@@ -179,6 +183,38 @@ export default function Canvas({ template, sampleData, session, time, selection,
     marqueeStart.current = null; setMarquee(null); drag.current = null;
     space.current = false; spaceTap.current = false; setEditing(null);
   }, [groupScope, keyboard, pen, gesture]);
+
+  /** What a double-click at a point opens: the smallest group there, else the smallest text layer. */
+  const openableAt = (point: { x: number; y: number }) => {
+    const present = new Set(getTemplateParts(template.html, template.fields, true).map(p => p.selector));
+    const hits = visibleParts.filter(p => present.has(p.selector) && point.x >= p.x && point.x <= p.x + p.width && point.y >= p.y && point.y <= p.y + p.height)
+      .sort((a, b) => a.width * a.height - b.width * b.height);
+    return (hits.find(hit => hierarchy.groups.has(hit.selector)) ?? hits.find(hit => artworkText(template, hit.selector)))?.selector ?? null;
+  };
+  const open = (selector: string) => {
+    gesture.cancel();
+    if (hierarchy.groups.has(selector)) { enterGroup(selector); return; }
+    select(selector, false);
+    setEditing({ instance: session.instanceId, selector, text: artworkText(template, selector)!.text, revision: session.version() });
+  };
+  useEffect(() => {
+    // The next press or key drops a held double-click, wherever it lands.
+    const drop = () => { heldDoubleClick.current = null; };
+    const press = (event: PointerEvent) => {
+      drop();
+      panelPresses.current = [!!(event.target as Element | null)?.closest?.('.ef-inline-text, .ef-stage-error'), panelPresses.current[0]];
+    };
+    window.addEventListener('pointerdown', press, true); window.addEventListener('keydown', drop, true);
+    return () => { drop(); window.removeEventListener('pointerdown', press, true); window.removeEventListener('keydown', drop, true); };
+  }, [session]);
+  // Until the change is drawn the parts can be out of date, so the double-click waits for it. It
+  // opens the layer only if that layer is still there: the change may have moved or removed it.
+  useEffect(() => {
+    const held = heldDoubleClick.current;
+    if (!held || pending || gesture.active()) return;
+    heldDoubleClick.current = null;
+    if (!status.error && tool === 'select' && openableAt(held) === held.selector) open(held.selector);
+  });
 
   return <section className="ef-canvas" data-group-scope={groupScope ?? undefined} aria-label="Graphic canvas">
     <div className="ef-toolbar">
@@ -314,16 +350,11 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
       }}
       onDoubleClick={event => {
-        if ((event.target as HTMLElement).closest('.ef-inline-text')) return;
-        if (pending || gesture.tool !== 'select') return;
-        const point = pointerPoint(event, size, pan, scale, width, height);
-        const hits = visibleParts.filter(p => point.x >= p.x && point.x <= p.x + p.width && point.y >= p.y && point.y <= p.y + p.height).sort((a, b) => a.width * a.height - b.width * b.height);
-        const group = hits.find(hit => hierarchy.groups.has(hit.selector));
-        if (group) { gesture.cancel(); enterGroup(group.selector); return; }
-        for (const hit of hits) {
-          const text = artworkText(template, hit.selector);
-          if (text) { gesture.cancel(); select(hit.selector, false); setEditing({ instance: session.instanceId, selector: hit.selector, text: text.text, revision: session.version() }); break; }
-        }
+        // The first click may have closed the panel it was on, which leaves the second on the canvas.
+        if (panelPresses.current.includes(true) || tool !== 'select') return;
+        const point = pointerPoint(event, size, pan, scale, width, height), target = openableAt(point);
+        if (!target) return;
+        if (pending) heldDoubleClick.current = { ...point, selector: target }; else open(target);
       }}
       onPointerMove={event => {
         const start = marqueeStart.current;

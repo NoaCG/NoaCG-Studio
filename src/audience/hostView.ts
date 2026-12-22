@@ -1,9 +1,10 @@
-// THE HOST PAGE (docs/work-specs/host-page/spec.md, phase 1): what the presenter's tablet shows
-// on the presenter link, `/join?pv=<presenter slug>`. The note from the operator, then the
-// messages and quiz items on air, the quiz ones with their correct answer.
+// THE HOST PAGE (docs/work-specs/host-page/spec.md): what the presenter's tablet shows on the
+// presenter link, `/join?pv=<presenter slug>`. The note from the operator, then the messages, quiz
+// items and chosen graphics on air, the quiz ones with their correct answer, and the open or last
+// audience question with its counts, before its result airs.
 //
 // Only the join page (src/join/main.ts) imports this. Its server read, host_view_by_slug
-// (migration 0150), carries the quiz answer, so no live page names it: the live surface
+// (migrations 0150, 0167), carries the quiz answer, so no live page names it: the live surface
 // (scripts/live-surface.mjs) then leaves it out, and the presenter slug stays its only door.
 // Read-only: the host page has no controls and writes nothing.
 
@@ -12,10 +13,25 @@ import { getSupabase } from '../backend/supabase';
 /** One graphic on air, as the host reads it. `fields` are the listed fields that hold text. */
 export interface HostItem {
   g: string;
-  kind: 'message' | 'quiz';
+  kind: 'message' | 'quiz' | 'chosen';
   fields: { label: string; value: string }[];
   /** A quiz board's Correct answer: the letter, as the board holds it. */
   answer: string | null;
+  /** When it was taken, in server milliseconds. */
+  at: number;
+}
+
+/** The audience question that is open, else the one asked last. */
+export interface HostRound {
+  question: string;
+  /** Empty for an Open or a Word question, which has no counts. */
+  options: { label: string; count: number }[];
+  total: number;
+  open: boolean;
+  /** Viewers can read these counts: a graphic on air shows them. */
+  onAir: boolean;
+  /** When it opened or closed, in server milliseconds. */
+  at: number;
 }
 
 export interface HostView {
@@ -24,6 +40,7 @@ export interface HostView {
   setup: boolean;
   note: string;
   items: HostItem[];
+  round: HostRound | null;
 }
 
 /** The page for a presenter slug, or null for every refusal (unknown, unpublished, offline). A
@@ -38,6 +55,16 @@ export async function hostViewBySlug(presenterSlug: string): Promise<HostView | 
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const number = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function readRound(raw: unknown): HostRound | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const question = text(r.question);
+  if (!question) return null;
+  const counts = Array.isArray(r.counts) ? r.counts : [];
+  const options = (Array.isArray(r.options) ? r.options : []).map((label, i) => ({ label: text(label), count: number(counts[i]) }));
+  return { question, options, total: number(r.total), open: r.open === true, onAir: r.onAir === true, at: number(r.at) };
+}
 
 /** The server's answer in the shape this page draws, anything malformed left out. */
 export function readHostView(raw: unknown): HostView {
@@ -45,13 +72,13 @@ export function readHostView(raw: unknown): HostView {
   const items: HostItem[] = [];
   for (const it of Array.isArray(r.items) ? r.items : []) {
     const i = (it ?? {}) as Record<string, unknown>;
-    if (i.kind !== 'message' && i.kind !== 'quiz') continue;
+    if (i.kind !== 'message' && i.kind !== 'quiz' && i.kind !== 'chosen') continue;
     const fields = (Array.isArray(i.fields) ? i.fields : [])
       .map((f) => ({ label: text((f as Record<string, unknown>)?.label), value: text((f as Record<string, unknown>)?.value) }))
       .filter((f) => f.value.trim() !== '');
-    items.push({ g: text(i.g), kind: i.kind, fields, answer: text(i.answer) || null });
+    items.push({ g: text(i.g), kind: i.kind, fields, answer: text(i.answer) || null, at: number(i.at) });
   }
-  return { name: text(r.name), setup: r.setup === true, note: text(r.note), items };
+  return { name: text(r.name), setup: r.setup === true, note: text(r.note), items, round: readRound(r.round) };
 }
 
 /** A quiz's answer as the host reads it: the letter and, when the board shows that option, its
@@ -70,8 +97,34 @@ function el(tag: string, className: string, words: string): HTMLElement {
   return node;
 }
 
+/** The audience question: each option with its count, and whether viewers can read them yet. */
+function roundCard(round: HostRound): HTMLElement {
+  const card = el('div', 'nj-card', '');
+  card.dataset.testid = 'host-round';
+  const label = el('p', 'nj-label', round.open ? 'Question' : 'Question, closed');
+  card.appendChild(label);
+  if (round.options.length > 0 && !round.onAir) {
+    const mark = el('span', 'nj-host-offair', 'Not on air');
+    mark.dataset.testid = 'host-not-on-air';
+    label.appendChild(mark);
+  }
+  card.appendChild(el('p', 'nj-prompt', round.question));
+  if (round.options.length > 0) {
+    const list = el('ul', 'nj-host-counts', '');
+    for (const option of round.options) {
+      const row = el('li', '', '');
+      row.appendChild(el('span', '', option.label));
+      row.appendChild(el('b', '', String(option.count)));
+      list.appendChild(row);
+    }
+    card.appendChild(list);
+    card.appendChild(el('p', 'nj-note', `${round.total} ${round.total === 1 ? 'vote' : 'votes'}`));
+  }
+  return card;
+}
+
 /** Draw the page. The note first and large, then one card per item, newest first as the server
- *  orders them. The join stylesheet's classes, so it reads like the rest of the link. */
+ *  orders them, the audience question among them by when it opened or closed. The join stylesheet's classes, so it reads like the rest of the link. */
 export function renderHost(root: HTMLElement, view: HostView): void {
   root.className = 'nj nj-host';
   root.textContent = '';
@@ -83,11 +136,15 @@ export function renderHost(root: HTMLElement, view: HostView): void {
     note.appendChild(el('p', 'nj-prompt', view.note));
     root.appendChild(note);
   }
-  for (const item of view.items) {
+  // Below every graphic taken since the question opened or closed.
+  const round = view.round;
+  const under = view.items.map((item) => !!round && item.at > round.at).lastIndexOf(true);
+  if (round && under < 0) root.appendChild(roundCard(round));
+  for (const [i, item] of view.items.entries()) {
     const card = el('div', 'nj-card', '');
     card.dataset.testid = 'host-item';
     card.dataset.kind = item.kind;
-    card.appendChild(el('p', 'nj-label', item.kind === 'quiz' ? 'Quiz' : 'Message'));
+    card.appendChild(el('p', 'nj-label', item.kind === 'quiz' ? 'Quiz' : item.kind === 'chosen' ? item.g : 'Message'));
     // A message's name field comes first and is the smaller line; everything else is the text.
     for (const f of item.fields) {
       const small = item.kind === 'message' && f !== item.fields[item.fields.length - 1];
@@ -102,8 +159,9 @@ export function renderHost(root: HTMLElement, view: HostView): void {
       card.appendChild(line);
     }
     root.appendChild(card);
+    if (round && i === under) root.appendChild(roundCard(round));
   }
-  if (!view.note && view.items.length === 0) {
+  if (!view.note && view.items.length === 0 && !view.round?.onAir) {
     root.appendChild(el('p', 'nj-note', view.setup ? 'Nothing on air for you yet.' : 'The operator has not set up this page yet.'));
   }
 }

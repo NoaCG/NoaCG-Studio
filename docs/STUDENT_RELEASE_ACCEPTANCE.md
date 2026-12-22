@@ -25,7 +25,7 @@ export or publish it, and reliably operate Take / Update / Next / Out in CasparC
 - Account essentials: password reset request, recovery dialog, password change round-trip,
   session-expiry prompt with local work intact: `e2e/auth.spec.ts` (offline posture) +
   `e2e/configured/account.spec.ts` (live suite — run it once before acceptance against a local
-  stack of its own: `supabase start`, then `npm run test:e2e:live`, which since issue #2495
+  stack of its own: `npm run db:start`, then `npm run test:e2e:live`, which since issue #2495
   refuses any other backend).
 
 ## 1. Cloud playout on real hardware (CasparCG 2.3.x + OBS)

@@ -87,7 +87,7 @@ export function senderBody(session: SeqSession, id: string, press: number, graph
 }
 
 /** The commands that count in a graphic's revision on the server (0071 `control_head_effect`). */
-const REVISION = new Set(['update', 'play', 'stop', 'next', 'event', 'snap']);
+const REVISION = new Set(['update', 'play', 'stop', 'next', 'step', 'event', 'snap']);
 /** The commands that REPLACE a graphic's state rather than modify it (#2655 R7). */
 const REPLACING = new Set(['play', 'stop']);
 

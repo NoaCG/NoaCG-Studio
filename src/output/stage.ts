@@ -39,7 +39,7 @@ import { facesCss } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
 import { ografLoadData, type OgrafOutcome } from '../control/ografOutcome';
-import { UNKNOWN_REMOUNTED } from '../control/ografRecovery';
+import { UNKNOWN_REMOUNTED, UNKNOWN_STEP } from '../control/ografRecovery';
 import { heldList } from '../control/outputRecovery';
 import { ografCallFor } from '../control/ografContract';
 import type { SpxTemplate, SoundAssetRef } from '../model/types';
@@ -700,6 +700,8 @@ export function createOutputStage(
   const ografData = new Map<string, Record<string, unknown>>();
   const lost = new Set<string>();
   const unknownWhy = new Map<string, string>();
+  /** Packages whose newest Take, step or Out is a Goto: its answer says where the package is. */
+  const wentTo = new Set<string>();
   /** Packages hidden by their own flag (`hide`): their Takes and steps land with `skipAnimation`. */
   const hiddenPackages = new Set<string>();
   /** The operator's Take or Out sent to the current instance and not yet answered by it, or an Out
@@ -741,6 +743,9 @@ export function createOutputStage(
       // is not trusted with the next Take: that Take mounts the package again (`apply`). A Graphic
       // the host timed out is alive and only slow: it keeps its instance and what its actions built.
       if ((answer.status === 'timeout' && answer.unanswered) || (call === 'mount' && answer.status !== 'done')) lost.add(key);
+      // A Goto the Graphic took makes known a step a restart could not prove; nothing else it lost.
+      if (answer.status === 'refused') wentTo.delete(key);
+      else if (newest && call === 'play' && answer.status === 'done' && wentTo.has(key) && unknownWhy.get(key) === UNKNOWN_STEP) unknownWhy.delete(key);
       const at = layerNow.position().at;
       const why = unknownWhy.get(key);
       told(key, {
@@ -835,6 +840,8 @@ export function createOutputStage(
   const send = (key: string, layer: ForeignOgrafLayer, msg: ControlMessage) => {
     const call = ografCallFor(msg)?.call;
     if (call === 'custom') acts.set(key, (acts.get(key) ?? 0) + 1);
+    if (msg.t === 'step' && msg.step.goto !== undefined) wentTo.add(key);
+    else if (call === 'play' || call === 'stop') wentTo.delete(key);
     // A late Take replays out of sight and lands at once (G2 section 3, S4).
     layer.send(msg, hiddenPackages.has(key));
     // Said at once, not with the answer: a report banked meanwhile counts the row as applied, so a
@@ -1316,6 +1323,7 @@ export function createOutputStage(
       for (const map of [servedFrom, ografData, unknownWhy, acts] as Map<string, unknown>[]) map.delete(graphic);
       lost.delete(graphic);
       sentCall.delete(graphic);
+      wentTo.delete(graphic);
       if (!frames.has(graphic)) appearances.delete(graphic);
       plates.get(graphic)?.remove();
       plates.delete(graphic);

@@ -22,7 +22,7 @@ import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { useTeamState } from '../teams/useTeamState';
 import { editedWhen } from '../teams/teamLabels';
 import { cloudFailureWords } from '../../backend/supabase';
-import { dismissTeamNote, teamMemberName } from '../../backend/teamProductions';
+import { dismissTeamNote, teamMemberName, teamNoteText } from '../../backend/teamProductions';
 import { useNamedMembers } from '../teams/useNamedMembers';
 import { dismissMergeNote, onMergeNotes } from '../../backend/syncController';
 
@@ -130,7 +130,7 @@ export default function ProductionShell({
   // This team's members by the username each chose, as Home names them (#3283); none off a team.
   const members = useNamedMembers(teamState.members.filter((m) => m.teamId === show.teamId));
   const saving = teamState.saving[show.id];
-  const teamNote = teamState.notes[show.id];
+  const teamNote = teamNoteText(teamState.notes[show.id], members);
   // A personal production another device of this account saved meanwhile (backend/sync.ts, #2562).
   const [mergeNotes, setMergeNotes] = useState<Record<string, string>>({});
   useEffect(() => onMergeNotes(setMergeNotes), []);

@@ -190,7 +190,10 @@ export async function runCell({ arm, brief, cellDir, cli, ledger, entry, shape, 
     }
     const verdict = cell.outcome === 'not-ready' ? 'NOT READY' : cell.outcome.toUpperCase();
     const reason = cell.reason === coverage ? ': incomplete frame review' : cell.reason ? `: ${cell.reason}` : '';
-    writeFileSync(path.join(cellDir, 'hand-in.md'), `${coverage}\n\n${verdict}${reason}\n`);
+    const disclosure = brief.sponsorArtworkSupplied === false
+      ? 'No sponsor artwork was supplied. Any logos shown are samples only.\n\n'
+      : '';
+    writeFileSync(path.join(cellDir, 'hand-in.md'), `${disclosure}${coverage}\n\n${verdict}${reason}\n`);
   }
 
   appendEntry(ledger, {

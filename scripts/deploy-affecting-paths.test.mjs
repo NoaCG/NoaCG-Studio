@@ -9,7 +9,7 @@
 // unrecognised builds.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -119,7 +119,7 @@ test('scripts/ is denied except the ones build:vercel runs', () => {
   }
 });
 
-test('every script the buildCommand runs is named in the allow list', () => {
+test('every artifact-producing script the install and build commands run is named in the allow list', () => {
   // The trap this closes: adding a check to `build:vercel` without naming it here means changing
   // that check no longer triggers the build that runs it.
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -127,7 +127,10 @@ test('every script the buildCommand runs is named in the allow list', () => {
   const line = `${pkg.scripts['build:vercel']} ${vercelJson.buildCommand ?? ''}`;
   const referenced = [...line.matchAll(/scripts\/[\w-]+\.mjs/g)].map((m) => m[0]);
   assert.ok(referenced.length > 0, 'expected build:vercel to name at least one script');
-  for (const script of new Set(referenced)) {
+  const postinstall = [...pkg.scripts.postinstall.matchAll(/scripts\/[\w-]+\.mjs/g)]
+    .map((m) => m[0]).filter((script) => !VITE_SERVE_ONLY_SCRIPTS.has(script));
+  assert.ok(postinstall.includes('scripts/build-player-host.mjs'), 'expected postinstall to build the player host');
+  for (const script of new Set([...referenced, ...postinstall])) {
     assert.equal(
       DEPLOY_AFFECTING_SCRIPTS.has(script),
       true,
@@ -279,4 +282,44 @@ test('a mixed changeset builds, and an all-denied one does not', () => {
   assert.equal(anyAffectsDeployment(['docs/A.md', 'src/main.tsx']), true);
   assert.equal(anyAffectsDeployment(['docs/A.md', 'e2e/b.spec.ts', 'AGENTS.md']), false);
   assert.equal(anyAffectsDeployment([]), false);
+});
+
+test('a docs-only landing builds main when the last deployment never went live', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'noacg-ignore-build-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true }).trim();
+    const commit = (file, text) => {
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), text);
+      git('add', '-A');
+      git('commit', '-qm', `write ${file}`);
+      return git('rev-parse', 'HEAD');
+    };
+    git('init', '-q', '.');
+    git('config', 'user.email', 'gate@noacg.studio');
+    git('config', 'user.name', 'gate');
+    const older = commit('src/app.ts', 'export const v = 1;\n');
+    const held = commit('src/app.ts', 'export const v = 2;\n');
+    const docs = commit('docs/note.md', 'note\n');
+    // Vercel's ignoreCommand: exit 0 skips the build, exit 1 builds.
+    const decide = (live) => spawnSync(process.execPath, [fileURLToPath(new URL('./vercel-ignore-build.mjs', import.meta.url))], {
+      cwd: repo,
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        VERCEL_GIT_COMMIT_REF: 'main',
+        VERCEL_GIT_COMMIT_SHA: docs,
+        VERCEL_GIT_PREVIOUS_SHA: held,
+        NOACG_LIVE_VERSION_URL: `data:application/json,${encodeURIComponent(JSON.stringify(live))}`,
+      },
+    });
+    assert.equal(decide({ commit: held }).status, 0, 'the change is live, so the docs landing is skipped');
+    const rebuilt = decide({ commit: older });
+    assert.equal(rebuilt.status, 1, 'the change was built but never went live');
+    assert.match(rebuilt.stdout, /since the live commit are deploy-affecting \(src\/app\.ts\)/);
+    assert.equal(decide({}).status, 1, 'an unreadable live commit builds');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });

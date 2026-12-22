@@ -159,6 +159,11 @@ tested behaviour (`supabase/migrations/0100_data_api_pause.sql`; its self-check 
   go on air at once while you are paused. The last write wins at Resume: a press after your value
   wins, and a value you send after a press wins. A held `/update` field is dropped when a later
   press or `/patch` moves that field.
+- **An edit inside a deleted branch still airs during Pause.** At Resume, your branch deletion
+  still applies unless the operator explicitly restores the branch while paused. For example,
+  a press on `board.called` stays live during Pause even after you send `{"board":null}`. The
+  held tree still omits `board`. To keep the current on-air branch, the operator presses
+  **Restore** next to its path on the Another system card before Resume.
 - **Resume sends exactly the final values once**: one update row per graphic, marked
   `src: "api"`, with what changed since Pause and the held `/update` values laid over it, and your
   tree becomes the production's. Nothing that ended where it started is sent. Resume is never
@@ -236,7 +241,14 @@ key. The production evaluates it with the same rules as a Sheet (`src/control/so
 and applies it through the same writer as `/patch`, so Pause, the budget and operator precedence
 are the ones above. It never takes, continues, resets or clears a graphic.
 
-**Registering the source.** The production lists it in its sources (`Show.sources`) as
+**Registering the source.** In the production, open **Connect data…** on a cue and paste the
+address. When NoaCG cannot read it (a private address, another port, a credential), the review
+offers to register it for its agent: a name, a source id and the address, with no sample. Start
+the agent with that `sourceId` and `configRevision` 1, press **Read its data**, and map the fields.
+A source registered this way stays in the production with no field connected (`registered: true`)
+until it is removed under **Use existing content…**.
+
+The production lists it in its sources (`Show.sources`) as
 `{id, kind: "external", label, config: {v: 1, configRevision, endpoint, lists}}` and binds its
 fields to `external.<id>.<leaf>`: `external.e1.status` reads `status` from the answer, and a list
 (`external.e1.candidates`) goes through the list adapter its leaf names in `lists` (`lines`,

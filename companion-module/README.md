@@ -23,7 +23,7 @@ Node 22 and Yarn 4.
 
 ```sh
 yarn install
-yarn test      # node:test over a fake relay
+yarn test      # node:test over a fake relay; the app's build runs them too (scripts/companion-module.test.mjs)
 yarn lint      # Bitfocus's eslint and prettier config
 yarn build     # tsc to dist/
 yarn package   # the .tgz Companion 4.3 and later import as a developer module

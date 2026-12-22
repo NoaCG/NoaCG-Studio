@@ -73,10 +73,13 @@ async function production(page: Page, media: Record<string, unknown>[] = [], see
       if (notCreated) throw new Error(`production: ${notCreated}`);
       const id = show.id;
       const { template, saved } = useTemplateStore.getState();
-      const { error } = m.addGraphicToShow(id, template, { graphicId: saved.graphicId });
-      if (error) throw new Error(`production: ${error}`);
+      // A refused write stops the seed here, by name, instead of failing a test on a partial rundown.
+      const landed = (what: string, { error }: { error: string | null }) => {
+        if (error) throw new Error(`production: ${what} refused: ${error}`);
+      };
+      landed('the first graphic', m.addGraphicToShow(id, template, { graphicId: saved.graphicId }));
       for (const g of seed.graphics ?? []) {
-        m.addGraphicToShow(id, { ...useTemplateStore.getState().template, name: g.name });
+        landed(`graphic ${g.name}`, m.addGraphicToShow(id, { ...useTemplateStore.getState().template, name: g.name }));
         const pooled = m.loadShows().find((s) => s.id === id)!.graphics.find((x) => x.name === g.name)!;
         if (g.layer) m.setShowGraphicLayer(id, pooled.id, g.layer);
       }
@@ -86,13 +89,25 @@ async function production(page: Page, media: Record<string, unknown>[] = [], see
       for (const f of seed.folders ?? []) {
         const { folderId, error: refused } = m.addFolderFromSelection(id, f.labels.map(idOf), f.name);
         if (!folderId) throw new Error(`production: folder ${f.labels.join(', ')} not made: ${refused}`);
-        if (f.mode) m.setFolderMode(id, folderId, f.mode);
+        const named = `folder ${f.labels.join(', ')}`;
+        if (f.mode) landed(`${named} mode ${f.mode}`, m.setFolderMode(id, folderId, f.mode));
         if (f.end || f.layer) m.setFolderPlayback(id, folderId, { ...(f.end ? { end: f.end } : {}), ...(f.layer ? { layer: f.layer } : {}) });
         if (f.collapsed) m.setFolderCollapsed(id, folderId, true);
-        if (f.scene) m.setFolderObsScene(id, folderId, true);
-        if (f.shared) m.setFolderObsShared(id, folderId, true);
+        if (f.scene) landed(`${named} OBS scene`, m.setFolderObsScene(id, folderId, true));
+        if (f.shared) landed(`${named} shared scene`, m.setFolderObsShared(id, folderId, true));
+        // Some of these writers refuse without a reason, so what the seed asked for is read back.
+        const kept = m.loadShows().find((s) => s.id === id)?.folders?.find((x) => x.id === folderId);
+        const missing = [
+          f.mode && kept?.mode !== f.mode && `mode ${f.mode}`,
+          f.end && kept?.end !== f.end && `end ${f.end}`,
+          f.layer && kept?.slot?.layer !== f.layer && `layer ${f.layer}`,
+          f.collapsed && !kept?.collapsed && 'collapsed',
+          f.scene && !kept?.obsScene && 'OBS scene',
+          f.shared && !kept?.obsShared && 'shared scene',
+        ].filter(Boolean);
+        if (missing.length) throw new Error(`production: ${named} did not keep ${missing.join(', ')}`);
       }
-      if (seed.obsScenes) m.setShowObsScenes(id, true);
+      if (seed.obsScenes) landed('OBS scenes', m.setShowObsScenes(id, true));
       // The new graphic's autosave is still on its debounce; it lands now, not during the test,
       // where it would count as a rundown write or meet a storage failure the test arms.
       flushPendingProject();

@@ -427,6 +427,7 @@ test('an exit is never elided: a stop does more than animate (a debate board hal
 test('an event, next or snap between them fences the entrance: the machine needed it', () => {
   assert.deepEqual([...supersededAnimations([row(1, 'A', 'play'), row(2, 'A', 'event'), row(3, 'A', 'stop')])], []);
   assert.deepEqual([...supersededAnimations([row(1, 'A', 'play'), row(2, 'A', 'next'), row(3, 'A', 'stop')])], []);
+  assert.deepEqual([...supersededAnimations([row(1, 'A', 'play'), row(2, 'A', 'step'), row(3, 'A', 'stop')])], []);
   assert.deepEqual([...supersededAnimations([row(1, 'A', 'play'), row(2, 'A', 'snap'), row(3, 'A', 'play')])], []);
   assert.deepEqual(
     [...supersededAnimations([row(1, 'A', 'play'), row(2, 'A', 'event'), row(3, 'A', 'play'), row(4, 'A', 'stop')])],

@@ -31,7 +31,7 @@ import { publishProduction } from '../_publish';
 import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { SERVICE_ROLE_KEY, SUPABASE_URL, clearPublishedShows, haveCreds, readyOf, signIn, wipeMyGraphics, type ReadyWindow, unpublishForCleanup } from './_helpers';
+import { serviceRoleKey, SUPABASE_URL, clearPublishedShows, haveCreds, readyOf, signIn, wipeMyGraphics, type ReadyWindow, unpublishForCleanup } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
@@ -62,7 +62,7 @@ test('READY: every output says whether it is ready, the production page reads on
   expect(outputSlug && hostedSlug, 'publishing mints both capabilities').toBeTruthy();
 
   // ── AC-4: the publish wrote a version stamp into the payload. ──
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const stampOf = async () => {
     const { data } = await admin.from('control_shows').select('output').eq('id', showId).single();
     return (data?.output as { ver?: { n: number; h: string; g: Record<string, string> } }).ver ?? null;

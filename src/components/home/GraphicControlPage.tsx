@@ -488,15 +488,15 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const setEntryValue = (entry: ControlEntry, key: string, value: string) => {
-    // The first field doubles as the label until the operator renames it explicitly.
-    const firstKey = descriptors[0]?.key;
-    const autoLabel = entry.label.startsWith('Entry ') && firstKey && key === firstKey;
+    // The first field doubles as the label until the operator renames it explicitly: the label
+    // follows every keystroke while it is still the field's own value.
+    const isFirst = key === descriptors[0]?.key;
     patch((cur) => ({
-      entries: cur.entries.map((e) =>
-        e.id === entry.id
-          ? { ...e, values: { ...e.values, [key]: value }, label: autoLabel ? value || e.label : e.label, updatedAt: new Date().toISOString() }
-          : e,
-      ),
+      entries: cur.entries.map((e, i) => {
+        if (e.id !== entry.id) return e;
+        const autoLabel = isFirst && (e.label.startsWith('Entry ') || e.label === e.values[key]);
+        return { ...e, values: { ...e.values, [key]: value }, label: autoLabel ? value || `Entry ${i + 1}` : e.label, updatedAt: new Date().toISOString() };
+      }),
     }));
   };
 
@@ -604,12 +604,13 @@ export default function GraphicControlPage({ id }: { id: string }) {
    *  row's: a production holds a COPY with a graphicId back-link (docs/SAVED_CONTENT_MODEL.md §1),
    *  so adding from here is the same operation, not a second one. */
   const addToProduction = async (showId: string, showName: string): Promise<boolean> => {
-    const { error: written } = addGraphicToShow(showId, doc.template, { graphicId: doc.id });
+    const { error: written, refused } = addGraphicToShow(showId, doc.template, { graphicId: doc.id });
     const error = written ?? (await commitDurableWrites());
     if (error) {
       raiseStorageAlert({
         action: `Adding “${doc.name}” to “${showName}”`,
         error,
+        refused,
         outcome: 'The graphic itself is unchanged in your library.',
       });
       return false;

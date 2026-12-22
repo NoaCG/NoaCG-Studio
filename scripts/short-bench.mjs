@@ -3,7 +3,8 @@
 //
 //   node scripts/short-bench.mjs --run S<n> --stage <name> --model <id> --effort <level>
 //        [--set short|tuning|recipe-timer] [--plugin <dir>] [--briefs id,..] [--lanes 1-3] [--out <dir>]
-//                         SUBSCRIPTION. One `claude -p` per brief of the set (`short`, benchmarks/
+//        [--codex <binary or codex.js>] Use one fresh Codex CLI session on a ChatGPT subscription.
+//                         SUBSCRIPTION. By default one `claude -p` per brief of the set (`short`, benchmarks/
 //                         harness/short/briefs.json; `tuning`, the harness's 15 long library briefs;
 //                         `recipe-timer`, the timer recipe's round, benchmarks/agent/recipes/)
 //                         with this checkout's CLI (cli/dist) and the plugin `--plugin` names
@@ -40,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { mainEnv } from './lite-eval-paths.mjs';
 import { judgeRun, runCells } from './harness-bench.mjs';
 import { loadHarnessApi } from '../benchmarks/harness/lib/api-runtime.mjs';
+import { codexArm } from '../benchmarks/harness/lib/codex.mjs';
 import { subscriptionArm } from '../benchmarks/harness/lib/arms.mjs';
 import { makeCli, CLI_ENTRY } from '../benchmarks/harness/lib/cli.mjs';
 import { buildGallery } from '../benchmarks/harness/lib/gallery.mjs';
@@ -78,13 +80,13 @@ export function readSummary(runDir) {
  *  a directory, and a stage keeps the model, effort, plugin and skill it started with, so a resume
  *  never turns one stage into a mixed experiment. A record from before skills were hashed has no
  *  `skill` to compare. */
-export function resumeRefusal(summary, { phase, set, stage, model, effort, plugin, skill }) {
+export function resumeRefusal(summary, { phase, set, stage, model, effort, plugin, skill, engine = 'claude' }) {
   if (summary.phase && summary.phase !== phase) return `the directory holds a ${summary.phase} run, not ${phase}`;
   if (summary.set && summary.set !== set) return `the directory holds the ${summary.set} set, not ${set}`;
   const was = summary.stages?.[stage];
   if (!was) return null;
-  const recorded = { ...was, plugin: was.plugin ?? DEFAULT_PLUGIN };
-  const changed = [['model', model], ['effort', effort], ['plugin', plugin], ['skill', skill]].filter(([k, v]) => recorded[k] !== undefined && recorded[k] !== v).map(([k]) => k);
+  const recorded = { engine: 'claude', ...was, plugin: was.plugin ?? DEFAULT_PLUGIN };
+  const changed = [['engine', engine], ['model', model], ['effort', effort], ['plugin', plugin], ['skill', skill]].filter(([k, v]) => recorded[k] !== undefined && recorded[k] !== v).map(([k]) => k);
   return changed.length ? `stage ${stage} ran with another ${changed.join(' and ')}: name a new stage or directory` : null;
 }
 
@@ -109,7 +111,8 @@ export function shortPhase(phase) {
 
 /** How the children reach the subscription: the owner's token where there is one, else a cloud
  *  session's own proxy. Neither: refused. */
-export function funding({ token = mainEnv().CLAUDE_CODE_OAUTH_TOKEN, from = process.env } = {}) {
+// Only a real launch with no supplied settings may read the local credential.
+export function funding({ token, from = process.env } = { token: mainEnv().CLAUDE_CODE_OAUTH_TOKEN }) {
   if (token) return { token, sessionProxy: false };
   if (sessionProxyEnv(from)) return { token: null, sessionProxy: true };
   throw new Error('no CLAUDE_CODE_OAUTH_TOKEN in the main checkout .env, and no Claude Code cloud session proxy (CLAUDE_CODE_REMOTE, its session id and ANTHROPIC_BASE_URL): nothing can reach the subscription');
@@ -157,15 +160,20 @@ async function run() {
   if (runDir.startsWith(ROOT + path.sep)) fail(`--out must be outside the repository (${ROOT}): a session there would load this repo's instructions`);
   mkdirSync(runDir, { recursive: true });
   const skill = skillHash(pluginDir);
-  const refusal = resumeRefusal(readSummary(runDir), { phase, set, stage, model, effort, plugin, skill });
+  const executable = value('codex');
+  if (argv.includes('--codex') && !executable) fail('--codex needs an executable');
+  const engine = executable ? 'codex' : 'claude';
+  const refusal = resumeRefusal(readSummary(runDir), { phase, set, stage, model, effort, plugin, skill, engine });
   if (refusal) fail(`${runDir}: ${refusal}`);
   // The stage's settings are recorded before any cell runs, so a run stopped part way is still
   // held to them when it resumes.
-  const stageRecord = { model, effort, url, plugin, skill };
+  const stageRecord = { model, effort, url, plugin, skill, engine };
   const head = readSummary(runDir);
   writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify({ ...head, phase, set, stages: { ...(head.stages ?? {}), [stage]: stageRecord }, runDir }, null, 2)}\n`);
-  const funds = orFail(() => funding());
-  const arm = { ...orFail(() => subscriptionArm({ claude: claudeExecutable(), ...funds, model, effort, url, pluginDir })), id: stage };
+  const funds = executable ? {} : orFail(() => funding());
+  const arm = { ...orFail(() => executable
+    ? codexArm({ executable, model, effort, url, pluginDir })
+    : subscriptionArm({ claude: claudeExecutable(), ...funds, model, effort, url, pluginDir })), id: stage };
   const auth = orFail(() => arm.preflight(path.join(runDir, 'preflight')));
   console.log(`SHORT ${phase} ${stage}: ${briefs.length} ${set} brief(s), plugin ${plugin}, ${model} at ${effort}, the subscription's ${auth.authMethod}${funds.sessionProxy ? " through this cloud session's proxy" : ''}, ${lanes} lane(s), against ${url} -> ${runDir}`);
   const ledger = readLedger(LEDGER_FILE);

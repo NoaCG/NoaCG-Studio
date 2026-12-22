@@ -31,7 +31,7 @@ import { behindMark, type VoteMark } from './voteMark.ts';
 import { storePart } from './storePart.ts';
 import { handOffLead } from './webLockLead.ts';
 import type { Lead } from './bridgeWatch';
-import { pollFieldMap, quizBoardMap, quizBoardValues, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
+import { closedCueOptions, pollFieldMap, quizBoardMap, quizBoardValues, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
 import { graphicLanguage } from './voteCountWords.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
@@ -112,11 +112,12 @@ export function followValues(
   return out;
 }
 
-/** The open vote whose result cue this production has, with the cue and its graphic's fields. */
+/** The open vote whose result cue this production has, with the cue, its graphic's fields and the
+ *  Options an earlier Stop left in it (`closedCueOptions`). */
 export function followTarget(
   show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null,
   rounds: readonly FollowRound[],
-): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[]; lang: string } | null {
+): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[]; lang: string; earlier: string | null } | null {
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
   const cueId = show && round ? show.resultCues?.[round.questionId!] : undefined;
   const cue = cueId ? (show!.cues ?? []).find((c) => c.id === cueId) : undefined;
@@ -124,7 +125,7 @@ export function followTarget(
   // Whatever the cue's graphic has that follows (a vote board's counts, an answer board's shares).
   const fields = template?.fields ?? [];
   if (!round || !cue || !followValues(round, { counts: [], total: 0 }, fields)) return null;
-  return { round, cueId: cue.id, fields, lang: graphicLanguage(template?.html) };
+  return { round, cueId: cue.id, fields, lang: graphicLanguage(template?.html), earlier: closedCueOptions(show, cue.id) };
 }
 
 /** A page on the production's live topic as the sender choice reads its Presence entry. */
@@ -234,14 +235,19 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       newest = null;
       // The vote just followed has closed, and the closing sweep's write has not reached this page:
       // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
-      // never airs the zeros of a cue prepared before the vote, an older press's counts, or "open".
+      // never airs the zeros of a cue prepared before the vote, an older press's counts, an earlier
+      // Stop's result (#3805), or "open".
       const closed = last && rounds.find((r) => r.id === last!.round.id && r.closedAt);
-      if (last && closed && !resultCueSaysClosed(show, last.cueId)) {
-        const { cueId, fields, lang } = last;
+      if (last && closed && !resultCueSaysClosed(show, last.cueId, closed.options.length, null, last.earlier)) {
+        const { cueId, fields, lang, earlier } = last;
         const tally = await io.tally(closed.id).catch(() => null);
         const values = alive && tally ? followValues(closed, tally, fields, true, lang) : null;
-        if (values) figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
-        return true;
+        if (!values) return true;
+        // An answer board's cue has no word for closed: its final shares are the sign.
+        if (!resultCueSaysClosed(io.show(), cueId, closed.options.length, values, earlier)) {
+          figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
+          return true;
+        }
       }
       // Nothing follows: the saved cue (the sweep's final counts, or the operator's last press) shows.
       last = null;

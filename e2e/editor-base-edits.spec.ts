@@ -122,6 +122,8 @@ for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and
   })).toEqual([true, '42px', 'rgb(34, 170, 119)']);
   const styled = await source(page);
   const selected = (await page.locator('.ef-selection rect').boundingBox())!;
+  // The colour shows in the preview before it is saved, so on a slow machine this lands before the
+  // canvas has drawn the save. Checked by delaying the preview's answers by 1.5 s.
   await page.mouse.dblclick(selected.x + selected.width / 2, selected.y + selected.height / 2);
   await expect(page.locator('.ef-inline-text textarea')).toBeFocused();
   await page.locator('.ef-inline-text textarea').fill('Canceled');

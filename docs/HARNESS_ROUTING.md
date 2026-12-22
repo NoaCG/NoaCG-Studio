@@ -219,9 +219,8 @@ The output was transcribed to a scratch directory (never into the tree) and RUN:
 
 The two misses, both of the same kind - **it asserts things it has not checked**:
 
-1. **No sibling `.test.mjs`.** Every real gate of this shape has one (`check-function-budget.test.mjs`,
-   `check-vercel-config.test.mjs`, `check-copy.test.mjs`) and the classifier, not the prose, is the
-   guard. It neither wrote one nor said it was missing.
+1. **No sibling `.test.mjs`.** Gates such as Vercel config and copy have sibling tests. A classifier
+   test is what would enforce this behavior. The result omitted the test and gave no reason.
 2. **Its header comment claims the gate "runs as a static verification in `npm run build`".** It
    does not; nothing was wired into `package.json`. A comment that states an untrue fact about the
    build is exactly the kind of thing that gets believed later.

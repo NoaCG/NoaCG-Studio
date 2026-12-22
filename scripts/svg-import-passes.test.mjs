@@ -523,6 +523,7 @@ if (!LIBRARY) {
   const started = Date.now();
   let naming = null;
   let readings = null;
+  let unmeasurableOutline = null;
   const raws = await recordInPage(corpus, LADDER_VALUES, async (page) => {
     naming = await page.evaluate(NAMING);
     readings = {};
@@ -530,6 +531,35 @@ if (!LIBRARY) {
       readings[r.name] = await page.evaluate(RECORD, { markup: r.markup, origin: ORIGIN, ladder: {} })
         .catch((e) => { throw new Error(`reading ${r.name}: ${e.message}`); });
     }
+    const figma = corpus.find(({ name }) => name === 'figma-outline-text-title-card');
+    unmeasurableOutline = await page.evaluate((markup) => {
+      const source = new DOMParser().parseFromString(markup, 'image/svg+xml');
+      const title = source.querySelector('[id="Show Title"]');
+      const titleData = title.getAttribute('d');
+      const firstContour = titleData.split(/(?=M)/)[0].trim();
+      const getBBox = SVGGraphicsElement.prototype.getBBox;
+      const children = document.body.childElementCount;
+      let failedMeasurement = false;
+      SVGGraphicsElement.prototype.getBBox = function () {
+        if (this.getAttribute('d') === firstContour) {
+          failedMeasurement = true;
+          throw new Error('test: browser cannot measure this contour');
+        }
+        return getBBox.call(this);
+      };
+      try {
+        const svg = window.NOACG_SVG.importSvgMarkup(markup);
+        const read = new DOMParser().parseFromString(svg.markup, 'image/svg+xml');
+        const titleAsArtwork = read.querySelector('[id="Show Title"]');
+        return {
+          failedMeasurement,
+          hasOriginalArtwork: titleAsArtwork?.getAttribute('d') === titleData &&
+            !titleAsArtwork.hasAttribute('data-noacg-candidate'),
+          labels: svg.outlines.map(({ label }) => label),
+          probeRemoved: document.body.childElementCount === children,
+        };
+      } finally { SVGGraphicsElement.prototype.getBBox = getBBox; }
+    }, figma.markup);
   });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
 
@@ -621,6 +651,15 @@ if (!LIBRARY) {
 
   test('the findings against the sidecars are the recorded ones', () => {
     assert.deepEqual(findings, snapshot.findings);
+  });
+
+  test('an unmeasurable compound outline stays artwork without losing other rows', () => {
+    assert.deepEqual(unmeasurableOutline, {
+      failedMeasurement: true,
+      hasOriginalArtwork: true,
+      labels: ['Episode Number'],
+      probeRemoved: true,
+    });
   });
 
   /** Every file whose `pass` record differs from the snapshot, with what moved. */

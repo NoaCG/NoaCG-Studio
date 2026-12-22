@@ -47,7 +47,7 @@ function fakeClient() {
   return { client, reads, handlers, fire: (event, session) => handlers.forEach(h => h(event, session)) };
 }
 
-function loadAuth(getSupabase) {
+function loadAuth(getSupabase, clearAdSession = () => {}) {
   return load(AUTH, {
     './supabase': {
       getSupabase,
@@ -55,6 +55,7 @@ function loadAuth(getSupabase) {
       SESSION_READ_TIMEOUT_MS: 6000,
     },
     './config': { loadBackendConfig: () => ({}) },
+    './adMeasurement': { clearAdSession },
     './accountLibrary': { releaseLibrary: async () => {} },
     './signUpOutcome': { signUpOutcome: () => 'signed-in' },
     '../model/outputSetup': { OUTPUT_DEFAULT_KEY: 'k', readOutputSetup: () => null },
@@ -224,4 +225,11 @@ test('a configured page whose client never loads reports signed in, as before', 
   auth.subscribeAuth(s => seen.push(s.status));
   await flush();
   assert.deepEqual(seen, ['signed-in']);
+});
+
+test('deliberate sign-out clears the consented ad session before signing out', async () => {
+  const calls = [];
+  const auth = loadAuth(async () => ({ auth: { signOut: async () => { calls.push('auth-signout'); } } }), () => calls.push('ad-clear'));
+  await auth.signOut();
+  assert.deepEqual(calls, ['ad-clear', 'auth-signout']);
 });

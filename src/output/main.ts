@@ -96,7 +96,7 @@ import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
 import { publishedOgrafBase } from '../backend/productionOgraf';
 import { isOgrafInstance, ografCheck } from '../control/ografOutcome';
-import { bootGap, heldActions, heldSteps, ografRestore, readPastGate, UNKNOWN_ACTED } from '../control/ografRecovery';
+import { bootGap, heldActions, heldSteps, ografRestore, readPastGate, RESTORE_STEPS_MAX, UNKNOWN_ACTED } from '../control/ografRecovery';
 import { installE2eModules } from '../app/e2eModules';
 
 // Browser specs reach this page's modules through window.__noacgImport (src/app/e2eModules.ts).
@@ -1137,7 +1137,7 @@ async function boot(): Promise<void> {
     }
     // A graphic a command has reached is never warmed (READY above): it holds the operator's values.
     const verb = incoming.t;
-    if (verb === 'update' || verb === 'play' || verb === 'stop' || verb === 'next' || verb === 'event' || verb === 'snap') touched.add(graphic);
+    if (verb === 'update' || verb === 'play' || verb === 'stop' || verb === 'next' || verb === 'step' || verb === 'event' || verb === 'snap') touched.add(graphic);
     const steps = stepsAfter(stepsSince.get(graphic), incoming);
     if (steps === undefined) stepsSince.delete(graphic);
     else stepsSince.set(graphic, steps);
@@ -1251,7 +1251,7 @@ async function boot(): Promise<void> {
    *  position: none of it has run on air until the graphic is back on air (G2 section 4, #2604). */
   const offAirFrom = new Map<string, number>();
   /** The renderer commands (G2 Terms); status rows and pings run nothing. */
-  const isCommand = (t: string) => ['update', 'play', 'stop', 'next', 'event', 'snap'].indexOf(t) >= 0;
+  const isCommand = (t: string) => ['update', 'play', 'stop', 'next', 'step', 'event', 'snap'].indexOf(t) >= 0;
   /** The whole stage is off air for the boot's catch-up. */
   let bootOffAir = false;
   const ranOffAir = (graphic: string, at: number) => {
@@ -1757,7 +1757,7 @@ async function boot(): Promise<void> {
       return;
     }
     const t0 = row.msg.t;
-    const command = t0 === 'update' || t0 === 'play' || t0 === 'stop' || t0 === 'next' || t0 === 'event' || t0 === 'snap';
+    const command = t0 === 'update' || t0 === 'play' || t0 === 'stop' || t0 === 'next' || t0 === 'step' || t0 === 'event' || t0 === 'snap';
     if (following && seqMode && command && holdOrSettle(row, road)) {
       presence.touch();
       return;
@@ -1771,7 +1771,7 @@ async function boot(): Promise<void> {
     // Status rows ('cue'/'staged'/'live') are for the operator pages; the stage ignored them
     // and so does the report path.
     const t = row.msg.t;
-    const forwarded = t === 'update' || t === 'play' || t === 'stop' || t === 'next' || t === 'event' || t === 'snap';
+    const forwarded = t === 'update' || t === 'play' || t === 'stop' || t === 'next' || t === 'step' || t === 'event' || t === 'snap';
     // REPORTED FROM THE DURABLE ROW, even when the broadcast already put the command on screen.
     // A report banks `lastAppliedId` as the baseline a reboot recovers from, so scheduling it off
     // the fast road would record a baseline that does not include the command just applied - and
@@ -1945,7 +1945,7 @@ async function boot(): Promise<void> {
   const animates =
     onWithoutPose.length > 0 ||
     ografPlans.some(({ plan }) => plan.play) ||
-    replayed.some((row) => row.msg.t === 'play' || row.msg.t === 'stop' || row.msg.t === 'next' || row.msg.t === 'event');
+    replayed.some((row) => row.msg.t === 'play' || row.msg.t === 'stop' || row.msg.t === 'next' || row.msg.t === 'step' || row.msg.t === 'event');
   if (animates) {
     stage.setVisible(false);
     dbg('catch-up', `${missed.length} row(s), off air while they settle`);
@@ -2029,7 +2029,9 @@ async function boot(): Promise<void> {
     // A held package is not played again either: its entrance would air the previous cue's values.
     if (!plan.play || typedRefused.has(key)) continue;
     stage.apply(key, { t: 'play' });
-    for (let step = 0; step < plan.steps; step += 1) stage.apply(key, { t: 'next' });
+    // Far along, it goes there in one step: a Go to step can put it past what a walk repeats.
+    if (plan.steps > RESTORE_STEPS_MAX) stage.apply(key, { t: 'step', step: { goto: plan.steps, skipAnimation: true } });
+    else for (let step = 0; step < plan.steps; step += 1) stage.apply(key, { t: 'next' });
     if (stepsSince.has(key)) stepsSince.set(key, plan.steps);
     liveGraphics.add(key);
     commanded.add(key);

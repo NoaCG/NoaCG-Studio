@@ -19,6 +19,7 @@
 //   server files  answering, the rundown's file key (null when it has no server cue)
 //   older clips   answering, the production and the settings rev, once each (`learntFacts`)
 //   server state  readable, has server items, the settings rev
+//   OBS scenes    the Bridge paired, has OBS cues, the settings rev
 //
 // Check again restarts the status, which clears it, so every poll waiting on an answer starts again
 // with the next one: the file check needs no key of its own for it (the page's effect had one, which
@@ -66,12 +67,14 @@ import type { CasparSlot, ItemKind, ListItem, ObsSlot, SlotState, StateReply, Vm
 import type { BridgePart, PlayoutSession } from './playoutSession';
 import type { SlotReading, StatusCheck } from './playoutStatus';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
+import type { ServerOnAir } from './serverPlayout';
 import { folderMode } from '../model/showFolders.ts';
 import { mediaKindOf } from './cuePlayback.ts';
 import { slotHolds } from './prepareLive.ts';
-import { casparOutputTarget, vmixPairing } from './playoutStatus.ts';
+import { casparOutputTarget, vmixPairing, vmixPlayerReadContract } from './playoutStatus.ts';
 import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
+import { applyObsScene, obsScenes, type ObsSceneAnswer } from './obsTally.ts';
 import { casparRouted, isServerCue } from '../model/controlCue.ts';
 
 /** How often the output's slot is read while it may be read. */
@@ -95,12 +98,16 @@ export interface BridgeWatchIo {
   loadSettings: () => PlayoutSettings;
   /** Enough filled in to ask a Bridge at all (control/playoutLink.ts `playoutConfigured`). */
   configured: (settings: PlayoutSettings) => boolean;
+  /** A Bridge is paired with this browser (playoutLink.ts `bridgePaired`): all OBS needs. */
+  bridgePaired: (settings: PlayoutSettings) => boolean;
   /** Whether this Bridge and server can say what is playing (playoutLink.ts `stateReadable`). */
   readable: (status: PlayoutResult | null) => boolean;
   /** The Bridge's word on the server, every few seconds; answers the unsubscribe. */
   subscribeTargetStatus: (settings: PlayoutSettings, onStatus: (result: PlayoutResult) => void, intervalMs?: number, adapter?: 'casparcg' | 'vmix') => () => void;
   readState: (settings: PlayoutSettings, channel: number) => Promise<{ result: PlayoutResult; reply?: StateReply }>;
   readVmixPlayers: (settings: PlayoutSettings, contract: VmixPlayerReadContract) => Promise<{ result: PlayoutResult; reply?: VmixPlayerReading }>;
+  /** One OBS scene for the rundown's OBS cues, or that it is gone (playoutLink.ts `readObsCues`). */
+  readObsCues: (settings: PlayoutSettings, scene: string) => Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }>;
   listLibrary: (settings: PlayoutSettings, kind: ItemKind) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
   listVmixMedia: (settings: PlayoutSettings, path: string) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
   vmixMediaRevision?: () => number;
@@ -388,7 +395,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   let recheck = false;
   /** Bumped by an output action, so a slot read that was out before it is dropped. */
   let slotActions = 0;
-  let wakeState: (() => void) | null = null;
+  /** The state polls running now: the server's, and OBS's beside it. */
+  const wakes = new Set<() => void>();
   /** The production the page names; and the page's own word on the Load while storage cannot hold
    *  it (before the page names a production, or storage refused the write), as before #2245. */
   let showId: string | null = null;
@@ -535,6 +543,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const slot = keyed();
   const files = keyed();
   const state = keyed();
+  const obs = keyed();
 
   // THE SERVER'S STATUS, re-asked every few seconds while a Bridge is set up and CasparCG is on:
   // what the header shows, and what every other poll here waits on. Cleared at each restart.
@@ -925,14 +934,37 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     }));
   };
 
+  /** THE RUNDOWN'S OBS CUES (issue #3194), read back whichever server the production uses. */
+  const startObs = () => followState(pollServerState<string, { answer: ObsSceneAnswer; asked: ServerOnAir }>({
+    channels: () => {
+      const { cues, playoutItems } = adapters.rundown();
+      return obsScenes(cues, playoutItems, adapters.serverPlayout.ownership.get());
+    },
+    busy: () => Object.values(adapters.serverPlayout.ownership.get().onAir).some((live) => live.slot.adapter === 'obs'),
+    read: async (scene) => {
+      const asked = adapters.serverPlayout.ownership.get().onAir;
+      const { result, reply } = await io.readObsCues(io.loadSettings(), scene);
+      return { result, ...(reply ? { reply: { answer: reply, asked } } : {}) };
+    },
+    onReading: (_, { answer, asked }, now) => {
+      const { cues, playoutItems: items } = adapters.rundown();
+      adapters.serverPlayout.apply((parts) => applyObsScene(parts, answer, { cues, items, now, asked }));
+    },
+  }));
+
   const followState = (poll: ReturnType<typeof pollServerState>) => {
-    wakeState = poll.wake;
+    wakes.add(poll.wake);
     const stopVisible = io.onVisible(poll.wake);
     return () => {
       poll.stop();
-      wakeState = null;
+      wakes.delete(poll.wake);
       stopVisible();
     };
+  };
+
+  const followObs = (i: BridgeInputs) => {
+    const reads = i.playoutItems.some((item) => item.adapter === 'obs') && io.bridgePaired(io.loadSettings());
+    obs.run(JSON.stringify([reads, i.settingsRev]), () => (reads ? startObs() : undefined));
   };
 
   /** Every poll that waits on the status, in the page's old order, with the status as it is now. */
@@ -955,7 +987,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     if (filesAvailable) learnFacts(i);
     if (i.vmixOn && i.vmixPairing && i.showId && answers && now?.features?.includes('vmix-media')) {
       const production = i.showId;
-      const contract = now.features.includes('vmix-player-transport-guard') ? 'current' : 'staged';
+      const contract = vmixPlayerReadContract(now.features);
       state.run(JSON.stringify(['vmix', production, i.vmixPairing, i.mediaRev, contract]), () => startVmixState(i, production, contract));
     } else {
       const reads = readable && i.playoutItems.some(casparRouted);
@@ -1003,6 +1035,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         }
       }
       follow();
+      followObs(next);
     },
     slotActed: () => {
       slotActions += 1;
@@ -1017,7 +1050,9 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         followLead(target);
       }
     },
-    wake: () => wakeState?.(),
+    wake: () => {
+      for (const wake of wakes) wake();
+    },
     recheckFiles: () => {
       if (!alive) return;
       recheck = true;
@@ -1034,7 +1069,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       else held?.release();
       stopHidden();
       stopPairing?.();
-      for (const poll of [status, slot, files, pending, state]) poll.end();
+      for (const poll of [status, slot, files, pending, state, obs]) poll.end();
     },
   };
 }

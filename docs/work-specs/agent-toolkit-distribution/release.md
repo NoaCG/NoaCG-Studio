@@ -23,9 +23,10 @@ record the Node/zlib versions; use that toolchain for byte-identical compressed 
 The source remains `cli/skill/noacg-graphic`, the plugin metadata/READMEs/command and launcher.
 `cli/scripts/build-skill.mjs` keeps the skill copies, CLI pins, manifests and licences current.
 `npm run check:toolkit` checks distribution shape and independent host metadata without writing
-output. The build also runs its rejection/ZIP/launcher tests. On pull requests that touch
-these sources, `.github/workflows/toolkit-distribution.yml` generates the distribution, measures
-the branch archive and runs a pinned `claude plugin validate --strict` on every Claude folder.
+output. The build also runs its rejection/ZIP/launcher tests. For pull requests and merge groups
+that touch the distribution, CI requires the toolkit job to generate it, measure the branch archive
+and run pinned `claude plugin validate --strict` checks on the marketplace and every Claude plugin
+folder. `.github/workflows/toolkit-distribution.yml` also supports manual dispatch.
 
 ## Release path
 

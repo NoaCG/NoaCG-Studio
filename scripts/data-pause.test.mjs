@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0100_data_api_pause.sql, supabase/migrations/0152_paused_list_writes.sql, supabase/migrations/0154_paused_list_presses.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
+// guards: supabase/migrations/0100_data_api_pause.sql, supabase/migrations/0152_paused_list_writes.sql, supabase/migrations/0154_paused_list_presses.sql, supabase/migrations/0163_paused_repeated_leaf.sql, supabase/migrations/0164_paused_feed_deletion_markers.sql, supabase/migrations/0165_paused_feed_branch_deletion.sql, scripts/data-pause-conformance.mjs, api/data/[...path].ts, api/_lib/dataIngest.ts, src/control/anotherSystem.ts, scripts/data-sample-sender.mjs
 //
 // ANOTHER SYSTEM AND ITS PAUSE (docs/work-specs/data-sources/spec.md, phase C5; AC-3, AC-7, AC-8).
 //
@@ -34,7 +34,7 @@ const FIXTURES = 'scripts/fixtures/data-sample';
 
 // ── The conformance table and the migration ──────────────────────────────────────────────────
 
-test("0100's and 0152's self-checks run the table's first cases, and 0154's the whole table, case for case", () => {
+test("Earlier Pause self-checks still run their cases, and 0165's the whole table, case for case", () => {
   const embedded = (file) => {
     const block = /\$pause\$([\s\S]*?)\$pause\$/.exec(readFileSync(file, 'utf8'));
     assert.ok(block, `${file} must carry its cases in a $pause$ dollar-quoted literal`);
@@ -44,11 +44,26 @@ test("0100's and 0152's self-checks run the table's first cases, and 0154's the 
   assert.deepEqual(first, PAUSE_CONFORMANCE.slice(0, first.length), "0100's cases are the table's first cases");
   const lists = embedded('supabase/migrations/0152_paused_list_writes.sql');
   assert.deepEqual(lists, PAUSE_CONFORMANCE.slice(0, lists.length), "0152's cases are the table's first cases");
+  const presses = embedded('supabase/migrations/0154_paused_list_presses.sql');
+  assert.deepEqual(presses, PAUSE_CONFORMANCE.slice(0, presses.length), "0154's cases are the table's first cases");
+  const repeatedLeaves = embedded('supabase/migrations/0163_paused_repeated_leaf.sql');
+  assert.deepEqual(repeatedLeaves, PAUSE_CONFORMANCE.slice(0, repeatedLeaves.length), "0163's cases are the table's first cases");
   assert.deepEqual(
-    embedded('supabase/migrations/0154_paused_list_presses.sql'),
+    embedded('supabase/migrations/0165_paused_feed_branch_deletion.sql'),
     PAUSE_CONFORMANCE,
     'the plpgsql Pause no longer answers the table - answer an added case in a new migration that runs the whole table on the bodies',
   );
+});
+
+test('the deletion table locks the live show table in its own small file, never in the one with the self-check', () => {
+  const read = (file) => readFileSync(`supabase/migrations/${file}`, 'utf8').replace(/\r\n/g, '\n').trimEnd();
+  const markers = read('0164_paused_feed_deletion_markers.sql');
+  assert.match(markers,
+    /set lock_timeout = '40ms';\s*set statement_timeout = '55ms';\s*revoke all on table public\.control_data_paused_deletions from public, anon, authenticated, service_role;\s*alter table [\s\S]+references public\.control_shows\(id\) on delete cascade not valid;/i);
+  assert.match(markers, /set statement_timeout = '30ms';$/i);
+  assert.doesNotMatch(markers, /\bdo \$\$|create (?:or replace )?function/i);
+  const functions = read('0165_paused_feed_branch_deletion.sql');
+  assert.doesNotMatch(functions, /references\s+public\.control_shows|^(?:alter|create) table/im);
 });
 
 test('the table covers the C5 matrix: push, Pause, a push with a null, /update while paused, a press while paused, Resume once', () => {
@@ -67,6 +82,8 @@ test('the table covers the C5 matrix: push, Pause, a push with a null, /update w
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'update')), 'an /update while paused');
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'press')), 'an operator press while paused');
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'list')), 'a list add or remove press while paused');
+  assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'leaf')), 'an addressed hosted leaf press while paused');
+  assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'owner-leaf')), 'an addressed owner leaf write while paused');
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'sheet')), 'the server tick while paused');
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'owner')), "the owner's Data view while paused");
   assert.ok(PAUSE_CONFORMANCE.some((c) => between(c, 'data')), 'what operators read while paused');

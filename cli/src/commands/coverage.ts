@@ -16,7 +16,7 @@ import { coveragePlan, frameFile, LATER_MS, SETTLED_MS, settlesOwnState, STRIP_M
 import { sourceDigest } from '../digest.js';
 import { earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, type FrameOp, type SequenceShot } from '../screenshot.js';
+import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceShot } from '../screenshot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
 const PLATES: Record<Ground, string> = GROUND_PLATES;
@@ -73,6 +73,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const inspection = await bridge.inspect({ template });
     const plan = coveragePlan({
       type: template.type,
+      html: template.html,
       fields: template.fields,
       defaults: await bridge.stateData(template, 'onair'),
       buttons: inspection.buttons,
@@ -86,6 +87,8 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const crops: Array<{ file: string; key: string; values: string; ground: Ground }> = [];
     const findings: string[] = [];
     const tickerLabelProblems: string[] = [];
+    const sponsorStripProblems: string[] = [];
+    const standingsProblems: string[] = plan.headingProblem ? [plan.headingProblem] : [];
     const failures: string[] = [];
     const results = new Map<string, SequenceShot>();
 
@@ -95,6 +98,8 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     frames.push({ file: offFile, render: 'off', values: 'none', ground: 'video', state: 'off, before the Take', atMs: 0, ops: [], machine: null });
 
     const keep = async (r: CoverageRender, shot: SequenceShot) => {
+      if (shot.sponsorStripProblem) sponsorStripProblems.push(`${r.name}: ${shot.sponsorStripProblem}`);
+      if (shot.standingsProblem) standingsProblems.push(`${r.name}: ${shot.standingsProblem}`);
       if (r.tickerLabel !== undefined) {
         const problem = tickerLabelProblem(r.tickerLabel, shot.tickerLabels ?? []);
         if (problem) tickerLabelProblems.push(`${r.name}: ${problem}`);
@@ -112,7 +117,13 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       for (const f of asStrip ? (settlesOwnState(r) ? shot.strip.slice(-1) : []) : shot.strip) {
         const file = frameFile(r, f.atMs, extOf(f.image));
         await fs.writeFile(path.join(dir, file), f.image);
-        frames.push({ file, render: r.name, values: r.values, ground: r.ground, state: r.state, atMs: f.atMs, ops: shot.ran, machine: shot.machine });
+        const frame = { file, render: r.name, values: r.values, ground: r.ground, state: r.state, atMs: f.atMs, ops: shot.ran, machine: shot.machine };
+        frames.push(frame);
+        if (plan.valueSets.editorial && (r.name === `sample-${r.ground}` || r.name === `editorial-${r.ground}`)) {
+          const small = `view-${r.name}.jpg`;
+          await fs.writeFile(path.join(dir, small), await viewingFrame(f.image));
+          frames.unshift({ ...frame, file: small, state: '640 × 360, first look' });
+        }
       }
       for (const c of shot.crops) {
         const file = `crop-${r.name}-${c.key}.png`;
@@ -135,6 +146,8 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
         offsets: r.offsets,
         crops: r.crops,
         readTickerLabel: r.tickerLabel !== undefined,
+        sponsorStrip: r.sponsorStrip,
+        standings: r.standings,
         buttons: inspection.buttons,
       });
     for (let i = 0; i < plan.renders.length; i += PARALLEL) {
@@ -231,7 +244,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. It moves the machine, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
-    findings.push(...tickerLabelProblems);
+    findings.push(...tickerLabelProblems, ...sponsorStripProblems, ...standingsProblems);
     const manifest = {
       format: 'noacg-coverage-v1',
       cli: cliVersion(),
@@ -243,6 +256,8 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       crops,
       findings,
       ...(tickerLabelProblems.length ? { tickerLabelProblems } : {}),
+      ...(sponsorStripProblems.length ? { sponsorStripProblems } : {}),
+      ...(standingsProblems.length ? { standingsProblems } : {}),
       failures,
       notes: plan.notes,
       placement: plan.placement,

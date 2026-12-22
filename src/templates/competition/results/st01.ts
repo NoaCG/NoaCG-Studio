@@ -10,7 +10,7 @@ import {
   STANDINGS_FIELDS,
   STANDINGS_RUNTIME_JS,
   STANDINGS_STEPS,
-  boardStructureCss,
+  standingsStructureCss,
   defineResultsVariant,
   standingsMarkup,
 } from './shared';
@@ -50,7 +50,7 @@ export const st01: TemplateVariant = defineResultsVariant(
     stageWidth: 1000,
     runtimeExtraJs: STANDINGS_RUNTIME_JS,
     revealSteps: STANDINGS_STEPS,
-    css: `${boardStructureCss()}
+    css: `${standingsStructureCss()}
 
 /* The board — a square-cut sport panel. */
 .${P}-box {
@@ -159,12 +159,12 @@ export const st01: TemplateVariant = defineResultsVariant(
 
 /* FINAL — the table stops being provisional: the leader's row takes the accent outright and
    the heading says so. */
-.${P}-final .${P}-row:first-child {
+.${P}-final .${P}-row[data-row="1"] {
   background: var(--accent);
 }
-.${P}-final .${P}-row:first-child .${P}-row-name,
-.${P}-final .${P}-row:first-child .${P}-cell,
-.${P}-final .${P}-row:first-child .${P}-row-index {
+.${P}-final .${P}-row[data-row="1"] .${P}-row-name,
+.${P}-final .${P}-row[data-row="1"] .${P}-cell,
+.${P}-final .${P}-row[data-row="1"] .${P}-row-index {
   color: var(--accent-ink);
 }
 .${P}-final .${P}-kicker::after {

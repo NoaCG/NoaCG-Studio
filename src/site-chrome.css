@@ -16,6 +16,7 @@
 @import "./brandCore.css";
 
 :root {
+  --z-notice: 80; /* Optional site notices, also the studio's notice layer. */
   --dim: #b7bcc4;
   --faint: #7c8798;
   --line: color-mix(in srgb, var(--paper) 9%, transparent);

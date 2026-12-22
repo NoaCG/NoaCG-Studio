@@ -60,6 +60,22 @@ export interface ServerOwnership {
    *  address. From the Take, then from each reading. It changes only on a switch, so it is
    *  ownership, not timing. */
   sequences: Readonly<Record<string, SequenceAhead>>;
+  /** Cues OBS stopped showing, by slot address: the page behind the source still holds the graphic, so
+   *  showing it again puts it back (./obsTally.ts). Absent when there are none. */
+  obsHidden?: Readonly<Record<string, ObsHidden>>;
+}
+
+/** A cue as it was up when OBS stopped showing its source. */
+export interface ObsHidden {
+  itemId: string;
+  live: ServerLive;
+  /** Its whole scene is gone, or OBS is closed: nothing can be sent to it. */
+  gone?: true;
+}
+
+function withoutHidden(own: ServerOwnership, address: string): ServerOwnership['obsHidden'] {
+  const { [address]: _gone, ...rest } = own.obsHidden ?? {};
+  return rest;
 }
 
 /** What a sequence still has to play after the entry on air, and whether it starts over after its
@@ -114,7 +130,7 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /** The ownership part, re-using every piece that did not change, and the whole object when none did. */
-function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwnership {
+export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwnership {
   const merged: ServerOwnership = {
     onAir: same(prev.onAir, next.onAir) ? prev.onAir : next.onAir,
     generations: same(prev.generations, next.generations) ? prev.generations : next.generations,
@@ -123,7 +139,9 @@ function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwnership {
     queued: same(prev.queued, next.queued) ? prev.queued : next.queued,
     sequences: same(prev.sequences, next.sequences) ? prev.sequences : next.sequences,
   };
-  return (Object.keys(merged) as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+  const hidden = next.obsHidden && Object.keys(next.obsHidden).length ? next.obsHidden : undefined;
+  if (hidden) merged.obsHidden = same(prev.obsHidden, hidden) ? prev.obsHidden : hidden;
+  return ([...Object.keys(merged), 'obsHidden'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
 }
 
 /**
@@ -331,7 +349,7 @@ export function applyReading(parts: ServerParts, reply: StateReply, ctx: Reading
 
   unidentified.sort((x, y) => x.slot.channel - y.slot.channel || x.slot.layer - y.slot.layer);
   return {
-    ownership: settle(ownership, { onAir, generations: ownership.generations, replaced, unidentified, queued, sequences }),
+    ownership: settle(ownership, { ...ownership, onAir, replaced, unidentified, queued, sequences }),
     timing: nextTiming,
   };
 }
@@ -357,7 +375,8 @@ export function applyVmixReading(
   const address = slotAddress(slot);
   const { ownership, timing } = parts;
   const mine = Object.entries(ownership.onAir).find(([, live]) => slotAddress(live.slot) === address);
-  if (!holdsSomething(reading)) return applyClearedSlot(parts, { slot });
+  // An Out's fade is off air here as on CasparCG. Given up, the next reading shows the cue again.
+  if (!holdsSomething(reading) || reading.playerLeaving) return applyClearedSlot(parts, { slot });
 
   const cue = reading.instance && reading.cueId
     ? ctx.cues.find(c => vmixCueIdentity(ctx.showId, c.id, c.sourceId) === reading.cueId)
@@ -477,7 +496,10 @@ export function applyAccepted(
     }
   }
   return {
-    ownership: settle(ownership, { onAir, generations, replaced, unidentified, queued: ownership.queued, sequences }),
+    ownership: settle(ownership, {
+      ...ownership, onAir, generations, replaced, unidentified, sequences,
+      ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at) } : {}),
+    }),
     timing: nextTiming,
   };
 }
@@ -530,6 +552,7 @@ export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; gener
       onAir: Object.fromEntries(Object.entries(ownership.onAir).filter(([, live]) => slotAddress(live.slot) !== at)),
       replaced: Object.fromEntries(Object.entries(ownership.replaced).filter(([, live]) => slotAddress(live.slot) !== at)),
       unidentified: ownership.unidentified.filter(u => slotAddress(u.slot) !== at),
+      obsHidden: withoutHidden(ownership, at),
       queued: exceptSlot(ownership.queued), sequences: exceptSlot(ownership.sequences),
       generations: action.generation === undefined ? ownership.generations : { ...ownership.generations, [at]: { generation: action.generation, ...(action.session ? { session: action.session } : {}) } },
     }),

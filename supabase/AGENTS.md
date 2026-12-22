@@ -195,6 +195,22 @@ applied, the files before it did (each with its ledger row), and the next landin
 the post-land job, pushes it again. Post-land still goes red, because the app that landed may need
 the migration.
 
+## A large file leaves the ledger insert room
+
+The CLI's ledger insert carries the whole file's text over the network and runs under the file's
+last `statement_timeout`, whose clock runs while the bytes arrive. A small insert arrives in one
+send; a larger one waits for at least one network round trip. So a file above
+`LEDGER_SHORT_MAX_BYTES` ends at `LEDGER_ROOM_MS` or longer (both in `scripts/db-push.mjs`; the
+build and `db:push` refuse it otherwise). A file that locks a live-path table must end short, so
+keep it small: put the lock in its own file and the function bodies and self-checks in the next
+one, as `0164` and `0165` do. A retry does not help: it meets the same round trip.
+
+**Start a local stack with `npm run db:start`, not `supabase start`.** Five older files are too large
+for their short ending, and applied files are never edited, so on Docker Desktop for Windows a plain
+start stops at `0139` with SQLSTATE `57014`. `scripts/local-stack.mjs` starts from a copy of this
+folder that adds the room; CI's stacks use the same copy, and so does the first push to a brand new
+hosted project (`npm run db:new`). A project in use and `db:push` never see it.
+
 ## A live-path file holds a Take for a fifth of a second at most
 
 From `FIRST_LIVE_SAFE_MIGRATION` on, a live-path file is held to L3 of
@@ -362,6 +378,22 @@ HOLDS that file, prints the live production ids and the command to apply it, and
 warning: the landed app must work without it. The next landing retries, and so does
 `.github/workflows/held-retry.yml` on a schedule while anything is held (L7), so a hold whose
 show has ended applies soon after with nobody landing.
+
+**The daily update window** (`updateWindow` and `WINDOW_QUIET_SQL` in `scripts/db-push.mjs`; the
+why and the history are in `docs/work-specs/live-safe-migrations/spec.md`). Productions are live
+almost all the time, and an output left open with a graphic on counts as on air, so live-path files
+could wait days for a quiet moment. Every day from 04:45
+to 04:50 Europe/Helsinki (it follows the time zone), quiet means something narrower: a production
+holds live-path files only if an operator sent it a command within `WINDOW_COMMAND_MINUTES`, any
+`control_events` row except a renderer's report (`t = 'live'`) and a data feed's rows (`src`).
+Its open output, a graphic on, a live cue or a missing head do not hold there. One production with
+a recent command holds the files for the whole database, and the next window retries. The window
+counts when `db:push` reads it, whatever started the run; Vercel's cron starts `held-retry.yml`
+at that minute (`/api/data/update-window`). The owner's Live dashboard can skip a day: a
+`system_settings` row `update_window_skip` holding that window's Helsinki date, set or unreadable,
+gives the usual rule. Each read of the window leaves the held versions in the row
+`held_migrations` for the dashboard. Nothing else about the class changes: additive only, the
+timeouts, the retries, the self-checks and the alarms all stay.
 It exits 1, so post-land goes red and reaches a person the way a refusal does, when the hold is
 older than a day or when an ordinary migration now waits with it (that one's app may need it).
 
@@ -379,7 +411,8 @@ The report, `--dry-run` included, lists each file held and why, and the files ap
 Both alarms fire on the first landing or scheduled retry that finds them. A retry reports an
 alarm an earlier run already raised as a warning instead of failing on every tick; a new or
 changed alarm fails at once (until L8 retires the red alarm). The quiet window cannot see an
-operator page that is open but idle, which is why the change must stay backwards compatible anyway.
+operator page that is open but idle, and inside the update window it does not look for open
+outputs at all, which is why the change must stay backwards compatible anyway.
 
 **Applying it now**: `npm run db:push -- --live 0068`, at a moment you judge safe. It prints who is
 live and applies anyway. A destructive statement in it still needs `--allow 0068` as well. A hand

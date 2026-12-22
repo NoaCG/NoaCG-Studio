@@ -107,21 +107,43 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the merge-group run's Build on this commit, below
     steps:
       - uses: actions/checkout@v5
         with:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
 
+      # BUILD REUSE ON MAIN, an A/B experiment (scripts/ci-build-reuse.mjs; the Rules are in
+      # docs/work-specs/cicd-followup/evidence/build-reuse-experiment.md). For an even SHA on a push
+      # to main, a passed Build in the merge-group run on that exact SHA stands in for this one. The
+      # step cannot fail the job, and each later step's condition names the main push itself, so no
+      # output can skip a pull request, merge group or dispatch Build.
+      - name: Reuse the merge group's Build on this commit
+        id: reuse
+        continue-on-error: true
+        # Each API call (the runs query, then the jobs of each candidate run) stops after 30 s, and a
+        # step that still hangs is stopped here; either way the job builds.
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REUSE_SWITCH: ${{ vars.CI_REUSE_MAIN_BUILD }}
+        run: node scripts/ci-build-reuse.mjs
+
       # Node 24 (LTS) is the version the project is developed on, so npm validates the
       # lockfile exactly the way the machine that wrote it does.
       - uses: actions/setup-node@v5
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         with:
           node-version: 24
           cache: npm
 
       # node_modules from cache, or `npm ci` on a miss - the action carries the measurement.
       - uses: ./.github/actions/node-modules
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
 
       # PROTECTION LEAVES THE GATE ON PURPOSE OR NOT AT ALL. A pull request or merge group that
       # deletes a spec, removes tests, adds an unconditional skip or raises a per-test timeout past
@@ -134,29 +156,14 @@ jobs:
       # HEAD^1, the main this run's merge ref was built on: the event's recorded base sha can be
       # older, and a diff from it would charge main's own later removals to the pull request.
       - name: E2E protection check
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         env:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/check-e2e-protection.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}"
 
       - name: Build (typecheck + lint + bundle)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         run: npm run build
-
-      # The NoaCG CLI is its own package (cli/, docs/AGENT_CLI.md): own lockfile, own typecheck,
-      # own build. Its offline tests run here - the flag grammar, the workspace <-> zip boundary,
-      # the credential store, the AMCP reader, the exit-code contract, and the MCP server's tool
-      # surface (which tools exist, their arguments, and that `caspar` is not among them) - while
-      # the bridge-driving smoke needs a dev server and a browser and is `npm run bench:cli` on a
-      # developer machine, skipping itself with a message when no bridge answers.
-      #
-      # Releasing the package is NOT this workflow's job: .github/workflows/release-cli.yml
-      # publishes it from a `cli-vX.Y.Z` tag on main, with npm trusted publishing (no token).
-      # The Bridge's sound reading is tested against the audio-only ffmpeg its exe ships, built
-      # for Linux from the same recipe (cli/ffmpeg/build.sh); cached on the recipe's hash.
-      - uses: ./.github/actions/audio-ffmpeg
-
-      - name: CLI package (typecheck + build + offline tests)
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
 
   # Did Vercel even accept this commit? On main only, and deliberately outside the gate below.
   #
@@ -260,8 +267,8 @@ jobs:
     timeout-minutes: 5
     # `actions: write` is for one thing: a main run that finds main already past its own commit
     # cancels itself (the "superseded" exit below). Cancelling rather than passing is what keeps it
-    # out of every verdict about main - a cancelled run is not one (docs/VERIFICATION.md), and
-    # `scripts/red-main-issue.mjs` skips it by design.
+    # out of every verdict about main - a cancelled run is not one (docs/VERIFICATION.md), and the
+    # red-main and production alarms skip it (`isSuperseded` in scripts/ci-failure-set.mjs).
     permissions:
       contents: read
       actions: write
@@ -279,6 +286,7 @@ jobs:
       quarantined: ${{ steps.plan.outputs.quarantined }}
       # Whether the `guided-mod` job below runs: 'true' or 'false'.
       guidedMod: ${{ steps.guided.outputs.run }}
+      toolkit: ${{ steps.toolkit.outputs.run }}
       # The capacity line's verdict on this change, estimated before the shards run: 'ok', 'warn'
       # or 'refuse' (scripts/e2e-capacity.mjs; docs/work-specs/e2e-suite-budget/spec.md).
       capacity: ${{ steps.capacity.outputs.capacity }}
@@ -338,6 +346,36 @@ jobs:
           echo "Guided mod checks: $RUN (base '${BASE}')"
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
 
+      - name: Does this change touch the toolkit distribution?
+        id: toolkit
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          DISPATCH_BASE: ${{ inputs.diff_base }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            # The PR checkout is a test merge. Its first parent is the base actually tested.
+            pull_request) BASE=HEAD^1 ;;
+            merge_group) BASE="$MERGE_GROUP_BASE" ;;
+            workflow_dispatch) BASE="${DISPATCH_BASE:-}" ;;
+            # The PR and merge group already verified the distribution before it landed.
+            push) echo 'run=false' >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) BASE="" ;;
+          esac
+          RUN=true
+          if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null \
+            && git diff --quiet "$BASE" HEAD -- cli/skill cli/plugin cli/plugin-mcp \
+              cli/scripts/build-skill.mjs cli/scripts/toolkit-distribution.mjs \
+              cli/scripts/plugin-skill.mjs cli/scripts/publish-toolkit-distribution.mjs \
+              cli/package.json cli/package-lock.json cli/LICENSE cli/NOTICE package.json \
+              .claude-plugin/marketplace.json .github/workflows/toolkit-distribution.yml \
+              .github/workflows/ci.yml; then
+            RUN=false
+          fi
+          echo "Toolkit distribution checks: $RUN (base '${BASE}')"
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -392,9 +430,11 @@ jobs:
           if [ "$REF" = "refs/heads/main" ] && { [ "$EVENT" = "push" ] || [ "$EVENT" = "workflow_dispatch" ]; }; then
             LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha 2>/dev/null || true)"
             if [ -n "$LATEST" ] && [ "$LATEST" != "$GITHUB_SHA" ]; then
+              # `isSuperseded` reads this notice off the cancelled job: keep its wording in step.
               echo "::notice title=E2E plan::main is already at ${LATEST} - this run for ${GITHUB_SHA} is superseded and cancels itself."
               if gh run cancel "$GITHUB_RUN_ID"; then
-                sleep 30
+                # Long enough for the cancel to arrive, so this job ends `cancelled` and not failed.
+                sleep 120
                 exit 1
               fi
             fi
@@ -1076,6 +1116,11 @@ jobs:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-profile
         run: claude plugin test cli/plugin-guide
 
+  toolkit-distribution:
+    needs: plan
+    if: ${{ needs.plan.outputs.toolkit == 'true' }}
+    uses: ./.github/workflows/toolkit-distribution.yml
+
   factory:
     name: Factory gates
     runs-on: ubuntu-latest
@@ -1134,6 +1179,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # THE CLI PACKAGE RUNS IN THIS JOB, NOT IN BUILD, because the landing waits for the longest
+      # job. Over 40 merge groups (2026-12-19 to 2026-12-22) Build took a median of 11.4 minutes,
+      # 3.6 of them the CLI steps, and this job 2.6. Nothing below reads what `npm run build`
+      # writes, and it needs no history. It comes last, so NOACG_FFMPEG_DIR reaches no factory gate.
+      #
+      # The NoaCG CLI is its own package (cli/, docs/AGENT_CLI.md): own lockfile, own typecheck,
+      # own build. Its offline tests run here - the flag grammar, the workspace <-> zip boundary,
+      # the credential store, the AMCP reader, the exit-code contract, and the MCP server's tool
+      # surface (which tools exist, their arguments, and that `caspar` is not among them) - while
+      # the bridge-driving smoke needs a dev server and a browser and is `npm run bench:cli` on a
+      # developer machine, skipping itself with a message when no bridge answers.
+      #
+      # Releasing the package is NOT this workflow's job: .github/workflows/release-cli.yml
+      # publishes it from a `cli-vX.Y.Z` tag on main, with npm trusted publishing (no token).
+      # The Bridge's sound reading is tested against the audio-only ffmpeg its exe ships, built
+      # for Linux from the same recipe (cli/ffmpeg/build.sh); cached on the recipe's hash.
+      - uses: ./.github/actions/audio-ffmpeg
+
+      - name: CLI package (typecheck + build + offline tests)
+        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
+
   # ONE SECOND RUN FOR A FAILED BUILD OR FACTORY JOB, on a push to main. A failed spec has had one
   # since phase 1c (`e2e-retry`); a failed Build was treated as deterministic and reverted on a
   # single run, until run 34537651787 on e06cd2d4 (2026-09-10) failed one unit test out of 1592 and
@@ -1170,13 +1236,6 @@ jobs:
         if: ${{ needs.build.result == 'failure' }}
         run: npm run build
 
-      - uses: ./.github/actions/audio-ffmpeg
-        if: ${{ needs.build.result == 'failure' }}
-
-      - name: CLI package (typecheck + build + offline tests), again
-        if: ${{ needs.build.result == 'failure' }}
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
-
       - uses: ./.github/actions/playwright-chromium
         if: ${{ needs.factory.result == 'failure' }}
 
@@ -1204,6 +1263,13 @@ jobs:
             exit 1
           fi
           node scripts/factory.mjs --json factory-report.json
+
+      - uses: ./.github/actions/audio-ffmpeg
+        if: ${{ needs.factory.result == 'failure' }}
+
+      - name: CLI package (typecheck + build + offline tests), again
+        if: ${{ needs.factory.result == 'failure' }}
+        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
 
   # CONVENIENCE, NOT A GATE. This job runs no test and asserts nothing about the code: it
   # stitches the shards' blob reports into one browsable HTML report. It is deliberately absent
@@ -1333,39 +1399,33 @@ jobs:
           cache: npm
       - uses: ./.github/actions/node-modules
       - uses: ./.github/actions/playwright-chromium
+      # As configured-suite.yml: two stacks when the plan gave this runner two bins of files.
+      - name: How many stacks this runner needs
+        id: lanes
+        env:
+          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: node scripts/configured-lanes.mjs count
       - uses: ./.github/actions/configured-stack
-      # This shard's files, as anchored filters; an empty list is refused (no filter is EVERY test).
-      # NOACG_E2E_EXPECTED_SPECS makes the run-integrity reporter fail a listed file that planned no
-      # test (ci05). The outcome is read from the merged report in `configured-verdict`.
+        with:
+          lane: '1'
+      - uses: ./.github/actions/configured-stack
+        if: ${{ steps.lanes.outputs.lanes == '2' }}
+        with:
+          lane: '2'
+      # This shard's files, one Playwright run per stack (scripts/configured-lanes.mjs); an empty list is
+      # refused (no filter is EVERY test). Each run's NOACG_E2E_EXPECTED_SPECS makes the run-integrity
+      # reporter fail a listed file that planned no test (ci05). The outcome is read from the merged report in `configured-verdict`.
       - name: Configured E2E (selected)
         id: suite
         env:
           SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
           TMPDIR: ${{ runner.temp }}
-        run: |
-          # Line 1: this shard's file names; line 2: their anchored filters.
-          OUT="$(node --input-type=module -e '
-            import { specFilterArg } from "./scripts/e2e-affected.mjs";
-            const mine = JSON.parse(process.env.SHARD_SPECS ?? "[]")[Number(process.env.SHARD_INDEX) - 1];
-            if (!Array.isArray(mine) || mine.length === 0) {
-              console.error(`shard ${process.env.SHARD_INDEX} has no spec files in the plan`);
-              process.exit(1);
-            }
-            console.log(`${mine.join(" ")}\n${mine.map(specFilterArg).join(" ")}`);
-          ')" || exit 1
-          MINE="$(sed -n 1p <<<"$OUT")"
-          SPECS="$(sed -n 2p <<<"$OUT")"
-          export NOACG_E2E_EXPECTED_SPECS="$(printf 'e2e/configured/%s ' $MINE)"
-          echo "::notice title=Configured E2E ${SHARD_INDEX}::$(echo "$MINE" | wc -w) spec file(s): ${MINE}"
-          code=0
-          # The config's run-integrity reporter is named again: a CLI --reporter replaces the config's list.
-          npm run test:e2e:live -- --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs $SPECS || code=$?
-          echo "exit=${code}" >> "$GITHUB_OUTPUT"
-          for blob in blob-report/*.zip; do
-            [ -f "$blob" ] && mv "$blob" "blob-report/report-${SHARD_INDEX}.zip"
-          done
-          true
+        # The config's run-integrity reporter is named again: a CLI --reporter replaces the config's list.
+        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs
       - name: Supabase container logs (on failure)
         if: ${{ failure() || steps.suite.outputs.exit != '0' }}
         run: |
@@ -1433,15 +1493,15 @@ jobs:
         id: merge
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          MATRIX: ${{ needs.plan.outputs.configuredMatrix }}
+          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
           SELECTED: ${{ needs.plan.outputs.configuredSpecs }}
         run: |
           missing="$(node --input-type=module -e '
             import { existsSync, readdirSync } from "node:fs";
             import { missingShards } from "./scripts/nightly-triage.mjs";
             const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            const shards = JSON.parse(process.env.MATRIX || "{}").shardTotal?.[0] ?? 0;
-            console.log(missingShards(names, shards).join(" "));
+            // One report per bin of files, so per stack rather than per runner.
+            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
           ')"
           if [ -n "$missing" ]; then
             echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."
@@ -1569,7 +1629,7 @@ jobs:
     # every code-testing job passed, and both times the gate went red and filed the rolling
     # red-main issue against a commit nothing was wrong with. A gate whose verdict can be
     # flipped by a job with no opinion about the code is reporting on the wrong thing.
-    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, surface-legs, configured, configured-verdict]
+    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, toolkit-distribution, surface-legs, configured, configured-verdict]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1596,6 +1656,8 @@ jobs:
           CATALOG_RESULT: ${{ needs.e2e-catalog.result }}
           FACTORY_RESULT: ${{ needs.factory.result }}
           GUIDED_MOD_RESULT: ${{ needs.guided-mod.result }}
+          TOOLKIT_FLAG: ${{ needs.plan.outputs.toolkit }}
+          TOOLKIT_RESULT: ${{ needs.toolkit-distribution.result }}
           CAPACITY_RESULT: ${{ needs.plan.outputs.capacity }}
           EVENT: ${{ github.event_name }}
           CONFIGURED_FLAG: ${{ needs.plan.outputs.configured }}
@@ -1690,10 +1752,15 @@ jobs:
           }
           require "Build (typecheck + lint + bundle)" "$BUILD_RESULT"
           require "E2E plan" "$PLAN_RESULT"
-          require "Factory gates" "$FACTORY_RESULT"
+          require "Factory gates and CLI package" "$FACTORY_RESULT"
           optional "E2E shards" "$E2E_RESULT"
           optional "Catalog calibration gate" "$CATALOG_RESULT"
           optional "Guided mod" "$GUIDED_MOD_RESULT"
+          case "$TOOLKIT_FLAG:$TOOLKIT_RESULT" in
+            true:success|false:skipped) ;;
+            true:cancelled) exhaust "Toolkit distribution" cancelled ;;
+            *) fail "Toolkit distribution (plan flag $TOOLKIT_FLAG)" "$TOOLKIT_RESULT" ;;
+          esac
           # THE SELECTED CONFIGURED CHECK (cicd-improvement ci06), read off the plan's flag. 'true':
           # the shards and the manifest verdict must both pass; a cap reads as no verdict, which is
           # still not a pass. 'false': both must be skipped, and a merge group must say 'false' (its
@@ -1757,6 +1824,29 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/landing-hold.mjs check
 
+
+  # DEPLOY ON GREEN (docs/DEPLOYMENT.md): the check Vercel's Deployment Checks wait for before a
+  # production build of main goes live. Its own name, because `CI gate` is also on the same commit
+  # from the merge queue's run, already green when the commit lands; only main's push run, the full
+  # suite, makes this one. It passes exactly when this run's gate passed.
+  #
+  # The name depends on the event because a skipped job still leaves a check under its name, and
+  # Vercel, like GitHub, counts a skipped check as passed: the merge queue's skip sat on every
+  # commit before it landed, so production switched as soon as the build was ready (#3814).
+  main-green:
+    name: ${{ github.event_name == 'push' && 'Main green' || 'Main verdict (push to main only)' }}
+    needs: [gate]
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: The gate's verdict on main
+        env:
+          GATE: ${{ needs.gate.result }}
+        run: |
+          echo "CI gate on main: $GATE"
+          [ "$GATE" = "success" ]
 
   # AFTER THE GATE: what a verdict on main or in the merge group sets in motion. Fail-loud on main,
   # the weekly-audit pattern - ONE rolling issue, closed by the next green - and since phase 1c the

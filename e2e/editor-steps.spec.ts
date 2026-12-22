@@ -12,6 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import { readFileSync } from 'node:fs';
 import { evaluateInPage } from './_evaluate';
+import { posed } from './_editorPose';
 import { settleDurableWrites } from './_durable';
 import { installDoor } from './_door';
 
@@ -344,11 +345,7 @@ async function history(page: Page) { return page.evaluate(async () => (await __n
 async function state(page: Page) { const t = await source(page); return { js: t.js, html: t.html, steps: t.settings.steps, history: await history(page) }; }
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false'); await expect(page.locator('.ef-stage-error')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
 }
 /** The editor on a paused-clock-ready page with `t` applied. */
 async function editorWith(page: Page, t: Template | Data) {
