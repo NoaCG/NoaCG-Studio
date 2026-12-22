@@ -352,7 +352,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .lb-number { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; }
   .lb-number .step { font:inherit; font-size:14px; color:var(--text); background:var(--panel-2);
     border:1px solid var(--line); border-radius:6px; min-width:34px; padding:4px 0; cursor:pointer; }
-  .live-block button:disabled { opacity:.4; cursor:default; }
+  .live-block button:disabled, .events button:disabled { opacity:.4; cursor:default; }
+  .events button[aria-disabled="true"] { opacity:.4; }
   /* A ONE-PRESS PICK: the control's word, then one button per option; the option the layer was
      last sent reads active. */
   .pick { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
@@ -695,6 +696,48 @@ function readOverflow() {
   if (moved) paintOverflow();
 }
 setInterval(readOverflow, 1000);
+
+// ── WHERE EACH LIVE GRAPHIC STANDS (#1727), asked of the PROGRAM monitor the same way: it runs the
+// relay's log as the output does. A ⚡ button the machine would ignore there reads grey and still
+// presses (paintGrey): the monitor lags a press by a poll, and NoaCG Bridge can move the output
+// off this log, so only the graphic on air knows, and its own guard drops what it ignores.
+// Nothing reads grey while the monitor has not answered or not taken the cue in yet (still off),
+// nor by a group that a TIMER moves: the log holds no timer, and a monitor in a hidden tab or
+// loaded mid-show runs its own late. ──
+// graphic -> group -> its state on PROGRAM ('' for a timed group), or null while not known
+var airStates = {};
+function groupsOnAir(groups) {
+  if (groups.main !== undefined) return groups.main !== 'off';
+  for (var id in groups) if (groups[id] !== 'off') return true;
+  return false;
+}
+function readAirStates() {
+  var moved = false;
+  for (var name in stageFrames.program) {
+    var groups = null;
+    try {
+      var w = stageFrames.program[name].contentWindow;
+      var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
+      if (state && state.groups && groupsOnAir(state.groups)) {
+        groups = state.groups;
+        w.noacgMachine.groups.forEach(function (group) {
+          if (group.transitions.some(function (t) { return t.trigger === 'timer'; })) groups[group.id] = '';
+        });
+      }
+    } catch (e) { groups = null; }
+    if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
+  }
+  if (moved) paintButtons();
+}
+setInterval(readAirStates, 100);
+// controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
+function legalNow(g, event) {
+  var groups = airStates[g.name];
+  if (!groups) return true;
+  var from = has(g.legal, event) ? g.legal[event] : {};
+  for (var id in from) if (groups[id] === '' || from[id].indexOf(groups[id]) !== -1) return true;
+  return false;
+}
 
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
 var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
@@ -1047,9 +1090,9 @@ function bumpLive(g, cue, c, dir) {
 
 // WHAT A ⚡ CONTROL SAYS AND WHETHER IT PRESSES, worked out by the production page's own module
 // (control/actionButtons.ts, carried above as actionButtons): the hover, the greying, the pick's
-// options and the option that reads active. This page owes it only what it knows. It reads no
-// machine state, so the machine never greys a button here. The cue passed is the editor's cue, whose press
-// also goes with nothing on its layer (#2117); a pinned block passes none and presses the cue on air.
+// options and the option that reads active. This page owes it only what it knows. The cue passed is
+// the editor's cue, whose press also goes with nothing on its layer (#2117), where no machine state
+// greys it; a pinned block passes none and presses the cue on air.
 function buttonContext(g, cue) {
   var on = pgmLive[g.name] || null;
   var labels = {};
@@ -1059,11 +1102,17 @@ function buttonContext(g, cue) {
     live: cue ? on === cue.id : !!on,
     offAir: !!cue && !on,
     otherCue: !!cue && !!on && on !== cue.id,
-    legal: function () { return true; },
+    legal: function (event) { return !on || legalNow(g, event); },
     labelOf: function (key) { return has(labels, key) ? labels[key] : undefined; },
     aired: on ? (airedVals[g.name] || {}) : null,
     airLabel: air ? air.label : undefined
   };
+}
+// A greyed ⚡ control. With no cue here to act on it is disabled; greyed by the machine alone it only
+// looks it, because a live press is never blocked on a guess about where air stands.
+function paintGrey(b, grey, ctx) {
+  b.disabled = grey && !ctx.live && !ctx.offAir;
+  if (grey && !b.disabled) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
 }
 // Every drawn ⚡ control's repaint, by where it is drawn: 'stack' for the pinned blocks, built
 // once, and 'editor' for the editor's, rebuilt with its cue.
@@ -1115,7 +1164,7 @@ function arrangedInto(host, g, press, context, paints) {
             var o = m.options[i];
             b.className = 'pick-option' + (o.active ? ' active' : '');
             b.setAttribute('aria-pressed', o.active ? 'true' : 'false');
-            b.disabled = o.disabled;
+            paintGrey(b, o.disabled, context());
             b.title = o.title;
           });
         });
@@ -1127,7 +1176,7 @@ function arrangedInto(host, g, press, context, paints) {
       btn.onclick = function () { if (!modelNow().showing) press(e); };
       paints.push(function () {
         var m = modelNow();
-        btn.disabled = m.disabled;
+        paintGrey(btn, m.disabled, context());
         btn.title = m.title;
       });
       row.appendChild(btn);
@@ -1234,7 +1283,10 @@ function paintStack() {
     var steps = b.el.querySelectorAll('button.step');
     for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
   });
-  // Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+  paintButtons();
+}
+// Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+function paintButtons() {
   buttonPaints.stack.concat(buttonPaints.editor).forEach(function (repaint) { repaint(); });
 }
 

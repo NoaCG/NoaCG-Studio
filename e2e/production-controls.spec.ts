@@ -2699,7 +2699,7 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     }
     return files;
   });
-  const { serve } = relayServe(new Map(Object.entries(exported)));
+  const { serve, rows } = relayServe(new Map(Object.entries(exported)));
   const origin = 'http://buttons-host.local';
   const ctl = await context.newPage();
   await routeOrigin(ctl, origin, serve);
@@ -2709,31 +2709,36 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     ctl.evaluate(() =>
       Array.from(document.querySelectorAll('#live-stack button:not(.step), #editor-events button')).map((b) => {
         const el = b as HTMLButtonElement;
-        return [el.textContent, el.disabled, el.title, el.getAttribute('aria-pressed')].join(' | ');
+        return [el.textContent, el.disabled || (el.getAttribute('aria-disabled') === 'true' && 'grey'), el.title, el.getAttribute('aria-pressed')].join(' | ');
       }),
     );
   const offAir = 'The graphic is not on air. Take the cue first.';
   const pinnedOff = ['⚡ Goal A', '⚡ Goal B', '⚡ Clear flag', '⚡ Full time'].map((t) => `${t} | true | ${offAir} | `);
-  const quizPressable = (pressed: [string, string]) => [
-    `A | false | Fires Pick, then lock Select answer on the live graphic with A. | ${pressed[0]}`,
-    `B | false | Fires Pick, then lock Select answer on the live graphic with B. | ${pressed[1]}`,
-    '⚡ Lock it in | false | Fires Pick, then lock Lock it in on the live graphic. | ',
-    '⚡ Reveal choice | false | Fires Pick, then lock Reveal choice on the live graphic. | ',
-    "⚡ Reveal correct | false | Fires Reveal correct on the live graphic, carrying this cue's Correct answer. | ",
-    "⚡ Audience result | false | Fires Reveal Audience result on the live graphic, carrying this cue's Audience results. | ",
-  ];
+  // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
+  const quiz = (pressed: [string, string], illegal: string[] = []) => {
+    const said = (name: string, fires: string) =>
+      illegal.includes(name) ? `grey | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
+    return [
+      `A | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with A.')} | ${pressed[0]}`,
+      `B | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with B.')} | ${pressed[1]}`,
+      `⚡ Lock it in | ${said('Lock it in', 'Fires Pick, then lock Lock it in on the live graphic.')} | `,
+      `⚡ Reveal choice | ${said('Reveal choice', 'Fires Pick, then lock Reveal choice on the live graphic.')} | `,
+      `⚡ Reveal correct | ${said('Reveal correct', "Fires Reveal correct on the live graphic, carrying this cue's Correct answer.")} | `,
+      `⚡ Audience result | ${said('Audience result', "Fires Reveal Audience result on the live graphic, carrying this cue's Audience results.")} | `,
+    ];
+  };
 
   // Nothing on air: the pinned block is greyed and says why; the editor's cue still presses with
   // its layer empty (#2117), each control named under its section heading as the production page
   // names it.
   await ctl.locator('.cue', { hasText: 'Question 1' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'false'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
 
   // The cue on air: a pick press reads its option active once the relay has it.
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue', { hasText: 'Question 1' })).toHaveClass(/on-air/, { timeout: 10_000 });
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'true'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
   // Another cue of the graphic selected while this one holds its layer: a press there would be
   // refused, so every control is greyed and says so; the pick still reads the option on air.
@@ -2745,6 +2750,27 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
     `B | true | ${other} | true`,
     ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
   ]);
+
+  // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
+  // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
+  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
+  const greyPress = rows.length;
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });
+  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience' }]);
+  // A group a timer moves is not judged: the log holds no timer, so the monitor's may run late.
+  await ctl.evaluate(() => {
+    const frames = (window as unknown as { stageFrames: { program: Record<string, HTMLIFrameElement> } }).stageFrames;
+    const monitor = frames.program.Quiz.contentWindow as unknown as { noacgMachine: { groups: { transitions: object[] }[] } };
+    monitor.noacgMachine.groups[0].transitions.push({ from: 'locked', to: 'reveal', trigger: 'timer', after: 600 });
+  });
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'])]);
+  const sent = rows.length;
+  await ctl.keyboard.press('0');
+  await expect.poll(() => rows.slice(sent).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  // Off air no machine state greys the editor's cue.
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'false'])]);
   await ctl.close();
 });
 
