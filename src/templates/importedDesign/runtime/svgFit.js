@@ -26,6 +26,7 @@ var svgFitExtra = {};                           // id -> WIDTH a growing panel g
 var svgFitShift = {};                           // id -> how far that panel's MIDDLE moved doing it
 var svgFitExtraH = {};                          // id -> HEIGHT a growing panel may still give it
 var svgFitOver = {};                            // id -> true when even the floor could not fit
+var svgFitPanelOf = {};                         // id -> the box its room was measured in, at rest
 var svgFitOwed = {};                            // id -> this line still needs measuring (below)
 // A TEXT BOX THE AUTHOR DREW is an unpainted rect (assets/svgAreas.ts): a line set in it is
 // measured there, and every search for what is DRAWN round a line skips it - nobody can see it.
@@ -1809,6 +1810,7 @@ function measureSvgRoom() {
     // margin it was mirroring by a pixel or so (measured 2026-08-26: 51.4px against a drawn 50).
     var scale = 1 / svgFrameScale(el);
     var panelEl = svgFitPanel(el);
+    svgFitPanelOf[el.id] = panelEl;
     var panel = panelEl ? panelEl.getBoundingClientRect() : null;
     var align = svgAlignOf(el, panelEl);
     // "height" is the room the BLOCK has, measured from this line's own top - not a line
@@ -2330,6 +2332,24 @@ function svgRecentre(el, room) {
   first.setAttribute('dy', ((parseFloat(first.getAttribute('dy')) || 0) + off).toFixed(2));
 }
 
+/** KEEP A WRAPPED BLOCK OFF WHAT IS DRAWN UNDER IT (#3812), once, after the ladder has settled.
+ *
+ *  A block that grows downward hangs from the drawn first BASELINE, and smaller type stands less
+ *  high above it. So a block shrunk to exactly the height of its room starts below the room's top
+ *  and ends below its floor by the same amount: a 110-unit title set on two smaller lines came
+ *  down 22 units into the subtitle under it. The ladder checks the block's height, so the block
+ *  fits; it only has to be lifted by what it stands past the floor, and never above the room's
+ *  top. Where the panel grows for the block, the floor is where the block ends once it has. */
+function svgKeepFloor(el, room) {
+  if (!el.getBBox || svgRise(room, 2)) return;            // a block that rises keeps its own middle or bottom
+  var marked = el.querySelectorAll('tspan[data-noacg-line]');
+  if (marked.length < 2) return;
+  var bb = el.getBBox();
+  var past = bb.y - room.top - Math.max(0, room.height - bb.height);
+  if (past < 0.5) return;
+  marked[0].setAttribute('dy', ((parseFloat(marked[0].getAttribute('dy')) || 0) - past).toFixed(2));
+}
+
 /** Write the anchor svgAlignOf worked out, in the artwork's own coordinates so it survives
  *  whatever rotation the layer carries. Idempotent, and silent for a line that is already
  *  anchored where SVG's default puts it. */
@@ -2502,6 +2522,7 @@ function fitSvgText() {
     // predicted - and a block that is centred in its box goes back onto the middle.
     svgEvenOut(el, value, budget, size, lineHeight, room);
     svgRecentre(el, room);
+    svgKeepFloor(el, room);
     el.classList.toggle('__PREFIX__-overflow', !!svgFitOver[el.id]);
   }
   if (typeof growSvgHeights === 'function') growSvgHeights();

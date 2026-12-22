@@ -171,7 +171,7 @@ function svgGrowDir(rule, el, frame) {
     // edge to move, and nothing else about the composition can outvote it. align.width is set
     // exactly for the lines whose room is the box's own inside (measureSvgRoom), and a PENNED
     // line is bounded by a neighbour rather than by the panel, so it votes for neither.
-    var lines = svgLinesInside(el);
+    var lines = svgLinesInside(rule, el);
     if (!lines.length) return 1;
     for (var i = 0; i < lines.length; i++) {
       var a = svgFitAlign[lines[i].id];
@@ -531,6 +531,26 @@ function svgSidedFollowers(rule, panel, box) {
   return out;
 }
 
+/** IS THIS LINE IN A BOX OF ITS OWN THAT THIS GROWTH LEAVES AS DRAWN (#3812)? A word on a chip
+ *  drawn inside a wide card sits on the card's rows too, but its room is the chip's, and the card
+ *  widening gives the chip nothing. Counted among the card's lines, it was handed the card's
+ *  growth, ran out of its chip and painted over the headline beside it. A box reaching both of
+ *  the panel's edges on the growing axis is the panel's own furniture and grows with it
+ *  (svgCollectSpanners), as does one the author listed to grow, so a line there still counts.
+ *  A cut line widens whatever it crosses, so it is not asked. */
+function svgBoxedApart(rule, el, line) {
+  var own = svgFitPanelOf[line.id];
+  if (!own || own === el || rule.cut != null) return false;
+  for (var i = 0; rule.followers && i < rule.followers.length; i++) {
+    if (rule.followers[i].mode === 'grow' && svgLayoutEl(rule.followers[i].el) === own) return false;
+  }
+  var p = el.getBoundingClientRect();
+  var r = own.getBoundingClientRect();
+  var y = rule.axis === 'y';
+  var tol = Math.max(2, (y ? p.height : p.width) * 0.02);
+  return y ? r.top > p.top + tol || r.bottom < p.bottom - tol : r.left > p.left + tol || r.right < p.right - tol;
+}
+
 /** Which bound lines live inside the growing element: the ones ANCHORED inside it, on its own
  *  rows. They are what drives the growth - the copy the element has to hold.
  *
@@ -540,7 +560,7 @@ function svgSidedFollowers(rule, panel, box) {
  *  its own panel's list at exactly the value that needed the panel's room - so the wrap rung
  *  lost its height and the answer depended on which value had been typed before. "Sometimes it
  *  gets smaller; sometimes it works and goes to the next line" was that, and nothing else. */
-function svgLinesInside(el) {
+function svgLinesInside(rule, el) {
   var box = el.getBoundingClientRect();
   var nodes = svgFitNodes();
   var out = [];
@@ -553,7 +573,7 @@ function svgLinesInside(el) {
       if (set === el) out.push(nodes[i]);
       continue;
     }
-    if (drawnBox) continue;
+    if (drawnBox || svgBoxedApart(rule, el, nodes[i])) continue;
     var r = nodes[i].getBoundingClientRect();
     // ON the panel's rows the way the fit's sitting-on test reads it (svgSitsOnOf): at least half
     // the line's height inside them, so a line that only grazes a panel is not its text.
@@ -604,7 +624,7 @@ function svgRestOneRule(rule, index) {
   var cutX = svgCutX(rule);
   if (cutX != null && art0) {
     rest.cutX = cutX;
-    rest.texts = svgLinesInside(panel);
+    rest.texts = svgLinesInside(rule, panel);
     rest.textBase = [];
     for (var ct = 0; ct < rest.texts.length; ct++) {
       rest.textBase.push({ el: rest.texts[ct], base: rest.texts[ct].getAttribute('transform') });
@@ -705,7 +725,7 @@ function svgRestOneRule(rule, index) {
   }
   // The bound lines inside, TOP FIRST - the order the stack is walked in when a wrapped block
   // has to be kept against the edge the panel is anchored to (growSvgHeights).
-  rest.texts = svgLinesInside(panel).sort(function (a, b) {
+  rest.texts = svgLinesInside(rule, panel).sort(function (a, b) {
     return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
   });
   rest.textBase = [];
@@ -1101,7 +1121,7 @@ function svgOfferHeights() {
     var rest = svgGrowRest[r];
     if (!el || !rest) continue;
     var most = svgGrowRoom(rule, el, frame, rest.dir, rest);
-    var texts = rest.texts.length ? rest.texts : svgLinesInside(el);
+    var texts = rest.texts.length ? rest.texts : svgLinesInside(rule, el);
     // THE PANEL'S GROWTH IS ONE POT, AND THE BLOCKS INSIDE IT SHARE. Offered whole to each of
     // them, two wrapping blocks in one panel can between them wrap into twice the height the
     // panel will ever have - and the apply can then only pay each of them half of what it
