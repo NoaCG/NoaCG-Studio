@@ -18,7 +18,7 @@ import {
   DEFAULT_GRAPHICS_FORMAT,
   DEFAULT_GRAPHICS_RESOLUTION,
 } from '../model/projectFormat';
-import { commitDurableWrites } from '../model/durableStore';
+import { commitDurableKey } from '../model/durableStore';
 import { parseDefinition } from '../model/spxDefinition';
 import {
   addFolderFromSelection,
@@ -700,7 +700,7 @@ export async function installPack(
   } catch (error) {
     deleteShow(show.id);
     clearLiveData(show.id);
-    await commitDurableWrites();
+    await commitDurableKey('spx-gfx-shows');
     throw error;
   }
 
@@ -726,9 +726,9 @@ export async function installPack(
           ...(accentColor(first.accentColor) ? { accentColor: accentColor(first.accentColor) } : {}),
         });
       } else {
-        addShowCue(show.id, pooled.id, first);
+        addPackCue(show.id, pooled.id, first);
       }
-      for (const cue of rest) addShowCue(show.id, pooled.id, cue);
+      for (const cue of rest) addPackCue(show.id, pooled.id, cue);
     }
   }
 
@@ -739,11 +739,17 @@ export async function installPack(
 
   // One claim for the whole layer/cue pass — reporting success on the synchronous answer
   // would navigate to a production whose rundown never landed.
-  const writeError = await commitDurableWrites();
+  const writeError = await commitDurableKey(installed.teamId ? 'spx-gfx-team-outbox' : 'spx-gfx-shows');
   if (writeError) throw new Error(writeError);
 
   const final = loadShows().find((s) => s.id === show.id);
   return final ?? show;
+}
+
+/** One of the pack's prepared cues, last in the rundown. Throws when it is refused. */
+function addPackCue(showId: string, graphicId: string, cue: PackCue): void {
+  const { error } = addShowCue(showId, graphicId, cue);
+  if (error) throw new Error(error);
 }
 
 /** A v3 pack's production data onto its new production: the seed, which the live tree starts from

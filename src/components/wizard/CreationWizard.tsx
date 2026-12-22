@@ -73,7 +73,7 @@ import { createShowNamedChecked, loadShows, setShowLook, type Show } from '../..
 import { newestFirst } from '../../model/newestFirst';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { publishGate } from '../../validation/publishGate';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite, keptWrites } from '../../model/keptWrite';
 import { raiseStorageAlert } from '../../store/storageAlert';
 import type { ProductionDest } from './steps/FinishStep';
 import {
@@ -115,6 +115,8 @@ const BrowseStep = lazyStep(() => import('./steps/BrowseStep'));
 const FieldsStep = lazyStep(() => import('./steps/FieldsStep'));
 const AiStep = lazyStep(() => import('./ai/AiStep'));
 
+/** The doors' production writes, one at a time, and whether storage kept the last one. */
+const productionWrites = keptWrites();
 /** What the doors (shell/doors.ts) reach in the studio beyond the walk: stores, writes, routes. */
 const STUDIO_DOOR_IO = {
   built: () => {
@@ -129,7 +131,10 @@ const STUDIO_DOOR_IO = {
   requestProductionExport: (showId: string) => useTemplateStore.setState({ pendingProductionExport: showId }),
   navigate: (route: Route) => useRouter.getState().navigate(route),
   replace: (route: Route) => useRouter.getState().replace(route),
-  raiseStorageAlert, publishGate, loadShows, createShowNamedChecked, commitDurableWrites, addGraphicToShow,
+  raiseStorageAlert, publishGate, loadShows,
+  createShowNamedChecked: (name: string) => productionWrites.write(() => createShowNamedChecked(name)),
+  addGraphicToShow: (...added: Parameters<typeof addGraphicToShow>) => productionWrites.write(() => addGraphicToShow(...added)),
+  commitProductionWrite: productionWrites.commit,
   setShowLook, captureLookFromTemplate, saveTemplateSetToProduction, trackEvent,
 };
 /** Entry offers direct blank authoring or the existing guided creation walks. */
@@ -1006,8 +1011,8 @@ export default function CreationWizard() {
                   // write says so and lands on the list, which shows what is actually saved.
                   if (creatingProduction.current) return;
                   creatingProduction.current = true;
-                  const { show, error: written } = createShowNamedChecked('');
-                  const error = written ?? (await commitDurableWrites());
+                  const { show, kept } = keptWrite(() => createShowNamedChecked(''));
+                  const error = await kept;
                   creatingProduction.current = false;
                   if (error) {
                     raiseStorageAlert({

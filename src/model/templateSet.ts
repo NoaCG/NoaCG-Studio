@@ -6,7 +6,7 @@
 // literally the same claimed-write path — two copies would be two chances for one of them to
 // forget the durable-write claim (`components/surface-reports-save-only-once-storage`).
 
-import { commitDurableWrites } from './durableStore';
+import { keptWrite } from './keptWrite';
 import { createGraphic, freeGraphicName, type GraphicDoc } from './library';
 import type { GraphicOrigin } from './graphicDoc';
 import { captureLookFromTemplate } from './packets';
@@ -43,7 +43,7 @@ export function setPoolItems(templates: readonly SpxTemplate[]): Array<{ templat
  *
  * Graphics are written straight through `createGraphic` rather than the store's save path,
  * because that path saves THE OPEN PROJECT and there is exactly one of those. Every write is
- * CLAIMED (`commitDurableWrites`) before the next step: the durable store accepts a write and
+ * CLAIMED (`keptWrite`) before the next step: the durable store accepts a write and
  * confirms it a moment later, so continuing on the synchronous answer would build a
  * production on top of graphics that never landed.
  */
@@ -73,8 +73,8 @@ export async function saveTemplateSetToProduction(
     // A free name in the library, so saving the same kit or pack twice never makes same-named
     // twins (issue #779). Pooled under the name this set gives it, as a reused record is.
     const name = freeGraphicName(template.name) || template.name;
-    const { doc, error } = createGraphic({ ...template, name }, { name, packageId: null, fromPack: fromPacks?.[i], origin: opts.origins?.[i] });
-    const failure = error ?? (await commitDurableWrites());
+    const { doc, kept: stored } = keptWrite(() => createGraphic({ ...template, name }, { name, packageId: null, fromPack: fromPacks?.[i], origin: opts.origins?.[i] }), ['spx-gfx-graphics']);
+    const failure = await stored;
     if (failure || !doc) throw new Error(failure ?? 'The graphic could not be saved.');
     docs.push({ id: doc.id, template: { ...doc.template, name: template.name } });
   }
@@ -85,8 +85,8 @@ export async function saveTemplateSetToProduction(
   // deleted (another tab) falls back to a new one rather than dropping the work on the floor.
   let show = dest.kind === 'existing' ? loadShows().find((s) => s.id === dest.id) : undefined;
   if (!show) {
-    const made = createShowNamedChecked(dest.kind === 'new' ? dest.name : fallbackName);
-    const showError = made.error ?? (await commitDurableWrites());
+    const made = keptWrite(() => createShowNamedChecked(dest.kind === 'new' ? dest.name : fallbackName));
+    const showError = await made.kept;
     if (showError) throw new Error(showError);
     show = made.show;
   }
@@ -97,8 +97,7 @@ export async function saveTemplateSetToProduction(
   // also the layer paint order (index 0 furthest back). One default cue each: a pack writes its own
   // cues over it, so a reused record's saved entries stay offered in + Add instead.
   for (const doc of docs) {
-    const { error } = addGraphicToShow(target.id, doc.template, { graphicId: doc.id, defaultCue: true });
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await keptWrite(() => addGraphicToShow(target.id, doc.template, { graphicId: doc.id, defaultCue: true })).kept;
     if (failure) throw new Error(failure);
   }
 
@@ -106,8 +105,8 @@ export async function saveTemplateSetToProduction(
   // inherits it — but never overwrite a look the production already has, which is the rule the
   // single-graphic door follows for the same reason.
   if (!target.look && docs[0]) {
-    setShowLook(target.id, captureLookFromTemplate(docs[0].template));
-    const lookError = await commitDurableWrites();
+    const look = captureLookFromTemplate(docs[0].template);
+    const lookError = await keptWrite(() => ({ shows: setShowLook(target.id, look), error: null })).kept;
     if (lookError) throw new Error(lookError);
   }
 
