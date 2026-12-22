@@ -17,6 +17,12 @@ internal names.
   could be more than one thing, the notes say which, and the new `--as <type>` settles it: `--as
   quiz`, `--as score`, `--as none` for plain artwork.
 
+- `noacg validate` says how much text each line of a graphic takes, and what happens to longer text:
+  it gets wider, takes more rows, gets smaller, or is lost. A new warning, `text-room`, names a line
+  that loses text, or sets it too small to read, at a length an operator is likely to type. A
+  package that passed still passes. A panel of fixed width and one that follows its text are both
+  fine, so neither is warned about.
+
 - A graphic whose text names a font that is not in its package is now pointed out. Before, the text
   was drawn in another font on any machine without that font installed, and nothing said so.
   `noacg scaffold --svg` lists each missing font and `noacg validate` warns about it, both with how

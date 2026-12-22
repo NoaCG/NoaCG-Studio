@@ -123,10 +123,11 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
   iframe.srcdoc = composeDocument(template);
   document.body.appendChild(iframe);
   try {
-    await loaded;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // A picture or font that never answers holds the load event, not the text.
+    await Promise.race([loaded, wait(5000)]);
     const win = iframe.contentWindow as (Window & { play?: () => void; update?: (data: string) => void; gsap?: { globalTimeline?: { timeScale(n: number): void } }; noacgTextOverflow?: () => string[] }) | null;
     if (!win?.update || !win.play) return [];
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await Promise.race([win.document.fonts.ready, wait(1500)]);
     win.gsap?.globalTimeline?.timeScale(20);
     const base = benchValues(template, 'default');
@@ -213,7 +214,7 @@ export function textRoomWarnings(template: SpxTemplate, rooms: TextRoom[]): Vali
     if (!r.limit || r.losesAt! > usual) return [];
     return [{
       rule: 'text-room',
-      message: `"${r.title}" holds about ${r.holds} characters; longer text ${WHY[r.limit]}, and ${usual} is an ordinary length for it. Give it more room, let it wrap or shrink, or say the limit in the field's title.`,
+      message: `"${r.title}" holds about ${r.holds} characters; longer text ${WHY[r.limit]}, and an operator may type about ${usual}. Give it more room, let it wrap, draw it larger, or say the limit in the field's title.`,
     }];
   });
 }
