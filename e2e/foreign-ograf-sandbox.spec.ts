@@ -581,6 +581,12 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await apply(page, 'walk', { t: 'step', step: { delta: -5 } });
     await expect.poll(() => outcome('walk')).toEqual({ i: instance, call: 'play', status: 'refused', msg: 'It is on step 2; there is no step before the first.', step: 1, on: true });
     expect((await returnsOf(page, 'walk')).length, 'a refused step never reached the Graphic').toBe(answered);
+    // A step a restart could not prove is known again once a Goto is answered, and by no other step.
+    await page.evaluate(() => (window as unknown as { __stage: { markUnknown(k: string, w: string): void } }).__stage.markUnknown('walk', 'its step was not confirmed before the restart'));
+    await apply(page, 'walk', { t: 'step', step: { delta: -1 } });
+    await expect.poll(() => outcome('walk')).toMatchObject({ step: 0, unknown: 'its step was not confirmed before the restart' });
+    await apply(page, 'walk', { t: 'step', step: { goto: 1 } });
+    await expect.poll(() => outcome('walk')).toEqual({ i: instance, call: 'play', status: 'done', code: 200, step: 1, on: true });
     await apply(page, 'lt0', { t: 'step', step: { delta: -1 } });
     expect(await freshState(page, 'lt0'), 'a NoaCG graphic has no OGraf steps').toBe(upState);
 
@@ -592,6 +598,9 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await apply(page, 'walk', { t: 'stop' });
     await expect(walk).toHaveAttribute('data-step', '-1');
     await expect.poll(async () => ((await outcome('walk')) as { call: string; on: boolean }).call).toBe('stop');
+    // A Goto pressed behind the Out does not show it again.
+    await apply(page, 'walk', { t: 'step', step: { goto: 1 } });
+    await expect.poll(() => outcome('walk')).toMatchObject({ status: 'refused', msg: 'It is off; Take it first.', on: false });
     expect(((await outcome('walk')) as { on: boolean }).on).toBe(false);
 
     // A Take whose answer comes after the Out pressed behind it says nothing about being up: the

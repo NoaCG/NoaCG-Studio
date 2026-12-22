@@ -2,7 +2,7 @@
 --
 -- STEP CONTROLS FOR AN IMPORTED OGRAF GRAPHIC (issue #1775). The production page sends Back, Go to
 -- step and skip animation as one command row, {"t":"step","step":{"goto":2}} or
--- {"t":"step","step":{"delta":-1,"skipAnimation":true}}. The server admits a fixed list of commands,
+-- {"t":"step","step":{"delta":1,"skipAnimation":true}}. The server admits a fixed list of commands,
 -- so until this file is applied such a send is refused whole and nothing of it is written.
 --
 --   control_send_seq     0130's body with `step` in the admitted list, every other line as 0130 has it.

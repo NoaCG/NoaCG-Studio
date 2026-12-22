@@ -194,12 +194,20 @@ test('a mixed rundown takes a foreign package on a real output: per-child outcom
   await expect(board).toHaveAttribute('data-step', '1', { timeout: 20_000 });
   await expect(board).toHaveAttribute('data-skip', 'true');
   await expect(confirmed.locator('li[data-graphic="Board"]')).toHaveText('Board: on air on the output, step 2', { timeout: 20_000 });
+  await page.getByTestId('verb-next').click();
+  await expect(board).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await expect(board).toHaveAttribute('data-skip', 'true');
   await page.getByTestId('ograf-step-skip').uncheck();
   await page.getByTestId('ograf-step-1').click();
   await expect(board).toHaveAttribute('data-step', '0', { timeout: 20_000 });
   await expect(page.getByTestId('ograf-step-1')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
   await expect(page.getByTestId('verb-back')).toBeDisabled();
-  expect((await commands(showId)).filter((r) => r.msg.t === 'step').map((r) => (r.msg as unknown as { step: unknown }).step)).toEqual([{ goto: 2 }, { delta: -1, skipAnimation: true }, { goto: 0 }]);
+  expect((await commands(showId)).filter((r) => r.msg.t === 'step').map((r) => (r.msg as unknown as { step: unknown }).step)).toEqual([
+    { goto: 2 },
+    { goto: 1, skipAnimation: true },
+    { delta: 1, skipAnimation: true },
+    { goto: 0 },
+  ]);
 
   await page.getByTestId('cue-args-mark-v').fill('from the rundown');
   await page.getByTestId('cue-args-mark-v').blur();

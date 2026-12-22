@@ -140,7 +140,7 @@ import type { SpxTemplate } from '../../model/types';
 import { OGRAF_STEPS_READER, actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
-import { declaredSteps, ografStepFor } from '../../control/ografSteps';
+import { declaredSteps } from '../../control/ografSteps';
 import type { OgrafStepsView } from './OgrafSteps';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
@@ -1264,10 +1264,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const noteProgramWaits = useCallback((graphic: string, waits: boolean) => {
     setProgramWaits((m) => (!!m[graphic] === waits ? m : { ...m, [graphic]: waits }));
   }, []);
-  /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
-   *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
   /** Steps of an imported package land without their animation (home/OgrafSteps.tsx). */
   const [skipSteps, setSkipSteps] = useState(false);
+  /** What the OUTPUTS say each imported OGraf package did (control/ografOutcome.ts), from their
+   *  reports alone: the PROGRAM monitor never loads a package, so nothing here is simulated. */
   const [outputOgraf, setOutputOgraf] = useQuietState<Record<string, OgrafOutcome>>({});
   /** Per package, the instances an output has said it replaced: their late reports are refused. */
   const replacedOgraf = useRef(new Map<string, string[]>());
@@ -4936,8 +4936,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const backTo =
     selectedLayerLive && selectedGraphic && !selectedPlayoutLive ? backTarget(poolMachines.get(selectedGraphic)?.js ?? '', machineState) : null;
 
-  /** The same button on an imported package: one step back from where the outputs say it is. */
-  const stepsBack = !!selectedSteps?.live && ografStepFor({ delta: -1 }, { declared: selectedSteps.count, at: selectedSteps.at }).ok;
+  /** The same button on an imported package: the step before the one the outputs say it is on. Sent
+   *  by its number, so a restart can repeat it and a second press never goes further than was seen. */
+  const stepBefore = selectedSteps?.live && selectedSteps.at ? selectedSteps.at - 1 : null;
 
   /** The selected graphic's ⚡ button (home/CueActions.tsx `actionButtonFor`), greyed against
    *  the machine state PROGRAM reports for it and pressed with the page's own selection. */
@@ -6008,8 +6009,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           <span className="pd-verb-step">
           <button
             className="pd-verb pd-verb-back"
-            disabled={!backTo && !stepsBack}
-            onClick={() => void (stepsBack ? verbs.step(view, { delta: -1, ...(skipSteps ? { skipAnimation: true } : {}) }) : backTo && snap(backTo))}
+            disabled={!backTo && stepBefore === null}
+            onClick={() => (stepBefore !== null ? selectedSteps?.go(stepBefore) : backTo && void snap(backTo))}
             title="Back one step"
             aria-label="Back one step"
             data-testid="verb-back"

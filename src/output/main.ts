@@ -96,7 +96,7 @@ import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
 import { publishedOgrafBase } from '../backend/productionOgraf';
 import { isOgrafInstance, ografCheck } from '../control/ografOutcome';
-import { bootGap, heldActions, heldMoves, heldSteps, ografRestore, readPastGate, UNKNOWN_ACTED } from '../control/ografRecovery';
+import { bootGap, heldActions, heldSteps, ografRestore, readPastGate, RESTORE_STEPS_MAX, UNKNOWN_ACTED } from '../control/ografRecovery';
 import { installE2eModules } from '../app/e2eModules';
 
 // Browser specs reach this page's modules through window.__noacgImport (src/app/e2eModules.ts).
@@ -1934,7 +1934,6 @@ async function boot(): Promise<void> {
   // read past here; and otherwise it is said to be not known until the operator's next Take or Out.
   const packageSet = new Set(bootPackages);
   const unsentActions = heldActions(replayed, packageSet);
-  for (const row of heldMoves(replayed, packageSet)) unsentActions.add(row);
   const ografPlans = bootPackages.map((key) => ({
     key,
     plan: ografRestore(reports[key], seqMode ? headOn.get(key) : undefined, replayed.filter((row) => row.graphic === key)),
@@ -2030,7 +2029,9 @@ async function boot(): Promise<void> {
     // A held package is not played again either: its entrance would air the previous cue's values.
     if (!plan.play || typedRefused.has(key)) continue;
     stage.apply(key, { t: 'play' });
-    for (let step = 0; step < plan.steps; step += 1) stage.apply(key, { t: 'next' });
+    // Far along, it goes there in one step: a Go to step can put it past what a walk repeats.
+    if (plan.steps > RESTORE_STEPS_MAX) stage.apply(key, { t: 'step', step: { goto: plan.steps, skipAnimation: true } });
+    else for (let step = 0; step < plan.steps; step += 1) stage.apply(key, { t: 'next' });
     if (stepsSince.has(key)) stepsSince.set(key, plan.steps);
     liveGraphics.add(key);
     commanded.add(key);

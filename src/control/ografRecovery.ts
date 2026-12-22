@@ -6,29 +6,28 @@
 // What the Graphic itself did is known only from its answers, so only that is put back:
 //
 //   - a Take the Graphic ACCEPTED (the report's `ograf.on`), at the step its answers reached, through
-//     its own lifecycle calls (`playAction` to the first step, then one step at a time);
+//     its own lifecycle calls (`playAction` to the first step, then one step at a time, or one Goto far along);
 //   - never a custom action: its effect lives in the Graphic alone and may not be repeatable, so a
 //     row of one in the catch-up is not sent, and a package whose instance an action reached is put
 //     back as far as its Take and step, or left off, and said to be NOT KNOWN (`unknown`). OGraf
 //     promises no Take or Out undoes an action, so neither, REPLAYED from the log, makes it known; the
 //     operator's own next Take or Out, live, does (output/stage.ts `markUnknown`): that is them
 //     deciding what goes to air;
-//   - never a relative step (« Back) the bank does not hold: it was judged against where the package
-//     was then, which the log does not say, so its row is read past (`heldMoves`) and the step is not
-//     known. A Goto names its step, so it replays;
+//   - a Goto after the bank replays like any step, and names where the package is, whatever the bank
+//     could not say;
 //   - a Take that was never confirmed (refused, unanswered, or no report) is not repeated by itself
 //     either: it is said to be not known, and the re-cue is the operator's.
 //
 // Pure and DOM-free: scripts/ograf-recovery.test.mjs runs it in Node.
 
 import { readOgrafOutcome } from './ografOutcome.ts';
-import { readOgrafStep } from './ografSteps.ts';
+import { OGRAF_STEP_GOTO_MAX, readOgrafStep } from './ografSteps.ts';
 import { typedOutputGate, type TypedOutputState } from '../model/ografTyped.ts';
 
 export interface OgrafRestore {
   /** Take it again on its new instance (its report says the Graphic accepted its Take). */
   play: boolean;
-  /** Then step it this many times, to where its answers had it. */
+  /** Then to this step, from 0, where its answers had it: walked, or one Goto past RESTORE_STEPS_MAX. */
   steps: number;
   /** Why its state is not proven, or null when it is. */
   unknown: string | null;
@@ -43,12 +42,12 @@ export const UNKNOWN_REMOUNTED = 'mounted again, not answered yet';
 
 /** The most steps a restore walks. A step is a stranger's own answer, so it is bounded before it
  *  becomes calls: each is one `playAction` sent without waiting, and a frame holds at most 64 calls
- *  unanswered (output/foreignOgraf.ts PENDING_KEPT). Past this, the Take comes back at its first
- *  step and the step is said not to be known. */
+ *  unanswered (output/foreignOgraf.ts PENDING_KEPT). Past this, one Goto goes there, as far as a
+ *  Goto takes; past that the Take comes back at its first step, said not to be known. */
 export const RESTORE_STEPS_MAX = 32;
 
-/** A step given as a move from where the package was, not as the step to be on. */
-const isMove = (msg: { t: string; step?: unknown }) => msg.t === 'step' && readOgrafStep(msg.step)?.goto === undefined;
+/** A step that names where to be (a Goto), not a move from where the package was. */
+const isGoto = (msg: { t: string; step?: unknown }) => msg.t === 'step' && readOgrafStep(msg.step)?.goto !== undefined;
 
 const NOTHING: OgrafRestore = { play: false, steps: 0, unknown: null };
 
@@ -59,22 +58,20 @@ const NOTHING: OgrafRestore = { play: false, steps: 0, unknown: null };
  * `heldActions`).
  */
 export function ografRestore(report: { state?: unknown } | null | undefined, headOn: boolean | undefined, rows: readonly { msg: { t: string } }[]): OgrafRestore {
-  const lastRow = (is: (msg: { t: string }) => boolean) => {
-    for (let i = rows.length - 1; i >= 0; i -= 1) if (is(rows[i].msg)) return i;
+  const last = (...ts: string[]) => {
+    for (let i = rows.length - 1; i >= 0; i -= 1) if (ts.includes(rows[i].msg.t)) return i;
     return -1;
   };
   // A snap has no OGraf meaning (control/ografContract.ts `ografCallFor`): only a Take puts it up.
-  const lastTake = lastRow((m) => m.t === 'play');
-  const lastOut = lastRow((m) => m.t === 'stop');
-  // A relative step after the last row that says where it is: its place is not known (`heldMoves`).
-  const moved = lastRow(isMove) > Math.max(lastTake, lastOut, lastRow((m) => m.t === 'step' && !isMove(m)));
+  const lastTake = last('play');
+  const lastOut = last('stop');
   const o = readOgrafOutcome(report?.state);
   const acted = (o !== null && o.i !== null && o.acted === true) || rows.some((r) => r.msg.t === 'event');
   // A Take or Out after the bank replays as the log has it, and decides whether it is up.
   if (lastTake >= 0 || lastOut >= 0) {
     // Off, as the log has it; an action pressed after that Out was not delivered, which is said.
     if (lastOut > lastTake) return acted ? { play: false, steps: 0, unknown: UNKNOWN_ACTED } : NOTHING;
-    return { play: false, steps: 0, unknown: acted ? UNKNOWN_ACTED : moved ? UNKNOWN_STEP : null };
+    return { play: false, steps: 0, unknown: acted ? UNKNOWN_ACTED : null };
   }
   // A Take or Out the bank counts but the Graphic had not answered (`sent`): its `on` is the state
   // before it. An Out keeps the package off, as the operator meant; a Take puts back only what was
@@ -98,9 +95,11 @@ export function ografRestore(report: { state?: unknown } | null | undefined, hea
   }
   if (!o || o.i === null || !o.on) return { play: false, steps: 0, unknown: UNKNOWN_UNCONFIRMED };
   // A state an earlier restart could not prove stays unproven through the next one.
-  const carried = o.unknown ?? null;
-  if (typeof o.step !== 'number' || o.step > RESTORE_STEPS_MAX) return { play: true, steps: 0, unknown: acted ? UNKNOWN_ACTED : (carried ?? UNKNOWN_STEP) };
-  return { play: true, steps: o.step, unknown: acted ? UNKNOWN_ACTED : (carried ?? (moved ? UNKNOWN_STEP : null)) };
+  // A step not known is known again once a Goto among the rows has replayed.
+  const known = typeof o.step === 'number' && o.step <= OGRAF_STEP_GOTO_MAX;
+  const why = o.unknown ?? (known ? null : UNKNOWN_STEP);
+  const unknown = why === UNKNOWN_STEP && rows.some((r) => isGoto(r.msg)) ? null : why;
+  return { play: true, steps: known ? (o.step as number) : 0, unknown: acted ? UNKNOWN_ACTED : unknown };
 }
 
 /**
@@ -216,9 +215,4 @@ export function readPastGate(typed: TypedOutputState, row: { graphic: string; ms
  *  restart repeats none (the boot still counts them applied, so the follow never sends them either). */
 export function heldActions<R extends { graphic: string; msg: { t: string } }>(rows: readonly R[], packages: ReadonlySet<string>): Set<R> {
   return new Set(rows.filter((r) => r.msg.t === 'event' && packages.has(r.graphic)));
-}
-
-/** The catch-up's rows that move a package relative to where it was: read past (`ografRestore`). */
-export function heldMoves<R extends { graphic: string; msg: { t: string } }>(rows: readonly R[], packages: ReadonlySet<string>): Set<R> {
-  return new Set(rows.filter((r) => isMove(r.msg) && packages.has(r.graphic)));
 }

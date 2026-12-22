@@ -1,8 +1,9 @@
 // A hand-written OGraf v1 Graphic with three steps. Every value it is given is written onto its
 // root as it came (`data-values`, JSON, so a number stays a number), with where it is (`data-step`)
 // and whether it is up (`data-on`). Its Take is refused (503) while its data's `fail` is "yes".
-// `data-skip` says whether the last step asked for no animation. `mark` writes its argument and counts its runs on this instance (`data-marks`), so a repeated
-// action is arithmetic, not a picture. Read by e2e/configured/ograf-rundown.spec.ts.
+// `data-skip` says whether the last step asked for no animation. `mark` writes its argument and
+// counts its runs on this instance (`data-marks`), so a repeated action is arithmetic, not a
+// picture. Read by e2e/configured/ograf-rundown.spec.ts.
 export default class RundownCard extends HTMLElement {
   constructor() {
     super();
