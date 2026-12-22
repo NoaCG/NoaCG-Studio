@@ -80,7 +80,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      on-air language (`Question`, `Options`, `Join link`, `Words`): the titles, and what each
      receives, are in `noacg docs contract` (section 8); `noacg inspect` prints the fit.
    - **The user gave you their SVG: import it, never redraw it.** `noacg scaffold --svg their.svg
-     --out ./g` keeps their drawing and prints a Mapping: each box with its layer, or `empty -
+     --out ./g` keeps their drawing, reads its type from the layer names and the drawing (add
+     `--as quiz|score|vote|none...` when you know it or the notes say `It may be`), and prints a Mapping: each box with its layer, or `empty -
      name a layer "Selected A"`. An empty box still works (NoaCG's own look), so leave it empty
      unless the file holds a drawing for it. A note `The file has N unused layers that could fill
      them` says it does: rename those layers as the Mapping says in a COPY of the SVG and scaffold
