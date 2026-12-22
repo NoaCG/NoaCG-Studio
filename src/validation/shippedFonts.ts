@@ -5,82 +5,112 @@
 import type { SpxTemplate } from '../model/types';
 import type { ValidationIssue } from './validateTemplate';
 
-/** Names that ask the machine for a kind of face, or defer to another rule, rather than name one. */
-const NOT_A_FAMILY = /^(?:(?:ui-)?(?:sans-serif|serif|monospace|rounded)|system-ui|-apple-system|blinkmacsystemfont|cursive|fantasy|math|emoji|fangsong|inherit|initial|unset|revert(?:-layer)?|)$/i;
+/** Names that ask the machine for a kind of face rather than name one. */
+const GENERIC = /^(?:(?:ui-)?(?:sans-serif|serif|monospace|rounded)|system-ui|-apple-system|blinkmacsystemfont|cursive|fantasy|math|emoji|fangsong|)$/i;
 
-/** The font stack a `font` shorthand ends with: names and variables, separated by commas. */
-const STACK_NAME = String.raw`(?:"[^"]*"|'[^']*'|var\((?:[^()]|\([^()]*\))*\)|[a-z][\w-]*(?: [a-z][\w-]*)*)`;
-const SHORTHAND_STACK = new RegExp(String.raw`(?:^|\s)(${STACK_NAME}(?:\s*,\s*${STACK_NAME})*)\s*$`, 'i');
+/** Elements whose own words are never drawn, a field a script only reads among them. */
+const NEVER_DRAWN = 'script, style, title, desc, metadata, template, noscript, .noacg-data-source, .noacg-data-source *';
 
 /** The family a stack leads with, or null where it leads with a generic name. */
 function leadFamily(stack: string): string | null {
-  const lead = (/^\s*(?:"([^"]*)"|'([^']*)'|([^,]*))/.exec(stack) ?? []).slice(1).find((part) => part !== undefined)?.trim() ?? '';
-  return NOT_A_FAMILY.test(lead) ? null : lead;
+  const lead = (/^\s*(?:"([^"]*)"|([^,]*))/.exec(stack) ?? []).slice(1).find((part) => part !== undefined)?.trim() ?? '';
+  return GENERIC.test(lead) ? null : lead;
 }
 
-/** The families the graphic paints with and has no `@font-face` file for, as written, each once. */
+/**
+ * The families the graphic's text is set in that have no `@font-face` file, each once.
+ *
+ * The browser answers, on a copy of the page at rest in a frame that runs no script and fetches
+ * nothing: variables, shorthands, nesting and overrides all come out as the one family each text
+ * gets. A script may add an element or a class later, so a font rule that matches nothing yet is
+ * asked too, on an element of its own.
+ */
 export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): string[] {
-  const doc = new DOMParser().parseFromString(template.html, 'text/html');
-  const shipped = new Set<string>();
-  const stacks: string[] = [];
-  const variables = new Map<string, string[]>();
-  const read = (style: CSSStyleDeclaration) => {
-    // A `font` shorthand that holds a variable gives its text and no family of its own.
-    stacks.push(style.getPropertyValue('font-family') || (SHORTHAND_STACK.exec(style.getPropertyValue('font'))?.[1] ?? ''));
-    for (const property of Array.from(style)) {
-      if (property.startsWith('--')) variables.set(property, [...(variables.get(property) ?? []), style.getPropertyValue(property)]);
-    }
-  };
-  // An imported SVG's text states its own fonts. The page default behind it is not the artwork's.
-  const artwork = doc.querySelector('svg.imported-design-art') !== null;
-  const walk = (rules: CSSRuleList) => {
-    for (const rule of Array.from(rules)) {
-      if (rule instanceof CSSFontFaceRule) {
-        const family = leadFamily(rule.style.getPropertyValue('font-family'));
-        if (family && /url\(/i.test(rule.style.getPropertyValue('src'))) shipped.add(family.toLowerCase());
-        continue;
-      }
-      if (rule instanceof CSSStyleRule && !(artwork && /^(?:html|body)(?:\s*,\s*(?:html|body))*$/i.test(rule.selectorText))) read(rule.style);
-      if ('cssRules' in rule) walk(rule.cssRules as CSSRuleList);
-    }
-  };
-  for (const css of [template.css, ...Array.from(doc.querySelectorAll('style'), (el) => el.textContent ?? '')]) {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
-    walk(sheet.cssRules);
-  }
-  for (const el of doc.querySelectorAll<HTMLElement | SVGElement>('[style], [font-family]')) {
-    read(el.style);
-    stacks.push(el.getAttribute('font-family') ?? '');
-  }
+  const source = new DOMParser().parseFromString(template.html, 'text/html');
+  source.querySelectorAll('script, link, meta, base, img, image, picture, video, audio, iframe, object, embed').forEach((el) => el.remove());
+  const styles = [template.css, ...Array.from(source.querySelectorAll('style'), (el) => el.textContent ?? '')];
+  source.querySelectorAll('style').forEach((el) => el.remove());
 
-  const missing = new Map<string, string>();
-  const followed = new Set<string>();
-  // `stacks` grows as a variable leads to the stacks declared for it.
-  for (const stack of stacks) {
-    const variable = /^\s*var\(\s*(--[\w-]+)\s*(?:,(.*)\))?/s.exec(stack);
-    if (variable) {
-      const [, property, fallback] = variable;
-      if (!followed.has(property)) stacks.push(...(variables.get(property) ?? []));
-      if (!variables.has(property) && fallback) stacks.push(fallback);
-      followed.add(property);
-      continue;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.style.cssText = 'position:fixed;left:-9999px;width:1920px;height:1080px;border:0;visibility:hidden';
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const view = frame.contentWindow! as Window & typeof globalThis;
+    doc.replaceChild(doc.importNode(source.documentElement, true), doc.documentElement);
+    // The browser's own default is a face too, and nobody named it.
+    for (const css of [':root { font-family: sans-serif; }', ...styles]) {
+      const el = doc.createElement('style');
+      // An address keeps its place, which is what says a face has a file, and is never requested.
+      el.textContent = css.replace(/@import[^;]*;?/gi, '').replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, 'url(data:,)');
+      doc.head.append(el);
     }
-    const family = leadFamily(stack);
-    if (family && !shipped.has(family.toLowerCase()) && !missing.has(family.toLowerCase())) missing.set(family.toLowerCase(), family);
+
+    const shipped = new Set<string>();
+    const used = new Map<string, string>();
+    const note = (el: Element) => {
+      const family = leadFamily(view.getComputedStyle(el).fontFamily);
+      if (family && !used.has(family.toLowerCase())) used.set(family.toLowerCase(), family);
+    };
+    const drawn = (el: Element) => !el.matches(NEVER_DRAWN);
+    for (const el of doc.body.querySelectorAll('*')) {
+      if (drawn(el) && Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim())) note(el);
+    }
+    const walk = (rules: CSSRuleList) => {
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof view.CSSFontFaceRule) {
+          const family = leadFamily(rule.style.getPropertyValue('font-family'));
+          if (family && /url\(/i.test(rule.style.getPropertyValue('src'))) shipped.add(family.toLowerCase());
+          continue;
+        }
+        if (rule instanceof view.CSSKeyframesRule) continue;
+        const { style, selectorText } = rule as CSSStyleRule;
+        if (style && (style.getPropertyValue('font-family') || style.getPropertyValue('font'))) {
+          const matched = selectorText ? Array.from(doc.querySelectorAll(selectorText)) : [];
+          // An empty element a font is set on is a place a value is written later.
+          for (const el of matched) if (drawn(el) && !el.childNodes.length) note(el);
+          if (!matched.length) {
+            const probe = doc.createElement('span');
+            for (const property of Array.from(style)) {
+              if (/^(?:--|font)/.test(property)) probe.style.setProperty(property, style.getPropertyValue(property));
+            }
+            const shorthand = style.getPropertyValue('font');
+            if (shorthand) probe.style.setProperty('font', shorthand);
+            doc.body.append(probe);
+            note(probe);
+            probe.remove();
+          }
+        }
+        if ('cssRules' in rule) walk(rule.cssRules as CSSRuleList);
+      }
+    };
+    for (const sheet of Array.from(doc.styleSheets)) walk(sheet.cssRules);
+    return [...used].filter(([key]) => !shipped.has(key)).map(([, family]) => family);
+  } finally {
+    frame.remove();
   }
-  return [...missing.values()];
 }
+
+/** The name as a sentence can hold it: it comes from someone's file. */
+const shown = (family: string) => family.replace(/[`"\s]+/g, ' ').trim();
 
 /** `noacg validate`'s non-blocking finding for each family, and how to supply it. */
 export function unshippedFontWarnings(template: Pick<SpxTemplate, 'html' | 'css'>): ValidationIssue[] {
   return unshippedFonts(template).map((family) => ({
     rule: 'font-not-in-package',
-    message: `"${family}" has no font file in this package, so a machine without it installed draws another font, with other widths. ${supplyFont(family)}`,
+    message: `"${shown(family)}" has no font file in this package, so a machine without it installed draws another font, with other widths. ${supplyFont(family)}`,
   }));
 }
 
-/** What an author does about it, in one sentence. */
-export function supplyFont(family: string): string {
-  return `Add it with \`noacg fonts add "${family}" <dir>\` if it is a Google font, or copy the file into fonts/ and declare it under this exact name with @font-face in css/template.css.`;
+/** What the scaffold of an SVG says of each. */
+export function unshippedFontNotes(template: Pick<SpxTemplate, 'html' | 'css'>): string[] {
+  return unshippedFonts(template).map((family) => `The font "${shown(family)}" is not in this package. ${supplyFont(family)}`);
+}
+
+/** What an author does about it. The command is spelled out only for a name that is safe to paste
+ *  into a shell. */
+function supplyFont(family: string): string {
+  const name = /^[\p{L}\p{N} _.-]+$/u.test(family) ? family : '<family>';
+  return `Add it with \`noacg fonts add "${name}" <dir>\` if it is a Google font, or copy the file into fonts/ and declare it under this exact name with @font-face in css/template.css.`;
 }

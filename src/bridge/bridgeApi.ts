@@ -46,7 +46,7 @@ import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validati
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
 import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
-import { supplyFont, unshippedFonts, unshippedFontWarnings } from '../validation/shippedFonts';
+import { unshippedFontNotes, unshippedFontWarnings } from '../validation/shippedFonts';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
 import { checkPack, checkPackRequests, type PackCandidate, type PackFinding } from '../community/packChecks';
@@ -314,7 +314,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
           ]
         : []),
       ...(pictures.note ? [`${describePictureShrink(pictures.note)}.`] : []),
-      ...unshippedFonts(template).map((family) => `The font "${family}" is not in this package. ${supplyFont(family)}`),
+      ...unshippedFontNotes(template),
       'What the studio asks by hand (a lower third\'s measured growth, picked pictures, outlined text) is not applied; to change the drawing, change the SVG and scaffold again.',
     ];
     const name = req.name || graphicNameFromFile(req.fileName ?? '');
