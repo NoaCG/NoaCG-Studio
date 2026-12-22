@@ -246,3 +246,40 @@ test('a save made on another device is still a conflict after this browser\'s ow
   assert.deepEqual(copies(library), ['Edit here (conflicted copy)']);
   assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
 });
+
+test('an edit dated before this browser\'s last push, its clock corrected since, still goes up (#3374)', async () => {
+  const storage = new Map(), cloud = new Map(), A = tab(storage);
+  const library = new Map([graphic('g', 'Clock an hour fast', new Date(Date.now() + 3_600_000).toISOString())].map((r) => [r.id, r]));
+  const pass = () => A.runSync(access(library), access(cloud, { cloud: true }));
+  await pass();
+  await pass();
+  library.set('g', graphic('g', 'Clock corrected', await now()));
+  await pass();
+  assert.equal(cloud.get('g').body.name, 'Clock corrected');
+});
+
+test('a version from a device whose clock runs ahead is not pushed over the edit tab A sent (#3374)', async () => {
+  const { library, cloud, syncA, endB } = await twoTabs('after it lists the library');
+  await endB();
+  cloud.set('shared', graphic('shared', 'From a fast clock', new Date(Date.now() + 3_600_000).toISOString()));
+  await syncA();
+  // One tab lists the pulled version, and the other pushes the next edit, dated before it, meanwhile.
+  await syncA((here) => (here.onList[1] = async () => {
+    library.set('shared', graphic('shared', 'Edit here', await now()));
+    await syncA();
+  }));
+  assert.equal(cloud.get('shared').body.name, 'Edit here');
+  assert.equal(library.get('shared').body.name, 'Edit here');
+  assert.deepEqual(copies(library), []);
+});
+
+test('a pushed edit another tab wrote its older library over comes back from the cloud (#3374)', async () => {
+  const { library, cloud, syncA, endB } = await twoTabs('after it lists the library');
+  const older = library.get('shared');
+  library.set('shared', graphic('shared', 'Pushed', await now()));
+  await syncA();
+  library.set('shared', older);
+  await endB();
+  assert.equal(library.get('shared').body.name, 'Pushed');
+  assert.equal(cloud.get('shared').body.name, 'Pushed');
+});
