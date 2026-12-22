@@ -3576,6 +3576,73 @@ test('vMix reading the next file\'s length holds back no out point, and verbs ke
   assert.equal((await f.state()).producer, 'empty');
 });
 
+test('vMix a file that does not open in time is refused with nothing sent, and the clip on air plays on', async t => {
+  let awake = false;
+  const f = await timedFixture(t, { clipLength: async (file, { answered }) => {
+    if (!awake) return new Promise(() => {});
+    answered();
+    return 4_000;
+  } }, { timeoutMs: 3_000 });
+  const onAir = await f.take('clip A.mp4');
+  assert.equal(onAir.ok, true);
+  f.sent();
+  const lines = f.fake.lines.length;
+  const asleep = await f.take('clip B.mp4', { playback: { fadeIn: 0.5 } });
+  assert.equal(asleep.ok, false);
+  assert.equal(asleep.error.code, 'refused');
+  assert.equal(asleep.error.detail, 'clip B.mp4 took too long to open, so nothing was sent to vMix. Its disk or network share may have been asleep: try again.');
+  assert.equal(f.fake.lines.length, lines);
+  assert.equal((await f.state()).instance, onAir.instance);
+  // The attempt woke the disk: the same cue plays.
+  awake = true;
+  assert.equal((await f.take('clip B.mp4', { playback: { fadeIn: 0.5 } })).ok, true);
+});
+
+test('vMix a valid cue is not refused when its file opens but its length is not read in time', async t => {
+  let stopped = false;
+  const f = await timedFixture(t, { clipLength: (file, { answered, signal }) => new Promise(() => {
+    answered();
+    signal.addEventListener('abort', () => { stopped = true; });
+  }) }, { timeoutMs: 3_000 });
+  assert.equal((await f.take('clip A.mp4', { playback: { trim: { in: 1 }, fadeIn: 0.5 } })).ok, true);
+  assert.equal(stopped, true, 'the reading ends with the wait');
+});
+
+test('vMix a file that takes longer than two seconds to open is still checked before the clip on air is touched', async t => {
+  const f = await timedFixture(t, { clipLength: async (file, { answered }) => {
+    await sleep(2_300);
+    answered();
+    return 4_000;
+  } });
+  const onAir = await f.take('clip A.mp4');
+  f.sent();
+  const refused = await f.take('clip B.mp4', { playback: { trim: { in: 5 } } });
+  assert.equal(refused.error.detail, 'The trim in point is at or past the end of clip B.mp4. Nothing changed in vMix.');
+  assert.deepEqual(f.sent(), []);
+  assert.equal((await f.state()).instance, onAir.instance);
+  assert.equal((await f.take('clip B.mp4', { playback: { trim: { in: 2 } } })).ok, true);
+});
+
+test('vMix an Out pressed behind a Take whose file does not open waits two seconds at most', async t => {
+  const f = await timedFixture(t, { clipLength: () => new Promise(() => {}) });
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  const taking = f.take('clip B.mp4', { playback: { fadeIn: 0.5 } });
+  await sleep(100);
+  const pressed = Date.now();
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player() });
+  assert.equal(out.ok, true);
+  assert.ok(Date.now() - pressed < 3_500, String(Date.now() - pressed));
+  assert.match((await taking).error.detail, /took too long to open/);
+  assert.equal((await f.state()).producer, 'empty');
+});
+
+test('vMix a file that opened leaves vMix the time it had, however long its length takes', async t => {
+  const f = await timedFixture(t, { clipLength: (file, { answered }) => new Promise(() => answered()) });
+  const pressed = Date.now();
+  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.5 } })).ok, true);
+  assert.ok(Date.now() - pressed < 3_500, String(Date.now() - pressed));
+});
+
 test('vMix a level or an interrupted fade is reset by the first Take after the Bridge restarts', async t => {
   for (const leave of [
     f => f.take('clip A.mp4', { playback: { gain: 0.01 } }),

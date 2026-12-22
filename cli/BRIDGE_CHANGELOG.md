@@ -15,6 +15,16 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+An in point or fade that does not fit a WMV or MP3 file, or a file on a slow or sleeping disk, is now
+refused before the clip on air stops. In 0.15.0 that clip had already stopped. If a file with an in
+point or a fade does not open within about five seconds, the Take is refused, the clip on air plays
+on, and the disk is usually awake when you press Take again. A file that opens but whose length
+cannot be read, such as a damaged one, still plays, and is still refused only after the clip before it
+has stopped if its settings do not fit. The media list also shows the length of WMV files. This is
+tested against a simulated vMix, not yet on a real one.
+
 ## 0.15.0 - 2026-12-22
 
 The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
