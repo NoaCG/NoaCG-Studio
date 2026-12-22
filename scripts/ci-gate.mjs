@@ -3,6 +3,7 @@
 //
 //   node scripts/ci-gate.mjs <sha>                 # prints success | failure | pending | none
 //   node scripts/ci-gate.mjs <sha> --wait 45       # waits up to 45 minutes while it is pending
+//   node scripts/ci-gate.mjs <sha> --superseded    # prints true when that run cancelled itself for a newer landing, else false
 //
 // Vercel promotes a production build of main only once main's `Main green` check passes on that
 // commit (the project's Deployment Checks), and ci.yml passes it exactly when the push run's
@@ -19,13 +20,17 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { runSuperseded } from './ci-failure-set.mjs';
 import { sleepSync, withRetries } from './gh-retry.mjs';
 
 export const GATE_JOB = 'CI gate';
 
+/** The newest of ci.yml's push runs on a commit. */
+const newestPush = (runs) => [...(runs ?? [])].filter((r) => r?.event === 'push').sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+
 /** The verdict from ci.yml's push runs on one commit and the jobs of the newest one. Pure. */
 export function gateState(runs, jobs = []) {
-  const newest = [...(runs ?? [])].filter((r) => r?.event === 'push').sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const newest = newestPush(runs);
   if (!newest) return 'none';
   const gate = (jobs ?? []).find((j) => j?.name === GATE_JOB);
   if (!gate || gate.status !== 'completed') return 'pending';
@@ -34,12 +39,20 @@ export function gateState(runs, jobs = []) {
 
 const gh = withRetries((path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true })));
 
+const pushRuns = (repo, sha, api) => api(`repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=10`).workflow_runs ?? [];
+
 /** Read GitHub once. */
 export function readGate(repo, sha, { api = gh } = {}) {
-  const runs = api(`repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=10`).workflow_runs ?? [];
-  const newest = [...runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const runs = pushRuns(repo, sha, api);
+  const newest = newestPush(runs);
   const jobs = newest ? api(`repos/${repo}/actions/runs/${newest.id}/jobs?per_page=100`).jobs ?? [] : [];
   return gateState(runs, jobs);
+}
+
+/** Did main's newest run on this commit cancel itself because a newer commit landed? */
+export function gateSuperseded(repo, sha, { api = gh, superseded = runSuperseded } = {}) {
+  const newest = newestPush(pushRuns(repo, sha, api));
+  return Boolean(newest) && superseded(newest.id, { repo });
 }
 
 /** Read until the gate has a verdict or `minutes` pass. `none` waits too: the push run may not exist yet. */
@@ -56,11 +69,12 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   const [sha, flag, value] = process.argv.slice(2);
   const repo = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || 'NoaCG/NoaCG-Studio';
   if (!/^[0-9a-f]{40}$/i.test(sha ?? '')) {
-    console.error('usage: node scripts/ci-gate.mjs <sha> [--wait <minutes>]');
+    console.error('usage: node scripts/ci-gate.mjs <sha> [--wait <minutes> | --superseded]');
     process.exit(2);
   }
   try {
-    console.log(flag === '--wait' ? waitForGate(repo, sha, Number(value) || 0) : readGate(repo, sha));
+    if (flag === '--superseded') console.log(gateSuperseded(repo, sha));
+    else console.log(flag === '--wait' ? waitForGate(repo, sha, Number(value) || 0) : readGate(repo, sha));
   } catch (error) {
     console.error(`Could not read main's CI for ${sha}: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
     process.exit(2);

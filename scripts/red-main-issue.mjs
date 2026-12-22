@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, setHash } from './ci-failure-set.mjs';
+import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, runSuperseded, setHash } from './ci-failure-set.mjs';
 import { spawnRunner } from './queue-pr.mjs';
 import { actOnReverts, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
 
@@ -336,6 +336,9 @@ if (isMain && process.argv.includes('--green')) {
   onGreen({ sha: process.env.SHA ?? '', runUrl: process.env.RUN_URL ?? '' });
 } else if (isMain && process.argv.includes('--merge-group')) {
   onMergeGroupFailure({ runUrl: process.env.RUN_URL ?? '' });
+} else if (isMain && runSuperseded(process.env.RUN_ID)) {
+  // No verdict on this commit, so nothing is filed, commented, closed or reverted (#3860).
+  console.log('::notice title=Red-main alarm::a newer landing replaced this run and it cancelled itself; the newer commit\'s run gives the verdict.');
 } else if (isMain) {
   const sha = process.env.SHA ?? '';
   const runUrl = process.env.RUN_URL ?? '';
