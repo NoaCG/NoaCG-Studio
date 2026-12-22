@@ -7,11 +7,6 @@
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51120520943"
     },
-    "e2e/configured/per-graphic-replacement.spec.ts": {
-      "since": "2026-12-22",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51095256469"
-    },
     "e2e/configured/production-data-key-tick.spec.ts": {
       "since": "2026-12-22",
       "count": 7,
@@ -78,6 +73,10 @@
     "e2e/configured/operator-outage-not-unpublished.spec.ts": {
       "count": 7,
       "last": "2026-12-06"
+    },
+    "e2e/configured/per-graphic-replacement.spec.ts": {
+      "count": 2,
+      "last": "2026-12-22"
     },
     "e2e/configured/playout-both-roads.spec.ts": {
       "count": 1,
