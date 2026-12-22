@@ -461,31 +461,20 @@ function sanitizeXmlNodes(svg: Element): void {
   }
 }
 
-/** One step of a stylesheet: a comment, a string, an unquoted url(), an escape, a run of
- *  characters that open none of them, or one character. Each is taken whole, so a semicolon in a
- *  font address ("wght@400;700") does not read as the end of the statement around it. */
-const CSS_STEP = /\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]+|\\(?:[\s\S]|$))*"?|'(?:[^'\\\n]+|\\(?:[\s\S]|$))*'?|url\(\s*(?!["'\s])[^)]*\)?|\\[\s\S]|[^\\/"'u@;{}]+|[\s\S]/gi;
+/** An `@import` with its address read whole: a font address ("wght@400;700") holds semicolons,
+ *  so the first one is not the end of the statement. */
+const CSS_IMPORT = /@import\s*(?:url\(\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^"')]*)\s*\)|"[^"\r\n]*"|'[^'\r\n]*')[^;{}]*;?/gi;
 
-/** The stylesheet without its `@import` statements. Each runs to its own semicolon, or, as a
- *  browser reads one that lacks it, through the block that follows or to the end of the sheet. */
+/** The word `@import` as a browser reads it: each letter plain, or written as a CSS escape. */
+const CSS_IMPORT_WORD = new RegExp(`@${Array.from('import', (letter) => {
+  const hex = [letter.toUpperCase(), letter].map((c) => c.charCodeAt(0).toString(16)).join('|');
+  return `(?:\\\\?${letter}|\\\\0{0,4}(?:${hex})(?:\\r\\n|\\s)?)`;
+}).join('')}`, 'gi');
+
+/** The stylesheet with no `@import` a browser would follow. One the removal cannot read (escaped
+ *  letters, or joined up by a removal) loses its name: a browser skips a statement it does not know. */
 function withoutCssImports(css: string): string {
-  if (!/@import/i.test(css)) return css;
-  let out = '';
-  let depth = 0;
-  let importing = false;
-  for (const { 0: step, index } of css.matchAll(CSS_STEP)) {
-    if (!importing) {
-      importing = step === '@' && /^@import(?![\w-])/i.test(css.slice(index, index + 8));
-      if (!importing) out += step;
-      continue;
-    }
-    if (step === '{') depth++;
-    else if (step === '}') {
-      // Closes the block the statement stands in, not one of its own.
-      if (!depth) { out += step; importing = false; } else if (!--depth) importing = false;
-    } else if (step === ';' && !depth) importing = false;
-  }
-  return out;
+  return css.replace(CSS_IMPORT, '').replace(CSS_IMPORT_WORD, '@removed-import');
 }
 
 /**
