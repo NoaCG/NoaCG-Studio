@@ -736,12 +736,12 @@ function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (s
     const tx = target.transaction(STORE, mode);
     let answer: T, error: unknown;
     const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject(error as Error); } };
-    tx.oncomplete = () => resolve(answer);
     // A request that was still waiting only says that the transaction ended; `tx.error` says why.
     const only = () => (error as Error | undefined)?.name === 'AbortError';
     tx.onabort = () => reject((only() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
     try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
     catch (e) { stop(e); }
+    tx.oncomplete = () => resolve(answer);
   });
 }
 
