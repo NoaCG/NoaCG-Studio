@@ -157,7 +157,15 @@ const observations = await withBundledPage([
     await show(read);
     importRequests.push({ raw, imported: requested.length });
   }
-  return { rows, control, aliases, envelope, precedence, labels, attributeText, imports, importRequests };
+  const importTimes = await page.evaluate(({ SVG }) => Object.fromEntries([
+    ['followed by spaces', `@import url(${' '.repeat(5000)}`],
+    ['written over and over', '@import url('.repeat(100000)],
+  ].map(([name, css]) => {
+    const started = performance.now();
+    window.SVG_IMPORT.importSvgMarkup(`<svg xmlns="${SVG}" width="100" height="40"><style>${css}</style><text x="0" y="30">Name</text></svg>`);
+    return [name, performance.now() - started];
+  })), { SVG });
+  return { rows, control, aliases, envelope, precedence, labels, attributeText, imports, importRequests, importTimes };
 });
 
 for (const row of observations.rows) test(`SVG import removes ${row.name} before live insertion and HTML reparse`, () => {
@@ -202,6 +210,10 @@ for (const [i, [statement, kept = '']] of importStatements.entries()) test(`a st
 
 for (const [i, css] of hiddenImports.entries()) test(`a disguised stylesheet import requests nothing: ${JSON.stringify(css)}`, () => {
   assert.equal(observations.importRequests[i].imported, 0);
+});
+
+for (const [name, ms] of Object.entries(observations.importTimes)) test(`an import whose address never closes, ${name}, does not hold the page up`, () => {
+  assert.ok(ms < 5000, `${Math.round(ms)} ms`);
 });
 
 test('the probe sees a request when a disguised import is left in', () => {
