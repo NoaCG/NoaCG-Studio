@@ -41,7 +41,7 @@ to ran, ms:
 | before, no edits (1 run) | 78 | 94 | 115 |
 | after, no edits (1 run) | 84 | 130 | 145 |
 
-The slow Takes (p95) wait about a third less or better in every run; the typical Take is unchanged.
+With edits, the middle p95 of the three runs fell from 373 to 234 ms. The typical Take is unchanged.
 
 AC-10 is not met yet: it needs edits to cost no more than the spread of the no-edit runs.
 
@@ -50,5 +50,7 @@ AC-10 is not met yet: it needs edits to cost no more than the spread of the no-e
 - AC-3 and AC-4: `scripts/held-records.test.mjs`. AC-13: `scripts/sync-two-tabs.test.mjs` and
   `scripts/sync-production-merge.test.mjs`, unchanged.
 - `e2e/cross-tab`, `storage-full`, `rundown-history-storage` and `rundown-history`: 61 passed.
+- `e2e/rundown-authoring`, `library`, `library-productions`, `library-bulk` and `account-library`: 47 passed.
+- `e2e/shows`: 13 passed.
 
 Not measured: other browsers, a device in use, a library over five times the owner's.
