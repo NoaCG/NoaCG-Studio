@@ -130,7 +130,7 @@ export function makeDoors(io: DoorIo) {
     let created: string | null = null;
     const gate = io.publishGate(s.template, true);
     if (!gate.ok) {
-      io.raiseStorageAlert({ action: `Adding “${name}” to a production`, error: gate.errors.map(e => e.message).join(' '), outcome: 'The graphic is preserved in your library. Correct it before adding it to the rundown.' });
+      io.raiseStorageAlert({ refused: true, action: `Adding “${name}” to a production`, error: gate.errors.map(e => e.message).join(' '), outcome: 'The graphic is preserved in your library. Correct it before adding it to the rundown.' });
       return;
     }
     let show: Show | undefined;

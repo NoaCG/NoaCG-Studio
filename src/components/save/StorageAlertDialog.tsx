@@ -14,6 +14,9 @@ import { useModalGate } from '../spaceKey';
  * by name is the difference between an honest error and a dead end: a user who is told "storage
  * is full" with no candidates has no move except to delete at random.
  *
+ * A graphic that failed its own checks (`refused`) is told here too, without the storage part:
+ * removing saved work would not help it.
+ *
  * It offers no delete button of its own. Deletion belongs to the surfaces that already own it
  * (Home's library rows, a production's page, the saved-videos modal), each with its own two-step
  * arming; a modal that removed a graphic from under the whole app would be the one destructive
@@ -25,7 +28,7 @@ export default function StorageAlertDialog() {
   useModalGate(!!alert);
   // Measured when the dialog opens, not on every render: the numbers describe the moment the
   // write failed, and re-measuring under the user would make the list move as they read it.
-  const report = useMemo(() => (alert ? measureStorage() : null), [alert]);
+  const report = useMemo(() => (alert && !alert.refused ? measureStorage() : null), [alert]);
   const pressedOnBackdrop = useRef(false);
 
   // How much room the BROWSER says there is. There is no synchronous quota API, so this
@@ -33,7 +36,7 @@ export default function StorageAlertDialog() {
   // estimate is a real answer ("we cannot tell you"), never a number we invent.
   const [room, setRoom] = useState<{ usage: number; quota: number } | null>(null);
   useEffect(() => {
-    if (!alert) return;
+    if (!alert || alert.refused) return;
     let live = true;
     void storageEstimate().then((e) => {
       if (live) setRoom(e);
@@ -52,9 +55,10 @@ export default function StorageAlertDialog() {
     return () => window.removeEventListener('keydown', onKey);
   }, [alert, dismiss]);
 
-  if (!alert || !report) return null;
+  if (!alert) return null;
 
-  const biggest = report.items.slice(0, 5);
+  const title = alert.refused ? 'Not added' : 'Could not save';
+  const biggest = report?.items.slice(0, 5) ?? [];
   const goHome = () => {
     dismiss();
     useRouter.getState().navigate({ view: 'home', section: 'graphics' });
@@ -73,11 +77,11 @@ export default function StorageAlertDialog() {
         className="wz-modal save-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Could not save"
+        aria-label={title}
         data-testid="storage-alert"
       >
         <div className="wz-header">
-          <h2>Could not save</h2>
+          <h2>{title}</h2>
           <button className="gallery-close" onClick={dismiss} title="Close">✕</button>
         </div>
         <div className="save-dialog-body">
@@ -85,12 +89,14 @@ export default function StorageAlertDialog() {
           <p className="status-bad" data-testid="storage-alert-error">{alert.error}</p>
           {alert.outcome && <p className="hint">{alert.outcome}</p>}
 
-          <p className="hint" data-testid="storage-alert-total">
-            Browser storage currently holds {formatBytes(report.totalBytes)} of NoaCG data.
-            {room
-              ? ` This browser reports ${formatBytes(room.usage)} used of about ${formatBytes(room.quota)} available to this site.`
-              : ' This browser will not say how much room is left.'}
-          </p>
+          {report && (
+            <p className="hint" data-testid="storage-alert-total">
+              Browser storage currently holds {formatBytes(report.totalBytes)} of NoaCG data.
+              {room
+                ? ` This browser reports ${formatBytes(room.usage)} used of about ${formatBytes(room.quota)} available to this site.`
+                : ' This browser will not say how much room is left.'}
+            </p>
+          )}
 
           {biggest.length > 0 && (
             <>
@@ -107,10 +113,12 @@ export default function StorageAlertDialog() {
             </>
           )}
 
-          <p className="hint">
-            Export anything you want to keep before removing it — an exported package is a real
-            file on your computer and does not count against this limit.
-          </p>
+          {report && (
+            <p className="hint">
+              Export anything you want to keep before removing it — an exported package is a real
+              file on your computer and does not count against this limit.
+            </p>
+          )}
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button onClick={dismiss} data-testid="storage-alert-close">Close</button>
