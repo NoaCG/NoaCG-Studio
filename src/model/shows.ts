@@ -742,18 +742,15 @@ function notifyDataChanged(teamOnly = false): void {
  * tombstone a move leaves behind - is never handed to a mutator (`readEditable` skips it), so it is
  * carried over from what is stored rather than dropped: that tombstone is how the move reaches
  * this account's other devices.
- *
- * `edited`: the caller is the one-production write envelope, whose list nobody edits after this, so
- * it can be kept for the next edit (`WrittenList`).
  */
-function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText }, edited = false): string | null {
+function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText }): string | null {
   if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
   const personal: Show[] = [];
   for (const show of list) {
     // W11 (interaction phase 6): no write leaves a hidden word on a cue carrying its question's
     // words, whichever writer put it there (a press, a paste of an earlier copy, a duplicate, an
     // edit). A no-op for a production with no hidden words.
-    if (!show.deleted && !lastWritten?.at.has(show)) scrubAudienceCues(show);
+    if (!show.deleted) scrubAudienceCues(show);
     if (show.teamId) writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
     else personal.push(show);
   }
@@ -768,58 +765,14 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
     // A save that left every personal record as stored (an edit to a team production) writes
     // nothing here: library sync would run a full pass for it, and other tabs adopt the write
     // and wait for that pass's confirmation (#2686).
-    const next = listText(personal);
-    const teamOnly = next.raw === durable.getItem(SHOWS_KEY);
-    if (!teamOnly) durable.setItem(SHOWS_KEY, next.raw);
-    if (edited) lastWritten = next;
+    const value = JSON.stringify(personal);
+    const teamOnly = value === durable.getItem(SHOWS_KEY);
+    if (!teamOnly) durable.setItem(SHOWS_KEY, value);
     notifyDataChanged(teamOnly);
     return null;
   } catch {
     return 'Browser storage is full — remove a graphic from the show or delete an old show.';
   }
-}
-
-/**
- * THE LIST AS THIS TAB LAST WROTE IT (#3192): the stored text, where each production's own text
- * lies in it, and the parsed production. An edit then parses and stringifies the production it
- * edits, not every other one on the browser, so a Take pressed meanwhile waits less.
- *
- * Valid only while the store holds exactly `raw`: another tab's write, a refused write's rollback
- * or a sync pull changes that text, and the next read parses the whole list as before. The parsed
- * productions are SHARED between readers, so they are read-only: a writer is only ever handed a
- * fresh parse of the one it edits (`readForEdit`), and any other caller that edits what it reads
- * takes `loadShows`.
- */
-interface WrittenList { raw: string; shows: Show[]; at: ReadonlyMap<Show, readonly [start: number, end: number]> }
-let lastWritten: WrittenList | null = null;
-
-/** The list this tab last wrote, while it is still what the store holds. */
-function heldList(): WrittenList | null {
-  if (lastWritten && lastWritten.raw !== durable.getItem(SHOWS_KEY)) lastWritten = null;
-  return lastWritten;
-}
-
-/** `JSON.stringify(shows)`, reusing the stored text of each production nobody was handed to edit. */
-function listText(shows: Show[]): WrittenList {
-  const held = heldList();
-  const texts = shows.map((show) => {
-    const range = held?.at.get(show);
-    return range ? held!.raw.slice(...range) : JSON.stringify(show);
-  });
-  const at = new Map<Show, readonly [number, number]>();
-  let start = 1;
-  texts.forEach((text, i) => {
-    at.set(shows[i], [start, start + text.length]);
-    start += text.length + 1;
-  });
-  return { raw: `[${texts.join(',')}]`, shows, at };
-}
-
-/** This browser's own productions, shared and read-only except `showId`'s, which is a fresh parse. */
-function personalForEdit(showId?: string): Show[] {
-  const held = heldList();
-  if (!held) return loadAllShows();
-  return held.shows.map((s) => (s.id === showId ? JSON.parse(held.raw.slice(...held.at.get(s)!)) as Show : s));
 }
 
 /** The read shape every stored list takes: the format stamp, and a stable sync timestamp. */
@@ -862,25 +815,10 @@ export function readablePersonalShowIds(): string[] | null {
  * record's id is the move's tombstone and stays out of sight here.
  */
 function readEditable(): Show[] {
-  return withTeamShows(loadAllShows());
-}
-
-function withTeamShows(personal: Show[]): Show[] {
   const team = loadTeamShows();
-  if (team.length === 0) return personal;
+  if (team.length === 0) return loadAllShows();
   const ids = new Set(team.map((s) => s.id));
-  return [...personal.filter((s) => !ids.has(s.id)), ...team];
-}
-
-/** `readEditable` for a write to `showId` alone: the other personal productions may be shared. */
-function readForEdit(showId: string): Show[] {
-  return withTeamShows(personalForEdit(showId));
-}
-
-/** `loadShows` for a surface that only draws them: the productions may be shared with other
- *  readers, so nothing it returns may be edited (#3192). */
-export function readShows(): Show[] {
-  return withTeamShows(personalForEdit()).filter((s) => !s.deleted);
+  return [...loadAllShows().filter((s) => !ids.has(s.id)), ...team];
 }
 
 /** Live shows for the UI (tombstones hidden), team productions included. */
@@ -895,9 +833,7 @@ export function loadEditableShow(id: string, teamId: string | undefined): Show |
   const team = loadTeamShow(id);
   // A team record hides the personal one of the same id (`readEditable`).
   if (team) return !team.deleted && team.teamId === teamId ? team : undefined;
-  const held = heldList();
-  const own = (held?.shows ?? loadAllShows()).find((s) => s.id === id && !s.deleted && s.teamId === teamId);
-  return own && held ? JSON.parse(held.raw.slice(...held.at.get(own)!)) as Show : own;
+  return loadAllShows().find((s) => s.id === id && !s.deleted && s.teamId === teamId);
 }
 
 /** Personal inverse only: compare the real database document, never the optimistic mirror. */
@@ -1436,7 +1372,7 @@ function patchShowChecked(
    *  writes (./controlCue.ts `controlFrozen`). */
   controlWrite?: ReadonlyMap<string, string>,
 ): { shows: Show[]; error: string | null } {
-  const all = readForEdit(showId);
+  const all = readEditable();
   const visible = () => all.filter((s) => !s.deleted);
   if (!canAuthorAccount()) return { shows: visible(), error: 'Account editing is paused. Sign in again; pending work is preserved.' };
   const show = all.find((s) => s.id === showId && !s.deleted);
@@ -1460,11 +1396,11 @@ function patchShowChecked(
   scrubAudienceCues(show); // W11: this tab's copy too, before the rebased pass decides the stored one
   if (!rebased || show.teamId || teamShowIds().has(showId)) {
     const edited = draft && show.cues?.find(cue => cue.id === draft.cueId);
-    return { shows: visible(), error: saveAll(all, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined, true) };
+    return { shows: visible(), error: saveAll(all, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined) };
   }
-  const written = listText(personalForEdit().map((s) => (s.id === showId ? show : s)));
+  const personal = loadAllShows().map((s) => (s.id === showId ? show : s));
   const mutateOptimistic = mutate;
-  rebasedDurableSet(SHOWS_KEY, written.raw, (current, previousCommit) => {
+  rebasedDurableSet(SHOWS_KEY, JSON.stringify(personal), (current, previousCommit) => {
     const raw = JSON.parse(current ?? '[]') as Show[];
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const list = readShape(raw);
@@ -1486,13 +1422,11 @@ function patchShowChecked(
     cueCommit: draft && draftOptions?.commit && draftText ? {
       showId, cueId: draft.cueId, id: draftOptions.commit, submitted: draftText.submitted,
       text: bytes => {
-        const list = bytes === written.raw ? written.shows : JSON.parse(bytes) as Show[];
-        const cue = list.find(record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
+        const cue = (JSON.parse(bytes) as Show[]).find(record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
         return cue && { label: cue.label, note: cue.note ?? null, values: cue.values };
       },
     } : undefined,
   });
-  lastWritten = written;
   notifyDataChanged();
   return { shows: visible(), error: null };
 }
