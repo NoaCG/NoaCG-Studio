@@ -218,8 +218,8 @@ export function quizCueValues(base: Record<string, string>, fields: QuizFields, 
   return values;
 }
 
-/** An imported cue's timed end over that of the cue it was imported from: its Duration replaces the length and keeps what
- *  the cue does then, Out for a manual one. With no Duration the cue's own timing stays. */
+/** An imported cue's timed end over that of the cue it was imported from: its Duration replaces the
+ *  length and keeps what the cue does then, Out for a manual one. With no Duration that timing stays. */
 export function sheetCueAuto(base: CueAuto | undefined, q: { duration?: number }): CueAuto | undefined {
   return q.duration === undefined ? base : { after: q.duration, then: base?.then ?? 'out' };
 }

@@ -10,6 +10,7 @@
 
 import type { SpxTemplate } from '../model/types';
 import type { FieldDescriptor } from '../model/fieldModel';
+import { parseHex } from '../assets/paletteExtract';
 import { fieldDescriptors } from './controlModel';
 import { durationError, durationSeconds, norm, SHEET_MAX_ROWS } from './quizSheet';
 import { fieldValue } from './sheetSource';
@@ -44,7 +45,7 @@ function cellValue(d: FieldDescriptor, cell: string, images: readonly string[]):
   // A choice may be written as the operator reads it.
   if (d.kind === 'select') return fieldValue(d, cell) ?? d.options?.find((o) => norm(o.label) === norm(cell))?.value ?? null;
   // The hex the colour control writes, # or not: any other text would paint nothing.
-  if (d.kind === 'color') return /^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(cell) ? `#${cell.replace('#', '')}` : null;
+  if (d.kind === 'color') return parseHex(cell) ? `#${cell.replace('#', '')}` : null;
   // A picture the graphic does not have would air as a gap, and a file name two pictures share is a guess.
   if (d.kind === 'image') {
     if (/^https?:\/\//i.test(cell) || images.includes(cell)) return cell;
