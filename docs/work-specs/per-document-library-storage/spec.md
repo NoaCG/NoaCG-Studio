@@ -288,6 +288,27 @@ the localStorage fallback needed no change in `durableStore.ts`. For step 2:
   tell shared from equal text.
 - The team outbox is still parsed and written whole on a team edit (not in this plan).
 
+### Step 2, 2026-12-22 ([measurements](evidence/step-2.md))
+
+`src/model/recordStore.ts` is the stored form, one value per record and per design; `durableStore.ts` reads either
+form and writes the one it finds. The index of a list being there is what marks it as converted, so nothing else
+has to agree. `storeLibraryByRecord` and `storeLibraryAsText` convert there and back. No surface calls them: a
+browser opts in with `noacg-library-format` in localStorage. For step 3:
+
+- **Ten times the library is just over AC-2's limit** (about 9 ms, limit 8). The model's edit functions copy the list of
+  records on every edit. Move them to one record at a time, or agree on another limit, before AC-2 is called met.
+- **Named change events were not needed.** Re-reading after an edit costs about 1 ms on the owner's shape.
+- **Opening takes about twice as long** as from the text (204 ms against 113 ms), because each record is read on its
+  own. The limit in step 5 still decides about an index.
+- A conversion starts on Home only, because a production's own pages can have a graphic on air. What an older
+  build wrote is taken in on any page, as another tab's write is.
+- **Writing back to text has one gap.** A tab that still reads records and saves in the moment it closes leaves an
+  index beside the text. Nothing is lost, but the library opens with only that record until the merge at the start has
+  run, and that record can get a "(conflicted copy)". Close it before a rollback asks browsers to write back.
+- **The two tabs test found a loss that `main` had too.** When the cloud refused a tab's push because the other tab
+  had saved first, the next push was not noted as this browser's own, and the other tab took it for a save from
+  another device. Fixed on its own in [#3888](https://github.com/NoaCG/NoaCG-Studio/pull/3888).
+
 ## Not in this plan
 
 Team productions are held in memory and saved to the server. They get the in-memory part (step 1), and their

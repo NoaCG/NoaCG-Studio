@@ -903,6 +903,8 @@ test('autopublish', async ({ page, browser }) => {
     const s = loadShows().find((x) => x.id === id)!;
     return cues.map((c) => s.cues!.find((x) => x.id === c)!.label);
   }, { id: fx.showId, cues: fx.cues.plain.slice(0, 5) });
+  // MEASURE_FORMAT=records: the library stored one value per record (src/model/recordStore.ts).
+  if (process.env.MEASURE_FORMAT === 'records' && !await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())) throw new Error('the library was not converted');
   const slug = await outputSlugOf(page, fx.showId);
   await setAuto(autoOn);
   /** MEASURE_PROFILE: stops the page's CPU profile and writes it, once. */

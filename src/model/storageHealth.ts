@@ -55,7 +55,8 @@ function entryBytes(key: string, value: string): number {
 
 function readRaw(key: string): string {
   try {
-    return durable.getItem(key) ?? '';
+    const stored = durable.getItem(key as typeof GRAPHICS_KEY);
+    return typeof stored === 'string' ? stored : stored ? JSON.stringify(stored.records) : '';
   } catch {
     return '';
   }
