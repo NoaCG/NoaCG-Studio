@@ -25,3 +25,12 @@ replays from the single-file CasparCG export with no network request, in Chromiu
 The routes read `AI_GATEWAY_API_KEY` and `GEMINI_API_KEY`. Use one output folder for the whole test, because its
 ledger holds the total. A call that could take the total past the cap ($4 unless `--cap` says otherwise) is refused,
 and a response without an SVG is reported as a failure.
+
+## Text fit and checks
+
+`scripts/ai-svg-harness-spike.mjs prepared.svg out-dir` turns a prepared drawing into a graphic whose
+lower-third panel follows its text, and tests it with short, normal, long and very long values. It
+needs a dev server (`--base`). It uses the import's own growth and fit runtime and changes no
+product code. The exit code is 1 when the graphic is refused; the JSON beside it says why.
+Not handled: a panel that stands against the right side keeps its width, and so does one drawn with
+masks or with centred text.
