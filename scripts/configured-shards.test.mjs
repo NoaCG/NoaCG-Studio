@@ -16,11 +16,11 @@ const run = (files) => ({
   })),
 });
 
-test('every configured spec on disk lands on exactly one of the four runners', () => {
+test('every configured spec on disk lands in exactly one bin, two bins to each of the four runners', () => {
   const suite = configuredSpecFiles();
   assert.ok(suite.length > 0);
   const plan = planConfigured({ suite });
-  assert.equal(plan.shardSpecs.length, CONFIGURED_SHARDS);
+  assert.equal(plan.shardSpecs.length, 2 * CONFIGURED_SHARDS);
   assert.deepEqual(plan.shardSpecs.flat().sort(), suite);
   assert.deepEqual(plan.matrix, { shardIndex: [1, 2, 3, 4], shardTotal: [4] });
 });
@@ -44,4 +44,13 @@ test('with no earlier report the split is by file count', () => {
   const suite = Array.from({ length: 9 }, (_, i) => `s${i}.spec.ts`);
   const plan = planConfigured({ suite });
   assert.deepEqual(plan.shardSpecs.map((b) => b.length).sort(), [2, 2, 2, 3]);
+});
+
+test('a second stack is used only when it ends the runner sooner', () => {
+  const plan = (files) => planConfigured({ suite: Object.keys(files), reports: [run(Object.fromEntries(Object.entries(files).map(([f, m]) => [f, [done(m)]])))], shards: 1 });
+  assert.equal(plan({ 'a.spec.ts': 4, 'b.spec.ts': 4 }).shardSpecs.length, 2);
+  assert.deepEqual(plan({ 'a.spec.ts': 4, 'b.spec.ts': 4 }).matrix, { shardIndex: [1], shardTotal: [1] });
+  assert.equal(plan({ 'a.spec.ts': 1, 'b.spec.ts': 1 }).shardSpecs.length, 1);
+  assert.equal(plan({ 'a.spec.ts': 9, 'b.spec.ts': 1 }).shardSpecs.length, 1);
+  assert.equal(plan({ 'a.spec.ts': 9 }).shardSpecs.length, 1);
 });

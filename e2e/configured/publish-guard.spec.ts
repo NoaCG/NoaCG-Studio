@@ -867,9 +867,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   // covers: supabase/migrations/0130_all_out_once.sql, supabase/migrations/0134_publish_parts_head_only.sql
   test('a Take reaches the output while a publish write is held open, and a held command head is seen', async ({ page, browser }) => {
     test.setTimeout(240_000);
-    // The local stack's own database container (e2e/instruments/take-window.ts reaches it the same
-    // way): this describe runs only on a local stack, and the lock needs a session of its own.
-    const db = execSync(`docker ps --filter name=supabase_db_ --format '{{.Names}}'`).toString().trim().split('\n')[0];
+    // THIS run's own database container, by its stack's name: a CI runner can hold two stacks. This
+    // describe runs only on a local stack, and the lock needs a session of its own.
+    const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
     expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
     /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
     const hold = (lock: string, seconds: number) => {
