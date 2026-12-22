@@ -109,7 +109,7 @@ measured defect; §3 holds the evidence:
 - **EVERY LINE HAS AN ALIGNMENT, and it is read off where the designer drew it** (`svgAlignOf`,
   owner walk 2026-09-02; design `docs/TEXT_BOX_BINDING.md`). Nothing is asked and nothing is
   stored: on each axis the drawn insets are compared and the line is CENTRED when its centre sits
-  within 5% of the box's, else aligned to the nearer side. An explicit `text-anchor` states the
+  within 5% of the box's and no line of another width in the box starts on its left edge, else aligned to the nearer side. An explicit `text-anchor` states the
   ANCHOR and is believed; **it is never an opt-out of the sideways half** - where the line was
   drawn is measured all the same, because they are two facts and a file can state one while
   drawing the other (stating one used to skip the anchor, the room and the growth). Agreeing,

@@ -860,6 +860,37 @@ function svgOwnBand(el, panelEl, box, own, centred) {
   return band;
 }
 
+/** DOES ANOTHER LINE IN THE SAME BOX START WHERE THIS ONE DOES. Illustrator states no
+ *  text-anchor, so a line that happens to end near its box's middle looks centred. Centring a
+ *  column gives every line its own left edge; two lines of different widths that start on one
+ *  edge were set from the left. "One edge" is a fiftieth of the drawn type, and the middles have
+ *  to differ by ten times that, so two lines of nearly one width say nothing either way. The edge
+ *  is where the first letter is set, since an "A" can be drawn a unit outside it.
+ *  Mirrored by the mapping step (startsWithAnother, wizard/import/stageMeasure.ts). */
+function svgStartsWithAnother(el, panelEl, own) {
+  var art = document.querySelector('.__PREFIX__-art');
+  if (!art || !panelEl || !el.getNumberOfChars || !el.getNumberOfChars() || getComputedStyle(el).textAnchor !== 'start') return false;
+  var starts = el.getStartPositionOfChar(0).x;
+  var near = (svgFitSizes[el.id] || own.height) * 0.02;
+  var panel = panelEl.getBoundingClientRect();
+  var texts = art.querySelectorAll('text');
+  for (var i = 0; i < texts.length; i++) {
+    var o = texts[i];
+    if (o === el || o.contains(el) || el.contains(o)) continue;
+    if (!o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') continue;
+    var r = o.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) continue;
+    var x = r.left + r.width / 2;
+    var y = r.top + r.height / 2;
+    if (x < panel.left || x > panel.right || y < panel.top || y > panel.bottom) continue;
+    var at = svgLocalBox(o, el);
+    if (!at) continue;
+    var first = o.getStartPositionOfChar(0).matrixTransform(el.getScreenCTM().inverse().multiply(o.getScreenCTM()));
+    if (Math.abs(first.x - starts) <= near && Math.abs(at.cx - own.x - own.width / 2) >= near * 10) return true;
+  }
+  return false;
+}
+
 function svgAlignOf(el, panelEl) {
   if (svgFitAlign[el.id]) return svgFitAlign[el.id];
   var align = { h: 'start', v: 'top', derived: false };
@@ -872,6 +903,7 @@ function svgAlignOf(el, panelEl) {
     var placed = Math.abs(cx - box.cx) <= (box.right - box.left) * SVG_ALIGN_TOL
       ? 'middle'
       : (cx < box.cx ? 'start' : 'end');
+    if (placed === 'middle' && svgStartsWithAnother(el, panelEl, own)) placed = 'start';
     // The VERTICAL half is read in the band the line owns (svgOwnBand), and measureSvgRoom
     // measures the room in that same band; sideways the whole box is still the answer.
     var band = svgOwnBand(el, panelEl, box, own, placed === 'middle');

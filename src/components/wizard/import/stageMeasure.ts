@@ -631,9 +631,10 @@ export function panelOfEachLine(
  * space above it is margin exactly as it looks.
  *
  * THE ALIGNMENT IS THE RUNTIME'S RULE, read here: a stated `text-anchor` is believed, otherwise
- * the block is centred when its centre sits within `SVG_ALIGN_TOL` of the box's centre and
- * aligned to the side it was drawn nearer. The tolerance is imported rather than repeated, so
- * the word the overlay shows and the anchor the template emits cannot drift apart.
+ * the block is centred when its centre sits within `SVG_ALIGN_TOL` of the box's centre, unless
+ * another line in the box starts on the same edge (`startsWithAnother`), and aligned to the side
+ * it was drawn nearer. The tolerance is imported rather than repeated, so the word the overlay
+ * shows and the anchor the template emits cannot drift apart.
  */
 /**
  * What the step measured about a line and its box: the overlay's own fields, plus what the
@@ -748,6 +749,29 @@ function ownBandOf(
   return band;
 }
 
+/** DOES ANOTHER LINE IN THE SAME BOX START WHERE THIS ONE DOES - the runtime's
+ *  `svgStartsWithAnother` (runtime/svgFit.js), which says why it reads as set from the left. */
+function startsWithAnother(textEl: SVGGraphicsElement, boxEl: SVGGraphicsElement, own: DOMRect): boolean {
+  const toText = textEl.getScreenCTM();
+  if (!toText || !(textEl instanceof SVGTextContentElement) || !textEl.getNumberOfChars() || getComputedStyle(textEl).textAnchor !== 'start') return false;
+  const starts = textEl.getStartPositionOfChar(0).x;
+  const near = (parseFloat(getComputedStyle(textEl).fontSize) || own.height) * 0.02;
+  const panel = boxEl.getBoundingClientRect();
+  return [...(boxEl.ownerSVGElement?.querySelectorAll('text') ?? [])].some((o) => {
+    if (o === textEl || o.contains(textEl) || textEl.contains(o) || !o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') return false;
+    const r = o.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return false;
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    if (x < panel.left || x > panel.right || y < panel.top || y > panel.bottom) return false;
+    const ctm = o.getScreenCTM();
+    if (!ctm) return false;
+    const intoText = toText.inverse().multiply(ctm);
+    const at = transformedBox(o.getBBox(), intoText);
+    return Math.abs(o.getStartPositionOfChar(0).matrixTransform(intoText).x - starts) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10;
+  });
+}
+
 /** What `boxFitsOf` measures before the room: the fit as the drawing gives it, the line as the
  *  room port needs it, and the mirrored vertical margin `growCapOf` counts lines in. */
 interface FitParts {
@@ -774,7 +798,9 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const cx = own.x + own.width / 2;
   const cy = own.y + own.height / 2;
   const boxCx = box.x + box.width / 2;
-  const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL ? 'centred' : cx < boxCx ? 'left' : 'right';
+  const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL
+    ? (startsWithAnother(textEl, boxEl, own) ? 'left' : 'centred')
+    : cx < boxCx ? 'left' : 'right';
   // The vertical half is read in the band the line owns, exactly as the runtime reads it.
   const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred');
   const bandH = band.bottom - band.top;
