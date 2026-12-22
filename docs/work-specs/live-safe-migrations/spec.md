@@ -279,7 +279,7 @@ show." So:
     `control_shows` is not altered.
   - The build is part of a row's key: a duplicated tab has the same id, and a newer build must not
     hide an older one. A Bridge is a row of its own, under the id of the page that reached it.
-  Still to build: the reports from the pages, the floor read and the dependency proof.
+  Still to build: the floor read and the dependency proof.
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof

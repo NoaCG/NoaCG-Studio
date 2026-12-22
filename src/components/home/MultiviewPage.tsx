@@ -29,6 +29,7 @@ import { useAuthState } from '../auth/useAuthState';
 import BrandLogo from '../BrandLogo';
 import { useLivePresence } from '../control/OutputHealth';
 import Multiview, { type MultiviewHandle } from './Multiview';
+import { useClientReport } from './useClientReport';
 import { useStorePart } from './useStorePart';
 
 /**
@@ -37,7 +38,8 @@ import { useStorePart } from './useStorePart';
  * WATCHER. It follows air on the same wire as the playout page (control/sessionWire.ts, watch only:
  * no hand-over ping, no timed cue armed), hears the live topic without saying anything on it (no
  * operator entry, no output announcement), sends no command, publishes nothing, claims no panel or
- * Companion lease and answers no playout key. It draws the PUBLISHED production, the one the scene
+ * Companion lease and answers no playout key. What it does tell the server is which build it is
+ * (useClientReport), which no page or output reads. It draws the PUBLISHED production, the one the scene
  * links build, so it can never show a graphic no link will.
  */
 const WATCH_IO: SessionWireIo = {
@@ -215,6 +217,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     if (!slug || !backendConfigured || !allowed) return;
     return startSessionWire(session, WATCH_IO, { slug, showId: id, page: () => page.current!, watchOnly: true });
   }, [session, slug, backendConfigured, allowed, id]);
+  useClientReport(slug && backendConfigured && allowed ? slug : null, 'multiview');
 
   // The live topic, heard and never spoken on: where OBS has each scene's link.
   const presence = useLivePresence(slug && backendConfigured && allowed ? id : null, 'production', { log: null, cmd: null }, true);

@@ -350,6 +350,7 @@ import { declaredForeign, graphicControls, panelGraphic, runCapability, type Con
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { teamShowsStatus } from '../../model/teamShows';
 import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessView } from '../control/OutputHealth';
+import { useClientReport } from './useClientReport';
 import { useCopyAdoption } from './useCopyAdoption';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
@@ -2982,6 +2983,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     if (!hostedSlug || !backendConfigured || !show) return;
     return startSessionWire(session, SESSION_WIRE_IO, { slug: hostedSlug, showId: show.id, page: () => wirePage.current! });
   }, [session, hostedSlug, backendConfigured, show?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useClientReport(hostedSlug && backendConfigured ? hostedSlug : null, 'production');
 
   // RECOVERY for the PROGRAM monitor (docs/CLOUD_PLAYOUT.md's recovery discipline). The log
   // follower only sees rows that arrive AFTER this page opened, so reopening a production that
