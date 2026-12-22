@@ -363,6 +363,9 @@ export interface GraphicVerbs {
    *  markers, which it writes from its answers (`applied`: the page already applied it, so a
    *  second arrival moves nothing). */
   heard: <T extends { graphic: string; msg: { t: string } }>(items: readonly T[], applied?: (msg: unknown) => boolean) => T[];
+  /** Read right after a send of `graphic`'s look: whether no later send has set it or taken the
+   *  graphic off (`placeTaken`'s `latest`), for a Take sent outside these verbs (./cueArmEngine.ts). */
+  lookStands: (graphic: string) => () => boolean;
   /** The graphics whose marker a press of this page moved and whose answer is not back yet: the
    *  marker says nothing yet about what airs there. */
   markersOut: () => string[];
@@ -492,6 +495,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, how many sends that set its look or take it off have left this page
    *  (`placeTaken`'s `latest`): a hinted Take's measurement stands only while none followed it. */
   const looksSent = new Map<string, number>();
+  const lookStands = (graphic: string) => {
+    const mark = looksSent.get(graphic);
+    return () => looksSent.get(graphic) === mark;
+  };
   /** Per graphic, how many sends that take it off have left this page: a Take held for a reloaded
    *  page's resolve is not sent over an Out pressed after it (`takeSent`). */
   const outsSent = new Map<string, number>();
@@ -908,7 +915,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         else takesOut.delete(graphic);
       });
     }
-    const mark = looksSent.get(graphic);
+    const latest = lookStands(graphic);
     const sent = await sending;
     if (!sent.ok) {
       for (const { c } of captured) c.undo(sent);
@@ -916,7 +923,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     // A capture lands only with its press on the output; a later press that overtook it stands.
     for (const { g, c } of captured) if (reachedOutput(sent, g)) c.landed(); else c.undo();
-    if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, () => looksSent.get(graphic) === mark);
+    if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, latest);
     p.clearMisses([cue.id]);
     const named = namedOnce(label, cue.label);
     const off = s.published ? s.offOutputs?.(graphic) : null;
@@ -1547,5 +1554,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, takeOff, allOut, event, snap, sendLook, heard, markersOut: markers.out };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out };
 }
