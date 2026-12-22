@@ -147,7 +147,7 @@ test('a Duration column gives seconds on air, an empty cell gives none, and anyt
   assert.deepEqual(['20', '7.5', '7,5', '30 s', '30S'].map(seconds), [20, 7.5, 7.5, 30, 30]);
   assert.equal('duration' in read('').questions[0], false);
   assert.deepEqual(read('20').ignored, []);
-  for (const cell of ['0:30', '0', '-5', '86401', 'long', '1e2']) {
+  for (const cell of ['0:30', '0', '-5', '86401', 'long', '1e2', '1,200', '1.200']) {
     assert.deepEqual(read(cell), { ok: false, error: 'Row 2: Duration must be seconds, from 0.5 to 86400.' }, cell);
   }
   assert.deepEqual(readQuizSheet([[...header, 'Duration'], ['Q1', 'x', 'y', 'A', '5', '6']], show), { ok: false, error: 'The header row has Duration twice.' });

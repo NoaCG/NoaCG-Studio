@@ -89,9 +89,10 @@ function columnOf(cell: string, max: number): Column {
 }
 
 /** A Duration cell as a timed cue's length: a number of seconds, with a decimal comma or a trailing
- *  "s" allowed. A clock form such as 0:30 is null, since Excel reads that one as 30 minutes. */
+ *  "s" allowed. A clock form such as 0:30 is null, since Excel reads that one as 30 minutes, and so
+ *  are three decimals, since "1,200" is a thousand separator. */
 function durationSeconds(cell: string): number | null {
-  const [, digits] = /^(\d+(?:[.,]\d+)?)\s*s?$/i.exec(cell) ?? [];
+  const [, digits] = /^(\d+(?:[.,]\d{1,2})?)\s*s?$/i.exec(cell) ?? [];
   return digits ? cleanAfter(Number(digits.replace(',', '.'))) : null;
 }
 
