@@ -17,6 +17,11 @@
       "count": 7,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51136438261"
     },
+    "e2e/configured/sync-two-tabs.spec.ts": {
+      "since": "2026-12-22",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51145104764"
+    },
     "e2e/publish-output-setup.spec.ts": {
       "since": "2026-12-22",
       "count": 4,
