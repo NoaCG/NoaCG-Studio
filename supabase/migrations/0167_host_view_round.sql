@@ -97,7 +97,7 @@ begin
         cross join lateral jsonb_each(case when jsonb_typeof(r.msg->'data') = 'object' then r.msg->'data' else '{}'::jsonb end) d;
       select coalesce(array_agg(distinct e.msg->>'event'), '{}') into v_events from public.control_events e
        where e.show_id = p_show and e.seq > v_play and e.graphic = v_name and e.msg->>'t' = 'event';
-      with v as (select btrim(d.value) as value from jsonb_each_text(v_data) d),
+      with v as (select btrim(d.value) as value from jsonb_each_text(v_data) d where d.value is not null),
            o as (select x.label from jsonb_array_elements_text(v_round.options) x(label)),
            l as (select regexp_replace(btrim(x.line), '\s*\|\s*\d+$', '') as label
                    from v cross join lateral regexp_split_to_table(v.value, '\n') x(line)
