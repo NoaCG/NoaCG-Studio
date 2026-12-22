@@ -20,6 +20,7 @@ import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExp
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { relayServe, routeOrigin } from './_relay';
 import { quietRpcBody } from './_quietLog';
+import { SPACE_BOUNCE_MS } from '../src/control/takeBounce';
 
 // The production page's GRAPHIC ACTIONS block (docs/PLAYOUT_DASHBOARD.md §8): the machine's
 // ⚡ buttons rendered from the metadata that travels inside the template, greyed by the
@@ -2350,8 +2351,9 @@ test('SPACE previews first: the cursor previews nothing, SPACE stages, SPACE air
   await expect(take).toHaveText(/⟳ TAKE/);
   await expect(page.locator('.pd-editor-kicker')).toHaveText(/PREVIEW CUE · 1/);
 
-  // SPACE airs, and the cue STAYS on PREVIEW so the next press is the off half of the toggle.
-  await page.keyboard.press('Space');
+  // Hold Space across its bounce window so the next press is a deliberate toggle.
+  // The cue STAYS on PREVIEW while on air.
+  await page.keyboard.press('Space', { delay: SPACE_BOUNCE_MS + 20 });
   await expect(rows.nth(0)).toHaveClass(/up-here/);
   await expect(chip).toContainText('Anna');
   await expect(previewWhat).toHaveText('Anna');
@@ -2366,7 +2368,7 @@ test('SPACE previews first: the cursor previews nothing, SPACE stages, SPACE air
   // THE MIXER CUT from a cue the cursor had left. Anna back on air; Ben staged beside her (she
   // stays up - PREVIEW is a check, not a tally); back to Anna, and SPACE takes her off AND puts
   // her on PREVIEW in Ben's place.
-  await page.keyboard.press('Space');
+  await page.keyboard.press('Space', { delay: SPACE_BOUNCE_MS + 20 });
   await expect(rows.nth(0)).toHaveClass(/up-here/);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Space');
@@ -2406,7 +2408,7 @@ test('the default SPACE mode is unchanged: selecting previews, SPACE airs, SPACE
   await expect(previewWhat).toHaveText('Anna');
   // There is no PREVIEW face in this mode: the first press airs.
   await expect(take).toHaveText(/⟳ TAKE/);
-  await page.keyboard.press('Space');
+  await page.keyboard.press('Space', { delay: SPACE_BOUNCE_MS + 20 });
   await expect(rows.nth(0)).toHaveClass(/up-here/);
   await expect(take).toHaveText(/■ TAKE OFF/);
   await page.keyboard.press('Space');

@@ -172,8 +172,8 @@ export function ografContract(manifest: unknown): OgrafControlContract {
     };
     if (typeof vendor?.section === 'string' && vendor.section.length) button.section = vendor.section;
     if (vendor?.destructive === true) button.destructive = true;
-    // The adjust deltas (a goal's +1) ride the vendor object; the field they move is ALSO a
-    // schema property (the exporter writes both), so it is taken OUT of the plain payload keys -
+    // The adjust deltas (a goal's +1) ride the vendor object; older exports also list the field
+    // they move as a schema property, so it is taken OUT of the plain payload keys -
     // one road per field, as the machine's own shape gate requires.
     const adjust: Record<string, number> = {};
     if (isRecord(vendor?.adjust)) {
@@ -182,8 +182,8 @@ export function ografContract(manifest: unknown): OgrafControlContract {
       }
     }
     if (Object.keys(adjust).length) button.adjust = adjust;
-    // The SET figures (a score board's "New game") ride the same vendor object, and their fields
-    // are schema properties too - so they come out of the plain payload keys for the same reason.
+    // The SET figures (a score board's "New game") ride the same vendor object, and in older exports
+    // their fields are schema properties too - so they come out of the plain payload keys for the same reason.
     const set: Record<string, string> = {};
     if (isRecord(vendor?.set)) {
       for (const [key, value] of Object.entries(vendor.set)) {

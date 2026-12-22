@@ -226,17 +226,10 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
     id: button.event,
     name: button.label,
     ...(button.section ? { description: `${button.section} — fires the "${button.event}" event.` } : {}),
-    // The button's grouping, its destructive flag and its adjust deltas have no standard
-    // carrier; they ride the per-action vendor object so a NoaCG reader
-    // (control/ografContract.ts) rebuilds the operator surface exactly, and any other renderer
-    // ignores it. An ADJUSTED field (a goal's +1) is ALSO a payload property of the action's
-    // schema: a generic OGraf host offers it as an input to the action, which is honest - the
-    // action takes a new score - and a NoaCG host computes it from the delta instead. A SET
-    // field (a score board's "New game" putting a score back to 0) rides the same way and for
-    // the same reason: the action really does take a new score, and only a NoaCG host knows
-    // which figure the button declares.
-    // An ADDED list (a puzzle's Reveal letter) rides the same way again: the action takes the new
-    // list, and only a NoaCG host knows which box the line comes from.
+    // Adjustments and fixed values are operations, not form inputs. Advertising a score
+    // field here makes a generic form send its default (0) every time the operator adds
+    // a point. Preserve these in v_noacg for a controller which owns the score and sends
+    // the finished value. A standalone player runs the same operation inside the graphic.
     ...(button.section || button.destructive || button.adjust || button.set || button.add || button.remove
       ? {
           v_noacg: {
@@ -255,15 +248,13 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
     // author forgot to describe it — so a generated operator form has to guess whether to draw
     // anything. Our own reader (control/ografContract.ts) treats both the same way, but a
     // stranger's does not have to.
-    ...(button.payload?.length || button.adjust || button.set || button.add || button.remove
+    ...(button.payload?.length || button.add || button.remove
       ? {
           schema: {
             type: 'object',
             properties: Object.fromEntries(
               [
                 ...(button.payload ?? []),
-                ...Object.keys(button.adjust ?? {}),
-                ...Object.keys(button.set ?? {}),
                 ...Object.keys(button.add ?? {}),
                 ...Object.keys(button.remove ?? {}),
               ].map((key) => {
@@ -635,6 +626,31 @@ function scriptSafe(source: string): string {
   return source.replace(/<\/script/gi, '<\\/script');
 }
 
+/** Local fallback for parameterless OGraf controls. Read the current machine field in
+ *  this instance, never a shared document or a shadow copy of the score. As in
+ *  controlModel.adjustedValue, a blank score starts at 0. Only noacgDispatch applies
+ *  the proposed fields, and only for an accepted transition. */
+function actionPayloadJs(template: SpxTemplate): string {
+  const ops = eventButtons(template.js)
+    .filter(({ adjust, set }) => adjust || set)
+    .map(({ event, adjust, set }) => [event, adjust || {}, set || {}]);
+  return `
+function ografActionPayload(doc, id, supplied) {
+  var rule = ${JSON.stringify(ops)}.find(function (entry) { return entry[0] === id; });
+  if (!rule) return supplied;
+  var result = Object.assign(Object.create(null), supplied || {});
+  Object.keys(rule[1]).forEach(function (key) {
+    if (Object.prototype.hasOwnProperty.call(result, key)) return;
+    var field = doc.getElementById(key);
+    if (field) result[key] = String((parseInt(field.textContent, 10) || 0) + rule[1][key]);
+  });
+  Object.keys(rule[2]).forEach(function (key) {
+    if (!Object.prototype.hasOwnProperty.call(result, key)) result[key] = rule[2][key];
+  });
+  return result;
+}`;
+}
+
 /** Isolated document used only for non-real-time seeks. Rebuilding it for every request is
  * the reset boundary that makes backward and shuffled seeks independent of prior frames. */
 function offlineDocument(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB): string {
@@ -647,6 +663,7 @@ function offlineDocument(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB
   // seek past the hold renders it gone, as the real-time Graphic is.
   const bridge = `
 ${STEP_WALK_JS}
+${actionPayloadJs(template)}
 var __ografStep = -1;
 var __ografOutMs = ${timedOutMs(template)};${liveTiming ? '' : `\nvar __ografEntranceMs = ${entranceMs(template)};`}
 var __ografExit = null;
@@ -672,7 +689,7 @@ window.__noacgScheduledAction = function (entry) {
     stop(); __ografStep = -1; return;
   }
   if (action.type === 'customAction') {
-    if (typeof noacgDispatch === 'function') noacgDispatch(params.id, params.payload);
+    if (typeof noacgDispatch === 'function') noacgDispatch(params.id, ografActionPayload(document, params.id, params.payload));
     return;
   }
   if (action.type !== 'playAction') return;
@@ -1220,7 +1237,7 @@ export function graphicSources(template: SpxTemplate): { html: string; css: stri
 const WRAPPER_BINDINGS = new Set([
   'ensureGsap', 'ensureFlexGap', 'ensureLottie', 'packageUrl', 'substitute', 'withPackageUrls', 'withPackagePaths',
   'scopedDocument', 'standIn', 'scopedListeners', 'scopedTimers', 'scopedWindow', 'scopedGsap', 'initTemplate', 'Graphic',
-  'ografPlayStep', 'ografOffAir', 'ografEntranceMs', 'ografExitDelay', 'spxTyped',
+  'ografActionPayload', 'ografPlayStep', 'ografOffAir', 'ografEntranceMs', 'ografExitDelay', 'spxTyped',
 ]);
 
 /**
@@ -1473,6 +1490,7 @@ const OUT_MS = ${timedOutMs(template)};${liveTiming ? '' : `\nconst ENTRANCE_MS 
 // main group's walk — how the wrapper re-derives its step pointer after an event moved the
 // machine. All empty when this graphic has no state machine.
 const CUSTOM_ACTION_IDS = ${JSON.stringify(actionIds)};
+${actionPayloadJs(template)}
 // The functions this graphic's timeline fires by name (see scopedWindow below).
 const TIMELINE_FUNCTIONS = ${JSON.stringify(timelineNames)};
 const MAIN_GROUP_ID = ${JSON.stringify(mainGroupId)};
@@ -1863,7 +1881,9 @@ ${
       return entrance;
     },${liveTiming ? '\n    liveFiniteEnd: noacgLiveFiniteEnd,' : ''}
     machineState: (typeof noacgMachineState === 'function') ? noacgMachineState : null,
-    dispatch: (typeof noacgDispatch === 'function') ? noacgDispatch : null,
+    dispatch: (typeof noacgDispatch === 'function')
+      ? (id, fields) => noacgDispatch(id, ografActionPayload(document, id, fields))
+      : null,
     // How a skipAnimation action lands instantly: noacgSnap() composes a state's settled pose
     // with GSAP callbacks suppressed. Absent on a template with no state machine.
     snap: (typeof noacgSnap === 'function') ? noacgSnap : null,
@@ -2262,8 +2282,8 @@ class Graphic extends HTMLElement {
     if (!this._runtime || !this._runtime.dispatch || CUSTOM_ACTION_IDS.indexOf(id) === -1) {
       return { statusCode: 400, statusMessage: 'This graphic defines no custom action "' + id + '".' };
     }
-    // Fire the operator event through the template's own SERIAL queue. The payload is the
-    // flat {field: value} map the action's schema declares — applied only if the machine
+    // Fire the operator event through the template's own SERIAL queue. An authoritative
+    // score supplied by a controller always wins, including zero. Applied only if the machine
     // accepts the event (the structural guard), exactly like every other control surface.
     this._runtime.dispatch(id, params.payload || undefined);
     // The event may have moved the machine — follow it. On the walk, the pointer becomes

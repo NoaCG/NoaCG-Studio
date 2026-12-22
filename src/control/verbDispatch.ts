@@ -51,7 +51,7 @@ export interface DispatchView extends VerbView {
   timing: () => ServerTiming;
   /** True while a Take off of this cue or folder would be the second click of its own Take
    *  (./takeBounce.ts). Absent, nothing bounces. */
-  justTook?: (target: string) => boolean;
+  justTook?: (target: string, space?: boolean) => boolean;
   /** True while this server cue's Take is still out (./serverTaking.ts, issue #2384): every Take of
    *  it does nothing until the page has drawn the answer. Read at the press. Absent, nothing is held. */
   taking?: (cueId: string) => boolean;
@@ -63,8 +63,9 @@ export type VerbKey = string;
 export interface Press {
   repeat: boolean;
   cue?: string;
-  /** A click on the Take button: only a click can be the second half of a double-click. */
+  /** A click on Take, or a physical Space. A panel sends neither. */
   pointer?: boolean;
+  space?: boolean;
 }
 
 /** What one press does. */
@@ -100,8 +101,9 @@ const NONE: VerbDecision = { do: 'none' };
 /** The verbs a held folder row answers: SPACE, TAKE and Out act on the folder; the rest have nothing to act on. */
 const FOLDER_KEYS = new Set<VerbKey>(['take', 'retake', 'update', 'next', 'out', 'pause', 'resume']);
 
-/** The second click of a double-click on the Take button: it would take off what the first just took. */
-const bounced = (press: Press | undefined, view: DispatchView, target: string) => !!press?.pointer && !!view.justTook?.(target);
+/** Only the second half of a Take toggle, never a dedicated Out or a panel command. */
+const bounced = (press: Press | undefined, view: DispatchView, target: string) =>
+  !!(press?.pointer || press?.space) && !!view.justTook?.(target, press.space);
 /** A server cue whose Take is still out: another Take of it would restart the clip. */
 const stillTaking = (view: Pick<DispatchView, 'taking'>, cue: ShowCue) => !!view.taking?.(cue.id);
 

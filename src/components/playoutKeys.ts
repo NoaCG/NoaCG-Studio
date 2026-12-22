@@ -71,15 +71,15 @@ export interface VerbPress {
   cue?: string;
   /** A click on the Take button (control/takeBounce.ts): absent from a key or a panel. */
   pointer?: boolean;
+  /** Physical Space, distinct from a panel triggering the same verb. */
+  space?: boolean;
 }
 
 /**
  * True when the keystroke belongs to whatever the operator is typing into, not to the verbs.
  *
- * A checkbox, a radio or a button is an INPUT that nobody types into, and it keeps focus after
- * a click - so without this carve-out the SPACE after ticking any box on the surface (the
- * SPACE-mode checkbox, a toggle field in the cue editor) flipped the box back instead of
- * taking. The verb handler calls preventDefault, which is what stops the native toggle.
+ * A checkbox or button accepts Space even though it doesn't accept text. The
+ * Space-specific guard in usePlayoutVerbKeys handles that case.
  */
 export function typingInto(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -186,6 +186,16 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
       if (typingInto(e.target)) return;
+      // The rundown cursor and SPACE mode switch intentionally retain the playout
+      // shortcut. Other controls keep native keyboard activation, especially Fields,
+      // chat controls and the dedicated Out buttons. Never take through a popover.
+      if (e.key === ' ') {
+        if (document.querySelector(HOLDS_KEYS)) return;
+        const control = e.target instanceof Element && e.target.closest(
+          'button, input, summary, a[href], [role="button"], [role="checkbox"], [role="switch"], [role="tab"]',
+        );
+        if (control && !control.matches('.pd-cue-label[aria-current="true"], .pd-space-mode input')) return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MOD_MAP[e.key.toLowerCase()]) {
         if (textSelected()) return;
         e.preventDefault();
@@ -214,7 +224,11 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector(`${HOLDS_KEYS}, [aria-modal="true"]`))) return;
       e.preventDefault();
       if (e.repeat && NO_REPEAT.has(verb)) return;
-      onKey(verb, { repeat: e.repeat });
+      // Arrow navigation gave the cursor back to the rundown. A stale focus
+      // on Fields, a view switch or Out must not steal the following Space.
+      if ((verb === 'select-prev' || verb === 'select-next') && e.target instanceof HTMLElement &&
+          e.target.matches('button, input, summary, [role="button"], [role="tab"]')) e.target.blur();
+      onKey(verb, { repeat: e.repeat, space: e.key === ' ' });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

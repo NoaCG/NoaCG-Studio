@@ -215,3 +215,25 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('Space opens the focused Fields button and a double Space on the stage cannot flash a cue', async (t) => {
+  const { page, errors } = await boardPage(t);
+  const fields = page.getByRole('button', { name: 'Fields', exact: true }).first();
+  const off = page.getByRole('button', { name: 'Take scoreboard', exact: true });
+  const live = page.getByRole('button', { name: 'Out scoreboard', exact: true });
+  await fields.focus();
+  await page.keyboard.press('Space');
+  await expect(fields).toHaveAttribute('aria-expanded', 'true');
+  await expect(off).toBeVisible();
+  await fields.evaluate(button => button.blur());
+  // Stub the local debounce clock only, independent of host scheduling or renderer speed.
+  await page.evaluate(() => { window.now = Date.now(); Date.now = () => window.now; });
+  await page.keyboard.press('Space');
+  await expect(live).toBeVisible();
+  await page.evaluate(() => { window.now += 110; });
+  await page.keyboard.press('Space');
+  await expect(live).toBeVisible();
+  await page.keyboard.press('0');
+  await expect(off).toBeVisible();
+  assert.deepEqual(errors, []);
+});

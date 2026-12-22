@@ -25,6 +25,7 @@
 // controlPanelHtml.ts, whose emitGraphic it reuses so the two generated surfaces cannot
 // disagree about a graphic's controls.
 
+import { SPACE_BOUNCE_MS, TAKE_BOUNCE_MS } from './takeBounce';
 import type { EmittedGraphic } from './controlPanelHtml';
 import type { AppliedAppearance } from './cueAdjust';
 import {
@@ -1352,9 +1353,14 @@ function allOut() {
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
 // cue's entrance) is a separate control with its own key, never this one wearing a second
 // meaning while a cue happens to be live.
-function toggleProgram() {
+var lastToggleTake = null;
+function toggleProgram(fromKey) {
   var cue = cueById(selectedId);
   if (!cue) return;
+  // The relay tally can trail the key. A second press in that gap must not
+  // re-trigger the entrance either. The dedicated Out key always bypasses this.
+  if (lastToggleTake && lastToggleTake.id === cue.id &&
+      performance.now() - lastToggleTake.at < (fromKey === true ? ${SPACE_BOUNCE_MS} : ${TAKE_BOUNCE_MS})) return;
   var next = spaceAction(spaceMode, { live: pgmLive[cue.graphic] === cue.id, previewed: stagedId === cue.id });
   if (next === 'take-off') {
     outCue('program');
@@ -1363,7 +1369,10 @@ function toggleProgram() {
     // the row.
     if (stagedId !== cue.id) takeTo('preview');
   } else if (next === 'preview') takeTo('preview');
-  else takeTo('program');
+  else {
+    lastToggleTake = { id: cue.id, at: performance.now() };
+    takeTo('program');
+  }
 }
 function retake() {
   var cue = cueById(selectedId);
@@ -1407,22 +1416,25 @@ document.getElementById('space-mode').onchange = function (e) {
 // The verb KEYS (docs/PLAYOUT_DASHBOARD.md §2). Never while typing — the fields live on this
 // same surface, and a space inside a name must stay a space.
 document.addEventListener('keydown', function (e) {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   var el = e.target;
   var tag = el && el.tagName;
-  // A checkbox, radio or button is an INPUT nobody types into, and it keeps focus after a click:
-  // the SPACE after ticking one must still be the verb (the same rule as components/playoutKeys.ts).
+  // Keep the Space mode switch's playout shortcut, as on the Studio surface.
+  if (e.key === ' ' && el && el.closest && el.id !== 'space-mode' &&
+      el.closest('button, input, summary, a[href], [role="button"], [role="checkbox"], [role="switch"], [role="tab"]')) return;
   var typedInput = tag === 'INPUT' && el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'button';
   if (el && (el.isContentEditable || typedInput || tag === 'TEXTAREA' || tag === 'SELECT')) return;
   var key = String(e.key).toLowerCase();
   // V previews, not P: P is pause on the production page and the hosted page (components/
   // playoutKeys.ts), and one key must mean one verb on every surface. This page has no clips, so
   // P is simply unbound here.
-  var run = { v: function () { takeTo('preview'); }, ' ': toggleProgram, r: retake,
+  var run = { v: function () { takeTo('preview'); }, ' ': function () { toggleProgram(true); }, r: retake,
     u: updateLive, n: nextLive, '0': function () { outCue('program'); },
     arrowup: function () { stepSelection(-1); }, arrowdown: function () { stepSelection(1); } }[key];
   if (!run) return;
   e.preventDefault();
+  if (e.repeat && key !== 'arrowup' && key !== 'arrowdown') return;
+  if ((key === 'arrowup' || key === 'arrowdown') && el && el.blur) el.blur();
   run();
 });
 

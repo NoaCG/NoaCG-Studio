@@ -2,25 +2,27 @@
 // its first click puts the cue on air it wears TAKE OFF, so the second click of a double-click sent
 // a stop about 60 ms after the play and the graphic flashed on air for a tenth of a second (on air
 // 2026-11-30). This remembers what this page last took and when; the dispatcher ignores a CLICK
-// that would take that same cue or folder off within TAKE_BOUNCE_MS. Keys and panels never bounce.
+// that would take that same cue or folder off within TAKE_BOUNCE_MS. Space has a shorter guard. Panels never bounce.
 // Runs in Node (scripts/verb-dispatch.test.mjs).
 
 /** Longer than any double-click (60-70 ms on air, the OS default tops out near 500 ms but a
  *  deliberate Take off within this is not an operator's intent), short enough that a stop "a
  *  moment later" goes. */
 export const TAKE_BOUNCE_MS = 400;
+export const SPACE_BOUNCE_MS = 180;
 
 export interface TakeBounce {
   /** A Take of this cue or folder left this page now. */
   took: (target: string) => void;
   /** True while a Take off of `target` would be the second click of its Take. */
-  justTook: (target: string) => boolean;
+  justTook: (target: string, space?: boolean) => boolean;
 }
 
 export function takeBounce(now: () => number, windowMs = TAKE_BOUNCE_MS): TakeBounce {
   let last: { target: string; at: number } | null = null;
   return {
     took: (target) => { last = { target, at: now() }; },
-    justTook: (target) => last !== null && last.target === target && now() - last.at < windowMs,
+    justTook: (target, space) =>
+      last !== null && last.target === target && now() - last.at < (space ? SPACE_BOUNCE_MS : windowMs),
   };
 }

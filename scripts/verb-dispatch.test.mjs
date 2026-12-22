@@ -267,7 +267,7 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   bounce.took('c1');
   now += 61;
   assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'none' });
-  // The keyboard and a panel are never a double-click.
+  // A panel command has no local pointer or Space provenance.
   assert.deepEqual(decideVerb('take', press(), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
   // Only the cue it took: another cue's Take off goes.
   bounce.took('c2');
@@ -328,4 +328,25 @@ test("a panel's Play now on a cue on air whose Take is still out is refused, as 
 test('Play now on an OBS cue goes while the CasparCG or vMix server is down', () => {
   const obs = view({ bridgeDown: true }, { playsOnObs: (c) => c.id === 'v1' });
   assert.equal(decideVerb('trigger-cue', press({ cue: 'v1' }), obs).refused, null);
+});
+
+
+test('fast Space cannot reverse its own Take, but explicit Out and different cues are immediate', async () => {
+  const { takeBounce, SPACE_BOUNCE_MS } = await import('../src/control/takeBounce.ts');
+  let now = 1000;
+  const bounce = takeBounce(() => now);
+  const local = { justTook: bounce.justTook };
+  const space = press({ space: true });
+  const held = view(live, local);
+  bounce.took('c1');
+  now += 110;
+  assert.deepEqual(decideVerb('take', space, held), { do: 'none' });
+  assert.equal(decideVerb('out', press(), held).do, 'out');
+  assert.equal(decideVerb('all-out', press(), held).do, 'all-out');
+  assert.equal(decideVerb('take', space, view({ selectedCue: c2 }, local)).do, 'take');
+  now = 1000 + SPACE_BOUNCE_MS;
+  assert.equal(decideVerb('take', space, held).do, 'out-and-stage');
+  bounce.took('F');
+  now += 110;
+  assert.equal(decideVerb('take', space, heldView(folder({ up: true }), {}, local)).do, 'none');
 });
