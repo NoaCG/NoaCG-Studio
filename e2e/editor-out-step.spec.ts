@@ -15,6 +15,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import { readFileSync } from 'node:fs';
 import { evaluateInPage } from './_evaluate';
+import { posed } from './_editorPose';
 import { authorLocalLoops, playLoopOutputs, playTimedLoopOverlay, scrubSvgLoop } from './_editorLoops';
 import { installDoor } from './_door';
 
@@ -231,12 +232,17 @@ async function seekFrames(page: Page, frames: number) {
 }
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false'); await expect(page.locator('.ef-stage-error')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(async () => {
-    const view = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view();
-    const canvas = document.querySelector('[data-testid=foundation-canvas]')!;
-    // Edit Out moves only the cue, so the pose must answer for the cue as well as the time.
-    return Math.abs(Number(canvas.getAttribute('data-pose-time')) - view.time) < .00001 && canvas.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  })).toBe(true);
+  await posed(page);
+}
+
+/** How far into Out the editor's playhead is, in seconds. */
+async function exitTime(page: Page) {
+  return page.evaluate(async () => {
+    const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
+    const { readTimeline } = await __noacgImport('/src/components/editorFoundation/timelineView.ts');
+    const session = activeEditorSession();
+    return session.port.view().time - readTimeline(session.port.read()).out;
+  });
 }
 
 /** Park the editor on `frames` (then Edit Out when asked), press Out and sample six paused poses. */
@@ -252,12 +258,7 @@ async function editorOut(page: Page, frames: number, editOut = false) {
     await page.clock.runFor(k ? 130 : 20);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await page.clock.runFor(100); await ready(page);
-    times.push(await page.evaluate(async () => {
-      const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
-      const { readTimeline } = await __noacgImport('/src/components/editorFoundation/timelineView.ts');
-      const session = activeEditorSession();
-      return session.port.view().time - readTimeline(session.port.read()).out;
-    }));
+    times.push(await exitTime(page));
     poses.push(await editorPose(page));
     if (k < 5) await page.getByRole('button', { name: 'Play', exact: true }).click();
   }
@@ -286,6 +287,36 @@ test('a last flag a float step short of its cue end still plays the authored exi
   const data = { ...steps(), speed: 1 }, t = await editorWith(page, data), simulator = await build(page, t, 'simulator');
   const frames = flagsOf(data)[2];
   await sameAsRuntime(page, data, simulator, `frame ${frames} at speed 1`, 2, 'authored', await editorOut(page, frames));
+});
+
+test('Out pressed while the preview is still catching up leaves from the playhead', async ({ page }) => {
+  // Keep the preview's answers back, as a slow machine does, so the last scrub is still unsent.
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const w = window as unknown as { holdAnswers: boolean; releaseAnswers(): void }, kept: MessageEvent[] = [];
+    w.holdAnswers = false;
+    w.releaseAnswers = () => { w.holdAnswers = false; for (const e of kept.splice(0)) window.dispatchEvent(new MessageEvent('message', { data: e.data, source: e.source, origin: e.origin })); };
+    window.addEventListener('message', e => {
+      if (!w.holdAnswers || e.data?.type !== 'noacg-editor-foundation-v1') return;
+      e.stopImmediatePropagation(); kept.push(e);
+    }, true);
+  });
+  const data = steps(), t = await editorWith(page, data), simulator = await build(page, t, 'simulator');
+  await page.evaluate(() => { (window as unknown as { holdAnswers: boolean }).holdAnswers = true; });
+  const ruler = page.getByRole('slider', { name: 'Playhead' });
+  await ruler.focus(); await ruler.press('Home');
+  await expect.poll(async () => (await editorPose(page))[0]).toBe(-900);
+  await ruler.press('Shift+ArrowRight'); await ruler.press('Shift+ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(FLAGS[0] / 25));
+  expect((await editorPose(page))[0], 'the preview is behind the playhead').toBe(-900);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.getByRole('button', { name: 'Out', exact: true }).click();
+  await page.evaluate(() => (window as unknown as { releaseAnswers(): void }).releaseAnswers());
+  await page.clock.runFor(200);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.clock.runFor(100); await ready(page);
+  const time = await exitTime(page), runtime = await execute(page, simulator, 'simulator', 0, [time]);
+  near([await editorPose(page)], runtime.leaving, 'editor Out pressed early against the simulator');
 });
 
 test('a paused Out preview refuses edits until the playhead moves', async ({ page }) => {

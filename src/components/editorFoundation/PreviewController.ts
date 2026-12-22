@@ -280,6 +280,14 @@ export class PreviewController {
   }
   startExit() {
     if (this.exitMode || !this.ready || !this.expected) return false;
+    // Out leaves from the pose on screen, and the next request replaces an unsent one, so the frame
+    // must be sent to the playhead first when a scrub is still waiting for an earlier answer.
+    if (this.queued) {
+      cancelAnimationFrame(this.pendingFrame);
+      this.pendingFrame = 0;
+      this.inFlight = false;
+      this.flush();
+    }
     this.exitMode = 'start';
     return true;
   }
