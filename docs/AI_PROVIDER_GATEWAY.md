@@ -306,7 +306,9 @@ scripts use the server gateway and never seed provider credentials into localSto
 
 The established harness schemas are sent through:
 
-- Anthropic forced tools.
+- Anthropic forced tools, on the models that accept a forced call. Newer models (Opus and Sonnet
+  from 5.5, Fable and Mythos from 5.1) refuse one, so they get the native `output_config.format`
+  JSON schema, or an optional tool plus an instruction when the schema is over the 5.5 limits.
 - OpenAI Responses `text.format` JSON schema.
 - Vercel AI Gateway OpenAI-compatible `response_format` JSON schema.
 
