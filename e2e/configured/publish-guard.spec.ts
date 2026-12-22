@@ -869,7 +869,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     test.setTimeout(240_000);
     // The local stack's own database container (e2e/instruments/take-window.ts reaches it the same
     // way): this describe runs only on a local stack, and the lock needs a session of its own.
-    const db = execSync(`docker ps --filter name=supabase_db_ --format '{{.Names}}'`).toString().trim().split('\n')[0];
+    const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
     expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
     /** One transaction that takes `lock` and keeps it for `seconds`, as a slow write would. */
     const hold = (lock: string, seconds: number) => {
