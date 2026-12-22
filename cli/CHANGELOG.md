@@ -12,6 +12,11 @@ internal names.
 
 ## Unreleased
 
+- `noacg scaffold --svg` recognises a scoreboard, a quiz or a live vote from the drawing itself, so
+  artwork whose layers have no useful names no longer comes out as plain text. When the drawing
+  could be more than one thing, the notes say which, and the new `--as <type>` settles it: `--as
+  quiz`, `--as score`, `--as none` for plain artwork.
+
 - A graphic whose text names a font that is not in its package is now pointed out. Before, the text
   was drawn in another font on any machine without that font installed, and nothing said so.
   `noacg scaffold --svg` lists each missing font and `noacg validate` warns about it, both with how

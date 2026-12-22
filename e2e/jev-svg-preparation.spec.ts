@@ -209,7 +209,8 @@ const summary = (page: Page) => page.getByTestId('map-svg-behaviour').locator('.
 test('a scoreboard asks nothing: its figures arrive as steppers', async ({ page }) => {
   await page.goto('/app');
   await dropSvg(page, dev('scoreboard-1'));
-  await expect(summary(page)).toContainText('3 numbers, each with + and −');
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('score');
+  await expect(page.getByTestId('map-svg-behaviour-missing')).toHaveCount(0);
   await expect(page.getByTestId('map-svg-clock-mode')).toHaveCount(0);
   await finishInto(page, 'Scores');
   await expect(page.getByTestId('live-numbers')).toBeVisible();
@@ -291,9 +292,10 @@ test('a clock is one choice: unanswered the time stays as typed, answered it cou
 test('score and clock: the figures need nothing, the clock is the one question', async ({ page }) => {
   await page.goto('/app');
   await dropSvg(page, dev('score-clock-1'));
-  await expect(summary(page)).toContainText('the time stays as typed · 2 numbers, each with + and −');
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('score');
+  await expect(summary(page)).toContainText('the time stays as typed · a score');
   await page.getByTestId('map-svg-clock-mode').selectOption('count-up');
-  await expect(summary(page)).toContainText('a clock counting up · 2 numbers');
+  await expect(summary(page)).toContainText('a clock counting up · a score');
   await finishInto(page, 'Match');
   await expect(page.getByTestId('live-numbers')).toBeVisible();
   await expect(page.getByTestId('cue-action-clock_start')).toBeVisible();
@@ -790,10 +792,11 @@ test('row 38: unfamiliar artwork is imported, corrected once, taken, updated, ta
 
   // ONE MATERIAL AMBIGUITY, ONE CORRECTION. The artwork cannot say which way its time runs; that is
   // the only question, and the scores and names need nothing.
-  await expect(summary(page)).toHaveText('the time stays as typed · 2 numbers, each with + and −');
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('score');
+  await expect(summary(page)).toContainText('the time stays as typed · a score');
   await expect(page.getByTestId('map-svg-fields')).toContainText('5 of 5 editable on air');
   await page.getByTestId('map-svg-clock-mode').selectOption('count-up');
-  await expect(summary(page)).toHaveText('a clock counting up · 2 numbers, each with + and −');
+  await expect(summary(page)).toContainText('a clock counting up · a score');
 
   // PREVIEW: the wizard's own preview draws the artwork with its words.
   const preview = page.frameLocator('.wz-preview iframe').first();
