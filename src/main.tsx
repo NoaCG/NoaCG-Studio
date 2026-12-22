@@ -48,10 +48,10 @@ if (!diagMode) {
     const failed = await commitDurableWrites();
     // Claimed here, so announce it as an unclaimed one would be: the work stays open, unsaved.
     if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
-    // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it). The
-    // store is already loaded by the time anything can fail, so this import fetches nothing.
-    const { useTemplateStore } = await import('./store/templateStore');
-    return !failed && useTemplateStore.getState().saved.status !== 'failed';
+    // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
+    // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
+    const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./store/templateStore'), import('./store/videoProjectStore')]);
+    return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
   });
 }
 

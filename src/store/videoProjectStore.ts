@@ -272,11 +272,12 @@ export const useVideoProjectStore = create<VideoProjectState>((rawSet) => {
 let videoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 /** The project autosaved last, until storage is known to hold it. */
 let unkept: VideoProject | null = null;
-/** Before a reload: what was never confirmed is written again, unclaimed, so whoever waits for the
- *  saves hears of a refusal and keeps the page open (main.tsx). */
+/** Whether storage holds the last autosave. Not while its answer is on its way, or was a refusal: a
+ *  page that would reload itself stays open then (main.tsx). */
+export const videoAutosaveKept = (): boolean => unkept === null;
 function flushPendingVideo() {
-  if (!videoSaveTimer && !unkept) return;
-  if (videoSaveTimer) clearTimeout(videoSaveTimer);
+  if (!videoSaveTimer) return;
+  clearTimeout(videoSaveTimer);
   videoSaveTimer = null;
   saveCurrentVideoProject(useVideoProjectStore.getState().project);
 }
