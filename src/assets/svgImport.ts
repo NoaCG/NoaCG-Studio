@@ -462,8 +462,9 @@ function sanitizeXmlNodes(svg: Element): void {
 }
 
 /** An `@import` with its address read whole: a font address ("wght@400;700") holds semicolons,
- *  so the first one is not the end of the statement. */
-const CSS_IMPORT = /@import\s*(?:url\(\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^"')]*)\s*\)|"[^"\r\n]*"|'[^'\r\n]*')[^;{}]*;?/gi;
+ *  so the first one is not the end of the statement. No two parts can claim the same characters, so
+ *  an address that never closes is read once. */
+const CSS_IMPORT = /@import\s*(?:url\((?:\s*(?:"[^"\r\n]*"|'[^'\r\n]*')\s*|[^"'()]*)\)|"[^"\r\n]*"|'[^'\r\n]*')[^;{}]*;?/gi;
 
 /** The word `@import` as a browser reads it: each letter plain, or written as a CSS escape. */
 const CSS_IMPORT_WORD = new RegExp(`@${Array.from('import', (letter) => {
@@ -685,7 +686,7 @@ function hiddenClasses(root: Element): Set<string> {
   if (cached) return cached;
   const names = new Set<string>();
   for (const style of Array.from(root.querySelectorAll('style'))) {
-    for (const rule of matchesOf(style.textContent ?? '', /([^{}]+)\{([^{}]*)\}/g)) {
+    for (const rule of matchesOf(style.textContent ?? '', /(?<![^{}])([^{}]+)\{([^{}]*)\}/g)) {
       if (!HIDES.test(`;${rule[2]};`)) continue;
       for (const selector of rule[1].split(',')) {
         const cls = /\.([A-Za-z0-9_-]+)\s*$/.exec(selector.trim());
@@ -1020,7 +1021,7 @@ function unwrapLookWrappers(svg: Element): void {
 function classFontSizes(svg: Element): Map<string, number> {
   const sizes = new Map<string, number>();
   for (const style of Array.from(svg.querySelectorAll('style'))) {
-    for (const rule of matchesOf(style.textContent ?? '', /([^{}]+)\{([^{}]*)\}/g)) {
+    for (const rule of matchesOf(style.textContent ?? '', /(?<![^{}])([^{}]+)\{([^{}]*)\}/g)) {
       const size = /font-size\s*:\s*([\d.]+)/i.exec(rule[2]);
       if (!size) continue;
       const px = parseFloat(size[1]);
