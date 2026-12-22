@@ -33,6 +33,7 @@ import { replaceDefinitionInHtml } from './spxDefinition';
 import type { SpxField, SpxTemplate, TemplateType } from './types';
 import { extOf, isFontAsset } from '../assets/assetUtils';
 import { durable } from './durableStore';
+import { readHeld, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 
 // ── Packets (graphics collections) ───────────────────────────────────────────
@@ -146,7 +147,7 @@ function notifyDataChanged(): void {
 
 function loadList<T>(key: string): T[] {
   try {
-    return JSON.parse(durable.getItem(key) ?? '[]') as T[];
+    return readHeld<T[]>(key, durable.getItem(key) ?? '[]');
   } catch {
     return [];
   }
@@ -155,7 +156,7 @@ function loadList<T>(key: string): T[] {
 /** Persist; returns an error message when the browser storage quota is hit. */
 function saveList(key: string, list: unknown): string | null {
   try {
-    durable.setItem(key, JSON.stringify(list));
+    durable.setItem(key, writeHeld(key, list));
     notifyDataChanged();
     return null;
   } catch {

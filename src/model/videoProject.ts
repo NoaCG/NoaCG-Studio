@@ -6,6 +6,7 @@
 
 import type { VideoProject } from './videoTypes';
 import { durable } from './durableStore';
+import { readHeld, writeHeld } from './heldRecords.ts';
 
 /** The current working video project - autosaved so a reload restores it. One slot. */
 const CURRENT_KEY = 'spx-gfx-video-project';
@@ -121,7 +122,7 @@ function readSaved(): SavedVideoRecord[] {
   try {
     const raw = durable.getItem(SAVED_KEY);
     if (!raw) return [];
-    const list = JSON.parse(raw) as unknown;
+    const list = readHeld<unknown>(SAVED_KEY, raw);
     if (!Array.isArray(list)) return [];
     return list
       .filter((r): r is SavedVideoRecord => !!r && isVideoProject((r as SavedVideoRecord).project))
@@ -133,7 +134,7 @@ function readSaved(): SavedVideoRecord[] {
 
 function writeSaved(list: SavedVideoRecord[]): boolean {
   try {
-    durable.setItem(SAVED_KEY, JSON.stringify(list));
+    durable.setItem(SAVED_KEY, writeHeld(SAVED_KEY, list));
     notifyDataChanged();
     return true;
   } catch {
