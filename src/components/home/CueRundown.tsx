@@ -1015,7 +1015,9 @@ export default function CueRundown({
           // ON AIR ONLY WHEN IT IS, as the program monitor says it (studio-day-playout AC-9): a server
           // cue plays through NoaCG Bridge whether or not the production is started (D16), a graphic
           // reaches air only once it is. Not started, a graphic that is up is UP, in the monitor's grey.
-          const cueAirs = cueIsLive && (started || !!playoutItem);
+          // An OBS cue whose scene is not on program is up there, and no viewer sees it.
+          const offProgram = cueIsLive && !!playoutItem && !!serverOnAir[playoutItem.id]?.offProgram;
+          const cueAirs = cueIsLive && !offProgram && (started || !!playoutItem);
           const isSelected = cue.id === (selectedCueId ?? '');
           // The amber tally is the cue ON PREVIEW - the selection in 'take' mode, and in
           // 'preview-then-take' mode the cue SPACE put there, which the cursor may have left.
@@ -1272,6 +1274,8 @@ export default function CueRundown({
               ))}
               {cueAirs ? (
                 <span className="pd-tag air">ON AIR</span>
+              ) : offProgram ? (
+                <span className="pd-tag off pd-tag--two-line" data-testid="cue-off-program">Scene not on program</span>
               ) : cueIsLive ? (
                 <span
                   className="pd-tag up"

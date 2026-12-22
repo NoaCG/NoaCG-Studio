@@ -3924,6 +3924,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const playoutSettings = loadPlayoutSettings();
   /** The server cues this page has put up, by channel and then front to back. */
   const livePlayoutLayers = serverLayers(serverOnAir, playoutItems, cues);
+  /** Those that are on air: not a cue up in an OBS scene that is not on program. */
+  const airingServerLayers = livePlayoutLayers.filter((l) => !l.offProgram);
   /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring back. */
   const allOutLayers = [...livePlayoutLayers, ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
   airHeldRef.current =
@@ -5257,7 +5259,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const started = !!hostedSlug;
   /** What is on air, and what is up on this page only: not started, a graphic's Take reaches no
    *  output, while a server cue airs through NoaCG Bridge either way (studio-day-playout D16). */
-  const airingLayers = started ? [...liveLayers, ...livePlayoutLayers] : livePlayoutLayers;
+  const airingLayers = started ? [...liveLayers, ...airingServerLayers] : airingServerLayers;
   const upHereLayers = started ? [] : liveLayers;
   const readySummary = readiness.summary.show ? readiness.summary : null;
   const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, folders, graphicOfCue) })).find(c => c.reason) : null;
@@ -5855,7 +5857,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         <PlayoutMonitors
           // Server media goes through NoaCG Bridge whether or not the production is started, so
           // with a clip up the monitor is showing air even offline (studio-day-playout D16).
-          live={started || livePlayoutLayers.length > 0}
+          live={started || airingServerLayers.length > 0}
           graphicsAir={started}
           stage={stage}
           previewDoc={previewDoc}
@@ -5913,7 +5915,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             const cue = cues.find((c) => c.id === liveCue[name]);
             if (cue) void takeCue(cue);
           }}
-          serverLayers={livePlayoutLayers}
+          serverLayers={airingServerLayers}
           previewServer={previewCue ? playoutItemFor(previewCue) : null}
           previewSeconds={(() => {
             const item = previewCue ? playoutItemFor(previewCue) : null;
@@ -6411,6 +6413,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             cue={editingCue}
             view={editingView}
             live={editingIsLive}
+            offProgram={!!serverOnAir[selectedPlayoutItem.id]?.offProgram}
             cueNo={editingCueNo}
             bridgeStatus={bridgeStatus}
             adapterActive={!cueServerOff(editingCue)}

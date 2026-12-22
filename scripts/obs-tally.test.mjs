@@ -25,7 +25,7 @@ const cues = [
 
 /** OBS, the Bridge and one page. `obs.source` is the browser source, or null when OBS has none. */
 function rig() {
-  const obs = { source: { shown: true, page: PAGE } };
+  const obs = { source: { shown: true, page: PAGE }, onProgram: true };
   let bridge = new SlotMemoryBank('b1');
   const newPage = () => {
     let parts = { ownership: NO_OWNERSHIP, timing: {} };
@@ -51,7 +51,7 @@ function rig() {
         const asked = parts.ownership.onAir;
         const before = bridge.obsBefore(target, 'Game');
         const rows = obs.source ? [{ source: 'Lower', shown: obs.source.shown, producer: obs.source.shown ? 'html' : 'empty', page: obs.source.page }] : [];
-        return () => page.fold({ scene: 'Game', session: bridge.session, slots: bridge.annotateObs(target, 'Game', rows, before) }, asked);
+        return () => page.fold({ scene: 'Game', onProgram: obs.onProgram, session: bridge.session, slots: bridge.annotateObs(target, 'Game', rows, before) }, asked);
       },
       fold: (answer, asked = parts.ownership.onAir) => {
         parts = applyObsScene(parts, answer, { cues: page.cues, items, now: ++clock, asked });
@@ -115,6 +115,37 @@ test('removed in OBS, or switched to another page, it leaves ON AIR and is not b
     page.read();
     assert.equal(page.up(), null, change);
   }
+});
+
+test('up in a scene that is not on program it is marked so, until the scene is, and Out still reaches it', () => {
+  const { obs, page } = rig();
+  const off = () => page.ownership().onAir.o1?.offProgram;
+  obs.onProgram = false;
+  page.act('take');
+  page.read();
+  assert.equal(page.up(), 'c1');
+  assert.equal(off(), true);
+  const before = page.ownership();
+  page.read();
+  assert.equal(page.ownership(), before);
+  obs.onProgram = true;
+  page.read();
+  assert.equal(page.up(), 'c1');
+  assert.equal(off(), undefined);
+  // Off program while hidden, and shown again on program.
+  obs.onProgram = false;
+  page.read();
+  obs.source.shown = false;
+  page.read();
+  obs.source.shown = true;
+  obs.onProgram = true;
+  page.read();
+  assert.equal(off(), undefined);
+  obs.onProgram = false;
+  page.read();
+  page.act('out');
+  page.read();
+  assert.equal(page.up(), null);
 });
 
 test('OBS closed: nothing is ON AIR; reopened with the source shown, the cue is', () => {

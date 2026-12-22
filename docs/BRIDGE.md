@@ -321,7 +321,9 @@ its **+ Add** menu). While the rundown has such a cue, the page reads its scene 
 and twice a second while one is up, and **ON AIR** follows OBS. A cue leaves ON AIR when its source
 is hidden, removed or switched to another page, or when its scene is gone or OBS closes, and is ON AIR again when OBS shows
 the same graphic again with no Take or Out in between. After OBS restarts, the graphic shows the text
-saved in it until the cue is taken again. **All out** also stops a cue that is hidden in OBS. The row does not say whether the scene is on program.
+saved in it until the cue is taken again. **All out** also stops a cue that is hidden in OBS.
+A cue up in a scene that is not on program says **Scene not on program** instead of ON AIR, and Out
+still takes it off. A scene nested inside the program scene counts as not on program.
 Without the page, the overlay can be driven by its launcher's page, a dock, or Bitfocus Companion
 with the `noacg` payload below (§3a).
 

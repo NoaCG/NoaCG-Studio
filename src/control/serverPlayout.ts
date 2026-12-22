@@ -52,6 +52,8 @@ export interface ServerLive {
   end?: ClipEnd;
   /** OBS: the page its source showed when a reading first found it up (./obsTally.ts). */
   page?: string;
+  /** OBS: up in a scene that is not on program, so Out reaches it but it is not on air. */
+  offProgram?: true;
 }
 
 /**
@@ -99,6 +101,7 @@ export interface ServerLayer {
   slot: Slot;
   cue: ShowCue;
   label: string;
+  offProgram?: true;
 }
 
 /** The server cues this page has put up, by channel and then front to back - named on the
@@ -109,7 +112,7 @@ export function serverLayers(onAir: ServerOnAir, items: PlayoutItem[], cues: Sho
     .map((item) => ({ item, live: onAir[item.id] ?? null }))
     .map((l) => ({ ...l, cue: l.live ? (cues.find((c) => c.id === l.live!.cueId) ?? null) : null }))
     .filter((l): l is { item: PlayoutItem; live: ServerLive; cue: ShowCue } => !!l.cue)
-    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label }))
+    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}) }))
     .sort((a, b) => compareSlots(a.slot, b.slot));
 }
 

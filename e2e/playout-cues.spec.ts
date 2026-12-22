@@ -119,8 +119,9 @@ interface FakeBridge {
   refuseCopy?: string;
   /** With OBS on this Bridge: the NoaCG graphics `/list` finds in OBS (graphic and source), the
    *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones.
-   *  `hidden` are the sources hidden by hand in OBS; `closed` is OBS not running. */
-  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[]; hidden?: string[]; closed?: boolean };
+   *  `hidden` are the sources hidden by hand in OBS; `closed` is OBS not running;
+   *  `offProgram`, another scene on program. */
+  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[]; hidden?: string[]; closed?: boolean; offProgram?: boolean };
 }
 
 /** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
@@ -178,7 +179,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
           const up = shown && sent[last]?.verb === 'take' ? { instance: `obs-1.${last + 1}`, cueId: sent[last].cueId } : {};
           return { source, shown, producer: shown ? 'html' : 'empty', page: `http://127.0.0.1:8000/${source}.html`, generation: sent.filter((a) => a.slot.source === source).length, ...up };
         });
-        await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: true, onPreview: false, slots });
+        await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: !obs.offProgram, onPreview: false, slots });
       } else if (path === '/act') {
         obs.actions.push(body.action);
         await json(route, 200, { ok: true, v: 2, raw: 'sent', generation: obs.actions.length, session: 'obs-1', instance: `obs-1.${obs.actions.length}` });
@@ -1265,7 +1266,7 @@ test('a server template takes the next free layer, carries its typed fields as J
 
 test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, and Take, Update, Next and Out go to that source', async ({ page }, info) => {
   await seedSettings(page, { obs: { scene: 'Game' } });
-  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[], hidden: [] as string[], closed: false };
+  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[], hidden: [] as string[], closed: false, offProgram: false };
   const bridge = await fakeBridge(page, { obs });
   await productionPage(page, { saved: true });
 
@@ -1320,6 +1321,14 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await expect(cue).not.toContainText('ON AIR');
   obs.closed = false;
   await expect(cue).toContainText('ON AIR');
+  // Another scene on program: the row says so instead, and Out still reaches the cue.
+  obs.offProgram = true;
+  await expect(cue.getByTestId('cue-off-program')).toHaveText('Scene not on program');
+  await expect(cue).not.toContainText('ON AIR');
+  await expect(editor).not.toContainText('ON AIR');
+  await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('obs-off-program.png') });
   expect(obs.actions).toHaveLength(3);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });

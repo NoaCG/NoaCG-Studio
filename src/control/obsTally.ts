@@ -18,9 +18,8 @@
 //   another browser reads as the end of the take.
 // - A reading from before the last action on a source says nothing about it, and neither does one that
 //   failed for any other reason: the last known state stands.
-//
-// Whether the scene is on program is not judged here: a cue taken in a scene OBS has off program reads
-// ON AIR, and Out still reaches it.
+// - A cue up in a scene that is not on program is `offProgram`: its row says so instead of ON AIR, and
+//   Out still reaches it. OBS reports a scene nested in the program scene as not on program too.
 //
 // Plain functions over plain data; ./bridgeWatch.ts runs the poll.
 
@@ -34,7 +33,7 @@ import { isServerCue } from '../model/controlCue.ts';
 
 /** What the page asked a scene for: its reading, or that it is `gone`, with OBS closed or no scene
  *  by that name in it. */
-export type ObsSceneAnswer = Pick<ObsStateReply, 'scene' | 'session' | 'slots'> | { scene: string; gone: true };
+export type ObsSceneAnswer = Pick<ObsStateReply, 'scene' | 'session' | 'slots' | 'onProgram'> | { scene: string; gone: true };
 
 const liveAt = (onAir: ServerOnAir, address: string) =>
   Object.entries(onAir).find(([, l]) => l.slot.adapter === 'obs' && slotAddress(l.slot) === address);
@@ -139,6 +138,12 @@ export function applyObsScene(
       const cued = mine || ctx.cues.some((c) => c.id === was.live.cueId && c.sourceId === was.itemId);
       if (cued && (!mine || was.live.page === undefined)) onAir = { ...onAir, [was.itemId]: { ...was.live, page: row.page } };
     } else drop();
+  }
+  if (!('gone' in answer)) {
+    for (const [id, { offProgram, ...live }] of Object.entries(onAir)) {
+      if (live.slot.adapter !== 'obs' || live.slot.scene !== scene || !offProgram === answer.onProgram) continue;
+      onAir = { ...onAir, [id]: answer.onProgram ? live : { ...live, offProgram: true } };
+    }
   }
   return { ownership: settle(ownership, { ...ownership, onAir, generations, obsHidden: hidden }), timing };
 }
