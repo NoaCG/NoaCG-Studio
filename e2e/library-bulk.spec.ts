@@ -67,10 +67,16 @@ test('multi-select: checkbox + shift-click range, select all, and one-confirm bu
 });
 
 test('a delete, a folder move and an add that storage refuses each say so, even while another save is still landing', async ({ page }) => {
-  await seedLibrary(page, ['Alpha', 'Bravo']);
+  await seedLibrary(page, ['Alpha', 'Bravo', 'Charlie']);
   const boxes = page.getByTestId('select-graphic');
   const note = page.getByTestId('bulk-note');
   const refusedAction = page.getByTestId('storage-alert-action');
+
+  // One that lands first: its confirmation must not stand over the refusals below.
+  await boxes.nth(0).click();
+  await page.getByTestId('bulk-delete').click();
+  await page.getByTestId('bulk-delete').click();
+  await expect(note).toContainText('Deleted 1');
 
   await boxes.nth(0).click();
   await page.getByTestId('bulk-delete').click();
