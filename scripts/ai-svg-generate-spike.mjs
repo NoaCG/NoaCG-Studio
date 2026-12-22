@@ -38,11 +38,10 @@ if (spent + reserve > cap) {
 
 const id = `${name}-${route}-${String(ledger.length + 1).padStart(2, '0')}`
 const image = option('--image')
+// Picture options of the vercel route as JSON. Google answered 400 when size and aspect ratio were sent with the svg task,
+// and 1920x1080 came back without them.
+const imageFormat = JSON.parse(option('--format', 'null'))
 const picture = image && readFileSync(image).toString('base64')
-const google = {
-  responseModalities: ['TEXT', 'IMAGE'],
-  imageConfig: { task: 'SVG_LAYERING', aspectRatio: '16:9', imageSize: '2K' },
-}
 const target = route === 'google'
   ? {
       url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent',
@@ -52,7 +51,11 @@ const target = route === 'google'
           role: 'user',
           parts: [{ text: cases[name] }, ...(picture ? [{ inlineData: { mimeType: 'image/png', data: picture } }] : [])],
         }],
-        generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, ...google },
+        generationConfig: {
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          responseModalities: ['TEXT', 'IMAGE'],
+          imageConfig: { task: 'SVG_LAYERING', aspectRatio: '16:9', imageSize: '2K' },
+        },
       },
     }
   : {
@@ -75,7 +78,13 @@ const target = route === 'google'
             ...(picture ? [{ type: 'file', mediaType: 'image/png', data: { type: 'data', data: picture } }] : []),
           ],
         }],
-        providerOptions: { google },
+        // The gateway calls Google's Interactions API. It silently drops imageConfig.task and returns only a PNG.
+        providerOptions: {
+          google: {
+            imageTask: 'svg_layering',
+            ...(imageFormat ? { responseFormat: [imageFormat] } : {}),
+          },
+        },
       },
     }
 const requestFile = path.join(dir, `${id}.request.json`)
