@@ -1,6 +1,7 @@
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import {
   isAiProviderId,
+  REASONING_HEADROOM_TOKENS,
   type AiGatewayErrorCode,
   type AiGatewayRequestBody,
   type AiProviderId,
@@ -363,28 +364,86 @@ function nativeAnthropicFormat(schema: Record<string, unknown>) {
   return { type: format.type, schema: format.schema };
 }
 
+/** The version in a Claude id such as `claude-opus-5-6`, or null for any other shape. */
+function claudeVersion(model: string): { family: string; version: number } | null {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(model);
+  return match ? { family: match[1], version: Number(match[2]) * 100 + Number(match[3] ?? 0) } : null;
+}
+
+/** Claude 5.5 and later always think and answer a forced tool call with a 400, as do Fable and
+ *  Mythos from 5.1. Haiku 5.5 still accepts one, and reads the newer form as well. A family not
+ *  known here follows the same version line, so a new model gets the form new models accept. */
+function refusesForcedTool(model: string): boolean {
+  const claude = claudeVersion(model);
+  if (!claude) return false;
+  return claude.version >= (claude.family === 'fable' || claude.family === 'mythos' ? 501 : 505);
+}
+
+/** Anthropic's published limits on a JSON output schema, for Claude 5.5 and earlier: 24 optional
+ *  and 16 union-typed parameters. Later models have neither limit. */
+function fitsNativeFormat(model: string, schema: Record<string, unknown>): boolean {
+  if ((claudeVersion(model)?.version ?? 0) > 505) return true;
+  let optional = 0;
+  let unions = 0;
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const node = value as Record<string, unknown>;
+    const variants = [node.anyOf, node.oneOf, node.allOf].flatMap((list) => (Array.isArray(list) ? list : []));
+    if (Array.isArray(node.type) || Array.isArray(node.anyOf) || Array.isArray(node.oneOf)) unions += 1;
+    variants.forEach(visit);
+    visit(node.items);
+    if (node.properties && typeof node.properties === 'object') {
+      const required = Array.isArray(node.required) ? node.required : [];
+      for (const [name, child] of Object.entries(node.properties)) {
+        if (!required.includes(name)) optional += 1;
+        visit(child);
+      }
+    }
+  };
+  visit(schema);
+  return optional <= 24 && unions <= 16;
+}
+
+/** How a structured result is asked for: a forced tool call where the model accepts one, else a
+ *  JSON output format, else (a schema over the format's limits) a tool the prompt asks for. The
+ *  gateway checks every result against the caller's schema whichever way it came. */
+type AnthropicStructuredMode = 'forced-tool' | 'json-format' | 'asked-tool';
+
+function anthropicStructuredMode(model: string, schema: Record<string, unknown>): AnthropicStructuredMode {
+  if (!refusesForcedTool(model)) return 'forced-tool';
+  return fitsNativeFormat(model, schema) ? 'json-format' : 'asked-tool';
+}
+
 export const anthropicAdapter: ProviderAdapter = {
   id: 'anthropic',
   endpoint: 'https://api.anthropic.com/v1/messages',
   createRequest(request, route, key) {
     refuseImageOutput(request, 'anthropic');
+    const structured = request.structuredOutput;
+    const mode = structured && anthropicStructuredMode(route.model, structured.schema);
+    const system = structured && mode === 'asked-tool'
+      ? `${request.system}\n\nAnswer only by calling the ${structured.name} tool, once.`
+      : request.system;
+    const maxTokens = request.maxTokens ?? 16000;
     const body = {
       model: route.model,
-      max_tokens: request.maxTokens ?? 16000,
+      // Thinking counts toward this limit and comes first, so on a model that always thinks a
+      // limit sized for the answer alone cuts the answer off.
+      max_tokens: refusesForcedTool(route.model) ? Math.max(maxTokens, REASONING_HEADROOM_TOKENS) : maxTokens,
       system: request.cacheSystem
-        ? [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }]
-        : request.system,
+        ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }]
+        : system,
       messages: request.messages,
-      ...(request.structuredOutput && route.model === 'claude-sonnet-5-5'
-        ? { output_config: { format: nativeAnthropicFormat(request.structuredOutput.schema) } }
-        : request.structuredOutput
+      ...(structured && mode === 'json-format'
+        ? { output_config: { format: nativeAnthropicFormat(structured.schema) } }
+        : structured
         ? {
             tools: [{
-              name: request.structuredOutput.name,
-              description: request.structuredOutput.description,
-              input_schema: request.structuredOutput.schema,
+              name: structured.name,
+              description: structured.description,
+              input_schema: structured.schema,
             }],
-            tool_choice: { type: 'tool', name: request.structuredOutput.name },
+            tool_choice: mode === 'asked-tool' ? { type: 'auto' } : { type: 'tool', name: structured.name },
           }
         : {}),
     };
@@ -410,22 +469,30 @@ export const anthropicAdapter: ProviderAdapter = {
       if (data.stop_reason === 'max_tokens') {
         throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
       }
-      const content = array(data.content).map(object);
-      const text = () => content
-        .filter((item) => item.type === 'text' && typeof item.text === 'string')
-        .map((item) => item.text as string)
-        .join('\n');
-      if (request.structuredOutput && route.model === 'claude-sonnet-5-5') {
-        return { output: parseStructured(text()), usage: served };
+      // A safety stop: the same request would be declined again, so it is not retried.
+      if (data.stop_reason === 'refusal') {
+        throw new GatewayError('malformed_response', 'The model declined this request. Reword it or pick another model.', 502, false);
       }
+      // Claude 5.6 and later can stop without output that matches; the same request can then succeed.
+      if (data.stop_reason === 'schema_enforcement_failed') {
+        throw new GatewayError('malformed_response', 'The model did not return the expected structured result.', 502, true);
+      }
+      const content = array(data.content).map(object);
+      const texts = content
+        .filter((item) => item.type === 'text' && typeof item.text === 'string')
+        .map((item) => item.text as string);
+      const mode = request.structuredOutput && anthropicStructuredMode(route.model, request.structuredOutput.schema);
+      // The last block holds the result; an earlier one can hold unfinished JSON.
+      if (mode === 'json-format') return { output: parseStructured(texts[texts.length - 1] ?? ''), usage: served };
       if (request.structuredOutput) {
         const call = content.find((item) => item.type === 'tool_use');
         if (!call || call.name !== request.structuredOutput.name || !('input' in call)) {
-          throw new GatewayError('malformed_response', 'The model did not return the expected structured result.', 502, false);
+          // A model that was asked, not forced, can miss the tool once and call it the next time.
+          throw new GatewayError('malformed_response', 'The model did not return the expected structured result.', 502, mode === 'asked-tool');
         }
         return { output: object(call.input), usage: served };
       }
-      const output = text();
+      const output = texts.join('\n');
       if (!output) throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
       return { output, usage: served };
     });

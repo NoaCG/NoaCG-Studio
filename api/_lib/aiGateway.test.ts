@@ -20,7 +20,7 @@ import { modelResultPatch } from './aiLiteStore.js';
 import { readUserAiKeys, userAiKeysCookie } from './aiCredentials.js';
 import { surfaceRoutePolicy } from './aiSurfacePolicy.js';
 import { APPROVED_MODEL_CATALOG } from './aiModelCatalog.js';
-import type { AiGatewayRequestBody, AiProviderId } from '../../src/ai/modelTypes.js';
+import { REASONING_HEADROOM_TOKENS, type AiGatewayRequestBody, type AiProviderId } from '../../src/ai/modelTypes.js';
 
 const CONTROLLED_ENV = [
   'AI_KEY_ENCRYPTION_SECRET',
@@ -1534,17 +1534,19 @@ for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-5.5'
     assert.deepEqual(sent.tools, [{ name: 'result', description: 'A title.', input_schema: request.request.structuredOutput.schema }]);
     assert.equal('output_config' in sent, false);
   }
-  assert.equal(sent.system, request.request.system); assert.equal(sent.max_tokens, 100);
+  assert.equal(sent.system, request.request.system);
+  // Sonnet 5.5 always thinks, and thinking counts toward the limit (#3842).
+  assert.equal(sent.max_tokens, model === 'claude-sonnet-5-5' ? REASONING_HEADROOM_TOKENS : 100);
   assert.deepEqual(result.output, { title: 'Exact title' });
   assert.equal(result.model, model); assert.equal(result.provider, 'anthropic');
   assert.equal(result.attempts.length, 1); assert.equal(result.usage.totalTokens, 15);
 });
 
-test('native Sonnet unstructured request remains unchanged', async () => {
+test('native Sonnet unstructured request adds only room to think', async () => {
   const request = body('anthropic', 'claude-sonnet-5-5');
   const result = await executeGatewayRequest(request, { keyFor, fetchImpl: async (_url, init) => {
     const sent = JSON.parse(String(init?.body));
-    assert.deepEqual(sent, { model: request.route.model, max_tokens: 100, system: request.request.system, messages: request.request.messages });
+    assert.deepEqual(sent, { model: request.route.model, max_tokens: REASONING_HEADROOM_TOKENS, system: request.request.system, messages: request.request.messages });
     return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Plain answer' }], stop_reason: 'end_turn' }));
   } });
   assert.equal(result.output, 'Plain answer');
@@ -1612,6 +1614,79 @@ test('native JSON refuses a non-object schema before fetching or silently coerci
     (error: unknown) => error instanceof GatewayError && error.code === 'invalid_request');
   assert.equal(calls, 0);
 });
+
+// #3842: Claude 5.5 and later (Fable and Mythos from 5.1) answer a forced tool call with a 400.
+const titleSchema = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false };
+/** A schema with `count` optional parameters; Claude 5.5 takes at most 24 in a JSON output format,
+ *  and the design spec the harness sends has 27. */
+const optionalSchema = (count: number) => ({ type: 'object', additionalProperties: false, properties:
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`p${i}`, { type: 'string' }])) });
+
+/** One structured request to `model`: what was sent, how many calls it took, and the outcome. */
+const structuredCall = async (model: string, schema: Record<string, unknown>, ...replies: unknown[]) => {
+  const request = body('anthropic', model);
+  request.request.structuredOutput = { name: 'result', description: 'A title.', schema };
+  const sent: Record<string, unknown>[] = [];
+  const outcome = await executeGatewayRequest(request, { keyFor, sleep: async () => {}, fetchImpl: async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json(replies[Math.min(sent.length, replies.length) - 1]);
+  } }, { retryLimit: 1 }).catch((error: unknown) => error);
+  return { sent: sent[0], calls: sent.length, outcome };
+};
+const served = (stop: string, ...content: unknown[]) => ({ content, stop_reason: stop, usage: { input_tokens: 10, output_tokens: 5 } });
+const textBlock = (value: string) => ({ type: 'text', text: value });
+
+for (const [model, forced] of [
+  ['claude-opus-5-5', false], ['claude-opus-5-6', false], ['claude-sonnet-5-6', false], ['claude-haiku-5-5', false],
+  ['claude-fable-5-1', false], ['claude-fable-5-2', false], ['claude-mythos-5-2', false], ['claude-opus-6', false],
+  ['claude-newfamily-6-1', false], ['claude-opus-5-6-20261221', false],
+  ['claude-sonnet-5', true], ['claude-opus-5', true], ['claude-opus-4-8', true], ['claude-fable-5', true],
+  ['claude-haiku-4-5-20251001', true], ['claude-sonnet-4-20250514', true], ['claude-3-5-sonnet-20241022', true],
+] as const) test(`${model} ${forced ? 'is forced to call the result tool' : 'is never sent a forced tool call'} (#3842)`, async () => {
+  const { sent, outcome } = await structuredCall(model, titleSchema, forced
+    ? served('tool_use', { type: 'tool_use', name: 'result', input: { title: 'Now' } })
+    : served('end_turn', { type: 'thinking', thinking: '' }, textBlock('{"title":"Now"}')));
+  assert.equal('tool_choice' in sent, forced);
+  assert.equal('output_config' in sent, !forced);
+  assert.equal(sent.max_tokens, forced ? 100 : REASONING_HEADROOM_TOKENS);
+  assert.deepEqual((outcome as { output: unknown }).output, { title: 'Now' });
+});
+
+test('a schema over the Claude 5.5 format limits is asked for as a tool, and Claude 5.6 has no such limit (#3842)', async () => {
+  const call = served('tool_use', { type: 'thinking', thinking: '' }, { type: 'tool_use', name: 'result', input: { p0: 'a' } });
+  const over = await structuredCall('claude-opus-5-5', optionalSchema(25), call);
+  assert.deepEqual(over.sent.tool_choice, { type: 'auto' });
+  assert.equal('output_config' in over.sent, false);
+  assert.match(String(over.sent.system), /Answer only by calling the result tool, once\.$/);
+  assert.deepEqual((over.outcome as { output: unknown }).output, { p0: 'a' });
+  const within = await structuredCall('claude-opus-5-5', optionalSchema(24), served('end_turn', textBlock('{}')));
+  assert.equal('output_config' in within.sent, true);
+  const later = await structuredCall('claude-opus-5-6', optionalSchema(25), served('end_turn', textBlock('{}')));
+  assert.equal('output_config' in later.sent, true);
+});
+
+test('a tool that was asked for and missed is tried once more (#3842)', async () => {
+  const { calls, outcome } = await structuredCall('claude-opus-5-5', optionalSchema(25), served('end_turn', textBlock('Sure.')),
+    served('tool_use', { type: 'tool_use', name: 'result', input: { p0: 'a' } }));
+  assert.equal(calls, 2);
+  assert.deepEqual((outcome as { output: unknown }).output, { p0: 'a' });
+});
+
+test('the JSON is read from the last text block (#3842)', async () => {
+  const { outcome } = await structuredCall('claude-opus-5-6', titleSchema, served('end_turn', textBlock('{"title":'), textBlock('{"title":"Now"}')));
+  assert.deepEqual((outcome as { output: unknown }).output, { title: 'Now' });
+});
+
+for (const [stop, calls] of [['schema_enforcement_failed', 2], ['refusal', 1]] as const) {
+  test(`${stop} fails after ${calls} call(s) and keeps the served usage (#3842)`, async () => {
+    // Text that would parse: the stop reason alone must refuse it.
+    const { calls: made, outcome } = await structuredCall('claude-opus-5-6', titleSchema, served(stop, textBlock('{"title":"Now"}')));
+    assert.ok(outcome instanceof GatewayError);
+    assert.equal(outcome.code, 'malformed_response');
+    assert.equal(made, calls);
+    assert.equal(outcome.servedUsage?.totalTokens, 15 * calls);
+  });
+}
 
 // #2385: the older Anthropic routes ask for a forced tool call. A served HTTP 200 that misses
 // that tool, or stops at max_tokens, is refused - and still charged, like the native route.
