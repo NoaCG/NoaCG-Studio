@@ -65,7 +65,13 @@ R4's built step, R3's match rule, R5's last write and R6/R7's annotation.
 - R8. Nothing else changes: the required checks `CI gate` and `Reviewed`, `gate`'s needs and
   logic, `rerun` (a reused Build is `success`, so it never triggers rerun), `after-gate`, the
   nightly, and every other job. The Build job's permissions become `contents: read` plus
-  `actions: read`, nothing more. No retry, sleep, timeout or limit is added or raised.
+  `actions: read`, nothing more. No retry or sleep is added, and no limit is raised.
+
+### Rules found after coding
+
+- R9. A stalled API call cannot hold the Build job: each `gh api` call stops after 30 s and the
+  reuse step after 2 minutes (`timeout-minutes: 2`). Either way the job builds (R5). Found by the
+  `/check` review: without them a hung call could run into the job's 15-minute limit.
 
 ## Trade-off
 

@@ -124,7 +124,8 @@ jobs:
       - name: Reuse the merge group's Build on this commit
         id: reuse
         continue-on-error: true
-        # Two API calls of at most 30 s each; a step that still hangs is stopped and the job builds.
+        # Each API call (the runs query, then the jobs of each candidate run) stops after 30 s, and a
+        # step that still hangs is stopped here; either way the job builds.
         timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
